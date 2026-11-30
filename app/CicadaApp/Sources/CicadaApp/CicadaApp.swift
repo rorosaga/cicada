@@ -932,6 +932,14 @@ struct CicadaApp: App {
                 appRouter.routeToBookmark(row.mediaEntityId)
             }
         }
+        // The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, Find in Memory… the palette,
+        // Questions waiting… Home — each bringing the window forward, opening it when it was closed.
+        menuBarManager.onOpenSleepPage = { [appRouter] in appRouter.showPage(.sleep) }
+        menuBarManager.onSearch = { [appRouter] in
+            appRouter.showMainWindow()
+            appRouter.requestPalette()
+        }
+        menuBarManager.onOpenQuestions = { [appRouter] in appRouter.showPage(.home) }
         // R-HO16 — the switch, applied at launch too.
         menuBarManager.setVisible(menuBarVisible)
 

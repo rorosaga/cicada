@@ -39,7 +39,7 @@ final class DesignConsistency3LintTests: XCTestCase {
         XCTAssertEqual(offenders, [], "the menu bar's words live in Copy+MenuBar.swift")
     }
 
-    /// DR-58 — the menu's next run reads in the app's day words, with the viewer's own clock.
+    /// DR-58 — the menu's quiet line reads the next run in the app's day words, with the viewer's own clock.
     func testTheMenuBarsNextRunUsesTheDayWords() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
@@ -48,16 +48,14 @@ final class DesignConsistency3LintTests: XCTestCase {
         let tonight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 20, hour: 23)))
         let tomorrow = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 21, hour: 3)))
         let later = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 24, hour: 3)))
-        func line(_ d: Date?) -> String {
-            MenuBarManager.nextSleepLine(d, now: now, calendar: calendar, locale: locale)
+        func line(_ last: String?, _ d: Date?) -> String {
+            MenuBarManager.sleepTimesLine(last: last, next: d, now: now, calendar: calendar, locale: locale)
                 .replacingOccurrences(of: "\u{202F}", with: " ")
         }
-        XCTAssertEqual(line(tonight), "Next sleep: Today, 11:00 PM")
-        XCTAssertEqual(line(tomorrow), "Next sleep: Tomorrow, 3:00 AM")
-        XCTAssertEqual(line(later), "Next sleep: Oct 24, 3:00 AM")
-        XCTAssertEqual(line(nil), "Next sleep: not scheduled")
-        XCTAssertTrue(line(tonight).hasPrefix(Copy.MenuBar.nextSleepPrefix), "the export lines anchor on this prefix")
-        XCTAssertEqual(Copy.MenuBar.lastSleep(nil), "Last sleep: never")
+        XCTAssertEqual(line("2 hours ago", tonight), "Slept 2 hours ago · next Today, 11:00 PM")
+        XCTAssertEqual(line("2 hours ago", tomorrow), "Slept 2 hours ago · next Tomorrow, 3:00 AM")
+        XCTAssertEqual(line(nil, later), "No Sleep yet · next Oct 24, 3:00 AM")
+        XCTAssertEqual(line("yesterday", nil), "Slept yesterday · not scheduled")
     }
 
     /// DR-43 / DR-45 — onboarding says what is still arriving in words (no spinner) and the export walkthrough's

@@ -349,6 +349,13 @@ final class AppRouter {
     }
 
     /// Close Settings and show a sidebar page — Sources, Agents or Skills, where three retired Settings pages went.
+    /// The menu bar's way to a page: like `routeToPage`, but it opens the window when it was closed.
+    func showPage(_ tab: AppTab) {
+        closeSettings()
+        pendingTab = tab
+        showMainWindow()
+    }
+
     func routeToPage(_ tab: AppTab) {
         closeSettings()
         pendingTab = tab

@@ -14,15 +14,15 @@ extension Copy {
         /// The header line when no Sleep door is known yet: "Happy — nothing waiting for Sleep".
         static func header(_ title: String, _ detail: String) -> String { "\(title) — \(detail)" }
 
-        /// "Last sleep: 2 hours ago" / "Last sleep: never".
-        static func lastSleep(_ phrase: String?) -> String { "Last sleep: \(phrase ?? "never")" }
-        /// "Next sleep: Today, 3:00 AM" (the day in `RelativeDay`'s words, DR-58) / "Next sleep: not scheduled".
-        static func nextSleep(day: String?, time: String?) -> String {
-            guard let day else { return "Next sleep: not scheduled" }
-            return time.map { "Next sleep: \(day), \($0)" } ?? "Next sleep: \(day)"
+        /// The quiet line under the mood (owner 2026-11-30's menu): "Slept 2 hours ago · next Tomorrow, 3:00 AM",
+        /// "No Sleep yet · next Today, 11:00 PM", "Slept 2 hours ago · not scheduled". The day is `RelativeDay`'s (DR-58).
+        static func sleepTimes(last: String?, nextDay: String?, nextTime: String?) -> String {
+            let past = last.map { "Slept \($0)" } ?? "No Sleep yet"
+            guard let nextDay else { return "\(past) · not scheduled" }
+            return "\(past) · next \(nextTime.map { "\(nextDay), \($0)" } ?? nextDay)"
         }
-        /// The prefix `refreshExportWaitItems` finds the "Next sleep" line by.
-        static let nextSleepPrefix = "Next sleep:"
+        /// The mood line's hover text: it is the menu's way to the Sleep page.
+        static let openSleepPageHelp = "Open the Sleep page"
 
         /// G243, Caffeinate (owner 2026-11-30): the menu's line while the Mac is held awake for Sleep, and the tail
         /// the status item's hover text gains then. On battery the line says what the Sleep page says.
@@ -32,8 +32,16 @@ extension Copy {
         }
         static func withCaffeinate(_ label: String) -> String { "\(label) · keeping this Mac awake for Sleep" }
 
-        static let saveClipboardURL = "Save clipboard URL"
+        static let saveClipboardURL = "Save Link from Clipboard"
         static let openCicada = "Open Cicada"
+        /// The app's find palette, in the words and key of the app's own Edit menu (`FindCommands`, ⌘K).
+        static let search = "Find in Memory…"
+        /// The submenu of what is used now and then.
+        static let more = "More"
+        /// Opens Home, where the questions live: "Questions waiting (12)…", "No questions waiting".
+        static func questionsItem(_ n: Int) -> String {
+            n == 0 ? "No questions waiting" : "Questions waiting (\(UsageFormat.count(n)))…"
+        }
         static let quitCicada = "Quit Cicada"
 
         /// What *Save clipboard URL* did, said for a moment in the header line.

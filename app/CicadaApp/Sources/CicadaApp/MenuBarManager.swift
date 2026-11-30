@@ -233,6 +233,19 @@ final class MenuBarManager: NSObject {
     @ObservationIgnored var onTraceAction: ((TraceMenuAction) -> Void)?
     /// Tags the traces lines so a menu open can swap them without a rebuild.
     static let traceTag = 9_102
+    /// The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, *Search…* the app's find palette,
+    /// *Questions waiting* Home, where the questions live.
+    @ObservationIgnored var onOpenSleepPage: (() -> Void)?
+    @ObservationIgnored var onSearch: (() -> Void)?
+    @ObservationIgnored var onOpenQuestions: (() -> Void)?
+    /// G243, *Keep this Mac awake* (always_on): its item and submenu, built by Caffeinate's own code, which sets each
+    /// item's target and action. Read when the menu is built and again as it opens, so a "3 h 12 m left" is fresh;
+    /// inserted after the status block, between separators.
+    @ObservationIgnored var keepAwakeItems: (() -> [NSMenuItem])?
+    /// Tags the keep-awake group so a menu open can swap it without a rebuild.
+    static let keepAwakeTag = 9_103
+    /// Tags the separator that closes the status block: traces and the keep-awake group are inserted after it.
+    static let statusEndTag = 9_104
 
     // MARK: - Setup
 
@@ -434,113 +447,131 @@ final class MenuBarManager: NSObject {
 
     // MARK: - Dropdown
 
+    /// The menu, top to bottom (owner 2026-11-30, "shows the options that are actually used and looks good"):
+    /// the status block (the worm's mood, which opens the Sleep page; when it last slept and sleeps next; Caffeinate's
+    /// hold; export reminders), the traces block while traces record, *Keep this Mac awake* ▸, the four things used
+    /// most (open, search, Sleep, save a link), *More* ▸ with the rest, and Quit.
     private func rebuildMenu() {
         let menu = NSMenu()
 
-        // Status header (disabled): "<icon> <title> — <detail>".
+        // Status block. The mood line is the one way to the Sleep page from here, so it is a real item.
         let door = sleepDoor?()
-        let header = NSMenuItem(title: door?.menuHeader ?? Copy.MenuBar.header(state.title, state.detail), action: nil,
-                                keyEquivalent: "")
-        header.isEnabled = false
+        let header = NSMenuItem(title: door?.menuHeader ?? Copy.MenuBar.header(state.title, state.detail),
+                                action: #selector(openSleepPageAction), keyEquivalent: "")
+        header.target = self
+        header.image = currentImage(pointSize: Self.headerImageSize)
+        header.toolTip = Copy.MenuBar.openSleepPageHelp
         menu.addItem(header)
 
-        menu.addItem(NSMenuItem.separator())
-        // G218 — while traces record or are paused: the line that says so, Pause ▸ or Resume, Forget.
-        insertTraceItems(in: menu, at: menu.items.count)
-
-        // Inbox count.
-        let inboxTotal = currentSnapshot?.inbox.total ?? 0
-        let inboxTitle = Copy.menuBarInboxLine(inboxTotal)
-        let inboxItem = NSMenuItem(title: inboxTitle, action: nil, keyEquivalent: "")
-        inboxItem.isEnabled = false
-        menu.addItem(inboxItem)
-
-        // Last / next sleep.
-        let lastItem = NSMenuItem(title: Copy.MenuBar.lastSleep(relativeLastSleep()), action: nil, keyEquivalent: "")
-        lastItem.isEnabled = false
-        menu.addItem(lastItem)
-
-        let nextItem = NSMenuItem(title: nextSleepLine(), action: nil, keyEquivalent: "")
-        nextItem.isEnabled = false
-        menu.addItem(nextItem)
+        let times = Self.secondaryLine(sleepTimesLine())
+        menu.addItem(times)
         if keepingAwake {
-            let awakeItem = NSMenuItem(title: Copy.MenuBar.caffeinateLine(onBattery: caffeinateOnBattery), action: nil,
-                                       keyEquivalent: "")
+            let awakeItem = Self.secondaryLine(Copy.MenuBar.caffeinateLine(onBattery: caffeinateOnBattery))
             awakeItem.image = NSImage(systemSymbolName: "mug.fill", accessibilityDescription: nil)
-            awakeItem.isEnabled = false
             menu.addItem(awakeItem)
         }
         // R-IB22 — the text twin of an export reminder, permission or not.
         insertExportWaitItems(in: menu, at: menu.items.count)
 
-        menu.addItem(NSMenuItem.separator())
+        let statusEnd = NSMenuItem.separator()
+        statusEnd.tag = Self.statusEndTag
+        menu.addItem(statusEnd)
+        // G218 — while traces record or are paused: the line that says so, Pause ▸ or Resume, Forget.
+        insertTraceItems(in: menu, at: menu.items.count)
+        insertKeepAwakeItems(in: menu, at: menu.items.count)
 
-        // Quick actions.
+        // What is used most.
+        menu.addItem(actionItem(Copy.MenuBar.openCicada, #selector(openApp), key: "o"))
+        if onSearch != nil {
+            menu.addItem(actionItem(Copy.MenuBar.search, #selector(searchAction), key: "k"))
+        }
         let isRunning = currentSnapshot?.sleep.status == "running"
-        let runItem = NSMenuItem(title: door?.menuItemTitle ?? Copy.consolidateNow, action: #selector(runSleepAction),
-                                 keyEquivalent: "r")
-        runItem.target = self
+        let runItem = actionItem(door?.menuItemTitle ?? Copy.consolidateNow, #selector(runSleepAction), key: "r")
         runItem.isEnabled = !isRunning || door?.isPaused == true
         menu.addItem(runItem)
-
-        let saveItem = NSMenuItem(title: Copy.MenuBar.saveClipboardURL, action: #selector(saveClipboardAction), keyEquivalent: "s")
-        saveItem.target = self
-        menu.addItem(saveItem)
-
-        // Track I T5 (R-IA26): the one intake from the menu bar; the status
-        // button as a drag target waits on design §14 item 5.
-        let importItem = NSMenuItem(title: Copy.intakeMenuBarItem, action: #selector(importFileAction), keyEquivalent: "i")
-        importItem.target = self
-        menu.addItem(importItem)
-
-        // G191 v3 — the bookmark history (Maccy-like): a searchable list under the status item.
-        if onShowBookmarks != nil {
-            let bookmarksItem = NSMenuItem(title: Copy.Bookmarks.menuItem, action: #selector(showBookmarksAction),
-                                           keyEquivalent: "b")
-            bookmarksItem.target = self
-            menu.addItem(bookmarksItem)
-        }
-
-        let openItem = NSMenuItem(title: Copy.MenuBar.openCicada, action: #selector(openApp), keyEquivalent: "o")
-        openItem.target = self
-        menu.addItem(openItem)
-
-        if onPreviewSaveWhy != nil, SaveWhyPreview.isAvailable() {
-            menu.addItem(NSMenuItem.separator())
-            for browser in SaveWhyPreview.browsers {
-                let item = NSMenuItem(title: Copy.SaveWhy.previewItem(browser.name),
-                                      action: #selector(previewSaveWhyAction(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = browser.channel
-                menu.addItem(item)
-            }
-        }
+        menu.addItem(actionItem(Copy.MenuBar.saveClipboardURL, #selector(saveClipboardAction), key: "s"))
 
         menu.addItem(NSMenuItem.separator())
 
-        let quitItem = NSMenuItem(title: Copy.MenuBar.quitCicada, action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        // More ▸ — what is used now and then.
+        let more = NSMenuItem(title: Copy.MenuBar.more, action: nil, keyEquivalent: "")
+        let moreMenu = NSMenu()
+        // Track I T5 (R-IA26): the one intake from the menu bar.
+        moreMenu.addItem(actionItem(Copy.intakeMenuBarItem, #selector(importFileAction), key: "i"))
+        // G191 v3 — the bookmark history (Maccy-like): a searchable list under the status item.
+        if onShowBookmarks != nil {
+            moreMenu.addItem(actionItem(Copy.Bookmarks.menuItem, #selector(showBookmarksAction), key: "b"))
+        }
+        let inboxTotal = currentSnapshot?.inbox.total ?? 0
+        let questions = actionItem(Copy.MenuBar.questionsItem(inboxTotal), #selector(openQuestionsAction), key: "")
+        questions.isEnabled = inboxTotal > 0 && onOpenQuestions != nil
+        moreMenu.addItem(questions)
+        if onPreviewSaveWhy != nil, SaveWhyPreview.isAvailable() {
+            moreMenu.addItem(NSMenuItem.separator())
+            for browser in SaveWhyPreview.browsers {
+                let item = actionItem(Copy.SaveWhy.previewItem(browser.name), #selector(previewSaveWhyAction(_:)),
+                                      key: "")
+                item.representedObject = browser.channel
+                moreMenu.addItem(item)
+            }
+        }
+        more.submenu = moreMenu
+        menu.addItem(more)
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(actionItem(Copy.MenuBar.quitCicada, #selector(quitApp), key: "q"))
 
         menu.delegate = self
         statusItem?.menu = menu
     }
 
-    /// Swaps the tagged reminder lines for the current ones, right after "Next sleep".
-    fileprivate func refreshExportWaitItems(in menu: NSMenu) {
-        for item in menu.items where item.tag == Self.exportWaitTag { menu.removeItem(item) }
-        let anchor = menu.items.firstIndex { $0.title.hasPrefix(Copy.MenuBar.nextSleepPrefix) }
-        insertExportWaitItems(in: menu, at: anchor.map { $0 + 1 } ?? 0)
+    /// The mood line's sprite: the worm as the status item draws it now, a little larger than the text.
+    static let headerImageSize: CGFloat = 18
+
+    private func actionItem(_ title: String, _ action: Selector, key: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
     }
 
-    /// G218 — swaps the traces block for the current one, right after the header and its separator.
-    fileprivate func refreshTraceItems(in menu: NSMenu) {
-        for item in menu.items where item.tag == Self.traceTag { menu.removeItem(item) }
-        insertTraceItems(in: menu, at: min(2, menu.items.count))
+    /// A quiet line under the mood: disabled, in the menu's small size, so it reads as a caption and never a choice.
+    static func secondaryLine(_ text: String) -> NSMenuItem {
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        item.attributedTitle = NSAttributedString(string: text, attributes: [
+            .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        return item
     }
 
-    private func insertTraceItems(in menu: NSMenu, at index: Int) {
-        guard let traces = traceMenu() else { return }
+    /// Swaps the lines that must be true when the menu opens, not when it was last built: the export reminders
+    /// (before the status block's end), then the traces block and the keep-awake group (after it).
+    fileprivate func refreshLiveItems(in menu: NSMenu) {
+        let tags: Set<Int> = [Self.exportWaitTag, Self.traceTag, Self.keepAwakeTag]
+        for item in menu.items where tags.contains(item.tag) { menu.removeItem(item) }
+        guard let end = menu.items.firstIndex(where: { $0.tag == Self.statusEndTag }) else { return }
+        insertExportWaitItems(in: menu, at: end)
+        guard let after = menu.items.firstIndex(where: { $0.tag == Self.statusEndTag }).map({ $0 + 1 }) else { return }
+        let traces = insertTraceItems(in: menu, at: after)
+        insertKeepAwakeItems(in: menu, at: after + traces)
+    }
+
+    /// G243 — *Keep this Mac awake* ▸, always_on's items followed by a separator; nothing while it gives none.
+    @discardableResult
+    private func insertKeepAwakeItems(in menu: NSMenu, at index: Int) -> Int {
+        guard let built = keepAwakeItems?(), !built.isEmpty else { return 0 }
+        let items = built + [NSMenuItem.separator()]
+        for (offset, item) in items.enumerated() {
+            item.tag = Self.keepAwakeTag
+            menu.insertItem(item, at: index + offset)
+        }
+        return items.count
+    }
+
+    @discardableResult
+    private func insertTraceItems(in menu: NSMenu, at index: Int) -> Int {
+        guard let traces = traceMenu() else { return 0 }
         var items: [NSMenuItem] = []
         let line = NSMenuItem(title: Self.traceHeader(traces), action: nil, keyEquivalent: "")
         line.isEnabled = false
@@ -572,6 +603,7 @@ final class MenuBarManager: NSObject {
             item.tag = Self.traceTag
             menu.insertItem(item, at: index + offset)
         }
+        return items.count
     }
 
     /// "Recording traces", "Traces paused until 3:40 PM", "Traces paused until you resume".
@@ -597,7 +629,7 @@ final class MenuBarManager: NSObject {
         }
     }
 
-    /// "2 hours ago", or nil before the first Sleep (the line then says "never").
+    /// "2 hours ago", or nil before the first Sleep.
     private func relativeLastSleep() -> String? {
         guard let date = StatusSnapshot.parseDate(currentSnapshot?.lastSleepAt) else { return nil }
         let fmt = RelativeDateTimeFormatter()
@@ -605,26 +637,39 @@ final class MenuBarManager: NSObject {
         return fmt.localizedString(for: date, relativeTo: Date())
     }
 
-    private func nextSleepLine() -> String {
-        Self.nextSleepLine(StatusSnapshot.parseDate(currentSnapshot?.nextSleepAt))
+    private func sleepTimesLine() -> String {
+        Self.sleepTimesLine(last: relativeLastSleep(), next: StatusSnapshot.parseDate(currentSnapshot?.nextSleepAt))
     }
 
-    /// "Next sleep: Today, 3:00 AM": the day in the app's one day grammar (`RelativeDay`, DR-58) and the time in the
-    /// viewer's own clock style (it was a hand-spelled "today 3:00 AM" / "EEE h:mm a" until round 3).
-    nonisolated static func nextSleepLine(_ date: Date?, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
-                                          locale: Locale = .autoupdatingCurrent) -> String {
-        guard let date else { return Copy.MenuBar.nextSleep(day: nil, time: nil) }
+    /// "Slept 2 hours ago · next Tomorrow, 3:00 AM": the day in the app's one day grammar (`RelativeDay`, DR-58) and
+    /// the time in the viewer's own clock style.
+    nonisolated static func sleepTimesLine(last: String?, next date: Date?, now: Date = Date(),
+                                           calendar: Calendar = .autoupdatingCurrent,
+                                           locale: Locale = .autoupdatingCurrent) -> String {
+        guard let date else { return Copy.MenuBar.sleepTimes(last: last, nextDay: nil, nextTime: nil) }
         let day = RelativeDay.phrase(ISODay.today(now: date, calendar: calendar),
                                      today: ISODay.today(now: now, calendar: calendar), locale: locale)
         var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar)
         style.timeZone = calendar.timeZone
-        return Copy.MenuBar.nextSleep(day: day, time: date.formatted(style))
+        return Copy.MenuBar.sleepTimes(last: last, nextDay: day, nextTime: date.formatted(style))
     }
 
     // MARK: - Actions
 
     @objc private func openApp() {
         onOpenApp?()
+    }
+
+    @objc private func openSleepPageAction() {
+        onOpenSleepPage?()
+    }
+
+    @objc private func searchAction() {
+        onSearch?()
+    }
+
+    @objc private func openQuestionsAction() {
+        onOpenQuestions?()
     }
 
     @objc private func runSleepAction() {
@@ -734,10 +779,8 @@ extension MenuBarManager: NSMenuDelegate {
     /// last rebuilt — AppKit calls this just before showing the menu.
     nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
         MainActor.assumeIsolated {
-            self.refreshExportWaitItems(in: menu)
-            // G218 — whether traces record is true when the menu opens, not when it was last rebuilt. Only the
-            // status item's own menu (a Pause submenu opening asks too, and has no traces block of its own).
-            if menu === self.statusItem?.menu { self.refreshTraceItems(in: menu) }
+            // Only the status item's own menu: a submenu opening asks too, and holds none of these lines.
+            if menu === self.statusItem?.menu { self.refreshLiveItems(in: menu) }
         }
     }
 }
