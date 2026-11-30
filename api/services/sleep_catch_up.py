@@ -27,7 +27,8 @@ history cannot say that a scheduled fire found nothing to read, nor that a fire 
 which in-memory scheduler state does not.
 
 **The settle.** A missed time is first *noticed*, then run one probe later (``SETTLE``) if it is still missed — so the
-catch-up never lands on login or the moment the lid opens. A gap between two probes longer than ``2 × PROBE_MINUTES``
+catch-up never lands on login or the moment the lid opens. The settle is awake time (``SLEPT_IN_SETTLE_S``): a machine
+that slept again in between starts it over, so a run never begins in one of a closed laptop's few-second wakes. A gap between two probes longer than ``2 × PROBE_MINUTES``
 means the Mac slept (or the process just started), and the settle starts again.
 
 **Rails.** A catch-up is a scheduled run: ``user_triggered=False`` (ruling 4/4b — a plan only through the person's
@@ -83,7 +84,13 @@ RETRY_WINDOW = timedelta(hours=6)
 
 # In-memory, per bank: the last probe's wall time (a long gap = the Mac slept) and the missed time noticed, with when.
 _last_probe: dict[str, datetime] = {}
-_noticed: dict[str, tuple[datetime, datetime]] = {}
+_noticed: dict[str, tuple] = {}     # (the missed time, when it was noticed, the machine's clocks then)
+#: The settle must be awake time (2026-11-30, G243): a closed laptop wakes for a few seconds every few minutes, and a
+#: run that started in such a wake read in slices (one batch of one conversation took 17 hours, and reads that lost the
+#: network were paid for). More sleep than this between noticing a missed time and running it starts the settle again,
+#: so a catch-up begins only on a machine that stayed awake for the whole settle: one a person is using, or one that
+#: Caffeinate (``keep_awake``) holds.
+SLEPT_IN_SETTLE_S = 5
 
 
 def _now() -> datetime:
@@ -398,7 +405,7 @@ async def probe(settings) -> None:
     (``sleep_scheduler.follow_active_bank``), but a probe still in flight, or a switch that came by another path, must
     never catch a bank set to ``manual`` (or ``after_import``, which has no due times) up on another bank's 03:00. A demo bank is never read on a schedule
     (`demo_guard`)."""
-    from api.services import bank_registry, demo_guard, sleep_cycle, sleep_debt, sleep_scheduler
+    from api.services import bank_registry, demo_guard, machine_state, sleep_cycle, sleep_debt, sleep_scheduler
 
     bank_registry.unpin()   # G183(d): the bank active now, whatever context registered this job
     memory_path = settings.memory_path
@@ -423,11 +430,16 @@ async def probe(settings) -> None:
         return
     seen = _noticed.get(key)
     if woke or seen is None or seen[0] != due:
-        _noticed[key] = (due, now)       # the settle starts: run on a later probe if still missed
+        _noticed[key] = (due, now, machine_state.mark())   # the settle starts: run on a later probe if still missed
         what = "was refused by a write still in progress — trying again" if retry else "was missed — catching up"
         logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run {what} after a short settle")
         return
     if now - seen[1] < SETTLE:
+        return
+    if len(seen) > 2 and machine_state.slept_s(seen[2]) > SLEPT_IN_SETTLE_S:
+        _noticed[key] = (due, now, machine_state.mark())
+        logger.info(f"Scheduled sleep: this machine slept again before the {_local_hhmm(due)} run could start — "
+                    "it runs once the machine stays awake")
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # never stack; whatever is reading may cover it, else the next probe

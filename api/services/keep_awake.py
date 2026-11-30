@@ -392,14 +392,43 @@ def on_wake(settings) -> bool:
         return False
 
 
+_tick_mark = None                 # the machine's clocks at the wake watch's last look
+_last_woke: float | None = None   # wall clock: when the wake watch last saw that the machine had slept
+
+
 def _wake_watch(settings) -> None:
-    last = time.time()
+    """Sleep is measured by the two machine clocks (``machine_state``), so a clock step is never read as one."""
+    global _tick_mark, _last_woke
+    from api.services import machine_state
+
+    _tick_mark = machine_state.mark()
     while True:
         time.sleep(WAKE_TICK_S)
-        now = time.time()
-        gap, last = now - last, now
-        if gap > WOKE_GAP_S and on_wake(settings):
-            logger.info("Caffeinate: woke after %ds asleep with Sleep due; holding awake", int(gap))
+        slept = machine_state.slept_s(_tick_mark)
+        _tick_mark = machine_state.mark()
+        if slept > WOKE_GAP_S:
+            _last_woke = time.time()
+            if on_wake(settings):
+                logger.info("Caffeinate: woke after %ds asleep with Sleep due; holding awake", int(slept))
+
+
+#: A scheduled run does not start this soon after the machine woke unless something holds it awake.
+JUST_WOKE_S = 120
+
+
+def just_woke(within_s: float = JUST_WOKE_S) -> bool:
+    """The machine slept moments ago (the watch saw it, or it has not looked yet since the wake)."""
+    from api.services import machine_state
+
+    if _tick_mark is not None and machine_state.slept_s(_tick_mark) > WOKE_GAP_S:
+        return True
+    return _last_woke is not None and time.time() - _last_woke < within_s
+
+
+def may_start_scheduled() -> bool:
+    """False in a wake that will not last: the machine only just woke and nothing holds it awake. The schedule's own
+    timer then leaves its time to the catch-up, which runs it once the machine stays awake."""
+    return holding() or not just_woke()
 
 
 def register(scheduler, settings) -> None:
@@ -461,7 +490,8 @@ def snapshot(settings=None) -> dict:
 
 
 def reset_for_tests() -> None:
-    global _since, _capped, _last_state
+    global _since, _capped, _last_state, _tick_mark, _last_woke
+    _tick_mark, _last_woke = None, None
     with _lock:
         _drop("test")
         _runs.clear()
