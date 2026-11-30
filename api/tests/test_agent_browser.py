@@ -232,3 +232,10 @@ def test_cicada_s_own_agent_reads_through_it_when_it_is_in_use(home):
     assert harness_questions.default_browse().harness_env == launcher.harness_env()
     agent_browser.set_for_agents(False)
     assert harness_questions.default_browse().harness_env == {}
+
+
+def test_antigravity_gets_the_line_in_its_own_shape(tmp_path, home):
+    _set_up(home)
+    out, _ = _hook(tmp_path, home, harness="antigravity", reply={"additionalContext": "", "reason": "none"})
+    message = json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert message.startswith("Browser: ") and f"BU_CDP_URL={launcher.address()}" in message
