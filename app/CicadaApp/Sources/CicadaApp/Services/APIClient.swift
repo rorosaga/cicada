@@ -4494,6 +4494,50 @@ actor APIClient {
         let _: Answer = try await post("/devices/\(encodedID(id))/update")
     }
 
+    /// `POST /devices/setup/check {device}` (2026-11-30, master token only): `nil` probes this server now and answers
+    /// 200 `{setup}` (returned); a computer's id keeps the press and answers 202 `{requestedAt}` (nil returned).
+    /// 409 `{code, detail}` says why not, in words.
+    func requestSetupCheck(device: String?) async throws -> MachineSetup? {
+        let data = try await post("/devices/setup/check", body: ["device": device ?? NSNull()])
+        struct Answer: Decodable { let setup: MachineSetup? }
+        return (try? decoder.decode(Answer.self, from: data))?.setup
+    }
+
+    /// `PUT /devices/{id}/keys/{provider}` (master token only): `{"from": "main"}` gives that computer the key this one
+    /// uses; `{"key": …}` a different one. 202 `{requestedAt}`; 409 / 422 carry `detail`. The key is sent once and never
+    /// kept, echoed or logged here.
+    func putDeviceKey(id: String, provider: String, from main: Bool, key: String?) async throws {
+        struct Answer: Decodable { let requestedAt: String? }
+        let body: [String: Any] = main ? ["from": "main"] : ["key": key ?? ""]
+        let _: Answer = try await put("/devices/\(encodedID(id))/keys/\(encodedID(provider))", body: body)
+    }
+
+    /// `DELETE /devices/{id}/keys/{provider}` (master token only): 202 `{requestedAt}`.
+    func deleteDeviceKey(id: String, provider: String) async throws {
+        _ = try await delete("/devices/\(encodedID(id))/keys/\(encodedID(provider))")
+    }
+
+    /// `GET /sync/keys-managed` — on THIS computer, whether the main machine may change its API keys.
+    func fetchKeysManaged() async throws -> Bool {
+        struct Answer: Decodable { let on: Bool }
+        let answer: Answer = try await get("/sync/keys-managed", timeout: Self.refreshTimeout)
+        return answer.on
+    }
+
+    /// `PUT /sync/keys-managed {on}` — turn "main may manage my keys" on or off on THIS computer.
+    func setKeysManaged(_ on: Bool) async throws -> Bool {
+        struct Answer: Decodable { let on: Bool }
+        let answer: Answer = try await put("/sync/keys-managed", body: ["on": on])
+        return answer.on
+    }
+
+    /// The API-key providers Plans & keys lists (`byok-<provider>` cards of `GET /connections`), for the key picker.
+    func fetchKeyProviders() async throws -> [MachineKeyProvider] {
+        try await fetchConnections().compactMap { card in
+            card.id.hasPrefix("byok-") ? MachineKeyProvider(id: String(card.id.dropFirst(5)), label: card.label) : nil
+        }
+    }
+
     /// `PUT /sources/catch-up` (G229) — the app's readers' catch-up after it was closed, its whole word each time;
     /// the answer is this machine's view, counted from the bank. A demo memory answers 409 (no reader reads into one).
     func putCatchUp(_ report: AwaySyncReport) async throws -> MachineAwaySync? {

@@ -163,6 +163,9 @@ final class Store {
     var reach: BackendReach = .up
     /// Latest `event: sleep` payload; SleepViewModel observes this.
     var sleepEvent: SleepEventPayload?
+    /// 2026-11-30 — counts `event: devices` pushes (a machine's link changed). The Sleep page reads `/devices/status`
+    /// again whenever it moves; the poll stays as the fallback.
+    private(set) var devicesTick = 0
 
     /// G125 R2 / Track I T5 — true while the `IntakeRouter` has a sniff, an
     /// import or a background job in flight (its request counter owns this
@@ -542,6 +545,8 @@ final class Store {
 
     /// Merge a live `event: sleep` payload into the status snapshot without
     /// waiting for the next `/status` fetch.
+    func applyDevicesEvent() { devicesTick &+= 1 }
+
     func applySleepEvent(_ event: SleepEventPayload) {
         let previous = sleepEvent
         sleepEvent = event

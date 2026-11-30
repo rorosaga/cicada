@@ -2778,6 +2778,25 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   line), DR-38, DR-40, DR-41, DR-59 and DR-81 (no fold; nothing drawn when there is nothing); no new pattern, no new
   motion. Copy in `Copy+MemoryHome.swift` (provider-neutral: a
   device is the name the person gave it). `HomeStripTests`.
+  **Live link, setup and keys (2026-11-30, app slice of G212; DR-9, DR-37, DR-40, DR-59, DR-61, DR-75).** `linkState`
+  (`connected` | `reconnecting` | `offline` | `idle`; an older backend sends none and `connected` stands for it) drives the
+  light: reconnecting is an amber ring half filled (`MachineLight`; a glyph, no motion, so Reduce Motion needs nothing) and
+  says "reconnecting"; offline says "offline, last seen <time>"; a phone's `idle` stays grey, "last sent <time>", never
+  offline; the main chip adds "reconnecting to the relay" while `relay == "reconnecting"`. The push is `event: devices`
+  (`SyncEngine.handle` → `Store.applyDevicesEvent`, a counter); the Sleep page reloads `/devices/status` when it moves, and
+  the 30 s poll (5 s while a check or a key change is open) stays the fallback. The detail then shows, below Show its queue,
+  **`MachineSetupPanel`** (Plans, Agents, GitHub from `setup.items`, each "label · state in words"; a `command` fix is a
+  monospaced copyable box under "Run this on <name>", never run by the app; an `open` fix is Connect, main machine only,
+  routed to the GitHub source's page; one Check again for the panel, main machine only, `POST /devices/setup/check`:
+  200 replaces the server's panel, 202 shows "Checking…" while `checkRequestedAt` is set, a 409's `detail` shown as it
+  came) and **`MachineKeysPanel`** (one line per `keys.items`: "<label> · Same key as <main>" / "Own key ····ab12" /
+  "Sending…" / "Removing…"; `refused` as "<label> refused this key. Nothing was saved."; on another computer's detail,
+  main machine only, Add a key, Replace and Remove (confirmed), each a choice of "Use <main>'s key" (offered only when
+  the main machine holds one) or a pasted key in a `SecureField` that is cleared before the request leaves and never echoed
+  or logged; `managed == false` reads "<name> manages its own keys" with the actions gone; the server row lists its own
+  keys with a link to Settings' Plans & keys). On a copy's own detail `KeysManagedSwitch` is "<main> may manage my keys"
+  (`GET`/`PUT /sync/keys-managed`). Every press goes through `SleepViewModel` (`MachineOps`), none reaches `APIClient`
+  from Views/Sleep.
 
 **Sources page — v3 (owner 2026-10-19; supersedes v2's tile grid, G124, DS-3c).** The owner: *"The Sources page needs
 an urgent redesign. It has these graphs and stuff, and it's not intuitive … in two clicks I click on something, then I

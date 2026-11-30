@@ -66,5 +66,59 @@ extension Copy {
         }
         static func updaterChecked(_ ago: String) -> String { "Its updater last checked \(ago)" }
         static func detailLabel(_ name: String) -> String { "\(name), details" }
+    
+        // 2026-11-30 — the live link, the setup panel and the keys, per machine.
+        static let reconnecting = "reconnecting"
+        static let relayReconnecting = "reconnecting to the relay"
+        static func offlineSeen(_ ago: String) -> String { "offline, last seen \(ago)" }
+        static let mainFallback = "the main machine"
+        static let setupPlans = "Plans"
+        static let setupAgents = "Agents"
+        static let setupGitHub = "GitHub"
+        static let setupOK = "Connected"
+        static func setupNotConnected(_ name: String) -> String { "Not connected on \(name)" }
+        static func setupMissing(_ name: String) -> String { "Not installed on \(name)" }
+        static let setupNeedsFix = "Needs a fix"
+        static func setupThrough(_ main: String) -> String { "Through \(main)" }
+        static func setupChecked(_ ago: String) -> String { "Checked \(ago)" }
+        static let setupNotSaid = "Not reported yet"
+        static let checkAgain = "Check again"
+        static let checkAgainHelp = "Ask this computer what is set up on it now"
+        static let checking = "Checking…"
+        static let checkFailed = "Couldn't ask this computer to check."
+        static func runOn(_ name: String) -> String { "Run this on \(name)" }
+        static let connect = "Connect"
+        static let connectHelp = "Open the source that connects it"
+        // Keys.
+        static let keysHeading = "API keys"
+        static let keyNone = "No API keys"
+        static func keyLineMain(_ label: String, hint: String?) -> String {
+            hint.map { "\(label) · Key \($0)" } ?? label
+        }
+        static func keyLineSame(_ label: String, main: String) -> String { "\(label) · Same key as \(main)" }
+        static func keyLineOwn(_ label: String, hint: String?) -> String {
+            hint.map { "\(label) · Own key \($0)" } ?? "\(label) · Own key"
+        }
+        static func keyLineWaiting(_ label: String, _ word: String) -> String { "\(label) · \(word)" }
+        static let keySending = "Sending…"
+        static let keyRemoving = "Removing…"
+        static func keyRefused(_ label: String) -> String { "\(label) refused this key. Nothing was saved." }
+        static func manageOwn(_ name: String) -> String { "\(name) manages its own keys" }
+        static func mayManage(_ main: String) -> String { "\(main) may manage my keys" }
+        static let keysManagedFailed = "Couldn't change this."
+        static let addKey = "Add a key"
+        static let addKeyHelp = "Give this computer an API key"
+        static let replaceKey = "Replace"
+        static let removeKey = "Remove"
+        static func removeKeyAsk(_ label: String, _ name: String) -> String { "Remove the \(label) key from \(name)?" }
+        static let cancel = "Cancel"
+        static let provider = "Provider"
+        static func useMainKey(_ main: String) -> String { "Use \(main)'s key" }
+        static let pasteAnother = "Paste another"
+        static let pasteField = "Paste the key"
+        static let sendKey = "Send"
+        static let sendKeyHelp = "The key goes to that computer, which checks it with its provider before saving it"
+        static let keyChangeFailed = "Couldn't send this to that computer."
+        static let plansAndKeysHelp = "Open this computer's keys in Settings"
     }
 }

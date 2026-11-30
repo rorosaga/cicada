@@ -58,6 +58,129 @@ struct MachineAwake: Codable, Equatable {
     var isWarning: Bool { level == "warn" }
 }
 
+/// 2026-11-30 — one thing set up (or not) on a machine (`setup.items` on a `/devices/status` row): a plan sign-in
+/// (`engine`), an agent and its hooks (`agent`), GitHub (`integration`). Never an account, an email, a key or a path.
+struct MachineSetupItem: Codable, Equatable, Identifiable {
+    var id: String
+    var kind: String
+    var label: String
+    /// `ok` | `not_connected` | `missing` | `needs_fix` | `through_main`; anything else reads as `needs_fix`.
+    var state: String
+    var fix: Fix?
+
+    /// `command` (a line to run on that computer; the app never runs it), `open` (a Settings pane on the main machine;
+    /// today `settings.github`) or `check_again`.
+    struct Fix: Codable, Equatable {
+        var kind: String
+        var command: String?
+        var target: String?
+        init(kind: String, command: String? = nil, target: String? = nil) {
+            self.kind = kind; self.command = command; self.target = target
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+            command = try? c.decodeIfPresent(String.self, forKey: .command)
+            target = try? c.decodeIfPresent(String.self, forKey: .target)
+        }
+    }
+
+    init(id: String, kind: String, label: String, state: String, fix: Fix? = nil) {
+        self.id = id; self.kind = kind; self.label = label; self.state = state; self.fix = fix
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "integration"
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? id
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? "needs_fix"
+        fix = try? c.decodeIfPresent(Fix.self, forKey: .fix)
+    }
+}
+
+/// 2026-11-30 — what is set up on a machine; nil on a phone, on a computer that has not said it yet, and on an older
+/// backend. `checkRequestedAt` is set while a press of Check again is open on a computer.
+struct MachineSetup: Codable, Equatable {
+    var items: [MachineSetupItem]
+    var checkedAt: String?
+    var checkRequestedAt: String?
+
+    init(items: [MachineSetupItem] = [], checkedAt: String? = nil, checkRequestedAt: String? = nil) {
+        self.items = items; self.checkedAt = checkedAt; self.checkRequestedAt = checkRequestedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // One item in a shape nobody expects is dropped, never the whole panel.
+        items = (try? c.decodeIfPresent([MachineLossy<MachineSetupItem>].self, forKey: .items))?.compactMap(\.value) ?? []
+        checkedAt = try? c.decodeIfPresent(String.self, forKey: .checkedAt)
+        checkRequestedAt = try? c.decodeIfPresent(String.self, forKey: .checkRequestedAt)
+    }
+}
+
+/// 2026-11-30 — one API-key provider on a machine's `keys.items`: never a key, a hint (the last four) and whether it is
+/// the main machine's own key (a salted fingerprint compared on the server). `waiting` is `set` or `remove` while a
+/// change is on its way to that computer.
+struct MachineKeyItem: Codable, Equatable, Identifiable {
+    var provider: String
+    var label: String
+    var hint: String?
+    var sameAsMain: Bool?
+    var verifiedAt: String?
+    var waiting: String?
+
+    var id: String { provider }
+
+    init(provider: String, label: String, hint: String? = nil, sameAsMain: Bool? = nil, verifiedAt: String? = nil,
+         waiting: String? = nil) {
+        self.provider = provider; self.label = label; self.hint = hint; self.sameAsMain = sameAsMain
+        self.verifiedAt = verifiedAt; self.waiting = waiting
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try c.decode(String.self, forKey: .provider)
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? provider
+        hint = try? c.decodeIfPresent(String.self, forKey: .hint)
+        sameAsMain = try? c.decodeIfPresent(Bool.self, forKey: .sameAsMain)
+        verifiedAt = try? c.decodeIfPresent(String.self, forKey: .verifiedAt)
+        waiting = try? c.decodeIfPresent(String.self, forKey: .waiting)
+    }
+}
+
+/// 2026-11-30 — a machine's API keys as it said them; nil on a phone, before a computer has said, and on an older
+/// backend. `managed`: nil on the server's own row, false when that computer manages its own keys; `refused`: the
+/// providers whose key that computer's own provider check refused (nothing was saved).
+struct MachineKeys: Codable, Equatable {
+    var managed: Bool?
+    var items: [MachineKeyItem]
+    var refused: [String]
+
+    init(managed: Bool? = nil, items: [MachineKeyItem] = [], refused: [String] = []) {
+        self.managed = managed; self.items = items; self.refused = refused
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        managed = try? c.decodeIfPresent(Bool.self, forKey: .managed)
+        items = (try? c.decodeIfPresent([MachineLossy<MachineKeyItem>].self, forKey: .items))?.compactMap(\.value) ?? []
+        refused = (try? c.decodeIfPresent([String].self, forKey: .refused)) ?? []
+    }
+}
+
+/// One API-key provider the picker offers (the `byok-<provider>` cards of Plans & keys).
+struct MachineKeyProvider: Equatable, Identifiable {
+    let id: String
+    let label: String
+}
+
+/// An element that decodes or is nil, so one bad row never fails its list.
+struct MachineLossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
 struct MachineStatus: Codable, Equatable, Identifiable {
     /// nil for this server.
     var deviceId: String?
@@ -92,25 +215,34 @@ struct MachineStatus: Codable, Equatable, Identifiable {
     var updateRequestedAt: String?
     var syncedAt: String?
     var awake: MachineAwake?
+    /// 2026-11-30 (additive; an older backend sends none): the live link (`connected` | `reconnecting` | `offline` |
+    /// `idle`), on the server's row whether its relay link runs (`connected` | `reconnecting`; nil when none), what is
+    /// set up on the machine, and its API keys.
+    var linkState: String?
+    var relay: String?
+    var setup: MachineSetup?
+    var keys: MachineKeys?
 
     var id: String { deviceId ?? "server" }
 
     enum CodingKeys: String, CodingKey {
         case deviceId = "id", name, role, connected, how, lastSeenAt, queue, current, catchUp
         case home, keepsCopy, behind, unsent, revoked
-        case kind, build, update, updateRequestedAt, syncedAt, awake
+        case kind, build, update, updateRequestedAt, syncedAt, awake, linkState, relay, setup, keys
     }
 
     init(deviceId: String?, name: String, role: String = "device", connected: Bool, how: String?,
          lastSeenAt: String? = nil, queue: Int, current: Bool = false, catchUp: MachineAwaySync? = nil,
          home: Bool = false, keepsCopy: Bool = false, behind: Int? = nil, unsent: Int? = nil, revoked: Bool = false,
          kind: String? = nil, build: MachineBuild? = nil, update: String? = nil, updateRequestedAt: String? = nil,
-         syncedAt: String? = nil, awake: MachineAwake? = nil) {
+         syncedAt: String? = nil, awake: MachineAwake? = nil, linkState: String? = nil, relay: String? = nil,
+         setup: MachineSetup? = nil, keys: MachineKeys? = nil) {
         self.deviceId = deviceId; self.name = name; self.role = role; self.connected = connected; self.how = how
         self.lastSeenAt = lastSeenAt; self.queue = queue; self.current = current; self.catchUp = catchUp
         self.home = home; self.keepsCopy = keepsCopy; self.behind = behind; self.unsent = unsent; self.revoked = revoked
         self.kind = kind; self.build = build; self.update = update; self.updateRequestedAt = updateRequestedAt
         self.syncedAt = syncedAt; self.awake = awake
+        self.linkState = linkState; self.relay = relay; self.setup = setup; self.keys = keys
     }
 
     init(from decoder: Decoder) throws {
@@ -136,6 +268,10 @@ struct MachineStatus: Codable, Equatable, Identifiable {
         updateRequestedAt = try? c.decodeIfPresent(String.self, forKey: .updateRequestedAt)
         syncedAt = try? c.decodeIfPresent(String.self, forKey: .syncedAt)
         awake = try? c.decodeIfPresent(MachineAwake.self, forKey: .awake)
+        linkState = try? c.decodeIfPresent(String.self, forKey: .linkState)
+        relay = try? c.decodeIfPresent(String.self, forKey: .relay)
+        setup = try? c.decodeIfPresent(MachineSetup.self, forKey: .setup)
+        keys = try? c.decodeIfPresent(MachineKeys.self, forKey: .keys)
     }
 
     /// A phone: it speaks only when it sends, so it is never "offline" and never "behind".
@@ -176,15 +312,36 @@ enum MachinesStrip {
     }
 
     /// The light's three states. Never the accent, never alone (`help` says it in words).
-    enum Light: Equatable { case ok, attention, quiet }
+    enum Light: Equatable { case ok, attention, quiet, reconnecting }
+
+    /// The live link in four words (`linkState`); an older backend sends none and `connected` stands for it (a phone
+    /// that is not connected is `idle`, never offline).
+    enum Link: Equatable { case connected, reconnecting, offline, idle }
+
+    static func link(_ machine: MachineStatus) -> Link {
+        switch machine.linkState {
+        case "connected": return .connected
+        case "reconnecting": return .reconnecting
+        case "offline": return .offline
+        case "idle": return .idle
+        default: return machine.connected ? .connected : (machine.isPhone ? .idle : .offline)
+        }
+    }
 
     /// Grey: not heard from, removed, or a phone that has not sent lately (a phone is never "offline": it speaks only
     /// when it sends). Amber: heard from and behind a version, syncing, copy behind, holding conversations it has not
     /// sent, or (the main machine) Caffeinate cannot keep it awake. Green: heard from and nothing to say.
     static func light(_ machine: MachineStatus) -> Light {
-        guard machine.connected, !machine.revoked else { return .quiet }
+        guard !machine.revoked else { return .quiet }
+        switch link(machine) {
+        case .reconnecting: return .reconnecting
+        case .offline, .idle: return .quiet
+        case .connected: break
+        }
+        // An older backend's `connected: false` still reads as grey; `linkState` wins whenever it is sent.
+        guard machine.linkState != nil || machine.connected else { return .quiet }
         let syncing = machine.catchUp?.isReading == true
-        let attention = syncing || (machine.behind ?? 0) > 0 || (machine.unsent ?? 0) > 0
+        let attention = syncing || (machine.behind ?? 0) > 0 || (machine.unsent ?? 0) > 0 || relayReconnecting(machine)
             || (!machine.isPhone && machine.updateState == .behind) || machine.awake?.isWarning == true
         return attention ? .attention : .ok
     }
@@ -192,11 +349,16 @@ enum MachinesStrip {
     /// The light in one phrase, lower case: what `.help`, VoiceOver and the detail lead with. The first reason only.
     static func statusWord(_ machine: MachineStatus, now: Date = Date()) -> String {
         switch light(machine) {
+        case .reconnecting:
+            return Copy.Machines.reconnecting
         case .quiet:
             if machine.revoked { return Copy.Machines.removedWord }
             if machine.isPhone {
                 guard let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }) else { return Copy.Machines.neverSent }
                 return Copy.Machines.lastSent(SleepEyebrow.ago(seen, now: now))
+            }
+            if machine.linkState == "offline", let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }) {
+                return Copy.Machines.offlineSeen(SleepEyebrow.ago(seen, now: now))
             }
             return Copy.Machines.offline
         case .attention:
@@ -205,11 +367,15 @@ enum MachinesStrip {
             if let behind = machine.behind, behind > 0 { return Copy.Machines.changesBehind(behind) }
             if let unsent = machine.unsent, unsent > 0 { return Copy.Machines.notSentYet(unsent) }
             if let words = machine.awake?.words, machine.awake?.isWarning == true { return words.lowercasedFirst }
+            if relayReconnecting(machine) { return Copy.Machines.relayReconnecting }
             return Copy.Machines.online
         case .ok:
             return !machine.isPhone && machine.updateState == .current ? Copy.Machines.onlineCurrent : Copy.Machines.online
         }
     }
+
+    /// The main machine's own link to the relay is down for a moment (`relay` on the server's row).
+    static func relayReconnecting(_ machine: MachineStatus) -> Bool { machine.role == "server" && machine.relay == "reconnecting" }
 
     /// Whether the machine is the main one (it runs consolidation): the backend names the home; an older one does not,
     /// and then the server is it. The chip says it in the word "main".
@@ -234,9 +400,10 @@ enum MachinesStrip {
         if let behind = machine.behind, behind > 0 { add(Copy.Machines.changesBehind(behind)) }
         if let unsent = machine.unsent, unsent > 0 { add(Copy.Machines.notSentYet(unsent)) }
         if machine.queue > 0 { add(Copy.Machines.waiting(machine.queue)) }
+        if relayReconnecting(machine) { add(Copy.Machines.relayReconnecting) }
         if machine.revoked { add(Copy.Machines.removedFact) }
         else if machine.role != "server", !machine.isPhone {
-            if let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }) {
+            if let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }), !(machine.linkState == "offline" && light(machine) == .quiet) {
                 add(machine.connected ? Copy.Machines.heardFrom(SleepEyebrow.ago(seen, now: now))
                                       : Copy.Machines.lastHeardFrom(SleepEyebrow.ago(seen, now: now)))
             } else if !machine.connected {
@@ -321,5 +488,82 @@ enum MachinesStrip {
     static func episodes(_ all: [EpisodeQueueItem], machine: MachineStatus?) -> [EpisodeQueueItem] {
         guard let machine else { return all }
         return all.filter(machine.owns)
+    }
+
+    // MARK: Setup per machine (2026-11-30)
+
+    /// A setup item's state, any word the backend sends outside the five reading as `needs_fix`.
+    enum SetupState: String { case ok, notConnected = "not_connected", missing, needsFix = "needs_fix", throughMain = "through_main" }
+
+    static func setupState(_ item: MachineSetupItem) -> SetupState { SetupState(rawValue: item.state) ?? .needsFix }
+
+    /// "Connected", "Not connected on <name>", "Not installed on <name>", "Needs a fix", "Through <main>".
+    static func setupWords(_ item: MachineSetupItem, machine: MachineStatus, in machines: [MachineStatus]) -> String {
+        switch setupState(item) {
+        case .ok: return Copy.Machines.setupOK
+        case .notConnected: return Copy.Machines.setupNotConnected(displayName(machine))
+        case .missing: return Copy.Machines.setupMissing(displayName(machine))
+        case .needsFix: return Copy.Machines.setupNeedsFix
+        case .throughMain:
+            return Copy.Machines.setupThrough(machines.first { isHome($0, in: machines) }.map(displayName) ?? Copy.Machines.mainFallback)
+        }
+    }
+
+    /// The panel's three groups, in order, empty ones left out: Plans (engine), Agents and GitHub (integration).
+    static func setupGroups(_ setup: MachineSetup) -> [(title: String, items: [MachineSetupItem])] {
+        [(Copy.Machines.setupPlans, setup.items.filter { $0.kind == "engine" }),
+         (Copy.Machines.setupAgents, setup.items.filter { $0.kind == "agent" }),
+         (Copy.Machines.setupGitHub, setup.items.filter { $0.kind != "engine" && $0.kind != "agent" })].filter { !$0.items.isEmpty }
+    }
+
+    static func checkedLine(_ setup: MachineSetup, now: Date = Date()) -> String? {
+        setup.checkedAt.flatMap { InboxAge.date($0) }.map { Copy.Machines.setupChecked(SleepEyebrow.ago($0, now: now)) }
+    }
+
+    /// The panel's one button: only on the main machine (it holds the master token), never for a phone or a removed one.
+    static func canCheckSetup(_ machine: MachineStatus, in machines: [MachineStatus]) -> Bool {
+        isMainHere(machines) && !machine.isPhone && !machine.revoked
+    }
+
+    // MARK: Keys per machine (2026-11-30)
+
+    /// "····ab12" from a hint the backend sends as the last four (or already dotted).
+    static func hintText(_ hint: String?) -> String? {
+        guard let hint, !hint.isEmpty else { return nil }
+        let tail = hint.trimmingCharacters(in: CharacterSet(charactersIn: "·…. "))
+        return "····" + tail
+    }
+
+    /// One line per provider: "<label> · Same key as <main>", "<label> · Own key ····ab12", or the change on its way.
+    static func keyLine(_ item: MachineKeyItem, machine: MachineStatus, in machines: [MachineStatus]) -> String {
+        let main = machines.first { isHome($0, in: machines) }.map(displayName) ?? Copy.Machines.mainFallback
+        if machine.role == "server" { return Copy.Machines.keyLineMain(item.label, hint: hintText(item.hint)) }
+        switch item.waiting {
+        case "set": return Copy.Machines.keyLineWaiting(item.label, Copy.Machines.keySending)
+        case "remove": return Copy.Machines.keyLineWaiting(item.label, Copy.Machines.keyRemoving)
+        default: break
+        }
+        if item.sameAsMain == true { return Copy.Machines.keyLineSame(item.label, main: main) }
+        return Copy.Machines.keyLineOwn(item.label, hint: hintText(item.hint))
+    }
+
+    /// "<label> refused this key. Nothing was saved." for each provider in `keys.refused`; `labels` maps a provider id.
+    static func refusedLines(_ keys: MachineKeys, labels: [String: String]) -> [String] {
+        keys.refused.map { p in Copy.Machines.keyRefused(labels[p] ?? keys.items.first { i in i.provider == p }?.label ?? p) }
+    }
+
+    /// Whether the main machine may change this computer's keys from here: master token only, a computer, that said its
+    /// keys and does not manage them itself.
+    static func keyActions(_ machine: MachineStatus, in machines: [MachineStatus]) -> KeyActions {
+        guard isMainHere(machines), !machine.isPhone, !machine.revoked, !isHome(machine, in: machines),
+              let keys = machine.keys else { return .hidden }
+        return keys.managed == false ? .selfManaged : .available
+    }
+
+    enum KeyActions: Equatable { case hidden, selfManaged, available }
+
+    /// Whether any press is still on its way (a key change, a setup check): the page asks again sooner meanwhile.
+    static func hasOpenPress(_ machines: [MachineStatus]) -> Bool {
+        machines.contains { $0.setup?.checkRequestedAt != nil || ($0.keys?.items.contains { $0.waiting != nil } ?? false) }
     }
 }
