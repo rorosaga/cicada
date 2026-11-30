@@ -665,6 +665,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /connections/{connection_id}/key": (OUTSIDE, None),
     "PUT /connections/{connection_id}/prefs": (OUTSIDE, None),
     "PUT /reading/settings": (OUTSIDE, None),
+    "PUT /agents/browser": (OUTSIDE, None),    # ROR-162: $CICADA_HOME/agent-browser.json, never the bank
     "POST /reading/asks": (ADMITTED, "api.services.reading_service.ask"),
     "DELETE /reading/asks/{url_hash}": (OUTSIDE, None),
     "PUT /remote/settings": (OUTSIDE, None),

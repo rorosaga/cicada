@@ -232,6 +232,13 @@ re-checks it on a schedule and agents check it before answering about the thing.
   one-tap yes before Cicada trusts it, draws their picture from it or re-checks
   it. Never a link guessed from a name.
 
+## A browser for agents
+When the person has set one up, a Chrome kept only for agents runs at
+`http://127.0.0.1:9230`: drive it with browser-harness (`BU_CDP_URL` is set for
+you in Claude Code) and it never asks them to allow debugging. It is signed in
+only to the sites they chose; if it does not answer, start it with
+`cicada-agent-browser` (the start-of-session note names the full command).
+
 ## Memory directory layout (read-only orientation)
     <memory root>/            ~/cicada/memory unless CICADA_MEMORY_PATH names another
       banks.yaml              which bank is active

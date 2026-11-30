@@ -6,10 +6,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from api.config import Settings, get_settings
 from api.models.schemas import AgentLiveResponse, AgentSetupResponse, AgentWiringResponse
-from api.services import agent_live, agent_wiring
+from api.services import agent_browser, agent_live, agent_wiring
 
 router = APIRouter()
 
@@ -37,6 +38,26 @@ def live() -> AgentLiveResponse:
     """Round 4 C8: the live ✓. Engine-free, subprocess-free, never persisted —
     see api/services/agent_live.py for the three signals and the one rule."""
     return AgentLiveResponse(**agent_live.snapshot(home=Path.home()))
+
+
+@router.get("/agents/browser")
+def browser() -> dict:
+    """ROR-162: the browser kept only for agents — is it set up, does its port answer, do agents use it by default,
+    the command that starts it and the sites agents read with where to sign in to each. Asks the loopback port and
+    nothing else; **never starts it** (the app's click or an agent's shell runs the launcher). Not a Store domain."""
+    return agent_browser.status()
+
+
+class AgentBrowserChange(BaseModel):
+    for_agents: bool = Field(alias="forAgents")
+
+
+@router.put("/agents/browser")
+def browser_change(change: AgentBrowserChange) -> dict:
+    """The person's switch: do agents use the browser kept for them by default (``BU_CDP_URL`` in each new Claude Code
+    session, Cicada's own agent's signed-in reads)? On unless turned off."""
+    agent_browser.set_for_agents(change.for_agents)
+    return agent_browser.status()
 
 
 @router.get("/providers")

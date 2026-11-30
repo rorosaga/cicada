@@ -39,6 +39,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let relay = SettingsRowID("relay")
     // Agents → Command-line tool (G180, TODO ruling 21; on General's Setup card until the Hyrum audit's B11)
     static let commandLineTool = SettingsRowID("commandLineTool")
+    // Agents → Browser for agents (ROR-162, G250)
+    static let agentBrowser = SettingsRowID("agentBrowser")
     // General → Getting to know Cicada (G152, G117 round 4)
     static let guidedTour = SettingsRowID("guidedTour")
     static let demoMemory = SettingsRowID("demoMemory")
