@@ -545,6 +545,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),
+    "POST /sources/chat-follow/{key}/extend": (HELD, None),
     "PUT /sources/chat-follow/allow-all": (HELD, None),            # a history ask reads in the background (per write)
     # Ruling 47a: the sign-in steps and the log-out write only the session file outside every bank.
     "POST /sources/telegram/qr": (OUTSIDE, None),         # owner 2026-10-29: the QR connect, the same session file

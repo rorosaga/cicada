@@ -5,6 +5,8 @@ names of the person it is about. For an approved one the app matches those names
 against its own list and posts the one chat it found (``…/chat``), or says it found none or several (``…/unmatched``).
 The person can then pick the chat on the Followed list. ``…/stop`` ends a follow and keeps what was read.
 
+``…/extend`` gives a follow a new end (the question's lengths: today, 1 week, 1 month, a date, always).
+
 Every write is demo-gated, held under the bank's write admission and committed as the person's.
 """
 from __future__ import annotations
@@ -45,6 +47,10 @@ class FollowRow(CamelModel):
     messages: int | None = None
     stopped_at: str | None = None
     stopped_why: str | None = None
+    #: How long the person granted (``today`` | ``week`` | ``month`` | ``until`` | ``always``) and when it ends (ISO,
+    #: null for always); on a request that is following, approved or waiting for its chat.
+    duration: str | None = None
+    until: str | None = None
     #: The inbox question waiting for the person (``asked`` only), e.g. ``inbox/inbox-012.md``.
     item: str | None = None
     by: str | None = None
@@ -58,6 +64,13 @@ class FollowList(CamelModel):
 class FollowChat(CamelModel):
     id: str = Field(min_length=16, max_length=64)
     name: str | None = Field(None, max_length=200)
+
+
+class Extend(CamelModel):
+    #: ``today`` | ``week`` | ``month`` | ``until`` | ``always`` (the question's own lengths). ``until`` is the end the
+    #: app sends for ``today`` and ``until``: ISO 8601 with an offset.
+    duration: str
+    until: str | None = Field(None, max_length=64)
 
 
 class AllowAll(CamelModel):
@@ -135,6 +148,21 @@ async def stop(key: str, settings: Settings = Depends(get_settings)):
     if rec.get("source") == "telegram" and rec.get("conversation") and not rec.get("ticked_before"):
         telegram_account.set_consent(rec["conversation"], False)
     await _commit(settings.memory_path, paths, "Chat follow stopped")
+    return await run_in_threadpool(_list, settings.memory_path)
+
+
+@router.post("/sources/chat-follow/{key}/extend", response_model=FollowList, dependencies=_DEMO_GATE)
+@write_admission.route()
+async def extend(key: str, req: Extend, settings: Settings = Depends(get_settings)):
+    """Give a follow a new end, by the question's own lengths. For a request that is following, approved or waiting for
+    its chat; ``until`` without a future end time is refused (400)."""
+    try:
+        paths = await run_in_threadpool(chat_follow.extend, settings.memory_path, key, req.duration, req.until)
+    except chat_follow.FollowError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    await _commit(settings.memory_path, paths, "Chat follow extended")
     return await run_in_threadpool(_list, settings.memory_path)
 
 

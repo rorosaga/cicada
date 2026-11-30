@@ -7,7 +7,7 @@ from loguru import logger
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
                                 InboxResolveRequest, SettledCheck)
-from api.services import (evidence_window, inbox_service, inbox_wording, question_order, question_origin, same_name,
+from api.services import (chat_follow, evidence_window, inbox_service, inbox_wording, question_order, question_origin, same_name,
                           same_name_pick, source_check, sync_service, sync_ticker, which_one_file)
 
 router = APIRouter()
@@ -54,7 +54,9 @@ async def list_inbox(
                                                        # question's own file, which `inbox` already covers — the wire shape alone.
                                                        f"|{question_origin.SHAPE}"
                                                        # Ruling 83: `scopeEpisodes`, read from the question's own file.
-                                                       f"|{which_one_file.SHAPE}")
+                                                       f"|{which_one_file.SHAPE}"
+                                                       # G251: a chat question's short words, its service and its details.
+                                                       f"|{chat_follow.SHAPE}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop (inbox lag, 2026-10-17): the read parses every inbox file and the pages they name, and a

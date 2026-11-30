@@ -73,6 +73,7 @@ struct ChatFollowSection: View {
         ChatFollowRowView(row: row, unavailable: model.unavailable[row.source], error: model.errors[row.key],
                           busy: model.working.contains(row.key),
                           onStop: { Task { await model.stop(row) } },
+                          onExtend: { length, day in Task { await model.extend(row, length, picked: day) } },
                           onPick: { closing?(); picking = row },
                           onOpen: row.episode.map { episode in
                               { closing?(); provenance?.open(ReaderTarget(episode: episode)) }
@@ -110,6 +111,7 @@ struct ChatFollowRowView: View {
     var error: String? = nil
     var busy = false
     let onStop: () -> Void
+    var onExtend: (ChatFollowLength, Date?) -> Void = { _, _ in }
     let onPick: () -> Void
     var onOpen: (() -> Void)? = nil
 
@@ -146,6 +148,11 @@ struct ChatFollowRowView: View {
             if ChatFollowText.canPick(row) {
                 NeutralButton(title: Copy.ChatFollow.pick, size: .compact, isDisabled: busy, help: Copy.ChatFollow.pickHelp,
                               action: onPick)
+            }
+            if ChatFollowText.canExtend(row) {
+                ChatFollowLengthButton(title: Copy.ChatFollow.extend, confirmTitle: Copy.ChatFollowAsk.extendUntil,
+                                       isDisabled: busy, quiet: true, help: Copy.ChatFollow.extendHelp,
+                                       choose: onExtend)
             }
             if ChatFollowText.canStop(row) {
                 NeutralButton(title: Copy.ChatFollow.stop, size: .compact, isDisabled: busy, help: Copy.ChatFollow.stopHelp,

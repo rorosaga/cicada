@@ -398,6 +398,16 @@ final class WhatsAppWatcher: ChatFollowSource {
 
     func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
 
+    /// The Contacts card's photo (`followCandidates` just looked the card up), else the one WhatsApp keeps for the chat.
+    func followPicture(chatId: String) async -> Data? {
+        if let photo = cards[chatId]?.thumbnail { return photo }
+        let reader = self.reader
+        return await Task.detached(priority: .utility) { () -> Data? in
+            guard let chat = try? reader.chats(ids: [chatId], lids: reader.lidAccounts()).first else { return nil }
+            return reader.picture(chat)
+        }.value
+    }
+
     /// The backend ticked the chat for a follow: start its cursor at the read-back's first row (a chat the person had
     /// ticked keeps its own, and a cursor already further back stays), then refresh the ticks and read.
     func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async {

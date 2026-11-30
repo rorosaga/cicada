@@ -16,13 +16,19 @@ refused. "Not now" may be asked again after :data:`ASK_AGAIN_DAYS`; "Never for <
 person's "allow all" switch for a source (off by default) skips the question. Telegram has no such switch, because
 ruling 47a asks the person to confirm per chat that the other person agreed, and its Yes says so.
 
-**Follow.** A Yes leaves the request ``approved``. The app holds the chat list, so the app finds the one chat that
+**Follow.** A Yes (a length, below) leaves the request ``approved``. The app holds the chat list, so the app finds the one chat that
 is this person's (the backend never sees the list) and posts it to :func:`follow_chat`. That call ticks the chat with
 a ``follow`` record and reads back :data:`READ_BACK_DAYS` days. New messages are read live after that.
 
-**Stop.** :func:`tend` stops a follow after :data:`QUIET_DAYS` days with no new message in the chat and no mention of
-the person in a captured conversation. The person's own Stop ends it too, and so does unticking the chat. What was
-read stays (owner 2026-11-30: "keep what was read", the unticking rule).
+**For how long.** The person grants a follow for a time they choose, like live-location sharing (owner 2026-11-30):
+``today``, ``week`` (7 days), ``month`` (30 days), ``until`` a date they pick, or ``always`` (no end). The request keeps
+``duration`` and ``until`` (an ISO time, null for always); the tick's ``follow`` record carries both; the Followed list
+can extend it (:func:`extend`). The legacy answer ``yes`` (questions already in a bank) counts as ``week``. The 14-day
+read-back is about the past and stays; the duration is about the future.
+
+**Stop.** :func:`tend` ends a follow once its ``until`` has passed (``stopped_why: "ended"``): the time promised is
+the time kept, never earlier (the old stop after a quiet week is gone). The person's own Stop ends it too, and so does
+unticking the chat. What was read stays (owner 2026-11-30: "keep what was read", the unticking rule).
 
 The state lives in the bank, ``sources/chat-follow.json``: page ids, source keys, chat ids (hashes), times and enum
 words. Names come from the pages, never from a chat.
@@ -40,19 +46,24 @@ from loguru import logger
 
 KIND = "chat_follow"
 STATE_FILENAME = "chat-follow.json"
-#: Owner 2026-11-30: read back two weeks on a Yes, stop after a week of quiet.
+#: Owner 2026-11-30: read back two weeks on a Yes (the past); how long it then follows is the person's choice.
 READ_BACK_DAYS = 14
-QUIET_DAYS = 7
+#: The lengths a follow is granted for, in order. ``until`` takes the person's own end; ``always`` has none.
+DURATIONS = ("today", "week", "month", "until", "always")
+DURATION_DAYS = {"week": 7, "month": 30}
+#: What a question or an extension without an end time falls back to for ``today``, and what a bank's older answer is.
+TODAY_FALLBACK = timedelta(hours=24)
+LEGACY_DURATION = "week"
 #: A "Not now" (or a Stop by the person) may be asked again on a later conversation after this long.
 ASK_AGAIN_DAYS = 7
 TRIGGER_RAISE = "capture/chat-follow"
 TRIGGER_ANSWER = "inbox/chat_follow"
 TRIGGER_FOLLOW = "user/chat-follow"
-TRIGGER_QUIET = "cicada/chat-follow-quiet"
+TRIGGER_ENDED = "cicada/chat-follow-ended"
 ENV = "CICADA_CHAT_FOLLOW"
 
 STATES = ("asked", "approved", "following", "declined", "never", "stopped", "no_chat")
-ANSWERS = ("yes", "not_now", "never")
+ANSWERS = (*DURATIONS, "yes", "not_now", "never")
 _LOCK = threading.RLock()
 
 
@@ -253,19 +264,42 @@ def person_turns(memory_path: Path, episode_id: str) -> list[str]:
 # --- Request ---------------------------------------------------------------------------------------------------------
 
 
-def question_words(name: str, source: str) -> tuple[str, str, list[dict]]:
-    """``(title, question, options)`` for one request: the person's name and the source, never a message."""
+# The words are short on purpose (owner 2026-11-30): the question and one line, the details behind a "?". The service is
+# the logo's to say, so no service word in the title. Served at read as well as stored, so a question raised before this
+# wording is shown the same way; no message word is ever in any of it.
+SHAPE = "cf3"
+QUESTION_LINE = "Last 2 weeks, then live"
+DETAILS = "Cicada reads the last two weeks and new messages, for as long as you choose."
+DURATION_LABELS = {"today": "Today", "week": "1 week", "month": "1 month", "always": "Always", "until": "Until a date"}
+
+
+def question_words(name: str, source: str) -> tuple[str, str, str, list[dict]]:
+    """``(title, question, details, options)`` for one request: the person's name and the source, never a message.
+    The options are the lengths a Yes may be granted for, then Not now and Never; the Yes button's own title is
+    :func:`yes_label`."""
     src = SOURCES[source]
-    title = f"Read your {src.label} chat with {name}?"
-    question = (f"You're talking about {name} on {src.label}. Let Cicada read that chat while it's relevant? It reads "
-                f"the last two weeks, follows new messages, and stops after a week of quiet.")
-    yes = "Yes, follow it"
+    title = f"Follow your chat with {name}?"
+    details = DETAILS
     if src.consent:
-        question += f" Telegram's terms ask that {name} agreed to this; Cicada can't check it."
-        yes = f"Yes, {name} agreed"
-    options = [{"key": "yes", "label": yes}, {"key": "not_now", "label": "Not now"},
-               {"key": "never", "label": f"Never for {name}"}]
-    return title, question, options
+        details += f" Telegram's terms ask that {name} agreed to this; Cicada can't check it."
+    options = [{"key": k, "label": DURATION_LABELS[k]} for k in ("today", "week", "month", "always", "until")]
+    options += [{"key": "not_now", "label": "Not now"}, {"key": "never", "label": "Never"}]
+    return title, QUESTION_LINE, details, options
+
+
+def yes_label(source: str) -> str:
+    """The Yes button's title. Telegram's carries the consent explicitly (ruling 47a)."""
+    return "Follow, they agreed" if SOURCES[source].consent else "Follow"
+
+
+def served_words(fm: dict) -> tuple[str, str, str, list[dict]] | None:
+    """The words a stored ``chat_follow`` question is served with (its name and source, nothing else), or None when the
+    file does not say which chat it is about."""
+    source = str(fm.get("source") or "")
+    name = str(fm.get("entity_name") or "").strip()
+    if source not in SOURCES or not name:
+        return None
+    return question_words(name, source)
 
 
 def _write_question(memory_path: Path, hit: Hit, *, episode: str | None, reason: str | None, author: str | None,
@@ -274,9 +308,10 @@ def _write_question(memory_path: Path, hit: Hit, *, episode: str | None, reason:
 
     inbox_dir = Path(memory_path) / "inbox"
     inbox_dir.mkdir(parents=True, exist_ok=True)
-    title, question, options = question_words(hit.name, hit.source)
+    title, question, details, options = question_words(hit.name, hit.source)
     fm = {"kind": KIND, "required_input": "choice", "status": "pending", "priority": 0.6,
-          "entity_id": hit.page, "entity_name": hit.name, "title": title, "question": question, "options": options,
+          "entity_id": hit.page, "entity_name": hit.name, "title": title, "question": question, "details": details,
+          "yes_label": yes_label(hit.source), "options": options,
           "allow_other": False, "allow_defer": True, "created_date": day, "source": hit.source,
           "follow_key": follow_key(hit.source, hit.page), "noticed": hit.why,
           "trigger": f"mcp/{author}" if author else TRIGGER_RAISE}
@@ -289,7 +324,7 @@ def _write_question(memory_path: Path, hit: Hit, *, episode: str | None, reason:
     for _ in range(50):
         path = inbox_dir / f"inbox-{inbox_service.next_inbox_num(inbox_dir):03d}.md"
         try:
-            markdown_parser.write_new(path, fm, question + "\n")
+            markdown_parser.write_new(path, fm, f"{question}\n\n{details}\n")
         except FileExistsError:
             continue
         return _rel(path, memory_path)
@@ -303,7 +338,7 @@ def _may_ask(rec: dict | None, now: datetime) -> bool:
     if state == "declined" or (state == "stopped" and rec.get("stopped_why") == "person"):
         at = _parse(rec.get("decided_at") or rec.get("stopped_at"))
         return at is None or now - at >= timedelta(days=ASK_AGAIN_DAYS)
-    return state == "stopped"          # stopped for quiet: a new mention is a live topic again
+    return state == "stopped"          # its time ran out (or the chat was unticked): a new mention is a live topic again
 
 
 @dataclass
@@ -338,7 +373,10 @@ def raise_requests(memory_path: Path, hits: list[Hit], mentioned: set[str], *, e
                     "why": hit.why, "episode": episode, **({"reason": reason} if reason else {}),
                     **({"by": author} if author else {})}
             if data["allow_all"].get(hit.source):
-                follows[key] = {**base, "state": "approved", "decided_at": _iso(now), "decided_by": "allow_all"}
+                # "Allow all" grants the default length, a week, and says so on the request.
+                duration, until = end_for(LEGACY_DURATION, now=now)
+                follows[key] = {**base, "state": "approved", "decided_at": _iso(now), "decided_by": "allow_all",
+                                "duration": duration, "until": until}
                 out.approved.append(key)
             else:
                 rel = _write_question(memory_path, hit, episode=episode, reason=reason, author=author,
@@ -386,11 +424,48 @@ def after_capture(memory_path: Path, episode_id: str) -> str:
 # --- The person's answer -----------------------------------------------------------------------------------------------
 
 
-def answer(memory_path: Path, item_path: Path, fm: dict, label: str, *, now: datetime | None = None) -> list[str]:
-    """Record the person's answer on the request and retire the question. Returns the paths to commit."""
+def end_for(duration: str, until: str | None = None, *, now: datetime | None = None) -> tuple[str, str | None]:
+    """``(duration, until ISO or None)`` for a granted length. ``week`` and ``month`` are counted from now; ``always``
+    has no end; ``until`` needs the person's own future end (an ISO-8601 time with an offset) or it is refused;
+    ``today`` takes the app's end of the local day, else a day from now. The legacy ``yes`` is ``week``."""
+    now = now or _now()
+    key = LEGACY_DURATION if duration == "yes" else duration
+    if key not in DURATIONS:
+        raise ValueError(f"This takes a length: {', '.join(DURATIONS)}.")
+    if key == "always":
+        return key, None
+    if key in DURATION_DAYS:
+        return key, _iso(now + timedelta(days=DURATION_DAYS[key]))
+    end = _parse(until)
+    if end is not None and re.search(r"(?:Z|[+-]\d{2}:?\d{2})\s*$", str(until or "").strip()) is None:
+        end = None                      # no offset: the end of whose day? never guessed
+    if end is not None and end <= now:
+        end = None
+    if key == "today":
+        return key, _iso(end or now + TODAY_FALLBACK)
+    if end is None:
+        raise ValueError("Until a date takes an end time in the future, with its offset (ISO 8601).")
+    return key, _iso(end)
+
+
+def end_of(rec: dict) -> datetime | None:
+    """When a request's follow ends, or None for ``always``. A request from before the person chose a length counts as
+    ``week`` from when it was allowed."""
+    if "duration" in rec:
+        return _parse(rec.get("until"))
+    start = _parse(rec.get("since") or rec.get("decided_at"))
+    return start + timedelta(days=DURATION_DAYS[LEGACY_DURATION]) if start else None
+
+
+def answer(memory_path: Path, item_path: Path, fm: dict, label: str, until: str | None = None, *,
+           now: datetime | None = None) -> list[str]:
+    """Record the person's answer on the request and retire the question. A length (``today`` … ``always``, or the
+    legacy ``yes``) lets Cicada follow for that long; ``until`` is the end the app sends for ``today`` and ``until``.
+    Returns the paths to commit."""
     if label not in ANSWERS:
         raise ValueError(f"This takes optionKey {', '.join(ANSWERS)}")
     now = now or _now()
+    granted = end_for(label, until, now=now) if label not in ("not_now", "never") else None
     key = str(fm.get("follow_key") or "")
     with _LOCK:
         data = load(memory_path)
@@ -401,13 +476,41 @@ def answer(memory_path: Path, item_path: Path, fm: dict, label: str, *, now: dat
                 raise ValueError("This question names no chat to follow.")
             rec = {"source": source, "page": page, "name": str(fm.get("entity_name") or page)}
             data["follows"][key] = rec
-        rec["state"] = {"yes": "approved", "not_now": "declined", "never": "never"}[label]
+        rec["state"] = "approved" if granted else {"not_now": "declined", "never": "never"}[label]
+        if granted:
+            rec["duration"], rec["until"] = granted
         rec["decided_at"] = _iso(now)
         rec["decided_by"] = "person"
         rec.pop("item", None)
         _save(memory_path, data)
     Path(item_path).unlink(missing_ok=True)
     return [_rel(Path(item_path), memory_path), _rel(state_path(memory_path), memory_path)]
+
+
+def extend(memory_path: Path, key: str, duration: str, until: str | None = None, *,
+           now: datetime | None = None) -> list[str]:
+    """Give a follow a new end (the Followed list's Extend): the same lengths and rules as the question. For one that is
+    following, approved or waiting for its chat. Returns the paths to commit."""
+    now = now or _now()
+    granted = end_for(duration, until, now=now)
+    with _LOCK:
+        data = load(memory_path)
+        rec = data["follows"].get(key)
+        if rec is None or rec.get("state") not in ("following", "approved", "no_chat"):
+            raise FollowError("Cicada isn't following this chat.")
+        rec["duration"], rec["until"] = granted
+        paths = [_rel(state_path(memory_path), memory_path)]
+        if rec.get("state") == "following" and rec.get("conversation"):
+            load_ticks, write_ticks, lock, filename = _chat_settings(memory_path, rec["source"])
+            with lock:
+                ticks = load_ticks()
+                follow = (ticks["conversations"].get(str(rec["conversation"])) or {}).get("follow")
+                if isinstance(follow, dict):
+                    follow["duration"], follow["until"] = granted
+                    write_ticks(ticks)
+                    paths.insert(0, f"sources/{filename}")
+        _save(memory_path, data)
+    return paths
 
 
 # --- Follow and stop -------------------------------------------------------------------------------------------------
@@ -471,7 +574,8 @@ def follow_chat(memory_path: Path, key: str, conversation: str, name: str = "", 
                 if not current or (current != chat_live.EPOCH and _parse(current) and _parse(current) > _parse(reads_from)):
                     entry["reads_from"] = reads_from
             entry["follow"] = {"key": key, "page": rec["page"], "since": _iso(now), "reads_from": reads_from,
-                               "ticked_before": was_ticked}
+                               "ticked_before": was_ticked, "duration": rec.get("duration", LEGACY_DURATION),
+                               "until": _iso(end_of(rec)) if end_of(rec) else None}
             entry["history"] = (entry.get("history") or [])[-49:] + [{"at": _iso(now), "kind": "ticked",
                                                                       "by": "follow"}]
             write_ticks(ticks)
@@ -509,7 +613,7 @@ def mark_unmatched(memory_path: Path, key: str, *, now: datetime | None = None) 
 
 def stop(memory_path: Path, key: str, *, why: str = "person", now: datetime | None = None) -> tuple[list[str], dict]:
     """End one follow: untick the chat it ticked (one the person had ticked before stays ticked) and keep everything
-    already read (owner 2026-11-30). ``why``: ``person`` | ``quiet`` | ``unticked``. Returns ``(paths, record)``."""
+    already read (owner 2026-11-30). ``why``: ``person`` | ``ended`` | ``unticked``. Returns ``(paths, record)``."""
     now = now or _now()
     with _LOCK:
         data = load(memory_path)
@@ -592,6 +696,10 @@ def rows(memory_path: Path) -> list[dict]:
                                                       "raised_at", "decided_at", "decided_by", "conversation",
                                                       "since", "reads_from", "last_mentioned", "stopped_at",
                                                       "stopped_why", "item", "by")}}
+        if rec.get("state") in ("following", "approved", "no_chat"):
+            end = end_of(rec)
+            row["duration"] = rec.get("duration", LEGACY_DURATION)
+            row["until"] = _iso(end) if end else None
         row["label"] = SOURCES[rec["source"]].label
         if rec.get("state") == "following" and rec.get("conversation"):
             if not _ticked(memory_path, rec["source"], rec["conversation"]):
@@ -617,40 +725,37 @@ def names_for(memory_path: Path, page: str) -> list[str]:
     return [n for n in dict.fromkeys(" ".join(n.split()) for n in names) if n]
 
 
-# --- Quiet -----------------------------------------------------------------------------------------------------------
+# --- Ending ----------------------------------------------------------------------------------------------------------
 
 
-def quiet_keys(memory_path: Path, now: datetime | None = None) -> list[tuple[str, str]]:
-    """``[(key, why)]``: the follows to end now. ``quiet``: :data:`QUIET_DAYS` days with no new message and no
-    mention. ``unticked``: the person unticked the chat on its Sources page."""
+def due_keys(memory_path: Path, now: datetime | None = None) -> list[tuple[str, str]]:
+    """``[(key, why)]``: the follows to end now. ``ended``: the time the person granted has passed (a follow, or a
+    request still waiting for its chat). ``unticked``: the person unticked the chat on its Sources page."""
     now = now or _now()
     data = load(memory_path)
-    activity = None
     out = []
     for key, rec in data["follows"].items():
-        if rec.get("state") != "following" or not rec.get("conversation"):
-            continue
-        if not _ticked(memory_path, rec["source"], rec["conversation"]):
+        state = rec.get("state")
+        if state == "following" and rec.get("conversation") and not _ticked(memory_path, rec["source"],
+                                                                          rec["conversation"]):
             out.append((key, "unticked"))
             continue
-        if activity is None:
-            activity = chat_activity(memory_path)
-        seen = (activity.get((_origin(rec["source"]), rec["conversation"])) or {}).get("last")
-        marks = [m for m in (_parse(rec.get("since")), _parse(rec.get("last_mentioned")), seen) if m]
-        if marks and now - max(marks) >= timedelta(days=QUIET_DAYS):
-            out.append((key, "quiet"))
+        if state in ("following", "approved", "no_chat"):
+            end = end_of(rec)
+            if end is not None and end <= now:
+                out.append((key, "ended"))
     return out
 
 
 def tend(memory_path: Path, now: datetime | None = None) -> dict:
-    """End the follows gone quiet, or unticked elsewhere, and commit as Cicada. Never raises."""
+    """End the follows whose time has passed, or unticked elsewhere, and commit as Cicada. Never raises."""
     from api.services import demo_guard, git_service, write_admission
 
     memory_path = Path(memory_path)
     try:
         if demo_guard.is_demo(memory_path) or not state_path(memory_path).is_file():
             return {"stopped": 0}
-        due = quiet_keys(memory_path, now)
+        due = due_keys(memory_path, now)
         if not due:
             return {"stopped": 0}
         with write_admission.admitted(memory_path):
@@ -664,7 +769,7 @@ def tend(memory_path: Path, now: datetime | None = None) -> dict:
             if paths:
                 message = git_service.build_commit_message(
                     f"Chat follows ended {(now or _now()).date().isoformat()}",
-                    [f"{p}: updated (trigger: {TRIGGER_QUIET})" for p in paths], authors=["cicada"])
+                    [f"{p}: updated (trigger: {TRIGGER_ENDED})" for p in paths], authors=["cicada"])
                 commit(memory_path, message, paths)
         logger.info(f"chat_follow: {len(due)} follow(s) ended")
         return {"stopped": len(due)}

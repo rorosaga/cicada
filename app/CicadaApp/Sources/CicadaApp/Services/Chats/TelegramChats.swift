@@ -66,6 +66,9 @@ final class TelegramChats: ChatFollowSource {
 
     func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
 
+    /// Telegram's own small photo for the chat, fetched by the backend that holds the session (never a message).
+    func followPicture(chatId: String) async -> Data? { try? await api.telegramChatPhoto(id: chatId) }
+
     /// The backend ticked the chat and reads its two weeks itself: nothing to read here, only the ticks to show.
     func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async { await refresh() }
 

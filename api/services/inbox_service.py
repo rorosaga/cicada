@@ -285,8 +285,21 @@ def _item_from_file(
         item_body = inbox_wording.without_slug(item_body)
     elif kind == "clarification" and not (item_body or "").strip():
         item_body = _came_up_in(extra.get("cause"), now)
+    chat_follow_words = None
+    if kind == "chat_follow":
+        from api.services import chat_follow
+
+        # G251: the short words, served whatever an older file stored; the chat's service says which logo to draw.
+        chat_follow_words = chat_follow.served_words(fm)
+        if chat_follow_words is not None:
+            title, question, _details, words = chat_follow_words
+            item_body = f"{question}\n\n{_details}"
+            options = [InboxOption(key=o["key"], label=o["label"]) for o in words]
     return InboxItem(
         checks=findings, last_checked_at=findings[0].at if findings else None,
+        chat_source=_opt_str(fm.get("source")) if kind == "chat_follow" else None,
+        details=chat_follow_words[2] if chat_follow_words else None,
+        yes_label=chat_follow.yes_label(str(fm.get("source"))) if chat_follow_words else None,
         id=filepath.stem,
         kind=kind,
         required_input=required_input,
@@ -1693,7 +1706,7 @@ async def _route_resolution(kind: str, path, parsed, request, settings, item_id:
     elif kind == "sensitive":
         entity_id, skipped, committed = await _resolve_sensitive(path, parsed, request, settings, label, before)
     elif kind == "chat_follow":
-        entity_id, skipped, committed = await _resolve_chat_follow(path, parsed, settings, label, before)
+        entity_id, skipped, committed = await _resolve_chat_follow(path, parsed, settings, label, before, request.answer)
     else:
         raise HTTPException(400, f"Unknown kind {kind}")
     return entity_id, skipped, extra_lines, emit_extra, committed
@@ -3145,9 +3158,12 @@ async def _resolve_sensitive(path, parsed, request, settings, label: str, before
     return "", False, True
 
 
-async def _resolve_chat_follow(path, parsed, settings, label: str, before) -> tuple[str, bool, bool]:
-    """G251: ``yes`` lets Cicada follow the chat (the app then finds it and ticks it), ``not_now`` may be asked again
-    after a week, ``never`` is never asked again. Commits the retired question and the request together, as the
+async def _resolve_chat_follow(path, parsed, settings, label: str, before, answer: str | None = None
+                               ) -> tuple[str, bool, bool]:
+    """G251: a length (``today``, ``week``, ``month``, ``always``, ``until``; the old ``yes`` is a week) lets Cicada
+    follow the chat for that long (the app then finds it and ticks it), ``not_now`` may be asked again after a week,
+    ``never`` is never asked again. ``answer`` is the end time the app sends for ``today`` and ``until`` (ISO 8601 with
+    an offset); ``until`` without a future one is a 400. Commits the retired question and the request together, as the
     person's."""
     import asyncio
 
@@ -3157,7 +3173,8 @@ async def _resolve_chat_follow(path, parsed, settings, label: str, before) -> tu
     if label == "skip":
         return entity_id, True, False
     try:
-        paths = await asyncio.to_thread(chat_follow.answer, settings.memory_path, path, dict(parsed.frontmatter), label)
+        paths = await asyncio.to_thread(chat_follow.answer, settings.memory_path, path, dict(parsed.frontmatter), label,
+                                        (answer or "").strip() or None)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     message = git_service.build_commit_message(

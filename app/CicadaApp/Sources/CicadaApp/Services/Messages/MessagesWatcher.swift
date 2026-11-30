@@ -336,6 +336,9 @@ final class MessagesWatcher: ChatFollowSource {
 
     func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
 
+    /// The Contacts card's photo (`followCandidates` just looked the card up); Messages keeps none of its own.
+    func followPicture(chatId: String) async -> Data? { cards[chatId]?.thumbnail }
+
     /// The backend ticked the conversation for a follow: start its cursor at the read-back's first row (a conversation
     /// the person had ticked keeps its own, and a cursor already further back stays), then refresh the ticks and read.
     func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async {

@@ -329,6 +329,7 @@ ROUTES: dict[str, str] = {
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
     "POST /sources/chat-follow/{key}/stop": FORWARD,
+    "POST /sources/chat-follow/{key}/extend": FORWARD,
     "PUT /sources/chat-follow/allow-all": FORWARD,
     "PUT /videos/queue/{key}": FORWARD,
 }

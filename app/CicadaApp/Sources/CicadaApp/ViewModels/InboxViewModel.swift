@@ -66,6 +66,7 @@ final class InboxViewModel {
     var questions: [InboxItem] { derived.questions }
     var agentRequests: [InboxItem] { derived.agentRequests }
     var sensitiveReviews: [InboxItem] { derived.sensitiveReviews }
+    var chatFollowQuestions: [InboxItem] { derived.chatFollow }
     var whereToCheckReviews: [InboxItem] { derived.whereToCheckReviews }
 
     /// The questions in the order the list draws them (owner 2026-10-26): grouped by kind under All, by page inside
@@ -83,6 +84,7 @@ final class InboxViewModel {
         let agentRequests: [InboxItem]
         let whereToCheckReviews: [InboxItem]
         let sensitiveReviews: [InboxItem]
+        let chatFollow: [InboxItem]
         let visible: [InboxItem]
         let sections: [InboxGroups.Section]
         let tabs: [TextTab<InboxKind>]
@@ -120,6 +122,7 @@ final class InboxViewModel {
             agentRequests: items.filter { $0.kind == .agentRequest },
             whereToCheckReviews: items.filter(\.isWhereToCheckReview),
             sensitiveReviews: items.filter { $0.kind == .sensitive },
+            chatFollow: items.filter { $0.kind == .chatFollow },
             visible: sections.flatMap(\.items),
             sections: sections,
             tabs: InboxTabs.tabs(questions),

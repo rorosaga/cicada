@@ -15,6 +15,13 @@ protocol ChatFollowSource: AnyObject {
     func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async
     /// The ticks moved on the backend (a follow ended): look again, stop reading what is no longer ticked.
     func ticksChanged() async
+    /// The picture of one chat from `followCandidates` (a Contacts photo, WhatsApp's profile picture, Telegram's chat
+    /// photo): only what this source already holds for its chat list, never a message. Nil when it has none.
+    func followPicture(chatId: String) async -> Data?
+}
+
+extension ChatFollowSource {
+    func followPicture(chatId: String) async -> Data? { nil }
 }
 
 /// A chat list that cannot be read now, said in words for the Followed row.
@@ -64,6 +71,8 @@ final class ChatFollowModel {
     @ObservationIgnored private var passRunning = false
     @ObservationIgnored private var passWanted = false
     @ObservationIgnored private var loop: Task<Void, Never>?
+    /// What `chatPicture` found per request this run (a found nothing is remembered too).
+    @ObservationIgnored private var pictures: [String: Data?] = [:]
 
     init(api: any ChatFollowAPI = APIClient.shared, sources: [String: any ChatFollowSource] = [:],
          bank: @escaping @MainActor () -> String = { "default" }, minimumInterval: Duration = .seconds(180),
@@ -104,7 +113,39 @@ final class ChatFollowModel {
         unavailable = [:]
         errors = [:]
         lastTried = [:]
+        pictures = [:]
         await refresh(gap: .zero)
+    }
+
+    /// The person's answer to a `chat_follow` question, from the Inbox card or the notch: posted as theirs, and a Yes goes
+    /// straight to finding the chat (the request is `approved` on the backend the moment it is answered). False when the
+    /// backend did not take it; the question stays in the Inbox.
+    func answerQuestion(id: String, optionKey: String, until: String? = nil) async -> Bool {
+        do {
+            try await api.answerChatFollow(id: id, optionKey: optionKey, until: until)
+        } catch {
+            return false
+        }
+        await refresh(gap: .zero)
+        return true
+    }
+
+    /// The picture of the chat a request is about, for the notch's offer: the chat list is read (names and pictures only,
+    /// never a message — owner 2026-11-05) and the request's names matched the way the follow itself matches them, and
+    /// only when exactly one chat has them. Nil when the source cannot be read now, no single chat matches, or the
+    /// chat has no picture on this Mac; asked once per request per run.
+    func chatPicture(forKey key: String) async -> Data? {
+        if let known = pictures[key] { return known }
+        let answer = (try? await api.fetchChatFollow())
+        guard let row = answer?.follows.first(where: { $0.key == key }), let source = sources[row.source],
+              let chats = try? await source.followCandidates() else { return nil }
+        guard case .one(let chat) = ChatFollowMatcher.match(names: row.names, among: chats) else {
+            pictures[key] = .some(nil)
+            return nil
+        }
+        let data = await source.followPicture(chatId: chat.id)
+        pictures[key] = .some(data)
+        return data
     }
 
     /// The rows of one source's page, newest first, bar the ones the person said never to.
@@ -221,6 +262,21 @@ final class ChatFollowModel {
         }
     }
 
+    /// The person gave a follow more time (or less, or always): the Followed list's Extend. `length` is one of the
+    /// question's own; `picked` the day for "Until…".
+    func extend(_ row: ChatFollowRow, _ length: ChatFollowLength, picked: Date? = nil) async {
+        working.insert(row.key)
+        defer { working.remove(row.key) }
+        do {
+            let answer = try await api.extendFollow(key: row.key, length: length.rawValue,
+                                                    until: length.endTime(picked: picked))
+            errors[row.key] = nil
+            await apply(answer, ticksChangedFor: [])
+        } catch {
+            errors[row.key] = Copy.Chats.failure(error)
+        }
+    }
+
     /// The chats "Pick the chat" offers: the ones that matched when several did, else every one-to-one chat.
     func pickList(for row: ChatFollowRow) async -> Result<[ChatFollowCandidate], ChatFollowUnavailable> {
         guard let source = sources[row.source] else {
@@ -249,7 +305,7 @@ final class ChatFollowModel {
 
     // MARK: The answer
 
-    /// Keep the answer. A follow that ended since the last one (quiet for a week, unticked elsewhere) moved the
+    /// Keep the answer. A follow that ended since the last one (its time ran out, unticked elsewhere) moved the
     /// backend's ticks, so its source looks at them again — or the person's own Stop says which source to.
     private func apply(_ answer: ChatFollowAnswer, ticksChangedFor stopped: Set<String> = []) async {
         var moved = stopped

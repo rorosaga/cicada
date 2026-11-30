@@ -113,7 +113,8 @@ final class ChatFollowWordsTests: XCTestCase {
 
     func testAStoppedRowSaysWhy() {
         XCTAssertEqual(ChatFollowText.state(row("stopped", stoppedWhy: "person")), "You stopped it")
-        XCTAssertEqual(ChatFollowText.state(row("stopped", stoppedWhy: "quiet")), "Stopped: quiet for a week")
+        XCTAssertEqual(ChatFollowText.state(row("stopped", stoppedWhy: "ended")), "Ended")
+        XCTAssertEqual(ChatFollowText.state(row("stopped", stoppedWhy: "quiet")), "Stopped", "an old bank's quiet stop")
         XCTAssertEqual(ChatFollowText.state(row("stopped", stoppedWhy: "unticked")), "Stopped: you unticked the chat")
         XCTAssertEqual(ChatFollowText.state(row("stopped")), "Stopped")
     }
@@ -404,6 +405,19 @@ private final class FakeFollowAPI: ChatFollowAPI {
         return answer
     }
 
+    var refuseAnswer: Error?
+    func answerChatFollow(id: String, optionKey: String, until: String?) async throws {
+        if let refuseAnswer { throw refuseAnswer }
+        calls.append("answer:\(id):\(optionKey):\(until ?? "-")")
+    }
+
+    func extendFollow(key: String, length: String, until: String?) async throws -> ChatFollowAnswer {
+        if let refuseAnswer { throw refuseAnswer }
+        calls.append("extend:\(key):\(length):\(until ?? "-")")
+        change(key) { $0.length = length; $0.until = until }
+        return answer
+    }
+
     private func change(_ key: String, _ edit: (inout ChatFollowRow) -> Void) {
         if let at = answer.follows.firstIndex(where: { $0.key == key }) { edit(&answer.follows[at]) }
     }
@@ -417,6 +431,9 @@ private final class FakeFollowSource: ChatFollowSource {
     private(set) var loads = 0
     private(set) var begun: [(id: String, readsFrom: Date, tickedBefore: Bool)] = []
     private(set) var ticksChangedCount = 0
+    var photos: [String: Data] = [:]
+    private(set) var photoAsks: [String] = []
+    func followPicture(chatId: String) async -> Data? { photoAsks.append(chatId); return photos[chatId] }
 
     func followCandidates() async throws -> [ChatFollowCandidate] {
         loads += 1
@@ -441,6 +458,97 @@ final class ChatFollowModelTests: XCTestCase {
     private func model(_ api: FakeFollowAPI, _ sources: [String: FakeFollowSource], retry: Duration = .seconds(1800))
         -> ChatFollowModel {
         ChatFollowModel(api: api, sources: sources, minimumInterval: .zero, retryNoChat: retry)
+    }
+
+    /// The card and the notch answer through the model: posted as the person's, and a Yes goes straight to finding the
+    /// chat (the list is read again at once, so the approved request is matched in the same breath).
+    func testAnAnswerIsPostedAndAYesGoesStraightToFindingTheChat() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        whatsApp.chats = [person("c1", "Bob Example")]
+        let model = model(api, ["whatsapp": whatsApp])
+        let took = await model.answerQuestion(id: "inbox-9", optionKey: "yes")
+        XCTAssertTrue(took)
+        XCTAssertEqual(api.calls, ["answer:inbox-9:yes:-", "chat:whatsapp:bob-example:c1:Bob Example"])
+        XCTAssertEqual(whatsApp.begun.first?.id, "c1")
+    }
+
+    func testTheOfferFindsTheOneChatsPictureFromTheChatListAndNeverAsksForAnotherOrReadsAMessage() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("asked")])
+        whatsApp.chats = [person("c1", "Bob Example"), person("c2", "Carol Example")]
+        whatsApp.photos = ["c1": Data([1, 2, 3]), "c2": Data([9])]
+        let model = model(api, ["whatsapp": whatsApp])
+        let photo = await model.chatPicture(forKey: "whatsapp:bob-example")
+        XCTAssertEqual(photo, Data([1, 2, 3]))
+        XCTAssertEqual(whatsApp.photoAsks, ["c1"])
+        _ = await model.chatPicture(forKey: "whatsapp:bob-example")
+        XCTAssertEqual(whatsApp.photoAsks, ["c1"], "asked once per request per run")
+        XCTAssertTrue(api.calls.isEmpty, "finding a picture ticks nothing and tells the backend nothing")
+        XCTAssertTrue(whatsApp.begun.isEmpty)
+    }
+
+    func testNoSingleMatchMeansNoChatPicture() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("asked")])
+        whatsApp.chats = [person("c1", "Bob Example"), person("c4", "bob example")]
+        whatsApp.photos = ["c1": Data([1]), "c4": Data([2])]
+        let none = await model(api, ["whatsapp": whatsApp]).chatPicture(forKey: "whatsapp:bob-example")
+        XCTAssertNil(none, "two chats with the name: neither one's picture is the person's")
+        XCTAssertTrue(whatsApp.photoAsks.isEmpty)
+        let unread = FakeFollowSource()
+        unread.unavailable = ChatFollowUnavailable(words: "no")
+        let model2 = ChatFollowModel(api: api, sources: ["whatsapp": unread], minimumInterval: .zero)
+        let nothing = await model2.chatPicture(forKey: "whatsapp:bob-example")
+        XCTAssertNil(nothing)
+    }
+
+    func testALengthAndItsEndGoWithTheAnswer() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        whatsApp.chats = [person("c1", "Bob Example")]
+        let took = await model(api, ["whatsapp": whatsApp]).answerQuestion(
+            id: "inbox-9", optionKey: "today", until: "2026-11-30T23:59:59+01:00")
+        XCTAssertTrue(took)
+        XCTAssertEqual(api.calls.first, "answer:inbox-9:today:2026-11-30T23:59:59+01:00")
+    }
+
+    func testExtendSendsTheLengthAndTodaysEndAndKeepsTheNewEnd() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        var following = request("following")
+        following.conversation = "c1"
+        api.answer = ChatFollowAnswer(follows: [following])
+        let model = model(api, ["whatsapp": whatsApp])
+        await model.refresh(gap: .zero)
+        await model.extend(following, .month)
+        XCTAssertEqual(api.calls.last, "extend:whatsapp:bob-example:month:-", "a month is the backend's to count")
+        XCTAssertEqual(model.rows(for: "whatsapp").first?.length, "month")
+        let picked = Date(timeIntervalSince1970: 1_797_000_000)
+        await model.extend(following, .until, picked: picked)
+        XCTAssertTrue(api.calls.last?.hasPrefix("extend:whatsapp:bob-example:until:20") == true, api.calls.last ?? "")
+        await model.extend(following, .always)
+        XCTAssertNil(model.rows(for: "whatsapp").first?.until)
+    }
+
+    func testARefusedExtendSaysSoInTheRow() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        let following = request("following")
+        api.answer = ChatFollowAnswer(follows: [following])
+        api.refuseAnswer = URLError(.notConnectedToInternet)
+        let model = model(api, ["whatsapp": whatsApp])
+        await model.extend(following, .week)
+        XCTAssertNotNil(model.errors[following.key])
+    }
+
+    func testARefusedAnswerSaysSoAndFindsNothing() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        whatsApp.chats = [person("c1", "Bob Example")]
+        api.refuseAnswer = URLError(.notConnectedToInternet)
+        let took = await model(api, ["whatsapp": whatsApp]).answerQuestion(id: "inbox-9", optionKey: "yes")
+        XCTAssertFalse(took)
+        XCTAssertTrue(api.calls.isEmpty)
+        XCTAssertTrue(whatsApp.begun.isEmpty)
     }
 
     func testOneMatchTicksTheChatAndStartsTheReadBackFromTheDayTheBackendNames() async {
@@ -593,10 +701,10 @@ final class ChatFollowModelTests: XCTestCase {
         XCTAssertEqual(whatsApp.ticksChangedCount, 0)
         var ended = request("following")
         ended.state = "stopped"
-        ended.stoppedWhy = "quiet"
+        ended.stoppedWhy = "ended"
         api.answer = ChatFollowAnswer(follows: [ended])
         await model.refresh(gap: .zero)
-        XCTAssertEqual(whatsApp.ticksChangedCount, 1, "quiet for a week: unticked at the backend, so the reader must know")
+        XCTAssertEqual(whatsApp.ticksChangedCount, 1, "its time ran out: unticked at the backend, so the reader must know")
         await model.refresh(gap: .zero)
         XCTAssertEqual(whatsApp.ticksChangedCount, 1, "once")
     }
