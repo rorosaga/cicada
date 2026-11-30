@@ -25,7 +25,8 @@ enum EpisodeOpen {
         let value = item.openValue ?? ""
         switch item.openKind {
         case "web":
-            guard let url = ItemPlaceOpen.webURL(value) else { return nil }
+            // G249 — a save under its placeholder address (ruling 77e) has no page to open yet.
+            guard item.post?.placeholder != true, let url = ItemPlaceOpen.webURL(value) else { return nil }
             return .web(url, browser: browser(for: item.origin))
         case "session":
             return UUID(uuidString: value) != nil ? .session(value) : nil

@@ -1534,10 +1534,15 @@ struct EpisodeQueueItem: Codable, Identifiable {
     /// Owner 2026-11-23 — a meeting's call app, length and invitees (`episodes-9`); its `preview` is then the recorder's
     /// summary in plain words. Nil for every other episode and from an older backend.
     var meeting: EpisodeMeetingBrief? = nil
+    /// G249 (episodes-11) — a saved post's compact card: who, a few words, the picture, whether its link is real yet.
+    /// Nil for every other episode and from an older backend.
+    var post: EpisodePostBrief? = nil
+    /// notch_posts (2026-11-30) — when the person unsaved it after saving; nil while saved and from an older backend.
+    var unsavedAt: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, timestamp, source, origin, title, preview, chars, processed, copyKind, copyValue, changedAt, site
-        case device, openKind, openValue, change, chat, meeting
+        case device, openKind, openValue, change, chat, meeting, post, unsavedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -1560,6 +1565,8 @@ struct EpisodeQueueItem: Codable, Identifiable {
         change = try c.decodeIfPresent(String.self, forKey: .change)
         chat = (try? c.decodeIfPresent(EpisodeChat.self, forKey: .chat)) ?? nil
         meeting = (try? c.decodeIfPresent(EpisodeMeetingBrief.self, forKey: .meeting)) ?? nil
+        post = (try? c.decodeIfPresent(EpisodePostBrief.self, forKey: .post)) ?? nil
+        unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
     }
 }
 
