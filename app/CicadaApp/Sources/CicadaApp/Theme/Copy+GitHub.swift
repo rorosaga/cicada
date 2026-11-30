@@ -7,6 +7,47 @@ extension Copy {
     enum GitHub {
         // Connecting (owner 2026-11-03: "cant we just do oauth? like a connect?").
         static let connect = "Connect GitHub"
+        // G252 — what agents read of the person's GitHub through Cicada, and the clones kept for them.
+        static let accessTitle = "Read by agents"
+        static func accessEmpty(_ days: Int) -> String {
+            "No agent has read your GitHub through Cicada in the last \(days) days."
+        }
+        static func accessHelp(_ days: Int) -> String {
+            "Each time an agent read your GitHub through Cicada: what it opened, never what it saw. Kept \(days) days."
+        }
+        static func accessOp(_ op: String, target: String, repo: String) -> String {
+            let name = repo.split(separator: "/").last.map(String.init) ?? repo
+            switch op {
+            case "repos": return "Listed your repositories"
+            case "tree": return target.isEmpty ? "Listed \(name)" : "Listed \(target) in \(name)"
+            case "file": return "Read \(target) in \(name)"
+            case "issues": return "Listed issues of \(name)"
+            case "issue": return "Read issue #\(target) of \(name)"
+            case "pulls": return "Listed pull requests of \(name)"
+            case "pull": return "Read pull request #\(target) of \(name)"
+            case "clone": return "Cloned \(name)"
+            default: return name.isEmpty ? op : "\(op) \(name)"
+            }
+        }
+        static func accessOutcome(_ outcome: String) -> String? {
+            switch outcome {
+            case "read", "": return nil
+            case "not_found": return "not visible to Cicada"
+            case "no_permission": return "needs a permission"
+            case "rate_limited": return "GitHub asked to wait"
+            case "signed_out": return "signed out"
+            case "too_large": return "too large"
+            case "bad_request": return "refused"
+            default: return "didn't work"
+            }
+        }
+        static func clonesLine(_ count: Int, size: String) -> String {
+            count == 1 ? "1 clone kept for agents · \(size)" : "\(count) clones kept for agents · \(size)"
+        }
+        static func clonesHelp(_ days: Int) -> String {
+            "Shallow copies agents work in, in Cicada's own folder. One unused for \(days) days is removed."
+        }
+        static let removeClones = "Remove clones"
         static let connectHelp = "Shows a code to enter on GitHub. Nothing to make or paste."
         static let reads = "Read-only: your repositories, each with its README, and the ones you starred."
         static let notSetUp = "Connecting with GitHub isn't set up in this build yet."

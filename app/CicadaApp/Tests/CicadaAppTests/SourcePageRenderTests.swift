@@ -95,6 +95,49 @@ final class SourcePageRenderTests: XCTestCase {
         }
     }
 
+    /// G252 — the "Read by agents" section: a few synthetic reads (placeholder names) and one clone.
+    func testRenderGitHubsAgentAccessInBothAppearances() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["SOURCE_PAGE_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set SOURCE_PAGE_RENDER_DIR to render the source page screenshots")
+        }
+        let base = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        let entry = try XCTUnwrap(SourceCatalog.fixed.first { $0.id == "github" })
+        CicadaTheme.uiScale = 1.0
+        let held = CicadaTheme.mode
+        defer { CicadaTheme.mode = held }
+        let now = Date()
+        func at(_ minutes: Double) -> String { ISO8601DateFormatter().string(from: now.addingTimeInterval(-minutes * 60)) }
+        let log = GitHubAccessLog(entries: [
+            GitHubAccessEntry(at: at(3), harness: "claude-code", repo: "verify-person/alpha-project", op: "clone",
+                              target: "main", outcome: "read"),
+            GitHubAccessEntry(at: at(5), harness: "claude-code", repo: "verify-person/alpha-project", op: "file",
+                              target: "src/meter.py", outcome: "read"),
+            GitHubAccessEntry(at: at(42), harness: "codex", repo: "verify-person/alpha-project", op: "pull",
+                              target: "12", outcome: "read"),
+            GitHubAccessEntry(at: at(300), harness: "cursor", repo: "verify-person/meter-sim", op: "issues",
+                              outcome: "no_permission"),
+        ], clones: [GitHubClone(repo: "verify-person/alpha-project", sizeBytes: 3_400_000)])
+        let small = RepoLists(connected: true, owned: Array(lists.owned.prefix(2)), starred: [])
+        for dark in [false, true] {
+            CicadaTheme.mode = dark ? .dark : .light
+            let scheme: ColorScheme = dark ? .dark : .light
+            let connect = connectModel(GitHubConnectStatus(available: true, connected: true, how: "app", installed: true))
+            await connect.load()
+            connect.stop()
+            let repos = reposModel(small)
+            await repos.load()
+            let access = GitHubAccessModel(deps: .init(fetch: { log }, removeClones: { GitHubClonesRemoved(removed: []) }))
+            await access.load()
+            let page = GitHubSourcePage(row: SourceCatalogRow(entry: entry, status: .connected, lastSync: nil),
+                                        onClose: {}, connect: connect, repos: repos, access: access)
+            try write(page, size: CGSize(width: 820, height: 760), scheme: scheme, store: store,
+                      to: base.appendingPathComponent("github-agent-access-\(dark ? "dark" : "light").png"))
+        }
+    }
+
     private func write<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, store: Store, to url: URL) throws {
         let root = view
             .frame(width: size.width, height: size.height, alignment: .topLeading)

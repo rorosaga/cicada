@@ -135,3 +135,19 @@ def test_a_client_computer_never_clones(monkeypatch):
     monkeypatch.setattr(server, "_client_tool", lambda *a, **k: pytest.fail("sent to the home"))
     reply = server.handle_tool("cicada_github", {"op": "clone", "repo": "o/r"})
     assert reply.code == "refused"
+
+
+def test_the_routes_list_and_remove_clones(origin):
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    github_clones.clone("bob-example/alpha-project", ref=None, token="", reported_kb=10)
+    github_access.log_access(op="clone", repo="bob-example/alpha-project", outcome="read", harness="claude-code")
+    client = TestClient(app)
+    body = client.get("/sources/github/access").json()
+    assert [c["repo"] for c in body["clones"]] == ["bob-example/alpha-project"]
+    assert body["clones"][0]["sizeBytes"] > 0 and body["idleDays"] == github_clones.IDLE_DAYS
+    assert body["entries"][0]["harness"] == "claude-code"
+    assert client.delete("/sources/github/clones").json() == {"removed": ["bob-example/alpha-project"]}
+    assert github_clones.clones() == []

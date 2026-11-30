@@ -3594,6 +3594,17 @@ actor APIClient {
         return try await post("/sources/github/repos/project", body: body)
     }
 
+    /// G252 — what agents read of the person's GitHub through Cicada, and the clones kept for them.
+    func fetchGitHubAccess() async throws -> GitHubAccessLog {
+        try await get("/sources/github/access?limit=200")
+    }
+
+    /// G252 — the person's Remove: every clone Cicada keeps for agents.
+    func removeGitHubClones() async throws -> GitHubClonesRemoved {
+        let data = try await delete("/sources/github/clones")
+        return try decoder.decode(GitHubClonesRemoved.self, from: data)
+    }
+
     /// Connecting GitHub with a code (its device flow): where it stands.
     func fetchGitHubConnect() async throws -> GitHubConnectStatus {
         try await get("/sources/github/connect")
