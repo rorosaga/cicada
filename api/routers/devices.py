@@ -287,6 +287,31 @@ async def bind_own_key(req: BindKeyRequest, request: Request):
     return {"device": bound.wire(), "changed": changed}
 
 
+class SelfReport(BaseModel):
+    #: ``build_info.report`` shape: ``{version, commit?, committedAt?, updater?}``.
+    build: dict | None = None
+    #: ``device_unsent`` shape: ``{waiting, held, rejected}``, counts only.
+    unsent: dict | None = None
+
+
+@router.post("/devices/me/report")
+async def report_self(body: SelfReport, request: Request):
+    """2026-11-30: any device — a phone's capture token too (``auth.DEVICE_SELF_ROUTES``) — says what Cicada it runs and
+    what it holds and has not sent, for the Sleep page's Devices row. Versions, ids, times and counts only; a field in
+    another shape is dropped, never stored. The master token has no device: 400."""
+    from api.services import device_builds, device_unsent
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a paired device reports about itself.")
+    kept = {"build": False, "unsent": False}
+    if body.build is not None:
+        kept["build"] = await run_in_threadpool(device_builds.record, device.id, body.build)
+    if body.unsent is not None:
+        kept["unsent"] = await run_in_threadpool(device_unsent.record, device.id, body.unsent)
+    return {"ok": True, "kept": kept}
+
+
 @router.get("/devices/reach")
 async def device_reach(request: Request, check: bool = False, settings: Settings = Depends(get_settings)):
     """Settings → Devices' guided reach step (master token: under ``/devices``). Where this machine stands on the

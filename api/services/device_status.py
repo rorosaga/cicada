@@ -115,8 +115,26 @@ def queues(memory_path: Path, files=None) -> Counter:
     return waiting(memory_path, files)[0]
 
 
+def _awake() -> dict | None:
+    """The main machine's Caffeinate state (``keep_awake.snapshot``: ``{on, state, level, words, until}``), for the
+    mug on its chip; None where that module has no snapshot or it cannot be read."""
+    try:
+        from api.services import keep_awake
+    except ImportError:
+        return None
+    fn = getattr(keep_awake, "snapshot", None)
+    if fn is None:
+        return None
+    try:
+        value = fn()
+    except Exception:  # noqa: BLE001 — a power reading never fails the list
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def snapshot(memory_path: Path, *, asking_device: str | None = None, now: datetime | None = None) -> dict:
-    from api.services import agent_seen, bank_index, device_tokens, device_unsent, home_move, reader_catch_up, replica
+    from api.services import (agent_seen, bank_index, build_info, device_builds, device_tokens, device_unsent,
+                              home_move, reader_catch_up, replica)
 
     now = now or datetime.now(timezone.utc)
     files = bank_index.files(memory_path, "episodes")
@@ -138,12 +156,26 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         server_behind = replica.state().get("behind")
     server_waiting = counts.get(None, 0) + (counts.get(own.id, 0) if own is not None else 0)
     server_parked = parked.get(None, 0) + (parked.get(own.id, 0) if own is not None else 0)
+    server_home = (not shared) or group.get("home_id") == group.get("me")
+    # 2026-11-30: what each machine runs. Compared with the main machine's build — this server's when it is the main
+    # one; a copy does not hold the main machine's build, so its rows say "unknown" rather than guess.
+    own_build = build_info.report()
+    main_build = own_build if server_home else None
+    said = device_builds.builds()
+
+    def _build(device_id):
+        b = said.get(device_id)
+        return {"build": device_builds.wire(b), "update": device_builds.compare(b, main_build)}
+
     rows = [{"id": None, "name": machine_name(), "role": "server", "current": asking_device is None,
              "connected": True, "how": "local", "lastSeenAt": _iso(now), "queue": server_waiting,
              "parked": server_parked, "catchUp": catching.get(None),
              # With nothing shared this server holds and runs the memory; shared, whoever the record names does.
-             "home": (not shared) or group.get("home_id") == group.get("me"), "keepsCopy": True,
-             "behind": server_behind, "revoked": False, "unsent": None}]
+             "home": server_home, "keepsCopy": True,
+             "behind": server_behind, "revoked": False, "unsent": None,
+             "build": device_builds.wire(own_build), "update": "current" if server_home else "unknown",
+             "syncedAt": _iso(last_seen(replica.state().get("appliedAt"))) if shared and not server_home else None,
+             "awake": _awake() if server_home else None}]
     known = {own.id} if own is not None else set()
     removed: list[dict] = []
     for device in store.list():
@@ -165,7 +197,9 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                "home": shared and device.id == group.get("home_id"), "keepsCopy": keeps, "behind": behind,
                "revoked": not device.active,
                # B3: what that machine says it holds and has not sent (null: it never reported).
-               "unsent": unsent.get(device.id)}
+               "unsent": unsent.get(device.id),
+               # 2026-11-30: when its copy last caught up (a copy only), and what it runs against the main machine.
+               "syncedAt": _iso(last_seen(reg.get("copy_at"))) if keeps else None, **_build(device.id)}
         (rows if device.active else removed).append(row)
     # A copy's own store does not hold the computers it follows: the home and its other devices live in the mirrored
     # registry (`home_move.registry`), so without them a copy would show one machine and never say which one runs Sleep.
@@ -185,12 +219,14 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                      "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(rid, 0),
                      "parked": parked.get(rid, 0), "kind": "full", "keyBound": False, "keyBoundAt": None,
                      "catchUp": catching.get(rid), "home": is_home, "keepsCopy": keeps, "behind": behind,
-                     "revoked": False, "unsent": unsent.get(rid)})
+                     "revoked": False, "unsent": unsent.get(rid),
+                     "syncedAt": _iso(last_seen(r.get("copy_at"))) if keeps else None, **_build(rid)})
     # Conversations stamped with a device the store no longer knows at all still wait: a row each, so they sum.
     for device_id in sorted(k for k in counts if k is not None and k not in known):
         removed.append({"id": device_id, "name": "Removed device", "role": "device", "current": False,
                         "connected": False, "how": None, "lastSeenAt": None, "queue": counts[device_id],
                         "parked": parked.get(device_id, 0), "catchUp": catching.get(device_id), "home": False,
-                        "keepsCopy": False, "behind": None, "revoked": True, "unsent": None})
+                        "keepsCopy": False, "behind": None, "revoked": True, "unsent": None,
+                        "syncedAt": None, "build": None, "update": "unknown"})
     return {"devices": rows + removed, "connectedWithinSeconds": CONNECTED_WITHIN_S,
             "copyConnectedWithinSeconds": int(COPY_ONLINE_WITHIN_S)}

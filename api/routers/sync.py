@@ -432,6 +432,8 @@ class AnnounceBody(BaseModel):
     door: dict | None = None
     #: B3, additive: what this device still holds and has not sent — ``{waiting, held, rejected}``, counts only.
     unsent: dict | None = None
+    #: 2026-11-30, additive: the Cicada this device runs (``build_info.report``) — version, commit id, times only.
+    build: dict | None = None
 
 
 def _refused_move(exc) -> JSONResponse:
@@ -555,6 +557,13 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
         try:
             await run_in_threadpool(device_unsent.record, device.id, body.unsent)
         except Exception:  # noqa: BLE001 — a count is never worth a refused announcement
+            pass
+    if body.build is not None:
+        from api.services import device_builds
+
+        try:
+            await run_in_threadpool(device_builds.record, device.id, body.build)
+        except Exception:  # noqa: BLE001 — nor is a version
             pass
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
     return {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),

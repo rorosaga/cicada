@@ -249,7 +249,7 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("GET", "/capture/mine")})
 #: 2026-10-29: what any device token may do to ITSELF, whatever its kind: bind its own key (and narrow itself to
 #: capture-only). Under `/devices`, but about the asking device alone — never another, never a new one.
-DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key")})
+DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key"), ("POST", "/devices/me/report")})
 
 
 def _master_only(path: str, method: str = "GET") -> bool:

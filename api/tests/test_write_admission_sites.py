@@ -604,6 +604,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /devices/pairing/{pairing_id}": (OUTSIDE, None),
     "POST /pair": (OUTSIDE, None),
     "POST /devices/me/key": (OUTSIDE, None),   # 2026-10-29: a device binds its own key, in $CICADA_HOME
+    "POST /devices/me/report": (OUTSIDE, None),   # 2026-11-30: a device's version and counts, in $CICADA_HOME/sync
     "POST /devices/reach/serve": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank
     "POST /devices": (OUTSIDE, None),
