@@ -43,6 +43,7 @@ class Rig:
         self.status_file = tmp / "status.json"
         self.curl_exit = ""
         self.http_500 = False
+        self.http_error_body = ""          # a non-2xx answer's body (the copy's 503 home_away), read without -f
         self.now = 1_800_000_000          # the rig's clock (epoch seconds): the script reads `date +%s` through a stub
         self.backend_pid = ""             # what launchd / systemd report as the backend's own pid
         self.holders: list[str] | None = None   # "pid:port" listeners the port tools see; None = the backend pid on the asked port
@@ -123,6 +124,10 @@ class Rig:
         _stub(self.bin / "curl", '''
             echo "curl $*" >> "$CALLS"
             [ -n "$CURL_EXIT" ] && exit "$CURL_EXIT"
+            if [ -n "$HTTP_ERROR_BODY" ]; then
+              case " $* " in *" -sf "*|*" -fs "*|*" -f "*) exit 22 ;; esac
+              cat "$HTTP_ERROR_BODY"; exit 0
+            fi
             if [ -n "$HTTP_500" ]; then
               case " $* " in *" -sf "*|*" -fs "*|*" -f "*) exit 22 ;; esac
               echo "internal error"; exit 0
@@ -158,6 +163,7 @@ class Rig:
                "CALLS": str(self.calls), "STATUS_FILE": str(self.status_file), "CICADA_HOME": str(self.home),
                "CICADA_PORT": "49177", "CURL_EXIT": self.curl_exit,
                "HTTP_500": "1" if self.http_500 else "", "UNAME_S": self.os_name,
+               "HTTP_ERROR_BODY": self.http_error_body,
                "UNIT_LOADED": "1" if self.unit_loaded else "", "UNIT_PORT": "49177",
                "UNIT_HOME": str(self.home), "FAKE_NOW": str(self.now), "BACKEND_PID": self.backend_pid,
                "PORT_TOOL": self.port_tool, "PRINT_OK_FIRST": self.print_ok_first,
@@ -318,6 +324,44 @@ def test_connection_refused_proceeds(rig):
     rig.curl_exit = "7"
     assert rig.run().returncode == 0
     assert rig.head() == new
+
+
+# 2026-11-30: on a copy, `/sleep/status` is the home's answer. A long Sleep on the home (or the home asleep, a 503) kept
+# saga-01's updater deferring for hours; only the copy's own first copy holds it now.
+
+def test_a_copy_is_not_held_by_the_homes_running_sleep(rig):
+    new = rig.push_change("api/app.py")
+    rig.sleep_status(status="running", writing=True, replica={"status": "following", "behind": 0})
+    out = rig.run()
+    assert out.returncode == 0, out.stderr
+    assert "deferred" not in rig.log() and rig.head() == new
+
+
+def test_a_copy_making_its_first_copy_defers(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(status="idle", replica={"status": "copying"})
+    _assert_deferred(rig)
+
+
+def test_a_copy_whose_home_is_away_still_updates(rig):
+    new = rig.push_change("api/app.py")
+    (rig.home / "api_token").write_text("tok\n")
+    away = rig.tmp / "away.json"
+    away.write_text(json.dumps({"code": "home_away", "detail": "x", "sleep": None, "outbox": {},
+                                "replica": {"status": "offline"}}))
+    rig.http_error_body = str(away)
+    out = rig.run()
+    assert out.returncode == 0, out.stderr
+    assert rig.head() == new
+
+
+def test_an_http_error_that_is_not_a_copys_answer_defers(rig):
+    rig.push_change("api/app.py")
+    (rig.home / "api_token").write_text("tok\n")
+    other = rig.tmp / "other.json"
+    other.write_text(json.dumps({"detail": "Service Unavailable"}))
+    rig.http_error_body = str(other)
+    _assert_deferred(rig)
 
 
 def test_http_500_defers(rig):

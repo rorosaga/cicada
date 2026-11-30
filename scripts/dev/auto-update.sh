@@ -203,18 +203,40 @@ sleep_busy() {
       return 0 ;;
   esac
   silence_clear   # it answered (an HTTP error too), or failed in a way that is not silence
+  if [ "$rc" = 22 ]; then
+    # An HTTP error. On a copy of the memory, `/sleep/status` is the HOME's answer, and while the home is away (asleep,
+    # off the network) the copy answers 503 `home_away` with its own `replica` state: that is this computer's answer.
+    # Anything else (a 500, a body that is not that) stays busy.
+    rc=0
+    body="$(curl -s -m 10 -H "Authorization: Bearer $token" "http://127.0.0.1:$port/sleep/status" 2>/dev/null)" || rc=$?
+    [ "$rc" = 0 ] || return 0
+    printf '%s' "$body" | /usr/bin/python3 -c "$STATUS_PY" copy-only 2>/dev/null
+    return $?
+  fi
   [ "$rc" = 0 ] || return 0
-  printf '%s' "$body" | /usr/bin/python3 -c '
+  printf '%s' "$body" | /usr/bin/python3 -c "$STATUS_PY" 2>/dev/null
+}
+# Is the backend busy? Exit 0 busy, 1 not. On a copy (the answer carries its own `replica` state, 2026-11-30) the Sleep,
+# writes and drain in the answer are the HOME's: a copy runs none of them, so they never hold its update (a long Sleep on
+# the home kept saga-01 at an old commit for hours). Only the copy's own first copy (`copying`) does. With `copy-only`,
+# an answer that is not a copy's is busy.
+STATUS_PY='
 import json, sys
 try:
     b = json.load(sys.stdin)
-    d = b.get("drain") if isinstance(b.get("drain"), dict) else {}
-    busy = (b.get("status") == "running" or b.get("writing") is True or b.get("inboxTidy") is True
-            or (d.get("active") is True and d.get("finished") is not True))
+    r = b.get("replica")
+    if isinstance(r, dict):
+        busy = r.get("status") == "copying"
+    elif sys.argv[1:] == ["copy-only"]:
+        busy = True
+    else:
+        d = b.get("drain") if isinstance(b.get("drain"), dict) else {}
+        busy = (b.get("status") == "running" or b.get("writing") is True or b.get("inboxTidy") is True
+                or (d.get("active") is True and d.get("finished") is not True))
 except Exception:
     busy = True
-sys.exit(0 if busy else 1)' 2>/dev/null
-}
+sys.exit(0 if busy else 1)'
+
 # Age in seconds of the newest run record, in any bank, that says phase "running". Prints one word or number:
 #   <seconds>   the age of the newest `running` record (the file's mtime, as the release app's
 #               BackendSilence.newestRunningRecord reads it, not a field inside)
