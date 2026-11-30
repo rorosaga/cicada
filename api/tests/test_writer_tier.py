@@ -1,0 +1,265 @@
+"""The Writer's light tier: the rule, the check, and the shadow that measures it and changes nothing (ruling 85)."""
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from api.config import Settings
+from api.services import conflict_resolver as cr, engine_roles, markdown_parser as md, providers, sleep_spend
+from api.services import writer_tier
+from api.tests.test_page_articles_sleep import ARTICLE_MARK, PAGE, _answer, _fields
+
+SAVE = {"source": "url", "origin": "github-starred"}                       # a list save
+BARE = {"source": "bookmark", "origin": "chrome-bookmark"}                 # a browser bookmark
+NOTED = {"source": "url", "origin": "github-starred", "has_note": True}    # a save carrying the person's own note
+CHAT = {"source": "claude-code"}
+
+
+@pytest.fixture
+def bank(tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(writer_tier, "_TOUCHED", {})
+    path = tmp_path / "bank"
+    (path / "episodes").mkdir(parents=True)
+    (path / "entities").mkdir()
+    for name, fm in (("ep_save", SAVE), ("ep_bare", BARE), ("ep_noted", NOTED), ("ep_chat", CHAT)):
+        md.write(path / "episodes" / f"{name}.md", {"id": name, **fm}, "body")
+    return path
+
+
+def _tier(bank, **over):
+    kw = dict(entity_id="some-tool", entity_type="tool", frontmatter={"type": "tool"}, body=PAGE, sources=["ep_save"],
+              memory_path=bank, owner_id="owner-page", touched=())
+    kw.update(over)
+    return writer_tier.tier(**kw)
+
+
+@pytest.mark.parametrize("over, expected", [
+    ({}, ("light", "saves_only")),
+    ({"sources": ["ep_save", "ep_bare"]}, ("light", "saves_only")),
+    ({"entity_id": "owner-page"}, ("main", "owner_page")),
+    ({"frontmatter": {"type": "tool", "owner": True}}, ("main", "owner_page")),
+    ({"frontmatter": {"type": "person"}}, ("main", "person")),
+    ({"frontmatter": {}, "entity_type": "project"}, ("main", "project")),
+    ({"frontmatter": {"type": "tool", "human_edited": True}}, ("main", "person_words")),
+    ({"body": PAGE + "\n\n## My own notes\nSomething I wrote."}, ("main", "person_words")),
+    ({"frontmatter": {"type": "tool", "corrections": [{"old": "a", "new": "b"}]}}, ("main", "person_words")),
+    ({"sources": ["ep_save", "ep_chat"]}, ("main", "conversation")),
+    ({"sources": ["ep_noted"]}, ("main", "conversation")),
+    ({"sources": ["ep_gone"]}, ("main", "unknown_source")),
+    ({"sources": []}, ("main", "no_sources")),
+    ({"memory_path": None}, ("main", "no_sources")),
+    ({"touched": {"some-tool"}}, ("main", "conversation_earlier")),
+])
+def test_the_rule_is_light_only_for_a_page_only_saves_touched(bank, over, expected):
+    assert _tier(bank, **over) == expected
+
+
+def test_the_check_counts_what_a_rewrite_lost():
+    before = ("## Summary\nA tool with [[SQLite]] inside. " + "It does many things. " * 30
+              + "\n\n## Key Facts\n- Uses SQLite for sync.\n- Docs at https://example.com/docs\n\n## History\n- 2026-01-10: First.")
+    assert writer_tier.check(before, before)["ok"]
+    assert writer_tier.check(before, None) == {"ok": False, "why": ["invalid"]}
+    rephrased = before.replace("It does many things. " * 30, "It does a great many things. " * 22)
+    assert writer_tier.check(before, rephrased)["ok"], "prose is rewritten freely"
+    lost = writer_tier.check(before, "## Summary\nShort.\n\n## Key Facts\n- Uses SQLite for sync.")
+    assert not lost["ok"] and lost["why"] == ["links_lost", "urls_lost", "lines_lost", "cut_short"]
+    assert (lost["links_lost"], lost["urls_lost"], lost["lines_lost"]) == (1, 1, 2)
+    assert writer_tier.check("", "## Summary\nA new page.")["ok"], "a new page has nothing to lose"
+    assert writer_tier.check("## Summary\nTiny.", "## Summary\nT.")["ok"], "a short page has no share to hold"
+
+
+def test_a_night_is_taken_once_and_then_it_is_off_again(bank):
+    assert writer_tier.armed(bank) is None and not writer_tier._takes(bank, "run-1")
+    writer_tier.arm(bank, 1)
+    assert writer_tier._takes(bank, "run-1") and writer_tier._takes(bank, "run-1"), "the same run's later batches too"
+    assert not writer_tier._takes(bank, "run-2")
+    assert writer_tier.arm(bank, 99)["nights"] == writer_tier.MAX_NIGHTS
+    assert writer_tier.disarm(bank) and writer_tier.armed(bank) is None and not writer_tier.disarm(bank)
+
+
+def test_the_light_tier_is_the_writers_and_no_choice_routes_it():
+    assert engine_roles.role_of(writer_tier.STAGE) == "writer"
+    assert writer_tier.STAGE not in engine_roles.ROUTED_STAGES["writer"]
+    assert writer_tier.STAGE not in sleep_spend.LINE_STAGES, "its own scope: no run's line ever sees it"
+    key = Settings(_env_file=None, llm_mode="byok", litellm_model="main-m", litellm_disambiguation_model="small-m",
+                   consolidation_model="pinned-m", role_models={"writer": "writer-m"})
+    assert writer_tier.model_of(key, "merge") == "writer-m"
+    assert writer_tier.model_of(writer_tier.light_settings(key), writer_tier.STAGE) == "small-m"
+    plan = Settings(_env_file=None, llm_mode="agent", agent_model="sonnet", agent_disambiguation_model="haiku")
+    assert writer_tier.model_of(plan, "merge") == "sonnet"
+    assert writer_tier.model_of(writer_tier.light_settings(plan), writer_tier.STAGE) == "haiku"
+
+
+# ------------------------------------------------------------------------------------------------- through Stage 3
+
+def _stage3(bank, monkeypatch, *, sources, page_type="tool", light_reply=None, arm=True, run_id="run-1"):
+    """One update of one page through `resolve_and_prune` and `apply_changes`: the stages each call was made under,
+    the page as written, and the shadow's rows."""
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    settings = Settings(_env_file=None, page_articles_enabled=True, page_article_min_material=1,
+                        litellm_model="main-m", litellm_disambiguation_model="small-m")
+    stages: list[str] = []
+    real = providers.resolve_llm_fn
+
+    def spy(settings_, **kw):
+        stages.append(kw.get("stage"))
+        return real(settings_, **{**kw, "sink": lambda e: None})
+
+    async def fake(**kwargs):
+        text = "\n\n".join(m["content"] for m in kwargs["messages"])
+        assert ARTICLE_MARK in text
+        if kwargs["model"] == "small-m":
+            if isinstance(light_reply, Exception):
+                raise light_reply
+            answer = light_reply(text) if light_reply else _answer(text)
+        else:
+            answer = _answer(text)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(answer)))])
+
+    monkeypatch.setattr(cr, "resolve_llm_fn", spy)
+    monkeypatch.setattr(cr.litellm, "acompletion", fake)
+    monkeypatch.setattr(sleep_spend, "_cost", lambda model, i, o: {"main-m": 1.0, "small-m": 0.1}.get(model))
+    monkeypatch.setattr(writer_tier, "_run_id", lambda: run_id)
+    frontmatter = {"name": "alpha-project", "type": page_type, "source_episodes": ["ep_save"],
+                   "last_referenced": "2026-01-10"}
+    md.write(bank / "entities/alpha-project.md", frontmatter, PAGE)
+    existing = [{"id": "alpha-project", "frontmatter": frontmatter, "body": PAGE},
+                {"id": "sqlite", "frontmatter": {"name": "SQLite", "type": "tool"}, "body": "## Summary\nA database."}]
+    change = {"id": "alpha-project", "action": "update", "entity": _fields(), "source_episodes": list(sources),
+              "source_episode_timestamps": ["2026-03-02T10:00:00+00:00"]}
+    if arm:
+        writer_tier.arm(bank, 1)
+    changes = asyncio.run(cr.resolve_and_prune([change], existing, settings, decay=False, now=None))
+    cr.apply_changes([c for c in changes if c["id"] == "alpha-project"], bank)
+    return stages, md.parse(bank / "entities/alpha-project.md").body, writer_tier.rows(bank)
+
+
+def test_unarmed_nothing_is_measured_and_nothing_is_recorded(bank, monkeypatch):
+    stages, _body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], arm=False)
+    assert stages == ["merge"] and rows == []
+    assert not (writer_tier._dir(bank, create=False) / writer_tier.LOG_FILE).exists()
+
+
+def test_a_save_only_page_is_also_written_on_the_light_model_and_the_page_is_the_main_models(bank, monkeypatch):
+    _stages, plain, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], arm=False)
+
+    def other_words(text):
+        answer = _answer(text)
+        answer["summary"]["text"] = "alpha-project is a notes app whose first prototype was in January 2026."
+        return answer
+
+    stages, shadowed, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=other_words)
+    assert stages == ["merge", writer_tier.STAGE]
+    assert shadowed == plain, "nothing the light model wrote reaches the page"
+    row, = rows
+    assert (row["page"], row["tier"], row["reason"], row["kind"]) == ("alpha-project", "light", "saves_only", "article")
+    assert (row["main_model"], row["light_model"]) == ("main-m", "small-m")
+    assert row["main"]["ok"] and row["light"]["ok"] and 0 < row["agree"] <= 1
+    assert row["light"]["paragraphs"] >= 1 and row["light"]["dropped"] == {}
+    text = json.dumps(row)
+    assert "notes app" not in text and "SQLite" not in text, "ids, counts and enums: never a word of a page"
+
+
+def test_a_page_a_conversation_touched_is_recorded_as_the_main_models_and_costs_no_call(bank, monkeypatch):
+    stages, _body, rows = _stage3(bank, monkeypatch, sources=["ep_bare", "ep_chat"])
+    assert stages == ["merge"]
+    assert [(r["tier"], r["reason"]) for r in rows] == [("main", "conversation")]
+    assert "light" not in rows[0] and "main" not in rows[0]
+    # The same run's next batch: saves alone now, but a conversation touched the page in this run.
+    stages, _body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"])
+    assert stages == ["merge"] and (rows[-1]["tier"], rows[-1]["reason"]) == ("main", "conversation_earlier")
+
+
+def test_a_project_page_stays_with_the_main_model(bank, monkeypatch):
+    stages, _body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], page_type="project")
+    assert stages == ["merge"] and (rows[0]["tier"], rows[0]["reason"]) == ("main", "project")
+
+
+def test_a_light_write_that_loses_something_or_fails_is_a_row_and_never_the_runs_problem(bank, monkeypatch):
+    def invalid(_text):
+        return {"summary": {"text": "It is good now.", "from": []}}   # uncited and relative: no valid article
+
+    stages, body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=invalid)
+    assert stages == ["merge", writer_tier.STAGE] and "first prototyped in January 2026" in body
+    assert rows[-1]["light"] == {"ok": False, "why": ["invalid"]} and rows[-1]["main"]["ok"]
+
+    stages, body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=RuntimeError("secret words"),
+                                 run_id="run-1")
+    assert "first prototyped in January 2026" in body
+    assert rows[-1]["light"]["ok"] is False and "secret" not in json.dumps(rows[-1])
+
+
+def test_a_second_run_is_not_measured_once_the_night_is_used(bank, monkeypatch):
+    _stage3(bank, monkeypatch, sources=["ep_bare"])
+    stages, _body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], arm=False, run_id="run-2")
+    assert stages == ["merge"] and len(rows) == 1
+
+
+def test_the_report_prints_one_row_a_page_and_its_totals(bank, monkeypatch, capsys):
+    from api.scripts import writer_shadow
+
+    _stage3(bank, monkeypatch, sources=["ep_bare"])
+    assert writer_shadow.main(["report", "--bank", str(bank)]) == 0
+    out = capsys.readouterr().out
+    assert "alpha-project" in out and "saves_only" in out and '"light_passed": 1' in out
+    assert writer_shadow.main(["report", "--bank", str(bank), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["totals"]["light"] == 1 and data["run"] == "run-1" and len(data["rows"]) == 1
+    assert writer_shadow.main(["report", "--bank", str(bank / "nope")]) == 2
+
+
+def test_the_light_model_is_used_only_when_it_is_lighter_priced_and_on_the_same_key(monkeypatch):
+    monkeypatch.setattr(sleep_spend, "_cost", lambda model, i, o: {"claude-big": 1.0, "claude-small": 0.1}.get(model))
+    key = Settings(_env_file=None, llm_mode="byok", litellm_model="claude-big", litellm_disambiguation_model="claude-small")
+    assert writer_tier.light_model(key, writer_tier.light_settings(key)) == ("claude-small", "")
+    unpriced = key.model_copy(update={"litellm_disambiguation_model": "claude-tiny"})
+    assert writer_tier.light_model(unpriced, writer_tier.light_settings(unpriced)) == (None, "light_unpriced")
+    other = key.model_copy(update={"litellm_disambiguation_model": "gpt-5.4-nano"})
+    assert writer_tier.light_model(other, writer_tier.light_settings(other)) == (None, "light_other_key")
+    same = key.model_copy(update={"litellm_disambiguation_model": "claude-big"})
+    assert writer_tier.light_model(same, writer_tier.light_settings(same)) == (None, "no_lighter_model")
+    # A pin for the consolidation stages with no light model of its own: never the person's default model instead.
+    pinned = Settings(_env_file=None, llm_mode="byok", litellm_model="claude-big", litellm_disambiguation_model="",
+                      consolidation_model="openrouter/some/pin")
+    assert writer_tier.light_model(pinned, writer_tier.light_settings(pinned))[0] is None
+    plan = Settings(_env_file=None, llm_mode="agent", agent_model="sonnet", agent_disambiguation_model="haiku")
+    assert writer_tier.light_model(plan, writer_tier.light_settings(plan)) == ("haiku", "")
+
+
+def test_the_light_call_runs_in_a_scope_of_its_own_and_is_capped(bank, monkeypatch):
+    from api.services import agent_engine
+
+    seen = []
+    real = cr._decide_page
+
+    async def spy(job, settings, cycle_day, *, stage="merge"):
+        seen.append((stage, agent_engine.current_scope()))
+        return await real(job, settings, cycle_day, stage=stage)
+
+    monkeypatch.setattr(cr, "_decide_page", spy)
+    _stage3(bank, monkeypatch, sources=["ep_bare"])
+    assert [st for st, _ in seen] == ["merge", writer_tier.STAGE]
+    light_scope = seen[1][1]
+    assert light_scope == f"{writer_tier.SCOPE_PREFIX}run-1" and agent_engine.cycle_id_from_scope(light_scope) is None
+
+    monkeypatch.setattr(writer_tier, "MAX_CALLS", 0)
+    seen.clear()
+    _stage3(bank, monkeypatch, sources=["ep_bare"])
+    assert [st for st, _ in seen] == ["merge"] and writer_tier.rows(bank)[-1]["light_skipped"] == "max_calls"
+
+
+def test_a_page_this_batchs_conversation_reached_is_not_light_in_the_same_batch(bank, monkeypatch):
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    shadow = writer_tier.Shadow(Settings(_env_file=None, memory_path=bank, llm_mode="agent"), {}, run_id="r",
+                                owner_id=None)
+    shadow.note([{"id": "some-tool", "source_episodes": ["ep_chat"]}], lambda c: c["source_episodes"])
+    job = {"change": {"id": "some-tool"}, "entity_type": "tool", "existing_body": PAGE}
+    assert shadow.tier_of(job, ["ep_save"]) == ("main", "conversation_earlier")
+    other = writer_tier.Shadow(Settings(_env_file=None, memory_path=bank, llm_mode="agent"), {}, run_id="r2",
+                               owner_id=None)
+    assert other.tier_of(job, ["ep_save"]) == ("light", "saves_only"), "another run's pages are its own"
+    assert shadow.touched is not other.touched
