@@ -394,16 +394,18 @@ TEST_WAIT_S = 150
 
 def _test_words(job) -> Read:
     r = job.result or {}
-    if job.state == "running":
-        return Read(f"The tests of {job.subject} are still running (job {job.id}, {int(time.time() - job.started)} s so "
-                    "far). Ask again with op=test for this repository to get the result; nothing new starts while it "
-                    "runs.", "")
-    if job.state in ("refused", "failed") and r.get("words"):
+    if not job.finished.is_set():
+        where = f" on {job.device}" if getattr(job, "device", "") else ""
+        return Read(f"The tests of {job.subject} are still running{where} (job {job.id}, "
+                    f"{int(time.time() - job.started)} s so far). Ask again with op=test for this repository to get "
+                    "the result; nothing new starts while it runs.", "")
+    if (job.state in ("refused", "failed") or r.get("state") == "refused") and r.get("words"):
         raise AccessError(str(r["words"]), str(r.get("outcome") or job.state))
     failed = r.get("failed") or []
     state = {"passed": "passed", "failed": "failed", "timeout": "stopped at its time limit",
              "killed": f"was stopped ({r.get('why') or 'cancelled'})"}.get(str(r.get("state")), str(r.get("state")))
-    head = (f"`{r.get('command')}` on {job.subject} {state}: exit {r.get('exit')}, {r.get('seconds')} s"
+    where = f" on {job.device}" if getattr(job, "device", "") else ""
+    head = (f"`{r.get('command')}` on {job.subject}{where} {state}: exit {r.get('exit')}, {r.get('seconds')} s"
             + (f", in the {r.get('step')} step" if r.get("step") == "dependencies" else "")
             + (f", {len(failed)} failing" if failed else "") + ". It ran sandboxed on a copy of Cicada's clone (no "
             "secrets, network to package registries only); the clone itself is unchanged.")
@@ -419,20 +421,31 @@ async def _test(token: str, repo: str, script: str, requester: dict) -> Read:
     from api.services import device_jobs, github_clones
     from api.services.device_jobs import test_kind
 
-    job = device_jobs.latest("test", repo)
-    if job is not None and (job.state == "running" or not job.delivered):
+    from api.services.device_jobs import remote
+
+    open_jobs = [j for j in (device_jobs.latest("test", repo), remote.latest("test", repo))
+                 if j is not None and (not j.finished.is_set() or not j.delivered)]
+    if open_jobs:
+        job = max(open_jobs, key=lambda j: j.started)
         await asyncio.to_thread(job.finished.wait, TEST_WAIT_S)
         return _deliver(job)
-    try:
-        device_jobs.admit("test")          # refuse before a clone is made for nothing
-    except device_jobs.Refused as exc:
-        raise AccessError(exc.words, exc.outcome) from None
+    # Where: this computer when its person allows it; else a computer of the group whose person does (G252 3b).
+    elsewhere = None if device_jobs.allowed("test") else next(iter(remote.candidates("test")), None)
+    if elsewhere is None:
+        try:
+            device_jobs.admit("test")          # refuse before a clone is made for nothing
+        except device_jobs.Refused as exc:
+            raise AccessError(exc.words, exc.outcome) from None
     if not github_clones.exists(repo):
         await _clone(token, repo, None)
     source = github_clones.folder(repo)
     try:
-        job = device_jobs.launch("test", repo, requester,
-                                 lambda j: test_kind.run(j, repo=repo, source=source, script=script or None))
+        if elsewhere is not None:
+            job = await asyncio.to_thread(remote.send, elsewhere, "test", repo, source,
+                                          {**requester, "script": script or ""})
+        else:
+            job = device_jobs.launch("test", repo, requester,
+                                     lambda j: test_kind.run(j, repo=repo, source=source, script=script or None))
     except device_jobs.Refused as exc:
         raise AccessError(exc.words, exc.outcome) from None
     await asyncio.to_thread(job.finished.wait, TEST_WAIT_S)
@@ -441,7 +454,7 @@ async def _test(token: str, repo: str, script: str, requester: dict) -> Read:
 
 def _deliver(job) -> Read:
     """A finished job's answer is given once (a refusal included), so the next call starts a fresh run."""
-    job.delivered = job.state != "running"
+    job.delivered = job.finished.is_set()
     return _test_words(job)
 
 

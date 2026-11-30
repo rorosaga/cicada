@@ -539,6 +539,53 @@ def _announce(seq: int | None, *, force: bool = False) -> None:
             pass
         if _take_keys(answer):
             _announce(seq, force=True)        # the new hints, at once
+        _take_jobs(answer)
+
+
+def _take_jobs(answer) -> bool:
+    """G252: the home asked this computer to run a job (or cancelled one). Cancels are carried out at once; waiting
+    jobs are taken with this copy's own token and each runs in its own thread (its own switch, caps and sandbox
+    decide, `device_jobs.remote.run_taken`), so the announce loop never waits on a test."""
+    jobs = (answer or {}).get("jobs") if isinstance(answer, dict) else None
+    if not isinstance(jobs, dict):
+        return False
+    try:
+        from api.services.device_jobs import remote as job_remote
+
+        job_remote.cancel_from_home(jobs.get("cancel"))
+        if not jobs.get("waiting"):
+            return False
+        status, _h, body = request("POST", "/sync/devices/me/jobs", body=b"{}",
+                                   headers={"Content-Type": "application/json"}, timeout=10)
+        if status is None or not 200 <= status < 300 or not isinstance(body, dict):
+            return False
+        for spec in body.get("jobs") or []:
+            if isinstance(spec, dict):
+                threading.Thread(target=job_remote.run_taken, args=(spec, _fetch_job_archive, _post_job_result),
+                                 name="device-job-remote", daemon=True).start()
+        return True
+    except Exception as exc:  # noqa: BLE001 — told again on the next announce
+        logger.info(f"device jobs: not taken ({type(exc).__name__})")
+        return False
+
+
+def _fetch_job_archive(job_id: str, dest: Path) -> bool:
+    status, _h, _body = request("GET", f"/sync/devices/me/jobs/{job_id}/archive", to_file=dest, timeout=300)
+    return status is not None and 200 <= status < 300 and dest.is_file()
+
+
+def _post_job_result(job_id: str, result: dict) -> None:
+    import json as _json
+
+    keep = {k: result.get(k) for k in ("state", "exit", "seconds", "command", "step", "failed", "tail",
+                                       "output_bytes", "why", "words", "outcome") if result.get(k) is not None}
+    for _attempt in range(3):
+        status, _h, _b = request("POST", f"/sync/devices/me/jobs/{job_id}/result",
+                                 body=_json.dumps(keep).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, timeout=30)
+        if status is not None and (200 <= status < 300 or status == 404):
+            return
+        time.sleep(10)
 
 
 def _take_keys(answer) -> bool:

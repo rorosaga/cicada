@@ -1530,7 +1530,17 @@ def announce_body(memory_path: Path, seq: int | None) -> dict:
     return {"signKey": device_key.public_jwk(create=True), "address": own_address() or "", "door": own_door() or {},
             "bankId": pin.id if pin is not None else None, "seq": seq,
             "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build(), "setup": _own_setup(),
-            "keys": _own_keys()}
+            "keys": _own_keys(), "jobs": _own_jobs()}
+
+
+def _own_jobs() -> dict | None:
+    """G252: which jobs this copy's person lets agents run here (``device_jobs``), so the home can ask it."""
+    try:
+        from api.services.device_jobs import remote
+
+        return remote.allows_part()
+    except Exception:  # noqa: BLE001 — a switch is never worth a missed announcement
+        return None
 
 
 def _own_build() -> dict | None:

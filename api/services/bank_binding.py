@@ -95,6 +95,9 @@ NO_BANK_WRITE = frozenset({
     ("POST", "/sync/devices/me"),
     # 2026-11-30: a computer takes its key changes from the home's memory — `secrets.env` on that computer, no bank.
     ("POST", "/sync/devices/me/keys"),
+    # G252: a computer takes a job and posts its result — the home's memory and `$CICADA_HOME/sync`, never a bank.
+    ("POST", "/sync/devices/me/jobs"),
+    ("POST", "/sync/devices/me/jobs/{job_id}/result"),
     # 2026-10-29 (owner, "Yes, one click"): the person's click runs one tailnet serve — Tailscale's state, no bank.
     ("POST", "/devices/reach/serve"),
     ("POST", "/agent-api/tokens"),

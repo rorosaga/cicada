@@ -1,0 +1,307 @@
+"""A job the home asks another of the person's computers to run (G252 slice 3b; machine_sync's pattern, 2026-11-30).
+
+**The home never pushes.** It keeps the request; the computer learns of it in the answer to its own announce
+(``jobs: {waiting, cancel}``), pulls it with its own device token over its own route (``POST /sync/devices/me/jobs``),
+downloads the code (``GET /sync/devices/me/jobs/{id}/archive``) and posts back only the result (``POST
+/sync/devices/me/jobs/{id}/result``). Its own switch decides: off there, the result is a refusal and nothing ran.
+
+**The code, never the token.** What travels is a ``tar.gz`` of the copy the home made of its clone (the agent's edits
+included), at most :data:`MAX_ARCHIVE` bytes, its SHA-256 named in the job and checked before anything is unpacked. The
+GitHub token never leaves the home; the computer never talks to GitHub for a job.
+
+**Which computer.** The home uses itself when its own switch is on. Otherwise a computer of the group that said, in an
+announce within :data:`FRESH_S`, that it allows the kind (``announce_body``'s ``jobs``). None: a refusal in words that
+names the switch.
+
+Requests and results live in this process's memory (a restart forgets them: the agent asks again); the archive sits in
+``$CICADA_HOME/sync/jobs-out`` (0600) until the computer posted its result or the request lapsed (:data:`LAPSE_S`).
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import tarfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from api.services import device_jobs
+
+MAX_ARCHIVE = 200 * 1024 * 1024
+FRESH_S = 120
+LAPSE_S = 30 * 60
+RESULT_KEYS = ("state", "exit", "seconds", "command", "step", "failed", "tail", "output_bytes", "why", "words",
+               "outcome")
+
+
+@dataclass
+class Request:
+    id: str
+    device: str
+    kind: str
+    repo: str
+    requester: dict
+    archive: Path
+    sha256: str
+    size: int
+    created: float = field(default_factory=time.time)
+    state: str = "waiting"          # waiting | taken | running | done | refused | lapsed
+    result: dict = field(default_factory=dict)
+    cancel: bool = False
+    finished: threading.Event = field(default_factory=threading.Event)
+    delivered: bool = False
+    started: float = field(default_factory=time.time)
+
+    @property
+    def subject(self) -> str:
+        return self.repo
+
+
+_REQUESTS: dict[str, Request] = {}
+_ALLOWS: dict[str, dict] = {}          # device id → {"kinds": {...}, "at": monotonic seconds}
+_LOCK = threading.RLock()
+
+
+# --- the home's side -----------------------------------------------------------------------------------------------
+
+
+def record_allows(device_id: str, part) -> None:
+    """A computer's announce said which kinds it allows (``{"test": true}``): kept in memory, fresh for FRESH_S."""
+    if not isinstance(part, dict):
+        return
+    kinds = {k: bool(v) for k, v in part.items() if k in device_jobs.KINDS}
+    with _LOCK:
+        _ALLOWS[device_id] = {"kinds": kinds, "at": time.monotonic()}
+
+
+def candidates(kind: str) -> list[str]:
+    now = time.monotonic()
+    with _LOCK:
+        return [d for d, v in _ALLOWS.items() if v["kinds"].get(kind) and now - v["at"] <= FRESH_S]
+
+
+def out_dir() -> Path:
+    path = device_jobs.home() / "sync" / "jobs-out"
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
+
+
+def pack(source: Path, dest: Path) -> tuple[str, int]:
+    """``source`` as a ``tar.gz`` (links kept as links, never followed); refused past :data:`MAX_ARCHIVE`."""
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as raw:
+        with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+            tar.add(str(source), arcname="src", recursive=True)
+    size = dest.stat().st_size
+    if size > MAX_ARCHIVE:
+        dest.unlink(missing_ok=True)
+        raise device_jobs.Refused(f"The repository's copy is {size // 1048576} MB packed, over the "
+                                  f"{MAX_ARCHIVE // 1048576} MB sent to another computer.", "too_large")
+    digest = hashlib.sha256()
+    with dest.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest(), size
+
+
+def send(device_id: str, kind: str, repo: str, source: Path, requester: dict) -> Request:
+    lapse()
+    job_id = uuid.uuid4().hex[:12]
+    archive = out_dir() / f"{job_id}.tar.gz"
+    sha, size = pack(source, archive)
+    req = Request(job_id, device_id, kind, repo, dict(requester), archive, sha, size)
+    with _LOCK:
+        _REQUESTS[job_id] = req
+    device_jobs.trace(kind="job", op="send", job=job_id, job_kind=kind, path=repo, nbytes=size, outcome="allowed",
+                      reason=f"to {device_id}")
+    return req
+
+
+def latest(kind: str, repo: str) -> Request | None:
+    rows = [r for r in _REQUESTS.values() if r.kind == kind and r.repo == repo]
+    return max(rows, key=lambda r: r.created) if rows else None
+
+
+def announce_part(device_id: str) -> dict | None:
+    """What a computer's announce answer carries: jobs waiting for it, and the ones the home cancelled."""
+    lapse()
+    with _LOCK:
+        waiting = sum(1 for r in _REQUESTS.values() if r.device == device_id and r.state == "waiting")
+        cancel = [r.id for r in _REQUESTS.values() if r.device == device_id and r.cancel and not r.finished.is_set()]
+    if not waiting and not cancel:
+        return None
+    return {"waiting": waiting, "cancel": cancel}
+
+
+def take(device_id: str) -> list[dict]:
+    """The waiting jobs for this computer (its own token): what to run and how to check the code. Handed once."""
+    out = []
+    with _LOCK:
+        for r in _REQUESTS.values():
+            if r.device == device_id and r.state == "waiting":
+                r.state = "taken"
+                out.append({"id": r.id, "kind": r.kind, "repo": r.repo, "sha256": r.sha256, "size": r.size,
+                            "script": str(r.requester.get("script") or "")})
+    return out
+
+
+def archive(device_id: str, job_id: str) -> Path | None:
+    r = _REQUESTS.get(job_id)
+    if r is None or r.device != device_id or r.state not in ("taken", "running") or not r.archive.is_file():
+        return None
+    r.state = "running"
+    return r.archive
+
+
+def finish(device_id: str, job_id: str, result: dict) -> bool:
+    """The computer's result: only the fields a result has, capped, scrubbed again here."""
+    from api.services import episode_scrub
+
+    r = _REQUESTS.get(job_id)
+    if r is None or r.device != device_id or r.finished.is_set():
+        return False
+    clean = {k: result.get(k) for k in RESULT_KEYS if k in result}
+    failed = clean.get("failed")
+    clean["failed"] = [str(n)[:200] for n in failed[:50]] if isinstance(failed, list) else []
+    for key in ("tail", "words"):
+        if key in clean:
+            clean[key], _ = episode_scrub.scrub(str(clean[key] or "")[-4000:])
+    state = str(clean.get("state") or "")
+    r.result = clean
+    r.state = "refused" if state == "refused" or clean.get("words") and not clean.get("command") else "done"
+    r.archive.unlink(missing_ok=True)
+    r.finished.set()
+    device_jobs.trace(kind="job", op="result", job=job_id, job_kind=r.kind, path=r.repo,
+                      outcome=state or r.state, reason=f"from {device_id}")
+    return True
+
+
+def cancel(job_id: str) -> bool:
+    r = _REQUESTS.get(job_id)
+    if r is None or r.finished.is_set():
+        return False
+    r.cancel = True
+    if r.state == "waiting":
+        r.state, r.result = "refused", {"words": "The run was cancelled before the other computer took it.",
+                                         "outcome": "killed"}
+        r.archive.unlink(missing_ok=True)
+        r.finished.set()
+    return True
+
+
+def lapse(now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    with _LOCK:
+        for r in list(_REQUESTS.values()):
+            if not r.finished.is_set() and now - r.created > LAPSE_S:
+                r.state, r.result = "refused", {"words": "The other computer did not run it in time; ask again.",
+                                                 "outcome": "lapsed"}
+                r.archive.unlink(missing_ok=True)
+                r.finished.set()
+            if r.finished.is_set() and now - r.created > 24 * 3600:
+                _REQUESTS.pop(r.id, None)
+
+
+# --- the computer's side -------------------------------------------------------------------------------------------
+
+
+def unpack(archive_path: Path, dest: Path, sha256: str, size: int) -> Path:
+    """Check the archive is the one named, then unpack only regular files and folders inside ``dest``: no absolute
+    path, no ``..``, no link, no device. Returns the source folder."""
+    real = archive_path.stat().st_size
+    if real != size or real > MAX_ARCHIVE:
+        raise device_jobs.Refused("The code that arrived is not the size the home named.", "bad_archive")
+    digest = hashlib.sha256()
+    with archive_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != sha256:
+        raise device_jobs.Refused("The code that arrived is not the code the home sent.", "bad_archive")
+    dest.mkdir(parents=True, exist_ok=True, mode=0o700)
+    base = dest.resolve()
+    with tarfile.open(archive_path, mode="r:gz") as tar:
+        for member in tar.getmembers():
+            name = member.name
+            target = (base / name).resolve()
+            if name.startswith("/") or ".." in Path(name).parts or (target != base and base not in target.parents):
+                raise device_jobs.Refused("The code that arrived names a path outside its folder.", "bad_archive")
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                src = tar.extractfile(member)
+                if src is None:
+                    continue
+                with open(target, "wb") as out:
+                    while chunk := src.read(1 << 20):
+                        out.write(chunk)
+                os.chmod(target, (member.mode & 0o755) | 0o600)
+            # links, devices and fifos are skipped: a test's code never needs them from another computer
+    source = base / "src"
+    if not source.is_dir():
+        raise device_jobs.Refused("The code that arrived is empty.", "bad_archive")
+    return source
+
+
+def run_taken(spec: dict, fetch_archive, post_result) -> None:
+    """Run one job the home handed this computer. ``fetch_archive(job_id, dest_path) -> bool`` downloads the code with
+    this computer's own token; ``post_result(job_id, result)`` sends the result. Its own switch, caps and sandbox
+    decide, exactly as for a job of its own."""
+    import shutil
+
+    from api.services.device_jobs import test_kind
+
+    job_id = str(spec.get("id") or "")
+    kind = str(spec.get("kind") or "")
+    repo = str(spec.get("repo") or "")
+    if kind != "test" or not job_id or not repo:
+        post_result(job_id, {"state": "refused", "words": "This computer does not run that kind of job.",
+                             "outcome": "bad_request"})
+        return
+    try:
+        device_jobs.admit(kind)
+    except device_jobs.Refused as exc:
+        post_result(job_id, {"state": "refused", "words": exc.words, "outcome": exc.outcome})
+        return
+    work = device_jobs.jobs_root() / f"in-{job_id}"
+    archive_path = work.with_suffix(".tar.gz")
+    try:
+        work.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not fetch_archive(job_id, archive_path):
+            post_result(job_id, {"state": "refused", "words": "The code could not be fetched from the home.",
+                                 "outcome": "unreachable"})
+            return
+        source = unpack(archive_path, work, str(spec.get("sha256") or ""), int(spec.get("size") or -1))
+        script = str(spec.get("script") or "") or None
+        job = device_jobs.launch(kind, repo, {"home_job": job_id},
+                                 lambda j: test_kind.run(j, repo=repo, source=source, script=script))
+        REMOTE_LOCAL[job_id] = job.id
+        job.finished.wait()
+        result = dict(job.result or {})
+        result.setdefault("state", job.state)
+        post_result(job_id, result)
+    except device_jobs.Refused as exc:
+        post_result(job_id, {"state": "refused", "words": exc.words, "outcome": exc.outcome})
+    finally:
+        archive_path.unlink(missing_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
+        REMOTE_LOCAL.pop(job_id, None)
+
+
+#: The home's job id → this computer's own job id, for a cancel from the home.
+REMOTE_LOCAL: dict[str, str] = {}
+
+
+def cancel_from_home(job_ids) -> None:
+    for jid in job_ids or []:
+        local = REMOTE_LOCAL.get(str(jid))
+        if local:
+            device_jobs.cancel(local, "cancelled by the home")
+
+
+def allows_part() -> dict:
+    """What this computer's announce says it allows (``{"test": bool}``)."""
+    return {name: device_jobs.allowed(name) for name in device_jobs.KINDS}
+

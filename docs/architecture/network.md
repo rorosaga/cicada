@@ -777,8 +777,22 @@ for the switch, each job's start and end, the command it ran and each registry c
 content or the environment; the call itself is also a line of `github/access.jsonl`. Verified on a Mac with a real job:
 `~/.ssh`, `~/Documents` and Cicada's home unreadable, `/tmp` unwritable, the internet and Cicada's port unreachable, a
 local test server and pytest from PyPI through the proxy working, no token in the environment. bubblewrap is built and its
-argv tested, never yet run (saga-01 was off the network). Running on another of the person's computers (the home asks, the
-device pulls the job on its announce and posts the result; the token never leaves the home) is the next slice. `GET /sources/github/access` also
+argv tested, never yet run (saga-01 was off the network).
+
+**On another of the person's computers (G252 slice 3b; machine_sync's pattern).** When the home's own switch is off,
+`op=test` goes to a computer of the group whose last announce (within 2 minutes; `announce_body`'s `jobs: {test: bool}`)
+said its person allows it there (`device_jobs.remote`). **The home never pushes:** it keeps the request in memory and the
+copy it packed (`tar.gz` of its clone, the agent's edits included, ≤ 200 MB, 0600 in `$CICADA_HOME/sync/jobs-out`);
+the computer's announce answer carries `jobs: {waiting, cancel}`; it takes the job with its own token over its own route
+(`POST /sync/devices/me/jobs`, handed once), downloads the code (`GET /sync/devices/me/jobs/{id}/archive`, that computer's
+token only), checks its size and SHA-256 before unpacking anything, unpacks only files and folders inside its job folder
+(no absolute path, no `..`, no link), and runs it under its own switch, caps and sandbox, exactly as a job of its own;
+it posts back only the result (`POST /sync/devices/me/jobs/{id}/result`: the result's fields, capped, scrubbed again at
+the home). **The GitHub token never leaves the home**, and the computer never talks to GitHub for a job. Its switch off:
+the result is a refusal and nothing ran. A cancel from the home rides the next announce answer and kills the job there;
+the computer's own switch off kills it at once. A request nobody took lapses after 30 minutes (its archive deleted). The
+routes are full computers' own (`403` for the server's token or a phone), `REFUSE` on a copy. Requests live in the home's
+memory: a restart forgets them and the agent asks again. `GET /sources/github/access` also
 lists the clones (repository, ref, commit, size, last used) and `DELETE /sources/github/clones[?repo=]` is the person's
 Remove (only marked folders in that one folder); GitHub's source page shows both (`app.md`). Test runs are the next
 slice: a sandboxed job on the home or a device that turned it on, the token never leaving the home (G252).

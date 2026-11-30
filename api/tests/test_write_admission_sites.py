@@ -638,7 +638,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sync/home/move": (BANKS, None),
     "POST /sync/home/take-over": (BANKS, None),
     "POST /sync/devices/me": (OUTSIDE, None),
-    "POST /sync/devices/me/keys": (OUTSIDE, None),   # 2026-11-30: hands a computer its key changes, from memory
+    "POST /sync/devices/me/keys": (OUTSIDE, None),
+    "POST /sync/devices/me/jobs": (OUTSIDE, None),                    # G252: hands a computer its jobs, from memory
+    "POST /sync/devices/me/jobs/{job_id}/result": (OUTSIDE, None),    # G252: a job's result, kept in memory   # 2026-11-30: hands a computer its key changes, from memory
     # G132 phase 3b: the relay setting, joining and pairing over it, enrolment and the app's LAN finds — every one in
     # $CICADA_HOME (the relay state, devices.db, the pairing codes, the discovered addresses), never the bank.
     "PUT /sync/relay": (OUTSIDE, None),
