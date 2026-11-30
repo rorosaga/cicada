@@ -122,7 +122,7 @@ def _plan_claude(resolved) -> Lighter | None:
     chosen = agent_engine.model_for_stage(resolved, None)
     if _is_small_line(chosen):
         return None
-    return Lighter(resolved.model_copy(update={"agent_model": PLAN_CLAUDE_SMALL,
+    return Lighter(resolved.model_copy(update={"agent_model": PLAN_CLAUDE_SMALL, "role_models": {},
                                                "kept_main_models": {"agent_model": chosen}}),
                    PLAN_CLAUDE_SMALL, chosen)
 
@@ -160,7 +160,8 @@ def _key(resolved) -> Lighter | None:
     dear, cheap = _reference_cost(chosen), _reference_cost(candidate)
     if dear is None or cheap is None or cheap >= dear:
         return None     # no price to compare, or no saving: the person's own model reads
-    updates: dict = {"litellm_model": candidate, "kept_main_models": {"litellm_model": chosen}}
+    # The later stages follow the batch's one model: a role's own model (ruling 85) does not write these pages either.
+    updates: dict = {"litellm_model": candidate, "kept_main_models": {"litellm_model": chosen}, "role_models": {}}
     if str(getattr(resolved, "consolidation_model", "") or "").strip():
         updates["consolidation_model"] = ""     # the later stages follow the batch's one model
     return Lighter(resolved.model_copy(update=updates), candidate, chosen)

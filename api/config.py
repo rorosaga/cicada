@@ -188,6 +188,12 @@ class Settings(BaseSettings):
     # (``same_name_tend.main_tier``) still reads with: accuracy on people over price on a bookmark.
     kept_main_models: dict[str, str] = {}
 
+    # Ruling 85 (``engine_roles``): the model the person chose for a role with a slot of its own (``writer``,
+    # ``researcher``), read by the provider door for that role's routed stages. Set on the resolved copy from the stored
+    # ``sleep-engine`` pref, for the mode that wrote it; empty (the default) routes nothing, so every stage reads the
+    # model it read before roles. The Reader's and the Judge's choices are the engine's own main and light model fields.
+    role_models: dict[str, str] = {}              # CICADA_ROLE_MODELS (JSON), an operator's pin
+
     # Server
     host: str = "127.0.0.1"
     port: int = 8000

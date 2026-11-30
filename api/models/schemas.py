@@ -4577,11 +4577,15 @@ class SleepEnginePreviews(CamelModel):
 
 
 class SleepEngineRole(CamelModel):
-    """What one role runs on under the current choice (``engine_roles``; read-only so far): the model slot it reads
-    (``main`` or ``small``) and that slot's model. Nothing is chosen per role yet."""
+    """What one role runs on under the current choice (``engine_roles``): the engine slot it reads when it has no model
+    of its own (``main`` or ``small``), the model it runs on, and whether that model is the role's own stored choice
+    (``chosen``; only the Writer and the Researcher have a slot of their own, the Reader's choice is ``model`` and the
+    Judge's ``disambiguation_model``). ``choosable``: this role takes a model of its own in a PUT's ``roles``."""
     role: str
     slot: str
     model: str = ""
+    chosen: bool = False
+    choosable: bool = False
 
 
 class SleepEngineResponse(CamelModel):
@@ -4739,6 +4743,11 @@ class SleepQueueResponse(CamelModel):
     kept_per_night: int = 0
 
 
+class SleepEngineRoleChoice(CamelModel):
+    """One role's own model in a PUT (``SleepEngineChoice.roles``); a null model clears it."""
+    model: Optional[str] = None
+
+
 class SleepEngineChoice(CamelModel):
     """A PUT body. ``model``/``disambiguation_model`` are ``Optional`` so
     ``sleep_engine_prefs.validate_and_write`` can tell "omitted" from
@@ -4749,6 +4758,9 @@ class SleepEngineChoice(CamelModel):
     disambiguation_model: Optional[str] = None
     # R-E13: omitted leaves the stored opt-in alone; false clears it.
     allow_overage: Optional[bool] = None
+    # Ruling 85: a model of its own for a role (``writer``, ``researcher``). Omitted leaves every stored role alone; a
+    # role given as null, or with a null model, goes back to following the Reader's model; a role not named is kept.
+    roles: Optional[dict[str, Optional[SleepEngineRoleChoice]]] = None
 
 
 class OwnerUpdateRequest(CamelModel):

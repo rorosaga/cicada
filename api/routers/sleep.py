@@ -783,5 +783,8 @@ async def put_sleep_engine(body: SleepEngineChoice, settings: Settings = Depends
         # CICADA_LLM_MODE in the environment outranks the stored choice, so a
         # write here would answer 200 and change nothing the person can see.
         raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
+    if source == "env" and any(choice is not None and choice.model for choice in (body.roles or {}).values()):
+        # A role's model stored under an environment pin would be read by nothing: refused, never stored and ignored.
+        raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
     sleep_engine_prefs.validate_and_write(body, reg)
     return await sleep_engine_prefs.build_response(settings, reg)

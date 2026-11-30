@@ -426,6 +426,51 @@ def _model_overrides(registry, mode: str) -> dict:
         return {}
     if entry.get("mode") != mode:
         return {}
+    updates = _slot_overrides(entry, mode)
+    roles = _role_overrides(entry, mode, updates)
+    if roles:
+        updates["role_models"] = roles
+    return updates
+
+
+def _role_overrides(entry: dict, mode: str, slots: dict) -> dict[str, str]:
+    """Ruling 85: the model stored for each role with a slot of its own (``roles.<role>.model``), for the mode that wrote
+    the entry. A local engine has one model for every stage and no roles. On a key a role's model must be billed to the
+    key the main model is (``engine_roles.same_source``): one that is not is left out, so the role follows the Reader's
+    model rather than reaching a key the person did not choose for it."""
+    from api.services import engine_roles
+
+    stored = entry.get("roles")
+    if mode == "local" or not isinstance(stored, dict):
+        return {}
+    out: dict[str, str] = {}
+    for role in engine_roles.CHOOSABLE:
+        choice = stored.get(role)
+        model = str((choice or {}).get("model") or "").strip() if isinstance(choice, dict) else ""
+        if model:
+            out[role] = model
+    if mode == "byok" and out:
+        main = str(slots.get("litellm_model") or "").strip()
+        # With no main model stored the env's model reads: the caller (`role_models_for`) checks against that one.
+        if main:
+            out = {role: model for role, model in out.items() if engine_roles.same_source(main, model)}
+    return out
+
+
+def role_models_for(settings, updates: dict) -> dict:
+    """``{"role_models": …}`` narrowed to the key the resolved main model bills, when the stored entry named no main model
+    of its own (the environment's reads): the same rule as :func:`_role_overrides`, applied where the model is known."""
+    from api.services import engine_roles
+
+    roles = updates.get("role_models")
+    if not roles or "litellm_model" in updates:
+        return {}
+    main = str(getattr(settings, "litellm_model", "") or "").strip()
+    kept = {role: model for role, model in roles.items() if not main or engine_roles.same_source(main, model)}
+    return {} if kept == roles else {"role_models": kept}
+
+
+def _slot_overrides(entry: dict, mode: str) -> dict:
     model = entry.get("model")
     disambiguation = entry.get("disambiguation_model")
     if mode == "agent":
@@ -925,6 +970,7 @@ async def resolve_settings(
             updates["agent_allow_overage"] = True
     if mode == "byok":
         updates.update(_one_provider_key(settings, updates))
+        updates.update(role_models_for(settings, updates))
     if mode == "cursor":
         # Ruling 46a holds whatever set the mode — the app's choice or a `CICADA_LLM_MODE` pin (a headless server's
         # .env): Cursor counts as chosen only when the operator pinned `cursor` itself, or the person picked it.

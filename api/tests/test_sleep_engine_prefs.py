@@ -583,3 +583,81 @@ def test_refresh_reads_one_cards_harness_and_answers_like_a_get(client, monkeypa
     assert {c["id"] for c in resp.json()["candidates"]} == ids
     assert client.post("/sleep/engine/models/refresh", json={"id": "auto"}).status_code == 422
     assert client.post("/sleep/engine/models/refresh", json={"id": ""}).status_code == 422
+
+
+# ------------------------------------------------------------------------------------------- roles (ruling 85, step b)
+
+def _rows(body):
+    return {r["role"]: r for r in body["roles"]}
+
+
+def test_roles_report_what_each_runs_on_and_a_stored_choice_round_trips(client, tmp_path):
+    client.put("/sleep/engine", json={"mode": "agent", "model": "sonnet", "disambiguationModel": "haiku"})
+    rows = _rows(client.get("/sleep/engine").json())
+    assert [(r, rows[r]["model"], rows[r]["chosen"]) for r in ("reader", "writer", "judge")] == \
+        [("reader", "sonnet", False), ("writer", "sonnet", False), ("judge", "haiku", False)]
+    assert rows["researcher"]["model"] == config.get_settings().web_check_agent_model, "the plan's lookup tier"
+    assert rows["writer"]["choosable"] and rows["researcher"]["choosable"]
+    assert not rows["reader"]["choosable"] and not rows["judge"]["choosable"]
+    before = json.loads((tmp_path / "home" / "connections.json").read_text())["sleep-engine"]
+    assert "roles" not in before, "nothing chosen stores nothing"
+
+    put = client.put("/sleep/engine", json={"mode": "agent", "roles": {"writer": {"model": "haiku"}}})
+    assert put.status_code == 200, put.text
+    rows = _rows(put.json())
+    assert (rows["writer"]["model"], rows["writer"]["chosen"]) == ("haiku", True)
+    assert (rows["reader"]["model"], rows["judge"]["model"]) == ("sonnet", "haiku"), "the two slots are untouched"
+    stored = json.loads((tmp_path / "home" / "connections.json").read_text())["sleep-engine"]
+    assert stored["roles"] == {"writer": {"model": "haiku"}} and stored["model"] == "sonnet"
+
+    # A role not named is kept; a null goes back to following the Reader's model and leaves no empty key behind.
+    client.put("/sleep/engine", json={"mode": "agent", "roles": {"researcher": {"model": "opus"}}})
+    rows = _rows(client.get("/sleep/engine").json())
+    assert (rows["writer"]["model"], rows["researcher"]["model"]) == ("haiku", "opus")
+    client.put("/sleep/engine", json={"mode": "agent", "roles": {"writer": None, "researcher": {"model": None}}})
+    stored = json.loads((tmp_path / "home" / "connections.json").read_text())["sleep-engine"]
+    assert "roles" not in stored
+    assert not _rows(client.get("/sleep/engine").json())["writer"]["chosen"]
+
+
+def test_a_roles_model_does_not_outlive_its_engine_or_its_key(client):
+    client.put("/sleep/engine", json={"mode": "agent", "model": "sonnet", "roles": {"writer": {"model": "haiku"}}})
+    switched = client.put("/sleep/engine", json={"mode": "codex"})
+    assert not any(r["chosen"] for r in switched.json()["roles"])
+    back = client.put("/sleep/engine", json={"mode": "agent"})
+    assert not any(r["chosen"] for r in back.json()["roles"]), "switching back does not bring it back"
+
+    client.put("/sleep/engine", json={"mode": "byok", "model": "anthropic/claude-main",
+                                      "roles": {"writer": {"model": "anthropic/claude-light"}}})
+    assert _rows(client.get("/sleep/engine").json())["writer"]["chosen"]
+    same_key = client.put("/sleep/engine", json={"mode": "byok", "model": "anthropic/claude-other"})
+    assert _rows(same_key.json())["writer"]["model"] == "anthropic/claude-light", "the same key keeps it"
+    other_key = client.put("/sleep/engine", json={"mode": "byok", "model": "gpt-5.4-mini"})
+    assert not any(r["chosen"] for r in other_key.json()["roles"])
+
+
+@pytest.mark.parametrize("body, status, says", [
+    ({"mode": "agent", "roles": {"reader": {"model": "opus"}}}, 422, "`model`"),
+    ({"mode": "agent", "roles": {"judge": {"model": "haiku"}}}, 422, "`disambiguationModel`"),
+    ({"mode": "agent", "roles": {"editor": {"model": "haiku"}}}, 422, "roles must be among"),
+    ({"mode": "agent", "roles": {"writer": {"model": "--dangerous"}}}, 422, "invalid model id"),
+    ({"mode": "auto", "roles": {"writer": {"model": "haiku"}}}, 422, "Auto picks the engine"),
+    ({"mode": "local", "model": "tiny", "roles": {"writer": {"model": "other"}}}, 422, "reads every step"),
+    ({"mode": "byok", "model": "anthropic/claude-main", "roles": {"writer": {"model": "gpt-5.4-mini"}}}, 422, "same key"),
+    ({"mode": "byok", "model": "anthropic/claude-main", "roles": {"writer": {"model": "bad id"}}}, 422, "invalid model id"),
+])
+def test_a_role_that_cannot_be_stored_is_refused_and_nothing_is_written(client, tmp_path, body, status, says):
+    resp = client.put("/sleep/engine", json=body)
+    assert resp.status_code == status and says in resp.text, resp.text
+    path = tmp_path / "home" / "connections.json"
+    stored = json.loads(path.read_text()).get("sleep-engine", {}) if path.exists() else {}
+    assert "roles" not in stored and "mode" not in stored
+
+
+def test_a_role_under_an_environment_pin_is_refused_in_words(client, monkeypatch):
+    monkeypatch.setenv("CICADA_LLM_MODE", "agent")
+    config.get_settings.cache_clear()
+    resp = client.put("/sleep/engine", json={"mode": "agent", "roles": {"writer": {"model": "haiku"}}})
+    assert resp.status_code == 409 and "CICADA_LLM_MODE" in resp.text
+    cleared = client.put("/sleep/engine", json={"mode": "agent", "roles": {"writer": None}})
+    assert cleared.status_code == 200, "clearing is never refused"
