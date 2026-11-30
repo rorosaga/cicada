@@ -41,7 +41,7 @@ extension CaffeinateButton {
         if compact {
             Button { presented = true } label: {
                 Image(systemName: name)
-                    .font(CicadaTheme.font(size: 12))
+                    .font(CicadaTheme.icon(.inline))
                     .foregroundStyle(hovering || status.on ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
                     .frame(width: CicadaTheme.scaled(20), height: CicadaTheme.scaled(20))
                     .contentShape(Rectangle())
@@ -67,7 +67,7 @@ struct CaffeinatePopover: View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             HStack(spacing: CicadaTheme.spacingSM) {
                 Image(systemName: status.on ? "mug.fill" : "mug")
-                    .font(CicadaTheme.font(size: 13))
+                    .font(CicadaTheme.icon(.commandBar))
                     .foregroundStyle(status.on ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
                     .accessibilityHidden(true)
                 Text(Copy.caffeinate)
