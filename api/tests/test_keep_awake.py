@@ -217,3 +217,13 @@ def test_a_scheduled_run_does_not_start_in_a_wake_that_will_not_last(monkeypatch
     monkeypatch.setattr(keep_awake, "holding", lambda *a: False)
     monkeypatch.setattr(keep_awake, "_last_woke", _time.time() - keep_awake.JUST_WOKE_S - 1)
     assert keep_awake.may_start_scheduled(), "awake for a while: a person is using it"
+
+
+def test_a_copy_says_caffeinate_is_set_on_the_main_machine(monkeypatch):
+    from api.services import runtime_layout
+
+    monkeypatch.setattr(runtime_layout, "mode", lambda *a, **k: "replica")
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: True)
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    snap = keep_awake.snapshot(object())
+    assert snap["state"] == "unavailable" and snap["words"] == "Set on the main machine"

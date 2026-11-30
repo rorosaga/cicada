@@ -321,9 +321,9 @@ ROUTES: dict[str, str] = {
     "PUT /videos/queue/{key}": FORWARD,
 }
 
-#: GETs a replica answers from the home (Sleep's own status — §3a: the home's run, not this copy's idle one; and
-#: Caffeinate's, G243: the machine kept awake for Sleep is the home, never this copy).
-GET_FROM_HOME = frozenset({"GET /sleep/status", "GET /sleep/caffeinate"})
+#: GETs a replica answers from the home (Sleep's own status — §3a: the home's run, not this copy's idle one).
+#: Caffeinate's status is not one: a copy answers it itself, "set on the main machine" (``keep_awake.snapshot``).
+GET_FROM_HOME = frozenset({"GET /sleep/status"})
 
 
 def classify(method: str, path_template: str) -> str | None:

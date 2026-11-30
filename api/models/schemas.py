@@ -3726,6 +3726,10 @@ class SleepPaused(CamelModel):
     can_continue: bool = True
     engine_label: Optional[str] = None
     auto_continue: Optional[SleepPausedAutoContinue] = None
+    # An offline pause (2026-11-30): whether the network is back now, and whether a scheduled run goes on by itself
+    # within minutes (Caffeinate on, on power). ``None`` for every other pause.
+    network_back: Optional[bool] = None
+    resumes_by_itself: Optional[bool] = None
 
 
 class SleepStatusResponse(CamelModel):

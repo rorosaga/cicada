@@ -385,7 +385,8 @@ private func pausedLead(_ paused: SleepPausedRun, planIsBack: Bool) -> SentenceL
     case "overage": SentenceLine(lead: Copy.SleepV5.pausedOverageLead)
     // The network left (2026-11-03): a fact about the Mac, nothing to fix — plain, never the warning tone.
     case "engine" where paused.engineKind == "offline":
-        SentenceLine(lead: Copy.SleepV5.pausedOfflineLead(cause: paused.offlineCause))
+        SentenceLine(lead: paused.networkBack == true ? Copy.SleepV5.pausedWhileLead(cause: paused.offlineCause)
+                                                      : Copy.SleepV5.pausedOfflineLead(cause: paused.offlineCause))
     case "engine": SentenceLine(lead: paused.engineKind == "transient"
                                ? Copy.SleepV5.pausedEngineLead : Copy.SleepV5.pausedEngineFixLead, tone: .warning)
     case "restart": SentenceLine(lead: Copy.SleepV5.restartLead)
@@ -431,6 +432,17 @@ private func pausedTail(_ paused: SleepPausedRun, _ ctx: RoomContext) -> Sentenc
         return SentenceTail(text: sentenceClause(paused.sentence) ?? Copy.SleepV5.continueWhenYouLike(filed: filed, frozen: frozen, locale),
                             action: .openDetails(.lastCycle))
     case "engine" where paused.engineKind == "offline":
+        // Back online (2026-11-30): what happens next. A scheduled run goes on by itself with Caffeinate on; else the
+        // next scheduled time picks a scheduled run up, and a person's run waits for their Continue.
+        if paused.networkBack == true {
+            if paused.resumesByItself == true {
+                return SentenceTail(text: Copy.SleepV5.backGoesOn(filed: filed, frozen: frozen, locale),
+                                    action: .openDetails(.lastCycle))
+            }
+            let next = paused.startedBy == "schedule" && ctx.lampLit ? ctx.nextRunWhen : nil
+            return SentenceTail(text: Copy.SleepV5.backContinue(next: next, filed: filed, frozen: frozen, locale),
+                                action: .openDetails(.lastCycle))
+        }
         // A dropping connection with a network present is tried again; no network (or asleep) waits to be online.
         let text = paused.offlineCause == "connection"
             ? Copy.SleepV5.continueToTryAgain(filed: filed, frozen: frozen, locale)

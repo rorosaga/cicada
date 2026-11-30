@@ -25,6 +25,7 @@
   "message": "Sleep cycle 2026-09-30 (batch 3 of 3)",
   "run": {
     "archived": 0,
+    "awake": null,
     "batches": 3,
     "catchUpFor": null,
     "created": 9,
@@ -44,6 +45,7 @@
     "readMs": 8040000,
     "removed": 0,
     "sensitive": null,
+    "sleptMs": 0,
     "startedAt": "2026-09-30T10:14:00+00:00",
     "startedBy": "user",
     "state": "finished",

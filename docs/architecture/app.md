@@ -3588,7 +3588,12 @@ slept mid-read. That part is read again once it's back." / "This Mac is offline.
 again shortly.") — rung V8, above the stage rungs. A run that gave up waiting pauses with `engineKind: offline`, its lead by `offlineCause`: "Paused. This Mac was
 asleep." / "Paused. This Mac was offline." with "Continue once it's online. N of M filed.", or "Paused. The connection
 kept dropping." with "Continue to try again. N of M filed." (a network present: nothing to wait for), in plain tone
-(nothing to fix, DR-7); Details titles it "Paused — this Mac was offline" or "Paused — the connection kept dropping",
+(nothing to fix, DR-7). **Once the Mac is back (2026-11-30):** the paused block carries `networkBack` (the backend has a
+route now; the answer being served means the Mac is awake) and `resumesByItself`, and the sentence turns past tense
+with the next step, never "once it's online" while it is: "Paused while this Mac slept." / "Paused while this Mac was
+offline." with "Continue now, or it picks up at <next run>." for a scheduled run under a lit lamp, "Continue now." for
+a person's run, or "It goes on by itself in a few minutes, or Continue now." when a scheduled run resumes by itself
+(Caffeinate on, on power; `sleep_catch_up.resume_owed`). An older backend sends neither field and keeps the old words; Details titles it "Paused — this Mac was offline" or "Paused — the connection kept dropping",
 and Past reads' pause row says the same (DR-38, DR-59).
 An engine connection loss that is not offline uses the transient pause/Continue machinery. Neither an engine pause nor a genuine
 failure renders an exception class, CLI command or raw diagnosis in the page's sentence or worm answers. A failure
