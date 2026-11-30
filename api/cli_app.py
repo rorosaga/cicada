@@ -1014,6 +1014,33 @@ def cmd_github_repos(boot, args) -> Result:
     return Result(text="\n".join(lines) or "No repositories yet.", data=data, warnings=_warn(boot))
 
 
+def _jobs_text(kinds: dict) -> str:
+    lines = []
+    for name, k in (kinds or {}).items():
+        state = "on" if k.get("on") else "off"
+        lines.append(f"{name}: {state} — {k.get('jobsToday')}/{k.get('maxJobs')} jobs and {k.get('minutesToday')}/"
+                     f"{k.get('maxMinutes')} minutes in the last 24 hours, {k.get('jobMinutes')} minutes a job"
+                     + (f", {k.get('running')} running" if k.get("running") else ""))
+    return "\n".join(lines) or "No kinds of job."
+
+
+def cmd_jobs_status(boot, args) -> Result:
+    data = call(boot, "GET", "/sync/jobs-allowed")
+    return Result(text=_jobs_text(data.get("kinds") or {}), data=data, warnings=_warn(boot))
+
+
+def _jobs_switch(on: bool):
+    def run(boot, args) -> Result:
+        require_person("Changing what agents may run on this computer")
+        data = call(boot, "PUT", "/sync/jobs-allowed", body={"kind": args.kind, "on": on})
+        return Result(text=_jobs_text(data.get("kinds") or {}), data=data, warnings=_warn(boot))
+    return run
+
+
+cmd_jobs_on = _jobs_switch(True)
+cmd_jobs_off = _jobs_switch(False)
+
+
 def cmd_github_access(boot, args) -> Result:
     """G252: what agents read of the person's GitHub through Cicada — the log, never what was read."""
     limit = getattr(args, "limit", None) or 50
@@ -1956,7 +1983,7 @@ COMMANDS = {
     "connector list": cmd_connector_list, "connector connect": cmd_connector_connect,
     "connector disconnect": cmd_connector_disconnect, "connector sync": cmd_connector_sync,
     "funnel status": cmd_funnel_status, "funnel on": cmd_funnel_on, "funnel off": cmd_funnel_off,
-    "github connect": cmd_github_connect, "github access": cmd_github_access, "github repos": cmd_github_repos, "github project": cmd_github_project,
+    "github connect": cmd_github_connect, "github access": cmd_github_access, "jobs status": cmd_jobs_status, "jobs on": cmd_jobs_on, "jobs off": cmd_jobs_off, "github repos": cmd_github_repos, "github project": cmd_github_project,
     "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner, "agent folders": cmd_agent_folders, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
     "picture set": cmd_picture_set, "picture initials": cmd_picture_initials, "picture clear": cmd_picture_clear,
     "bank list": cmd_bank_list, "bank use": cmd_bank_use, "bank create": cmd_bank_create,

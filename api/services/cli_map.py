@@ -232,7 +232,8 @@ ROWS: tuple[Row, ...] = (
     # G252: an agent reads the person's GitHub through their connection; the token and its renewal are the home
     # backend's, so the call always runs there.
     Row(("github", "read"), "cicada_github", "Read the person's GitHub: repositories, a folder, a file, issues, pull "
-        "requests.", (_p("op"), _f("repo"), _f("path"), _f("ref"), _f("number", "int"), _f("state"), _f("page", "int")),
+        "requests.", (_p("op"), _f("repo"), _f("path"), _f("ref"), _f("number", "int"), _f("state"), _f("page", "int"),
+         _f("script")),
         replica="home"),
     # G166 exploring (2026-10-14): proposed spellings, not exposed yet; the start is never a CLI door (D5, ruling 21a).
     Row(("explore", "queue"), "cicada_explore_queue", "Saved sites the person asked to have explored.",
@@ -389,6 +390,14 @@ ROWS: tuple[Row, ...] = (
     _app(("github", "project"), "Link one of your repositories to a project (--project; --remove unlinks it, and "
                                 "nothing links it back automatically), or start a new project from it.",
          (_p("full_name"), _f("project"), _f("remove", "bool")), via="backend", mutates=True, person=True),
+    # G252 (owner 2026-11-30): the jobs agents may run on THIS computer — off unless the person turns one on here.
+    _app(("jobs", "status"), "Which jobs agents may run on this computer (tests), their limits and today's use.",
+         via="backend"),
+    _app(("jobs", "on"), "Let agents run a kind of job here (`test`: a repository's own tests, sandboxed, no secrets, "
+                         "network to package registries only).", (_p("kind"),), via="backend", mutates=True,
+         person=True),
+    _app(("jobs", "off"), "Stop letting agents run a kind of job here; a running one is stopped at once.", (_p("kind"),),
+         via="backend", mutates=True, person=True),
     _app(("github", "access"), "What agents read of your GitHub through Cicada, newest first (30 days kept; "
                                "never what was read).", (_f("limit", "int"),), via="backend"),
     # Settings and engines.

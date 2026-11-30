@@ -81,6 +81,8 @@ NO_BANK_WRITE = frozenset({
     ("PUT", "/devices/{device_id}/keys/{provider}"),
     ("DELETE", "/devices/{device_id}/keys/{provider}"),
     ("PUT", "/sync/keys-managed"),
+    # G252: this computer's own "may run tests here" switch — `$CICADA_HOME/sync`, never a bank.
+    ("PUT", "/sync/jobs-allowed"),
     ("POST", "/devices/setup/check"),
     # G132 phase 1 B: this computer's own copy and its restart — `$CICADA_HOME` and `banks.yaml`, never a bank's pages;
     # right after a restart the app may still name the bank it had open (review of #567).

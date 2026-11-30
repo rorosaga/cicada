@@ -741,7 +741,44 @@ no connection a public repository clones anonymously. A repository GitHub report
 is fetched; a clone that comes to more is removed and refused. Each clone's marker (`.git/cicada-clone.json`: the
 repository, the ref, the commit, when made and last used) is what makes it Cicada's: every clone call first removes
 clones unused for 14 days, then the least recently used until the folder is under 3 GB; a folder with no marker is never
-touched or cloned over. The clone is logged like every read (`op: clone`, the ref as its target). `GET /sources/github/access` also
+touched or cloned over. The clone is logged like every read (`op: clone`, the ref as its target).
+
+**Test runs (G252 slice 3; owner 2026-11-30, through the coordinator: yes to a per-device "may run tests here" switch,
+off by default, turned on only on that device, with nightly caps; yes to no write access).** `op=test` runs a
+repository's own tests as a `device_jobs` job of kind `test` on the memory's home, on a fresh copy of Cicada's clone (the
+agent's edits in it included; the clone itself never changes; the copy is removed after). **What runs** is never an
+agent's command: `test_kind.detect` offers what the copy's own files define (pytest, `npm test` when `package.json` names
+one, `cargo test`, `go test ./...`, `make test` when the Makefile has the target) and `script` only picks among them; each
+is a fixed script of Cicada's (dependencies, then the tests). **The switch** is this computer's own
+(`$CICADA_HOME/sync/jobs.json`, 0600): `GET`/`PUT /sync/jobs-allowed` (the PUT this server's own token only,
+`auth.MASTER_ONLY_WRITE_PREFIXES`; `LOCAL` on a copy), `cicada jobs status|on test|off test` (the person's, refused from an
+agent's shell), and the app's switch on this computer's own Devices detail. Off kills a running job's process group at
+once. **Caps:** 12 jobs and 60 minutes in any 24 hours, 10 minutes a job, one at a time. **The sandbox** (`device_jobs.sandbox`,
+the one launcher every kind uses): on a Mac, `sandbox-exec` with a profile that denies reading the person's home (bar the
+toolchains: uv's and pyenv's Pythons, nvm, volta, bun, `~/.cargo/bin`, rustup, `~/go/bin`, deno, sdkman, `~/.local/bin`, read
+only), denies every write outside the job's folders, denies the shared never-list (`device_jobs.NEVER_*`: keys, cloud
+credentials, `~/.claude`, all of Cicada's home, keychains, browser profiles, histories, `/etc/ssh`, Tailscale's state) after
+every allow, denies outbound network except loopback (never Cicada's own backend and connector ports; `(local ip …)` is
+never used, since it matches an outbound socket's own end and let everything out in the first trial), and reading
+every home (`/Users`), external volumes (`/Volumes`) and other apps' temp folders; *residual risk on a Mac:* a job can
+reach other services listening on loopback (a database, a dev server), as any local program can; on Linux,
+`bwrap` with the whole disk read-only, `/home`, `/mnt`, `/media` and `/srv` masked, the home a fresh tmpfs, the never-list masked, `--unshare-all` (its own network
+namespace with loopback only), `--clearenv`, `--new-session`, `--die-with-parent`, `--cap-drop ALL`. No sandbox, nothing
+runs: never an unsandboxed fallback. **Network** is one `CONNECT` proxy per job (`device_jobs.proxy`): only the public
+registries listed (PyPI, npm, crates.io, the Go proxy, RubyGems, Maven Central) on 443, every address the name resolves to
+public (`net_guard`) and the connection made to the address checked, never github.com, never plain HTTP; on Linux the job
+reaches it through a forwarder inside its namespace and one Unix socket. **The environment** is built from nothing: `PATH`,
+`HOME` and `TMPDIR` (the job's), the proxy and per-repository cache variables (`$CICADA_HOME/jobs/cache/<owner>__<name>`,
+removed with its clone). **What comes back:** the state (passed, failed, timeout, killed), the exit code, the seconds, the
+step that failed, at most 50 failing test names and the last 4,000 characters of output, scrubbed (`episode_scrub`). A
+call waits up to 150 s; a longer job answers "still running", and the next `op=test` on that repository gives its result
+instead of starting another. **The trace** is machine_sync's `$CICADA_HOME/sync/agent_access.jsonl` (0600, 30 days): one line
+for the switch, each job's start and end, the command it ran and each registry connection (host and bytes), never
+content or the environment; the call itself is also a line of `github/access.jsonl`. Verified on a Mac with a real job:
+`~/.ssh`, `~/Documents` and Cicada's home unreadable, `/tmp` unwritable, the internet and Cicada's port unreachable, a
+local test server and pytest from PyPI through the proxy working, no token in the environment. bubblewrap is built and its
+argv tested, never yet run (saga-01 was off the network). Running on another of the person's computers (the home asks, the
+device pulls the job on its announce and posts the result; the token never leaves the home) is the next slice. `GET /sources/github/access` also
 lists the clones (repository, ref, commit, size, last used) and `DELETE /sources/github/clones[?repo=]` is the person's
 Remove (only marked folders in that one folder); GitHub's source page shows both (`app.md`). Test runs are the next
 slice: a sandboxed job on the home or a device that turned it on, the token never leaving the home (G252).

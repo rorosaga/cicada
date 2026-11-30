@@ -1160,8 +1160,9 @@ never opens a browser and never schedules an agent.
   in the app. Under the person's "allow all" switch it approves without a question.
 - **`cicada_github(op, repo?, path?, ref?, number?, state?, page?)`** (G252; local doors only, `catalog.NEVER_REMOTE`)
   reads the person's GitHub through their connection, read-only: `repos`, `tree`, `file`, `issues`, `issue`, `pulls`,
-  `pull`, and `clone` (a shallow copy in Cicada's own folder on the home, its path answered; refused on a client or
-  replica). The stdio server always sends it to this computer's own backend, the one process that renews GitHub's token.
+  `pull`, `clone` (a shallow copy in Cicada's own folder on the home, its path answered) and `test` (the repository's
+  own tests, sandboxed, on a computer whose person turned it on there; `script` picks among the commands its files
+  define). `clone` and `test` are refused on a client or replica. The stdio server always sends it to this computer's own backend, the one process that renews GitHub's token.
   GitHub's text is the reply's data segment (fenced); a refusal is `refused` in words. Every call is logged outside every
   bank (`network.md`, "Agents read GitHub through the connection").
 - **`cicada_export_requests(done?)`** (ROR-126, ruling 58b; stdio only, `catalog.NEVER_REMOTE`; refused in a demo bank) is the

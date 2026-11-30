@@ -363,6 +363,8 @@ PERSON_ARGV = {
     "funnel off": ["funnel", "off"],
     "github connect": ["github", "connect"],
     "github project": ["github", "project", "bob-example/alpha-project"],
+    "jobs on": ["jobs", "on", "test"],
+    "jobs off": ["jobs", "off", "test"],
     "maintenance move-watched-rows": ["maintenance", "move-watched-rows", "--apply"],
 }
 

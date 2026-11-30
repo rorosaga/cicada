@@ -617,6 +617,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /devices/{device_id}/keys/{provider}": (OUTSIDE, None),   # 2026-11-30: held in memory for the computer
     "DELETE /devices/{device_id}/keys/{provider}": (OUTSIDE, None),
     "PUT /sync/keys-managed": (OUTSIDE, None),   # $CICADA_HOME/sync, never a bank
+    "PUT /sync/jobs-allowed": (OUTSIDE, None),   # G252: $CICADA_HOME/sync, never a bank
     "POST /devices/{device_id}/update": (OUTSIDE, None),   # 2026-11-30: a press kept as a time, in $CICADA_HOME/sync   # 2026-11-30: a device's version and counts, in $CICADA_HOME/sync
     "POST /devices/reach/serve": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank

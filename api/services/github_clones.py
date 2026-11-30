@@ -141,6 +141,11 @@ def _write_marker(path: Path, data: dict) -> None:
     (path / MARKER).write_text(json.dumps(data), encoding="utf-8")
 
 
+def exists(full_name: str) -> bool:
+    """Whether Cicada already keeps a clone of ``full_name`` (its marker is there)."""
+    return bool(_marker(folder(full_name)))
+
+
 def clones() -> list[dict]:
     """Every clone Cicada made (a folder with its marker), with its size; most recently used first."""
     base = root()
@@ -164,6 +169,12 @@ def remove(path: str | Path) -> bool:
     if p.is_symlink() or p.parent != root() or not (p / MARKER).is_file():
         return False
     shutil.rmtree(p, ignore_errors=True)
+    # G252 slice 3: a test's downloads are cached per repository; the cache goes with its clone.
+    from api.services import device_jobs
+
+    cache = device_jobs.jobs_root() / "cache" / p.name
+    if not cache.is_symlink():
+        shutil.rmtree(cache, ignore_errors=True)
     return True
 
 

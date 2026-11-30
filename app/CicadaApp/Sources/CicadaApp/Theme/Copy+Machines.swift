@@ -106,6 +106,15 @@ extension Copy {
         static func manageOwn(_ name: String) -> String { "\(name) manages its own keys" }
         static func mayManage(_ main: String) -> String { "\(main) may manage my keys" }
         static let keysManagedFailed = "Couldn't change this."
+        // G252 — this computer's own "may run tests here".
+        static let testsAllowed = "Agents may run tests on this computer"
+        static let testsAllowedHelp = "A repository's own tests, on a copy, sandboxed: no secrets, no access to your "
+            + "files, network only to package registries. Off stops a running test at once."
+        static func testsAllowedLine(_ k: JobsKind) -> String {
+            let used = "\(k.jobsToday) of \(k.maxJobs) runs and \(Int(k.minutesToday.rounded())) of \(k.maxMinutes) "
+                + "minutes in the last 24 hours"
+            return k.running > 0 ? "Running one now · \(used)" : used.prefix(1).uppercased() + used.dropFirst()
+        }
         static let addKey = "Add a key"
         static let addKeyHelp = "Give this computer an API key"
         static let replaceKey = "Replace"
