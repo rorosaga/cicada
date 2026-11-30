@@ -721,13 +721,15 @@ async def _resolve_papers_safely(memory_path: Path) -> None:
         logger.warning(f"Paper details failed: {type(e).__name__}: {e}")
 
 
-async def _resolve_books_safely(memory_path: Path, settings: Settings | None = None) -> None:
+async def _resolve_books_safely(memory_path: Path, settings: Settings | None = None, *,
+                                user_triggered: bool = False) -> None:
     """G233/G39: the book episodes a door staged while this cycle held the pages, and the scans whose ISBN waited for
     its lookup, made pages. The lookup (Open Library, then Google Books) is the unattended background call
     ``CICADA_ALLOW_CONNECTOR_FETCH`` gates (``book_jobs.lookup_waiting`` records a gated skip); the apply is
     deterministic and runs regardless — a book from Apple Books or Goodreads needs no lookup. Bounded
     (``book_lookup.RUN_MAX`` numbers, ``books.MAX_APPLY`` episodes), never fatal, in the clean-tree-guarded branch for
-    the paper step's reason, committing only its own paths under ``cicada``. No LLM."""
+    the paper step's reason, committing only its own paths under ``cicada``. No LLM but ``book_why``'s one short read a
+    described book, on the engine the person's choice resolves to (``user_triggered`` decides whether a plan may run)."""
     try:
         from api.services import book_jobs, books, folder_source
 
@@ -739,7 +741,7 @@ async def _resolve_books_safely(memory_path: Path, settings: Settings | None = N
         if settings is not None:
             from api.services import book_why
             report["cicada_paths"] = list(report["cicada_paths"]) + await book_why.run(
-                memory_path, settings, today=date.today().isoformat())
+                memory_path, settings, today=date.today().isoformat(), user_triggered=user_triggered)
         if report["paths"] or report["cicada_paths"]:
             await folder_source.commit_paths_for(memory_path, report["paths"] + report["cicada_paths"],
                                                  subject="Books", trigger="books/apply",
@@ -2197,7 +2199,7 @@ async def _run_engine_independent_tail(
             else:
                 await _backfill_links_safely(memory_path, settings, user_triggered=user_triggered)
             await _resolve_papers_safely(memory_path)
-            await _resolve_books_safely(memory_path, None if no_model else settings)
+            await _resolve_books_safely(memory_path, None if no_model else settings, user_triggered=user_triggered)
             await _replay_wispr_todos_safely(memory_path)
     else:
         logger.warning(
@@ -4996,6 +4998,31 @@ def _episode_session_map(episodes: list[dict]) -> dict[str, str]:
     return mapping
 
 
+def _batch_model(authors: list[str], settings: Settings | None) -> str | None:
+    """The model a batch's ledger row names (Past sleeps shows it beside the batch): of the models the engine reported,
+    the one the batch was read on — the engine's main model (``engine_select.author_model``; a lighter batch carries the
+    lighter model there) — else the first. The reported list is sorted by name, so its first entry is whichever name
+    sorts first: on a key with a small judge model that was the judge's, and every batch read on the main model was
+    shown under the small one (found 2026-11-30). A plan's alias (``sonnet``) matches the one reported name holding it."""
+    if not authors:
+        return None
+    try:
+        from api.services import engine_select
+
+        main = str(engine_select.author_model(settings) or "") if settings is not None else ""
+    except Exception:  # noqa: BLE001 - a label for Past sleeps, never worth failing a commit
+        main = ""
+    tail = main.rsplit("/", 1)[-1].strip()
+    if tail and tail != "unknown":
+        exact = [a for a in authors if a == main or a.rsplit("/", 1)[-1] == tail]
+        if exact:
+            return exact[0]
+        holding = [a for a in authors if tail in a.rsplit("/", 1)[-1]]
+        if len(holding) == 1:
+            return holding[0]
+    return authors[0]
+
+
 async def _finalize(
     memory_path: Path,
     cycle_id: str,
@@ -5291,7 +5318,7 @@ async def _finalize(
     cycle_usage.reset_cache()  # the engine menu's "last cycle" is now stale
 
     duration_ms = int((time.monotonic() - started) * 1000) if started is not None else None
-    model = resolved_authors[0] if resolved_authors else None
+    model = _batch_model(resolved_authors, settings)
     if connection is not None:
         event_connection, event_billing = connection, (billing or "subscription")
     elif model:

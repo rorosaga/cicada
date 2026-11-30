@@ -274,7 +274,7 @@ def recover_after_restart(memory_path: Path) -> str | None:
         try:   # Past nights: the run's summary is paused too, with its restart pause open
             from api.services import sleep_runs
 
-            sleep_runs.mark_restart_pause(memory_path, str(rec.get("run_id")), paused_at_ts=now)
+            sleep_runs.mark_restart_pause(memory_path, str(rec.get("run_id")), paused_at_ts=now, record=rec)
         except Exception:  # noqa: BLE001
             pass
         return "paused"

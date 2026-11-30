@@ -139,12 +139,22 @@ async def save_source(
 ):
     """Save a single URL (menu-bar quick action, app paste field, MCP tool, a paired phone).
 
+    G91 (2026-11-30): ``why`` is the reason given with the save — a phone's share sheet, where both are one queued
+    item. It becomes the link's ``saved_why`` record through ``saved_why.attach`` (the writer behind ``POST
+    /sources/saved-why``), in the save's own commit for a new link and alone for one already saved (a new dated
+    reason beside the earlier ones; the same ``at`` sent again replaces itself). ``via`` is ``phone`` from a
+    capture-only token, never the client's word. An answer that names nothing or something unknown, or a time that is
+    naive or in the future, is a 422 before anything is fetched or written.
+
     G212: an ``Idempotency-Key`` (the phone's offline queue sends one) makes a resend the first answer, never a second
     write — no second episode and no second "Note on …" (``idempotency``)."""
     from api.services import idempotency
 
+    device = getattr(http_request.state, "device", None)
+    via = saved_why.VIA_PHONE if device is not None and device.kind == "capture" else None
+
     async def work():
-        answer = await _save_source(request, settings)
+        answer = await _save_source(request, settings, via=via)
         return 200, answer.model_dump(by_alias=True, mode="json")
 
     _, body, _ = await idempotency.run_once(idempotency.scope_of(http_request), "/sources/save",
@@ -152,7 +162,7 @@ async def save_source(
     return body
 
 
-async def _save_source(request: SourceSaveRequest, settings: Settings) -> SourceSaveResponse:
+async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: str | None = None) -> SourceSaveResponse:
     import httpx
 
     url = request.url.strip()
@@ -160,10 +170,21 @@ async def _save_source(request: SourceSaveRequest, settings: Settings) -> Source
         raise HTTPException(status_code=422, detail="URL must start with http:// or https://")
 
     memory_path = settings.memory_path
+    why = None
+    if request.why is not None:
+        try:
+            why = (saved_why.validate(memory_path, reasons=request.why.reasons, project=None, text=request.why.text),
+                   saved_why.client_at(request.why.at, max_age=None), via)
+        except saved_why.SavedWhyError as e:
+            raise HTTPException(status_code=e.status, detail=str(e))
     item = RawItem(
         url=url,
         tags=request.tags,
-        note=request.note,
+        # When the reason carries words, they are the reason's; `note` is then what a server from before `why` keeps
+        # instead. A reason of taps alone leaves the note a note (words past the reason's cap arrive that way).
+        note=None if why and why[0].text else request.note,
+        # A save queued on a phone is dated when the person saved it, not when the home was next reachable.
+        added_at=why[1] if why else None,
         # G9 provenance. Without it these pages were the bank's only nil-origin
         # media, so the Sources page could count them but never attribute an
         # episode, a conversation or an entity to them. An MCP save also passes
@@ -182,7 +203,7 @@ async def _save_source(request: SourceSaveRequest, settings: Settings) -> Source
         prepared = await media_ingestor.prepare_one(
             item, memory_path, client, media_ingestor.load_url_index(memory_path))
     return await write_admission.run_admitted(
-        memory_path, lambda: _write_saved_source(memory_path, item, prepared, request),
+        memory_path, lambda: _write_saved_source(memory_path, item, prepared, request, why),
         refuse=lambda: SleepWriting(SAVE_BUSY))
 
 
@@ -190,10 +211,21 @@ async def _save_source(request: SourceSaveRequest, settings: Settings) -> Source
 SAVE_BUSY = "Sleep is updating your memory — save the link again in a moment."
 
 
-async def _write_saved_source(memory_path, item, prepared, request) -> SourceSaveResponse:
+async def _write_saved_source(memory_path, item, prepared, request, why=None) -> SourceSaveResponse:
     idx = media_ingestor.load_url_index(memory_path)
     result = media_ingestor.write_prepared(prepared, memory_path, idx)
     media_ingestor.save_url_index(memory_path, idx)
+
+    # G91: the reason sent with the save, on the link's own episode — before the commit below, so a new link and its
+    # reason are one commit as the person.
+    reason = None
+    if why is not None:
+        answer, said_at, via = why
+        try:
+            reason = await run_in_threadpool(saved_why.attach, memory_path, url=item.url, answer=answer, at=said_at,
+                                             via=via)
+        except saved_why.SavedWhyError as e:   # the save stands; its reason did not find it
+            logger.warning(f"Save reason not attached: {e.status}")
 
     if result.status == "created":
         # G135 R-R12: this call used to omit `paths` and raise a TypeError that
@@ -235,11 +267,23 @@ async def _write_saved_source(memory_path, item, prepared, request) -> SourceSav
                 except Exception as e:
                     logger.warning(f"Note commit failed: {type(e).__name__}: {e}")
 
+    if result.status == "duplicate" and reason is not None and reason["changed"]:
+        from api.services import git_service
+
+        try:
+            await git_service.commit_paths(memory_path, saved_why.commit_message(reason["episode_id"]),
+                                           [f"episodes/{reason['episode_id']}.md"])
+        except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the reason
+            logger.warning(f"Save reason commit failed: {type(e).__name__}: {e}")
+
     if result.status == "created":
         message = "Saved — it joins the graph after the next Sleep cycle"
+    elif reason is not None:
+        message = "Already saved — your reason was kept"
     else:
         message = "Already saved — your note was kept" if note_episode_id else "Already saved"
     return SourceSaveResponse(
+        saved_why=SavedWhyRecord.model_validate(reason["saved_why"]) if reason is not None else None,
         status=result.status,
         media_entity_id=result.media_entity_id,
         episode_id=result.episode_id,
