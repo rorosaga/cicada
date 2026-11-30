@@ -162,7 +162,7 @@ def test_no_sites_while_an_agent_may_not_read(monkeypatch):
 
 # --- the SessionStart hook --------------------------------------------------------------------------
 
-def _hook(tmp_path, home: Path, *, harness="claude-code", extra_env=None, reply=None):
+def _hook(tmp_path, home: Path, *, harness="claude-code", extra_env=None, reply=None, payload=None):
     token = tmp_path / "api_token"
     token.write_text("tok-123")
     env_file = tmp_path / "claude-env.sh"
@@ -172,7 +172,7 @@ def _hook(tmp_path, home: Path, *, harness="claude-code", extra_env=None, reply=
     def post(url, body, tok, timeout):
         return 200, json.dumps(reply if reply is not None else {"additionalContext": "From Cicada — note", "reason": "primer"})
 
-    hook.main(["--harness", harness], stdin=io.StringIO(json.dumps(START)), stdout=out, environ=env, post=post,
+    hook.main(["--harness", harness], stdin=io.StringIO(json.dumps(payload or START)), stdout=out, environ=env, post=post,
               log_path=tmp_path / "recall.log", token_path=token)
     return out.getvalue(), env_file
 
@@ -236,6 +236,7 @@ def test_cicada_s_own_agent_reads_through_it_when_it_is_in_use(home):
 
 def test_antigravity_gets_the_line_in_its_own_shape(tmp_path, home):
     _set_up(home)
-    out, _ = _hook(tmp_path, home, harness="antigravity", reply={"additionalContext": "", "reason": "none"})
+    start = {"conversationId": SID, "hookEventName": "SessionStart"}       # Antigravity's own camelCase payload
+    out, _ = _hook(tmp_path, home, harness="antigravity", reply={"additionalContext": "", "reason": "none"}, payload=start)
     message = json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"]
     assert message.startswith("Browser: ") and f"BU_CDP_URL={launcher.address()}" in message
