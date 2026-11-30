@@ -1379,8 +1379,14 @@ connector's next sync makes the repository's page in place. Nothing is fetched a
 from a platform's list Sleep reads it (ruling 80), and `POST /sources/saved-why` against the returned `url` adds the
 person's own words to it. Answers `{status: created|duplicate, url, title, origin, episodeId,
 mediaEntityId, addedAt, folders, reason}`. **Unsave** takes the same body and removes nothing: the save's episode
-gains `left_site_at`, served as one more `leftBrowser` entry named for the site, cleared when the post is saved
-again; `{status: marked|unchanged|unknown, url}`. Both: 422 for an unknown site or a link that is not a post of it;
+gains `left_site_at`, served as one more `leftBrowser` entry named for the site and as `unsavedAt`, cleared when the
+post is saved again; `{status: marked|unchanged|unknown, url}`. **Ruling 85 (2026-11-30):** a save no model has read
+is withdrawn by the same write (`processed_by: unsaved`, `unsaved_from: waiting|pile`: out of the queue and the pile,
+never read, nothing deleted) and put back where it waited when saved again; one already read keeps what it taught.
+`unsavedAt` (ISO instant, null while kept; shape `unsaved-1`) is one field for every source, on `/sources` rows and
+`/episodes/{id}/text`; an unsaved row's `relevance` is half a kept save's. The same mark is
+written by a re-read of the site's list (`unsaved_lists`: a whole read, or the top of a list ordered newest saved
+first for a save whose click was seen), by the bookmark sync (gone from every browser) and by the stars sync. Both: 422 for an unknown site or a link that is not a post of it;
 409 in a demo bank or while Sleep holds the pages; committed alone as the person (`user/site_save`,
 `user/site_unsave`). Tests: `api/tests/test_site_save.py`.
 

@@ -1499,6 +1499,12 @@
   ],
   "services/history_index.py": [
     {
+      "function": "withdraw_unsaved",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "wake",
       "method": "write",
       "frontmatter": "fm",

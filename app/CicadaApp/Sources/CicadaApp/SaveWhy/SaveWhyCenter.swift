@@ -740,6 +740,7 @@ final class SaveWhyCenter {
             await askAboutSite(save)
         } else {
             siteOutbox.discard(site: item.site, url: item.url)
+            withdrawAsk(about: [item.url, reply.unsave?.url ?? ""])
         }
     }
 
@@ -761,7 +762,11 @@ final class SaveWhyCenter {
         SaveWhyTimings.logger.info("""
             save control on \(item.site, privacy: .public): \(reply.direction, privacy: .public) by record,             named by its words
             """)
-        if reply.direction == "saved", let save = reply.save { await askAboutSite(save) }
+        if reply.direction == "saved", let save = reply.save {
+            await askAboutSite(save)
+        } else {
+            withdrawAsk(about: [reply.unsave?.url ?? ""])
+        }
     }
 
     /// A stored site save, asked about like a bookmark the browser's file confirmed.
@@ -802,7 +807,18 @@ final class SaveWhyCenter {
     /// the same post still held (it never landed) is let go: it is never stored.
     func siteUnsaved(_ item: SiteSaveItem) async {
         siteOutbox.discard(site: item.site, url: item.url)
+        withdrawAsk(about: [item.url])
         try? await api.unsaveSiteItem(site: item.site, url: item.url)
+    }
+
+    /// Ruling 85 (owner 2026-11-30: "unsaves must be captured") — the person took the post off their list while the
+    /// notch still asked what made them save it. The question has no save to be about any more, so a panel they have
+    /// not touched leaves; one they touched stays, as always (only the person closes what they started answering).
+    private func withdrawAsk(about urls: [String]) {
+        guard isShowing, let panel = state, let asked = panel.item?.url, !asked.isEmpty,
+              urls.contains(asked), !panel.engaged else { return }
+        send(.withdraw)
+        SaveWhyTimings.logger.info("save-why: withdrawn (the post was taken off its list)")
     }
 
     /// The refusals that mean the unconfirmed panel's bookmark will not be asked about.

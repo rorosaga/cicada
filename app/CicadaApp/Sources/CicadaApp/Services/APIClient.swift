@@ -290,6 +290,10 @@ struct MediaFeedItem: Codable, Identifiable {
     /// G191 v4 — the browsers this bookmark has left (one per browser whose file no longer holds it, with since when).
     /// Cicada keeps the bookmark; this is its status. Empty from an older backend.
     var leftBrowser: [BookmarkLeft] = []
+    /// Ruling 85 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave
+    /// on the site, an unstar, a bookmark gone from every browser): an ISO instant, nil while it is kept and from an
+    /// older backend. One field for every source; a card draws "Unsaved" and the day from it.
+    var unsavedAt: String? = nil
     /// G181 phase 3 — the id of the person's device whose token posted the save; nil for what the server's own machine
     /// saved (`DeviceOrigin` names it on the "Saved from" line).
     var device: String? = nil
@@ -352,6 +356,7 @@ struct MediaFeedItem: Codable, Identifiable {
         case read
         case savedWhy, savedWhyHistory, lastSavedAt, captureThumb
         case leftBrowser
+        case unsavedAt
         case device
         case siteKey
     }
@@ -387,6 +392,7 @@ struct MediaFeedItem: Codable, Identifiable {
         lastSavedAt = try? c.decodeIfPresent(String.self, forKey: .lastSavedAt)
         captureThumb = try? c.decodeIfPresent(String.self, forKey: .captureThumb)
         leftBrowser = (try? c.decodeIfPresent([BookmarkLeft].self, forKey: .leftBrowser)) ?? []
+        unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
         device = (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil
         siteKey = (try? c.decodeIfPresent(String.self, forKey: .siteKey)) ?? nil
     }
@@ -703,6 +709,15 @@ struct SiteChangeReply: Codable, Equatable, Sendable {
     /// `saved` or `unsaved`.
     var direction: String
     var save: SiteSaveReply?
+    /// The unsave the record settled on (`direction == "unsaved"`): the link the mark went on.
+    var unsave: SiteUnsaveReply?
+}
+
+/// `POST /sources/site-unsave` as a part of `SiteChangeReply`: `marked`, `unchanged` or `unknown`, and the link in
+/// its canonical spelling (a placeholder address for a post its page named by no link).
+struct SiteUnsaveReply: Codable, Equatable, Sendable {
+    var status: String
+    var url: String
 }
 
 /// `POST /sources/site-save` (G221) — a save made inside a site, as the backend stored it: the link in its canonical

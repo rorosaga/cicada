@@ -1914,7 +1914,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     Ruling 78 as amended 2026-11-24: **a list is read to its end once.** Until a call says ``reached_end`` (the list's
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
-    from api.services import folder_pass, media_ingestor, reading_settings, save_folders, saved_at, saved_lists
+    from api.services import (folder_pass, media_ingestor, reading_settings, save_folders, saved_at, saved_lists,
+                              site_saves)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
     memory_path = ctx.memory_path()
@@ -2047,6 +2048,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     seen: set[str] = set()
     known: list[bool] = []
     paths: list[str] = list(linked)
+    shown_ids: list[str] = []
+    resaved = 0
     for row in rows:
         row = row if isinstance(row, dict) else {}
         found = saved_lists.canonical(key, row.get("url"))
@@ -2076,12 +2079,19 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         meta = MediaMeta(title=title, description=text, site=media_ingestor._site_of(url),
                          media_type=media_ingestor._classify(url), channel=author or None)
         res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
+        back = False
         if res.status == "created":
             created += 1
             paths += [f"entities/{res.media_entity_id}.md", f"episodes/{res.episode_id}.md"]
             dated += int(bool(posted))
         else:
             duplicates += 1
+            # Ruling 85: the list shows it, so a save held as taken off the list is on it again.
+            if res.episode_id and site_saves.clear_left(memory_path / "episodes" / f"{res.episode_id}.md"):
+                resaved += 1
+                back = True
+                if f"episodes/{res.episode_id}.md" not in paths:
+                    paths.append(f"episodes/{res.episode_id}.md")
             if res.collection_added:
                 listed += 1
                 paths.append(f"entities/{res.media_entity_id}.md")
@@ -2106,7 +2116,9 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                     paths.append(filed["path"])
                     if res.status != "created":
                         refiled += 1
-        known.append(res.status != "created" and not res.collection_added and not moved)
+        known.append(res.status != "created" and not res.collection_added and not moved and not back)
+        if res.episode_id:
+            shown_ids.append(res.episode_id)
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
     if created or duplicates or linked:
@@ -2122,8 +2134,13 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         return (f"Recorded: the read failed. None of the {dropped} row(s) were {p.name} posts, so nothing was written; "
                 f"the list is offered again later. Open {p.name}'s {p.label} page and read that list." + unkept)
     relinked = sum(1 for path in linked if path.startswith("episodes/"))   # a save given its link is news of the list
-    saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked,
-                     continues=continuing, reached_end=at_end, **who)
+    saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked + resaved,
+                     continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
+    # Ruling 85: a save this list should have shown and did not is off the list (taken off on a phone, another
+    # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
+    unsaved_now, unsaved_doubt = ([], 0) if (folder_name or p.bounded) else _mark_gone_saves(
+        memory_path, key, p, whole=at_end)
+    paths += [path for path in unsaved_now if path not in paths]
     if folder_name:
         saved_lists.stamp_folder(memory_path, key, folder_name)
     if paths:
@@ -2133,7 +2150,9 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
             [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
-            ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else [])
+            ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
+            [f"{len(unsaved_now)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if unsaved_now else []) + (
+            [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else [])
         agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
                                    author=ctx.author, session=ctx.session_id)
         _list_pages_catch_up(memory_path)
@@ -2160,9 +2179,38 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                 + ", so you have caught up with this list; stop scrolling it. A later read starts again from the top.")
     more = (f" Filed in \u201c{folder_name}\u201d." if folder_name else "") + (
         " This call continued the read: it was not counted again today." if continuing else "")
+    left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
+            if unsaved_now else "") + (
+        f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
+        "was marked." if unsaved_doubt else "") + (
+        f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
             + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
-            f"{more}{stop}{folders_said()}{started}{extra}{unkept}")
+            f"{more}{stop}{left}{folders_said()}{started}{extra}{unkept}")
+
+
+def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool) -> tuple[list[str], int]:
+    """Ruling 85: the saves of this list the open pass shows are off it (``unsaved_lists.gone``) are marked so, each
+    under its episode's lock: one no model read leaves the queue and the pile, one already read keeps what was learned
+    and carries the mark. Returns ``(paths, held_back)``: the episodes that changed, for the read's own commit, and how
+    many looked gone but were too many for one read to settle. Never raises."""
+    from api.services import saved_lists, site_saves, unsaved_lists
+
+    paths: list[str] = []
+    try:
+        ids, doubt = unsaved_lists.gone(memory_path, key=key, origin=p.origin, seen=saved_lists.pass_seen(memory_path, key),
+                                        whole=whole, folder=p.folder)
+        at = episode_ids.utc_now_seconds()
+        for episode_id in ids:
+            path = memory_path / "episodes" / f"{episode_id}.md"
+            if "/" not in episode_id and path.is_file() and site_saves.mark_left(path, at):
+                paths.append(f"episodes/{episode_id}.md")
+    except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: saves off the list were not marked ({type(exc).__name__})")
+        return paths, 0
+    return paths, doubt
 
 
 def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:
@@ -2340,18 +2388,21 @@ SUBSTACK_LIST_SLEEPING = ("Not recorded: Cicada is consolidating memory right no
                           "`cicada_record_substack_list` in a few minutes.")
 
 
-def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list,
-                    folder: str | None = None) -> tuple[list[str], list[str], str, int]:
+def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list, folder: str | None = None,
+                    whole: bool = False) -> tuple[list[str], list[str], str, int]:
     """Saved posts: each a save where saved links go (ruling 30; read by Sleep since ruling 80), under ``substack-saved``. The liked list
-    is the same write under its own folder (ROR-138)."""
-    from api.services import media_ingestor, substack, substack_lists
+    is the same write under its own folder (ROR-138). Ruling 85: a post held as off the list that the list shows is on
+    it again; with ``whole`` (this one call holds the whole list) a save of this list it does not show is off it."""
+    from api.services import media_ingestor, site_saves, substack, substack_lists, unsaved_lists
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
     idx = media_ingestor.load_url_index(memory_path)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
-    created = duplicates = listed = dropped = 0
+    created = duplicates = listed = dropped = resaved = 0
     seen: set[str] = set()
     paths: list[str] = []
+    shown_ids: list[str] = []
+    began = episode_ids.utc_now_iso()
     for row in rows:
         row = row if isinstance(row, dict) else {}
         found = substack.post(row.get("url"))
@@ -2378,12 +2429,33 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list,
             paths += [f"entities/{res.media_entity_id}.md", f"episodes/{res.episode_id}.md"]
         else:
             duplicates += 1
+            if res.episode_id and site_saves.clear_left(memory_path / "episodes" / f"{res.episode_id}.md"):
+                resaved += 1
+                paths.append(f"episodes/{res.episode_id}.md")
             if res.collection_added:
                 listed += 1
                 paths.append(f"entities/{res.media_entity_id}.md")
+        if res.episode_id:
+            shown_ids.append(res.episode_id)
+    gone: list[str] = []
+    doubt = 0
+    if whole and shown_ids:
+        try:
+            ids, doubt = unsaved_lists.gone(
+                memory_path, key="substack", origin=substack_lists.ORIGIN_SAVED, whole=True,
+                folder=folder or substack_lists.FOLDER_SAVED,
+                seen={"started": began, "from_top": True, "shown": shown_ids})
+            at = episode_ids.utc_now_seconds()
+            gone = [f"episodes/{i}.md" for i in ids
+                    if "/" not in i and site_saves.mark_left(memory_path / "episodes" / f"{i}.md", at)]
+        except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
+            from loguru import logger
+
+            logger.warning(f"substack list: saves off the list were not marked ({type(exc).__name__})")
+        paths += [path for path in gone if path not in paths]
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
-    if created or duplicates or linked:
+    if created or duplicates:
         before_index = index_file.read_bytes() if index_file.is_file() else None
         media_ingestor.save_url_index(memory_path, idx)
         index_changed = (index_file.read_bytes() if index_file.is_file() else None) != before_index
@@ -2391,8 +2463,15 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list,
         paths.append("sources/url_index.json")
     lines = ([f"sources/url_index.json: updated (trigger: {ctx.trigger})"] if index_changed else []) + (
         [f"{created} saved Substack post(s) (trigger: {ctx.trigger})"] if created else []) + (
-        [f"{listed} saved link(s) now list Substack {folder or substack_lists.FOLDER_SAVED} (trigger: {ctx.trigger})"] if listed else [])
-    said = f"{created} new post(s) saved; {duplicates} already in memory. {saved_words.recorded_posts()}"
+        [f"{listed} saved link(s) now list Substack {folder or substack_lists.FOLDER_SAVED} (trigger: {ctx.trigger})"] if listed else []) + (
+        [f"{len(gone)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if gone else []) + (
+        [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else [])
+    said = (f"{created} new post(s) saved; {duplicates} already in memory. {saved_words.recorded_posts()}"
+            + (f" {len(gone)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
+               if gone else "")
+            + (f" {doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
+               "was marked." if doubt else "")
+            + (f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else ""))
     return paths, lines, said, dropped
 
 
@@ -2458,7 +2537,8 @@ def _substack_subscriptions(ctx: ToolContext, memory_path: Path, rows: list) -> 
 
 
 @_holding_pages
-def record_substack_list(ctx: ToolContext, list_name: str, outcome: str, items=None, via: str | None = None) -> str:
+def record_substack_list(ctx: ToolContext, list_name: str, outcome: str, items=None, via: str | None = None,
+                         reached_end=None) -> str:
     """``cicada_record_substack_list`` (G89, owner 2026-11-04): what the person's own agent read on their Substack —
     Saved, Liked, History or Subscriptions — in their signed-in browser, after the person turned that list on.
 
@@ -2514,8 +2594,10 @@ def record_substack_list(ctx: ToolContext, list_name: str, outcome: str, items=N
                      "Cicada takes in a day. Nothing was saved; the list is offered again tomorrow.", code="refused")
     if ctx.sleep_answer:
         return SUBSTACK_LIST_SLEEPING
-    writer = {"saved": _substack_saved,
-              "liked": lambda c, m, r: _substack_saved(c, m, r, folder=substack_lists.FOLDER_LIKED),
+    # Ruling 85: `reached_end` says this one call holds the whole list, so a save it does not show is off the list.
+    whole = _truthy(reached_end)
+    writer = {"saved": lambda c, m, r: _substack_saved(c, m, r, whole=whole),
+              "liked": lambda c, m, r: _substack_saved(c, m, r, folder=substack_lists.FOLDER_LIKED, whole=whole),
               "history": _substack_history,
               "subscriptions": _substack_subscriptions}[name]
     paths, lines, said, dropped = writer(ctx, memory_path, rows)

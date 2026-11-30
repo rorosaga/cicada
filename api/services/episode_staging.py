@@ -564,7 +564,8 @@ MAX_REPLACED = 20
 #: nothing, so it leaves every waiting queue and Sleep never consolidates it — the file stays, still marked
 #: ``source_deleted_at``. The source posted again re-queues it (`_requeue_for_authorship`).
 DELETED_UNREAD = "source-deleted"
-_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY, DELETED_UNREAD})
+_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY, DELETED_UNREAD,
+                                  history_index.UNSAVED_BY})
 
 
 #: G244 (ruling 76): an agent edited the source file this episode holds — ``[{harness, model?, effort?, session?, at,
@@ -992,7 +993,8 @@ def revise_section(path: Path, heading: str, build, *, writer: str, bank: str | 
             fm.pop(key, None)
         if new_body == body and fm == before_fm:
             return False
-        if new_body != body:
+        if new_body != body and fm.get("processed_by") != history_index.UNSAVED_BY:
+            # Ruling 85: a save taken off its list unread stays out of the queue whatever is written on it since.
             fm["processed"] = False
             # G114 R6: `processed_by` is written only beside `processed: true`.
             fm.pop("processed_by", None)

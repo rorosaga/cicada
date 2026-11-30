@@ -140,6 +140,20 @@ LATE_DAYS = 30
 #: ``processed_by`` of a save that holds nothing for a model to read (a title and a link on a site Sleep never reads a
 #: page of): written at capture, read when the person talks about it or their agent opens it.
 NO_WORDS_BY = "no-words"
+#: Ruling 85 (owner 2026-11-30: "unsaves must be captured"): since when a save is off the list it was saved on (the
+#: person took the post off their list on the site, removed the bookmark from the browser, unstarred the repository).
+#: One key for every source, written by ``site_saves.mark_left`` alone and cleared when the thing is saved again. The
+#: save, its page, its reasons and whatever Sleep learned from it stay.
+UNSAVED_KEY = "left_site_at"
+#: ``processed_by`` of a save taken off its list before any model read it: it leaves the queue and the pile and is never
+#: read (:func:`withdraw`). The file stays. Saved again, it goes back where it waited (:data:`UNSAVED_FROM_KEY`).
+UNSAVED_BY = "unsaved"
+#: Where a withdrawn save waited: ``waiting`` (for Sleep that night) or ``pile``.
+UNSAVED_FROM_KEY = "unsaved_from"
+#: Ruling 85: what a save off its list weighs where saves are ranked (the Sources rows' ``relevance``): this share of
+#: what it would as a save still kept. Derived on read from :data:`UNSAVED_KEY`, never stored, so saving it again
+#: restores the whole.
+UNSAVED_WEIGHT = 0.5
 #: The local day a save left the pile (``YYYY-MM-DD``): stamped by :func:`take_turns`, kept by :func:`return_to_pile`
 #: so a night that stopped early does not spend the day's number twice.
 TURN_KEY = "turn_released_on"
@@ -217,7 +231,82 @@ def save_state(fm: dict | None) -> str | None:
     by = fm.get("processed_by")
     if by == INDEXED_BY:
         return "pile"
+    if by == UNSAVED_BY:
+        return "unsaved"
     return "no-words" if by == NO_WORDS_BY else "read"
+
+
+def unsaved_at(fm: dict | None) -> str | None:
+    """Since when the save is off the list it was saved on (ruling 85), or ``None`` while it is kept."""
+    value = (fm or {}).get(UNSAVED_KEY)
+    return str(value) if value else None
+
+
+def unsaved_wire(fm: dict | None) -> str | None:
+    """:func:`unsaved_at` as the API sends it: an aware ISO instant in UTC (``…Z`` and ``+00:00`` are one moment; a bare
+    day is its noon), or ``None``. An unreadable mark is still an unsave: it is sent as stored."""
+    from datetime import datetime, timezone
+
+    raw = unsaved_at(fm)
+    if raw is None:
+        return None
+    text = raw.strip()
+    try:
+        at = datetime.fromisoformat((text + "T12:00:00+00:00") if len(text) == 10 else text.replace("Z", "+00:00"))
+    except ValueError:
+        return raw
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).replace(
+        microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def withdraw(fm: dict) -> bool:
+    """Ruling 85: a save off its list that no model has read leaves the queue and the pile, so it is never read. Mutates
+    ``fm``; ``True`` when it changed. A save a model read, one with nothing to read and a record are left as they are
+    (the mark alone says it). The caller writes under the episode lock."""
+    state = save_state(fm)
+    if state not in ("waiting", "pile") or not unsaved_at(fm):
+        return False
+    fm["processed"] = True
+    fm["processed_by"] = UNSAVED_BY
+    fm[UNSAVED_FROM_KEY] = state
+    return True
+
+
+def withdraw_unsaved(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> list[str]:
+    """Ruling 85: every save that carries the unsaved mark and still waits (for tonight, or in the pile) leaves the
+    queue. ``site_saves.mark_left`` does this when the unsave is noticed; this catches one marked before that rule, or
+    queued again since by another writer. Run at each drain's start (:func:`take_turns`) and at the backend's. Under
+    the episode lock, re-checked; returns the memory-relative paths written, for the caller to commit."""
+    from api.services import bank_index, episode_ids, markdown_parser
+
+    memory_path = Path(memory_path)
+    paths: list[str] = []
+    for f in bank_index.files(memory_path, "episodes"):
+        rel = f"episodes/{f.path.name}"
+        if not unsaved_at(f.frontmatter) or save_state(f.frontmatter) not in ("waiting", "pile") or rel in skip:
+            continue
+        with episode_ids.episode_lock(memory_path / "episodes"):
+            try:
+                parsed = markdown_parser.parse(f.path)
+            except Exception:  # noqa: BLE001 — one malformed file never stops the rest
+                continue
+            fm = dict(parsed.frontmatter)
+            if withdraw(fm):
+                markdown_parser.write(f.path, fm, parsed.body)
+                paths.append(rel)
+    return paths
+
+
+def put_back(fm: dict) -> bool:
+    """The thing was saved again: a save :func:`withdraw` took out goes back where it waited. Mutates ``fm``."""
+    if fm.get("processed_by") != UNSAVED_BY:
+        return False
+    if fm.pop(UNSAVED_FROM_KEY, None) == "pile":
+        fm["processed_by"] = INDEXED_BY
+    else:
+        fm["processed"] = False
+        fm.pop("processed_by", None)   # G114 R6: written only beside processed: true
+    return True
 
 
 def not_read(fm: dict | None) -> bool:
@@ -568,13 +657,14 @@ class Turns:
 
     released: list[str] = field(default_factory=list)    # left the pile: waiting for tonight
     emptied: list[str] = field(default_factory=list)     # stamped ``no-words`` instead: nothing to read, no turn used
+    withdrawn: list[str] = field(default_factory=list)   # off its list and still waiting: out of the queue (ruling 85)
     skipped_dirty: int = 0
     budget: int = 0                                      # the day's number still unspent when this began
     pile: int = 0                                        # saves in the pile when this began
 
     @property
     def paths(self) -> list[str]:
-        return [*self.released, *self.emptied]
+        return [*self.released, *self.emptied, *self.withdrawn]
 
 
 def nothing_to_read(fm: dict, body: str, url: str | None = None) -> bool:
@@ -606,6 +696,10 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     day = today or _local_today()
     limit = SAVES_PER_DAY if per_day is None else per_day
     files = bank_index.files(memory_path, "episodes")
+    # Ruling 85: a save off its list never reaches a model.
+    out.withdrawn = withdraw_unsaved(memory_path, skip=skip)
+    if out.withdrawn:
+        files = bank_index.files(memory_path, "episodes")
     spent = sum(1 for f in files if (f.frontmatter or {}).get(TURN_KEY) == day)
     out.budget = max(0, limit - spent)
     pile = [f for f in files if kind(f.frontmatter) in ("saved", "list") and not is_record(f.frontmatter)

@@ -270,7 +270,7 @@ ROWS: tuple[Row, ...] = (
          _f("continues", "bool"), _f("folder"), _f("folder_names", "list"), _f("reached_end", "bool")), mutates=True),
     # G89 (2026-11-04): a proposed spelling, not exposed — the agent reads the lists in the person's browser.
     Row(("read", "substack"), "cicada_record_substack_list", "Record what the person's Substack list showed.",
-        (_p("list"), _p("outcome"), _f("items", "json"), _f("via")), mutates=True),
+        (_p("list"), _p("outcome"), _f("items", "json"), _f("via"), _f("reached_end", "bool")), mutates=True),
     # 2026-10-16 (the linkedin-people skill): a proposed spelling, not exposed — the agent reads in the person's browser.
     Row(("read", "profile"), "cicada_record_profile", "Record what one person's LinkedIn profile shows now.",
         (_p("entity_id"), _p("url"), _p("outcome"), _f("company"), _f("position"), _f("quotes", "json"),

@@ -402,6 +402,8 @@ def upsert(memory_path: Path, repo: Repo, idx: dict, *, origin: str, starred: bo
     changed = before != media
     was = (fm.get(GITHUB_KEY) or {}).get("full_name") if isinstance(fm.get(GITHUB_KEY), dict) else None
     changed |= _merge_block(fm, repo, starred=starred, starred_at=starred_at, added=added, owned=owned)
+    if starred and status != "created":
+        paths += _star_left(memory_path, fm, False)   # ruling 85: starred again (or still): the save is on its list
     if status != "created":
         # ROR-122: GitHub's id found the page across a rename; its name follows the repository's newest one.
         changed |= source_names.apply(fm, "github", repo.full_name, day=date.today().isoformat(), was=was,
@@ -414,6 +416,31 @@ def upsert(memory_path: Path, repo: Repo, idx: dict, *, origin: str, starred: bo
         paths.append(f"entities/{entity_id}.md")
         status = status if status == "created" else "updated"
     return entity_id, status, paths
+
+
+def _star_left(memory_path: Path, fm: dict, left: bool) -> list[str]:
+    """Ruling 85: a repository no longer starred is a save off its list, and one starred again is on it. The star's
+    own save (the page's episode of origin ``github-starred``) carries the mark every unsave leaves
+    (``site_saves.mark_left``): unread, it leaves the queue and the pile; read, it keeps what was learned. Returns the
+    episode paths that changed. A repository the person owns or added by hand has no such save and is left."""
+    from api.services import episode_ids, site_saves
+    from api.services.connectors import github
+
+    paths: list[str] = []
+    for episode_id in fm.get("source_episodes") or []:
+        episode_id = str(episode_id)
+        path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+        if "/" in episode_id or not path.is_file():
+            continue
+        try:
+            if str(markdown_parser.parse(path).frontmatter.get("origin") or "") != github.ORIGIN_STARRED:
+                continue
+            changed = site_saves.mark_left(path, episode_ids.utc_now_seconds()) if left else site_saves.clear_left(path)
+        except (OSError, ValueError):
+            continue
+        if changed:
+            paths.append(f"episodes/{episode_id}.md")
+    return paths
 
 
 def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, login: str = "",
@@ -451,11 +478,14 @@ def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, logi
                 parsed = markdown_parser.parse(page)
                 block = parsed.frontmatter.get(GITHUB_KEY) or {}
                 if not block.get("starred"):
+                    if block.get("unstarred_on"):   # unstarred before ruling 85: its save says so too, once
+                        out["paths"] += _star_left(memory_path, parsed.frontmatter, True)
                     continue
                 block = {**block, "starred": False, "unstarred_on": date.today().isoformat()}
                 parsed.frontmatter[GITHUB_KEY] = block
                 markdown_parser.write(page, parsed.frontmatter, parsed.body)
                 out["paths"].append(f"entities/{entity_id}.md")
+                out["paths"] += _star_left(memory_path, parsed.frontmatter, True)
                 out["unstarred"] += 1
         media_ingestor.save_url_index(memory_path, idx)
     bank_index.invalidate(memory_path)

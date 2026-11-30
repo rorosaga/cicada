@@ -65,6 +65,7 @@ from api.services import (
     channel_registry,
     entity_picture,
     feed_registry,
+    history_index,
     list_pages,
     media_ingestor,
     mention_asks,
@@ -1023,6 +1024,9 @@ def land_held_saves_soon(settings: Settings, *, delay_s: float = 0.0) -> bool:
                     done = await land_held_saves(settings)
                     if done:
                         logger.info(f"held saves: {done} written into memory")
+                    gone = await withdraw_unsaved_saves(settings)
+                    if gone:
+                        logger.info(f"unsaved saves: {gone} taken out of the queue")
                     return
                 except SleepWriting:
                     wait = _LAND_RETRY_S
@@ -1035,6 +1039,31 @@ def land_held_saves_soon(settings: Settings, *, delay_s: float = 0.0) -> bool:
     except Exception as e:  # noqa: BLE001
         logger.debug(f"held saves: not started ({type(e).__name__})")
         return False
+
+
+async def withdraw_unsaved_saves(settings: Settings) -> int:
+    """Ruling 85 — a save that carries the unsaved mark and still waits for Sleep leaves the queue now
+    (``history_index.withdraw_unsaved``): one marked before that rule, so the person does not see it wait until the
+    night's own sweep. Committed alone as Cicada's bookkeeping. Raises :class:`SleepWriting` while Sleep holds the pages
+    (its drain's start does the same sweep). A demo bank and a replica do nothing. Returns how many it withdrew."""
+    from api.services import demo_guard, git_service, replica_guard
+
+    memory_path = Path(settings.memory_path)
+    if demo_guard.is_demo(memory_path) or replica_guard.blocks():
+        return 0
+
+    async def write() -> int:
+        paths = await run_in_threadpool(history_index.withdraw_unsaved, memory_path)
+        if paths:
+            try:
+                await git_service.commit_paths(memory_path, git_service.build_commit_message(
+                    f"Sources: saves off their list leave the queue {date.today().isoformat()}",
+                    [f"{path}: updated (trigger: sync/unsaved)" for path in paths], authors=["cicada"]), paths)
+            except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+                logger.warning(f"unsaved saves commit failed: {type(e).__name__}: {e}")
+        return len(paths)
+
+    return await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(SITE_SAVE_BUSY))
 
 
 def _later_answer(memory_path, request, *, editing: bool) -> SavedWhyResponse | None:
@@ -1444,9 +1473,9 @@ def _left_site(fm: dict) -> list[BookmarkLeft]:
     from api.services import saved_lists, site_saves
 
     at = site_saves.left_at(fm)
-    if not at:
-        return []
     origin = str(fm.get("origin") or "")
+    if not at or origin.endswith("-bookmark"):
+        return []   # ruling 85: a bookmark's own save carries the mark too; its browser's entry already says it
     name = next((platform.name for platform in saved_lists.PLATFORMS.values() if platform.origin and platform.origin == origin),
                 "GitHub" if origin == "github-starred" else origin)
     return [BookmarkLeft(browser=name, channel=origin, since=at)]
@@ -1480,7 +1509,8 @@ def _capture_thumbs(memory_path: Path) -> dict[str, str]:
 #: answer's `before` (2026-11-23: the words an edit replaced, for the app's history); `site-key-2`: `siteKey` is the
 #: link's own host, not its registrable domain (owner 2026-11-23); `save-folders-1` added `saveFolders` and
 #: `folderWhy` (G221: the site's folders a save is filed in and the reasons they carry).
-SHAPE = "site-key-2+save-folders-1"
+#: `unsaved-1` added `unsavedAt` (ruling 85) and halves an unsaved save's `relevance`.
+SHAPE = "site-key-2+save-folders-1+unsaved-1"
 
 
 def _device_of(fm: dict) -> str | None:
@@ -1614,6 +1644,9 @@ async def list_sources(
                     enrichment_status = str(fm.get("enrichment_status") or "")
                     tags = fm.get("tags") or []
                     relevance = media_ingestor.compute_relevance(fm)
+                    if history_index.unsaved_at(episode_fm.get(str(entry.get("episode_id") or "")) or {}):
+                        # Ruling 85: off the list it was saved on, it ranks at a share of what a kept save would.
+                        relevance *= history_index.UNSAVED_WEIGHT
                     pr = fm.get("personal_relevance")
                     personal_relevance = pr if isinstance(pr, str) and pr else None
                     # site/channel live in the entity frontmatter (media.site /
@@ -1674,6 +1707,7 @@ async def list_sources(
                     capture_thumb=capture_thumbs.get(entity_id),
                     left_browser=_left_browser(left_by_hash, raw_key, entry)
                     + _left_site(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
+                    unsaved_at=history_index.unsaved_wire(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     device=_device_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     save_folders=_folders[0],
                     folder_why=_folders[1],
