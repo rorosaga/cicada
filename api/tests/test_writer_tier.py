@@ -263,3 +263,16 @@ def test_a_page_this_batchs_conversation_reached_is_not_light_in_the_same_batch(
                                owner_id=None)
     assert other.tier_of(job, ["ep_save"]) == ("light", "saves_only"), "another run's pages are its own"
     assert shadow.touched is not other.touched
+
+
+def test_the_call_cap_spans_the_runs_batches(bank, monkeypatch):
+    """Each batch builds its own Shadow; the cap is a night's, so a later batch counts the calls earlier ones made
+    (2026-11-30's night ran 114 light calls against a cap of 100 when it counted per batch)."""
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    for page in ("a", "b"):
+        writer_tier._append(bank, {"run": "r", "page": page, "tier": "light", "light": {"ok": True}})
+    writer_tier._append(bank, {"run": "r", "page": "c", "tier": "light", "light_skipped": "max_calls"})
+    writer_tier._append(bank, {"run": "other", "page": "d", "tier": "light", "light": {"ok": True}})
+    shadow = writer_tier.Shadow(Settings(_env_file=None, memory_path=bank, llm_mode="agent"), {}, run_id="r",
+                                owner_id=None)
+    assert shadow.calls == 2
