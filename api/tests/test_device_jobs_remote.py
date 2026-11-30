@@ -20,7 +20,8 @@ from api.remote import reach
 from api.services import device_jobs, github_access
 from api.services.device_jobs import remote, sandbox
 
-MAC_SANDBOX = sandbox.system() == "Darwin" and sandbox.available()[0]
+#: A real run needs this computer's own sandbox: sandbox-exec on a Mac, bwrap on Linux (skipped where there is none).
+REAL_SANDBOX = sandbox.system() in ("Darwin", "Linux") and sandbox.available()[0]
 
 
 @pytest.fixture
@@ -120,7 +121,7 @@ def test_the_computers_own_switch_decides(server):
     assert not req.archive.exists()                                  # nothing ran, nothing kept
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_a_computer_runs_it_in_its_own_sandbox_and_only_the_result_comes_back(server, monkeypatch):
     client, master, tmp = server
     device_id, token = _pair(client, master)
