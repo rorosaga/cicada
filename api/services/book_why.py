@@ -7,12 +7,18 @@ and the engine's label): what the book is about in a form recall, Ask and an age
 
 What it never does: read a book with no description; read a page twice (`why_at` is the stamp, a declined title match
 never has one); ask the person anything; make a link (ruling 56: a link needs a recorded fact or an agent's stated
-reason); spend a metered key nobody chose (`settings`' own engine resolution decides, as for every Sleep job). Bounded:
-:data:`PER_RUN` books a run, the description cut at :data:`DESC_CHARS`, the answer at :data:`MAX_TOKENS`.
+reason); spend a metered key nobody chose. Bounded: :data:`PER_RUN` books a run, the description cut at
+:data:`DESC_CHARS`, the answer at :data:`MAX_TOKENS`.
 **Cost per book** is one call of roughly 250 input and 45 output tokens (:func:`estimate`).
+
+**Which engine** (:func:`_engine_fn`): the one the person's own choice resolves to, on its small tier, exactly as In short
+(``in_short.engine_for``: plan-first, a scheduled run on a plan only through ruling 4b's switch). The tail's settings are
+the unresolved ones (``llm_mode`` Auto on every install that never set it in the environment), and a call built from those
+refuses before it is sent: until 2026-11-30 every book read failed that way, every night, and no page ever got its line.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any, Callable
 
@@ -68,19 +74,38 @@ def estimate(description_chars: int = DESC_CHARS) -> dict:
     return {"input_tokens": (len(prompt("", [], "")) + 40 + description_chars) // 4, "output_tokens": MAX_TOKENS // 2 + 5}
 
 
+async def _engine_fn(settings: Any, *, user_triggered: bool) -> tuple[Callable[..., Any] | None, str]:
+    """``(the call, reason)``: the person's engine on its small tier, or None with why nothing may run (an enum)."""
+    from api.services import in_short, providers
+
+    resolved, _label, why = await in_short.engine_for(settings, user_triggered=user_triggered)
+    if resolved is None:
+        return None, why
+    fn = providers.resolve_llm_fn(resolved, stage=STAGE, is_async=False)
+
+    async def call(**kw):
+        return await asyncio.to_thread(fn, **kw)
+
+    return call, "ok"
+
+
+#: A failure that every later book would meet too: the rest wait for the next run instead of failing one by one.
+_STOPS = ("AuthenticationError", "RateLimitError", "EngineUnavailable", "EngineThrottled", "EngineExhausted",
+          "EngineOverage", "EngineModelNotFound")
+
+
 async def run(memory_path: Path, settings: Any, *, llm_fn: Callable[..., Any] | None = None, today: str,
-              limit: int = PER_RUN) -> list[str]:
+              limit: int = PER_RUN, user_triggered: bool = False) -> list[str]:
     """Read each candidate's description once; return the written paths. Never raises."""
     todo = candidates(memory_path, limit=limit)
     if not todo:
         return []
     try:
         if llm_fn is None:
-            import litellm
-
-            from api.services.providers import resolve_llm_fn
-            llm_fn = resolve_llm_fn(settings, model=getattr(settings, "litellm_model", "") or None,
-                                    completion=litellm.acompletion, stage=STAGE)
+            llm_fn, why = await _engine_fn(settings, user_triggered=user_triggered)
+            if llm_fn is None:
+                logger.info(f"Book reads skipped: {why}")   # an enum (no_engine, scheduled_plan), never a name
+                return []
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"Book reads skipped: {type(exc).__name__}")
         return []
@@ -103,7 +128,7 @@ async def run(memory_path: Path, settings: Any, *, llm_fn: Callable[..., Any] | 
             markdown_parser.write(path, {**fresh.frontmatter, "book": book}, fresh.body)
             paths.append(f"entities/{path.name}")
         except Exception as exc:  # noqa: BLE001 - one book never stops the rest
-            if type(exc).__name__ in ("AuthenticationError", "RateLimitError"):
+            if type(exc).__name__ in _STOPS:
                 logger.warning(f"Book reads stopped: {type(exc).__name__}")
                 break
             logger.warning(f"Book read failed: {type(exc).__name__}")

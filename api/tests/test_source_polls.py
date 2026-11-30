@@ -290,7 +290,7 @@ def _tail_rig(bank, monkeypatch):
 
         monkeypatch.setattr(sleep_cycle, name, model_step)
 
-    async def resolve_books(memory_path, settings):
+    async def resolve_books(memory_path, settings, **_k):
         seen.append(f"_resolve_books_safely(settings={'None' if settings is None else 'set'})")
 
     monkeypatch.setattr(sleep_cycle, "_resolve_books_safely", resolve_books)
