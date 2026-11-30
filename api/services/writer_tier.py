@@ -301,6 +301,12 @@ def memory_path_key(memory_path) -> str:
     return sleep_local.bank_key(Path(memory_path)) if memory_path is not None else ""
 
 
+def _calls_made(memory_path, run_id: str) -> int:
+    """The light calls this run already made, from its own rows: every earlier batch appended its rows before this one
+    started, and a restart mid-run (a Continue) keeps the count."""
+    return sum(1 for row in rows(memory_path) if row.get("run") == run_id and "light" in row)
+
+
 def _run_id() -> str | None:
     from api.services import agent_engine, sleep_drain
 
@@ -320,7 +326,7 @@ class Shadow:
         self.memory_path = getattr(settings, "memory_path", None)
         self.main_model = model_of(settings, "merge")
         self.light_model, self.why_not = light_model(settings, self.light)
-        self.calls = 0
+        self.calls = _calls_made(self.memory_path, run_id)   # a night's cap spans its batches (each a Shadow)
         key = f"{memory_path_key(self.memory_path)}|{run_id}"
         with _LOCK:
             if key not in _TOUCHED:
