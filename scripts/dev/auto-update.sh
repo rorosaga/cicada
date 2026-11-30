@@ -336,8 +336,30 @@ if [ "${CICADA_AUTOUPDATE_FORCE:-}" != "1" ]; then
   fi
 fi
 
-if ! git fetch -q origin dev; then
-  log "skip: fetch failed"
+# A fetch has no bound of its own. On 2026-11-28 its ssh hung across a network change and never returned: launchd
+# starts no second run of a job while one is alive, so every update stopped for 40 hours with nothing in the log.
+# So the fetch gets a bound, and one that passes it is ended (its transport first) and logged like any failed fetch.
+FETCH_BOUND="${CICADA_AUTOUPDATE_FETCH_BOUND_S:-120}"
+bounded_fetch() {
+  git fetch -q origin dev &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$FETCH_BOUND" ]; then
+      pkill -P "$pid" 2>/dev/null
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
+bounded_fetch
+fetched=$?
+if [ "$fetched" -ne 0 ]; then
+  if [ "$fetched" -eq 124 ]; then log "skip: fetch did not answer in $FETCH_BOUND seconds (ended; the next run tries again)"
+  else log "skip: fetch failed"; fi
   [ "$frozen" = 1 ] && restart_backend   # nothing to update, but a frozen backend is restarted all the same
   exit 0
 fi
