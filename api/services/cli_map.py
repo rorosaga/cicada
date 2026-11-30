@@ -227,6 +227,8 @@ ROWS: tuple[Row, ...] = (
         (_f("limit", "int"), _f("release", "json")), mutates=True),
     Row(("export", "requests"), "cicada_export_requests", "Chat exports the person asked their agent to request.",
         (_f("done", "json"),), mutates=True),
+    Row(("chat", "follow"), "cicada_follow_chat", "Ask the person to let Cicada follow their chat with someone.",
+        (_p("person"), _p("source"), _p("reason")), mutates=True),
     # G166 exploring (2026-10-14): proposed spellings, not exposed yet; the start is never a CLI door (D5, ruling 21a).
     Row(("explore", "queue"), "cicada_explore_queue", "Saved sites the person asked to have explored.",
         (_f("limit", "int"),), replica="home"),

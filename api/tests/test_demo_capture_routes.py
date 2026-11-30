@@ -84,6 +84,11 @@ GATED = {
     ("PUT", "/sources/whatsapp/settings"): "/sources/whatsapp/settings",
     ("POST", "/sources/whatsapp/conversations"): "/sources/whatsapp/conversations",
     ("PUT", "/sources/telegram/settings"): "/sources/telegram/settings",
+    # G251 (2026-11-30): the chats Cicada follows on the person's yes — ticks and the follow state.
+    ("POST", "/sources/chat-follow/{key}/chat"): "/sources/chat-follow/whatsapp:zed/chat",
+    ("POST", "/sources/chat-follow/{key}/unmatched"): "/sources/chat-follow/whatsapp:zed/unmatched",
+    ("POST", "/sources/chat-follow/{key}/stop"): "/sources/chat-follow/whatsapp:zed/stop",
+    ("PUT", "/sources/chat-follow/allow-all"): "/sources/chat-follow/allow-all",
     ("POST", "/sources/telegram/qr"): "/sources/telegram/qr",
     ("POST", "/sources/telegram/connect"): "/sources/telegram/connect",
     ("POST", "/sources/telegram/code"): "/sources/telegram/code",

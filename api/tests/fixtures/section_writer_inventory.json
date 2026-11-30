@@ -85,6 +85,14 @@
       "disposition": "uninstrumented_guarded"
     }
   ],
+  "services/chat_follow.py": [
+    {
+      "function": "_write_question",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
   "services/claim_expiry.py": [
     {
       "function": "expire",

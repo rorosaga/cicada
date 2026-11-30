@@ -377,7 +377,8 @@ class Tables:
         eid = str(fm.get("entity_id") or "")
         parts = Parts(pages=[eid] if eid else [])
         parts.effort = 1.5 if _required_input(fm, kind) == "freetext" else 1.0
-        if kind == "sensitive":
+        if kind in ("sensitive", "chat_follow"):
+            # G251: a live chat is only worth following while it is live, so the ask sits with the sensitive review.
             parts.fixed = SENSITIVE_SCORE
             return parts
         if asks == "sources":

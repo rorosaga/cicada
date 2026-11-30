@@ -224,7 +224,7 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   leaves, compared and never stored, to find what was kept under the id it had before the lock; the backend drops a
   flagged body and keeps only a count; what it kept leaves `episodes/` for one file no engine or agent door reads (only the person's review and Remove, no model), destruction the person's call; what Sleep
   already derived from it stays until they decide; a pin (ROR-15) is `Z_PK` of unlocked rows alone, never `ZICNOTEDATA` (`capture-and-sleep.md`).
-- **Messages are read only for conversations the person ticked (G179)**: the app reads them, the backend refuses any
+- **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
   other; a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
   their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.

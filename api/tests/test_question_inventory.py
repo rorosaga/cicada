@@ -106,6 +106,7 @@ STORED: dict[tuple[str, str, str], dict] = {
     ("page_edit", "", ""): {"kind": "page_edit", "title": "An agent proposes a change to Zed Example's page"},
     ("agent_request", "", ""): {"kind": "agent_request", "title": "Your agent needs you to sign in to a site"},
     ("sensitive", "", ""): {"kind": "sensitive", "title": "A conversation may hold something sensitive"},
+    ("chat_follow", "", ""): {"kind": "chat_follow", "title": "Read your WhatsApp chat with Zed Example?"},
 }
 
 _BARE = re.compile(r"^Who or what is [^,?]+\?$")

@@ -1107,6 +1107,28 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   per-chat cursor (the newest message id, beside the session) catches up what arrived while the backend was down.
   Measured on a fake client (2026-10-28): update → staged and committed, p95 12 ms over 30 into a chat of 41 sittings
   (`test_telegram_chats`), the 1 s flush wait aside.
+- **A chat Cicada follows on the person's yes (G251, owner 2026-11-30; `chat_follow`).** After a captured conversation lands
+  (`awake_read.queue_follow`, a 30 s settle on the awake worker, never while Sleep runs; its own switch
+  `CICADA_CHAT_FOLLOW`, off in the test suite), the person's own turns are read with no model: a sentence that names one
+  chat source (WhatsApp, iMessage, Telegram) beside exactly one known person page — its full name, an alias, or a first
+  name no other page has; never the owner's page, never a name two pages share, never two people in one sentence — or a
+  pasted WhatsApp export (iOS `[d/m/y, time] Name:` or Android `d/m/y, time - Name:`) whose other sender is one. A
+  hit raises one `chat_follow` inbox question per (source, page) — "Read your WhatsApp chat with <name>?", names only —
+  answered `yes`, `not_now` (asked again after 7 days) or `never`, only by the person in the app (`APP_ONLY_INBOX_KINDS`,
+  `inbox_tend.NEVER`, `inbox_catchup.NEVER`; a relayed answer is 403), ordered with the sensitive review. Telegram's Yes
+  says the other person agreed (ruling 47a), and Telegram has no "allow all"; WhatsApp and Messages have one each, off by
+  default, which approves without the question. Any later mention of a followed person, with or without a source word,
+  moves its `last_mentioned`. On approval the app, which holds the chat lists, matches the page's names (`names` on
+  `GET /sources/chat-follow`) against its own list and posts the one chat (`POST /sources/chat-follow/{key}/chat`, or
+  `…/unmatched` for none or several, for the person to pick). The backend ticks it with `follow: {key, page, since,
+  reads_from, ticked_before}` and reads back 14 days: `reads_from` on a WhatsApp or Telegram tick (never narrowing a
+  chat the person had opened to its history), and the Messages ingest drops what is older than `follow.reads_from`. A
+  Telegram follow must be one-to-one and carries the consent record the Telegram tick keeps. The hourly
+  `chat_follow.scheduled_tend` ends a follow after 7 days with no new message in the chat and no mention, or once the
+  person unticked the chat on its own page; `…/stop` is the person's Stop. A stop unticks only a chat the follow ticked,
+  and what was read stays (owner 2026-11-30). The state is `sources/chat-follow.json` in the bank: page ids, source
+  keys, chat hashes, times and enum words. Each write is committed as the person's, the detector's and the quiet stop's as
+  Cicada's.
 - **Capture never writes into a demo bank** (G117's synthetic bank; G141 capture-side track). A bank
   is the demo when `<bank>/_bank.yaml` says `kind: demo` — written first by `demo_bank.populate` and
   committed as `cicada` — or, for a demo made before that file, when its `.git/config` carries the
