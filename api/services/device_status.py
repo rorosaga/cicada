@@ -163,9 +163,12 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
     main_build = own_build if server_home else None
     said = device_builds.builds()
 
-    def _build(device_id):
+    def _build(device_id, kind="full"):
+        # A capture device (a phone) runs its own app line with its own version: it is shown, never compared with
+        # the main machine's Cicada (it would read as behind forever).
         b = said.get(device_id)
-        return {"build": device_builds.wire(b), "update": device_builds.compare(b, main_build)}
+        return {"build": device_builds.wire(b),
+                "update": device_builds.compare(b, main_build) if kind == "full" else "unknown"}
 
     rows = [{"id": None, "name": machine_name(), "role": "server", "current": asking_device is None,
              "connected": True, "how": "local", "lastSeenAt": _iso(now), "queue": server_waiting,
@@ -199,7 +202,7 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                # B3: what that machine says it holds and has not sent (null: it never reported).
                "unsent": unsent.get(device.id),
                # 2026-11-30: when its copy last caught up (a copy only), and what it runs against the main machine.
-               "syncedAt": _iso(last_seen(reg.get("copy_at"))) if keeps else None, **_build(device.id)}
+               "syncedAt": _iso(last_seen(reg.get("copy_at"))) if keeps else None, **_build(device.id, device.kind)}
         (rows if device.active else removed).append(row)
     # A copy's own store does not hold the computers it follows: the home and its other devices live in the mirrored
     # registry (`home_move.registry`), so without them a copy would show one machine and never say which one runs Sleep.

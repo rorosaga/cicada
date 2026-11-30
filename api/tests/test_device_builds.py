@@ -86,22 +86,26 @@ def test_a_phone_reports_what_it_runs_and_holds_and_its_row_says_it(server):
     client, master, _ = server
     device, token = _pair(client, master)                     # capture-only by default
     answer = client.post("/devices/me/report", headers=_auth(token),
-                         json={"build": {"version": "0.8.1"}, "unsent": {"waiting": 2, "held": 0, "rejected": 0}})
+                         json={"build": {"version": "0.1.0"}, "unsent": {"waiting": 2, "held": 0, "rejected": 0}})
     assert answer.status_code == 200 and answer.json()["kept"] == {"build": True, "unsent": True}
     rows = {r["name"]: r for r in client.get("/devices/status", headers=_auth(master)).json()["devices"]}
     phone = rows["Example Phone"]
-    assert phone["build"]["version"] == "0.8.1" and phone["update"] == "behind"
+    # the phone app is its own product line: its version is shown, never compared with the main machine's Cicada
+    assert phone["build"]["version"] == "0.1.0" and phone["update"] == "unknown"
     assert phone["unsent"] == 2 and phone["kind"] == "capture" and phone["syncedAt"] is None
     server_row = next(r for r in rows.values() if r["role"] == "server")
     assert server_row["home"] and server_row["update"] == "current"
     assert server_row["build"] == {"version": "0.8.2", "commit": "a" * 12, "committedAt": MAIN["committedAt"]}
 
 
-def test_a_device_that_never_reported_is_unknown_and_the_master_token_cannot_report(server):
+def test_a_computer_is_compared_and_one_that_never_reported_is_unknown(server):
     client, master, _ = server
     _pair(client, master, kind="full", name="laptop")
+    _, token = _pair(client, master, kind="full", name="desktop")
+    client.post("/devices/me/report", headers=_auth(token), json={"build": {"version": "0.8.1"}})
     rows = {r["name"]: r for r in client.get("/devices/status", headers=_auth(master)).json()["devices"]}
     assert rows["laptop"]["build"] is None and rows["laptop"]["update"] == "unknown"
+    assert rows["desktop"]["update"] == "behind"
     assert client.post("/devices/me/report", headers=_auth(master), json={}).status_code == 400
 
 

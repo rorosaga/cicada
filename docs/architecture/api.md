@@ -534,7 +534,7 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   `commit` 12 characters, null on a release bundle; `updater` `{updatedAt, checkedAt}` is a dev install's auto-updater
   read from its file times, so a stuck one shows as a `checkedAt` that stops moving) and `update`
   (`current|behind|ahead|unknown`, `device_builds.compare`: a lower version is behind; the same version on two checkouts
-  is told apart by commit time; a release bundle by version alone; a copy, which does not hold the main machine's build,
+  is told apart by commit time; a release bundle by version alone; a `capture` device (a phone, its own app line) is shown, never compared; a copy, which does not hold the main machine's build,
   says `unknown`). A copy's row adds `syncedAt` (when its copy last caught up; null otherwise). The main machine's row
   adds `awake` (`keep_awake.snapshot()`: `{on, state, level: ok|warn, words, until}`, null where unread) for the
   Caffeinate mug on its chip. The server's own build is `build_info.own()` — `VERSION`, and a checkout's `HEAD` read
