@@ -94,6 +94,22 @@ extension Copy {
         static func continueWhenOnline(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Continue once it's online. \(filedOf(filed, frozen, locale))."
         }
+        /// The same pause once the Mac is back (2026-11-30): past tense, and what happens next. Never "once it's
+        /// online" while it is.
+        static func pausedWhileLead(cause: String?) -> String {
+            switch cause {
+            case "asleep": "Paused while this Mac slept."
+            case "no_network": "Paused while this Mac was offline."
+            default: pausedConnectionLead
+            }
+        }
+        static func backContinue(next: String?, filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            let lead = next.map { "Continue now, or it picks up at \($0)." } ?? "Continue now."
+            return "\(lead) \(filedOf(filed, frozen, locale))."
+        }
+        static func backGoesOn(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            "It goes on by itself in a few minutes, or Continue now. \(filedOf(filed, frozen, locale))."
+        }
         /// While a run waits for the network to come back, then reads that part again on its own.
         static let waitingForNetworkLead = "Waiting for the network."
         static func waitingForNetworkTail(_ cause: String) -> String {

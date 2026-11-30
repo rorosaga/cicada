@@ -318,7 +318,12 @@ def _paused_for_the_person(memory_path: Path) -> bool:
     rec = sleep_paused.get_paused(memory_path)
     if rec is None:
         return False
-    if sleep_paused.schedule_may_replace(rec):
+    back = False
+    if sleep_paused.offline_pause(rec):
+        from api.services import machine_state
+
+        back = machine_state.has_route()
+    if sleep_paused.schedule_may_replace(rec, network_back=back):
         logger.info(f"Scheduled sleep: replacing a scheduled run paused by {rec.get('reason')} with a fresh one")
         sleep_cycle._drop_paused_record(memory_path)
         return False

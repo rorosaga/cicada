@@ -62,7 +62,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import sleep_local
+from api.services import sleep_local, sleep_paused
 
 FILE = "schedule.json"
 JOB_ID = "sleep_catch_up"
@@ -420,18 +420,23 @@ async def probe(settings) -> None:
     woke = last is None or now - last > timedelta(minutes=2 * PROBE_MINUTES)
 
     due = await missed_due(memory_path, cfg, now=now)
-    retry = False
+    retry = resume = False
     if due is None:
         # A scheduled run that was refused before it read (a writer still held the bank) is owed another try.
         due = retry_due(memory_path, now)
         retry = due is not None
+    if due is None and resume_owed(settings, memory_path):
+        # A scheduled run paused while the machine slept, now awake on power with Caffeinate on (2026-11-30).
+        due = _parse((sleep_paused.get_paused(memory_path) or {}).get("paused_at")) or now
+        resume = True
     if due is None:
         _noticed.pop(key, None)
         return
     seen = _noticed.get(key)
     if woke or seen is None or seen[0] != due:
         _noticed[key] = (due, now, machine_state.mark())   # the settle starts: run on a later probe if still missed
-        what = "was refused by a write still in progress — trying again" if retry else "was missed — catching up"
+        what = ("was refused by a write still in progress — trying again" if retry
+                else "paused while this machine slept — going on" if resume else "was missed — catching up")
         logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run {what} after a short settle")
         return
     if now - seen[1] < SETTLE:
@@ -469,10 +474,34 @@ async def probe(settings) -> None:
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # a run began while the queue was counted: it reads what waits
+    if resume:
+        logger.info("Scheduled sleep: going on with the run paused while this machine slept (Caffeinate is on)")
+        await sleep_cycle.run(settings, cycle_id, user_triggered=False, drain=sleep_scheduler._scheduled_drain(settings))
+        return
     logger.info(f"Scheduled sleep: {'trying again' if retry else 'catching up on'} the "
                 f"{'refused' if retry else 'missed'} {_local_hhmm(due)} run")
     await sleep_cycle.run(settings, cycle_id, user_triggered=False,
                           drain=sleep_scheduler._scheduled_drain(settings), catch_up_for=_iso(due))
+
+
+def resume_owed(settings, memory_path) -> bool:
+    """A scheduled run paused because the machine slept or lost the network goes on by itself (2026-11-30, owner's
+    ask) only with Caffeinate on, on power, with the network back. A person's run waits for their Continue (ruling
+    15), and with Caffeinate off the next scheduled time picks it up."""
+    try:
+        from api.services import keep_awake, machine_power, machine_state
+
+        rec = sleep_paused.get_paused(Path(memory_path))
+        if not rec or rec.get("phase") != "paused" or rec.get("started_by") != "schedule":
+            return False
+        if not sleep_paused.offline_pause(rec) or not keep_awake.switch_on(settings):
+            return False
+        power = machine_power.read()
+        if power.sleeps and power.source != machine_power.AC:
+            return False
+        return machine_state.has_route()
+    except Exception:  # noqa: BLE001 - never a reason for the probe to fail
+        return False
 
 
 def history_index_turns_due(memory_path: Path) -> bool:

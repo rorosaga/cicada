@@ -76,7 +76,7 @@ WAITS_POWER, COOLING, NOT_NEEDED, UNAVAILABLE = "waits_power", "cooling", "not_n
 OK, WARN = "ok", "warn"
 
 # Why a hold is wanted.
-RUN, SOON, DUE = "run", "soon", "due"
+RUN, SOON, DUE, RESUME = "run", "soon", "due", "resume"
 
 #: With ``-i``: holds on battery as well. Without: on power only (macOS ignores ``-s`` on battery).
 FLAGS_ANY_POWER = ("-i", "-s")
@@ -328,7 +328,9 @@ async def wanted(settings) -> str | None:
     now = sleep_catch_up._now()
     if await sleep_catch_up.missed_due(memory_path, cfg, now=now) is not None:
         return DUE
-    return DUE if sleep_catch_up.retry_due(memory_path, now) is not None else None
+    if sleep_catch_up.retry_due(memory_path, now) is not None:
+        return DUE
+    return RESUME if sleep_catch_up.resume_owed(settings, memory_path) else None
 
 
 async def watch(settings) -> None:
@@ -369,7 +371,9 @@ def owed_now(settings, now: datetime | None = None) -> str | None:
     marks = [sleep_catch_up._parse(data.get(k)) for k in ("since", "handled_at", "last_run_at")]
     if marks[0] is None:
         return None
-    return DUE if sleep_catch_up.due_before(cfg, now, max(m for m in marks if m is not None)) is not None else None
+    if sleep_catch_up.due_before(cfg, now, max(m for m in marks if m is not None)) is not None:
+        return DUE
+    return RESUME if sleep_catch_up.resume_owed(settings, memory_path) else None
 
 
 #: The wake watch looks this often, and takes a longer silence than ``WOKE_GAP_S`` between two looks as "the machine
@@ -468,6 +472,14 @@ def snapshot(settings=None) -> dict:
     def out(state: str, words: str, *, level: str = OK, until: str | None = None, lines: list[str] | None = None):
         return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines or []}
 
+    try:
+        from api.services import runtime_layout
+
+        if runtime_layout.mode() == "replica":
+            # Sleep runs on the main machine, so its Caffeinate is there; a copy has nothing to switch.
+            return out(UNAVAILABLE, "Set on the main machine")
+    except Exception:  # noqa: BLE001
+        pass
     if not power.sleeps:
         return out(NOT_NEEDED, "This machine doesn't sleep")
     if not available():

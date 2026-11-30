@@ -281,3 +281,42 @@ final class RoomSentenceTests: XCTestCase {
         }
     }
 }
+
+/// 2026-11-30 — a run paused while the Mac slept, read once the Mac is back: past tense and the next step, never
+/// "once it's online" while it is.
+final class PausedWhileAsleepSentenceTests: XCTestCase {
+    private let en = Locale(identifier: "en_US")
+
+    private func line(back: Bool?, resumes: Bool? = false, startedBy: String = "schedule", lampLit: Bool = true) -> SentenceLine {
+        var paused = SleepPausedRun(startedBy: startedBy, reason: "engine", filed: 1, frozen: 107, engineKind: "offline")
+        paused.offlineCause = "asleep"
+        paused.networkBack = back
+        paused.resumesByItself = resumes
+        var c = RoomContext(mood: .awake, scheduleMode: "daily", locale: en)
+        c.paused = paused
+        c.lampLit = lampLit
+        c.nextRunWhen = "Dec 1, 3:00 AM"
+        return roomSentence(c)
+    }
+
+    func testBackOnlineItSaysWhatHappenedAndWhatIsNext() {
+        let scheduled = line(back: true)
+        XCTAssertEqual(scheduled.lead, "Paused while this Mac slept.")
+        XCTAssertEqual(scheduled.tail, "Continue now, or it picks up at Dec 1, 3:00 AM. 1 of 107 filed.")
+        XCTAssertEqual(line(back: true, resumes: true).tail,
+                       "It goes on by itself in a few minutes, or Continue now. 1 of 107 filed.")
+        XCTAssertEqual(line(back: true, startedBy: "user").tail, "Continue now. 1 of 107 filed.",
+                       "a person's run waits for their Continue; the schedule does not pick it up")
+        XCTAssertEqual(line(back: true, lampLit: false).tail, "Continue now. 1 of 107 filed.")
+        for l in [scheduled, line(back: true, resumes: true)] {
+            XCTAssertFalse(l.spoken.contains("once it's online"))
+            XCTAssertLessThanOrEqual(l.lead.count, SentenceLine.maxLead)
+            XCTAssertLessThanOrEqual(l.tail?.count ?? 0, SentenceLine.maxTail)
+        }
+    }
+
+    func testStillOfflineOrAnOlderBackendKeepsTheOldWords() {
+        XCTAssertEqual(line(back: false).lead, "Paused. This Mac was asleep.")
+        XCTAssertEqual(line(back: nil).tail, "Continue once it's online. 1 of 107 filed.")
+    }
+}
