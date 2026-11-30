@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
-from api.services import sync_service, sync_status, sync_ticker
+from api.services import device_live, sync_service, sync_status, sync_ticker
 from api.services.sleep_cycle import get_sleep_state
 
 router = APIRouter(prefix="/sync")
@@ -48,6 +48,7 @@ async def events(settings: Settings = Depends(get_settings)):
     async def stream():
         last = None
         last_sleep = None
+        last_devices = None
         since_ping = 0.0
         while True:
             # Audit A10: one version + debt computation per bank per tick, shared by every subscriber, off the loop.
@@ -78,6 +79,14 @@ async def events(settings: Settings = Depends(get_settings)):
             if sleep_key != last_sleep:
                 last_sleep = sleep_key
                 yield _event("sleep", sleep_payload)
+            # 2026-11-30: a machine's link changed (connected, reconnecting, offline): the app reads
+            # `/devices/status` again at once instead of at its next poll. Memory only (`device_live.signature`).
+            devices_key = device_live.signature()
+            if devices_key != last_devices:
+                if last_devices is not None:
+                    yield _event("devices", {"changed": True})
+                    since_ping = 0.0
+                last_devices = devices_key
             if since_ping >= PING_SECONDS:
                 yield "event: ping\ndata: {}\n\n"
                 since_ping = 0.0

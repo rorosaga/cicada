@@ -1169,6 +1169,9 @@ async def start(app, memory_path) -> "Link | None":
         await link._try_take_over()      # noqa: SLF001 — promoted after a hand-off whose record arrived first
     link.start()
     LINK = link
+    from api.services import device_live
+
+    device_live.relay_link(link)      # the Devices row reads this link's state without importing the relay side
     logger.info(f"relay: link started as the {'home' if link.is_home else 'device'}")
     return link
 
@@ -1176,6 +1179,9 @@ async def start(app, memory_path) -> "Link | None":
 async def stop() -> None:
     global LINK
     link, LINK = LINK, None
+    from api.services import device_live
+
+    device_live.relay_link(None)
     if link is not None:
         await link.stop()
 
