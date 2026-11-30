@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import CicadaApp
 
@@ -55,5 +56,30 @@ final class CaffeinateRunLineTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(RunPresentation.asleep(SleepRunRef(id: "a", sleptMs: 600_000))).hasSuffix("Caffeinate was off."))
         XCTAssertNil(RunPresentation.asleep(SleepRunRef(id: "b", sleptMs: 30_000)), "a moment asleep explains nothing")
         XCTAssertNil(RunPresentation.asleep(try JSONDecoder().decode(SleepRunRef.self, from: Data(#"{"id":"old"}"#.utf8))))
+    }
+}
+
+/// The popover lays out in both states. With `CAFFEINATE_SHOT_DIR` set it also writes each as a PNG for a PR.
+@MainActor
+final class CaffeinatePopoverRenderTests: XCTestCase {
+    func testThePopoverRendersOnAndWarned() async throws {
+        let states: [(String, CaffeinateStatus)] = [
+            ("off", CaffeinateStatus(on: false, state: "off", words: "Off")),
+            ("ready", CaffeinateStatus(on: true, state: "ready", words: "Stays awake from 02:50 until Sleep finishes")),
+            ("warn", CaffeinateStatus(on: true, state: "waits_power", level: "warn", words: "Lid closed: needs power")),
+        ]
+        for (name, status) in states {
+            let model = CaffeinateModel(fetch: { status }, write: { _ in })
+            await model.load()
+            let renderer = ImageRenderer(content: CaffeinatePopover(model: model))
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.nsImage, name)
+            XCTAssertGreaterThan(image.size.height, 60, name)
+            if let dir = ProcessInfo.processInfo.environment["CAFFEINATE_SHOT_DIR"],
+               let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("caffeinate-\(name).png"))
+            }
+        }
     }
 }
