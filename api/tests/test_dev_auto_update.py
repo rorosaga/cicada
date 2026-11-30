@@ -343,6 +343,29 @@ def test_force_skips_the_check(rig):
     assert "kickstart -k" in rig.called()
 
 
+def test_a_fetch_that_never_answers_is_ended_and_the_run_exits(rig):
+    """2026-11-28: the fetch's ssh hung across a network change and held the job, and so every update, for 40 hours."""
+    import time
+
+    rig.sleep_status()
+    rig.push_change("api/app.py")
+    real = shutil.which("git")
+    _stub(rig.bin / "git", f'''
+        case " $* " in *" fetch "*) echo "$$" > "$CALLS.fetch"; exec /bin/sleep 300 ;; esac
+        exec {real} "$@"
+        ''')
+    began = time.monotonic()
+    out = rig.run(CICADA_AUTOUPDATE_FETCH_BOUND_S="2")
+    assert out.returncode == 0, out.stderr
+    assert time.monotonic() - began < 30
+    assert "skip: fetch did not answer in 2 seconds" in rig.log()
+    assert rig.head() == rig.base and "kickstart" not in rig.called()
+    hung = int(Path(f"{rig.calls}.fetch").read_text())
+    with pytest.raises(ProcessLookupError):   # the hung fetch is gone, not left behind holding the remote
+        os.kill(hung, 0)
+    assert not (rig.repo / "logs/.auto-update.lock").exists()
+
+
 @pytest.mark.parametrize("rel", ["api/tests/test_y.py", "benchmarks/b2.py", "docs/b.md"])
 def test_non_runtime_merge_never_restarts_the_backend(rig, rel):
     new = rig.push_change(rel)
