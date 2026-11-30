@@ -88,7 +88,7 @@ def _run(payload, binary) -> device_jobs.Job:
 # --- the kind, its switch and its rules ------------------------------------------------------------------------------
 
 
-def test_read_is_its_own_kind_off_by_default_with_its_own_caps(home):
+def test_read_is_its_own_kind_off_on_a_computer_that_is_not_a_paired_copy_with_its_own_caps(home):
     assert "read" in device_jobs.KINDS and device_jobs.KINDS["read"] != device_jobs.KINDS["test"]
     with pytest.raises(device_jobs.Refused) as off:
         device_jobs.admit("read")
@@ -96,6 +96,21 @@ def test_read_is_its_own_kind_off_by_default_with_its_own_caps(home):
     device_jobs.set_allowed("test", True)
     with pytest.raises(device_jobs.Refused):
         device_jobs.admit("read")                       # the test switch never turns reading on
+
+
+def test_on_a_paired_computer_read_is_on_by_default_and_its_person_turns_it_off_there(home, monkeypatch):
+    """Ruling 89 (owner 2026-11-30): on by default for paired computers; the off switch stays on the computer."""
+    from api.services import runtime_layout
+
+    monkeypatch.setattr(runtime_layout, "is_replica", lambda *a, **k: True)
+    assert device_jobs.allowed("read") is True
+    assert device_jobs.allowed("test") is False                       # every other kind stays off until turned on
+    device_jobs.set_allowed("read", False)
+    assert device_jobs.allowed("read") is False                       # the person's own off holds over the default
+    with pytest.raises(device_jobs.Refused):
+        device_jobs.admit("read")
+    device_jobs.set_allowed("read", True)
+    assert device_jobs.allowed("read") is True
 
 
 def test_the_session_holds_read_tools_only_and_the_never_list_is_refused(home):
@@ -293,3 +308,25 @@ def test_over_the_routes_a_read_has_no_archive_and_its_findings_come_back(server
                                        "text": "Zephyr is the release name."}],
         "answer": {"status": "answered", "confidence": 0.9}, "calls": 2})
     assert sent.status_code == 200 and req.result["findings"][0]["where"] == "/srv/notes.md" and req.result["calls"] == 2
+
+
+def test_the_main_machine_can_stop_asking_a_computer_whatever_it_allows(server):
+    """Ruling 89: revocable from either side. The main machine's stop: never asked, what waits for it cancelled."""
+    client, master = server
+    made = client.post("/devices/pairing", json={"kind": "full"}, headers={"Authorization": f"Bearer {master}"}).json()
+    paired = client.post("/pair", json={"code": made["code"], "name": "server-example"}).json()
+    device_id, token = paired["device"]["id"], paired["token"]
+    remote.record_allows(device_id, {"read": True, "test": False})
+    assert remote.candidates("read") == [device_id]
+    waiting = remote.send_read(device_id, "question:q1", _payload(), {})
+    row = lambda: next(r for r in client.get("/devices/status", headers={"Authorization": f"Bearer {master}"}).json()["devices"]   # noqa: E731
+                       if r["id"] == device_id)
+    assert row()["read"] == {"allowedThere": True, "stoppedHere": False}
+    off = client.put(f"/devices/{device_id}/read", json={"on": False}, headers={"Authorization": f"Bearer {master}"})
+    assert off.status_code == 200 and off.json() == {"on": False, "allowedThere": True}
+    assert remote.candidates("read") == [] and waiting.state == "refused"
+    assert row()["read"]["stoppedHere"] is True
+    assert client.put(f"/devices/{device_id}/read", json={"on": True},
+                      headers={"Authorization": f"Bearer {token}"}).status_code == 403        # the main machine's own token only
+    client.put(f"/devices/{device_id}/read", json={"on": True}, headers={"Authorization": f"Bearer {master}"})
+    assert remote.candidates("read") == [device_id]

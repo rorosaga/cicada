@@ -4370,6 +4370,25 @@ A whole row moves to DONE only after its remaining implementation and required a
    keep the one-line form. `test_saved_post_lines.py` holds it. **Revisit** if a door other than the list read (the
    notch, an export) is found folding a post's lines: the same function, same rule.
 
+89. **Cicada's agent may read the person's other computers, whole and read-only, on by default (owner, 2026-11-30, via the
+   coordinator; G212, G252; amends ruling 84 with a fourth compartment, `device`).** The owner widened machine_sync's
+   folder-grant design to "access to the whole saga-01 server, the way Claude Code running there would have", keeping its
+   rails, and said yes to all four parts: built as designed (v2), read-only with no writes or root, on that computer's own
+   Claude plan sign-in, and turned on only by a command in that computer's shell. Later the same day: "'cicada jobs on read'
+   ON BY DEFAULT for paired computers", keeping the off switch on the device and the revoke from either side. **What holds:**
+   the question goes to the other computer, which reads itself in a Claude Code session on its own plan, inside its own sandbox
+   (nothing writable, no root, the never-list masked and refused, the network only to the model's API), and sends back only
+   quotes located in what a tool call returned; every call is in its own trace (`device_jobs.read_kind`, `network.md`
+   "Reading another computer"). **The default** (`device_jobs.DEFAULT_ON_PAIRED`): on for a computer that keeps a copy of the
+   memory, until its person runs `cicada jobs off read` there (authoritative); every other kind stays off until turned on. **The
+   revoke from either side:** that switch, the main machine's stop (`PUT /devices/{id}/read {on: false}`: never asked again,
+   what waits cancelled), removing or re-pairing the device. **Never crossed:** a write on the other computer, root, a secret
+   (keys, credentials, Cicada's home with its tokens and the copy of the memory, Tailscale's state, browser profiles,
+   histories), the network beyond the model's API, an API key, a request outside the main machine's agent run, content beyond
+   located quotes. **Verified** on saga-01 with real sessions (a README heading read and returned; reads of `~/.ssh` and
+   `secrets.env` refused, nothing returned). **Revisit** if a read returns anything outside a located quote, or a session
+   reaches a host other than the model's API.
+
 82. **Sleep looks at open questions again and closes the ones the record answers (owner, 2026-11-24; G98, G113; amends rulings 29 and 74 for two people pages: who someone is is no longer only the person's own words when the record shows it twice over; rulings 73 and 27/44/54 stand).**
    The owner, on a card asking whether two people pages were one person ("<Short>" and "<Full Name>", when the full-name page's
    first sentence says "<Full Name>, called <Short>", the short-name page says a chat names him by that name, and both work at

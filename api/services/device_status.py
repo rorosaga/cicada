@@ -141,6 +141,15 @@ def _awake() -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+def _read_state(device_id: str) -> dict | None:
+    try:
+        from api.services.device_jobs import remote
+    except Exception:  # noqa: BLE001
+        return None
+    return {"allowedThere": remote.said_allows(device_id, "read"),
+            "stoppedHere": device_id in remote.stopped_here("read")}
+
+
 def _settings():
     from api.config import get_settings
 
@@ -233,7 +242,10 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                                                    heard=heard, last=last, now=now),
                "setup": device_setup.saved(device.id) if device.kind == "full" else None,
                "keys": device_keys.wire(device.id, main_keys=own_keys if server_home else [])
-               if device.kind == "full" else None}
+               if device.kind == "full" else None,
+               # Ruling 89: whether Cicada's agent may read this computer — what it said (its own switch, on by default
+               # for a paired computer) and whether the main machine stopped asking it.
+               "read": _read_state(device.id) if device.kind == "full" else None}
         (rows if device.active else removed).append(row)
     # A copy's own store does not hold the computers it follows: the home and its other devices live in the mirrored
     # registry (`home_move.registry`), so without them a copy would show one machine and never say which one runs Sleep.

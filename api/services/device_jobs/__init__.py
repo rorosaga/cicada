@@ -118,9 +118,29 @@ def _write(data: dict) -> None:
     os.replace(tmp, path)
 
 
+#: Kinds on by default on a paired computer that keeps a copy of the memory, until its person turns them off there
+#: (ruling 89, owner 2026-11-30: "cicada jobs on read" on by default for paired computers). Every other kind is off
+#: until its person turns it on.
+DEFAULT_ON_PAIRED = frozenset({"read"})
+
+
+def _paired() -> bool:
+    """This computer is a paired computer of a memory whose home is another (it keeps a copy)."""
+    try:
+        from api.services import runtime_layout
+
+        return runtime_layout.is_replica()
+    except Exception:  # noqa: BLE001 — unknown is not paired
+        return False
+
+
 def allowed(kind: str) -> bool:
-    """Whether this computer's person turned ``kind`` on here. Off unless they did."""
-    return bool(((_read().get("allowed") or {}).get(kind) or {}).get("on"))
+    """Whether ``kind`` may run here: the person's own choice on this computer when they made one; else on only for a
+    kind in :data:`DEFAULT_ON_PAIRED` on a paired computer (ruling 89)."""
+    row = (_read().get("allowed") or {}).get(kind)
+    if isinstance(row, dict) and "on" in row:
+        return bool(row["on"])
+    return kind in DEFAULT_ON_PAIRED and _paired()
 
 
 def set_allowed(kind: str, on: bool) -> dict:
