@@ -331,6 +331,8 @@ async def cool_down(settings) -> float:
 #: without keyboard or mouse input (``pmset displaysleepnow``, no admin). Never a display assertion (``-d``).
 SCREEN_OFF_IDLE_S = 10 * 60
 CLAMSHELL_WORDS = "Lid closed, external display: fully awake"
+#: The owner keeps the lock on display sleep (2026-11-30): nothing wakes the display for an agent, and this says why.
+SCREEN_AGENTS_WORDS = "While the screen is off this Mac is locked: agents that use the screen don't work until you're back"
 _screen_off_at: float | None = None
 
 
@@ -545,7 +547,9 @@ def snapshot(settings=None) -> dict:
     def out(state: str, words: str, *, level: str = OK, until: str | None = None, lines: list[str] | None = None):
         lines = list(lines or [])
         if power.clamshell_display and power.source != BATTERY and state not in (OFF, NOT_NEEDED, UNAVAILABLE):
-            lines.insert(0, CLAMSHELL_WORDS)     # the screen-off switch says the rest under its own toggle
+            lines.insert(0, CLAMSHELL_WORDS)
+            if screen_off:
+                lines.insert(1, SCREEN_AGENTS_WORDS)
         return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines,
                 "screen_off": screen_off}
 

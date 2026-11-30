@@ -343,7 +343,7 @@ def test_the_status_says_clamshell_mode(monkeypatch):
     monkeypatch.setattr(keep_awake, "_ready_words", lambda settings: "Stays awake from 02:50 until Sleep finishes")
     monkeypatch.setattr(machine_power, "read", lambda **_: _mac(lid_closed=True, external_displays=1, graphics=True))
     snap = keep_awake.snapshot(object())
-    assert snap["lines"] == [keep_awake.CLAMSHELL_WORDS] and snap["screen_off"] is True
+    assert snap["lines"] == [keep_awake.CLAMSHELL_WORDS, keep_awake.SCREEN_AGENTS_WORDS] and snap["screen_off"] is True
     monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
     snap = keep_awake.snapshot(object())
     assert snap["lines"] == [] and snap["screen_off"] is True
