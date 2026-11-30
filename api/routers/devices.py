@@ -427,6 +427,27 @@ async def remove_device_key(device_id: str, provider: str):
     return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
+class ReadHere(BaseModel):
+    on: bool
+
+
+@router.put("/devices/{device_id}/read")
+async def set_device_read(device_id: str, body: ReadHere):
+    """Ruling 89: the main machine's side of "Cicada's agent may read this computer" — off stops asking it (and cancels
+    what waits for it), whatever that computer allows; on lets it be asked again when its own switch allows it (on by
+    default there). That computer's own switch (``cicada jobs off read``) stays authoritative. Master token only."""
+    from api.services.device_jobs import remote
+
+    try:
+        device = await run_in_threadpool(device_tokens.store().get, device_id)
+    except KeyError:
+        device = None
+    if device is None or not device.active or device.kind != "full":
+        raise HTTPException(status_code=404, detail="No such computer.")
+    await run_in_threadpool(remote.set_stopped_here, device.id, "read", not body.on)
+    return {"on": body.on, "allowedThere": remote.said_allows(device.id, "read")}
+
+
 class SetupCheck(BaseModel):
     #: A device id, or ``null`` for this server.
     device: str | None = Field(None, max_length=64)

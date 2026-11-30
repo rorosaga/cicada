@@ -800,9 +800,12 @@ slice: a sandboxed job on the home or a device that turned it on, the token neve
 **Reading another computer (remote access v2; owner 2026-11-30, through the coordinator: yes to whole-machine read-only
 access, on that computer's own Claude plan sign-in, turned on only from its own shell; machine_sync).** A `device_jobs` job
 of kind `read` (`device_jobs.read_kind`): Cicada's own agent asks one of its open questions of another of the person's
-computers, and that computer reads itself for it. **Its switch:** `cicada jobs on read` on that computer (or `PUT
-/sync/jobs-allowed {kind: read}` with its own token); off by default, off kills a running read; the test switch never turns it
-on. **Caps:** 8 reads and 80 minutes in any 24 hours, 5 minutes each, one at a time. **The window:** a request carries a
+computers, and that computer reads itself for it. **Its switch** (ruling 89): **on by default on a computer that keeps a copy
+of the memory** (`device_jobs.DEFAULT_ON_PAIRED`), off on any other until turned on; `cicada jobs off read` there (or `PUT
+/sync/jobs-allowed {kind: read, on: false}` with its own token) turns it off and is authoritative; off kills a running read; the
+test switch never turns it on. **The main machine's stop:** `PUT /devices/{id}/read {on}` (master token): off, that computer is
+never asked and what waits for it is cancelled, whatever it allows; each `/devices/status` row says `read: {allowedThere,
+stoppedHere}`. **Caps:** 8 reads and 80 minutes in any 24 hours, 5 minutes each, one at a time. **The window:** a request carries a
 deadline at most 15 minutes ahead, set by the home's agent run; a request past it reads nothing. **The session** is Claude Code
 on THAT computer's plan sign-in (`harness_agent.build_argv`, the pinned safe mode, `dontAsk`, the environment `scrubbed_env`'s:
 never a key; a computer whose plan is not signed in refuses in words) in a fourth compartment, `harness_agent.DEVICE` (amends

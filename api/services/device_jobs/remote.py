@@ -85,8 +85,70 @@ def record_allows(device_id: str, part) -> None:
 
 def candidates(kind: str) -> list[str]:
     now = time.monotonic()
+    stopped = stopped_here(kind)
     with _LOCK:
-        return [d for d, v in _ALLOWS.items() if v["kinds"].get(kind) and now - v["at"] <= FRESH_S]
+        return [d for d, v in _ALLOWS.items() if v["kinds"].get(kind) and now - v["at"] <= FRESH_S and d not in stopped]
+
+
+def said_allows(device_id: str, kind: str) -> bool | None:
+    """What a computer's last announce (within :data:`FRESH_S`) said about ``kind``; ``None`` when it has not said lately."""
+    with _LOCK:
+        v = _ALLOWS.get(device_id)
+    if v is None or time.monotonic() - v["at"] > FRESH_S:
+        return None
+    return bool(v["kinds"].get(kind))
+
+
+# --- the home's own stop (ruling 89: revocable from either side) ------------------------------------------------------
+#
+# The computer's own switch is authoritative for what runs there; this is the main machine's side of the revoke: a
+# computer stopped here is never asked, whatever it allows. Kept in ``$CICADA_HOME/sync/jobs-stopped.json`` (0600).
+
+STOPPED_FILE = "jobs-stopped.json"
+
+
+def _stopped_path() -> Path:
+    return device_jobs.home() / "sync" / STOPPED_FILE
+
+
+def stopped_here(kind: str) -> set[str]:
+    import json
+
+    try:
+        data = json.loads(_stopped_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    rows = data.get(kind) if isinstance(data, dict) else None
+    return {str(d) for d in rows} if isinstance(rows, list) else set()
+
+
+def set_stopped_here(device_id: str, kind: str, stopped: bool) -> bool:
+    """Stop (or let again) the main machine asking ``device_id`` for ``kind``. Stopping cancels what waits for it."""
+    import json
+
+    with _LOCK:
+        current = stopped_here(kind)
+        (current.add if stopped else current.discard)(str(device_id))
+        path = _stopped_path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        data[kind] = sorted(current)
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+        if stopped:
+            for r in list(_REQUESTS.values()):
+                if r.device == str(device_id) and r.kind == kind and not r.finished.is_set():
+                    cancel(r.id)
+    device_jobs.trace(kind="job", op="stopped_here" if stopped else "allowed_here", job_kind=kind,
+                      reason=f"for {device_id}")
+    return stopped
 
 
 def out_dir() -> Path:

@@ -78,6 +78,7 @@ NO_BANK_WRITE = frozenset({
     # 2026-11-30: a device says what it runs and holds — `$CICADA_HOME/sync`, never a bank.
     ("POST", "/devices/me/report"),
     ("POST", "/devices/{device_id}/update"),
+    ("PUT", "/devices/{device_id}/read"),
     ("PUT", "/devices/{device_id}/keys/{provider}"),
     ("DELETE", "/devices/{device_id}/keys/{provider}"),
     ("PUT", "/sync/keys-managed"),
