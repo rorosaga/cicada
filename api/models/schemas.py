@@ -4436,6 +4436,9 @@ class EpisodeQueueItem(CamelModel):
     # G249 (episodes-11, owner 2026-11-30) — a saved post's compact card: who posted it, a few of its words, the picture
     # Cicada already holds and whether its link is real yet (`post_card.brief`); None for every other episode.
     post: Optional["EpisodePostBrief"] = None
+    # episodes-12 (notch_posts, ruling 87) — when the person took the save off its list or out of every browser after
+    # saving it (`history_index.unsaved_wire`, an ISO instant in UTC); None while it is still saved.
+    unsaved_at: Optional[str] = None
 
 
 SCHEDULE_MODES = ("manual", "daily", "interval", "after_import")

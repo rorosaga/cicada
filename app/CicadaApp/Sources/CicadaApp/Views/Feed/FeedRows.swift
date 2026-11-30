@@ -203,6 +203,11 @@ struct FeedListRow: View {
                     Text(isVideo && style == .triage ? VideoWords.triageLine(item, state: videoState) : FeedRowText.detail(item))
                         .lineLimit(1)
                     Spacer(minLength: CicadaTheme.spacingSM)
+                    // G249 / ruling 87 — taken off its list (or out of every browser) after it was saved.
+                    if let unsaved = PostCardText.unsaved(item.unsavedAt) {
+                        Tag(text: unsaved)
+                            .help(Copy.PostCard.unsavedHelp(""))
+                    }
                     if style == .wide && showsRelevance {
                         Text(Copy.Lists.relevanceShort(UsageFormat.percent(item.relevance * 100)))
                             .monospacedDigit()
