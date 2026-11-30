@@ -41,8 +41,7 @@ def _relink_episode(path: Path, old: str, new: str) -> bool:
             return False
         fm["url"] = new
         fm["content_hash"] = hashlib.sha256(media_ingestor.normalize_url(new).encode()).hexdigest()[:12]
-        if "turns" in fm:
-            fm["turns"] = fm.pop("turns")   # the sidecar stays the last key
+        # A save's episode carries no turn sidecar (that is a captured conversation's), so the key order stands.
         line = episode_scrub.scrub_for(f"**URL:** {new}", "media")[0]
         body = parsed.body.replace(f"**URL:** {old}", line, 1)
         markdown_parser.write(path, fm, body)
