@@ -2417,12 +2417,12 @@ async def _flush_pending_commits_safely(memory_path: Path) -> None:
 
 
 def _hold_awake_if_chosen(settings: Settings, cycle_id: str) -> None:
-    """G243: the person's "keep my Mac awake while Sleep reads" switch. Never fails a run."""
+    """G243: the person's Caffeinate switch. Never fails a run. Reads the machine's power (two short commands), so the
+    run calls it off the event loop."""
     try:
-        from api.services import keep_awake, sleep_run_prefs
-        from api.services.connections.registry import get_registry
+        from api.services import keep_awake
 
-        if sleep_run_prefs.load(get_registry(settings)).keep_awake:
+        if keep_awake.switch_on(settings):
             keep_awake.acquire(cycle_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("keep-awake: not held (%s)", type(e).__name__)
@@ -2567,7 +2567,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
     outcome = _StageOutcome()
     window_refused = False
     try:
-        _hold_awake_if_chosen(settings, cycle_id)
+        await asyncio.to_thread(_hold_awake_if_chosen, settings, cycle_id)
         # status/writing are set above; no page is read, flushed or committed before writers are out.
         if not await _open_window(memory_path):
             window_refused = True

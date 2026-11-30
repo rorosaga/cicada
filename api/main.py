@@ -347,6 +347,11 @@ async def lifespan(app: FastAPI):
     cfg = sleep_scheduler.load_schedule(settings.memory_path)
     sleep_scheduler.register_job(scheduler, settings, cfg)
     app.state.scheduler = scheduler
+    # G243, Caffeinate: once a minute, and only while the person's switch is on, hold this machine awake for a Sleep
+    # that is reading, close or owed. Every hold expires by itself.
+    from api.services import keep_awake
+
+    keep_awake.register(scheduler, settings)
     # G218 — activity traces' retention (30 days for the timeline, 7 for screenshots) holds even while traces are off
     # and nothing syncs: once now, then hourly. Creates nothing when traces were never on; never raises.
     from api.services import trace_store
