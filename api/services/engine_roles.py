@@ -39,6 +39,7 @@ ROLE_BY_STAGE: dict[str, str] = {
     "extraction": READER, "quick_read": READER, "enrichment": READER, "media_read": READER, "meeting_speakers": READER,
     # Writer
     "merge": WRITER, "in_short": WRITER, "book_why": WRITER, "rewrite": WRITER,
+    "merge_light": WRITER,   # the light tier's rewrite (`writer_tier`): shadow only, so far
     # Judge
     "disambiguation": JUDGE, "conflict": JUDGE, "fact_fold": JUDGE, "value_match": JUDGE, "inbox_tend": JUDGE,
     "skills": JUDGE, "revision_pair": JUDGE, "dedup": JUDGE, "same_name_sweep": JUDGE,

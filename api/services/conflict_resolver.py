@@ -15,7 +15,7 @@ from api.models.schemas import DecayClass
 from api.services import (
     alias_policy, decay_policy, decay_tuning, engine_errors, entity_article, entity_body, entity_types, episode_time,
     fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
-    role_people, section_provenance, source_dates, wrong_aliases,
+    role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
 
@@ -182,13 +182,26 @@ async def resolve_and_prune(
 
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
 
+    # Ruling 85: the Writer's light tier, measured for the nights the person armed and otherwise absent. The run's own
+    # write above is never changed by it; what the light model writes is checked and thrown away (`writer_tier`).
+    shadow = writer_tier.Shadow.start(settings, existing_by_id, existing)
+    if shadow is not None:
+        shadow.note(resolved, _change_source_episodes)
+
     async def write(job: dict):
         synthesized = await _decide_page(job, settings, cycle_day)
+        if shadow is not None and not job.get("no_rewrite") and not (cancel_check is not None and cancel_check()):
+            await shadow.compare(
+                job, synthesized, sources=_change_source_episodes(job["change"]),
+                write_light=lambda light: _decide_page(job, light, cycle_day, stage=writer_tier.STAGE),
+                compose=lambda result: _composed(job, result, existing_by_id))
         if not job["new_desc"]:
             _page_done()   # no contradiction check: the page is done
         return synthesized
 
     decided = await _overlap_pages(jobs, write, concurrency=concurrency, cancel_check=cancel_check)
+    if shadow is not None:
+        shadow.close()
     # The contradiction checks, `CONTRADICTION_BATCH` pages a call, the pages in their order (2026-10-20): each
     # page's check reads only its page as it was before the stage and its own update, never a write, so it waits
     # for no synthesis; a group is a function of the jobs' order alone, so every concurrency asks the same calls.
@@ -644,13 +657,55 @@ def _strip_claims(body: str) -> str:
     return strip_claims_block(body or "")
 
 
-async def _write_article(job: dict, settings: Settings) -> dict | None:
+def _new_fields(frontmatter: dict, entity_id: str, new_entity: dict) -> dict:
+    """What an update brings, as Stage 5 hands it to the page's composers."""
+    return {
+        'name': frontmatter.get('name', entity_id),
+        'type': frontmatter.get('type', 'concept'),
+        "summary": _entity_summary(new_entity),
+        "key_facts": new_entity.get("key_facts", []) or [],
+        "history_entries": new_entity.get("history_entries", []) or [],
+        "links": new_entity.get("links", []) or [],
+        "open_questions": new_entity.get("open_questions", []) or [],
+        fact_policy.FOLDS_KEY: new_entity.get(fact_policy.FOLDS_KEY) or {},
+    }
+
+
+def _composed(job: dict, result, existing_by_id: dict) -> str | None:
+    """The page prose Stage 5 would write from one write's ``result`` (an article payload or a synthesized body), by
+    the same composers and with no write: what `writer_tier.check` compares against the page as it stands. A new
+    page's article is composed from an empty page, as its create branch does."""
+    if not result:
+        return None
+    change, new_entity = job["change"], job["new_entity"]
+    page = existing_by_id.get(change["id"]) or {}
+    fm = page.get("frontmatter") or {}
+    prose_body = _strip_claims(page.get("body") or "")
+    if isinstance(result, dict):
+        if change.get("action") == "create":
+            fields = {k: new_entity.get(k, []) or [] for k in ("key_facts", "history_entries", "links", "open_questions")}
+            sections = entity_article.compose("", str(job["entity_type"]), fields, result)
+        else:
+            sections = entity_article.compose(prose_body, str(fm.get("type", "concept")),
+                                              _new_fields(fm, change["id"], new_entity),
+                                              page_edits.correct_article(fm, result))
+        return entity_body.render_sections(sections)
+    if job.get("section_aware"):
+        return _strip_claims(str(result))
+    sections = entity_body.adopt_rewrite(
+        entity_body.upgrade_legacy_to_v2(prose_body, str(fm.get("type", "concept"))),
+        entity_body.parse_sections(_strip_claims(str(result))))
+    return entity_body.render_sections(
+        entity_body.merge_sections_fallback(sections, {**_new_fields(fm, change["id"], new_entity), 'summary': ''}))
+
+
+async def _write_article(job: dict, settings: Settings, *, stage: str = "merge") -> dict | None:
     """The article writer's one call (`entity_article`): ``entity_article.payload`` for Stage 5, or ``None`` when
     the answer is not a valid article (the page keeps the deterministic merge, no retry)."""
     writer = job["article"]
     completion = _litellm().acompletion
     llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model, completion=completion,
-                            stage="merge")
+                            stage=stage)
     response = await llm_fn(messages=entity_article.messages(writer["prompt"]),
                             response_format={"type": "json_object"})
     raw = json_parse.parse_json_object(response.choices[0].message.content)
@@ -672,14 +727,15 @@ async def _write_article(job: dict, settings: Settings) -> dict | None:
     return entity_article.payload(writer["inputs"], written, name=writer["name"], aliases=writer["aliases"])
 
 
-async def _decide_page(job: dict, settings: Settings, cycle_day: str) -> str | dict | None:
+async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: str = "merge") -> str | dict | None:
     """One page's write call — the article, the synthesis, or none (a stub): the synthesized body or article, or
-    ``None``. Writes nothing and touches no other page. Its contradiction check is `_check_pages`'."""
+    ``None``. Writes nothing and touches no other page. Its contradiction check is `_check_pages`'. ``stage`` labels
+    the call (``writer_tier.STAGE`` for the light tier's shadow write)."""
     entity_id = job["change"]["id"]
     synthesized = None
     try:
         if job.get("article"):
-            synthesized = await _write_article(job, settings)
+            synthesized = await _write_article(job, settings, stage=stage)
         elif job.get("no_rewrite"):
             synthesized = None   # an article page or a stub: the deterministic merge
         else:
@@ -695,6 +751,7 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str) -> str | d
                 source_dates_seen=job["change_days"],
                 today=cycle_day,
                 new_fields=job["new_entity"] if job["section_aware"] else None,
+                stage=stage,
             )
     except engine_errors.EngineError:
         # G74(a), M2: an ENGINE failure is not "nothing to synthesize" —
@@ -1040,16 +1097,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             human_edited = _is_human_edited(parsed.frontmatter, raw_sections)
 
             synthesized_body = change.get("synthesized_body")
-            new_fields = {
-                'name': parsed.frontmatter.get('name', entity_id),
-                'type': parsed.frontmatter.get('type', 'concept'),
-                "summary": _entity_summary(new_entity),
-                "key_facts": new_entity.get("key_facts", []) or [],
-                "history_entries": new_entity.get("history_entries", []) or [],
-                "links": new_entity.get("links", []) or [],
-                "open_questions": new_entity.get("open_questions", []) or [],
-                fact_policy.FOLDS_KEY: new_entity.get(fact_policy.FOLDS_KEY) or {},
-            }
+            new_fields = _new_fields(parsed.frontmatter, entity_id, new_entity)
             # G198: the writer's article with the page's pinned corrections in, records and all.
             article = page_edits.correct_article(parsed.frontmatter, change.get("article"))
             if article and not human_edited:
@@ -1823,6 +1871,7 @@ async def _synthesize_entity_update(
     source_dates_seen: list[str] | None = None,
     today: str | None = None,
     new_fields: dict | None = None,
+    stage: str = "merge",
 ) -> str | None:
     """Call the LLM to merge an existing entity body with new extraction info.
 
@@ -1851,7 +1900,7 @@ async def _synthesize_entity_update(
             return None
         completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model,
-                                completion=completion, stage='merge')
+                                completion=completion, stage=stage)
         response = await llm_fn(messages=[{'role': 'user', 'content': prompt}])
         try:
             result = json.loads(response.choices[0].message.content or '')
@@ -1898,7 +1947,7 @@ async def _synthesize_entity_update(
     completion = _litellm().acompletion
     llm_fn = resolve_llm_fn(
         settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="merge",
+        completion=completion, stage=stage,
     )
     response = await llm_fn(
         messages=[{"role": "system", "content": _SYNTHESIS_RULES}, {"role": "user", "content": prompt}],

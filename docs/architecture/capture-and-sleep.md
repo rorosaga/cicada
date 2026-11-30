@@ -5341,6 +5341,26 @@ constraining the prose; git is the safety net, the claims and the dated timeline
     costs none. Offline (`page_quality --articles`, mechanical fake writer): article calls 5 → 9 over 3 batches, pages
     with an article 3 → 4 of 4, median words 219 → 238.5 (p90 258 → 293), no extracted fact lost; `page_articles`:
     18 → 19 calls (the 15-conversation page's create now written), the stub stays a stub.
+- **The Writer's light tier, measured before it is on (ruling 85, 2026-11-30; `writer_tier`).** Rewriting pages is
+  the largest part of a run's bill (53% of a week's key spend), and most pages a night of saves touches are pages
+  nobody talked about. *The rule, by code* (`writer_tier.tier`): the person's model writes the owner's page, people,
+  projects, a page holding words the person wrote or pinned (`has_human_prose`, a G198 correction), and any page whose
+  new material came from anything but a save or that a conversation touched earlier in the same run; only a page every
+  new source of which is a save by its own shape (`history_index.shape`: `saved`, `list`; a save carrying the person's
+  note is theirs) may go to the light model. Every doubt (no source, an unreadable one) is the person's model. *The
+  check* (`writer_tier.check`): every `[[link]]`, address and listed record line the page held is still there, and a
+  page of 400 characters or more is not cut under 60% of its length. *Not on.* `api/scripts/writer_shadow.py arm --bank`
+  arms the next run (up to 7): every page is still written by the person's model exactly as before, and a page the rule
+  makes light is also written on the engine's light model (`in_short.small_tier`; stage `merge_light`, a Writer stage
+  no role choice routes), composed the way Stage 5 composes it (`_composed`), checked, and thrown away. The light call
+  runs in a workload scope of its own (`writer-shadow:<run>`), so a throttle it meets trips no breaker of the run's, its
+  plan signals reach no guard of the run's and its cost reaches no run's spending line; it is bounded by itself instead:
+  100 light calls a night at most, 240 s each, none on a key whose light model has no known price or bills another key
+  (the row says `light_skipped`). Its cost is in the ledger under `merge_light`. One row per page goes to `$CICADA_HOME/sleep/<bank>/writer-shadow.jsonl`, outside every bank: page
+  id, type, tier and reason, both models, both checks, the article writer's own drops, and how much of the person's
+  model's prose the light one shares (a number to read by, never a verdict); never a word of a page or an answer. A
+  light write that fails or raises is a row naming the class, never the run's problem. `writer_shadow.py report`
+  prints the rows of the latest run and totals. Whether the light tier goes on is the owner's decision on that night.
 - **A hub's Related rolls up** (`entity_body.RELATED_MAX`, 60 linked pages; owner page 2026-10-14): `## Related` is a
   view of `graph_edges.yaml` rebuilt on every write, so on a page linking more pages than that, the block is **never
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker
