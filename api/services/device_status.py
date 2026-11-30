@@ -26,6 +26,9 @@ then every active device token the person issued. Ids, names, enums, times and c
 * **unsent** — B3: how many captures and transactions that machine says it holds and has not delivered (waiting plus
   held, ``device_unsent``), said by the machine itself the next time it reached this server; ``null`` when it never
   reported (and always for this server, which holds none).
+* **linkState** (2026-11-30) — ``connected`` | ``reconnecting`` | ``offline`` | ``idle`` (a phone not sending), live
+  from every request this process heard (``device_live``); this server's row adds ``relay``: its own link to the
+  relay (``None`` when none runs, ``connected``, ``reconnecting``). ``/sync/events`` sends ``devices`` when one changes.
 * **catchUp** — G229: what that machine's app is catching up on after it was closed (``reader_catch_up``): its readers
   in words, what came in while it was away and since it opened; ``None`` when it is not catching up. The same one scan
   of the headers answers it.
@@ -133,8 +136,8 @@ def _awake() -> dict | None:
 
 
 def snapshot(memory_path: Path, *, asking_device: str | None = None, now: datetime | None = None) -> dict:
-    from api.services import (agent_seen, bank_index, build_info, device_builds, device_tokens, device_unsent,
-                              home_move, reader_catch_up, replica)
+    from api.services import (agent_seen, bank_index, build_info, device_builds, device_live, device_tokens,
+                              device_unsent, home_move, reader_catch_up, replica)
 
     now = now or datetime.now(timezone.utc)
     files = bank_index.files(memory_path, "episodes")
@@ -181,7 +184,9 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
              "build": device_builds.wire(own_build), "update": "current" if server_home else "unknown",
              "updateRequestedAt": None,
              "syncedAt": _iso(last_seen(replica.state().get("appliedAt"))) if shared and not server_home else None,
-             "awake": _awake() if server_home else None}]
+             "awake": _awake() if server_home else None,
+             # 2026-11-30: live. This server is answering; its own link to the relay, when one runs, is said apart.
+             "linkState": "connected", "relay": device_live.relay_state()}]
     known = {own.id} if own is not None else set()
     removed: list[dict] = []
     for device in store.list():
@@ -192,7 +197,9 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         reg = registry.get(device.id) or {"copy_bank_id": device.copy_bank_id, "copy_seq": device.copy_seq,
                                           "copy_at": device.copy_at, "last_used_at": device.last_used_at}
         keeps, behind = home_move.copy_facts(reg, pin, home_seq)
-        last = last_seen(reg.get("copy_at"), reg.get("last_used_at"), device.last_used_at, sighting.get("lastSeen"))
+        heard = device_live.heard_at(device.id)
+        last = last_seen(reg.get("copy_at"), reg.get("last_used_at"), device.last_used_at, sighting.get("lastSeen"),
+                         heard)
         row = {"id": device.id, "name": device.name, "role": "device", "current": device.id == asking_device,
                "connected": device.active and is_connected(last, keeps, now),
                "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(device.id, 0),
@@ -205,7 +212,9 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                # B3: what that machine says it holds and has not sent (null: it never reported).
                "unsent": unsent.get(device.id),
                # 2026-11-30: when its copy last caught up (a copy only), and what it runs against the main machine.
-               "syncedAt": _iso(last_seen(reg.get("copy_at"))) if keeps else None, **_build(device.id, device.kind)}
+               "syncedAt": _iso(last_seen(reg.get("copy_at"))) if keeps else None, **_build(device.id, device.kind),
+               "linkState": device_live.link_state(active=device.active, kind=device.kind, keeps_copy=keeps,
+                                                   heard=heard, last=last, now=now)}
         (rows if device.active else removed).append(row)
     # A copy's own store does not hold the computers it follows: the home and its other devices live in the mirrored
     # registry (`home_move.registry`), so without them a copy would show one machine and never say which one runs Sleep.
@@ -218,21 +227,29 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         known.add(rid)
         sighting = seen.get(rid) or {}
         keeps, behind = home_move.copy_facts(r, pin, home_seq)
-        last = last_seen(r.get("copy_at"), r.get("last_used_at"), sighting.get("lastSeen"))
+        heard = device_live.heard_at(rid)
+        last = last_seen(r.get("copy_at"), r.get("last_used_at"), sighting.get("lastSeen"), heard)
         is_home = rid == group.get("home_id")
+        if is_home:
+            # A copy hears its home through its own asks: connected while they are answered, else offline.
+            live = "connected" if group.get("home_online") else "offline"
+        else:
+            live = device_live.link_state(active=True, kind="full", keeps_copy=keeps, heard=heard, last=last, now=now)
         rows.append({"id": rid, "name": r.get("name") or "Another computer", "role": "device", "current": False,
                      "connected": bool(group.get("home_online")) if is_home else is_connected(last, keeps, now),
                      "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(rid, 0),
                      "parked": parked.get(rid, 0), "kind": "full", "keyBound": False, "keyBoundAt": None,
                      "catchUp": catching.get(rid), "home": is_home, "keepsCopy": keeps, "behind": behind,
                      "revoked": False, "unsent": unsent.get(rid),
-                     "syncedAt": _iso(last_seen(r.get("copy_at"))) if keeps else None, **_build(rid)})
+                     "syncedAt": _iso(last_seen(r.get("copy_at"))) if keeps else None, **_build(rid),
+                     "linkState": live})
     # Conversations stamped with a device the store no longer knows at all still wait: a row each, so they sum.
     for device_id in sorted(k for k in counts if k is not None and k not in known):
         removed.append({"id": device_id, "name": "Removed device", "role": "device", "current": False,
                         "connected": False, "how": None, "lastSeenAt": None, "queue": counts[device_id],
                         "parked": parked.get(device_id, 0), "catchUp": catching.get(device_id), "home": False,
                         "keepsCopy": False, "behind": None, "revoked": True, "unsent": None,
-                        "syncedAt": None, "build": None, "update": "unknown", "updateRequestedAt": None})
+                        "syncedAt": None, "build": None, "update": "unknown", "updateRequestedAt": None,
+                        "linkState": "offline"})
     return {"devices": rows + removed, "connectedWithinSeconds": CONNECTED_WITHIN_S,
             "copyConnectedWithinSeconds": int(COPY_ONLINE_WITHIN_S)}

@@ -281,6 +281,9 @@ def _admit_relay_device(request: Request, device_id: str) -> None:
             raise HTTPException(status_code=403, detail="this device may only send captures")
     request.state.device = device
     device_context.bind(device.id)
+    from api.services import device_live
+
+    device_live.heard(device.id)   # 2026-11-30: a relay-carried request is a sign of life too (the live link)
 
 
 def request_device(request: Request):

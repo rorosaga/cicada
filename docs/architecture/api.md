@@ -556,6 +556,14 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   `{code: "update_not_possible", detail}` in words for a phone, a computer that never reported, one whose updater a
   press cannot start (a release app updates itself) or one already current. A `/devices/status` row carries
   `updateRequestedAt` while a press is open on a computer that is behind. Write-admission `outside`; replica `refuse`.
+- **Live link (2026-11-30).** Every `/devices/status` row carries `linkState`: `connected` | `reconnecting` | `offline` |
+  `idle` (a phone between sends, never `offline`), one rule in `device_live.link_state`. The home hears each device on
+  every request (its token, a relay-carried frame, the door) in memory (`device_live.heard`, never on disk); a copy asks
+  every 10 s, so `connected` is heard within 25 s and a copy quiet longer but within two minutes is `reconnecting`. After
+  a restart, before a device is heard again, the durable `agent_seen` sighting stands. The server's own row adds `relay`
+  (`null` when no relay link runs, else `connected` / `reconnecting`), handed over by `sync_relay_link` itself
+  (`device_live.relay_link`, so nothing outside the relay side imports it). `/sync/events` sends `devices`
+  (`{changed: true}`) when any link changes (`device_live.signature`, memory only); the app reads `/devices/status` again.
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files

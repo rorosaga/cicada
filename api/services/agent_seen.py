@@ -128,6 +128,10 @@ def stamp_device(device: str | None, how: str) -> bool:
     """Record how a device (a ``device_tokens`` id, ``""`` never) last reached this server. Throttled; never raises."""
     if not device or how not in HOW:
         return False
+    # 2026-11-30: the live link (`device_live`) hears every request, before the durable stamp's throttle.
+    from api.services import device_live
+
+    device_live.heard(device)
     if not _due(("d", device, how), time.monotonic()):
         return False
     try:
