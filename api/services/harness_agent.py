@@ -337,11 +337,15 @@ def init_ok(event: dict, expected: frozenset[str]) -> bool:
 # --- a session dies with the backend that started it: recorded by process group, reaped at the next start ---------------
 
 
-def _registry() -> Path:
+def _registry(*, create: bool = True) -> Path:
+    """``$CICADA_HOME/harness_sessions``. Made only when a session is recorded; a read (``reap_orphans``, which every
+    backend start runs in the background) never makes it, so a start with no session ever run writes nothing (the
+    streams route's write-nothing test caught that start's folder appearing mid-request)."""
     from api.services import auth
 
     path = auth.cicada_home() / "harness_sessions"
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -403,7 +407,7 @@ def reap_orphans() -> int:
     ``cicada-harness-*`` whose owner is gone. Never raises."""
     killed = 0
     try:
-        files = sorted(_registry().glob("*.json"), key=lambda p: not p.name.startswith("browse-"))   # tabs first: they need the folder
+        files = sorted(_registry(create=False).glob("*.json"), key=lambda p: not p.name.startswith("browse-"))   # tabs first: they need the folder
     except OSError:
         return 0
     for f in files:
