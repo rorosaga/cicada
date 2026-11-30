@@ -3,6 +3,7 @@ let go — by the run, by the process ending, and by its own expiry."""
 from __future__ import annotations
 
 import subprocess
+import time
 
 import pytest
 
@@ -227,3 +228,43 @@ def test_a_copy_says_caffeinate_is_set_on_the_main_machine(monkeypatch):
     monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
     snap = keep_awake.snapshot(object())
     assert snap["state"] == "unavailable" and snap["words"] == "Set on the main machine"
+
+
+@pytest.mark.skipif(not keep_awake.available(), reason="needs macOS caffeinate")
+def test_a_renewal_holds_the_new_assertion_before_the_old_one_ends(monkeypatch):
+    """The lid test, 2026-11-30: a renewal ended the old caffeinate before the new one had asserted, an instant with
+    nothing held, and with the lid closed macOS slept in it at once. The old one may end only once the new one is
+    seen asserting (here it shows on the third look)."""
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    assert keep_awake.apply(True, keep_awake.RUN)
+    first = keep_awake._proc
+    order, looks = [], {"n": 0}
+
+    def asserting(pid):
+        looks["n"] += 1
+        order.append(("look", pid, looks["n"] >= 3))
+        return looks["n"] >= 3
+
+    real_stop = keep_awake._stop
+
+    def stop(proc):
+        order.append(("stop", proc.pid if proc else None, None))
+        real_stop(proc)
+
+    monkeypatch.setattr(keep_awake, "asserting", asserting)
+    monkeypatch.setattr(keep_awake, "_stop", stop)
+    monkeypatch.setattr(keep_awake, "_expires", time.time() + keep_awake.RENEW_BELOW_S - 1)
+    assert keep_awake.apply(True, keep_awake.RUN)
+    new = keep_awake._proc
+    assert new is not first and first.poll() is not None
+    assert order == [("look", new.pid, False), ("look", new.pid, False), ("look", new.pid, True),
+                     ("stop", first.pid, None)], order
+    keep_awake.apply(False, keep_awake.RUN)
+
+
+def test_a_fresh_hold_does_not_wait(monkeypatch):
+    monkeypatch.setattr(keep_awake, "asserting", lambda pid: pytest.fail("a first hold has nothing to overlap"))
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    if keep_awake.available():
+        assert keep_awake.apply(True, keep_awake.RUN)
+        keep_awake.apply(False, keep_awake.RUN)
