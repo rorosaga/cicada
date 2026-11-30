@@ -210,6 +210,37 @@ final class SleepViewModel {
     private(set) var updateProblems: [String: String] = [:]
     /// Devices a press was just sent for, until a poll shows the press open (so the button reads "Updating…" at once).
     private(set) var updatePressed: Set<String> = []
+    /// 2026-11-30 — the detail's setup panel and keys, per machine. Every call goes through these closures so no file
+    /// under Views/Sleep reaches `APIClient`; a key is sent once and never kept here.
+    struct MachineOps {
+        var checkSetup: (String?) async throws -> MachineSetup?
+        var putKey: (String, String, Bool, String?) async throws -> Void
+        var deleteKey: (String, String) async throws -> Void
+        var keyProviders: () async throws -> [MachineKeyProvider]
+        var keysManaged: () async throws -> Bool
+        var setKeysManaged: (Bool) async throws -> Bool
+
+        static let live = MachineOps(
+            checkSetup: { try await APIClient.shared.requestSetupCheck(device: $0) },
+            putKey: { try await APIClient.shared.putDeviceKey(id: $0, provider: $1, from: $2, key: $3) },
+            deleteKey: { try await APIClient.shared.deleteDeviceKey(id: $0, provider: $1) },
+            keyProviders: { try await APIClient.shared.fetchKeyProviders() },
+            keysManaged: { try await APIClient.shared.fetchKeysManaged() },
+            setKeysManaged: { try await APIClient.shared.setKeysManaged($0) })
+    }
+    private let ops: MachineOps
+    /// Machines (by id; "server" for this server's row) with a Check again press in flight.
+    private(set) var setupChecking: Set<String> = []
+    /// A refusal's sentence, as it came, by machine id (setup check) or "id|provider" (a key change).
+    private(set) var setupProblems: [String: String] = [:]
+    private(set) var keyProblems: [String: String] = [:]
+    /// "id|provider" with a key request in flight.
+    private(set) var keysBusy: Set<String> = []
+    /// The providers Plans & keys lists (for the picker), loaded once the first time a detail asks.
+    private(set) var keyProviders: [MachineKeyProvider] = []
+    /// This computer's "main may manage my keys" (nil until read); the switch is on a copy's own detail only.
+    private(set) var keysManaged: Bool?
+    private(set) var keysManagedProblem: String?
     /// G132 phase 2 — the memory's home: who runs consolidation, and moving it (`HomeStripModel`).
     let homeStrip: HomeStripModel
 
@@ -270,8 +301,10 @@ final class SleepViewModel {
             try await APIClient.shared.fetchSleepPageChange($0, page: $1)
         },
         homeStrip: HomeStripModel? = nil,
-        postUpdate: @escaping (String) async throws -> Void = { try await APIClient.shared.requestDeviceUpdate(id: $0) }
+        postUpdate: @escaping (String) async throws -> Void = { try await APIClient.shared.requestDeviceUpdate(id: $0) },
+        machineOps: MachineOps = .live
     ) {
+        self.ops = machineOps
         self.postUpdate = postUpdate
         self.homeStrip = homeStrip ?? HomeStripModel()
         self.fetchConsolidated = fetchConsolidated
@@ -638,6 +671,73 @@ final class SleepViewModel {
                 updateProblems[id] = Copy.Machines.updateFailed
             }
         }
+        await loadMachines(clearingProblem: false)
+    }
+
+    private static func sentence(_ error: Error, fallback: String) -> String {
+        if case APIError.httpError(_, let raw) = error, let detail = MemoryCopyModel.detail(raw) { return detail }
+        return fallback
+    }
+
+    /// One press of Check again. The server's own row (`nil` device) answers its list at once and replaces it; a
+    /// computer's press is kept by the backend as a time (its row's `setup.checkRequestedAt`) and the poll shows it.
+    func checkSetup(_ machine: MachineStatus) async {
+        let key = machine.id
+        guard !setupChecking.contains(key) else { return }
+        setupProblems[key] = nil
+        setupChecking.insert(key)
+        defer { setupChecking.remove(key) }
+        do {
+            if let setup = try await ops.checkSetup(machine.deviceId),
+               let at = machines.firstIndex(where: { $0.id == key }) {
+                machines[at].setup = setup
+            }
+        } catch {
+            setupProblems[key] = Self.sentence(error, fallback: Copy.Machines.checkFailed)
+        }
+        if machine.deviceId != nil { await loadMachines(clearingProblem: false) }
+    }
+
+    /// Give a computer a key: the main machine's own (`useMain`) or another one pasted (`key`, sent once, never stored
+    /// or logged here). A refusal's sentence is shown as it came; the row's own `waiting` says the rest.
+    func setKey(_ machine: MachineStatus, provider: String, useMain: Bool, key: String? = nil) async {
+        guard let id = machine.deviceId else { return }
+        let slot = "\(id)|\(provider)"
+        guard !keysBusy.contains(slot) else { return }
+        keyProblems[slot] = nil
+        keysBusy.insert(slot)
+        defer { keysBusy.remove(slot) }
+        do { try await ops.putKey(id, provider, useMain, key) }
+        catch { keyProblems[slot] = Self.sentence(error, fallback: Copy.Machines.keyChangeFailed) }
+        await loadMachines(clearingProblem: false)
+    }
+
+    func removeKey(_ machine: MachineStatus, provider: String) async {
+        guard let id = machine.deviceId else { return }
+        let slot = "\(id)|\(provider)"
+        guard !keysBusy.contains(slot) else { return }
+        keyProblems[slot] = nil
+        keysBusy.insert(slot)
+        defer { keysBusy.remove(slot) }
+        do { try await ops.deleteKey(id, provider) }
+        catch { keyProblems[slot] = Self.sentence(error, fallback: Copy.Machines.keyChangeFailed) }
+        await loadMachines(clearingProblem: false)
+    }
+
+    /// The picker's providers, read once.
+    func loadKeyProviders() async {
+        guard keyProviders.isEmpty, let list = try? await ops.keyProviders() else { return }
+        keyProviders = list
+    }
+
+    func loadKeysManaged() async {
+        if let on = try? await ops.keysManaged() { keysManaged = on }
+    }
+
+    func setKeysManaged(_ on: Bool) async {
+        keysManagedProblem = nil
+        do { keysManaged = try await ops.setKeysManaged(on) }
+        catch { keysManagedProblem = Self.sentence(error, fallback: Copy.Machines.keysManagedFailed) }
         await loadMachines(clearingProblem: false)
     }
 

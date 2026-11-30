@@ -45,11 +45,13 @@ final class MachinesStripTests: XCTestCase {
                          keepsCopy: Bool = false, behind: Int? = nil, unsent: Int? = nil, revoked: Bool = false,
                          catchUp: MachineAwaySync? = nil, lastSeenAt: String? = nil, kind: String? = nil,
                          build: MachineBuild? = nil, update: String? = nil, updateRequestedAt: String? = nil,
-                         syncedAt: String? = nil, awake: MachineAwake? = nil) -> MachineStatus {
+                         syncedAt: String? = nil, awake: MachineAwake? = nil, linkState: String? = nil,
+                         relay: String? = nil, setup: MachineSetup? = nil, keys: MachineKeys? = nil) -> MachineStatus {
         MachineStatus(deviceId: id, name: name, role: role, connected: connected, how: how, lastSeenAt: lastSeenAt,
                       queue: queue, current: current, catchUp: catchUp, home: home, keepsCopy: keepsCopy,
                       behind: behind, unsent: unsent, revoked: revoked, kind: kind, build: build, update: update,
-                      updateRequestedAt: updateRequestedAt, syncedAt: syncedAt, awake: awake)
+                      updateRequestedAt: updateRequestedAt, syncedAt: syncedAt, awake: awake, linkState: linkState,
+                      relay: relay, setup: setup, keys: keys)
     }
 
     /// The light: green = heard from; amber = heard from and syncing, behind, or holding conversations it has not
@@ -310,5 +312,188 @@ final class MachinesStripTests: XCTestCase {
         refuse = true
         await vm.requestUpdate(vm.machines[2])
         XCTAssertEqual(vm.updateProblems["dev_b"], "This computer updates itself.", "shown as it came")
+    }
+
+    // MARK: 2026-11-30 — live link, setup per machine, keys per machine
+
+    private let now = ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!
+
+    func testTheLinkStateIsConnectedReconnectingOfflineOrIdleAndTheWordsSayWhich() {
+        let seen = "2026-11-30T11:55:00Z"
+        let connected = machine("a", connected: true, lastSeenAt: seen, linkState: "connected")
+        let reconnecting = machine("a", connected: false, lastSeenAt: seen, linkState: "reconnecting")
+        let offline = machine("a", connected: false, lastSeenAt: seen, linkState: "offline")
+        let idle = machine("p", connected: false, lastSeenAt: seen, kind: "capture", linkState: "idle")
+        XCTAssertEqual(MachinesStrip.light(connected), .ok)
+        XCTAssertEqual(MachinesStrip.light(reconnecting), .reconnecting, "amber with a half ring, never the accent")
+        XCTAssertEqual(MachinesStrip.light(offline), .quiet)
+        XCTAssertEqual(MachinesStrip.light(idle), .quiet, "a phone between sends is grey, never offline")
+        XCTAssertEqual(MachinesStrip.statusWord(reconnecting, now: now), "reconnecting")
+        XCTAssertEqual(MachinesStrip.statusWord(offline, now: now), "offline, last seen 5 min ago")
+        XCTAssertEqual(MachinesStrip.statusWord(idle, now: now), "last sent 5 min ago")
+        XCTAssertNotEqual(MachinesStrip.statusWord(idle, now: now), "offline")
+        XCTAssertEqual(MachinesStrip.link(idle), .idle)
+        // The words reach `.help` too, and the last-seen time is said once.
+        let help = MachinesStrip.help(offline, in: [offline], now: now)
+        XCTAssertEqual(help.components(separatedBy: "5 min ago").count - 1, 1, help)
+        XCTAssertTrue(MachinesStrip.help(reconnecting, in: [reconnecting], now: now).contains("reconnecting"))
+    }
+
+    func testAnOlderBackendWithNoLinkStateReadsAsBefore() {
+        XCTAssertEqual(MachinesStrip.link(machine("a", connected: true)), .connected)
+        XCTAssertEqual(MachinesStrip.link(machine("a", connected: false)), .offline)
+        XCTAssertEqual(MachinesStrip.link(machine("p", connected: false, kind: "capture")), .idle)
+        XCTAssertEqual(MachinesStrip.statusWord(machine("a", connected: false), now: now), "offline")
+    }
+
+    func testTheMainChipSaysWhenItsRelayIsReconnecting() {
+        let server = machine(nil, "studio-example", role: "server", current: true, home: true, linkState: "connected",
+                             relay: "reconnecting")
+        XCTAssertEqual(MachinesStrip.light(server), .attention)
+        XCTAssertEqual(MachinesStrip.statusWord(server, now: now), "reconnecting to the relay")
+        XCTAssertTrue(MachinesStrip.help(server, in: [server], now: now).contains("reconnecting to the relay"))
+        let fine = machine(nil, "studio-example", role: "server", current: true, home: true, linkState: "connected",
+                           relay: "connected")
+        XCTAssertEqual(MachinesStrip.light(fine), .ok)
+        XCTAssertFalse(MachinesStrip.help(fine, in: [fine], now: now).contains("relay"))
+    }
+
+    private func item(_ id: String, _ kind: String, _ label: String, _ state: String, fix: MachineSetupItem.Fix? = nil)
+        -> MachineSetupItem { MachineSetupItem(id: id, kind: kind, label: label, state: state, fix: fix) }
+
+    func testTheSetupStatesHaveTheirWordsAndTheItemsTheirGroups() {
+        let server = machine(nil, "studio-example", role: "server", current: true, home: true)
+        let box = machine("dev_a", "server-example")
+        let all = [server, box]
+        func words(_ state: String) -> String { MachinesStrip.setupWords(item("x", "agent", "Agent", state), machine: box, in: all) }
+        XCTAssertEqual(words("ok"), "Connected")
+        XCTAssertEqual(words("not_connected"), "Not connected on server-example")
+        XCTAssertEqual(words("missing"), "Not installed on server-example")
+        XCTAssertEqual(words("needs_fix"), "Needs a fix")
+        XCTAssertEqual(words("through_main"), "Through studio-example")
+        XCTAssertEqual(words("something_new"), "Needs a fix", "an unknown state is never read as fine")
+        let setup = MachineSetup(items: [item("c", "integration", "GitHub", "through_main"), item("e", "engine", "Claude plan", "ok"),
+                                         item("a", "agent", "Claude Code", "missing")], checkedAt: "2026-11-30T11:50:00Z")
+        XCTAssertEqual(MachinesStrip.setupGroups(setup).map(\.title), ["Plans", "Agents", "GitHub"])
+        XCTAssertEqual(MachinesStrip.checkedLine(setup, now: now), "Checked 10 min ago")
+        XCTAssertEqual(MachinesStrip.setupGroups(MachineSetup()).count, 0)
+    }
+
+    func testCheckAgainIsTheMainMachinesAloneAndNeverForAPhone() {
+        let server = machine(nil, "studio-example", role: "server", current: true, home: true)
+        let box = machine("dev_a", "server-example")
+        let phone = machine("dev_p", "Example Phone", kind: "capture")
+        XCTAssertTrue(MachinesStrip.canCheckSetup(box, in: [server, box, phone]))
+        XCTAssertTrue(MachinesStrip.canCheckSetup(server, in: [server, box, phone]))
+        XCTAssertFalse(MachinesStrip.canCheckSetup(phone, in: [server, box, phone]))
+        // On a copy's own app the current row is not the home: nothing is offered.
+        let copy = machine("dev_a", "server-example", current: true)
+        let home = machine(nil, "studio-example", role: "server", home: true)
+        XCTAssertFalse(MachinesStrip.canCheckSetup(copy, in: [home, copy]))
+    }
+
+    func testTheKeyLinesSayWhichKeyEachMachineUses() {
+        let server = machine(nil, "studio-example", role: "server", current: true, home: true)
+        let box = machine("dev_a", "server-example")
+        let all = [server, box]
+        func line(_ i: MachineKeyItem, _ m: MachineStatus) -> String { MachinesStrip.keyLine(i, machine: m, in: all) }
+        XCTAssertEqual(line(MachineKeyItem(provider: "openrouter", label: "OpenRouter", hint: "ab12", sameAsMain: true), box),
+                       "OpenRouter · Same key as studio-example")
+        XCTAssertEqual(line(MachineKeyItem(provider: "openrouter", label: "OpenRouter", hint: "ab12", sameAsMain: false), box),
+                       "OpenRouter · Own key ····ab12")
+        XCTAssertEqual(line(MachineKeyItem(provider: "openrouter", label: "OpenRouter", hint: "…ab12", sameAsMain: false), box),
+                       "OpenRouter · Own key ····ab12", "a hint the backend already dotted is not dotted twice")
+        XCTAssertEqual(line(MachineKeyItem(provider: "xai", label: "xAI", waiting: "set"), box), "xAI · Sending…")
+        XCTAssertEqual(line(MachineKeyItem(provider: "xai", label: "xAI", waiting: "remove"), box), "xAI · Removing…")
+        XCTAssertEqual(line(MachineKeyItem(provider: "xai", label: "xAI", hint: "9z9z"), server), "xAI · Key ····9z9z")
+        let keys = MachineKeys(managed: true, items: [], refused: ["xai"])
+        XCTAssertEqual(MachinesStrip.refusedLines(keys, labels: ["xai": "xAI"]), ["xAI refused this key. Nothing was saved."])
+    }
+
+    func testKeyActionsAreTheMainMachinesAndAComputerThatManagesItsOwnKeysDisablesThem() {
+        let server = machine(nil, "studio-example", role: "server", current: true, home: true)
+        let said = MachineKeys(managed: true, items: [MachineKeyItem(provider: "xai", label: "xAI")])
+        let own = MachineKeys(managed: false, items: [])
+        let box = machine("dev_a", "server-example", keys: said)
+        let closed = machine("dev_b", "laptop-example", keys: own)
+        let silent = machine("dev_c", "mini-example")
+        let phone = machine("dev_p", "Example Phone", kind: "capture")
+        let all = [server, box, closed, silent, phone]
+        XCTAssertEqual(MachinesStrip.keyActions(box, in: all), .available)
+        XCTAssertEqual(MachinesStrip.keyActions(closed, in: all), .selfManaged)
+        XCTAssertEqual(Copy.Machines.manageOwn("laptop-example"), "laptop-example manages its own keys")
+        XCTAssertEqual(MachinesStrip.keyActions(silent, in: all), .hidden, "not said yet")
+        XCTAssertEqual(MachinesStrip.keyActions(phone, in: all), .hidden, "a phone holds no keys")
+        XCTAssertEqual(MachinesStrip.keyActions(server, in: all), .hidden, "the main machine's own keys are Settings'")
+        // A copy's own app is not the master: nothing is offered.
+        let copy = machine("dev_a", "server-example", current: true, keys: said)
+        XCTAssertEqual(MachinesStrip.keyActions(copy, in: [machine(nil, "studio-example", role: "server", home: true), copy]), .hidden)
+        XCTAssertEqual(Copy.Machines.mayManage("studio-example"), "studio-example may manage my keys")
+    }
+
+    func testAnOlderBackendsRowHasNoLinkSetupOrKeysAndTheNewOnesDecode() throws {
+        let old = try JSONDecoder().decode(MachineStatus.self, from: Data(
+            #"{"id": "dev_a", "name": "server-example", "role": "device", "connected": true, "queue": 0}"#.utf8))
+        XCTAssertNil(old.linkState); XCTAssertNil(old.relay); XCTAssertNil(old.setup); XCTAssertNil(old.keys)
+        let row = try JSONDecoder().decode(MachineStatus.self, from: Data("""
+        {"id": "dev_a", "name": "server-example", "role": "device", "connected": false, "queue": 0,
+         "linkState": "reconnecting", "relay": null,
+         "setup": {"items": [{"id": "github", "kind": "integration", "label": "GitHub", "state": "not_connected",
+                              "fix": {"kind": "open", "target": "settings.github"}},
+                             {"id": "claude", "kind": "agent", "label": "Claude Code", "state": "missing",
+                              "fix": {"kind": "command", "command": "cicada setup"}}, 7],
+                   "checkedAt": "2026-11-30T11:50:00Z", "checkRequestedAt": null},
+         "keys": {"managed": true, "items": [{"provider": "xai", "label": "xAI", "hint": "ab12", "sameAsMain": true,
+                                              "verifiedAt": null, "waiting": "set"}], "refused": ["openrouter"]}}
+        """.utf8))
+        XCTAssertEqual(row.linkState, "reconnecting")
+        XCTAssertEqual(row.setup?.items.map(\.id), ["github", "claude"], "one bad item never drops the panel")
+        XCTAssertEqual(row.setup?.items[1].fix?.command, "cicada setup")
+        XCTAssertEqual(row.keys?.items.first?.waiting, "set"); XCTAssertEqual(row.keys?.refused, ["openrouter"])
+        // A field in a shape nobody expects reads as absent, never as a failed poll.
+        let odd = try JSONDecoder().decode(MachineStatus.self, from: Data(
+            #"{"id": "x", "name": "n", "connected": true, "setup": "soon", "keys": 3, "linkState": 5}"#.utf8))
+        XCTAssertNil(odd.setup); XCTAssertNil(odd.keys); XCTAssertNil(odd.linkState)
+    }
+
+    @MainActor
+    func testTheDevicesEventMovesTheTickAndTheCopyIsHeldInMemory() {
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        let before = store.devicesTick
+        store.applyDevicesEvent()
+        XCTAssertEqual(store.devicesTick, before &+ 1)
+    }
+
+    @MainActor
+    func testAKeyIsSentOnceAndARefusalKeepsTheBackendsSentence() async throws {
+        let list = MachineStatusList(devices: [machine(nil, "studio-example", role: "server", current: true, home: true),
+                                               machine("dev_a", "server-example", keys: MachineKeys(managed: true))])
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        var puts: [String] = []
+        var refuse = false
+        let ops = SleepViewModel.MachineOps(
+            checkSetup: { device in device == nil ? MachineSetup(items: [], checkedAt: "2026-11-30T11:50:00Z") : nil },
+            putKey: { id, provider, main, _ in
+                puts.append("\(id)|\(provider)|\(main)")
+                if refuse { throw APIError.httpError(409, #"{"code":"key_change_not_possible","detail":"This computer manages its own keys."}"#) }
+            },
+            deleteKey: { id, provider in puts.append("delete \(id)|\(provider)") },
+            keyProviders: { [] }, keysManaged: { true }, setKeysManaged: { $0 })
+        let vm = SleepViewModel(store: store, fetchMachines: { list }, machineOps: ops)
+        await vm.loadMachines()
+        await vm.setKey(vm.machines[1], provider: "xai", useMain: true)
+        XCTAssertEqual(puts, ["dev_a|xai|true"])
+        refuse = true
+        await vm.setKey(vm.machines[1], provider: "xai", useMain: false, key: "sk-example-0000")
+        XCTAssertEqual(vm.keyProblems["dev_a|xai"], "This computer manages its own keys.")
+        await vm.removeKey(vm.machines[1], provider: "xai")
+        XCTAssertEqual(puts.last, "delete dev_a|xai")
+        // The server's own press answers its list at once and replaces its setup.
+        await vm.checkSetup(vm.machines[0])
+        XCTAssertEqual(vm.machines[0].setup?.checkedAt, "2026-11-30T11:50:00Z")
+        await vm.setKeysManaged(false)
+        XCTAssertEqual(vm.keysManaged, false)
     }
 }

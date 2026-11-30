@@ -19,6 +19,10 @@ struct MachineChipsView: View {
     let update: (MachineStatus) -> Void
     let updateProblems: [String: String]
     let updatePressed: Set<String>
+    /// 2026-11-30 — the detail's setup panel and keys press through the page's view model, never `APIClient`.
+    let vm: SleepViewModel
+    let openGitHub: () -> Void
+    let openKeysSettings: () -> Void
 
     @State private var open: String?
 
@@ -64,8 +68,10 @@ struct MachineChipsView: View {
                         filtered: selected == machine.id,
                         updating: updatePressed.contains(machine.id), problem: updateProblems[machine.id],
                         update: { update(machine) },
-                        showQueue: { select(selected == machine.id ? nil : machine); open = nil })
-                        .frame(width: CicadaTheme.scaled(300), alignment: .leading)
+                        showQueue: { select(selected == machine.id ? nil : machine); open = nil },
+                        vm: vm, openGitHub: { open = nil; openGitHub() },
+                        openKeysSettings: { open = nil; openKeysSettings() })
+                        .frame(width: CicadaTheme.scaled(340), alignment: .leading)
                 }
             }
         }
@@ -87,6 +93,7 @@ struct MachineChip: View {
         case .ok: CicadaTheme.success
         case .attention: CicadaTheme.warning
         case .quiet: CicadaTheme.textTertiary
+        case .reconnecting: CicadaTheme.warning
         }
     }
 
@@ -103,10 +110,7 @@ struct MachineChip: View {
                         .font(CicadaTheme.font(size: 11, weight: .medium))
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .accessibilityHidden(true)
-                    Circle()
-                        .fill(Self.lightColor(MachinesStrip.light(machine)))
-                        .frame(width: CicadaTheme.scaled(7), height: CicadaTheme.scaled(7))
-                        .accessibilityHidden(true)
+                    MachineLight(light: MachinesStrip.light(machine))
                     // The main chip keeps its word when the row goes compact and may drop the name.
                     if !compact {
                         Text(MachinesStrip.displayName(machine))
@@ -170,6 +174,9 @@ struct MachineDetailView: View {
     let problem: String?
     let update: () -> Void
     let showQueue: () -> Void
+    let vm: SleepViewModel
+    let openGitHub: () -> Void
+    let openKeysSettings: () -> Void
 
     var body: some View {
         let detail = MachinesStrip.detail(machine, in: machines)
@@ -187,10 +194,7 @@ struct MachineDetailView: View {
                 if MachinesStrip.isHome(machine, in: machines) { MainTag() }
             }
             HStack(spacing: CicadaTheme.scaled(6)) {
-                Circle()
-                    .fill(MachineChip.lightColor(MachinesStrip.light(machine)))
-                    .frame(width: CicadaTheme.scaled(7), height: CicadaTheme.scaled(7))
-                    .accessibilityHidden(true)
+                MachineLight(light: MachinesStrip.light(machine))
                 line(detail.status, primary: true)
             }
             if let version = detail.version { line(version) }
@@ -215,6 +219,9 @@ struct MachineDetailView: View {
                            help: filtered ? Copy.Machines.showEveryMachine : Copy.Machines.showQueueHelp,
                            inline: true, flushLeading: true, action: showQueue)
             }
+            MachineSetupPanel(machine: machine, machines: machines, vm: vm, openGitHub: openGitHub)
+            MachineKeysPanel(machine: machine, machines: machines, vm: vm, openKeysSettings: openKeysSettings)
+            KeysManagedSwitch(machine: machine, machines: machines, vm: vm)
         }
         .padding(CicadaTheme.spacingMD)
         .accessibilityElement(children: .contain)

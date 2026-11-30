@@ -297,6 +297,9 @@ struct SleepView: View {
         .onChange(of: videoRows.map(\.id)) { _, ids in run.reconcile(present: Set(ids)) }
         // G162 — the video states the rows, the strip and the run read (a 304 costs nothing).
         .task { await videoCache.refresh() }
+        // 2026-11-30 — a machine's link changed (`event: devices`): ask `/devices/status` at once; the poll below stays
+        // as the fallback.
+        .onChange(of: store.devicesTick) { _, _ in Task { await sleepVM.loadMachines(clearingProblem: false) } }
         // G212 — the machines strip, asked while the page shows; a failed poll keeps the last answer.
         .task {
             var cleared = Date.distantPast
@@ -307,7 +310,7 @@ struct SleepView: View {
                 await sleepVM.loadMachines(clearingProblem: clearing)
                 // G229 — faster while a machine syncs after it was closed, so its count and its end land promptly.
                 let syncing = sleepVM.machines.contains { $0.catchUp?.isReading == true }
-                    || awaySync?.view?.isReading == true
+                    || awaySync?.view?.isReading == true || MachinesStrip.hasOpenPress(sleepVM.machines)
                 try? await Task.sleep(for: .seconds(syncing ? CicadaTiming.machinePollWhileSyncing
                                                              : CicadaTiming.machinePoll))
             }
@@ -539,7 +542,11 @@ struct SleepView: View {
                          add: { pairingDevice = true },
                          select: { machine in Instant.run { openMachine = machine?.id } },
                          update: { machine in Task { await sleepVM.requestUpdate(machine) } },
-                         updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed)
+                         updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed,
+                         vm: sleepVM,
+                         // GitHub connects on its own source's page; keys on Settings' Plans & keys.
+                         openGitHub: { appRouter.routeToSourceDetail("github") },
+                         openKeysSettings: { _ = appRouter.openSettings(.intelligence, row: .plansAndKeys) })
             .padding(.horizontal, gutter)
             .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
             .sheet(isPresented: $pairingDevice) {
