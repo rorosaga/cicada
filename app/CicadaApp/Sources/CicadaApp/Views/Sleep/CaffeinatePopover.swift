@@ -7,19 +7,21 @@ import SwiftUI
 /// in the Devices row place the same button.
 struct CaffeinateButton: View {
     var model: CaffeinateModel = .shared
+    /// Inside a chip: a 20 pt square with no fill of its own, so it never grows a 26 pt row or draws a second ring
+    /// inside the chip's. Hover and "on" are the glyph's ink only.
+    var compact = false
     @State private var presented = false
+    @State private var hovering = false
 
     var body: some View {
         Group {
             if let status = model.status, status.applies {
-                IconButton(systemName: status.on ? "mug.fill" : "mug",
-                           help: Copy.caffeinateLabel(on: status.on, words: status.words),
-                           isOn: status.on) { presented = true }
+                mug(status)
                     .overlay(alignment: .topTrailing) {
                         if status.on && status.warns {
                             Circle().fill(CicadaTheme.warning)
                                 .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
-                                .padding(CicadaTheme.scaled(4))
+                                .padding(CicadaTheme.scaled(compact ? 1 : 4))
                                 .accessibilityHidden(true)
                         }
                     }
@@ -29,6 +31,29 @@ struct CaffeinateButton: View {
         }
         .task { await model.load() }
         .onChange(of: presented) { _, open in if !open { Task { await model.load() } } }
+    }
+}
+
+extension CaffeinateButton {
+    @ViewBuilder fileprivate func mug(_ status: CaffeinateStatus) -> some View {
+        let name = status.on ? "mug.fill" : "mug"
+        let label = Copy.caffeinateLabel(on: status.on, words: status.words)
+        if compact {
+            Button { presented = true } label: {
+                Image(systemName: name)
+                    .font(CicadaTheme.font(size: 12))
+                    .foregroundStyle(hovering || status.on ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
+                    .frame(width: CicadaTheme.scaled(20), height: CicadaTheme.scaled(20))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.cicadaPlain)
+            .help(label)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(status.on ? .isSelected : [])
+            .onHover { hovering = $0 }
+        } else {
+            IconButton(systemName: name, help: label, isOn: status.on) { presented = true }
+        }
     }
 }
 
