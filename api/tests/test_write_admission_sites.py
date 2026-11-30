@@ -540,6 +540,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/whatsapp/conversations": (NONE, None),      # the person's tick per listed chat, stores nothing
     "PUT /sources/telegram/settings": (HELD, None),
     # G251: the chats Cicada follows on the person's yes — the follow state and the ticks, committed as the person's.
+    # G252: the person removes clones Cicada keeps for agents, in its own folder outside every bank.
+    "DELETE /sources/github/clones": (OUTSIDE, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),
@@ -945,6 +947,8 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "GET /state": (HELD, "refreshes and commits _state.md (a cursor) inside admission; skipped while Sleep holds "
                          "the pages — the tail refreshes it then"),
     "GET /inbox": (NONE, "names a commit in a comment only"),
+    "GET /sources/github/access": (NONE, "G252: names `github_clones` — lists the clones Cicada keeps for agents, "
+                                         "outside every bank; writes nothing"),
     "GET /sources": (NONE, "G221: names `save_folders` — reads each save's folders and their reasons"),
     "GET /sources/save-folders": (NONE, "G221: reads a site's folders and their reasons; writes nothing"),
     "GET /sleep/queue": (NONE, "ruling 80: names `history_index.save_state` — reads a save's state from the cached header"),

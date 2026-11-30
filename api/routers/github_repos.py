@@ -83,9 +83,25 @@ class AccessEntry(CamelModel):
     bytes: int = 0
 
 
+class CloneRow(CamelModel):
+    """One clone Cicada keeps for agents (G252 slice 2): never its path's contents."""
+    repo: str
+    ref: str = ""
+    commit: str = ""
+    size_bytes: int = 0
+    used: Optional[float] = None
+
+
 class AccessLog(CamelModel):
     entries: list[AccessEntry] = []
     keep_days: int
+    #: The clones in Cicada's own folder, most recently used first, and how long an unused one is kept.
+    clones: list[CloneRow] = []
+    idle_days: int = 0
+
+
+class ClonesRemoved(CamelModel):
+    removed: list[str] = []
 
 
 class RepoProjectRequest(CamelModel):
@@ -312,7 +328,31 @@ async def access_log(limit: int = 200):
             entries.append(AccessEntry(**{k: r[k] for k in AccessEntry.model_fields if k in r}))
         except (TypeError, ValueError):
             continue
-    return AccessLog(entries=entries, keep_days=github_access.KEEP_DAYS)
+    from api.services import github_clones
+
+    clones = [CloneRow(repo=str(c.get("repo")), ref=str(c.get("ref") or ""), commit=str(c.get("commit") or "")[:40],
+                       size_bytes=int(c.get("size_bytes") or 0),
+                       used=float(c["used"]) if isinstance(c.get("used"), (int, float)) else None)
+              for c in await asyncio.to_thread(github_clones.clones)]
+    return AccessLog(entries=entries, keep_days=github_access.KEEP_DAYS, clones=clones,
+                     idle_days=github_clones.IDLE_DAYS)
+
+
+@router.delete("/sources/github/clones", response_model=ClonesRemoved)
+async def remove_clones(repo: Optional[str] = None):
+    """The person's Remove: one clone (``repo``, ``owner/name``) or every clone Cicada made for agents. Only folders
+    carrying Cicada's marker in its own folder; nothing in a bank."""
+    from api.services import github_clones
+
+    def run() -> list[str]:
+        gone = []
+        for c in github_clones.clones():
+            if repo is None or str(c.get("repo")).lower() == repo.strip().lower():
+                if github_clones.remove(c["path"]):
+                    gone.append(str(c.get("repo")))
+        return gone
+
+    return ClonesRemoved(removed=await asyncio.to_thread(run))
 
 
 @router.get("/sources/github/repos", response_model=RepoLists)

@@ -2182,7 +2182,10 @@ connect:content:footer:)` — four slots, top to bottom, and nothing else on the
    company's mark). A connected source with nothing left to choose passes nothing and the area draws nothing (DR-81).
 3. **Content** — the source's own sections, each a `SourceSection(title:count:rows:)` (a `SectionLabel` with its count
    as meta, then rows at DR-34's heights), drawn only when it holds something (DR-81): GitHub's *Your repositories* and
-   *Starred*; YouTube's lists; a chat source's chats (`ChatSourceList`); a saved source's saves (`SourceItemsSection`,
+   *Starred*, then *Read by agents* (G252, `GitHubAgentAccessSection`: one line per read an agent made through
+   `cicada_github` — the harness by its name, what it opened, how it ended, when; never what it saw — 12 shown, said
+   in words when empty, and under it the clones Cicada keeps for agents with their size and one *Remove clones*
+   `TextButton`; `GET /sources/github/access`, `DELETE /sources/github/clones`, not a Store domain); YouTube's lists; a chat source's chats (`ChatSourceList`); a saved source's saves (`SourceItemsSection`,
    with the page's one search above it). A list longer than the page shows 12 rows then *All N*, opened in the
    column's place (`SourceDrill`, *‹ <source>* and Esc return); while a drill is open the connect area and the footer
    are not drawn.

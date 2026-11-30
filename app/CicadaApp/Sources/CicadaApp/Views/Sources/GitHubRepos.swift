@@ -340,11 +340,13 @@ struct GitHubSourcePage: View {
 
     @State private var connect: GitHubConnectModel
     @State private var repos: GitHubReposModel
+    /// G252 — what agents read of GitHub through Cicada, and the clones kept for them.
+    @State private var access: GitHubAccessModel
 
     /// The models are injected only by tests and the offscreen renders; the app uses the live ones.
     init(row: SourceCatalogRow, backLabel: String? = nil, onShowList: @escaping () -> Void = {},
          onClose: @escaping () -> Void, line: String? = nil, lineHelp: String? = nil, reads: AnyView? = nil,
-         connect: GitHubConnectModel? = nil, repos: GitHubReposModel? = nil) {
+         connect: GitHubConnectModel? = nil, repos: GitHubReposModel? = nil, access: GitHubAccessModel? = nil) {
         self.row = row
         self.line = line
         self.lineHelp = lineHelp
@@ -354,6 +356,7 @@ struct GitHubSourcePage: View {
         self.onClose = onClose
         _connect = State(initialValue: connect ?? GitHubConnectModel())
         _repos = State(initialValue: repos ?? GitHubReposModel())
+        _access = State(initialValue: access ?? GitHubAccessModel())
     }
     /// Which list fills the column (DR-81's "All N"), or nil for the page.
     @State private var drill: GitHubRepoList.Kind?
@@ -378,6 +381,7 @@ struct GitHubSourcePage: View {
                 if !repos.lists.starred.isEmpty {
                     GitHubRepoList(kind: .starred, rows: repos.lists.starred) { drill = $0 }
                 }
+                if access.loaded { GitHubAgentAccessSection(model: access) }
             }
         } footer: {
             if drill == nil, connect.status.connected {
@@ -391,6 +395,7 @@ struct GitHubSourcePage: View {
         }
         .task(id: connect.generation) {
             await repos.load()
+            await access.load()
             await store.refresh([.channels, .sourcesOverview])
         }
         .onDisappear { connect.stop() }
