@@ -733,7 +733,7 @@ port it chose). **Only an agent's shell or the person's click runs it; the backe
 (`test_agent_browser.py::test_no_backend_code_starts_the_browser`). `GET /agents/browser` (`agent_browser.status`) says
 `setUp`, `running`, `address`, `forAgents`, the `launcher` command and `sites` — the sites agents read with the person's
 browser (the same keys as `harness_browse.connected_sites`, never one they said never to explore), each with its sign-in
-page (`agent_browser.SIGN_IN`); `PUT /agents/browser {forAgents}` is the person's switch, on by default, an off stored in
+page (`agent_browser.SIGN_IN`) and the name and domains of its session cookie (`SESSION_COOKIES`, for the app's *Signed in*: the backend opens no profile file); `PUT /agents/browser {forAgents}` is the person's switch, on by default, an off stored in
 `$CICADA_HOME/agent-browser.json`. **Agents use it without being told:** while it is set up and the switch is on, the
 SessionStart hook (`recall.agent_browser_line`) appends `export BU_CDP_URL=…` and `export BU_NAME=cicada-agents` to Claude
 Code's own `CLAUDE_ENV_FILE` (run before every shell command of the session; nothing in the harness's settings is

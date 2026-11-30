@@ -148,7 +148,9 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   tool: *Open* runs the launcher as the app's own child on the click (`CicadaRuntime.agentBrowserArgv`, never the
   backend), its state in words (`GET /agents/browser`, polled every 4 s while shown), the line that any program on this
   Mac can drive it, the switch *Agents use it by default* (`PUT /agents/browser`), and the sites agents read, each with
-  *Sign in*, which opens that site's sign-in page in it; the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
+  *Sign in*, which opens that site's sign-in page in it, and *Signed in* once that site's session cookie exists in the
+  agent profile (`AgentBrowserSessions`: `SELECT host_key, name` from its own `Cookies`, read-only, never a value, the
+  names from `agent_browser.SESSION_COOKIES`); the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
   product that can actually reach Cicada, by its current name and its own mark — *Devin* (Windsurf became Devin Desktop
   on 2026-06-02; with the Devin CLI and cloud Devin, way id `windsurf` kept), *GitHub Copilot* with the Copilot glyph
   (VS Code agent mode and the Copilot CLI; way id `vscode` and the G135 app id kept, its label "GitHub Copilot"), *Muse*

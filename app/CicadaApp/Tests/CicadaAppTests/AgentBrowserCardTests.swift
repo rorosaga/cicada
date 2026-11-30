@@ -35,4 +35,28 @@ final class AgentBrowserCardTests: XCTestCase {
                        "Cicada's launcher was not found")
         XCTAssertEqual(SettingsIndex.retiredRows[.agentBrowser], .page(.agents))
     }
+
+    func testSignedInIsACookieNameOnTheSitesDomainNeverAValue() throws {
+        let linkedin = AgentBrowserStatus.Site(site: "linkedin", name: "LinkedIn", signInUrl: "https://www.linkedin.com/login",
+                                               session: .init(domains: ["linkedin.com"], names: ["li_at"]))
+        let x = AgentBrowserStatus.Site(site: "x", name: "X", signInUrl: "https://x.com/i/flow/login",
+                                        session: .init(domains: ["x.com", "twitter.com"], names: ["auth_token"]))
+        let plain = AgentBrowserStatus.Site(site: "example.org", name: "example.org", signInUrl: "https://example.org/")
+        XCTAssertEqual(AgentBrowserSessions.matches(rows: [(".www.linkedin.com", "li_at"), ("notx.com", "auth_token"),
+                                                           (".x.com", "guest_id")], sites: [linkedin, x, plain]),
+                       ["linkedin"], "a subdomain counts; a look-alike host or another name does not")
+
+        let profile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: profile.appendingPathComponent("Default"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: profile) }
+        XCTAssertEqual(AgentBrowserSessions.signedIn(profile: profile, sites: [linkedin]), [], "no store, nothing signed in")
+        let store = profile.appendingPathComponent("Default/Cookies")
+        let make = Process()
+        make.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        make.arguments = [store.path, "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB);"
+                          + "INSERT INTO cookies VALUES ('.x.com', 'auth_token', 'secret', x'00');"]
+        try make.run()
+        make.waitUntilExit()
+        XCTAssertEqual(AgentBrowserSessions.signedIn(profile: profile, sites: [linkedin, x, plain]), ["x"])
+    }
 }

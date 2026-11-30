@@ -3,7 +3,8 @@ import SwiftUI
 /// ROR-162 (G250) — the Agents page's *Browser for agents*: a Chrome of its own, on its own profile and loopback port,
 /// that agents drive without Chrome's "Allow remote debugging?" sheet. One neutral button opens it (DR-40), its state in
 /// words beside the title, the switch that makes agents use it by default, the plain warning that any program on this
-/// Mac can drive it, then the sites agents read, each with *Sign in*, which opens that site's sign-in page in it.
+/// Mac can drive it, then the sites agents read, each with *Sign in*, which opens that site's sign-in page in it, and
+/// *Signed in* once its session cookie exists in that profile (`AgentBrowserSessions`: names and domains, never a value).
 ///
 /// Opening runs the launcher as the app's own child on the person's click (`CicadaRuntime.agentBrowserArgv`) — the
 /// backend never starts a browser. The status is `GET /agents/browser` (asks the port, nothing else), polled while the
@@ -15,6 +16,7 @@ struct AgentBrowserCard: View {
     @State private var loaded = false
     @State private var busy: String?
     @State private var problem: String?
+    @State private var signedIn: Set<String> = []
 
     var body: some View {
         SettingsRow(.agentBrowser, title: Copy.AgentBrowser.title, detail: detail) {
@@ -48,7 +50,14 @@ struct AgentBrowserCard: View {
                                         .font(CicadaTheme.metaFont)
                                         .foregroundStyle(CicadaTheme.textPrimary)
                                     Spacer(minLength: CicadaTheme.spacingSM)
-                                    TextButton(title: Copy.AgentBrowser.signIn, inline: true) { launch(site) }
+                                    if signedIn.contains(site.site) {
+                                        Text(Copy.AgentBrowser.signedIn)
+                                            .font(CicadaTheme.captionFont)
+                                            .foregroundStyle(CicadaTheme.textTertiary)
+                                    }
+                                    TextButton(title: signedIn.contains(site.site) ? Copy.AgentBrowser.open
+                                                                                    : Copy.AgentBrowser.signIn,
+                                               inline: true) { launch(site) }
                                         .disabled(busy != nil)
                                 }
                                 .padding(.vertical, CicadaTheme.spacingXS)
@@ -83,6 +92,10 @@ struct AgentBrowserCard: View {
         if let answer = try? await load() {
             status = answer
             loaded = true
+            let profile = CicadaRuntime.current.cicadaHome.appendingPathComponent("agent-chrome")
+            let sites = answer.sites
+            signedIn = answer.setUp ? await Task.detached { AgentBrowserSessions.signedIn(profile: profile, sites: sites) }.value
+                                    : []
         }
     }
 

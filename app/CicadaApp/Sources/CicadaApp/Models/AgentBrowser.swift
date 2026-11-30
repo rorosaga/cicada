@@ -4,9 +4,17 @@ import Foundation
 /// backend a field behind never blanks the card. Not a Store domain (a probe of a local port), held by the card alone.
 struct AgentBrowserStatus: Decodable, Equatable {
     struct Site: Decodable, Equatable, Identifiable {
+        /// The cookie that exists only while the person is signed in to the site: its names and the domains it is set
+        /// on. Never a value. Nil for a site the backend has no row for (no mark is shown).
+        struct Session: Decodable, Equatable {
+            var domains: [String] = []
+            var names: [String] = []
+        }
+
         let site: String
         var name: String
         var signInUrl: String
+        var session: Session? = nil
         var id: String { site }
     }
 

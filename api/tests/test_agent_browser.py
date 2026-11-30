@@ -149,6 +149,8 @@ def test_the_route_reports_and_the_switch_changes(home, monkeypatch):
     assert [s["site"] for s in body["sites"]] == ["example.org", "linkedin", "x", "youtube"]   # never-explore dropped
     assert {s["site"]: s["signInUrl"] for s in body["sites"]}["linkedin"] == "https://www.linkedin.com/login"
     assert {s["site"]: s["signInUrl"] for s in body["sites"]}["example.org"] == "https://example.org/"
+    by_site = {s["site"]: s["session"] for s in body["sites"]}
+    assert by_site["linkedin"] == {"domains": ["linkedin.com"], "names": ["li_at"]} and by_site["example.org"] is None
     body = client.put("/agents/browser", json={"forAgents": False}).json()
     assert body["forAgents"] is False
 

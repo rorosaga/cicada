@@ -184,6 +184,7 @@ extension Copy {
         static let open = "Open"
         static let opening = "Opening…"
         static let signIn = "Sign in"
+        static let signedIn = "Signed in"
         static let forAgents = "Agents use it by default"
         static let notSetUp = "A browser of its own that agents drive without asking you to allow each connection. "
             + "Open it, then sign in to the sites below."

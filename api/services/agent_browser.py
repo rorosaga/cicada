@@ -33,6 +33,20 @@ SIGN_IN = {
     "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F",
     "substack": "https://substack.com/sign-in",
 }
+#: The cookie that exists only while a person is signed in to each site, by name, and the domains it is set on. The app
+#: checks whether a cookie of that name exists in the agent browser's own profile (its names and domains, **never a
+#: value**) to show "Signed in"; a site with no row shows nothing. Never read here: the backend opens no profile file.
+SESSION_COOKIES = {
+    "x": (("x.com", "twitter.com"), ("auth_token",)),
+    "instagram": (("instagram.com",), ("sessionid",)),
+    "linkedin": (("linkedin.com",), ("li_at",)),
+    "reddit": (("reddit.com",), ("reddit_session",)),
+    "tiktok": (("tiktok.com",), ("sessionid",)),
+    "facebook": (("facebook.com",), ("c_user",)),
+    "spotify": (("spotify.com",), ("sp_dc",)),
+    "youtube": (("youtube.com",), ("LOGIN_INFO",)),
+    "substack": (("substack.com",), ("substack.sid",)),
+}
 NAMES = {**reading_hosts.HOST_LABELS, "pinterest": "Pinterest", "spotify": "Spotify", "goodreads": "Goodreads",
          "youtube": "YouTube", "substack": "Substack"}
 
@@ -58,7 +72,9 @@ def sites() -> list[dict]:
     for key in sorted(keys):
         url = SIGN_IN.get(key) or (f"https://{key}/" if "." in key else "")
         if url:
-            out.append({"site": key, "name": NAMES.get(key, key), "signInUrl": url})
+            cookie = SESSION_COOKIES.get(key)
+            out.append({"site": key, "name": NAMES.get(key, key), "signInUrl": url,
+                        "session": {"domains": list(cookie[0]), "names": list(cookie[1])} if cookie else None})
     return out
 
 
