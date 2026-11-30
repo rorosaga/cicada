@@ -13,10 +13,14 @@ struct CaffeinateStatus: Decodable, Equatable {
     var words: String
     var until: String?
     var lines: [String]
+    /// With the lid closed and an external display, the display sleeps while it holds (`keepAwakeScreenOff`). On by
+    /// default; an older server has no such field.
+    var screenOff: Bool
 
     init(on: Bool = false, state: String = "off", level: String = "ok", words: String = "", until: String? = nil,
-         lines: [String] = []) {
+         lines: [String] = [], screenOff: Bool = true) {
         self.on = on; self.state = state; self.level = level; self.words = words; self.until = until; self.lines = lines
+        self.screenOff = screenOff
     }
 
     init(from decoder: Decoder) throws {
@@ -27,9 +31,10 @@ struct CaffeinateStatus: Decodable, Equatable {
         words = ((try? c.decodeIfPresent(String.self, forKey: .words)) ?? nil) ?? ""
         until = (try? c.decodeIfPresent(String.self, forKey: .until)) ?? nil
         lines = ((try? c.decodeIfPresent([String].self, forKey: .lines)) ?? nil) ?? []
+        screenOff = ((try? c.decodeIfPresent(Bool.self, forKey: .screenOff)) ?? nil) ?? true
     }
 
-    enum CodingKeys: String, CodingKey { case on, state, level, words, until, lines }
+    enum CodingKeys: String, CodingKey { case on, state, level, words, until, lines, screenOff }
 
     var warns: Bool { level == "warn" }
     /// A machine that never sleeps by itself (a server) has nothing to switch: the button is not drawn.
@@ -49,13 +54,18 @@ final class CaffeinateModel {
 
     private let fetch: () async throws -> CaffeinateStatus
     private let write: (Bool) async throws -> Void
+    private let writeScreenOff: (Bool) async throws -> Void
 
     init(fetch: @escaping () async throws -> CaffeinateStatus = { try await APIClient.shared.fetchCaffeinate() },
          write: @escaping (Bool) async throws -> Void = { on in
              _ = try await APIClient.shared.updateRunOptions(.keepAwake(on))
+         },
+         writeScreenOff: @escaping (Bool) async throws -> Void = { on in
+             _ = try await APIClient.shared.updateRunOptions(.keepAwakeScreenOff(on))
          }) {
         self.fetch = fetch
         self.write = write
+        self.writeScreenOff = writeScreenOff
     }
 
     func load() async {
@@ -64,13 +74,22 @@ final class CaffeinateModel {
 
     /// Writes the switch, then reads the status again: the backend decides at once whether it holds.
     func set(_ on: Bool) async {
+        await change({ $0?.on = on }) { try await self.write(on) }
+    }
+
+    /// The screen-off switch (lid closed, an external display): the same optimistic write.
+    func setScreenOff(_ on: Bool) async {
+        await change({ $0?.screenOff = on }) { try await self.writeScreenOff(on) }
+    }
+
+    private func change(_ apply: (inout CaffeinateStatus?) -> Void, _ send: () async throws -> Void) async {
         guard !writing else { return }
         writing = true; writeFailed = false
         defer { writing = false }
         let before = status
-        status?.on = on                       // optimistic; rolled back below
+        apply(&status)                        // optimistic; rolled back below
         do {
-            try await write(on)
+            try await send()
             await load()
         } catch {
             status = before

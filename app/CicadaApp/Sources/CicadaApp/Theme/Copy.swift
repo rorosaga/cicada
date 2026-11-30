@@ -110,6 +110,8 @@ enum Copy {
     static let caffeinateSwitch = "Stay awake for Sleep"
     static let caffeinateCaption = "Keeps this Mac awake from a few minutes before Sleep until it finishes, then lets it sleep. Nothing in your Mac's settings is changed."
     static let caffeinateLidNote = "With the lid closed it needs power."
+    static let caffeinateScreenOffSwitch = "Turn the screen off while it holds"
+    static let caffeinateScreenOffCaption = "With the lid closed and a display connected, after 10 minutes without use. The Mac stays awake."
     static let caffeinateWriteFailed = "Couldn't change this — nothing changed."
     static let caffeinateHint = "Opens Caffeinate"
     static func caffeinateLabel(on: Bool, words: String) -> String {

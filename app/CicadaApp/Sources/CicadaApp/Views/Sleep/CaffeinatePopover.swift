@@ -95,6 +95,28 @@ struct CaffeinatePopover: View {
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if status.on {
+                HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                        Text(Copy.caffeinateScreenOffSwitch)
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.textPrimary)
+                        Text(Copy.caffeinateScreenOffCaption)
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: CicadaTheme.spacingMD)
+                    Toggle(Copy.caffeinateScreenOffSwitch, isOn: Binding(
+                        get: { status.screenOff },
+                        set: { on in Task { await model.setScreenOff(on) } }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .disabled(model.writing)
+                        .accessibilityLabel(Copy.caffeinateScreenOffSwitch)
+                }
+            }
             Text(model.writeFailed ? Copy.caffeinateWriteFailed : "\(Copy.caffeinateCaption) \(Copy.caffeinateLidNote)")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(model.writeFailed ? CicadaTheme.danger : CicadaTheme.textTertiary)

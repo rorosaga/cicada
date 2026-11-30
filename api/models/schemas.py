@@ -4721,6 +4721,9 @@ class SleepRunOptions(CamelModel):
     # Ruling 80 (owner 2026-11-24): old bulk saves (old bookmarks, saves out of an export or archive file) are read on the
     # lightest model of the engine you chose, after every other save. On by default; off reads everything on your model.
     light_old_saves: bool = True
+    # G243 (owner 2026-11-30): with the lid closed and an external display, Caffeinate lets the display sleep after
+    # 10 minutes without input while it holds the Mac awake. On by default.
+    keep_awake_screen_off: bool = True
 
 
 class CaffeinateStatus(CamelModel):
@@ -4733,6 +4736,8 @@ class CaffeinateStatus(CamelModel):
     words: str = ""
     until: Optional[str] = None  # when the current hold ends by itself (ISO, UTC)
     lines: list[str] = Field(default_factory=list)
+    # The screen-off switch (``keepAwakeScreenOff`` on ``/sleep/run-options``), so the popover needs one read.
+    screen_off: bool = True
 
 
 class SleepRunOptionsUpdate(CamelModel):
@@ -4744,6 +4749,7 @@ class SleepRunOptionsUpdate(CamelModel):
     spend_limit_usd: Optional[float] = None
     keep_awake: Optional[bool] = None
     light_old_saves: Optional[bool] = None
+    keep_awake_screen_off: Optional[bool] = None
 
 
 class SleepTriggerBody(BaseModel):

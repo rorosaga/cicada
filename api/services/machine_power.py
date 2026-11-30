@@ -11,6 +11,7 @@ needs holding awake, so the feature is a property of whichever machine is the ho
 from __future__ import annotations
 
 import ctypes
+import json
 import re
 import shutil
 import subprocess
@@ -34,6 +35,13 @@ class Power:
     charge: int | None = None    # percent; None on a machine with no battery, or unread
     lid_closed: bool | None = None
     thermal: str = UNKNOWN       # NOMINAL | FAIR | SERIOUS | CRITICAL | UNKNOWN
+    graphics: bool | None = None        # macOS draws a display now ("Graphics" in ``pmset -g systemstate``)
+    external_displays: int | None = None  # displays other than the built-in one; read only with the lid closed
+
+    @property
+    def clamshell_display(self) -> bool:
+        """Lid closed with an external display connected: macOS's clamshell mode, the Mac fully awake on power."""
+        return bool(self.lid_closed) and bool(self.external_displays)
 
 
 def parse_batt(text: str) -> tuple[str, int | None]:
@@ -51,6 +59,38 @@ def parse_lid(text: str) -> bool | None:
     """``ioreg -r -k AppleClamshellState``: True closed, False open, None when the machine has no lid or it is unread."""
     m = re.search(r'"AppleClamshellState"\s*=\s*(Yes|No)', text or "")
     return None if m is None else m.group(1) == "Yes"
+
+
+def parse_graphics(text: str) -> bool | None:
+    """``pmset -g systemstate``: whether "Graphics" is among the current capabilities (a display is drawn)."""
+    m = re.search(r"Capabilities are:\s*(.*)", text or "")
+    return None if m is None else "Graphics" in m.group(1).split()
+
+
+def parse_external_displays(text: str) -> int | None:
+    """``system_profiler SPDisplaysDataType -json``: how many listed displays are not the built-in one."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    count = 0
+    for gpu in data.get("SPDisplaysDataType") or []:
+        for display in gpu.get("spdisplays_ndrvs") or []:
+            if display.get("spdisplays_connection_type") != "spdisplays_internal":
+                count += 1
+    return count
+
+
+def parse_hid_idle_s(text: str) -> float | None:
+    """``ioreg -c IOHIDSystem``: seconds since the last keyboard, mouse or trackpad input (``HIDIdleTime``, ns)."""
+    m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', text or "")
+    return None if m is None else int(m.group(1)) / 1e9
+
+
+def hid_idle_s() -> float | None:
+    if sys.platform != "darwin":
+        return None
+    return parse_hid_idle_s(_run(["ioreg", "-c", "IOHIDSystem", "-d", "4"]))
 
 
 def thermal_name(level: int | None) -> str:
@@ -104,9 +144,13 @@ def read(*, fresh: bool = False) -> Power:
         power = Power(sleeps=False)
     else:
         source, charge = parse_batt(_run(["pmset", "-g", "batt"]))
-        power = Power(sleeps=True, source=source, charge=charge,
-                      lid_closed=parse_lid(_run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"])),
-                      thermal=thermal_name(_thermal_level()))
+        lid_closed = parse_lid(_run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"]))
+        # Displays only matter with the lid closed (clamshell mode); the listing takes a few tenths of a second.
+        external = (parse_external_displays(_run(["system_profiler", "SPDisplaysDataType", "-json"]))
+                    if lid_closed else None)
+        power = Power(sleeps=True, source=source, charge=charge, lid_closed=lid_closed,
+                      thermal=thermal_name(_thermal_level()),
+                      graphics=parse_graphics(_run(["pmset", "-g", "systemstate"])), external_displays=external)
     _cached = (now, power)
     return power
 

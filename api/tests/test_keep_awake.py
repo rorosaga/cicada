@@ -131,11 +131,13 @@ def test_the_status_says_it_in_one_state_and_plain_words(monkeypatch):
     monkeypatch.setattr(keep_awake, "available", lambda: True)
     on = {"v": False}
     monkeypatch.setattr(keep_awake, "switch_on", lambda _s: on["v"])
+    monkeypatch.setattr(keep_awake, "screen_off_on", lambda _s: True)
     monkeypatch.setattr(keep_awake, "_ready_words", lambda _s: "Stays awake from 02:50 until Sleep finishes")
     power = {"now": _mac()}
     monkeypatch.setattr(machine_power, "read", lambda **_: power["now"])
     snap = lambda: keep_awake.snapshot(object())  # noqa: E731
-    assert snap() == {"on": False, "state": "off", "level": "ok", "words": "Off", "until": None, "lines": []}
+    assert snap() == {"on": False, "state": "off", "level": "ok", "words": "Off", "until": None, "lines": [],
+                      "screen_off": True}
     on["v"] = True
     assert (snap()["state"], snap()["level"]) == ("ready", "ok")
     power["now"] = _mac(source=BATTERY, charge=80)
@@ -268,3 +270,80 @@ def test_a_fresh_hold_does_not_wait(monkeypatch):
     if keep_awake.available():
         assert keep_awake.apply(True, keep_awake.RUN)
         keep_awake.apply(False, keep_awake.RUN)
+# --- Clamshell mode with an external display (owner 2026-11-30) ---
+
+SP_EXTERNAL = ('{"SPDisplaysDataType": [{"spdisplays_ndrvs": [{"_name": "Color LCD", "spdisplays_connection_type": '
+               '"spdisplays_internal"}, {"_name": "Monitor-A", "spdisplays_online": "spdisplays_yes"}]}]}')
+
+
+def test_the_readings_clamshell_mode_rests_on():
+    assert machine_power.parse_graphics("Current System Capabilities are: CPU Graphics Audio Network") is True
+    assert machine_power.parse_graphics("Current System Capabilities are: CPU Network") is False
+    assert machine_power.parse_graphics("") is None
+    assert machine_power.parse_external_displays(SP_EXTERNAL) == 1
+    assert machine_power.parse_external_displays('{"SPDisplaysDataType": [{"spdisplays_ndrvs": [{"spdisplays_connection_type": "spdisplays_internal"}]}]}') == 0
+    assert machine_power.parse_external_displays("not json") is None
+    assert machine_power.parse_hid_idle_s('    | |   "HIDIdleTime" = 615000000000') == 615.0
+    assert machine_power.parse_hid_idle_s("") is None
+    assert _mac(lid_closed=True, external_displays=1).clamshell_display
+    assert not _mac(lid_closed=False, external_displays=1).clamshell_display
+    assert not _mac(lid_closed=True, external_displays=0).clamshell_display
+
+
+def test_the_screen_off_switch_is_on_unless_turned_off():
+    reg = _Reg()
+    assert sleep_run_prefs.load(reg).keep_awake_screen_off is True
+    sleep_run_prefs.write(reg, keep_awake_screen_off=False)
+    assert sleep_run_prefs.load(reg).keep_awake_screen_off is False
+    sleep_run_prefs.write(reg, keep_awake_screen_off=True)
+    assert sleep_run_prefs.load(reg).keep_awake_screen_off is True
+
+
+def test_the_screen_turns_off_only_in_clamshell_mode_while_held_and_idle(monkeypatch):
+    calls = []
+    real_run = subprocess.run
+
+    def run(argv, *a, **kw):
+        if argv[:2] == ["pmset", "displaysleepnow"]:
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0)
+        return real_run(argv, *a, **kw)
+
+    monkeypatch.setattr(keep_awake.subprocess, "run", run)
+    switch = {"on": True}
+    monkeypatch.setattr(keep_awake, "screen_off_on", lambda settings: switch["on"])
+    held = {"on": True}
+    monkeypatch.setattr(keep_awake, "holding", lambda run_id=None: held["on"])
+    clam = _mac(lid_closed=True, external_displays=1, graphics=True)
+
+    def off(power=clam, idle=700.0):
+        return keep_awake.screen_off_if_idle(None, power=power, idle_s=idle)
+
+    assert not off(idle=599), "ten minutes without input first"
+    assert not off(power=_mac(lid_closed=False, external_displays=1, graphics=True)), "the lid open: the person's screen"
+    assert not off(power=_mac(lid_closed=True, external_displays=0, graphics=False)), "no display to turn off"
+    assert not off(power=_mac(lid_closed=True, external_displays=1, graphics=False)), "already dark"
+    assert not off(power=_mac(source=BATTERY, lid_closed=True, external_displays=1, graphics=True))
+    held["on"] = False
+    assert not off(), "only while Caffeinate holds"
+    held["on"] = True
+    switch["on"] = False
+    assert not off(), "the person's switch off"
+    switch["on"] = True
+    assert calls == []
+    assert off() and calls == [["pmset", "displaysleepnow"]]
+    assert not off(idle=760), "once per stretch without input"
+    assert [e["event"] for e in keep_awake.events()][-1] == "screen_off"
+
+
+def test_the_status_says_clamshell_mode(monkeypatch):
+    monkeypatch.setattr(keep_awake, "switch_on", lambda settings: True)
+    monkeypatch.setattr(keep_awake, "screen_off_on", lambda settings: True)
+    monkeypatch.setattr(keep_awake, "available", lambda: True)
+    monkeypatch.setattr(keep_awake, "_ready_words", lambda settings: "Stays awake from 02:50 until Sleep finishes")
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac(lid_closed=True, external_displays=1, graphics=True))
+    snap = keep_awake.snapshot(object())
+    assert snap["lines"] == [keep_awake.CLAMSHELL_WORDS] and snap["screen_off"] is True
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    snap = keep_awake.snapshot(object())
+    assert snap["lines"] == [] and snap["screen_off"] is True

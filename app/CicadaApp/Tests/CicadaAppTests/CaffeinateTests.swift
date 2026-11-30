@@ -67,6 +67,8 @@ final class CaffeinatePopoverRenderTests: XCTestCase {
             ("off", CaffeinateStatus(on: false, state: "off", words: "Off")),
             ("ready", CaffeinateStatus(on: true, state: "ready", words: "Stays awake from 02:50 until Sleep finishes")),
             ("warn", CaffeinateStatus(on: true, state: "waits_power", level: "warn", words: "Lid closed: needs power")),
+            ("clamshell", CaffeinateStatus(on: true, state: "holding", words: "Keeping awake for Sleep",
+                                           lines: ["Lid closed, external display: fully awake"])),
         ]
         for (name, status) in states {
             let model = CaffeinateModel(fetch: { status }, write: { _ in })
@@ -130,5 +132,34 @@ final class CaffeinateMenuBarTests: XCTestCase {
         XCTAssertEqual(MenuBarManager.withCaffeinate("Cicada — Asleep", false), "Cicada — Asleep")
         XCTAssertEqual(MenuBarManager.withCaffeinate("Cicada — Asleep", true),
                        "Cicada — Asleep · keeping this Mac awake for Sleep")
+    }
+}
+
+/// G243, clamshell mode (owner 2026-11-30): the screen-off switch, on by default, written like the main one.
+@MainActor
+final class CaffeinateScreenOffTests: XCTestCase {
+    func testDecodesOnWhenAnOlderServerSaysNothing() throws {
+        let old = try JSONDecoder().decode(CaffeinateStatus.self, from: Data(#"{"on": true, "state": "ready"}"#.utf8))
+        XCTAssertTrue(old.screenOff)
+        let off = try JSONDecoder().decode(CaffeinateStatus.self, from: Data(#"{"on": true, "screenOff": false}"#.utf8))
+        XCTAssertFalse(off.screenOff)
+        XCTAssertEqual(SleepRunOptionsChange.keepAwakeScreenOff(false).body as? [String: Bool], ["keepAwakeScreenOff": false])
+    }
+
+    func testTheSwitchIsWrittenAndRolledBackOnFailure() async {
+        var server = CaffeinateStatus(on: true, state: "holding", screenOff: true)
+        var sent: [Bool] = []
+        let model = CaffeinateModel(fetch: { server }, write: { _ in },
+                                    writeScreenOff: { on in sent.append(on); server.screenOff = on })
+        await model.load()
+        await model.setScreenOff(false)
+        XCTAssertEqual(sent, [false])
+        XCTAssertEqual(model.status?.screenOff, false)
+        let failing = CaffeinateModel(fetch: { server }, write: { _ in },
+                                      writeScreenOff: { _ in throw URLError(.notConnectedToInternet) })
+        await failing.load()
+        await failing.setScreenOff(true)
+        XCTAssertEqual(failing.status?.screenOff, false, "rolled back")
+        XCTAssertTrue(failing.writeFailed)
     }
 }

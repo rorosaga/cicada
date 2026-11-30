@@ -28,6 +28,10 @@ id ``sleep-run``:
 
 * ``keep_awake`` — G243: off by default. While a run reads, the Mac does not sleep on power (``keep_awake``).
 
+* ``keep_awake_screen_off`` — G243 (owner 2026-11-30): ON unless the person turned it off. While Caffeinate holds with
+  the lid closed and an external display connected, the display is put to sleep after 10 minutes without input; the
+  Mac stays awake. Stored only as an explicit ``false``, like ``scheduled_use_plan``.
+
 A run snapshots all three when it starts, so a change applies to the next start or
 Continue and never to a run in flight.
 """
@@ -51,6 +55,7 @@ class RunOptions:
     spend_limit_usd: float | None = sleep_spend.DEFAULT_USD
     keep_awake: bool = False
     light_old_saves: bool = True
+    keep_awake_screen_off: bool = True
 
 
 def _entry(registry) -> dict:
@@ -77,6 +82,7 @@ def load(registry) -> RunOptions:
         spend_limit_usd=_spend_limit(e),
         keep_awake=e.get("keep_awake") is True,
         light_old_saves=_switch(e, "light_old_saves", default=True),
+        keep_awake_screen_off=_switch(e, "keep_awake_screen_off", default=True),
     )
 
 
@@ -104,7 +110,7 @@ def effective_batch_size(opts: RunOptions, settings) -> int:
 
 
 def write(registry, *, batch_size=..., continue_after_reset=..., reserve_pct=..., scheduled_use_plan=...,
-          spend_limit_usd=..., keep_awake=..., light_old_saves=...) -> None:
+          spend_limit_usd=..., keep_awake=..., light_old_saves=..., keep_awake_screen_off=...) -> None:
     """Persist the fields that were passed (``...`` leaves one alone; ``None``
     clears ``batch_size`` / ``reserve_pct`` and turns the spending limit off). Callers validate first."""
     if spend_limit_usd is not ...:
@@ -123,3 +129,6 @@ def write(registry, *, batch_size=..., continue_after_reset=..., reserve_pct=...
     if light_old_saves is not ...:
         # Stored both ways: an explicit off must outlive the default.
         registry.set_pref(PREF_KEY, "light_old_saves", bool(light_old_saves))
+    if keep_awake_screen_off is not ...:
+        # Stored both ways: an explicit off must outlive the default.
+        registry.set_pref(PREF_KEY, "keep_awake_screen_off", bool(keep_awake_screen_off))
