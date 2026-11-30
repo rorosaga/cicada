@@ -204,6 +204,12 @@ final class SleepViewModel {
     /// Fetched here so no file under Views/Sleep reaches `APIClient` itself (R-Z10, `RoomFeedTests`).
     private(set) var machines: [MachineStatus] = []
     private let fetchMachines: () async throws -> MachineStatusList
+    private let postUpdate: (String) async throws -> Void
+    /// The sentence of the last refused or failed press of Update, by device id, shown in that machine's detail until
+    /// its next press.
+    private(set) var updateProblems: [String: String] = [:]
+    /// Devices a press was just sent for, until a poll shows the press open (so the button reads "Updating…" at once).
+    private(set) var updatePressed: Set<String> = []
     /// G132 phase 2 — the memory's home: who runs consolidation, and moving it (`HomeStripModel`).
     let homeStrip: HomeStripModel
 
@@ -263,8 +269,10 @@ final class SleepViewModel {
         fetchPageChange: @escaping (SleepConsolidatedKey, String) async throws -> SleepPageChange = {
             try await APIClient.shared.fetchSleepPageChange($0, page: $1)
         },
-        homeStrip: HomeStripModel? = nil
+        homeStrip: HomeStripModel? = nil,
+        postUpdate: @escaping (String) async throws -> Void = { try await APIClient.shared.requestDeviceUpdate(id: $0) }
     ) {
+        self.postUpdate = postUpdate
         self.homeStrip = homeStrip ?? HomeStripModel()
         self.fetchConsolidated = fetchConsolidated
         self.fetchPageChange = fetchPageChange
@@ -604,8 +612,33 @@ final class SleepViewModel {
     /// `clearingProblem: false` on G229's 5 s poll while a machine syncs: a refused move's sentence stays its usual
     /// half-minute, never gone in five seconds.
     func loadMachines(clearingProblem: Bool = true) async {
-        if let list = try? await fetchMachines() { machines = list.devices }
+        if let list = try? await fetchMachines() {
+            machines = list.devices
+            // A press the poll now shows open (or whose machine is no longer behind) is the backend's to say.
+            updatePressed = updatePressed.filter { id in
+                guard let row = machines.first(where: { $0.id == id }) else { return false }
+                return row.updateRequestedAt == nil && row.updateState == .behind
+            }
+        }
         await homeStrip.load(clearingProblem: clearingProblem)   // the slow poll: a refusal's sentence goes once it answers
+    }
+
+    /// One press of Update on a computer that is behind: the backend keeps the press and the computer starts its own
+    /// updater at its next check-in. A refusal's sentence (`detail`) is shown as it came.
+    func requestUpdate(_ machine: MachineStatus) async {
+        guard let id = machine.deviceId, !updatePressed.contains(id) else { return }
+        updateProblems[id] = nil
+        do {
+            try await postUpdate(id)
+            updatePressed.insert(id)
+        } catch {
+            if case APIError.httpError(_, let raw) = error, let detail = MemoryCopyModel.detail(raw) {
+                updateProblems[id] = detail
+            } else {
+                updateProblems[id] = Copy.Machines.updateFailed
+            }
+        }
+        await loadMachines(clearingProblem: false)
     }
 
     /// A run's detail, cached by id and freshness key: a second open under the same key is a dictionary hit; a

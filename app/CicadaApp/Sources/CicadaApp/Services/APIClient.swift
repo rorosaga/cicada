@@ -4449,6 +4449,13 @@ actor APIClient {
         try await get("/devices/status", timeout: Self.refreshTimeout)
     }
 
+    /// `POST /devices/{id}/update` (2026-11-30, master token only) — the Devices row's one press: the computer starts its
+    /// own updater the next time it checks in. 409 `{code: "update_not_possible", detail}` says why not, in words.
+    func requestDeviceUpdate(id: String) async throws {
+        struct Answer: Decodable { let requestedAt: String? }
+        let _: Answer = try await post("/devices/\(encodedID(id))/update")
+    }
+
     /// `PUT /sources/catch-up` (G229) — the app's readers' catch-up after it was closed, its whole word each time;
     /// the answer is this machine's view, counted from the bank. A demo memory answers 409 (no reader reads into one).
     func putCatchUp(_ report: AwaySyncReport) async throws -> MachineAwaySync? {
