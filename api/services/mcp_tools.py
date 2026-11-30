@@ -4042,6 +4042,23 @@ def _match_milestone(rows, wanted: str):
     return None
 
 
+def github(ctx: ToolContext, op: str, repo: str = "", path: str = "", ref: str = "", number=None,
+           state: str = "open", page=None) -> str:
+    """``cicada_github`` (G252): an agent reads the person's GitHub through their connection, read-only, every call
+    logged (`github_access`). GitHub's words are data: the reply fences them."""
+    from api.services import github_access
+
+    door = "remote" if ctx.connector_id else ctx.read_surface
+    try:
+        result = _run_async(lambda: github_access.read(
+            ctx.memory_path(), str(op or ""), repo=str(repo or ""), path=str(path or ""), ref=str(ref or ""),
+            number=number, state=str(state or "open"), page=page, door=door, harness=ctx.harness or "",
+            session=ctx.session_id or ""))
+    except github_access.AccessError as exc:
+        return Reply(exc.words, code="refused")
+    return Reply.framed([("own", result.head + "\n\n"), ("data", result.body)])
+
+
 def _run_async(coro_fn):
     """Run one coroutine to its end from a tool body (a worker thread of the home, or a stdio process)."""
     import asyncio

@@ -70,6 +70,24 @@ class RepoLists(CamelModel):
     starred: list[RepoRow] = []
 
 
+class AccessEntry(CamelModel):
+    """One line of what an agent read of the person's GitHub (G252): never what was read."""
+    at: str
+    door: str = ""
+    harness: str = ""
+    session: str = ""
+    repo: str = ""
+    op: str
+    target: str = ""
+    outcome: str
+    bytes: int = 0
+
+
+class AccessLog(CamelModel):
+    entries: list[AccessEntry] = []
+    keep_days: int
+
+
 class RepoProjectRequest(CamelModel):
     full_name: str
     #: The project page to link (or unlink); absent, a new project is made in the person's list, named after it.
@@ -279,6 +297,22 @@ async def connect_cancel():
 
 
 # --- the lists ------------------------------------------------------------------------------------------------------
+
+
+@router.get("/sources/github/access", response_model=AccessLog)
+async def access_log(limit: int = 200):
+    """What agents read of the person's GitHub through Cicada, newest first (G252; `github_access`'s log, outside every
+    bank). Readable whether or not GitHub is connected: it is the person's record, kept after a Disconnect."""
+    from api.services import github_access
+
+    rows = await asyncio.to_thread(github_access.read_log, max(1, min(limit, 2000)))
+    entries = []
+    for r in rows:
+        try:
+            entries.append(AccessEntry(**{k: r[k] for k in AccessEntry.model_fields if k in r}))
+        except (TypeError, ValueError):
+            continue
+    return AccessLog(entries=entries, keep_days=github_access.KEEP_DAYS)
 
 
 @router.get("/sources/github/repos", response_model=RepoLists)

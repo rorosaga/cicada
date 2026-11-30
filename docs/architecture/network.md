@@ -707,6 +707,28 @@ device flow. Then: **Create GitHub App** → on the app's settings page tick **E
 **Client ID** and the app's slug (its public page is `github.com/apps/<slug>`) into `github_auth.CLIENT_ID` and
 `APP_SLUG`. There is no secret to make or ship; the private key GitHub offers is never needed.
 
+**Agents read GitHub through the connection (G252, owner 2026-11-30: "if i have my github connected with my account,
+agents should be able to clone repos, test things, look at things etc.").** `cicada_github` (`github_access`) lets an
+agent list the person's repositories and stars (from the last sync, no request) and, for one repository, list a folder
+(`contents/<path>`), read a file (`contents/<path>`, base64, text only, the first 60,000 characters), list issues or
+pull requests (30 a page; GitHub's issue list minus its pull requests) and read one issue or pull request with its
+comments and, for a pull request, its changed files and their patches (24,000 characters of patch in all). Every request
+is a `GET` through `github.TRANSPORT` above (the same host, guard, 4 s and 512 KB), with the person's token when
+connected and none otherwise, so a public repository reads either way; nothing writes to GitHub. **The backend runs it:**
+the stdio server sends every call to this computer's own backend (`_client_tool(local=True)`), because GitHub rotates
+the refresh token on every renewal and two processes renewing at once would sign the person out. A path with `..`, a
+ref outside `[A-Za-z0-9._/-]` and anything that is not `owner/name` are refused before a request. **Permissions:**
+issues and pull requests need the app's *Issues* and *Pull requests* read; until its owner adds them on GitHub and the
+person accepts them on their installation, a private repository's issues answer 403 "Resource not accessible by
+integration", said as that missing permission, never as a refused sign-in. **The access log:** every call, answered or
+refused, appends one line to `$CICADA_HOME/github/access.jsonl` (0600, outside every bank and git, 30 days): the time,
+the door, the harness, the session id, the repository, the operation, its target (a path in the repository or a
+number), the outcome (`read`, `not_found`, `no_permission`, `bad_request`, `rate_limited`, `signed_out`, `too_large`,
+`binary`, `unreachable`, `failed`) and the bytes GitHub sent — never a word of what was read. `GET
+/sources/github/access?limit=` and `cicada github access` show it; Disconnect keeps it. Local doors only for now
+(`catalog.NEVER_REMOTE`): which remote scope may read a private repository's code is the owner's to decide. Clones and
+test runs are the next slices (G252).
+
 **47a amended — one-to-one chats only, each with the other person's consent (owner, 2026-10-28).** Telegram's terms, read the same day: API Terms §1.5 — "you are prohibited from using, accessing or aggregating data obtained from the Telegram platform to train … or otherwise engage in the development, enhancement or deployment of artificial intelligence, machine learning models" — and telegram.org/tos/content-licensing, "Large Language Models and AI": "Telegram firmly prohibits the scraping, indexing, harvesting, aggregation or use of data obtained from its platform to train, fine-tune, validate or otherwise engage in the development, enhancement, benchmarking or deployment of artificial intelligence, machine learning models and similar technologies. Exceptions may be granted in instances where all relevant users individually provide explicit, informed, affirmative and continued consent that is strictly limited to the specific content and chat, channel, or non-global context window for which it was requested." Sleep reads a sitting with a model, so the owner chose "1:1 with consent": group chats and channels are never offered and the backend refuses them; ticking a one-to-one chat needs the person to confirm, per chat and in plain words, that the other person agreed — explicitly, knowing what it means, for that chat only — said to be the person's responsibility, which Cicada cannot verify; the confirmation is kept with its date outside every bank (`$CICADA_HOME/telegram/consents.json`, 0600, a chat id and a time); unticking withdraws it and stops the reading. **Revisit** if Telegram grants Cicada an exception or changes those terms.
 
 **How 47a is built.** `telegram_port` is the one seam to Telegram (plain values out, a fake in every test): Telethon v1

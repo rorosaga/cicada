@@ -14,7 +14,10 @@ AFTER = 73_956
 #: ask to follow it, at its shortest (546 characters). The 5% had been spent by then, and the longest descriptions left
 #: belong to areas other sessions own.
 FOLLOW_CHAT = 546
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT
+#: Raised with a reason (2026-11-30): G252's `cicada_github`, the owner's ask that agents read the repositories, issues
+#: and pull requests of the GitHub he connected; one tool for all seven reads rather than seven (800 characters).
+GITHUB = 800
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB
 
 
 def test_the_tool_list_stays_small():

@@ -763,6 +763,8 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_export_requests": (OUTSIDE, None),
     # G251: one chat-follow question in the inbox and the follow state, committed alone, in one hold.
     "cicada_follow_chat": (ADMITTED, "follow_chat"),
+    # G252: reads the person's GitHub; writes only its access log outside every bank (and a renewed token, the backend's).
+    "cicada_github": (OUTSIDE, None),
     **{t: (NONE, None) for t in (
         "cicada_handshake", "cicada_recall", "cicada_recall_detail", "cicada_open_hub", "cicada_get_perspective",
         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources", "cicada_ask",
