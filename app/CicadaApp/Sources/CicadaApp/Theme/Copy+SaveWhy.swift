@@ -209,7 +209,4 @@ extension Copy {
     static func waitingForSleep(_ n: Int) -> String {
         "\(UsageFormat.count(n)) conversation\(n == 1 ? "" : "s") waiting for Sleep"
     }
-    static func menuBarInboxLine(_ n: Int) -> String {
-        n == 0 ? "No questions waiting" : questionsWaiting(n)
-    }
 }

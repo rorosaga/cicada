@@ -551,7 +551,7 @@ menu commands in `Support/FindCommands.swift` (`HiddenShortcutLintTests`); ⌘, 
 `Support/ShellCommands.swift`. Track P's audit removed the global Sleep button, because a cycle starts from the Sleep
 page's one Consolidate control (G125 R10) or the menu-bar bookworm.
 **One intake (Track I, spec decision 13).** Every way a file arrives — a drop anywhere on the
-window, the Dock icon, File → Import Chats or Files… (⌘⇧I), the menu-bar worm's *Import Chats or Files…* (both
+window, the Dock icon, File → Import Chats or Files… (⌘⇧I), the menu-bar worm's *More ▸ Import Chats or Files…* (both
 *Import…* / *Import a file…* until CIC8, 2026-10-29: every door says one thing), an empty state,
 each `+` chat tile, the Sleep room's worm — goes through one `IntakeRouter`: sniff (`POST /intake/sniff`, stages nothing) →
 preview (counts, date range, new · grew · already here, skipped files by name, *Into* a memory) →
@@ -1951,7 +1951,9 @@ a fake presenter and front app, and a source guard that the panel never makes it
 Shots (a scratch, separately identified app copy, Notes brought forward on the verify Mac; window-only captures):
 `~/cicada-verify-evidence/g231-notch/app/` and `~/cicada-verify-evidence/g231-notch-b/app/`.
 
-**Bookmarks in the menu bar (G191 v3).** The status menu's **Bookmarks…** (⌘B) opens `BookmarkHistoryController`, a
+**The menu bar menu (owner 2026-11-30: "shows the options that are actually used and looks good").** `MenuBarManager.rebuildMenu`, top to bottom: the status block, then the traces block while traces record (G218), then *Keep this Mac awake* ▸ (G243, always_on's items through the `keepAwakeItems` slot, between separators), then the four things used most, then *More* ▸ and Quit. In the status block, the mood line carries the worm's current sprite and opens the Sleep page (`onOpenSleepPage`, `AppRouter.showPage`). Under it is one quiet caption, "Slept 2 hours ago · next Tomorrow, 3:00 AM" (`sleepTimesLine`, the day in `RelativeDay`'s words, DR-58), followed by Caffeinate's Sleep-hold line and the export reminders. The four actions are *Open Cicada* ⌘O, *Find in Memory…* ⌘K (the app's palette, `AppRouter.requestPalette`), the Sleep door's run item ⌘R, and *Save Link from Clipboard* ⌘S. *More* holds *Import Chats or Files…* ⌘I, *Bookmarks…* ⌘B, *Questions waiting (N)…* (opens Home, where the questions live) and the developer-only ask-why previews. The export reminders, the traces block and the keep-awake group are rebuilt as the menu opens (`refreshLiveItems`), anchored on the separator that closes the status block. The app keeps no record of menu clicks, so the order follows the owner's habits.
+
+**Bookmarks in the menu bar (G191 v3).** The status menu's **More ▸ Bookmarks…** (⌘B) opens `BookmarkHistoryController`, a
 Maccy-like panel under the status item (borderless, key without activating the app, closed by Esc, a click elsewhere or
 opening a row): a search field, then every bookmark (`origin` `<browser>-bookmark`) from the Store's `sources`
 snapshot — warm, no new fetch — newest saved first (`lastSavedAt`, a re-save moving it up), the first 300 shown and

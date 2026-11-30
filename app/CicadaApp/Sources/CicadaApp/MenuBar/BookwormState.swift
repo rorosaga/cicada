@@ -232,7 +232,7 @@ func activeStage(completed: Int) -> Int {
 /// is unit-testable. Precedence (highest wins):
 /// sleeping > error > digesting > hungry > curious > happy > awake.
 /// `.curious` is "conversations wait for Sleep" (owner 2026-10-19), never the inbox: the inbox keeps its count in words
-/// in the menu (`Copy.menuBarInboxLine`).
+/// in the menu (`Copy.MenuBar.questionsItem`).
 func deriveBookwormState(
     _ s: StatusSnapshot,
     justFinishedAt: Date?,
