@@ -88,6 +88,7 @@ GATED = {
     ("POST", "/sources/chat-follow/{key}/chat"): "/sources/chat-follow/whatsapp:zed/chat",
     ("POST", "/sources/chat-follow/{key}/unmatched"): "/sources/chat-follow/whatsapp:zed/unmatched",
     ("POST", "/sources/chat-follow/{key}/stop"): "/sources/chat-follow/whatsapp:zed/stop",
+    ("POST", "/sources/chat-follow/{key}/extend"): "/sources/chat-follow/whatsapp:zed/extend",
     ("PUT", "/sources/chat-follow/allow-all"): "/sources/chat-follow/allow-all",
     ("POST", "/sources/telegram/qr"): "/sources/telegram/qr",
     ("POST", "/sources/telegram/connect"): "/sources/telegram/connect",

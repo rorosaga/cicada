@@ -13,8 +13,18 @@ extension Copy {
         static let stateFollowing = "Following"
         static let stateDeclined = "Not now"
         static let stoppedByYou = "You stopped it"
-        static let stoppedQuiet = "Stopped: quiet for a week"
         static let stoppedUnticked = "Stopped: you unticked the chat"
+        static let ended = "Ended"
+        static func endedOn(_ day: String) -> String { "Ended \(day)" }
+        // "Following · 5 days left": for how long, said by what is left, or the date the person picked, or always.
+        static let followingAlways = "Following · always"
+        static func followingUntil(_ day: String) -> String { "Following · until \(day)" }
+        static func followingDaysLeft(_ days: Int) -> String {
+            days == 1 ? "Following · 1 day left" : "Following · \(days) days left"
+        }
+        static let followingEndsToday = "Following · ends today"
+        static let extend = "Extend"
+        static let extendHelp = "Follow this chat for longer"
         static let stoppedOther = "Stopped"
 
         static func whySaid(name: String, source: String) -> String { "You mentioned \(name) on \(source)" }
@@ -50,8 +60,8 @@ extension Copy {
         // Allow all.
         static let allowAllTitle = "Read chats without asking"
         static let allowAllHelp = "Dangerous. When a conversation is about someone you message here, Cicada reads that "
-            + "chat without asking you first: two weeks back, then every new message, until it has been quiet for a "
-            + "week. It reads other people's messages without their having agreed. Each one is listed here, and you "
+            + "chat without asking you first: two weeks back, then every new message, for a "
+            + "week (you can extend it). It reads other people's messages without their having agreed. Each one is listed here, and you "
             + "can stop it any time."
         static let allowAllOnLine = "On: Cicada reads the chats it would have asked about, and lists them here."
         static let allowAllConfirmTitle = "Read chats without asking?"
@@ -61,5 +71,37 @@ extension Copy {
             + "already read stays."
         static let telegramAsksFirst = "Telegram always asks first: its terms need the other person to agree to each chat."
         static let allowAllFailed = "Couldn't change this. Try again."
+    }
+
+    /// G251 — the question to follow a chat, as the Inbox card and the notch say it. The question's own words and the
+    /// server's options come from the backend; what is here is only what the surfaces add.
+    enum ChatFollowAsk {
+        /// The notch, after an answer: a check and one line, by the option's key.
+        static let notedTitle = "Noted"
+        static func notedLine(_ key: String) -> String {
+            switch key {
+            case "yes", "today", "week", "month", "until", "always": "Cicada will look for the chat."
+            case "never": "Cicada won't ask about this chat again."
+            default: "Cicada may ask again in a week."
+            }
+        }
+        static let failedTitle = "That didn't go through"
+        static let failedLine = "The question is still in your Inbox."
+        static let failed = "That didn't go through. Try again."
+        static let working = "Saving your answer…"
+        static let detailsHelp = "What Cicada reads, and for how long"
+        static let follow = "Follow"
+        static let lengthToday = "Today"
+        static let lengthWeek = "1 week"
+        static let lengthMonth = "1 month"
+        static let lengthAlways = "Always"
+        static let lengthUntil = "Until…"
+        static let followFor = "Follow for"
+        static let back = "Back"
+        static let untilTitle = "Until"
+        static let confirmUntil = "Follow until then"
+        static let extendUntil = "Extend until then"
+        static let earlierDay = "Earlier day"
+        static let laterDay = "Later day"
     }
 }

@@ -5627,4 +5627,17 @@ extension APIClient: ChatFollowAPI {
     func setFollowAllowAll(source: String, on: Bool) async throws -> ChatFollowAnswer {
         try await put("/sources/chat-follow/allow-all", body: ["source": source, "on": on])
     }
+
+    /// G251 — the person's answer to a `chat_follow` question: `{action: "resolve", optionKey}` (and `answer`, the end
+    /// time, for Today and Until), never `via: agent`.
+    func answerChatFollow(id: String, optionKey: String, until: String?) async throws {
+        try await post("/inbox/\(encodedID(id))/resolve", body: ChatFollowAnswerBody.make(optionKey: optionKey, until: until))
+    }
+
+    /// `POST /sources/chat-follow/{key}/extend` — a new end for a follow, by the question's lengths.
+    func extendFollow(key: String, length: String, until: String?) async throws -> ChatFollowAnswer {
+        var body: [String: Any] = ["duration": length]
+        if let until, !until.isEmpty { body["until"] = until }
+        return try await post(Self.provenancePath("/sources/chat-follow", key, "/extend"), body: body)
+    }
 }

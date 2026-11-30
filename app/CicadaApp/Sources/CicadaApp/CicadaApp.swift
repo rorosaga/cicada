@@ -150,6 +150,10 @@ struct CicadaApp: App {
     /// G251 — the chats Cicada follows on the person's yes: the app finds each one in these three readers' lists, reads
     /// back two weeks, and lists what is followed on their pages.
     @State private var chatFollow: ChatFollowModel
+    /// G251 — a `chat_follow` question offered once in the notch (the Inbox card stays answerable); the controller is
+    /// held here because the center keeps its presenter weakly.
+    @State private var chatFollowOffer = ChatFollowOfferCenter()
+    @State private var chatFollowOfferPanel = ChatFollowOfferPanelController()
     /// G218 — activity traces: off until the person agrees to the consent sheet; then the app captures and This Mac's
     /// backend keeps them sealed outside every bank. Never on a server connection.
     @State private var traceRecorder = TraceRecorder.live()
@@ -430,10 +434,12 @@ struct CicadaApp: App {
             // Owner decision 5 (2026-10-16) — the new memory's bookmarks, past its own "what was synced".
             Task { await browserWatcher.bankChanged() }
         }
-        // G251 — the inbox moved (the person answered a question, SSE delivered a new one): look for the chat of any
-        // request they said yes to. The model keeps a few seconds between looks.
-        .onChange(of: store.inbox.value?.count) { _, _ in
+        // G251 — the inbox's chat questions moved (the person answered one, SSE delivered a new one): look for the
+        // chat of any request they said yes to, and offer a new question once in the notch. The model keeps a few
+        // seconds between looks.
+        .onChange(of: store.visibleInbox.filter { $0.kind == .chatFollow }.map(\.id), initial: true) { _, _ in
             Task { await chatFollow.refresh(gap: .seconds(10)) }
+            chatFollowOffer.observe(store.visibleInbox.compactMap(ChatFollowOfferItem.init), bank: store.bank)
         }
         .onAppear { launch() }
     }
@@ -609,6 +615,38 @@ struct CicadaApp: App {
             }
         }
         connectSuggest.start()
+        startChatFollowOffer()
+    }
+
+    /// G251 — the notch's follow offer: the active memory's chat questions, the same readiness as the connect offer,
+    /// the person's answer posted as theirs. After `connectSuggest.yields(to:)`, so the ask-why question's one hook
+    /// reaches both voices; it waits while either has the notch, and the connect offer waits while it shows.
+    private func startChatFollowOffer() {
+        chatFollowOffer.attach(presenter: chatFollowOfferPanel)
+        chatFollowOffer.isReady = { [connectSuggest] in
+            connectSuggest.memoryKnown() && connectSuggest.setUp() && !connectSuggest.isDemo()
+        }
+        chatFollowOffer.notchBusy = { [saveWhy, connectSuggest] in saveWhy.isShowing || connectSuggest.state != nil }
+        chatFollowOffer.answer = { [chatFollow] id, key, until in
+            await chatFollow.answerQuestion(id: id, optionKey: key, until: until)
+        }
+        chatFollowOffer.answered = { [store] _, _ in await store.refresh([.inbox]) }
+        // The title says the first name when no other person's page begins with it (the notch has little room).
+        chatFollowOffer.firstName = { [store] item in
+            let others = (store.graph.value?.nodes ?? []).filter { $0.type == .person && !$0.isFacet && $0.id != item.entityId }
+            return ChatFollowOfferItem.uniqueFirstName(item.name, others: others.map(\.name))
+        }
+        // The picture: the chat's own when the chat list names one chat for them, else their page's (a Contacts photo,
+        // an upload), else initials. Local pictures only: the chat list's, or the backend's own copy.
+        chatFollowOffer.picture = { [store, chatFollow] item in
+            if let data = await chatFollow.chatPicture(forKey: item.followKey), let image = NSImage(data: data) { return image }
+            guard let ref = store.picture(for: item.entityId), let raw = ref.url, ref.source != .initials, ref.source != .logo,
+                  let url = PictureURL.parse(raw) else { return nil }
+            return await PictureStore.shared.image(url, bank: store.bank)
+        }
+        chatFollowOffer.yields(to: saveWhy)
+        let before = connectSuggest.saveWhyOpen
+        connectSuggest.saveWhyOpen = { [chatFollowOffer] in before() || chatFollowOffer.isShowing }
     }
 
     /// Which of this Mac's readers are on, by channel — the Sources page's own reading (`SourcesPageView.localReaders`),

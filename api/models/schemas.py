@@ -3288,6 +3288,12 @@ class InboxItem(CamelModel):
     # subsection can filter `GET /inbox`'s result without a new endpoint.
     # Null for every other kind.
     channel: Optional[str] = None
+    # G251 — a `chat_follow` question: which chat service it is about (`whatsapp` | `imessage` | `telegram`, the app
+    # draws that service's logo) and the sentence behind its "?". Null for every other kind.
+    chat_source: Optional[str] = None
+    details: Optional[str] = None
+    # The Yes button's own title: "Follow", or "Follow, they agreed" for Telegram, whose consent stays explicit in it.
+    yes_label: Optional[str] = None
     remind_after: Optional[str] = None
     updated_date: Optional[str] = None
     # clarification/merge extras (only populated for those kinds)

@@ -35,6 +35,7 @@ extension Copy {
             case .pageEdit: "Changes an agent proposed to a page's words. Apply each one, or dismiss it."
             case .agentRequest: "Things an agent needs you to do."
             case .sensitive: "Conversations that may hold a password, a card or an ID number."
+            case .chatFollow: "Chats you were talking about, if Cicada may read them while they matter."
             case .unknown: "Questions from a newer version of Cicada."
             }
         }

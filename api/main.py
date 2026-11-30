@@ -372,7 +372,7 @@ async def lifespan(app: FastAPI):
 
     scheduler.add_job(source_polls.scheduled_poll, "interval", hours=source_polls.SCHEDULE_HOURS, id="source-polls",
                       replace_existing=True)
-    # G251: a followed chat stops after a week of quiet, or once the person unticked it elsewhere; hourly.
+    # G251: a followed chat ends when the time the person granted has passed, or once they unticked it elsewhere; hourly.
     from api.services import chat_follow
 
     scheduler.add_job(chat_follow.scheduled_tend, "interval", hours=1, id="chat-follow-tend", replace_existing=True)

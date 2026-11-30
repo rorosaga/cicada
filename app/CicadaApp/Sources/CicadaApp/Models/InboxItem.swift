@@ -27,6 +27,10 @@ enum InboxKind: String, Codable {
     case agentRequest = "agent_request"
     // G235: the one review of what may be sensitive. Drawn as a card above the questions, the person's alone.
     case sensitive
+    // G251: "Read your WhatsApp chat with <name>?" — the person's alone to answer, in the app. Drawn as a card above
+    // the questions (`ChatFollowCard`), offered once in the notch (`ChatFollowOfferCenter`). The server's options
+    // (`yes`, `not_now`, `never`) are the buttons.
+    case chatFollow = "chat_follow"
     // Forward-compat fallback (matches `EntityType`/`Epistemic`/`SourceTrust`'s
     // existing pattern in this codebase). Before this, an unrecognized raw
     // value threw `DecodingError.dataCorrupted` out of `InboxItem.init(from:)`,
@@ -57,6 +61,7 @@ enum InboxKind: String, Codable {
         case .pageEdit: "Page edit"
         case .agentRequest: "Agent request"
         case .sensitive: "May be sensitive"
+        case .chatFollow: "Follow a chat"
         case .unknown: "Update available"
         }
     }
@@ -75,6 +80,7 @@ enum InboxKind: String, Codable {
         case .pageEdit: "Proposed page edits"
         case .agentRequest: "Agent requests"
         case .sensitive: "May be sensitive"
+        case .chatFollow: "Chats to follow"
         case .unknown: "Other questions"
         }
     }
@@ -93,6 +99,7 @@ enum InboxKind: String, Codable {
         case .pageEdit: "pencil"
         case .agentRequest: "person.crop.circle.badge.questionmark"
         case .sensitive: "lock"
+        case .chatFollow: "bubble.left.and.bubble.right"
         case .unknown: "questionmark.circle"
         }
     }
@@ -587,6 +594,13 @@ struct InboxItem: Identifiable, Codable {
     /// 2026-11-24 — who asked, for the card's one quiet line (`InboxAskedLine`); the day is `createdDate`. nil when the
     /// record says nothing (and from an older server or cache): the line then says only when, or nothing.
     var askedBy: InboxAskedBy? = nil
+    /// G251 — a `chat_follow` question: which chat service it is about (`whatsapp`, `imessage`, `telegram`: the notch and
+    /// the card draw that service's logo) and the sentence behind its "?". nil on every other kind, and from an older
+    /// server or cache.
+    var chatSource: String? = nil
+    var details: String? = nil
+    /// The Yes button's own title: "Follow", or "Follow, they agreed" for Telegram, whose consent stays explicit in it.
+    var yesLabel: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, kind, requiredInput, status, priority
@@ -597,7 +611,7 @@ struct InboxItem: Identifiable, Codable {
         case extractorConfidence, extractorModel, recommendedKey, informational, checks
         case subject, fold, request, rows, review, spokenQuestion, spokenReason, sensitiveRows, replaced
         case chain, chainQuestion, chainReason, chainPairs
-        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, otherSubject, askedBy
+        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, otherSubject, askedBy, chatSource, details, yesLabel
     }
 
     init(from decoder: Decoder) throws {
@@ -670,12 +684,15 @@ struct InboxItem: Identifiable, Codable {
         orderIndex = (try? c.decodeIfPresent(Int.self, forKey: .orderIndex)) ?? nil
         otherSubject = (try? c.decodeIfPresent(InboxSubject.self, forKey: .otherSubject)) ?? nil
         askedBy = (try? c.decodeIfPresent(InboxAskedBy.self, forKey: .askedBy)) ?? nil
+        chatSource = (try? c.decodeIfPresent(String.self, forKey: .chatSource)) ?? nil
+        details = (try? c.decodeIfPresent(String.self, forKey: .details)) ?? nil
+        yesLabel = (try? c.decodeIfPresent(String.self, forKey: .yesLabel)) ?? nil
     }
 
     /// G61 — the one grouped "Confirm N links" review, drawn as its own card above the questions.
     var isWhereToCheckReview: Bool { asks == "sources" && review && !(rows ?? []).isEmpty }
-    /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review).
-    var isTopCard: Bool { kind == .agentRequest || kind == .sensitive || isWhereToCheckReview }
+    /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review, G251's chat to follow).
+    var isTopCard: Bool { kind == .agentRequest || kind == .sensitive || kind == .chatFollow || isWhereToCheckReview }
 
     /// Display name for the card header, falling back to the title when no
     /// entity name is attached (pure clarification with no entity yet).

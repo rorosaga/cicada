@@ -33,20 +33,28 @@ struct ChatFollowRow: Decodable, Equatable, Identifiable, Sendable {
     var lastMessageAt: String?
     var messages: Int?
     var stoppedAt: String?
-    /// `person`, `quiet` or `unticked`.
+    /// `person`, `ended` (the time granted ran out) or `unticked`.
     var stoppedWhy: String?
+    /// How long the person granted (`today`, `week`, `month`, `until`, `always`) and when it ends (nil for always).
+    var length: String?
+    var until: String?
 
     var id: String { key }
 
     enum CodingKeys: String, CodingKey {
         case key, source, label, page, name, names, state, why, reason, episode, raisedAt, decidedAt, decidedBy
         case conversation, since, readsFrom, lastMentioned, lastMessageAt, messages, stoppedAt, stoppedWhy
+        case length = "duration", until
     }
 
     init(key: String, source: String, label: String = "", page: String = "", name: String? = nil, names: [String] = [],
          state: String = "asked", why: String? = nil, reason: String? = nil, episode: String? = nil,
          since: String? = nil, readsFrom: String? = nil, lastMessageAt: String? = nil, messages: Int? = nil,
-         stoppedWhy: String? = nil, decidedBy: String? = nil, conversation: String? = nil) {
+         stoppedWhy: String? = nil, decidedBy: String? = nil, conversation: String? = nil, length: String? = nil,
+         until: String? = nil, stoppedAt: String? = nil) {
+        self.length = length
+        self.until = until
+        self.stoppedAt = stoppedAt
         self.key = key
         self.source = source
         self.label = label
@@ -89,6 +97,8 @@ struct ChatFollowRow: Decodable, Equatable, Identifiable, Sendable {
         messages = c.lenient(.messages)
         stoppedAt = c.lenient(.stoppedAt)
         stoppedWhy = c.lenient(.stoppedWhy)
+        length = c.lenient(.length)
+        until = c.lenient(.until)
     }
 
     /// The person's name as the request carries it.
@@ -123,6 +133,23 @@ protocol ChatFollowAPI: Sendable {
     func followUnmatched(key: String) async throws -> ChatFollowAnswer
     func stopFollow(key: String) async throws -> ChatFollowAnswer
     func setFollowAllowAll(source: String, on: Bool) async throws -> ChatFollowAnswer
+    /// `POST /sources/chat-follow/{key}/extend` — a new end for a follow, by the question's own lengths; `until` is the
+    /// end the app sends for `today` and `until` (ISO 8601 with an offset).
+    func extendFollow(key: String, length: String, until: String?) async throws -> ChatFollowAnswer
+    /// `POST /inbox/{id}/resolve` — the person's answer to a `chat_follow` question, by the server's own option key;
+    /// `until` is the end for `today` and `until`, sent as `answer`.
+    func answerChatFollow(id: String, optionKey: String, until: String?) async throws
+}
+
+/// The body of the person's answer to a `chat_follow` question (G251). Only the person may give it, in the app: it
+/// carries no `via`, no `quote`, no `relayedBy` and no session, which is what the backend reads as an agent's or a
+/// relayed answer and refuses (403).
+enum ChatFollowAnswerBody {
+    static func make(optionKey: String, until: String? = nil) -> [String: String] {
+        var body = ["action": "resolve", "optionKey": optionKey]
+        if let until, !until.isEmpty { body["answer"] = until }
+        return body
+    }
 }
 
 // MARK: - The match
@@ -213,17 +240,33 @@ enum ChatFollowText {
         case "asked": return Copy.ChatFollow.stateAsked
         case "approved": return unavailable ?? Copy.ChatFollow.stateLooking
         case "no_chat": return unavailable ?? Copy.ChatFollow.stateNoChat
-        case "following": return Copy.ChatFollow.stateFollowing
         case "declined": return Copy.ChatFollow.stateDeclined
-        case "stopped": return stopped(row.stoppedWhy)
+        case "following": return following(row)
+        case "stopped": return stopped(row.stoppedWhy, at: day(row.stoppedAt))
         default: return row.state
         }
     }
 
-    static func stopped(_ why: String?) -> String {
+    /// "Following · 5 days left", "Following · until Dec 24" (a date the person picked), "Following · always".
+    static func following(_ row: ChatFollowRow, now: Date = .now, calendar: Calendar = .current) -> String {
+        guard row.length != "always", let end = date(row.until) else {
+            return row.length == "always" ? Copy.ChatFollow.followingAlways : Copy.ChatFollow.stateFollowing
+        }
+        if row.length == "until" {
+            return Copy.ChatFollow.followingUntil(end.formatted(.dateTime.month(.abbreviated).day()))
+        }
+        let left = end.timeIntervalSince(now)
+        if left <= 0 || left < 86_400 { return Copy.ChatFollow.followingEndsToday }
+        return Copy.ChatFollow.followingDaysLeft(Int((left / 86_400).rounded(.up)))
+    }
+
+    /// Whether a follow's time can still be given more: it goes on, or waits for its chat.
+    static func canExtend(_ row: ChatFollowRow) -> Bool { canStop(row) }
+
+    static func stopped(_ why: String?, at day: String? = nil) -> String {
         switch why {
         case "person": Copy.ChatFollow.stoppedByYou
-        case "quiet": Copy.ChatFollow.stoppedQuiet
+        case "ended": day.map(Copy.ChatFollow.endedOn) ?? Copy.ChatFollow.ended
         case "unticked": Copy.ChatFollow.stoppedUnticked
         default: Copy.ChatFollow.stoppedOther
         }

@@ -90,6 +90,7 @@ struct InboxPage: View {
                                   InboxTopCards(requests: viewModel.agentRequests,
                                                 reviews: viewModel.whereToCheckReviews,
                                                 sensitive: viewModel.sensitiveReviews,
+                                                chatFollow: viewModel.chatFollowQuestions,
                                                 answer: { item, resolution in viewModel.answer(item, resolution) },
                                                 openPage: { router.routeToClustersEntity($0) })
                                   // Say it once: under All each kind's group carries its own review.

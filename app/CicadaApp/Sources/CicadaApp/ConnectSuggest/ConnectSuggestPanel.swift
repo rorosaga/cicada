@@ -16,16 +16,22 @@ final class ConnectSuggestHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// G231 — the live presenter. The same notch as the ask-why question (`SaveWhyNotch`, `SaveWhyNotchShape`, the notch
-/// tokens; DESIGN_RULES §9 2026-11-03): a borderless non-activating panel one level above the menu bar, on every Space
-/// and over full screen, shown with `orderFrontRegardless`, on the screen of the app in front.
+/// G231 — the notch's window, shared by every offer that drops from it without a field (the connect offer, and G251's
+/// "follow this chat?"): a borderless non-activating panel one level above the menu bar, on every Space and over full
+/// screen, shown with `orderFrontRegardless`, on the screen of the app in front, never key. The same notch as the
+/// ask-why question (`SaveWhyNotch`, `SaveWhyNotchShape`, the notch tokens; DESIGN_RULES §9 2026-11-03).
 @MainActor
-final class ConnectSuggestPanelController: ConnectSuggestPresenting {
+final class NotchPanelHost {
     private var panel: ConnectSuggestNSPanel?
     private var notch = SaveWhyNotchModel()
+    private var screenFrame = CGRect.zero
+    private var notchRect: CGRect?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    func show(_ center: ConnectSuggestCenter) {
+    /// Whether a window is up now.
+    var isUp: Bool { panel != nil }
+
+    func show<Content: View>(_ content: (SaveWhyNotchModel) -> Content) {
         hideNow()
         let panel = ConnectSuggestNSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
                                           backing: .buffered, defer: false)
@@ -46,12 +52,14 @@ final class ConnectSuggestPanelController: ConnectSuggestPresenting {
         let notchRect = SaveWhyNotch.notchRect(screen: screenFrame, topLeft: screen?.auxiliaryTopLeftArea,
                                                topRight: screen?.auxiliaryTopRightArea,
                                                topInset: screen?.safeAreaInsets.top ?? 0)
+        self.screenFrame = screenFrame
+        self.notchRect = notchRect
         let notch = SaveWhyNotchModel()
         self.notch = notch
         notch.collapsed = SaveWhyNotch.collapsed(notch: notchRect)
         notch.band = SaveWhyNotch.band(screen: screenFrame, visible: visible, notch: notchRect)
 
-        let host = ConnectSuggestHostingView(rootView: ConnectSuggestPanelView(center: center, notch: notch))
+        let host = ConnectSuggestHostingView(rootView: content(notch))
         panel.contentView = host
         panel.setFrame(SaveWhyNotch.frame(screen: screenFrame, notch: notchRect, size: host.fittingSize),
                        display: false)
@@ -59,6 +67,13 @@ final class ConnectSuggestPanelController: ConnectSuggestPresenting {
         self.panel = panel
         // Next turn of the run loop, so the shape is drawn at rest and the spring has a start to leave.
         DispatchQueue.main.async { [notch] in notch.grown = true }
+    }
+
+    /// The content changed size (a line opened under the question): the window follows, top still on the screen's edge.
+    func refit() {
+        guard let panel, let host = panel.contentView else { return }
+        host.layoutSubtreeIfNeeded()
+        panel.setFrame(SaveWhyNotch.frame(screen: screenFrame, notch: notchRect, size: host.fittingSize), display: true)
     }
 
     func hide() {
@@ -74,6 +89,18 @@ final class ConnectSuggestPanelController: ConnectSuggestPresenting {
         panel?.orderOut(nil)
         panel = nil
     }
+}
+
+/// G231 — the live presenter of the connect offer: `NotchPanelHost` hosting `ConnectSuggestPanelView`.
+@MainActor
+final class ConnectSuggestPanelController: ConnectSuggestPresenting {
+    private let host = NotchPanelHost()
+
+    func show(_ center: ConnectSuggestCenter) {
+        host.show { ConnectSuggestPanelView(center: center, notch: $0) }
+    }
+
+    func hide() { host.hide() }
 }
 
 /// G231 — the suggestion itself: the bookworm beside the app's own icon, the question, what is read, and
@@ -237,7 +264,7 @@ struct ConnectSuggestPanelView: View {
 
 /// G221 — "connected", drawn: a ring closing around the worm's head, then a check at its corner. One beat each, on
 /// `CicadaMotion`'s clock; under Reduce Motion both are simply there.
-private struct ConnectedRing: View {
+struct ConnectedRing: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var closed = false
     @State private var checked = false
