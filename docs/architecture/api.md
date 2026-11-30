@@ -530,6 +530,21 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   many captures and transactions that machine says it holds and has not delivered (waiting + held; `device_unsent`,
   said in its `POST /sync/devices/me` `unsent` or beside a `/capture/session` post, counts only); null = it never
   reported, always for the server row. Device tokens may read it. No ETag.
+  **Builds (2026-11-30, additive):** every row carries `build` (`{version, commit, committedAt, updater?}` or null —
+  `commit` 12 characters, null on a release bundle; `updater` `{updatedAt, checkedAt}` is a dev install's auto-updater
+  read from its file times, so a stuck one shows as a `checkedAt` that stops moving) and `update`
+  (`current|behind|ahead|unknown`, `device_builds.compare`: a lower version is behind; the same version on two checkouts
+  is told apart by commit time; a release bundle by version alone; a `capture` device (a phone, its own app line) is shown, never compared; a copy, which does not hold the main machine's build,
+  says `unknown`). A copy's row adds `syncedAt` (when its copy last caught up; null otherwise). The main machine's row
+  adds `awake` (`keep_awake.snapshot()`: `{on, state, level: ok|warn, words, until}`, null where unread) for the
+  Caffeinate mug on its chip. The server's own build is `build_info.own()` — `VERSION`, and a checkout's `HEAD` read
+  once per process from Cicada's own code folder.
+- `POST /devices/me/report {build?, unsent?}` (2026-11-30) — any device token, a phone's capture token too
+  (`auth.DEVICE_SELF_ROUTES`), says what Cicada it runs (`build`, `build_info.report` shape) and what it holds unsent
+  (`unsent`, `{waiting, held, rejected}`); a field in another shape is dropped. Answers `{ok, kept: {build, unsent}}`;
+  the master token 400. Kept in `$CICADA_HOME/sync/device_builds.json` (0600, versions, ids and times only) and
+  `device_unsent.json`; a copy also sends `build` in every `POST /sync/devices/me`. Write-admission `outside`; replica
+  `refuse`.
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files
