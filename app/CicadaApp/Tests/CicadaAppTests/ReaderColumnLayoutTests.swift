@@ -54,7 +54,7 @@ final class ReaderColumnLayoutTests: XCTestCase {
     /// rest, never the Reader past the window's edge.
     func testAPageThatWillNotGiveWayNeverPushesTheReaderOffWindow() throws {
         for (content, reader) in [(CGFloat(1144), CGFloat(360)), (1384, 420)] {
-            let host = ShellReaderHost(showsReader: true, navWidth: 56) {
+            let host = ShellReaderHost(panel: "test", showsReader: true, navWidth: 56) {
                 Color.clear.frame(width: 2000, height: 10)
             } reader: {
                 Color.clear

@@ -732,6 +732,8 @@ struct ReaderBannerView: View {
 /// the window's edge — which is what the retired `.inspector` did. Pointer paths animate on the
 /// drawer curve; Esc arrives inside `Instant.run` and does not (DR-60, DR-61).
 struct ShellReaderHost<Page: View, Reader: View>: View {
+    /// The page's name for the Reader's dragged width (`PanelWidths`, "<panel>.reader"), owner 2026-11-30.
+    let panel: String
     let showsReader: Bool
     let navWidth: CGFloat
     @ViewBuilder var page: () -> Page
@@ -741,9 +743,11 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
 
     var body: some View {
         GeometryReader { geo in
+            let key = panel + ".reader"
             let plan = ColumnLayout.plan(contentWidth: geo.size.width, navWidth: navWidth,
                                          scale: CGFloat(CicadaTheme.uiScale), hasList: false,
-                                         hasDetail: true, hasTrailing: showsReader)
+                                         hasDetail: true, hasTrailing: showsReader,
+                                         trailingWidth: PanelWidths.shared.width(key))
             HStack(spacing: 0) {
                 page()
                     .frame(width: plan.detail, height: geo.size.height, alignment: .topLeading)
@@ -751,6 +755,12 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
                 if showsReader {
                     reader()
                         .frame(width: plan.trailing, height: geo.size.height)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.trailingRange {
+                                ColumnResizeHandle(panel: key, width: plan.trailing, range: range, side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
                         .transition(CicadaMotion.readerTransition(reduceMotion: reduceMotion))
                 }
             }

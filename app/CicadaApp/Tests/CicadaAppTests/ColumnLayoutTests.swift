@@ -95,3 +95,78 @@ final class ColumnLayoutTests: XCTestCase {
         }
     }
 }
+
+/// Owner 2026-11-30 — "make bigger and dynamic that side panel … by dragging the line": a dragged width, in units,
+/// kept between DR-27's floors; nothing changes when no width was dragged.
+final class DraggedColumnLayoutTests: XCTestCase {
+    private func plan(_ window: CGFloat = 1440, scale: CGFloat = 1, detail: Bool, reader: Bool,
+                      list: CGFloat? = nil, trailing: CGFloat? = nil) -> ColumnPlan {
+        let n = (ShellMetrics.railWidth * scale * 10).rounded() / 10
+        return ColumnLayout.plan(contentWidth: window - n, navWidth: n, scale: scale, hasDetail: detail,
+                                 hasTrailing: reader, listWidth: list, trailingWidth: trailing)
+    }
+
+    func testADraggedReaderWidensAndTheListBesideItKeepsItsFloor() {
+        let p = plan(detail: false, reader: true, trailing: 700)
+        XCTAssertEqual([p.list, p.trailing], [684, 700])
+        XCTAssertEqual(p.listStyle, .wide)
+        let wide = plan(detail: false, reader: true, trailing: 5000)
+        XCTAssertEqual(wide.list, 260, "the list keeps its 260")
+        XCTAssertEqual(wide.trailingRange, 360...1124)
+    }
+
+    func testADraggedReaderNeverTakesTheQuestionsFloor() {
+        let p = plan(detail: true, reader: true, trailing: 5000)
+        XCTAssertEqual(p.detail, 440)
+        XCTAssertEqual(p.listStyle, .hidden, "DR-27: the list goes first")
+        XCTAssertEqual(plan(detail: true, reader: true, trailing: 10).trailing, 360, "never under 360")
+    }
+
+    func testADraggedTriageListIsKeptBetweenItsBounds() {
+        XCTAssertEqual(plan(detail: true, reader: false, list: 400).list, 400)
+        XCTAssertEqual(plan(detail: true, reader: false, list: 100).list, 220)
+        XCTAssertEqual(plan(detail: true, reader: false, list: 900).list, 560)
+        XCTAssertEqual(plan(detail: true, reader: false).listRange, 220...560)
+    }
+
+    func testDraggedWidthsAreUnitsSoZoomScalesThem() {
+        let p = plan(scale: 1.4, detail: false, reader: true, trailing: 500)
+        XCTAssertEqual(p.trailing, 700)
+    }
+
+    func testNoDragIsTheTable() {
+        for detail in [false, true] {
+            for reader in [false, true] {
+                var a = plan(detail: detail, reader: reader)
+                var b = ColumnLayout.plan(contentWidth: 1384, navWidth: 56, scale: 1, hasDetail: detail, hasTrailing: reader)
+                a.listRange = nil; a.trailingRange = nil; b.listRange = nil; b.trailingRange = nil
+                XCTAssertEqual(a, b)
+            }
+        }
+    }
+
+    func testTheHandleFollowsTheHandInsideItsRange() {
+        XCTAssertEqual(ColumnResize.width(start: 420, translation: -100, side: .trailing, range: 360...900), 520)
+        XCTAssertEqual(ColumnResize.width(start: 420, translation: 200, side: .trailing, range: 360...900), 360)
+        XCTAssertEqual(ColumnResize.width(start: 300, translation: 80, side: .leading, range: 220...560), 380)
+    }
+
+    @MainActor
+    func testWidthsArePerPanelAndAResetForgetsOne() {
+        let defaults = TestDefaults.suite("panel-widths-\(UUID().uuidString)")!
+        let store = PanelWidths(defaults: defaults)
+        store.set("sleep.reader", units: 612.4)
+        store.commit("sleep.reader")
+        XCTAssertNil(store.width("inbox.reader"))
+        XCTAssertEqual(PanelWidths(defaults: defaults).width("sleep.reader"), 612)
+        store.reset("sleep.reader")
+        XCTAssertNil(PanelWidths(defaults: defaults).width("sleep.reader"))
+    }
+
+    func testTheGraphCardDragsUntilTheCanvasKeepsItsFloor() {
+        let p = GraphColumns.plan(pageWidth: 1384, scale: 1, entityOpen: true, readerOpen: false, entityWidth: 900)
+        XCTAssertEqual(p.entity, 900)
+        XCTAssertEqual(GraphColumns.plan(pageWidth: 1384, scale: 1, entityOpen: true, readerOpen: false,
+                                         entityWidth: 5000).canvas, 320)
+    }
+}

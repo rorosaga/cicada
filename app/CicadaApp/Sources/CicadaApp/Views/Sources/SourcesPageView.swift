@@ -147,7 +147,7 @@ struct SourcesPageView: View {
             SourcesModel.present(rows: rows, contributors: contributorsVM.contributors, catalog: catalog).contains($0)
         } ?? false
         let trailingOpen = provenance.isPresented || chatPanel.isPresented
-        ProgressiveColumns(hasDetail: detailOpen, hasTrailing: trailingOpen,
+        ProgressiveColumns(panel: "sources", hasDetail: detailOpen, hasTrailing: trailingOpen,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: Eyebrow.text(Copy.sources, Copy.Catalog.eyebrow(SourceCatalog.onCount(catalog))),
                        horizontalPadding: !detailOpen && !trailingOpen ? plan.gutter : CicadaTheme.spacingXL) {

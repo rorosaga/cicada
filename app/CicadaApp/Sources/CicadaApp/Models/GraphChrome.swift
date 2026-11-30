@@ -190,19 +190,30 @@ enum GraphColumns {
     static let entityMax: CGFloat = 560
     static let entityMaxBesideReader: CGFloat = 480
 
+    /// Owner 2026-11-30 — a dragged card may widen until the canvas keeps this much (units).
+    static let canvasMin: CGFloat = 320
+
     struct Plan: Equatable {
         var canvas: CGFloat
         var entity: CGFloat
+        /// What a drag of the line between the canvas and the card may reach, in points; nil when it cannot move.
+        var entityRange: ClosedRange<CGFloat>? = nil
     }
 
-    static func plan(pageWidth: CGFloat, scale: CGFloat, entityOpen: Bool, readerOpen: Bool) -> Plan {
+    /// `entityWidth` is the person's dragged width in units (`PanelWidths`, "graph.entity"), nil for the mock's.
+    static func plan(pageWidth: CGFloat, scale: CGFloat, entityOpen: Bool, readerOpen: Bool,
+                     entityWidth: CGFloat? = nil) -> Plan {
         let page = max(pageWidth, 0)
         guard entityOpen else { return Plan(canvas: page, entity: 0) }
         let s = max(scale, 0.1)
         let units = page / s
         let ceiling = readerOpen ? entityMaxBesideReader : entityMax
-        let entityUnits = min(min(max(units / 2, entityMin), ceiling), units)
+        let dragCeiling = units - canvasMin
+        let draggable = dragCeiling > entityMin
+        var entityUnits = min(min(max(units / 2, entityMin), ceiling), units)
+        if draggable, let dragged = entityWidth { entityUnits = min(max(dragged, entityMin), dragCeiling) }
         let entity = min((entityUnits * s).rounded(), page)
-        return Plan(canvas: page - entity, entity: entity)
+        let range = draggable ? (entityMin * s).rounded()...(dragCeiling * s).rounded() : nil
+        return Plan(canvas: page - entity, entity: entity, entityRange: range)
     }
 }

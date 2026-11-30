@@ -35,7 +35,8 @@ struct GraphPage: View {
     var body: some View {
         GeometryReader { geo in
             let plan = GraphColumns.plan(pageWidth: geo.size.width, scale: CGFloat(CicadaTheme.uiScale),
-                                         entityOpen: graphVM.selectedEntity != nil, readerOpen: provenance.isPresented)
+                                         entityOpen: graphVM.selectedEntity != nil, readerOpen: provenance.isPresented,
+                                         entityWidth: PanelWidths.shared.width("graph.entity"))
             HStack(spacing: 0) {
                 canvas(width: plan.canvas, height: geo.size.height)
                 // §5.3 — the entity card is the detail column; its evidence opens the Reader beside it (the
@@ -45,6 +46,13 @@ struct GraphPage: View {
                         // One card identity per entity: following a wikilink must not reuse A's state under B's name.
                         .id(entity.id)
                         .frame(width: plan.entity, height: geo.size.height)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.entityRange {
+                                ColumnResizeHandle(panel: "graph.entity", width: plan.entity, range: range,
+                                                   side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
                         .transition(.opacity)
                 }
             }

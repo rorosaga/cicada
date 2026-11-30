@@ -440,7 +440,7 @@ struct SleepView: View {
     /// and the item the detail. The Reader is the trailing column in both.
     private func columns(_ page: SleepPageModel, tab: SleepTab) -> some View {
         let open = hasDetail(tab)
-        return ProgressiveColumns(hasDetail: open, hasTrailing: provenance.isPresented,
+        return ProgressiveColumns(panel: "sleep", hasDetail: open, hasTrailing: provenance.isPresented,
                                   navWidth: ShellMetrics.navWidth(labelled: labelledSidebar),
                                   wideTriage: inRun ? VideoRunLayout.pickerWidth : nil) { plan in
             if open { openEyebrow(page, tab: tab, plan: plan) }

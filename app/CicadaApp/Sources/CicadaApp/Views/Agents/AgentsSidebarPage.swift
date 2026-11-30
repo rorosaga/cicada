@@ -26,7 +26,7 @@ struct AgentsSidebarPage: View {
     private var open: ProviderUmbrella? { selected.flatMap { id in umbrellas.first { $0.id == id } } }
 
     var body: some View {
-        ProgressiveColumns(hasDetail: open != nil, hasTrailing: false,
+        ProgressiveColumns(panel: "agents", hasDetail: open != nil, hasTrailing: false,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { _ in
             EyebrowRow(eyebrow: Copy.AgentsPage.title) {
                 PageAddButton(title: Copy.AgentsPage.addToken, help: Copy.AgentsPage.addToken) { adding = true }
