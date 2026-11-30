@@ -136,6 +136,7 @@ struct MachineKeysPanel: View {
                 if keys.items.isEmpty { quiet(Copy.Machines.keyNone) }
                 ForEach(keys.items) { item in row(item, access: access, name: name) }
                 ForEach(MachinesStrip.refusedLines(keys, labels: labels), id: \.self) { quiet($0) }
+                    .task { await vm.loadKeyProviders() }   // the brand names, not only once Add a key opened
                 if access == .selfManaged { quiet(Copy.Machines.manageOwn(name)) }
                 if isServer {
                     TextButton(title: Copy.plansAndKeys, help: Copy.Machines.plansAndKeysHelp, inline: true,
