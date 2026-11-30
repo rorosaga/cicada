@@ -168,9 +168,7 @@ final class CaffeinateScreenOffTests: XCTestCase {
 @MainActor
 final class KeepAwakeMenuTests: XCTestCase {
     private func defaults() -> UserDefaults {
-        let d = UserDefaults(suiteName: "KeepAwakeMenuTests")!
-        d.removePersistentDomain(forName: "KeepAwakeMenuTests")
-        return d
+        TestDefaults.suite("KeepAwakeMenu-\(UUID().uuidString)")!
     }
 
     func testTheTitleSaysTheTimeLeft() {

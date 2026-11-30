@@ -203,9 +203,6 @@ final class MenuBarManager: NSObject {
     /// The person's own keep-awake (owner 2026-11-30): the same mug, its own items (`KeepAwakeMenu`).
     private var manualOn = false
     private var showsMug: Bool { keepingAwake || manualOn }
-    /// post_cards' slot (menu bar redesign): the Caffeinate group's items, built fresh at every rebuild, inserted
-    /// after the Sleep status block with a separator before and after.
-    var keepAwakeItems: (() -> [NSMenuItem])?
     @ObservationIgnored private var caffeinateTask: Task<Void, Never>?
     @ObservationIgnored private var lastSleepStatus: String?
     /// Sleep page v5 — what the run item and the header say (`SleepDoor`): "Consolidate now — all 287", and while a run
@@ -482,11 +479,6 @@ final class MenuBarManager: NSObject {
         }
         // R-IB22 — the text twin of an export reminder, permission or not.
         insertExportWaitItems(in: menu, at: menu.items.count)
-        // TEMPORARY until post_cards' menu redesign lands (they move it into their slot): the Caffeinate group.
-        if let items = keepAwakeItems?(), !items.isEmpty {
-            menu.addItem(NSMenuItem.separator())
-            items.forEach(menu.addItem)
-        }
 
         let statusEnd = NSMenuItem.separator()
         statusEnd.tag = Self.statusEndTag
