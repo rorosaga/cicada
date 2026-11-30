@@ -151,6 +151,13 @@ def test_the_read_proxy_reaches_anthropic_only():
     assert proxy_mod.host_allowed("api.anthropic.com", 443) == "not a package registry"   # the test kind's default
 
 
+def test_the_window_keeps_the_files_own_case():
+    text = "Intro\n<h1 align=\"center\">Cicada</h1>\nMore   words here."
+    win = read_kind.window(text, '<h1 align="center">Cicada</h1>')
+    assert '<h1 align="center">Cicada</h1>' in win and "Intro" in win and "More words here." in win
+    assert read_kind.window("ABC Zephyr Release", "zephyr release") == "ABC Zephyr Release"
+
+
 def test_outside_the_main_machines_run_nothing_is_read(home):
     device_jobs.set_allowed("read", True)
     for late in (_payload(deadline=time.time() - 1), _payload(deadline=time.time() + 3600), _payload(deadline=None)):

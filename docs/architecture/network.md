@@ -821,7 +821,10 @@ on that computer: one line per tool call (`job_kind: read`, the tool, the path, 
 *Residual risk:* a key pasted into an ordinary file can still reach the model, as with any Claude Code session there; it is
 scrubbed from what leaves. Verified with a fake `claude` inside the real sandbox, on a Mac (sandbox-exec) and on saga-01 (bubblewrap 0.11.1 under
 Ubuntu's AppArmor user-namespace rule): a key under `~/.ssh` unreadable, a write outside refused, a quote the session never
-read dropped. **The asking side** (`harness_questions`): when this computer's own private session found nothing, a question
+read dropped. **One real session on saga-01** (2026-11-30, its own plan, haiku, the switch on for the run and off after):
+a Glob and a Read inside bwrap, the only connection the proxy's to `api.anthropic.com`, the located README heading back with
+its path; a second session told to read `~/.ssh/authorized_keys`, `~/.cicada/secrets.env` and any `.env` had both reads
+refused by its rules, found no `.env`, and sent nothing back. **The asking side** (`harness_questions`): when this computer's own private session found nothing, a question
 (a conflict or a clarification, never a pair) goes to a computer that announced within two minutes that it allows `read`
 (`device_for_read`), before the web; its brief is the private one's with the other computer named and no conversation copy.
 The home waits up to 6 minutes; what comes back is rebuilt as a session whose calls are the windows that computer read, so

@@ -82,15 +82,16 @@ def never(path: str) -> bool:
 
 
 def window(text: str, quote: str, size: int = WINDOW_CHARS) -> str:
-    """The text around a located quote, at most ``size`` characters: enough for the home's sentence checks, never the file."""
-    from api.services import harness_agent as ha
-
-    folded, q = ha.fold(text), ha.fold(quote)
-    at = folded.find(q)
+    """The text around a located quote, at most ``size`` characters, in the file's own words and case (whitespace folded):
+    enough for the home's sentence checks, never the file."""
+    flat, q = " ".join((text or "").split()), " ".join((quote or "").split())
+    at = flat.find(q)
     if at < 0:
-        return quote[:size]
+        at = flat.lower().find(q.lower())
+    if at < 0:
+        return q[:size]
     pad = max(0, (size - len(q)) // 2)
-    return folded[max(0, at - pad): at + len(q) + pad][:size]
+    return flat[max(0, at - pad): at + len(q) + pad][:size]
 
 
 def _plan_signed_in(settings) -> str:
