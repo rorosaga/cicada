@@ -4534,7 +4534,10 @@ actor APIClient {
     /// The API-key providers Plans & keys lists (`byok-<provider>` cards of `GET /connections`), for the key picker.
     func fetchKeyProviders() async throws -> [MachineKeyProvider] {
         try await fetchConnections().compactMap { card in
-            card.id.hasPrefix("byok-") ? MachineKeyProvider(id: String(card.id.dropFirst(5)), label: card.label) : nil
+            // A key card's label is "<brand> API key" (`connections.byok.Provider.label`); the Devices detail's keys
+            // section is already headed "API keys", so its rows and the refused line name the brand alone.
+            card.id.hasPrefix("byok-") ? MachineKeyProvider(id: String(card.id.dropFirst(5)),
+                                                            label: MachinesStrip.brand(ofKeyCard: card.label)) : nil
         }
     }
 

@@ -336,6 +336,7 @@ final class MachinesStripTests: XCTestCase {
         // The words reach `.help` too, and the last-seen time is said once.
         let help = MachinesStrip.help(offline, in: [offline], now: now)
         XCTAssertEqual(help.components(separatedBy: "5 min ago").count - 1, 1, help)
+        XCTAssertFalse(help.contains("not heard from yet"), "a machine seen 5 min ago was heard from: \(help)")
         XCTAssertTrue(MachinesStrip.help(reconnecting, in: [reconnecting], now: now).contains("reconnecting"))
     }
 
@@ -408,6 +409,8 @@ final class MachinesStripTests: XCTestCase {
         XCTAssertEqual(line(MachineKeyItem(provider: "xai", label: "xAI", hint: "9z9z"), server), "xAI · Key ····9z9z")
         let keys = MachineKeys(managed: true, items: [], refused: ["xai"])
         XCTAssertEqual(MachinesStrip.refusedLines(keys, labels: ["xai": "xAI"]), ["xAI refused this key. Nothing was saved."])
+        XCTAssertEqual(MachinesStrip.brand(ofKeyCard: "Gemini API key"), "Gemini")
+        XCTAssertEqual(MachinesStrip.brand(ofKeyCard: "OpenRouter"), "OpenRouter")
     }
 
     func testKeyActionsAreTheMainMachinesAndAComputerThatManagesItsOwnKeysDisablesThem() {

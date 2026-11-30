@@ -403,9 +403,12 @@ enum MachinesStrip {
         if relayReconnecting(machine) { add(Copy.Machines.relayReconnecting) }
         if machine.revoked { add(Copy.Machines.removedFact) }
         else if machine.role != "server", !machine.isPhone {
-            if let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }), !(machine.linkState == "offline" && light(machine) == .quiet) {
-                add(machine.connected ? Copy.Machines.heardFrom(SleepEyebrow.ago(seen, now: now))
-                                      : Copy.Machines.lastHeardFrom(SleepEyebrow.ago(seen, now: now)))
+            if let seen = machine.lastSeenAt.flatMap({ InboxAge.date($0) }) {
+                // An offline light already says "last seen …": the time is not said twice.
+                if !(machine.linkState == "offline" && light(machine) == .quiet) {
+                    add(machine.connected ? Copy.Machines.heardFrom(SleepEyebrow.ago(seen, now: now))
+                                          : Copy.Machines.lastHeardFrom(SleepEyebrow.ago(seen, now: now)))
+                }
             } else if !machine.connected {
                 add(Copy.Machines.neverHeard)
             }
@@ -545,6 +548,11 @@ enum MachinesStrip {
         }
         if item.sameAsMain == true { return Copy.Machines.keyLineSame(item.label, main: main) }
         return Copy.Machines.keyLineOwn(item.label, hint: hintText(item.hint))
+    }
+
+    /// "Gemini API key" → "Gemini": a key card's label without its suffix.
+    static func brand(ofKeyCard label: String) -> String {
+        label.hasSuffix(" API key") ? String(label.dropLast(" API key".count)) : label
     }
 
     /// "<label> refused this key. Nothing was saved." for each provider in `keys.refused`; `labels` maps a provider id.
