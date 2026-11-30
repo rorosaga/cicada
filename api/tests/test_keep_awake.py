@@ -137,7 +137,8 @@ def test_the_status_says_it_in_one_state_and_plain_words(monkeypatch):
     monkeypatch.setattr(machine_power, "read", lambda **_: power["now"])
     snap = lambda: keep_awake.snapshot(object())  # noqa: E731
     assert snap() == {"on": False, "state": "off", "level": "ok", "words": "Off", "until": None, "lines": [],
-                      "screen_off": True}
+                      "screen_off": True, "manual": {"on": False, "until": None, "screen_on": False, "words": "",
+                                                    "on_battery": False}}
     on["v"] = True
     assert (snap()["state"], snap()["level"]) == ("ready", "ok")
     power["now"] = _mac(source=BATTERY, charge=80)

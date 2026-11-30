@@ -189,6 +189,23 @@ def _drop(reason: str, power: Power | None = None) -> None:
             _note("released", reason, power)
 
 
+def _spawn_over(old: subprocess.Popen | None, flags: tuple[str, ...], lease_s: float) -> subprocess.Popen | None:
+    """Start a lease of ``lease_s`` and only then end ``old``. None when it could not start (``old`` is left alone)."""
+    try:
+        proc = subprocess.Popen(argv(os.getpid(), flags, int(max(1, lease_s))), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        logger.warning("Caffeinate: could not start %s (%s)", _CAFFEINATE, type(e).__name__)
+        return None
+    if old is not None and old.poll() is None:
+        # A started process is not yet an assertion. Ending the old one first left an instant with nothing held,
+        # and with the lid closed macOS slept in it at once (the lid test, 2026-11-30: "Clamshell Sleep" in the
+        # same second as a renewal). Callers run off the event loop, so this short wait blocks no request.
+        _wait_asserting(proc)
+    _stop(old)
+    return proc
+
+
 def _take(flags: tuple[str, ...], reason: str, power: Power | None) -> bool:
     """Hold, or renew the lease. The new assertion starts before the old one ends, so there is no gap."""
     global _proc, _flags, _expires
@@ -198,19 +215,10 @@ def _take(flags: tuple[str, ...], reason: str, power: Power | None) -> bool:
             return True
         if not available():
             return False
-        try:
-            proc = subprocess.Popen(argv(os.getpid(), flags), stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as e:
-            logger.warning("Caffeinate: could not start %s (%s)", _CAFFEINATE, type(e).__name__)
+        proc = _spawn_over(_proc, flags, LEASE_S)
+        if proc is None:
             return False
-        old, _proc, _flags, _expires = _proc, proc, flags, time.time() + LEASE_S
-        if old is not None and old.poll() is None:
-            # A started process is not yet an assertion. Ending the old one first left an instant with nothing held,
-            # and with the lid closed macOS slept in it at once (the lid test, 2026-11-30: "Clamshell Sleep" in the
-            # same second as a renewal). Callers run off the event loop, so this short wait blocks no request.
-            _wait_asserting(proc)
-        _stop(old)
+        _proc, _flags, _expires = proc, flags, time.time() + LEASE_S
         if fresh:
             _note("held", reason, power)
         return True
@@ -326,6 +334,187 @@ async def cool_down(settings) -> float:
     return waited
 
 
+# --- The manual hold (owner 2026-11-30: "the same as what they normally run by hand, caffeinate -dimsu, built in") ---
+#
+# The person's own keep-awake, from the menu bar, apart from the Sleep hold: its own lease (the same 20 minutes,
+# renewed by the minute watch with no gap, ended with the backend by -w), its own reason, and both listed in the
+# status. Its choice is kept in ``$CICADA_HOME/keep_awake_manual.json`` (0600, outside every bank) so a backend restart
+# (an update) picks it up again; nothing else is stored. On battery it holds and says plugging in is recommended.
+
+MANUAL_FILE = "keep_awake_manual.json"
+MANUAL_CHOICES = ("until_off", "1h", "4h", "morning")
+MORNING_HOUR = 8
+FLAGS_MANUAL_SCREEN = ("-d", "-i", "-m", "-s")   # -dims: the display too, like the person's own caffeinate -dimsu
+FLAGS_MANUAL = ("-i", "-m", "-s")                # the screen may turn off; the Mac stays awake
+
+_manual_proc: subprocess.Popen | None = None
+_manual_flags: tuple[str, ...] = ()
+_manual_expires: float = 0.0
+
+
+def _manual_path() -> Path:
+    from api.services.auth import cicada_home
+
+    return cicada_home() / MANUAL_FILE
+
+
+def manual_until(choice: str, now: datetime | None = None) -> datetime | None:
+    """When a choice ends (aware, local), or None for "until I turn it off". "morning" is 08:00 next: today's if it is
+    still before 06:00, else tomorrow's."""
+    now = (now or datetime.now().astimezone())
+    if choice == "until_off":
+        return None
+    if choice == "1h":
+        return now + timedelta(hours=1)
+    if choice == "4h":
+        return now + timedelta(hours=4)
+    if choice == "morning":
+        day = now if now.hour < 6 else now + timedelta(days=1)
+        return day.replace(hour=MORNING_HOUR, minute=0, second=0, microsecond=0)
+    raise ValueError(choice)
+
+
+def manual_state(now: datetime | None = None) -> dict | None:
+    """The person's manual hold, or None: ``{"until": iso | None, "screen_on": bool, "since": iso}``. One that has run
+    out reads as None."""
+    try:
+        import json
+
+        data = json.loads(_manual_path().read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("screen_on"), bool):
+        return None
+    until = data.get("until")
+    if until is not None:
+        try:
+            if datetime.fromisoformat(until) <= (now or datetime.now().astimezone()):
+                return None
+        except (TypeError, ValueError):
+            return None
+    return {"until": until, "screen_on": data["screen_on"], "since": data.get("since")}
+
+
+def manual_start(choice: str, screen_on: bool = True) -> dict:
+    """Turn the manual hold on (or change it). Returns its state."""
+    import json
+    import tempfile
+
+    if choice not in MANUAL_CHOICES:
+        raise ValueError(choice)
+    now = datetime.now().astimezone()
+    until = manual_until(choice, now)
+    state = {"until": until.isoformat(timespec="seconds") if until else None, "screen_on": bool(screen_on),
+             "since": now.isoformat(timespec="seconds")}
+    target = _manual_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".keep-awake-manual-", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(state, f)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    _note("manual_on", choice, None)
+    apply_manual()
+    return state
+
+
+def manual_set_screen(screen_on: bool) -> dict | None:
+    """Keep the screen on, or let it turn off, for the manual hold already on; its end stays. None when it is off."""
+    import json
+
+    state = manual_state()
+    if state is None:
+        return None
+    state = {**state, "screen_on": bool(screen_on)}
+    path = _manual_path()
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(state))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    apply_manual()
+    return state
+
+
+def manual_stop() -> None:
+    """Turn the manual hold off now. Idempotent."""
+    try:
+        _manual_path().unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        logger.warning("Caffeinate: could not clear the manual hold (%s)", type(e).__name__)
+    _drop_manual("manual_off")
+
+
+def _drop_manual(reason: str) -> None:
+    global _manual_proc, _manual_flags, _manual_expires
+    with _lock:
+        was = _manual_proc is not None and _manual_proc.poll() is None
+        _stop(_manual_proc)
+        _manual_proc, _manual_flags, _manual_expires = None, (), 0.0
+        if was:
+            _note("released", reason, None)
+
+
+def manual_holding() -> bool:
+    with _lock:
+        return _manual_proc is not None and _manual_proc.poll() is None and time.time() < _manual_expires
+
+
+def apply_manual() -> bool:
+    """Bring the manual lease in line with the person's choice: take, renew below ``RENEW_BELOW_S`` with no gap, or
+    let go. Its lease never outlasts the choice (``-t`` is at most what is left). True when held now. Never raises."""
+    global _manual_proc, _manual_flags, _manual_expires
+    try:
+        state = manual_state()
+        if state is None:
+            if _manual_proc is not None:
+                _drop_manual("manual_over")
+            if _manual_path().exists():
+                manual_stop()            # ran out: the file goes too
+            return False
+        if not available():
+            return False
+        flags = FLAGS_MANUAL_SCREEN if state["screen_on"] else FLAGS_MANUAL
+        left = LEASE_S
+        if state["until"]:
+            left = min(LEASE_S, (datetime.fromisoformat(state["until"]) - datetime.now().astimezone()).total_seconds())
+        with _lock:
+            alive = manual_holding()
+            if alive and flags == _manual_flags and _manual_expires - time.time() > min(RENEW_BELOW_S, left - 1):
+                return True
+            proc = _spawn_over(_manual_proc, flags, left)
+            if proc is None:
+                return alive
+            _manual_proc, _manual_flags, _manual_expires = proc, flags, time.time() + left
+            if not alive:
+                _note("held", "manual", machine_power.read())
+        return True
+    except Exception as e:  # noqa: BLE001 - the person's hold never takes the watch down
+        logger.warning("Caffeinate: manual hold failed (%s)", type(e).__name__)
+        return False
+
+
+def manual_words(state: dict | None, power: Power | None = None, now: datetime | None = None) -> str | None:
+    """The status line for the manual hold: "Kept awake by you · 3 h 12 m left" / "· until you turn it off"."""
+    if state is None:
+        return None
+    if state["until"] is None:
+        tail = "until you turn it off"
+    else:
+        left = datetime.fromisoformat(state["until"]) - (now or datetime.now().astimezone())
+        minutes = max(1, int(left.total_seconds() // 60))
+        tail = f"{minutes // 60} h {minutes % 60} m left" if minutes >= 60 else f"{minutes} m left"
+    words = f"Kept awake by you · {tail}"
+    if power is not None and power.source == BATTERY:
+        words += " · on battery, plugging in is recommended"
+    return words
+
+
 #: Clamshell mode (owner 2026-11-30): plugged in, lid closed, an external display on all night. The Mac is fully awake,
 #: so the hold keeps it so; the display, which nothing needs while Sleep reads, is put to sleep after this long
 #: without keyboard or mouse input (``pmset displaysleepnow``, no admin). Never a display assertion (``-d``).
@@ -407,8 +596,9 @@ async def wanted(settings) -> str | None:
 
 
 async def watch(settings) -> None:
-    """The once-a-minute job. Costs one prefs read while the switch is off."""
+    """The once-a-minute job. Costs a file check and one prefs read while both holds are off."""
     try:
+        await asyncio.to_thread(apply_manual)      # the person's own hold, whatever the Sleep switch says
         on = switch_on(settings)
         if not on and _proc is None:
             return
@@ -543,15 +733,22 @@ def snapshot(settings=None) -> dict:
     on = switch_on(settings)
     power = machine_power.read()
     screen_off = screen_off_on(settings)
+    mstate = manual_state()
+    mwords = manual_words(mstate, power)
+    manual = {"on": mstate is not None, "until": mstate and mstate["until"],
+              "screen_on": bool(mstate and mstate["screen_on"]), "words": mwords or "",
+              "on_battery": mstate is not None and power.source == BATTERY}
 
     def out(state: str, words: str, *, level: str = OK, until: str | None = None, lines: list[str] | None = None):
         lines = list(lines or [])
+        if mwords:
+            lines.insert(0, mwords)         # both holds are listed: the person's own first
         if power.clamshell_display and power.source != BATTERY and state not in (OFF, NOT_NEEDED, UNAVAILABLE):
             lines.insert(0, CLAMSHELL_WORDS)
             if screen_off:
                 lines.insert(1, SCREEN_AGENTS_WORDS)
         return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines,
-                "screen_off": screen_off}
+                "screen_off": screen_off, "manual": manual}
 
     try:
         from api.services import runtime_layout
@@ -587,6 +784,7 @@ def reset_for_tests() -> None:
     _tick_mark, _last_woke, _screen_off_at = None, None, None
     with _lock:
         _drop("test")
+        _drop_manual("test")
         _runs.clear()
         _events.clear()
         _since, _capped, _last_state = None, False, None

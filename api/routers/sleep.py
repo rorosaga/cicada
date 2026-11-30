@@ -31,6 +31,8 @@ from api.models.schemas import (
     SleepQueueItem,
     SleepQueueResponse,
     SleepRunDetail,
+    CaffeinateManualBody,
+    CaffeinateManualScreen,
     CaffeinateStatus,
     SleepRunOptions,
     SleepRunOptionsUpdate,
@@ -654,6 +656,40 @@ async def get_caffeinate(settings: Settings = Depends(get_settings)):
     on ``/sleep/run-options``. Not a Store domain — no ETag. Reads the machine's power off the event loop."""
     from api.services import keep_awake
 
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.post("/caffeinate/manual", response_model=CaffeinateStatus)
+async def start_manual_keep_awake(body: CaffeinateManualBody, settings: Settings = Depends(get_settings)):
+    """The person's own keep-awake on THIS machine (owner 2026-11-30, from the menu bar): until turned off, 1 h, 4 h or
+    until tomorrow morning, the screen kept on or let turn off. Its own lease beside the Sleep hold. Local on a copy:
+    it keeps the machine it was asked on awake."""
+    from api.services import keep_awake
+
+    if body.for_ not in keep_awake.MANUAL_CHOICES:
+        raise HTTPException(status_code=422, detail=f"for must be one of {list(keep_awake.MANUAL_CHOICES)}")
+    if not keep_awake.available():
+        raise HTTPException(status_code=409, detail="This machine can't be kept awake")
+    await asyncio.to_thread(keep_awake.manual_start, body.for_, body.screen_on)
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.put("/caffeinate/manual", response_model=CaffeinateStatus)
+async def change_manual_keep_awake(body: CaffeinateManualScreen, settings: Settings = Depends(get_settings)):
+    """Keep the screen on, or let it turn off, for the manual keep-awake already on (its end stays). 409 when off."""
+    from api.services import keep_awake
+
+    if await asyncio.to_thread(keep_awake.manual_set_screen, body.screen_on) is None:
+        raise HTTPException(status_code=409, detail="The keep-awake is off")
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.delete("/caffeinate/manual", response_model=CaffeinateStatus)
+async def stop_manual_keep_awake(settings: Settings = Depends(get_settings)):
+    """Turn the manual keep-awake off now. Idempotent; the Sleep hold is left alone."""
+    from api.services import keep_awake
+
+    await asyncio.to_thread(keep_awake.manual_stop)
     return await asyncio.to_thread(keep_awake.snapshot, settings)
 
 

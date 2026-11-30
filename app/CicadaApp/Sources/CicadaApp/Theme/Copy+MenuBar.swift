@@ -31,6 +31,25 @@ extension Copy {
                 : "Keeping this Mac awake for Sleep · until it finishes"
         }
         static func withCaffeinate(_ label: String) -> String { "\(label) · keeping this Mac awake for Sleep" }
+        static func withKeepAwake(_ label: String) -> String { "\(label) · keeping this Mac awake" }
+
+        /// The manual keep-awake (owner 2026-11-30: their own `caffeinate -dimsu`, built in).
+        static let keepAwake = "Keep this Mac awake"
+        static func keepingAwake(_ tail: String) -> String { "Keeping this Mac awake · \(tail)" }
+        static let keepAwakeUntilOff = "Until I turn it off"
+        static let keepAwakeOneHour = "For 1 hour"
+        static let keepAwakeFourHours = "For 4 hours"
+        static let keepAwakeMorning = "Until tomorrow morning"
+        static let keepAwakeScreenOn = "Keep the screen on"
+        static let keepAwakeScreenCanSleep = "Screen can turn off"
+        static let keepAwakeTurnOff = "Turn off"
+        static let keepAwakeUntilYouTurnItOff = "until you turn it off"
+        static let keepAwakeOnBattery = "On battery: plugging in is recommended"
+        static let keepAwakeFailed = "Couldn't change this — nothing changed"
+        /// "3 h 12 m left" / "7 m left".
+        static func timeLeft(minutes: Int) -> String {
+            minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) m left" : "\(max(1, minutes)) m left"
+        }
 
         static let saveClipboardURL = "Save Link from Clipboard"
         static let openCicada = "Open Cicada"

@@ -3906,6 +3906,19 @@ actor APIClient {
         return try await get("/sleep/caffeinate")
     }
 
+    /// The person's own keep-awake on THIS Mac (owner 2026-11-30): start, change the screen choice, or stop.
+    func keepAwake(_ action: KeepAwakeAction) async throws -> CaffeinateStatus {
+        switch action {
+        case .start(let choice, let screenOn):
+            return try await post("/caffeinate/manual", body: ["for": choice, "screenOn": screenOn])
+        case .screen(let on):
+            return try await put("/caffeinate/manual", body: ["screenOn": on])
+        case .stop:
+            let data = try await delete("/caffeinate/manual")
+            return try JSONDecoder().decode(CaffeinateStatus.self, from: data)
+        }
+    }
+
     /// `GET /sleep/queue` — bounded (≤ 200), frontmatter only.
     func fetchSleepQueue(origin: String? = nil, state: String? = nil, offset: Int = 0,
                          limit: Int = 50) async throws -> SleepQueueResponse {
