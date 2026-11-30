@@ -23,7 +23,7 @@ what the owner's site serves.
 |---|---|---|
 | Anthropic / Claude | Claude spark (claude.com) | Claude Code, Claude app, Claude API |
 | OpenAI | blossom (chatgpt.com) | Codex, ChatGPT, OpenAI API, Dots |
-| Google Gemini | four-colour sparkle (gemini.google.com) | Gemini app, Gemini CLI / Antigravity, Gemini API, Vertex AI |
+| Google Gemini | four-colour sparkle (gemini.google.com) | Gemini app, Gemini CLI, Gemini API, Vertex AI |
 | xAI Grok | Grok glyph (grok.com) | Grok app, Grok Build, Grok Bot, xAI API |
 | Muse (Meta) | Muse's blue "m" squiggle (muse.ai) | Muse from Meta |
 | GitHub Copilot | Copilot glyph (GitHub's Primer Octicons, pinned commit) | Copilot in VS Code, Copilot CLI |
@@ -38,8 +38,11 @@ so Codex, ChatGPT, the API and Dots all fit under it. Dots' yellow mark (kept at
 Claude Code badge (the spark plus a `>_` drawn by the app) can stay as a per-row detail, but the
 logo is the one spark.
 
-**Gemini:** the bundled `gemini-cli.png` goes. Gemini CLI and Antigravity are listed under the
-sparkle.
+**Gemini:** the bundled `gemini-cli.png` goes. Gemini CLI is listed under the sparkle.
+
+**Antigravity (G248, 2026-11-30):** its own mark, not the sparkle — a distinct product like Cursor. Google's
+press-kit full-colour icon (`antigravity.google/assets/image/brand/antigravity-icon__full-color.svg`, the blue
+arch with a red, yellow and green top), committed unmodified. The umbrella keeps the Gemini sparkle.
 
 ## OpenCode: what was wrong
 

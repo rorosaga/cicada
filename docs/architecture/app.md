@@ -161,7 +161,9 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   slot; the local line only, never repeated on a remote one) — T3 Code's says that Codex under T3 Code's own sign-in is
   not captured and to choose the existing Codex login in T3 Code → Settings → Providers.
 - **Marks:** one per provider umbrella from the curated set (`app/assets/logo-set/`, `scripts/build-logo-set.py`, origin
-  `set` in `logos.manifest.json`); `codex`/`chatgpt` draw OpenAI's mark and `gemini-cli` Gemini's through `BrandMark`.
+  `set` in `logos.manifest.json`); `codex`/`chatgpt` draw OpenAI's mark and `gemini-cli` Gemini's through `BrandMark`; **Antigravity (G248) draws its own
+  mark** (Google's press-kit icon, `antigravity`, rendered by headless Chrome because AppKit drops its blur), is a pill, and reads
+  "Antigravity" on every origin; it is in `capturingHarnesses` (its transcript carries each turn's model).
   A listed connection's mark sits in `LogoTile` (26 pt in a 36 pt ring tile; `.dense` 18 in 24); a status is
   `StatusDot`; a row is `ConnectionLine` (DESIGN_RULES §9, 2026-10-22). **Freshness** (vision item 4, 2026-10-28):
   `scripts/logo-freshness.py` asks each set mark's own `source_url` once and reports `same` (bytes, or pixels for a
@@ -1996,7 +1998,7 @@ defaults capabilities to an empty dictionary for older payloads. This endpoint r
 outside Store/sync/VersionVector. The existing neutral startup button/command disclosure is reused
 (DR-38/39/40/41); its allowlist pins the helper/command to the app runtime and the settings file to this
 user's `~/.cursor/hooks.json`, and the hook group to `--hook startup | capture` (capture-everywhere,
-2026-10-14). No project hook or Stop registration is allowed. Cursor and Gemini CLI are in
+2026-10-14). No project hook or Stop registration is allowed. **Antigravity (G248)** runs only `antigravity_plugin install` (`--capture`, `--recall`, `--server`, `--skill`, `--logo`, in the backend's order, each value byte for byte this runtime's) or `uninstall` (`AgentConnectPolicy.isAllowedAntigravity`). Cursor and Gemini CLI are in
 `ModelNames.savingHarnesses`, so their steps drop the no-autosave honesty line; they stay out of
 `capturingHarnesses` because their MCP writes are not yet joined to a captured turn. Installed Cursor hook delivery,
 timing/tool choice and visual rendering are unverified; `mcp.md` and `capture-and-sleep.md` specify the capture,

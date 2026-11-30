@@ -9,12 +9,14 @@ sha, SVG or PNG) is the drift guard `fetch-logos.sh --check` and `test_logo_mani
 
 Called by `scripts/fetch-logos.sh` (a real run) with: <logos dir> <set dir> <svg2png bin> <monoflip bin>.
 
-Three AppKit facts shape the rasterizing, each measured on the 2026-10-22 set:
+Four AppKit facts shape the rasterizing, each measured on the 2026-10-22 set:
 - NSImage's SVG decoder ignores `<style>`: OpenAI's mark (a `:root { fill }` rule) drew nothing and Tailscale's
   (`#id { fill }` rules) drew one black square. Those rules are inlined as attributes first — the vendor's own light
   colours, nothing invented (`_INLINE`).
 - A source with no hue but a near-black fill (`#1C1C24`, `#24292E`) is refused by `monoflip` as coloured, so its
   `-dark` sibling is the vendor's own white mark: the source with its one fill set to `#FFFFFF` (`_WHITE_DARK`).
+- NSImage drops `<filter>` blur and `<mask>`: Antigravity's blurred colour blobs came out hard-edged, so that one
+  source is rendered by headless Chrome (`_CHROME`) from the unmodified bytes.
 - A PNG source over 256 px is downsampled with `sips`; one at or under it is copied as served (upscaling would be
   fake resolution — Instinct is 64 px, Warp 196 px, and the app tests exempt them by name).
 """
@@ -51,6 +53,21 @@ _INLINE = {
 _WHITE_DARK = {"cline.svg": "#1C1C24", "github.svg": "#24292E"}
 
 
+#: Sources whose blur filters and masks NSImage drops (it drew Antigravity as hard-edged blobs, 2026-11-30): rendered
+#: by headless Chrome instead, the same bytes, nothing redrawn. Antigravity's mark is a gradient made of blurred blobs.
+_CHROME = {"antigravity.svg"}
+_CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
+def _chrome_png(src: Path, out: Path, tmp: Path) -> None:
+    page = tmp / f"chrome-{src.stem}.html"
+    page.write_text(f'<html><body style="margin:0;background:transparent"><img src="{src.resolve().as_uri()}" '
+                    f'width="{SIZE}" height="{SIZE}"></body></html>', encoding="utf-8")
+    subprocess.run([_CHROME_BIN, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+                    "--default-background-color=00000000", f"--window-size={SIZE},{SIZE}",
+                    f"--screenshot={out}", page.as_uri()], check=True, capture_output=True)
+
+
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -75,7 +92,9 @@ def build(logos: Path, set_dir: Path, svg2png: str, monoflip: str) -> list[dict]
         for logo in manifest["logos"]:
             slug, src = logo["slug"], set_dir / logo["file"]
             out = logos / f"{slug}.png"
-            if logo["format"] == "svg":
+            if logo["format"] == "svg" and src.name in _CHROME:
+                _chrome_png(src, out, tmp)
+            elif logo["format"] == "svg":
                 subprocess.run([svg2png, str(_prepared(src, tmp)), str(out), str(SIZE)], check=True,
                                capture_output=True)
             elif (logo.get("pixels") or 0) > SIZE:

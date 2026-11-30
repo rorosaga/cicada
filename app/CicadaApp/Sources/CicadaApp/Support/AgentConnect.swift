@@ -96,6 +96,39 @@ enum AgentConnectPolicy {
     /// Capture-everywhere — Cursor's two switches in `cursor_registry.HOOKS`: startup context and saving chats.
     static let cursorHookGroups = ["startup", "capture"]
 
+    /// The arguments after `antigravity_plugin.py` / `antigravity_plugin`: `uninstall`, or `install` with
+    /// `[--capture <cmd>] [--recall <cmd>] --server <json> --skill <SKILL.md> [--logo <icon.png>]` in that order.
+    static func isAllowedAntigravity(_ args: [String], runtime: CicadaRuntime) -> Bool {
+        if args == ["uninstall"] { return true }
+        guard args.first == "install" else { return false }
+        var rest = Array(args.dropFirst())
+        func take(_ flag: String, _ accepts: (String) -> Bool) -> Bool? {
+            guard rest.first == flag else { return nil }
+            guard rest.count >= 2, accepts(rest[1]) else { return false }
+            rest.removeFirst(2)
+            return true
+        }
+        let harness = "antigravity"
+        if take("--capture", { $0 == runtime.hookCommand(kind: "capture", harness: harness) }) == false { return false }
+        if take("--recall", { $0 == runtime.hookCommand(kind: "recall", harness: harness) }) == false { return false }
+        guard take("--server", { serverIsCicadas($0, runtime: runtime) }) == true,
+              take("--skill", { $0 == runtime.antigravitySkillPath }) == true else { return false }
+        if take("--logo", { $0 == runtime.antigravityLogoPath }) == false { return false }
+        return rest.isEmpty
+    }
+
+    /// The plugin's MCP server entry: this runtime's own command and args, one env key (the memory folder), no more.
+    private static func serverIsCicadas(_ json: String, runtime: CicadaRuntime) -> Bool {
+        guard let data = json.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              Set(object.keys) == ["command", "args", "env"],
+              object["command"] as? String == runtime.mcpCommand.command,
+              object["args"] as? [String] == runtime.mcpCommand.args,
+              let env = object["env"] as? [String: String], Set(env.keys) == ["CICADA_MEMORY_PATH"],
+              let memory = env["CICADA_MEMORY_PATH"], !memory.isEmpty, !memory.contains("/../") else { return false }
+        return true
+    }
+
     /// G182 — every shape comes from `runtime` (`mcpCommand`, `registryArgv`, `hookCommand`), so a developer build
     /// accepts only the checkout's venv commands and a release only its launchers.
     static func isAllowed(_ argv: [String], runtime: CicadaRuntime, binaries: Set<String>) -> Bool {
@@ -110,6 +143,11 @@ enum AgentConnectPolicy {
             let allowed = [base + ["uninstall", "--settings", settings], install, install + ["--hook", "capture"]]
                 + cursorHookGroups.map { base + ["uninstall", "--settings", settings, "--hook", $0] }
             return allowed.contains(argv)
+        }
+        // Antigravity's plugin builder (G248): `install` with the shapes `antigravity_integration.install_step` offers,
+        // or `uninstall`, and nothing else — every value compared byte for byte, never a substring.
+        if argv.count >= 3, Array(argv[0...1]) == runtime.antigravityPluginArgv {
+            return isAllowedAntigravity(Array(argv[2...]), runtime: runtime)
         }
         if binaries.contains(head), ["claude", "codex"].contains(URL(fileURLWithPath: head).lastPathComponent) {
             let mcp = runtime.mcpCommand

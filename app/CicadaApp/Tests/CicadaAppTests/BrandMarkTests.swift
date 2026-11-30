@@ -12,6 +12,13 @@ final class BrandMarkTests: XCTestCase {
         XCTAssertEqual(BrandMark.composition(for: "gemini-cli"), .init(file: "gemini", badge: nil))
     }
 
+    /// G248: Antigravity is its own product mark, never the Gemini sparkle.
+    func testAntigravityDrawsItsOwnMark() {
+        XCTAssertEqual(BrandMark.composition(for: "antigravity"), .init(file: "antigravity", badge: nil))
+        XCTAssertTrue(LogoImage.exists(name: "antigravity"))
+        XCTAssertEqual(OriginIconography.logoName(for: "antigravity"), "antigravity")
+    }
+
     func testTheLogicalNamesStillResolveButTheirRastersAreGone() throws {
         XCTAssertTrue(LogoImage.exists(name: "claude-code"))
         XCTAssertTrue(LogoImage.exists(name: "claude-desktop"))

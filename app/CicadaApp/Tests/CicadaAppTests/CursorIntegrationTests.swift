@@ -93,4 +93,56 @@ final class CursorIntegrationTests: XCTestCase {
         XCTAssertTrue(AgentConnectPolicy.isAllowed(prefix + ["uninstall", "--settings", settings], runtime: runtime, binaries: []))
         XCTAssertFalse(AgentConnectPolicy.isAllowed(prefix + ["uninstall", "--settings", settings, "--all"], runtime: runtime, binaries: []))
     }
+
+    // MARK: Antigravity (G248)
+
+    func testAntigravityPluginArgvIsPinnedAndScoped() {
+        let root = "/synthetic/cicada"
+        let runtime = CicadaRuntime.developer(codeRoot: URL(fileURLWithPath: root))
+        let prefix = [runtime.pythonPath, root + "/api/hooks/antigravity_plugin.py"]
+        let capture = "\"\(runtime.pythonPath)\" \"\(root)/api/hooks/capture.py\" --harness antigravity"
+        let recall = "\"\(runtime.pythonPath)\" \"\(root)/api/hooks/recall.py\" --harness antigravity"
+        let server = #"{"command":"\#(runtime.pythonPath)","args":["\#(root)/mcp/server.py"],"env":{"CICADA_MEMORY_PATH":"/synthetic/bank"}}"#
+        let tail = ["--server", server, "--skill", root + "/SKILL.md"]
+        let logo = ["--logo", root + "/plugins/cicada/.claude-plugin/icon.png"]
+        func allowed(_ argv: [String]) -> Bool { AgentConnectPolicy.isAllowed(argv, runtime: runtime, binaries: []) }
+        XCTAssertTrue(allowed(prefix + ["uninstall"]))
+        XCTAssertTrue(allowed(prefix + ["install", "--capture", capture, "--recall", recall] + tail + logo))
+        XCTAssertTrue(allowed(prefix + ["install", "--capture", capture] + tail))
+        XCTAssertTrue(allowed(prefix + ["install", "--recall", recall] + tail + logo))
+        XCTAssertTrue(allowed(prefix + ["install"] + tail))
+        XCTAssertFalse(allowed(prefix + ["install", "--capture", capture + "; touch /synthetic/unsafe"] + tail))
+        XCTAssertFalse(allowed(prefix + ["install", "--capture", recall] + tail), "a hook command for the wrong kind")
+        XCTAssertFalse(allowed(prefix + ["install", "--capture", capture.replacingOccurrences(of: "antigravity", with: "codex")] + tail))
+        XCTAssertFalse(allowed(prefix + ["install", "--recall", recall, "--capture", capture] + tail), "order is the backend's")
+        XCTAssertFalse(allowed(prefix + ["install"]), "the server and skill are required")
+        XCTAssertFalse(allowed(prefix + ["install"] + tail + ["--dir", "/synthetic/elsewhere"]))
+        XCTAssertFalse(allowed(prefix + ["install"] + tail + ["--agy", "/synthetic/agy"]))
+        XCTAssertFalse(allowed(prefix + ["install", "--server", server, "--skill", "/synthetic/other/SKILL.md"]))
+        XCTAssertFalse(allowed(prefix + ["install"] + tail + ["--logo", "/synthetic/other.png"]))
+        XCTAssertFalse(allowed(prefix + ["install", "--server", server.replacingOccurrences(of: "/mcp/server.py", with: "/evil.py"),
+                                         "--skill", root + "/SKILL.md"]))
+        XCTAssertFalse(allowed(prefix + ["install", "--server",
+                                         #"{"command":"\#(runtime.pythonPath)","args":["\#(root)/mcp/server.py"],"env":{"CICADA_MEMORY_PATH":"/b","PATH":"/x"}}"#,
+                                         "--skill", root + "/SKILL.md"]))
+        XCTAssertFalse(allowed(prefix + ["uninstall", "--all"]))
+        XCTAssertFalse(allowed(prefix + ["status"]))
+    }
+
+    func testAntigravityReleaseUsesTheStableLauncherOnly() {
+        let runtime = CicadaRuntime(distribution: .release, bundlePath: "/synthetic/Cicada.app",
+            codeRoot: URL(fileURLWithPath: "/synthetic/Cicada.app/Contents/Resources/backend/app"),
+            cicadaHome: URL(fileURLWithPath: "/synthetic/cicada-home"), port: 49178, memoryRootDefault: "/synthetic/bank")
+        let prefix = ["/synthetic/cicada-home/bin/cicada-hook", "antigravity_plugin"]
+        let root = runtime.root
+        let capture = "\"/synthetic/cicada-home/bin/cicada-hook\" capture --harness antigravity"
+        let server = #"{"command":"/synthetic/cicada-home/bin/cicada-mcp","args":[],"env":{"CICADA_MEMORY_PATH":"/synthetic/bank"}}"#
+        XCTAssertTrue(AgentConnectPolicy.isAllowed(prefix + ["uninstall"], runtime: runtime, binaries: []))
+        XCTAssertTrue(AgentConnectPolicy.isAllowed(
+            prefix + ["install", "--capture", capture, "--server", server, "--skill", root + "/SKILL.md"],
+            runtime: runtime, binaries: []))
+        let dev = ["/synthetic/Cicada.app/Contents/Resources/backend/app/api/.venv/bin/python",
+                   root + "/api/hooks/antigravity_plugin.py", "uninstall"]
+        XCTAssertFalse(AgentConnectPolicy.isAllowed(dev, runtime: runtime, binaries: []))
+    }
 }
