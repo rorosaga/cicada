@@ -2142,5 +2142,19 @@
       "frontmatter": "fm_after",
       "disposition": "uninstrumented_guarded"
     }
+  ],
+  "services/later_saves.py": [
+    {
+      "function": "_relink_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_relink_page",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, 'media': {**media, 'url': new, 'url_hash': media_ingestor.url_hash(new)}}",
+      "disposition": "preserve_frontmatter_guarded"
+    }
   ]
 }
