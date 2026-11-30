@@ -33,6 +33,8 @@ _FIELD = re.compile(r"^\*\*([A-Za-z][A-Za-z ]{0,30}):\*\*\s?(.*)$")
 _RELATIVE_TIME = re.compile(r"^\d{1,3}\s?(s|m|h|d|w|mo|yr|y)\b(\s*[•·].*)?$", re.IGNORECASE)
 #: Lines a feed puts above a post that say nothing about it.
 _FEED_NOISE = frozenset({"feed post", "suggested", "promoted", "sponsored"})
+#: A post's own line stored escaped so it never reads as the episode's markup (ruling 88, `mcp_tools._post_text`).
+_MARKUP_ESCAPE = re.compile(r"(?m)^\\(?=#|\*\*)")
 #: How far down a notch block's header can run before the words start.
 _HEADER_LINES = 8
 #: The compact form's words, for a queue row.
@@ -115,7 +117,8 @@ def of(memory_path: Path, episode_id: str, fm: dict, body: str, *, with_reason: 
     entity_id = str(fm.get("media_entity_id") or "").strip() or None
     page = _page(memory_path, entity_id)
 
-    words = sections.get("description", "")
+    # Ruling 88: a post's line that would read as markup was stored escaped; the card shows it as the post wrote it.
+    words = _MARKUP_ESCAPE.sub("", sections.get("description", ""))
     context, words = _split_feed_header(words) if platform == "linkedin" else ([], words.strip())
     reason = reason_at = None
     inherited = False

@@ -811,7 +811,7 @@ outcome, a list not turned on, or the day's reads spent. `needs_login`/`blocked`
 (no bank write; a sign-in on X says nothing about Instagram) and file a G205 agent request — "<Agent> is asking you to
 sign in to x.com, to read your bookmarks" — when the `agent_requests` module is present (a no-op before G205 lands;
 `saved_lists.resume_site` is what its "I signed in" should call); turning the list on again lifts the pause. A `read`
-(≤ 200 items a call): each item must be a post of that site (`saved_lists.canonical`: an X status, an Instagram
+(≤ 200 items a call; a new save keeps the post's line breaks, a markup-like line stored escaped, and a save already stored is never rewritten: ruling 88, `_post_text`): each item must be a post of that site (`saved_lists.canonical`: an X status, an Instagram
 `/p/`, `/reel/` or `/tv/`, a LinkedIn `feed/update/urn:li:…` or `/posts/…`; the rest are counted and left out), saved
 through `media_ingestor.write_prepared` with no fetch, under the list's own origin and folder (`x-bookmarks`/`Bookmarks`,
 `instagram-saved`/`Saved`, `linkedin-saved`/`Saved Items` — the export archives' own), so `history_index.kind` makes it

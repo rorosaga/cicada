@@ -1856,6 +1856,29 @@ def _one_line(value, limit: int) -> str:
     return (words[:limit].rstrip() + "…") if len(words) > limit else words
 
 
+#: Ruling 88 — a line of a post that would read as the episode's own markup: a heading (``## Saved because`` is the
+#: person's reason) or a header field (``**Folder:**`` is a filing label). Kept, escaped with a backslash.
+_POST_MARKUP_LINE = re.compile(r"^(#|\*\*[^*\n]{1,40}:\*\*)")
+
+
+def _post_text(value, limit: int) -> str:
+    """A saved post's words as the list showed them, for a NEW save (ruling 88, owner 2026-11-30: keep a post's line
+    breaks for new saves only): each line's spaces folded, runs of blank lines kept as one, a line that would read as
+    the episode's own markup escaped, scrubbed, capped at ``limit`` with "…". A save already stored keeps the one line
+    it was written with: a list read never rewrites a stored body (``media_ingestor.write_prepared``'s duplicate path),
+    so no save already held reads as edited."""
+    kept: list[str] = []
+    for raw in str(value or "").splitlines():
+        line = " ".join(raw.split())
+        if not line and (not kept or not kept[-1]):
+            continue
+        kept.append("\\" + line if line and _POST_MARKUP_LINE.match(line) else line)
+    while kept and not kept[-1]:
+        kept.pop()
+    words = episode_scrub.scrub("\n".join(kept))[0]
+    return (words[:limit].rstrip() + "…") if len(words) > limit else words
+
+
 def _truthy(value) -> bool:
     return value is True or str(value or "").strip().lower() in ("true", "1", "yes")
 
@@ -2064,7 +2087,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             own += 1   # the person's own post on their own timeline, never a repost: counted, never filed
             continue
         seen.add(url)
-        text = _one_line(row.get("text"), SAVED_TEXT_MAX)
+        text = _post_text(row.get("text"), SAVED_TEXT_MAX)   # ruling 88: its line breaks kept, for a new save
         if p.site == "x.com" and author and not author.startswith("@") and " " not in author:
             author = "@" + author
         title = (_one_line(text, SAVED_TITLE_MAX) if text
