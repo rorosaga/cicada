@@ -9,6 +9,8 @@ import SwiftUI
 /// backend never starts a browser. The status is `GET /agents/browser` (asks the port, nothing else), polled while the
 /// card shows; not a Store domain, held here.
 struct AgentBrowserCard: View {
+    /// The status read; injected by the render test, `GET /agents/browser` otherwise.
+    var load: () async throws -> AgentBrowserStatus = { try await APIClient.shared.fetchAgentBrowser() }
     @State private var status = AgentBrowserStatus()
     @State private var loaded = false
     @State private var busy: String?
@@ -43,7 +45,7 @@ struct AgentBrowserCard: View {
                             ForEach(status.sites) { site in
                                 HStack(spacing: CicadaTheme.spacingSM) {
                                     Text(site.name)
-                                        .font(CicadaTheme.bodyFont)
+                                        .font(CicadaTheme.metaFont)
                                         .foregroundStyle(CicadaTheme.textPrimary)
                                     Spacer(minLength: CicadaTheme.spacingSM)
                                     TextButton(title: Copy.AgentBrowser.signIn, inline: true) { launch(site) }
@@ -78,7 +80,7 @@ struct AgentBrowserCard: View {
     }
 
     private func refresh() async {
-        if let answer = try? await APIClient.shared.fetchAgentBrowser() {
+        if let answer = try? await load() {
             status = answer
             loaded = true
         }

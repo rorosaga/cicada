@@ -144,7 +144,11 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   `sourcesOverview` by harness). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
   automatically* for a harness with hooks. *Add an agent token* (DR-75) makes a G213 token and shows its paragraph once;
-  active tokens list with Revoke; the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
+  active tokens list with Revoke; *Browser for agents* (G250, ROR-162; `AgentBrowserCard`) sits above the command-line
+  tool: *Open* runs the launcher as the app's own child on the click (`CicadaRuntime.agentBrowserArgv`, never the
+  backend), its state in words (`GET /agents/browser`, polled every 4 s while shown), the line that any program on this
+  Mac can drive it, the switch *Agents use it by default* (`PUT /agents/browser`), and the sites agents read, each with
+  *Sign in*, which opens that site's sign-in page in it; the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
   product that can actually reach Cicada, by its current name and its own mark — *Devin* (Windsurf became Devin Desktop
   on 2026-06-02; with the Devin CLI and cloud Devin, way id `windsurf` kept), *GitHub Copilot* with the Copilot glyph
   (VS Code agent mode and the Copilot CLI; way id `vscode` and the G135 app id kept, its label "GitHub Copilot"), *Muse*
