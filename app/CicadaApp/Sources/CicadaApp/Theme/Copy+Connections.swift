@@ -178,6 +178,26 @@ extension Copy {
         }
     }
 
+    /// ROR-162 (G250) — the Agents page's browser kept only for agents. Plain, provider-neutral; says who can drive it.
+    enum AgentBrowser {
+        static let title = "Browser for agents"
+        static let open = "Open"
+        static let opening = "Opening…"
+        static let signIn = "Sign in"
+        static let forAgents = "Agents use it by default"
+        static let notSetUp = "A browser of its own that agents drive without asking you to allow each connection. "
+            + "Open it, then sign in to the sites below."
+        static let running = "Running. Agents drive it without asking you each time."
+        static let stopped = "Not running. Open it here, or an agent starts it when it needs it."
+        static let anyProgram = "Any program on this Mac can use this browser without asking, so sign in there only to "
+            + "the sites agents should reach."
+        static let sitesLabel = "Sign in to the sites agents read"
+        static let noSites = "No sites yet. Turn on the sites agents may read in Sources, and they show here."
+        static let forAgentsHelp = "New agent sessions use this browser. Off, they use your everyday browser, "
+            + "which asks you to allow each connection."
+        static func failed(_ why: String) -> String { why.isEmpty ? "It did not open." : "It did not open: \(why)" }
+    }
+
     enum AgentsPage {
         static let title = "Agents"
         static let addToken = "Add an agent token"

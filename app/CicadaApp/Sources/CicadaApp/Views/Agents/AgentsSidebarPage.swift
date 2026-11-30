@@ -102,6 +102,10 @@ struct AgentsSidebarPage: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
+                    AgentBrowserCard()
+                }
+                .settingsCardSurface()
+                VStack(alignment: .leading, spacing: 0) {
                     CommandLineToolSetting()
                 }
                 .settingsCardSurface()

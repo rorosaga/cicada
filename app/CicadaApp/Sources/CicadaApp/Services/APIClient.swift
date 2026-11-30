@@ -5247,6 +5247,14 @@ extension APIClient: IntakeAPI {
     /// subprocess-free on the server, so the Agents page can poll it every few seconds (R-AG15).
     func fetchAgentLive() async throws -> AgentLiveResponse { try await get("/agents/live") }
 
+    /// ROR-162 — the browser kept only for agents: set up, running, the switch, the sites agents read. Never starts it.
+    func fetchAgentBrowser() async throws -> AgentBrowserStatus { try await get("/agents/browser") }
+
+    /// ROR-162 — the person's switch: do agents use the browser kept for them by default?
+    func setAgentBrowserForAgents(_ on: Bool) async throws -> AgentBrowserStatus {
+        try await put("/agents/browser", body: ["forAgents": on])
+    }
+
     /// Report a problem (tester readiness, 2026-10-26): the backend's half of the report, plain text, already redacted
     /// (`api/services/diagnostics.py`). Not a Store domain: fetched when the sheet opens, held only by it.
     func fetchDiagnosticsReport(lines: Int = 200) async throws -> String {

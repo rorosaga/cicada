@@ -154,6 +154,14 @@ class Browse:
         return bool(self.ready)
 
 
+def default_browse() -> Browse:
+    """A run's signed-in compartment: through the browser kept for agents when it is set up and the person's switch is on
+    (ROR-162: no "Allow remote debugging?" sheet, only the sites they signed in to there), else their everyday browser."""
+    from api.services import agent_browser
+
+    return Browse(harness_env=agent_browser.harness_env()) if agent_browser.in_use() else Browse()
+
+
 @dataclass
 class Verdict:
     what: str = "left"                 # settle | note | left
@@ -1230,7 +1238,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: 
         grant = (await asyncio.to_thread(hf.grant_for_roots, roots, refused_paths(memory_path)) if roots is not None
                  else await asyncio.to_thread(home_grant, memory_path, attended=False))
         memo = _seen(memory_path)
-        browse = browse if browse is not None else Browse()
+        browse = browse if browse is not None else default_browse()
         if await asyncio.to_thread(browse.connected):
             await asyncio.to_thread(browse.check)             # one probe a run, and only when a site is connected
         ready, left = await asyncio.to_thread(plan_run, memory_path, rows, grant, today=today, memo=memo, limit=per_run, browse=browse)

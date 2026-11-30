@@ -77,5 +77,12 @@ cat > "$BIN/cicada" <<'EOF'
 . "$(dirname "$0")/cicada-env"
 exec "$CICADA_PYTHON" -P -m api.cli "$@"
 EOF
-chmod 755 "$BIN"/{git,cicada-backend,cicada-mcp,cicada-hook,cicada-python,cicada}
+cat > "$BIN/cicada-agent-browser" <<'EOF'
+#!/bin/sh
+# cicada-agent-browser [url] | --status — the Chrome kept only for agents (ROR-162): starts it if it is not running,
+# opens url in it, prints its address. Run by an agent's shell or the app's click, never by the backend.
+. "$(dirname "$0")/cicada-env"
+exec "$CICADA_PYTHON" "$CICADA_BACKEND_DIR/app/api/hooks/agent_browser.py" "$@"
+EOF
+chmod 755 "$BIN"/{git,cicada-backend,cicada-mcp,cicada-hook,cicada-python,cicada,cicada-agent-browser}
 chmod 644 "$BIN/cicada-env"
