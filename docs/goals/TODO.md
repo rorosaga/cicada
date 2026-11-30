@@ -4354,6 +4354,18 @@ A whole row moves to DONE only after its remaining implementation and required a
    badly loaded page withdraws up to a handful of saves until a read shows them again. Trigger to revisit: wrong
    "unsaved" marks the owner reports, or his word on the weight.
 
+88. **A saved post keeps its line breaks, for a new save only (owner, 2026-11-30, via the coordinator: "yes, keep line breaks for new saves only, with the capture-format ruling"; G249; a capture-format ruling).**
+   An agent's list read (`cicada_record_saved_list`) folded a post's words into one line (`mcp_tools._one_line`), so
+   a post saved from X or LinkedIn read as one paragraph on its card. Now a **new** save keeps the post's lines
+   (`mcp_tools._post_text`): each line's spaces folded, a run of blank lines kept as one, scrubbed, capped at 500
+   characters as before. **Only a new save:** a list read never rewrites a stored save's body (the duplicate path of
+   `media_ingestor.write_prepared`), so no save already held reads as edited and nothing is migrated; old saves keep
+   their one line. **A post's line never reads as the episode's markup:** a line starting `#` (`## Saved because` is
+   the person's reason) or a header field (`**Folder:**`, a filing label) is stored escaped with a backslash, and the
+   post card shows it as written (`post_card._MARKUP_ESCAPE`). The title and the held-save match (`_link_held_saves`)
+   keep the one-line form. `test_saved_post_lines.py` holds it. **Revisit** if a door other than the list read (the
+   notch, an export) is found folding a post's lines: the same function, same rule.
+
 82. **Sleep looks at open questions again and closes the ones the record answers (owner, 2026-11-24; G98, G113; amends rulings 29 and 74 for two people pages: who someone is is no longer only the person's own words when the record shows it twice over; rulings 73 and 27/44/54 stand).**
    The owner, on a card asking whether two people pages were one person ("<Short>" and "<Full Name>", when the full-name page's
    first sentence says "<Full Name>, called <Short>", the short-name page says a chat names him by that name, and both work at
