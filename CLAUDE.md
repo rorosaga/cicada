@@ -6,8 +6,6 @@ Guidance for Claude Code working in this repository.
 read it before proposing work — and each subsystem's full description lives in [`docs/architecture/`](docs/architecture/)
 (see *Where the detail lives*).
 
----
-
 ## Project
 
 **Cicada** — Author: Rodrigo Sagastegui.
@@ -81,8 +79,6 @@ plans and harnesses (G50 connections, G76 install, G92 onboarding). A hardcoded 
 that only exists on the author's machine, a bank that cannot be handed over intact — each is a bug
 against the mission, not a polish item.
 
----
-
 ## Branches
 
 - `main`: production/stable branch
@@ -90,8 +86,6 @@ against the mission, not a polish item.
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
 2026-10-06): CI tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
-
----
 
 ## Backlog and handoff (`docs/goals/`)
 
@@ -152,8 +146,6 @@ each subsystem — module names, wire shapes, routes, the app's views — lives 
 **Keeping it this size.** A PR updates the area doc its change makes wrong, and touches this file only
 when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines that point at the doc.
 `api/tests/test_claude_md_size.py` fails above 60,000 characters and checks the linked docs exist.
-
----
 
 ## The rails (binding — each is stated in full in its area doc)
 
