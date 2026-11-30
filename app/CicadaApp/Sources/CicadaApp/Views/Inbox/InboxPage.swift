@@ -64,7 +64,7 @@ struct InboxPage: View {
     }
 
     private var columns: some View {
-        ProgressiveColumns(hasDetail: viewModel.openItem != nil, hasTrailing: provenance.isPresented,
+        ProgressiveColumns(panel: "inbox", hasDetail: viewModel.openItem != nil, hasTrailing: provenance.isPresented,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: viewModel.eyebrow,
                        horizontalPadding: viewModel.openItem == nil && !provenance.isPresented

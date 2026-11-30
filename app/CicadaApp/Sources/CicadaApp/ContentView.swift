@@ -314,7 +314,8 @@ struct ContentView: View {
             // DR-31 / R-DI6 — the Reader is a column beside whatever is open, sized first; the page gets
             // the rest. It replaced a trailing `.inspector`, whose width was not the page's to give.
             // The list pages host their own Reader as their third progressive column (R-DI6, R-DL7).
-            ShellReaderHost(showsReader: provenance.isPresented && !selectedTab.hostsOwnReader,
+            ShellReaderHost(panel: "shell.\(selectedTab.rawValue.lowercased())",
+                            showsReader: provenance.isPresented && !selectedTab.hostsOwnReader,
                             navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) {
                 detailContent
                     .disabled(tour.isActive)
