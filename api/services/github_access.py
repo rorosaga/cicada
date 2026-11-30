@@ -36,7 +36,7 @@ from loguru import logger
 
 from api.services.connectors import github, github_auth, tier2
 
-OPS = ("repos", "tree", "file", "issues", "issue", "pulls", "pull")
+OPS = ("repos", "tree", "file", "issues", "issue", "pulls", "pull", "clone")
 STATES = ("open", "closed", "all")
 LOG_DIR = "github"
 LOG_FILE = "access.jsonl"
@@ -366,9 +366,32 @@ async def _pull(token: str, repo: str, number: int) -> Read:
     return Read(f"{repo} pull request #{number}, {len(rows)} files.", "\n".join(lines), n + m + k)
 
 
-def _target(op: str, path: str, number) -> str:
+async def _clone(token: str, repo: str, ref: str | None) -> Read:
+    """A clone in Cicada's own folder (`github_clones`); the repository's record first, for its size and to say in
+    words when it is out of sight."""
+    import asyncio
+
+    from api.services import github_clones
+
+    record, n = await _get(token, f"repos/{repo}", what="repository")
+    size = record.get("size") if isinstance(record, dict) else None
+    try:
+        made = await asyncio.to_thread(github_clones.clone, repo, ref=ref, token=token,
+                                       reported_kb=size if isinstance(size, int) else None)
+    except github_clones.CloneError as exc:
+        raise AccessError(exc.words, exc.outcome) from None
+    head = (f"{'Cloned' if made.fresh else 'Updated the clone of'} {repo} at {made.commit[:12]}"
+            f"{' (' + made.ref + ')' if made.ref else ''} into {made.path} ({made.size_bytes / 1048576:.1f} MB). It is "
+            f"Cicada's shallow copy, made with the person's read-only connection: read and run things there, never push "
+            f"from it. A clone unused for {github_clones.IDLE_DAYS} days is removed.")
+    return Read(head, "", n)
+
+
+def _target(op: str, path: str, number, ref: str = "") -> str:
     if op in ("tree", "file"):
         return path
+    if op == "clone":
+        return ref
     if op in ("issue", "pull"):
         return str(number or "")
     return ""
@@ -397,13 +420,15 @@ async def read(memory_path: Path, op: str, *, repo: str = "", path: str = "", re
                 result = await _list(token, full, op, state, _page(page))
             elif op == "issue":
                 result = await _issue(token, full, _number(number))
+            elif op == "clone":
+                result = await _clone(token, full, _ref(ref))
             else:
                 result = await _pull(token, full, _number(number))
         nbytes = result.nbytes
     except AccessError as exc:
-        log_access(op=op if op in OPS else "unknown", repo=full, target=_target(op, path, number), outcome=exc.outcome,
-                   door=door, harness=harness, session=session)
+        log_access(op=op if op in OPS else "unknown", repo=full, target=_target(op, path, number, ref),
+                   outcome=exc.outcome, door=door, harness=harness, session=session)
         raise
-    log_access(op=op, repo=full, target=_target(op, path, number), outcome="read", nbytes=nbytes, door=door,
+    log_access(op=op, repo=full, target=_target(op, path, number, ref), outcome="read", nbytes=nbytes, door=door,
                harness=harness, session=session)
     return result

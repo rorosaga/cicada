@@ -4079,6 +4079,8 @@ def github(ctx: ToolContext, op: str, repo: str = "", path: str = "", ref: str =
             session=ctx.session_id or ""))
     except github_access.AccessError as exc:
         return Reply(exc.words, code="refused")
+    if not result.body:
+        return Reply(result.head)
     return Reply.framed([("own", result.head + "\n\n"), ("data", result.body)])
 
 
