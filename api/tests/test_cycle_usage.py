@@ -298,7 +298,8 @@ def test_wire_shape_is_camel_case_with_the_documented_fields():
                 _call("w", engine="claude-cli", model="m", cost=None, equiv=0.5)])
     body = json.loads(u.model_dump_json(by_alias=True))
     assert set(body) == {"recorded", "engine", "connection", "models", "totalCostUsd", "totalEquivUsd",
-                         "basis", "plan", "planShare"}
+                         "basis", "plan", "planShare", "roles"}
+    assert [(r["role"], r["calls"], r["basis"]) for r in body["roles"]] == [], "a stage with no role is in no row"
     assert body["planShare"] == [{"window": "five_hour", "basis": "measured", "share": 0.1, "under": None,
                                   "samples": None}]
     assert set(body["models"][0]) == {"model", "engine", "calls", "failedCalls", "inputTokens", "outputTokens",

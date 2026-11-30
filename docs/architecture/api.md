@@ -958,6 +958,18 @@ bank reads (the pair it pinned at its start): `$CICADA_HOME/connections.json` is
 `SleepEngineRefresh` reloads `GET /sleep/engine` on it; that body's `runKeepsEngine` is true while such a run reads on
 an engine other than the one its kind (manual or scheduled) resolves to now.
 
+**The four roles of a Sleep (ruling 85, 2026-11-30; `engine_roles`; read-only so far).** Every model call is made
+under a `stage`, and one table (`engine_roles.ROLE_BY_STAGE`) says which role that stage plays: `reader` (extraction,
+the quick read, link, recording and meeting reads), `writer` (page rewrites, In short, a book's line, a source-grounded
+rewrite), `judge` (name and value decisions, the fact fold, inbox tending, skills) or `researcher` (the web check, web
+context). `ask` and `catchup` are the person's own questions and have no role. `GET /sleep/engine` carries `roles`:
+one row per role with the `slot` it reads today (`main` or `small`) and that slot's `model`; a `PUT` does not take it
+yet. `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
+tokens, `costUsd`, `equivCostUsd`, `basis` (`mixed` when a role's calls ran on two bills), its `models` (most calls
+first) and `stages`; a role nothing called is absent, and a call with no role is in no row, so the rows can sum to less
+than the run's total. The run detail's shape tag is `roles-1`. A stage a call site names that the table does not know
+fails `test_engine_roles`.
+
 **`GET/PUT /sleep/engine` and the person's own tools (G49/G50, 2026-10-28).** `mode` accepts `cursor`, `opencode` and
 `grok` beside `auto|agent|codex|byok|local`; their model ids pass the CLI id charset, and an OpenCode model off a
 subscription provider answers 422 with the sentence (rail 2). Each candidate gains optional, additive fields: `kind`

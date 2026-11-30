@@ -31,6 +31,7 @@ from api.models.schemas import (
     SleepEngineUsage,
     SleepEnginePreview,
     SleepEnginePreviews,
+    SleepEngineRole,
     SleepEngineProvider,
     SleepEngineResponse,
     SleepReserveStatus,
@@ -503,7 +504,13 @@ async def build_response(settings: Settings, reg) -> SleepEngineResponse:
                             key_url=p.key_url)
         for p in byok.PICKER
     ]
+    from api.services import engine_roles
+
+    slots = {"main": model, "small": disambiguation_model or model}
+    roles = [SleepEngineRole(role=r, slot=engine_roles.SLOT_TODAY[r], model=slots[engine_roles.SLOT_TODAY[r]] or "")
+             for r in engine_roles.ROLES]
     return SleepEngineResponse(
+        roles=roles,
         mode=mode, model=model, disambiguation_model=disambiguation_model,
         source=source, candidates=candidates, preview=preview, allow_overage=allow_overage,
         selected=selected_card(mode, model), provider=provider, providers=providers,

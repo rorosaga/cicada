@@ -3890,6 +3890,22 @@ class CycleUsagePlanShare(CamelModel):
     samples: Optional[int] = None
 
 
+class CycleUsageRole(CamelModel):
+    """What one role of a Sleep cost (``engine_roles``: reader, writer, judge, researcher), summed over the ledger's
+    ``llm_call`` rows whose stage plays that role. Same figures and the same ``basis`` words as a model's row; a role
+    nothing called is absent, never a zero."""
+    role: str
+    calls: int = 0
+    failed_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Optional[float] = None
+    equiv_cost_usd: Optional[float] = None
+    basis: Optional[str] = None
+    models: list[str] = Field(default_factory=list)   # the models this role's calls ran on, most calls first
+    stages: list[str] = Field(default_factory=list)
+
+
 class CycleUsage(CamelModel):
     """``GET /sleep/history/{commit}`` ``usage`` — derived at read from the
     ledger; ``null`` on the wire means "not recorded" (a cycle from before
@@ -3905,6 +3921,8 @@ class CycleUsage(CamelModel):
     plan: Optional[CycleUsagePlan] = None
     # A plan run's share of each window (``CycleUsagePlanShare``); empty for a metered run or when unknown.
     plan_share: list[CycleUsagePlanShare] = Field(default_factory=list)
+    # The same calls by role (``engine_roles``), in the selector's order; empty when no call had a role.
+    roles: list[CycleUsageRole] = Field(default_factory=list)
 
 
 class CycleUsageSummaryPlan(CamelModel):
@@ -4554,6 +4572,14 @@ class SleepEnginePreviews(CamelModel):
     scheduled: SleepEnginePreview
 
 
+class SleepEngineRole(CamelModel):
+    """What one role runs on under the current choice (``engine_roles``; read-only so far): the model slot it reads
+    (``main`` or ``small``) and that slot's model. Nothing is chosen per role yet."""
+    role: str
+    slot: str
+    model: str = ""
+
+
 class SleepEngineResponse(CamelModel):
     """The full GET/PUT /sleep/engine body. ``source`` tells the reader WHY
     ``mode`` is what it is — ``"env"`` (an explicit ``CICADA_LLM_MODE``),
@@ -4579,6 +4605,8 @@ class SleepEngineResponse(CamelModel):
     selected: str = ""
     provider: Optional[str] = None
     providers: list[SleepEngineProvider] = Field(default_factory=list)
+    # The four roles of a Sleep and what each runs on today (``engine_roles``), in the selector's order.
+    roles: list[SleepEngineRole] = Field(default_factory=list)
     # "Leave room in my plan" (Sleep page v5): the line, the choices, whether it applies to
     # the engine a run you start would use, and which windows are enforced (from the last
     # run's observations; ``null`` = nothing could tell yet).
