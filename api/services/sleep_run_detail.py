@@ -27,8 +27,9 @@ from api.services import cycle_usage, sleep_runs, telemetry
 
 #: Folded into ``GET /sleep/runs/{id}``'s ETag: bump it when the body's shape changes, so a client holding the
 #: old shape is not answered 304 (``corrections-1``: ``corrections``, G104 slice 3 T4; ``plan-share-1``:
-#: ``usage.planShare``, owner 2026-10-16; ``lighter-1``: ``batches[].model`` and ``batches[].lighter``, ruling 80).
-SHAPE = "lighter-1"
+#: ``usage.planShare``, owner 2026-10-16; ``lighter-1``: ``batches[].model`` and ``batches[].lighter``, ruling 80;
+#: ``roles-1``: ``usage.roles``, the run's cost by role, owner 2026-11-30).
+SHAPE = "roles-1"
 MAX_FIRST_PAGES = 8
 
 
