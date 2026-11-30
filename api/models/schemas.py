@@ -1641,6 +1641,42 @@ class EpisodeRelay(CamelModel):
     label: Optional[str] = None
 
 
+class EpisodePost(CamelModel):
+    """G249 (owner 2026-11-30) — a saved link's episode read as the post it is (`post_card.of`), so the Reader draws a post
+    card, not the stored markdown. Every field is read from the save's own record; nothing is fetched or guessed.
+    ``url`` is None while the save holds a placeholder address (``placeholder``, ruling 77e). ``author`` is only a
+    recorded field (the list's author, the page's channel), never a line of a feed block; ``context`` is what a feed
+    block showed above the post, as shown. ``preview`` is the API path of the picture Cicada already stores
+    (``/entities/<id>/preview?v=``), None when there is none (a walled site's post never has one)."""
+
+    platform: Optional[str] = None
+    url: Optional[str] = None
+    placeholder: bool = False
+    author: Optional[str] = None
+    context: list[str] = []
+    posted: Optional[str] = None
+    title: Optional[str] = None
+    text: str = ""
+    reason: Optional[str] = None
+    reason_at: Optional[str] = None
+    reason_inherited: bool = False
+    note: Optional[str] = None
+    folder: Optional[str] = None
+    saved: Optional[str] = None
+    site: Optional[str] = None
+    preview: Optional[str] = None
+    media_entity_id: Optional[str] = None
+
+
+class EpisodePostBrief(CamelModel):
+    """G249 — a saved post's compact card on a queue row (`post_card.brief`)."""
+
+    author: Optional[str] = None
+    excerpt: Optional[str] = None
+    preview: Optional[str] = None
+    placeholder: bool = False
+
+
 class EpisodeChanges(CamelModel):
     """What changed in a WAITING episode since Sleep last read it (owner 2026-11-23, `episode_revision.since_read`):
     ``state`` is ``new`` | ``updated`` | ``removed``; ``changed`` are ``[start, end]`` offsets into the document's
@@ -1709,6 +1745,8 @@ class EpisodeText(CamelModel):
     meeting: Optional[EpisodeMeeting] = None
     #: Owner 2026-11-23 (`chg1`): a waiting episode's state and, for one read before and edited since, what changed.
     changes: Optional[EpisodeChanges] = None
+    #: G249 (owner 2026-11-30): a saved link's episode as a post card (`post_card.of`); null for every other document.
+    post: Optional[EpisodePost] = None
 
 
 EpisodeTurn.model_rebuild()
@@ -3728,6 +3766,10 @@ class SleepPaused(CamelModel):
     can_continue: bool = True
     engine_label: Optional[str] = None
     auto_continue: Optional[SleepPausedAutoContinue] = None
+    # An offline pause (2026-11-30): whether the network is back now, and whether a scheduled run goes on by itself
+    # within minutes (Caffeinate on, on power). ``None`` for every other pause.
+    network_back: Optional[bool] = None
+    resumes_by_itself: Optional[bool] = None
 
 
 class SleepStatusResponse(CamelModel):
@@ -3892,6 +3934,22 @@ class CycleUsagePlanShare(CamelModel):
     samples: Optional[int] = None
 
 
+class CycleUsageRole(CamelModel):
+    """What one role of a Sleep cost (``engine_roles``: reader, writer, judge, researcher), summed over the ledger's
+    ``llm_call`` rows whose stage plays that role. Same figures and the same ``basis`` words as a model's row; a role
+    nothing called is absent, never a zero."""
+    role: str
+    calls: int = 0
+    failed_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Optional[float] = None
+    equiv_cost_usd: Optional[float] = None
+    basis: Optional[str] = None
+    models: list[str] = Field(default_factory=list)   # the models this role's calls ran on, most calls first
+    stages: list[str] = Field(default_factory=list)
+
+
 class CycleUsage(CamelModel):
     """``GET /sleep/history/{commit}`` ``usage`` — derived at read from the
     ledger; ``null`` on the wire means "not recorded" (a cycle from before
@@ -3907,6 +3965,8 @@ class CycleUsage(CamelModel):
     plan: Optional[CycleUsagePlan] = None
     # A plan run's share of each window (``CycleUsagePlanShare``); empty for a metered run or when unknown.
     plan_share: list[CycleUsagePlanShare] = Field(default_factory=list)
+    # The same calls by role (``engine_roles``), in the selector's order; empty when no call had a role.
+    roles: list[CycleUsageRole] = Field(default_factory=list)
 
 
 class CycleUsageSummaryPlan(CamelModel):
@@ -4012,6 +4072,10 @@ class SleepRunRef(CamelModel):
     sensitive: Optional[SleepRunSensitive] = None
     #: A scheduled run that stood in for a time the Mac slept or was off through: that time (aware ISO). Owner 2026-10-19.
     catch_up_for: Optional[str] = None
+    #: G243: how long the machine slept while this run read (0 on a run that never stalled), and what Caffeinate's hold
+    #: did: ``{held: bool, blocked: state?, released: reason?}`` (enums; ``keep_awake``). None when the switch was off.
+    slept_ms: int = 0
+    awake: Optional[dict] = None
     # Owner 2026-10-26 (the run card): the run's whole figures, joined at read from its batches' `sleep_run` ledger
     # rows (pages made and changed), its summary (questions) and every call tagged with its run (usage, models).
     # `None` when not recorded (telemetry off), never zero.
@@ -4366,6 +4430,9 @@ class EpisodeQueueItem(CamelModel):
     # Owner 2026-11-23 (episodes-9) — a meeting's call app, length and invitees, so its row wears the app's mark; its
     # `preview` is then the recorder's summary as plain words. None for every other episode.
     meeting: Optional[EpisodeMeetingBrief] = None
+    # G249 (episodes-11, owner 2026-11-30) — a saved post's compact card: who posted it, a few of its words, the picture
+    # Cicada already holds and whether its link is real yet (`post_card.brief`); None for every other episode.
+    post: Optional["EpisodePostBrief"] = None
 
 
 SCHEDULE_MODES = ("manual", "daily", "interval", "after_import")
@@ -4556,6 +4623,18 @@ class SleepEnginePreviews(CamelModel):
     scheduled: SleepEnginePreview
 
 
+class SleepEngineRole(CamelModel):
+    """What one role runs on under the current choice (``engine_roles``): the engine slot it reads when it has no model
+    of its own (``main`` or ``small``), the model it runs on, and whether that model is the role's own stored choice
+    (``chosen``; only the Writer and the Researcher have a slot of their own, the Reader's choice is ``model`` and the
+    Judge's ``disambiguation_model``). ``choosable``: this role takes a model of its own in a PUT's ``roles``."""
+    role: str
+    slot: str
+    model: str = ""
+    chosen: bool = False
+    choosable: bool = False
+
+
 class SleepEngineResponse(CamelModel):
     """The full GET/PUT /sleep/engine body. ``source`` tells the reader WHY
     ``mode`` is what it is — ``"env"`` (an explicit ``CICADA_LLM_MODE``),
@@ -4581,6 +4660,8 @@ class SleepEngineResponse(CamelModel):
     selected: str = ""
     provider: Optional[str] = None
     providers: list[SleepEngineProvider] = Field(default_factory=list)
+    # The four roles of a Sleep and what each runs on today (``engine_roles``), in the selector's order.
+    roles: list[SleepEngineRole] = Field(default_factory=list)
     # "Leave room in my plan" (Sleep page v5): the line, the choices, whether it applies to
     # the engine a run you start would use, and which windows are enforced (from the last
     # run's observations; ``null`` = nothing could tell yet).
@@ -4709,6 +4790,11 @@ class SleepQueueResponse(CamelModel):
     kept_per_night: int = 0
 
 
+class SleepEngineRoleChoice(CamelModel):
+    """One role's own model in a PUT (``SleepEngineChoice.roles``); a null model clears it."""
+    model: Optional[str] = None
+
+
 class SleepEngineChoice(CamelModel):
     """A PUT body. ``model``/``disambiguation_model`` are ``Optional`` so
     ``sleep_engine_prefs.validate_and_write`` can tell "omitted" from
@@ -4719,6 +4805,9 @@ class SleepEngineChoice(CamelModel):
     disambiguation_model: Optional[str] = None
     # R-E13: omitted leaves the stored opt-in alone; false clears it.
     allow_overage: Optional[bool] = None
+    # Ruling 85: a model of its own for a role (``writer``, ``researcher``). Omitted leaves every stored role alone; a
+    # role given as null, or with a null model, goes back to following the Reader's model; a role not named is kept.
+    roles: Optional[dict[str, Optional[SleepEngineRoleChoice]]] = None
 
 
 class OwnerUpdateRequest(CamelModel):

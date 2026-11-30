@@ -321,9 +321,9 @@
       "pin": {
         "repo": "rorosaga/cicada",
         "ref": "dev",
-        "sha": "3a90f992648fbc339d76d7ac0da8c6f4a4e784ac",
+        "sha": "a733e84e4dd6f26731efa4ccd0812cf395ef16a3",
         "path": "skills/site-explore",
-        "skillMdSha256": "9d83c1cc8b97eda9f36c820619f6376ed90bacb1a932642c2096e1467b91ddfb",
+        "skillMdSha256": "7f14fe8a39aa67e362793cf0741e61cf52208d649412a25ae150960fd351bf7c",
         "files": {"explore_capture.py": "a8b898bc081e6535ad9152dace0089a56c1f5bd64d50b03c6e9eccaf9bd8dba7"}
       },
       "agents": {

@@ -242,6 +242,19 @@ def test_sleep_engine_and_options_change_through_the_backend(env, monkeypatch, c
     assert _json(server.seen[-1]) == {"batchSize": 10, "reservePct": None}
 
 
+def test_sleep_engine_gives_a_role_its_own_model_and_takes_it_back(env, monkeypatch, capsys):
+    engine = {"mode": "agent", "model": "sonnet", "source": "prefs", "roles": [
+        {"role": "reader", "slot": "main", "model": "sonnet", "chosen": False},
+        {"role": "writer", "slot": "main", "model": "haiku", "chosen": True}]}
+    with _backend(env, monkeypatch, {("GET", "/sleep/engine"): (200, {**engine, "roles": []}),
+                                     ("PUT", "/sleep/engine"): (200, engine)}) as server:
+        code, out = _run(["sleep", "engine"], capsys)
+        assert code == 0 and out["text"] == "Sleep reads with: agent · sonnet (set by prefs)", "unchanged with no role chosen"
+        code, out = _run(["sleep", "engine", "--writer", "haiku", "--researcher", "reader"], capsys)
+    assert code == 0 and out["text"].splitlines() == ["Sleep reads with: agent · sonnet (set by prefs)", "Writer: haiku"]
+    assert _json(server.seen[-1]) == {"mode": "agent", "roles": {"writer": {"model": "haiku"}, "researcher": None}}
+
+
 def test_settings_owner_keeps_what_it_was_not_given(env, monkeypatch, capsys):
     owner = {"name": "Alex Example", "handle": "alex", "email": None}
     with _backend(env, monkeypatch, {("GET", "/settings/owner"): (200, owner),

@@ -312,6 +312,44 @@ async def report_self(body: SelfReport, request: Request):
     return {"ok": True, "kept": kept}
 
 
+UPDATE_REFUSED = "update_not_possible"
+
+
+@router.post("/devices/{device_id}/update", status_code=202)
+async def request_device_update(device_id: str):
+    """2026-11-30, the Devices row's one-press Update: the person asks a computer that is behind to update now. Nothing
+    is sent to it: the press is kept as a time, and the computer starts its OWN updater when it next checks in
+    (``POST /sync/devices/me`` answers ``update``) — the same updater that already runs there every few minutes, so
+    the press adds no power the main machine did not have. Master token only (``/devices`` prefix). 409
+    ``update_not_possible`` with the reason in words: a phone (it updates from its store), an install whose updater
+    the request cannot start (a release app updates itself), or a computer already current."""
+    from api.services import build_info, device_builds
+
+    try:
+        device = await run_in_threadpool(device_tokens.store().get, device_id)
+    except KeyError:
+        device = None
+    if device is None or not device.active:
+        raise HTTPException(status_code=404, detail="No such device.")
+
+    def refused(text: str) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"code": UPDATE_REFUSED, "detail": text})
+
+    if device.kind != "full":
+        return refused("A phone updates from its app store, not from here.")
+    said = (await run_in_threadpool(device_builds.builds)).get(device_id)
+    if not said:
+        return refused("This computer hasn't said which version it runs yet. It will the next time it syncs.")
+    if not said.get("updatable"):
+        return refused("This computer updates itself from its Cicada app, not from here.")
+    if device_builds.compare(said, build_info.report()) != "behind":
+        return refused("This computer already runs the same Cicada as this one.")
+    at = await run_in_threadpool(device_builds.request_update, device_id)
+    from datetime import datetime, timezone
+
+    return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
 @router.get("/devices/reach")
 async def device_reach(request: Request, check: bool = False, settings: Settings = Depends(get_settings)):
     """Settings → Devices' guided reach step (master token: under ``/devices``). Where this machine stands on the

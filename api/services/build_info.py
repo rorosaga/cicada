@@ -70,13 +70,52 @@ def updater(*, root: Path = CODE_ROOT) -> dict | None:
     return times if any(times.values()) else None
 
 
+DEV_UPDATER_LABEL = "com.cicada.dev-autoupdate"           # macOS launchd (scripts/dev/install-auto-update.sh)
+DEV_UPDATER_UNIT = "cicada-dev-autoupdate.service"         # Linux systemd user unit, same script
+RUN_TIMEOUT_S = 5.0
+
+
+def _dev_updater_installed(root: Path = CODE_ROOT, home: Path | None = None) -> str | None:
+    """``launchd`` / ``systemd`` when this checkout's own dev updater is installed, else None. File checks only."""
+    if not (root / "scripts" / "dev" / "auto-update.sh").is_file():
+        return None
+    home = home or Path.home()
+    if (home / "Library" / "LaunchAgents" / f"{DEV_UPDATER_LABEL}.plist").is_file():
+        return "launchd"
+    if (home / ".config" / "systemd" / "user" / DEV_UPDATER_UNIT).is_file():
+        return "systemd"
+    return None
+
+
 def report(*, root: Path = CODE_ROOT) -> dict:
-    """What a device sends its main machine about itself: its build and, when it has one, its updater."""
+    """What a device sends its main machine about itself: its build, its updater when it has one, and ``updatable``
+    — whether a request from the main machine can start that updater now (a dev or server install's own updater)."""
     out = own(root=root)
     up = updater(root=root)
     if up is not None:
         out["updater"] = up
+    out["updatable"] = _dev_updater_installed(root) is not None
     return out
+
+
+def run_updater(*, root: Path = CODE_ROOT) -> bool:
+    """Start this install's OWN updater now, the one that already runs every few minutes unattended: a fixed argv,
+    nothing from the request. ``-k`` / ``restart`` end a run that hung (a fetch that never returned) before starting
+    a fresh one; the updater moves its stamp only after a finished update, so a cut run is retried, never half-kept.
+    False when there is no such updater or it could not be started."""
+    import os
+
+    kind = _dev_updater_installed(root)
+    if kind == "launchd":
+        argv = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{DEV_UPDATER_LABEL}"]
+    elif kind == "systemd":
+        argv = ["systemctl", "--user", "restart", "--no-block", DEV_UPDATER_UNIT]
+    else:
+        return False
+    try:
+        return subprocess.run(argv, capture_output=True, timeout=RUN_TIMEOUT_S, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def reset_cache() -> None:

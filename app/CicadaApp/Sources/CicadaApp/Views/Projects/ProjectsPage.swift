@@ -71,7 +71,7 @@ struct ProjectsPage: View {
         let lines = entries.compactMap(\.line)
         let counts = ProjectsModel.counts(rows, today: today)
         let openId = columns.openId
-        ProgressiveColumns(hasDetail: openId != nil, hasTrailing: provenance.isPresented || trailing != nil,
+        ProgressiveColumns(panel: "projects", hasDetail: openId != nil, hasTrailing: provenance.isPresented || trailing != nil,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: cache.list.map { ProjectsModel.eyebrow(partial: $0.partial) } ?? Copy.Projects.page,
                        horizontalPadding: openId == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL) {

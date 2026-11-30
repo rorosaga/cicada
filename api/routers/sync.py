@@ -563,11 +563,22 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
 
         try:
             await run_in_threadpool(device_builds.record, device.id, body.build)
+            from api.services import build_info
+
+            if device_builds.compare(device_builds.clean(body.build), build_info.report()) == "current":
+                await run_in_threadpool(device_builds.end_update, device.id)   # the press was carried out
         except Exception:  # noqa: BLE001 — nor is a version
             pass
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
-    return {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
-            "registry": home_move.registry_digest(rows)}
+    answer = {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
+              "registry": home_move.registry_digest(rows)}
+    from api.services import device_builds
+
+    # 2026-11-30: the person pressed Update for this computer; it starts its own updater (`replica._announce`).
+    pending = await run_in_threadpool(device_builds.pending_update, device.id)
+    if pending is not None:
+        answer["update"] = {"requestedAt": pending}
+    return answer
 
 
 @router.get("/peer")

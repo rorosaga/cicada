@@ -77,6 +77,15 @@ struct CicadaRuntime: Equatable, Sendable {
         isRelease ? [launcher("cicada-hook"), "cursor_registry"] : [pythonPath, root + "/api/hooks/cursor_registry.py"]
     }
 
+    /// Antigravity's one-plugin builder (`antigravity_plugin.py`, G248); two elements in both shapes, so the verb is `argv[2]`.
+    var antigravityPluginArgv: [String] {
+        isRelease ? [launcher("cicada-hook"), "antigravity_plugin"] : [pythonPath, root + "/api/hooks/antigravity_plugin.py"]
+    }
+
+    /// The two files the plugin copies in, as `antigravity_integration.install_step` names them (the repo is `root`).
+    var antigravitySkillPath: String { root + "/SKILL.md" }
+    var antigravityLogoPath: String { root + "/plugins/cicada/.claude-plugin/icon.png" }
+
     var cursorHookCommand: String {
         func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         return isRelease ? quote(launcher("cicada-hook")) + " cursor"

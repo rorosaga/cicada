@@ -166,6 +166,40 @@
     "plan": null,
     "planShare": [],
     "recorded": true,
+    "roles": [
+      {
+        "basis": "list",
+        "calls": 9,
+        "costUsd": null,
+        "equivCostUsd": 0.09,
+        "failedCalls": 0,
+        "inputTokens": 900,
+        "models": [
+          "model-a"
+        ],
+        "outputTokens": 180,
+        "role": "reader",
+        "stages": [
+          "extraction"
+        ]
+      },
+      {
+        "basis": "list",
+        "calls": 6,
+        "costUsd": null,
+        "equivCostUsd": 0.06,
+        "failedCalls": 0,
+        "inputTokens": 600,
+        "models": [
+          "model-b"
+        ],
+        "outputTokens": 120,
+        "role": "judge",
+        "stages": [
+          "disambiguation"
+        ]
+      }
+    ],
     "totalCostUsd": null,
     "totalEquivUsd": 0.15
   }

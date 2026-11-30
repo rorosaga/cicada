@@ -25,6 +25,8 @@ due, the hold is taken inside that wake, the Mac stays up, and the catch-up runs
 * on battery below ``BATTERY_START`` percent (it lets go below ``BATTERY_FLOOR`` once holding);
 * critical heat.
 
+Serious heat does not end the hold: the run waits between batches until the machine cools (``cool_down``, bounded).
+
 Lid closed on power: the assertion is held; whether macOS then stays in its screen-off wake for the whole run is
 unverified on this Mac (the owner's lid test, G243), so no status line promises it.
 
@@ -74,7 +76,7 @@ WAITS_POWER, COOLING, NOT_NEEDED, UNAVAILABLE = "waits_power", "cooling", "not_n
 OK, WARN = "ok", "warn"
 
 # Why a hold is wanted.
-RUN, SOON, DUE = "run", "soon", "due"
+RUN, SOON, DUE, RESUME = "run", "soon", "due", "resume"
 
 #: With ``-i``: holds on battery as well. Without: on power only (macOS ignores ``-s`` on battery).
 FLAGS_ANY_POWER = ("-i", "-s")
@@ -250,6 +252,52 @@ def events(since_iso: str | None = None) -> list[dict]:
     return [dict(zip(keys, e)) for e in list(_events) if since_iso is None or e[0] >= since_iso]
 
 
+def run_note(since_iso: str | None) -> dict | None:
+    """What the hold did during a run that started at ``since_iso``, for the run's record: was it held, the last reason
+    it was not, and why it was last let go. None when nothing happened (the switch off). Enums only."""
+    try:
+        since = datetime.fromisoformat(since_iso) if since_iso else None
+    except ValueError:
+        since = None
+    seen = [e for e in events() if since is None or datetime.fromisoformat(e["at"]) >= since - timedelta(minutes=15)]
+    if not seen:
+        return None
+
+    def last(event: str) -> str | None:
+        return next((e["reason"] for e in reversed(seen) if e["event"] == event), None)
+
+    return {"held": any(e["event"] == "held" for e in seen), "blocked": last("not_held"), "released": last("released")}
+
+
+#: Serious heat: a run waits between batches until the machine cools, at most this long, looking this often.
+COOL_MAX_S = 15 * 60
+COOL_LOOK_S = 30
+
+
+async def cool_down(settings) -> float:
+    """Between two batches: while the machine reports serious or critical heat, wait (bounded). Only with the switch on.
+    Returns the seconds waited. Never raises."""
+    from api.services.machine_power import SERIOUS
+
+    waited = 0.0
+    try:
+        if not switch_on(settings):
+            return 0.0
+        while waited < COOL_MAX_S:
+            power = await asyncio.to_thread(machine_power.read, fresh=True)
+            if power.thermal not in (SERIOUS, CRITICAL):
+                break
+            if waited == 0.0:
+                _note("cooling", power.thermal, power)
+            await asyncio.sleep(COOL_LOOK_S)
+            waited += COOL_LOOK_S
+        if waited:
+            _note("cooled" if waited < COOL_MAX_S else "cooling_gave_up", "heat", None)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Caffeinate: cool-down check failed (%s)", type(e).__name__)
+    return waited
+
+
 def switch_on(settings) -> bool:
     from api.services import sleep_run_prefs
     from api.services.connections.registry import get_registry
@@ -280,7 +328,9 @@ async def wanted(settings) -> str | None:
     now = sleep_catch_up._now()
     if await sleep_catch_up.missed_due(memory_path, cfg, now=now) is not None:
         return DUE
-    return DUE if sleep_catch_up.retry_due(memory_path, now) is not None else None
+    if sleep_catch_up.retry_due(memory_path, now) is not None:
+        return DUE
+    return RESUME if sleep_catch_up.resume_owed(settings, memory_path) else None
 
 
 async def watch(settings) -> None:
@@ -321,7 +371,9 @@ def owed_now(settings, now: datetime | None = None) -> str | None:
     marks = [sleep_catch_up._parse(data.get(k)) for k in ("since", "handled_at", "last_run_at")]
     if marks[0] is None:
         return None
-    return DUE if sleep_catch_up.due_before(cfg, now, max(m for m in marks if m is not None)) is not None else None
+    if sleep_catch_up.due_before(cfg, now, max(m for m in marks if m is not None)) is not None:
+        return DUE
+    return RESUME if sleep_catch_up.resume_owed(settings, memory_path) else None
 
 
 #: The wake watch looks this often, and takes a longer silence than ``WOKE_GAP_S`` between two looks as "the machine
@@ -344,14 +396,43 @@ def on_wake(settings) -> bool:
         return False
 
 
+_tick_mark = None                 # the machine's clocks at the wake watch's last look
+_last_woke: float | None = None   # wall clock: when the wake watch last saw that the machine had slept
+
+
 def _wake_watch(settings) -> None:
-    last = time.time()
+    """Sleep is measured by the two machine clocks (``machine_state``), so a clock step is never read as one."""
+    global _tick_mark, _last_woke
+    from api.services import machine_state
+
+    _tick_mark = machine_state.mark()
     while True:
         time.sleep(WAKE_TICK_S)
-        now = time.time()
-        gap, last = now - last, now
-        if gap > WOKE_GAP_S and on_wake(settings):
-            logger.info("Caffeinate: woke after %ds asleep with Sleep due; holding awake", int(gap))
+        slept = machine_state.slept_s(_tick_mark)
+        _tick_mark = machine_state.mark()
+        if slept > WOKE_GAP_S:
+            _last_woke = time.time()
+            if on_wake(settings):
+                logger.info("Caffeinate: woke after %ds asleep with Sleep due; holding awake", int(slept))
+
+
+#: A scheduled run does not start this soon after the machine woke unless something holds it awake.
+JUST_WOKE_S = 120
+
+
+def just_woke(within_s: float = JUST_WOKE_S) -> bool:
+    """The machine slept moments ago (the watch saw it, or it has not looked yet since the wake)."""
+    from api.services import machine_state
+
+    if _tick_mark is not None and machine_state.slept_s(_tick_mark) > WOKE_GAP_S:
+        return True
+    return _last_woke is not None and time.time() - _last_woke < within_s
+
+
+def may_start_scheduled() -> bool:
+    """False in a wake that will not last: the machine only just woke and nothing holds it awake. The schedule's own
+    timer then leaves its time to the catch-up, which runs it once the machine stays awake."""
+    return holding() or not just_woke()
 
 
 def register(scheduler, settings) -> None:
@@ -391,6 +472,14 @@ def snapshot(settings=None) -> dict:
     def out(state: str, words: str, *, level: str = OK, until: str | None = None, lines: list[str] | None = None):
         return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines or []}
 
+    try:
+        from api.services import runtime_layout
+
+        if runtime_layout.mode() == "replica":
+            # Sleep runs on the main machine, so its Caffeinate is there; a copy has nothing to switch.
+            return out(UNAVAILABLE, "Set on the main machine")
+    except Exception:  # noqa: BLE001
+        pass
     if not power.sleeps:
         return out(NOT_NEEDED, "This machine doesn't sleep")
     if not available():
@@ -413,7 +502,8 @@ def snapshot(settings=None) -> dict:
 
 
 def reset_for_tests() -> None:
-    global _since, _capped, _last_state
+    global _since, _capped, _last_state, _tick_mark, _last_woke
+    _tick_mark, _last_woke = None, None
     with _lock:
         _drop("test")
         _runs.clear()

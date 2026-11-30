@@ -544,7 +544,18 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   (`unsent`, `{waiting, held, rejected}`); a field in another shape is dropped. Answers `{ok, kept: {build, unsent}}`;
   the master token 400. Kept in `$CICADA_HOME/sync/device_builds.json` (0600, versions, ids and times only) and
   `device_unsent.json`; a copy also sends `build` in every `POST /sync/devices/me`. Write-admission `outside`; replica
-  `refuse`.
+  `refuse`. `build.updatable` says whether a press can start that install's own updater (a dev or server checkout's
+  launchd/systemd unit, `build_info.run_updater`).
+- `POST /devices/{device_id}/update` (2026-11-30, master token only) — the Devices row's one-press Update. Nothing is
+  sent to the device: the press is kept as a time (`device_builds.request_update`,
+  `$CICADA_HOME/sync/device_update_requests.json`), the device's next `POST /sync/devices/me` is answered
+  `update: {requestedAt}`, and the copy starts its OWN updater once per press (`replica._carry_out_update`, a fixed
+  `launchctl kickstart -k` / `systemctl --user restart --no-block`, the press remembered in
+  `$CICADA_HOME/sync/update_handled` so the restart it causes does not start it again). The request ends when the device
+  reports the main machine's build, or after an hour. 202 `{requestedAt}`; 404 for an unknown or revoked device; 409
+  `{code: "update_not_possible", detail}` in words for a phone, a computer that never reported, one whose updater a
+  press cannot start (a release app updates itself) or one already current. A `/devices/status` row carries
+  `updateRequestedAt` while a press is open on a computer that is behind. Write-admission `outside`; replica `refuse`.
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files
@@ -957,6 +968,35 @@ bank reads (the pair it pinned at its start): `$CICADA_HOME/connections.json` is
 `PUT /sleep/engine` that did not come from the app moved nothing. No `VersionVector` mapping — the app's
 `SleepEngineRefresh` reloads `GET /sleep/engine` on it; that body's `runKeepsEngine` is true while such a run reads on
 an engine other than the one its kind (manual or scheduled) resolves to now.
+
+**The four roles of a Sleep (ruling 85, 2026-11-30; `engine_roles`).** Every model call is made
+under a `stage`, and one table (`engine_roles.ROLE_BY_STAGE`) says which role that stage plays: `reader` (extraction,
+the quick read, link, recording and meeting reads), `writer` (page rewrites, In short, a book's line, a source-grounded
+rewrite), `judge` (name and value decisions, the fact fold, inbox tending, skills) or `researcher` (the web check, web
+context). `ask` and `catchup` are the person's own questions and have no role. `GET /sleep/engine` carries `roles`:
+one row per role with the engine `slot` it follows (`main` or `small`), the `model` it runs on, `chosen` (that model is
+the role's own stored choice) and `choosable` (a `PUT` may give it one). **A choice (step b).** The Reader's model is
+`model` and the Judge's is `disambiguationModel`, the two slots that existed before roles and mean what they meant. The
+Writer and the Researcher take a model of their own: `PUT /sleep/engine` `{mode, roles: {writer: {model}, researcher:
+{model}}}`; a role given as `null` (or with a `null` model) follows the Reader's model again, a role not named is
+kept, and an omitted `roles` changes nothing. Stored as `roles` in the `sleep-engine` pref, for the mode that wrote it:
+a change of mode, or of the key a `byok` model bills, drops every stored role unless the same `PUT` names roles. 422,
+with nothing written: `reader` or `judge` in `roles` (the sentence names the field), an unknown role, a model id the
+engine refuses, `auto` or `local` (no engine for a role to attach to; one model reads every step), and on a key a model
+billed to another key than the main model's (same source only, for now). 409 under a `CICADA_LLM_MODE` pin, where a
+stored role would be read by nothing; clearing is never refused. **Routing** is one place, the provider door
+(`providers.resolve_llm_fn` asks `engine_roles.model_for(settings, stage)` for every engine family): a chosen Writer
+writes `merge` and `rewrite`, a chosen Researcher runs `web_check` and `web_context` (over the Claude plan's lookup
+tier); every other stage keeps the model its call site picks, so a step the code reads on the light model (In short, a
+book's line) stays there and a second look by the main model is never moved. With nothing chosen every call is sent on
+the model it was sent on before. A batch of old bulk saves runs on its one lighter model whatever a role chose
+(`light_reads`); on a key a role's model needs a price before the run starts (`sleep_spend.guard_for`); a tool's
+pre-flight checks it like the main model (`cli_engines.preflight`). The CLI: `cicada sleep engine --writer MODEL
+--researcher MODEL` (`reader` goes back). `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
+tokens, `costUsd`, `equivCostUsd`, `basis` (`mixed` when a role's calls ran on two bills), its `models` (most calls
+first) and `stages`; a role nothing called is absent, and a call with no role is in no row, so the rows can sum to less
+than the run's total. The run detail's shape tag is `roles-1`. A stage a call site names that the table does not know
+fails `test_engine_roles`.
 
 **`GET/PUT /sleep/engine` and the person's own tools (G49/G50, 2026-10-28).** `mode` accepts `cursor`, `opencode` and
 `grok` beside `auto|agent|codex|byok|local`; their model ids pass the CLI id charset, and an OpenCode model off a

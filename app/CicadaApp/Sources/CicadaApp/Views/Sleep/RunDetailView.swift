@@ -73,6 +73,13 @@ enum RunPresentation {
         return Copy.SleepV5.catchUpLine(missed: missedText, at: at, failed: ref.state == "failed")
     }
 
+    /// "This Mac slept for 6 h 12 m during this run. Caffeinate was off." — why a run took a night. `nil` under a
+    /// minute asleep: a lid closed for a moment explains nothing.
+    static func asleep(_ ref: SleepRunRef) -> String? {
+        guard ref.sleptMs >= 60_000, let slept = duration(ref.sleptMs) else { return nil }
+        return Copy.SleepV5.asleepLine(slept: slept, held: ref.awake?.held, blocked: ref.awake?.blocked)
+    }
+
     /// The batches table's first column: "Batch 5 · 9 filed · 16 not filed".
     static func batchLine(_ batch: SleepRunDetail.Batch, locale: Locale = .autoupdatingCurrent) -> String {
         Copy.SleepV5.batchRow(batch.index, filed: batch.filed, notFiled: batch.notFiled, locale)

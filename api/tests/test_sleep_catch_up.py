@@ -637,3 +637,83 @@ def test_a_run_that_starts_or_a_cleared_record_takes_the_notice_away(night):
     assert sleep_catch_up.refusal(n.memory) is not None
     sleep_catch_up.clear_refused(n.memory)
     assert sleep_catch_up.refusal(n.memory) is None and sleep_catch_up.refusal_notice(n.memory) is None
+
+
+def test_a_machine_that_slept_during_the_settle_starts_it_over(rig, monkeypatch):
+    """2026-11-30 (G243): a closed laptop wakes for seconds at a time. Two probes may still land close together on
+    the wall clock; if the machine slept in between, the wake will not last and the run must not start in it."""
+    from api.services import machine_state
+
+    slept = {"s": 600.0}
+    monkeypatch.setattr(machine_state, "slept_s", lambda _mark: slept["s"])
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 18, 3))
+    _probe(rig)                                   # noticed
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # the machine slept in between: the settle starts over
+    assert rig.calls == []
+    slept["s"] = 0.0
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # awake for the whole settle: it runs
+    assert len(rig.calls) == 1
+
+
+# --------------------------------------------------------------------------- a run paused while the machine slept
+
+def _paused_offline(rig, *, started_by="schedule"):
+    from api.services import sleep_paused
+
+    sleep_paused.save(rig.memory, {"phase": "paused", "run_id": "d1", "started_by": started_by, "reason": "engine",
+                                   "engine_kind": "offline", "offline_cause": "asleep",
+                                   "paused_at": "2026-10-19T04:16:00+02:00", "paused_at_ts": 0})
+
+
+def _awake_on_power(monkeypatch, *, switch=True, source="ac", route=True):
+    from api.services import keep_awake, machine_power, machine_state
+
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: switch)
+    monkeypatch.setattr(machine_power, "read", lambda **_: machine_power.Power(sleeps=True, source=source))
+    monkeypatch.setattr(machine_state, "has_route", lambda: route)
+
+
+def test_a_scheduled_run_paused_while_the_machine_slept_goes_on_with_caffeinate_on_power(rig, monkeypatch):
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 19, 3))   # tonight's time already took its turn
+    _paused_offline(rig)
+    _awake_on_power(monkeypatch)
+    _settle_and_probe(rig)
+    assert len(rig.calls) == 1, "goes on after a steady settle"
+    call = rig.calls[0]
+    assert call["user_triggered"] is False and "catch_up_for" not in call and not call.get("tail_only")
+
+
+@pytest.mark.parametrize("why", ["switch_off", "battery", "no_network", "the_persons_run"])
+def test_it_waits_otherwise(rig, monkeypatch, why):
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 19, 3))
+    _paused_offline(rig, started_by="user" if why == "the_persons_run" else "schedule")
+    _awake_on_power(monkeypatch, switch=why != "switch_off", source="battery" if why == "battery" else "ac",
+                    route=why != "no_network")
+    _settle_and_probe(rig)
+    assert rig.calls == []
+
+
+def test_the_schedule_replaces_an_offline_pause_as_soon_as_the_network_is_back():
+    import time as _time
+
+    from api.services import sleep_paused
+
+    rec = {"phase": "paused", "started_by": "schedule", "reason": "engine", "engine_kind": "offline",
+           "paused_at_ts": _time.time() - 60}
+    assert not sleep_paused.schedule_may_replace(rec), "an engine pause still waits six hours"
+    assert sleep_paused.schedule_may_replace(rec, network_back=True), "the machine slept: it was not the engine"
+    assert not sleep_paused.schedule_may_replace({**rec, "engine_kind": "transient"}, network_back=True)
+    assert not sleep_paused.schedule_may_replace({**rec, "started_by": "user"}, network_back=True)
+
+
+def test_the_paused_block_says_whether_the_network_is_back(tmp_path, monkeypatch):
+    from api.services import machine_state, sleep_paused
+
+    monkeypatch.setattr(machine_state, "has_route", lambda: True)
+    rec = {"phase": "paused", "run_id": "d1", "started_by": "user", "reason": "engine", "engine_kind": "offline",
+           "offline_cause": "asleep"}
+    wire = sleep_paused.to_wire(rec, tmp_path)
+    assert wire["network_back"] is True and wire["resumes_by_itself"] is False, "a person's run waits for them"
+    assert "network_back" not in sleep_paused.to_wire({**rec, "engine_kind": "transient"}, tmp_path)

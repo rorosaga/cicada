@@ -275,8 +275,12 @@ def guard_for(resolved, limit_usd: float | None, *, also: tuple[str, ...] = ()) 
     guard.reserve_usd = float(limit_usd) * QUESTIONS_SHARE
     with contextlib.suppress(Exception):   # no first estimate only makes the first batch the person's own
         guard.read_cap_usd = _cost(main, 0, READ_OUTPUT_TOKENS)
+    from api.services import engine_roles
+
+    # A role's own model (ruling 85) is read on this run too: it needs a price before the run starts, like the others.
     models = {main, str(getattr(resolved, "effective_consolidation_model", "") or ""),
-              str(getattr(resolved, "litellm_disambiguation_model", "") or ""), *also}
+              str(getattr(resolved, "litellm_disambiguation_model", "") or ""), *also,
+              *engine_roles.chosen(resolved).values()}
     try:
         if not all(_cost(m, 1, 1) is not None for m in models if m):
             guard.observe(None)

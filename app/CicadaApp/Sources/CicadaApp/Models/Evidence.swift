@@ -557,6 +557,12 @@ struct EpisodeText: Codable, Hashable {
     /// Owner 2026-11-23 — a waiting episode's state and what changed since Sleep read it; nil once read, for a page
     /// and from an older backend.
     var changes: EpisodeChanges? = nil
+    /// G249 (owner 2026-11-30) — a saved link read as the post it is (`post_card.of`); nil for every other document
+    /// and from an older backend, which the Reader draws as text.
+    var post: EpisodePost? = nil
+    /// notch_posts (2026-11-30) — when the person took the save off its site's list or out of their browser after
+    /// saving it; nil while it is still saved and from a backend that does not send it.
+    var unsavedAt: String? = nil
 
     var isPage: Bool { kind == "page" }
     var isPageRead: Bool { source == EvidenceSpeaker.pageReadSource }
@@ -590,7 +596,7 @@ struct EpisodeText: Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case episode, kind, text, length, hash, truncated, title, timestamp, harness, origin
         case conversationId, captureKind, sourceKind, turns, focus, agent, watch, source, correspondent, device, relay, site, unsent
-        case receivedAt, meeting, changes
+        case receivedAt, meeting, changes, post, unsavedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -604,6 +610,8 @@ struct EpisodeText: Codable, Hashable {
         receivedAt = (try? c.decodeIfPresent(String.self, forKey: .receivedAt)) ?? nil
         meeting = (try? c.decodeIfPresent(EpisodeMeeting.self, forKey: .meeting)) ?? nil
         changes = (try? c.decodeIfPresent(EpisodeChanges.self, forKey: .changes)) ?? nil
+        post = (try? c.decodeIfPresent(EpisodePost.self, forKey: .post)) ?? nil
+        unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
         episode = try c.decodeIfPresent(String.self, forKey: .episode) ?? ""
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "episode"
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""

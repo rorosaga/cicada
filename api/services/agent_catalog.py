@@ -135,9 +135,17 @@ UMBRELLAS: tuple[Umbrella, ...] = (
         Intelligence("byok-openai", "OpenAI API key", "key"),
     )),
     Umbrella("google", "Google Gemini", "gemini", 1, ways=(
-        Way("gemini-cli", "Gemini CLI / Antigravity", ("stdio", "hooks", "remote"),
-            clients=("gemini", "antigravity", "agy"), setup=("gemini-cli",), remote_app="gemini-cli", pill=True,
+        Way("gemini-cli", "Gemini CLI", ("stdio", "hooks", "remote"),
+            clients=("gemini",), setup=("gemini-cli",), remote_app="gemini-cli", pill=True,
             home=".gemini", skills=".gemini/skills", reads=(".agents/skills",)),
+        # Antigravity (2026-11-30) is its own harness, not Gemini CLI: the ``agy`` CLI, the desktop app and the IDE
+        # share one plugin folder, one hook system and one conversation log shape. ``agy`` 1.5.18 names itself
+        # ``antigravity-client`` in ``initialize``. A pill since the app draws its
+        # own mark (G248).
+        Way("antigravity", "Antigravity", ("stdio", "hooks"), clients=("antigravity", "agy"), setup=("antigravity",),
+            pill=True,
+            home=".gemini/config", note="Cicada adds itself as one Antigravity plugin: the memory tools, the skill "
+                                        "and the hooks that save and recall."),
         Way("gemini-app", "Gemini app", ("remote",), tier=3,
             note="Added on the web, it shows on the phone too; it needs Cicada reachable from the internet."),
     ), intelligence=(
@@ -249,10 +257,10 @@ WAYS: tuple[Way, ...] = tuple(w for u in UMBRELLAS for w in u.ways)
 _WAY = {w.id: w for w in WAYS}
 _UMBRELLA_OF = {w.id: u for u in UMBRELLAS for w in u.ways}
 
-#: The eleven pills the app draws (R-AG1), in the owner's order — pinned by ``api/tests/fixtures/agent_catalog.json``
+#: The twelve pills the app draws (R-AG1), in the owner's order — pinned by ``api/tests/fixtures/agent_catalog.json``
 #: and the app's ``AgentCatalog``. Table order is grouped by provider; this order is the app's.
 LIVE_PILLS: tuple[str, ...] = ("claude-code", "codex", "claude", "chatgpt", "cursor", "opencode", "hermes",
-                               "openclaw", "grok", "gemini-cli", "other")
+                               "openclaw", "grok", "gemini-cli", "antigravity", "other")
 FEATURED: tuple[str, ...] = LIVE_PILLS[:9]
 OTHER = "other"
 #: Every way ``/agents/live`` reports: the pills first, then the rest of the table (tier 2 and 3) in table order.

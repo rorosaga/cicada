@@ -31,6 +31,7 @@ from api.models.schemas import (
     SleepEngineUsage,
     SleepEnginePreview,
     SleepEnginePreviews,
+    SleepEngineRole,
     SleepEngineProvider,
     SleepEngineResponse,
     SleepReserveStatus,
@@ -503,7 +504,9 @@ async def build_response(settings: Settings, reg) -> SleepEngineResponse:
                             key_url=p.key_url)
         for p in byok.PICKER
     ]
+    roles = _roles(settings, reg, mode, source, model, disambiguation_model)
     return SleepEngineResponse(
+        roles=roles,
         mode=mode, model=model, disambiguation_model=disambiguation_model,
         source=source, candidates=candidates, preview=preview, allow_overage=allow_overage,
         selected=selected_card(mode, model), provider=provider, providers=providers,
@@ -512,6 +515,91 @@ async def build_response(settings: Settings, reg) -> SleepEngineResponse:
         run_keeps_engine=run_keeps_engine(settings, preview),
         auto_local_kept_on=_auto_local_kept_on(reg),
     )
+
+
+def _roles(settings: Settings, reg, mode: str, source: str, model: str, disambiguation_model: str) -> list[SleepEngineRole]:
+    """The four rows (ruling 85). A role with a stored model of its own reports it (``chosen``); any other reports the
+    engine slot it follows. With nothing chosen the Researcher on the Claude plan runs the lookup tier
+    (``web_check_agent_model``), which is what its calls have always been sent on there."""
+    from api.services import engine_roles
+
+    own = (engine_roles.chosen(settings) if source == "env"
+           else engine_select._model_overrides(reg, mode).get("role_models") or {})
+    slots = {"main": model, "small": disambiguation_model or model}
+    rows = []
+    for role in engine_roles.ROLES:
+        slot = engine_roles.SLOT_TODAY[role]
+        follows = slots[slot] or ""
+        if role == engine_roles.RESEARCHER and mode == "agent":
+            follows = str(getattr(settings, "web_check_agent_model", "") or "").strip() or follows
+        rows.append(SleepEngineRole(role=role, slot=slot, model=own.get(role) or follows, chosen=role in own,
+                                    choosable=role in engine_roles.CHOOSABLE and mode not in ("auto", "local")))
+    return rows
+
+
+def _validated_roles(body: SleepEngineChoice, reg) -> dict[str, str | None] | None:
+    """A PUT's ``roles`` as ``{role: model or None}``, or ``None`` when the body names none. 422 before anything is
+    stored: a role that has no slot of its own, a mode with nothing for a role to attach to, a model id the engine would
+    refuse, or (on a key) a model billed to another key than the main model's."""
+    from api.services import engine_roles
+
+    if body.roles is None:
+        return None
+    out: dict[str, str | None] = {}
+    for role, choice in body.roles.items():
+        if role in engine_roles.SLOT_FIELD:
+            field = "model" if role == engine_roles.READER else "disambiguationModel"
+            raise HTTPException(status_code=422, detail=f"the {role}'s model is `{field}`, not a role of its own")
+        if role not in engine_roles.CHOOSABLE:
+            raise HTTPException(status_code=422, detail=f"roles must be among {engine_roles.CHOOSABLE}")
+        value = choice.model if choice is not None else None
+        out[role] = value.strip() if isinstance(value, str) and value.strip() else None
+    chosen = {role: value for role, value in out.items() if value}
+    if not chosen:
+        return out
+    if body.mode in ("auto", "local"):
+        why = ("Auto picks the engine when a run starts" if body.mode == "auto"
+               else "a model on this computer reads every step")
+        raise HTTPException(status_code=422, detail=f"a role cannot have its own model here: {why}")
+    if body.mode in ("agent", "codex", *engine_select.CLI_ENGINE_MODES):
+        for value in chosen.values():
+            if not agent_engine.is_valid_model_id(value):
+                raise HTTPException(status_code=422, detail="invalid model id for this engine")
+            if body.mode == "opencode" and cli_engines.metered_refusal(cli_engines.OPENCODE, value):
+                raise HTTPException(status_code=422, detail=cli_engines.metered_refusal(cli_engines.OPENCODE, value))
+    else:
+        entry = reg.prefs().get(PREF_KEY) or {}
+        main = body.model if "model" in body.model_fields_set else (
+            entry.get("model") if entry.get("mode") == "byok" else None)
+        for value in chosen.values():
+            if not _LITELLM_ID.fullmatch(value):
+                raise HTTPException(status_code=422, detail="invalid model id for this engine")
+            # With no main model stored the environment's reads, and the resolver applies the same rule there.
+            if main and not engine_roles.same_source(main, value):
+                raise HTTPException(status_code=422,
+                                    detail="a role's model must be on the same key as the main model for now")
+    return out
+
+
+def _write_roles(body: SleepEngineChoice, reg, roles: dict[str, str | None] | None, previous: dict) -> None:
+    """Stores ``roles`` beside the mode that owns them. A switch of mode, or of the key a byok model bills, drops every
+    stored role unless this PUT names roles itself: a role's model never outlives the engine it was chosen on."""
+    from api.services import engine_roles
+
+    stored = previous.get("roles") if isinstance(previous.get("roles"), dict) else {}
+    kept = dict(stored)
+    mode_changed = previous.get("mode") is not None and previous.get("mode") != body.mode
+    key_changed = (body.mode == "byok" and "model" in body.model_fields_set and body.model
+                   and previous.get("model") and not engine_roles.same_source(str(previous["model"]), body.model))
+    if mode_changed or key_changed:
+        kept = {}
+    for role, value in (roles or {}).items():
+        if value:
+            kept[role] = {"model": value}
+        else:
+            kept.pop(role, None)
+    if kept != stored:
+        reg.set_pref(PREF_KEY, "roles", kept or None)
 
 
 def _auto_local_kept_on(reg) -> str | None:
@@ -562,6 +650,8 @@ def validate_and_write(body: SleepEngineChoice, reg) -> None:
                 status_code=422, detail="invalid disambiguation model id for this engine"
             )
 
+    roles = _validated_roles(body, reg)
+
     # Cross-mode staleness guard: `model`/`disambiguation_model` share ONE
     # untyped string slot per `sleep-engine` pref entry, tagged only by the
     # entry's own `mode` — `engine_select._model_overrides` applies it only
@@ -570,7 +660,8 @@ def validate_and_write(body: SleepEngineChoice, reg) -> None:
     # field on a mode switch unless this same PUT also supplies a fresh
     # value for it, so a Local-mode Ollama tag can never survive a switch to
     # Agent mode and get misread as a Claude alias (or vice versa).
-    previous_mode = (reg.prefs().get(PREF_KEY) or {}).get("mode")
+    previous = dict(reg.prefs().get(PREF_KEY) or {})
+    previous_mode = previous.get("mode")
     mode_changed = previous_mode is not None and previous_mode != body.mode
     if mode_changed and "model" not in body.model_fields_set:
         reg.set_pref(PREF_KEY, "model", None)
@@ -585,6 +676,7 @@ def validate_and_write(body: SleepEngineChoice, reg) -> None:
         reg.set_pref(PREF_KEY, "model", body.model)
     if "disambiguation_model" in body.model_fields_set:
         reg.set_pref(PREF_KEY, "disambiguation_model", body.disambiguation_model)
+    _write_roles(body, reg, roles, previous)
     # R-E13: the opt-in is stored only while it is on; `None` removes the key
     # so an opted-out bank's prefs file reads exactly as one that never chose.
     if "allow_overage" in body.model_fields_set:

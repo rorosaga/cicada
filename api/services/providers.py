@@ -307,7 +307,8 @@ def resolve_llm_fn(
     Args:
         settings: source of the default model (``litellm_model``) and the
             optional OpenRouter attribution config.
-        model: explicit model id; defaults to ``settings.litellm_model``. Pass
+        model: explicit model id; defaults to ``settings.litellm_model``. A model the person chose for the role
+            ``stage`` plays (``engine_roles.model_for``) wins over it. Pass
             ``settings.effective_consolidation_model`` to target the
             consolidation override, or any ``openrouter/<id>`` to route through
             OpenRouter (litellm handles the routing from the prefix).
@@ -396,12 +397,18 @@ def resolve_llm_fn(
             completion is not None and inspect.iscoroutinefunction(completion))
         return _refuse_async if wants_async else _refuse_sync
 
-    resolved_model = (model or settings.litellm_model).strip()
     # "auto" is resolved ONCE per Sleep cycle by ``engine_select`` (it has to
     # probe the connections registry, which is async and shells out). An
     # unresolved "auto" reaching this synchronous seam degrades to byok rather
     # than blocking a request thread on a subprocess probe.
     mode = (settings.llm_mode or "byok").strip().lower()
+    # Ruling 85: the model the person chose for the role this stage plays wins over the call site's own pick, on every
+    # engine family, here and nowhere else. "" (no choice, or a stage no choice routes) leaves every pick as it was. A
+    # local engine binds one model for every stage, so it has no roles.
+    from api.services import engine_roles
+
+    role_model = "" if mode == "local" else engine_roles.model_for(settings, stage)
+    resolved_model = (role_model or model or settings.litellm_model).strip()
     # R-E2: both plan engines are CLI rungs behind one seam — the Claude plan
     # (`claude -p`) and the ChatGPT plan (`codex exec`).
     # G49/G50: the person's own signed-in Cursor, OpenCode and Grok CLIs ride the same seam (`cli_engines`).
@@ -455,20 +462,20 @@ def resolve_llm_fn(
             engine_label, connection, billing = "claude-cli", "claude-plan", "subscription"
             # `litellm_model` ids mean nothing to `claude --model`; the rung has
             # its own model pair (settings.agent_model / agent_disambiguation_model).
-            argv_model = agent_engine.model_for_stage(settings, stage)
+            argv_model = role_model or agent_engine.model_for_stage(settings, stage)
         elif mode == "codex":
             from api.services import codex_engine
 
             # R-E2: the ChatGPT plan's own card and model pair. "" = no `-m`
             # (the plan's default, R-E17).
             engine_label, connection, billing = "codex-cli", "chatgpt-plan", "subscription"
-            argv_model = codex_engine.model_for_stage(settings, stage)
+            argv_model = role_model or codex_engine.model_for_stage(settings, stage)
         else:
             from api.services import cli_engines, engine_select
 
             engine_label = engine_select.ENGINE_LABELS[mode]
             connection, billing = engine_select.PLAN_ENGINES[engine_label]
-            argv_model = cli_engines.model_for_stage(settings, stage)
+            argv_model = role_model or cli_engines.model_for_stage(settings, stage)
     else:
         engine_label = direct.label if direct is not None else "litellm"
         connection, billing = telemetry.connection_for_model(resolved_model)

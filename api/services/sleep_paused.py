@@ -105,12 +105,22 @@ def exists(memory_path: Path) -> bool:
     return get_paused(memory_path) is not None
 
 
-def schedule_may_replace(record: dict | None, now: float | None = None) -> bool:
-    """Whether the next scheduled run may drop this paused record and read afresh."""
+def offline_pause(record: dict | None) -> bool:
+    """A run paused because the network left (the machine slept, had no network, or the connection dropped)."""
+    return bool(record) and record.get("reason") == "engine" and record.get("engine_kind") == "offline"
+
+
+def schedule_may_replace(record: dict | None, now: float | None = None, *, network_back: bool = False) -> bool:
+    """Whether the next scheduled run may drop this paused record and read afresh.
+
+    An offline pause (2026-11-30) is replaced as soon as the network is back: the six-hour wait is for an engine that
+    stays away, and a machine that slept is not one."""
     if not record or record.get("phase") != "paused" or record.get("started_by") != "schedule":
         return False
     reason = record.get("reason")
     now = time.time() if now is None else now
+    if network_back and offline_pause(record):
+        return True
     if reason in SCHEDULE_REPLACEABLE_AFTER_RESET:
         resets = record.get("resets_at")
         if isinstance(resets, (int, float)) and not isinstance(resets, bool) and resets > 0:
@@ -217,6 +227,25 @@ def auto_used(record: dict | None) -> int:
         return 0
 
 
+def _offline_now(record: dict, memory_path: Path | None) -> dict:
+    try:
+        from api.services import machine_state
+
+        back = machine_state.has_route()
+    except Exception:  # noqa: BLE001
+        return {}
+    resumes = False
+    if back and record.get("started_by") == "schedule":
+        try:
+            from api.config import get_settings
+            from api.services import keep_awake
+
+            resumes = keep_awake.switch_on(get_settings())
+        except Exception:  # noqa: BLE001
+            resumes = False
+    return {"network_back": back, "resumes_by_itself": resumes}
+
+
 def to_wire(record: dict | None, memory_path: Path | None = None) -> dict | None:
     """The ``paused`` block of ``GET /sleep/status`` — only for a paused record."""
     if not record or record.get("phase") != "paused":
@@ -238,6 +267,9 @@ def to_wire(record: dict | None, memory_path: Path | None = None) -> dict | None
         "paused_at": record.get("paused_at"),
         "can_continue": bool(record.get("can_continue", True)),
         "engine_label": record.get("engine_label"),
+        # 2026-11-30: for an offline pause, whether the network is back now (this answer is served, so the machine is
+        # awake), and whether a scheduled run goes on by itself (Caffeinate on; `sleep_catch_up.resume_owed`).
+        **(_offline_now(record, memory_path) if offline_pause(record) else {}),
         "auto_continue": ({
             "armed": bool(ac.get("armed")), "at": ac.get("at"), "left": ac.get("left"),
             "blocked": ac.get("blocked"),

@@ -114,6 +114,11 @@ struct SleepPausedRun: Codable, Equatable {
     var engineKind: String?
     /// For an `offline` pause, why (2026-11-03): `asleep | no_network | connection`.
     var offlineCause: String? = nil
+    /// An offline pause (2026-11-30): whether the network is back now. `nil` from an older backend: then the page
+    /// keeps saying "once it's online".
+    var networkBack: Bool? = nil
+    /// A scheduled run that goes on by itself within minutes (Caffeinate on, on power).
+    var resumesByItself: Bool? = nil
     /// The pause's diagnosis: a plan's own sentence, or an engine interruption/fix.
     var sentence: String?
     /// The vendor's unix reset time — `nil` when none was given, never guessed.
@@ -155,6 +160,8 @@ struct SleepPausedRun: Codable, Equatable {
         reason = str(.reason) ?? "user"
         engineKind = str(.engineKind)
         offlineCause = str(.offlineCause)
+        networkBack = (try? c.decodeIfPresent(Bool.self, forKey: .networkBack)) ?? nil
+        resumesByItself = (try? c.decodeIfPresent(Bool.self, forKey: .resumesByItself)) ?? nil
         sentence = str(.sentence)
         resetsAt = (try? c.decodeIfPresent(Int.self, forKey: .resetsAt)) ?? nil
         limit = str(.limit)
@@ -167,7 +174,7 @@ struct SleepPausedRun: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case runId, startedBy, reason, engineKind, sentence, resetsAt, limit, filed, frozen, calls, committedBatches
-        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause
+        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause, networkBack, resumesByItself
     }
 }
 
@@ -376,6 +383,17 @@ struct SleepRunRef: Codable, Equatable {
     var models: [String] = []
     /// G235 — how many conversations this run read holding something likely sensitive, and which kinds; `nil`: none.
     var sensitive: Sensitive? = nil
+    /// G243 — how long the machine slept while this run read (0: it never did, or an older backend), and what
+    /// Caffeinate's hold did; `nil` when the switch was off.
+    var sleptMs: Int = 0
+    var awake: Awake? = nil
+
+    struct Awake: Codable, Equatable {
+        var held: Bool = false
+        /// Why it was last not held (`waits_power`, `cooling`), when it was not.
+        var blocked: String? = nil
+        var released: String? = nil
+    }
 
     struct Sensitive: Codable, Equatable {
         var conversations: Int
@@ -386,7 +404,9 @@ struct SleepRunRef: Codable, Equatable {
          readMs: Int = 0, pausedMs: Int = 0, startedAt: String? = nil, finishedAt: String? = nil,
          state: String? = nil, startedBy: String = "user", catchUpFor: String? = nil, created: Int? = nil,
          updated: Int? = nil, questionsRaised: Int? = nil, usageSummary: CycleUsageSummary? = nil,
-         models: [String] = [], archived: Int? = nil, removed: Int? = nil, faded: Int? = nil) {
+         models: [String] = [], archived: Int? = nil, removed: Int? = nil, faded: Int? = nil, sleptMs: Int = 0,
+         awake: Awake? = nil) {
+        self.sleptMs = sleptMs; self.awake = awake
         self.id = id; self.batches = batches; self.filed = filed; self.parked = parked; self.frozen = frozen
         self.pauses = pauses; self.readMs = readMs; self.pausedMs = pausedMs; self.startedAt = startedAt
         self.finishedAt = finishedAt; self.state = state; self.startedBy = startedBy; self.catchUpFor = catchUpFor
@@ -415,9 +435,11 @@ struct SleepRunRef: Codable, Equatable {
         usageSummary = (try? c.decodeIfPresent(CycleUsageSummary.self, forKey: .usageSummary)) ?? nil
         models = ((try? c.decodeIfPresent([String].self, forKey: .models)) ?? nil) ?? []
         sensitive = (try? c.decodeIfPresent(Sensitive.self, forKey: .sensitive)) ?? nil
+        sleptMs = int(.sleptMs)
+        awake = (try? c.decodeIfPresent(Awake.self, forKey: .awake)) ?? nil
     }
     enum CodingKeys: String, CodingKey {
-        case sensitive
+        case sensitive, sleptMs, awake
         case id, batches, filed, parked, frozen, pauses, readMs, pausedMs, startedAt, finishedAt, state, startedBy
         case catchUpFor, created, updated, archived, removed, faded, questionsRaised, usageSummary, models
     }

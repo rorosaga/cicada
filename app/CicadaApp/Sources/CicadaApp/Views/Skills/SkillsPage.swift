@@ -97,7 +97,7 @@ struct SkillsPageView: View {
 
     var body: some View {
         let open = selectedSkill
-        ProgressiveColumns(hasDetail: open != nil, hasTrailing: readerOpen,
+        ProgressiveColumns(panel: "skills", hasDetail: open != nil, hasTrailing: readerOpen,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { _ in
             header
         } list: { plan in

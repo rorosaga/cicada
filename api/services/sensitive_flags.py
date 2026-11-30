@@ -1031,7 +1031,7 @@ def plan(memory_path: Path) -> list[dict]:
     return out
 
 
-_SESSION_SOURCES = frozenset({"claude-code", "codex", "cursor", "gemini", "gemini-cli", "opencode", "chatgpt", "claude",
+_SESSION_SOURCES = frozenset({"claude-code", "codex", "cursor", "gemini", "gemini-cli", "antigravity", "opencode", "chatgpt", "claude",
                               "mcp", "mcp-remote", "cli"})
 
 

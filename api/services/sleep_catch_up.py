@@ -27,7 +27,8 @@ history cannot say that a scheduled fire found nothing to read, nor that a fire 
 which in-memory scheduler state does not.
 
 **The settle.** A missed time is first *noticed*, then run one probe later (``SETTLE``) if it is still missed — so the
-catch-up never lands on login or the moment the lid opens. A gap between two probes longer than ``2 × PROBE_MINUTES``
+catch-up never lands on login or the moment the lid opens. The settle is awake time (``SLEPT_IN_SETTLE_S``): a machine
+that slept again in between starts it over, so a run never begins in one of a closed laptop's few-second wakes. A gap between two probes longer than ``2 × PROBE_MINUTES``
 means the Mac slept (or the process just started), and the settle starts again.
 
 **Rails.** A catch-up is a scheduled run: ``user_triggered=False`` (ruling 4/4b — a plan only through the person's
@@ -61,7 +62,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import sleep_local
+from api.services import sleep_local, sleep_paused
 
 FILE = "schedule.json"
 JOB_ID = "sleep_catch_up"
@@ -83,7 +84,13 @@ RETRY_WINDOW = timedelta(hours=6)
 
 # In-memory, per bank: the last probe's wall time (a long gap = the Mac slept) and the missed time noticed, with when.
 _last_probe: dict[str, datetime] = {}
-_noticed: dict[str, tuple[datetime, datetime]] = {}
+_noticed: dict[str, tuple] = {}     # (the missed time, when it was noticed, the machine's clocks then)
+#: The settle must be awake time (2026-11-30, G243): a closed laptop wakes for a few seconds every few minutes, and a
+#: run that started in such a wake read in slices (one batch of one conversation took 17 hours, and reads that lost the
+#: network were paid for). More sleep than this between noticing a missed time and running it starts the settle again,
+#: so a catch-up begins only on a machine that stayed awake for the whole settle: one a person is using, or one that
+#: Caffeinate (``keep_awake``) holds.
+SLEPT_IN_SETTLE_S = 5
 
 
 def _now() -> datetime:
@@ -398,7 +405,7 @@ async def probe(settings) -> None:
     (``sleep_scheduler.follow_active_bank``), but a probe still in flight, or a switch that came by another path, must
     never catch a bank set to ``manual`` (or ``after_import``, which has no due times) up on another bank's 03:00. A demo bank is never read on a schedule
     (`demo_guard`)."""
-    from api.services import bank_registry, demo_guard, sleep_cycle, sleep_debt, sleep_scheduler
+    from api.services import bank_registry, demo_guard, machine_state, sleep_cycle, sleep_debt, sleep_scheduler
 
     bank_registry.unpin()   # G183(d): the bank active now, whatever context registered this job
     memory_path = settings.memory_path
@@ -413,21 +420,31 @@ async def probe(settings) -> None:
     woke = last is None or now - last > timedelta(minutes=2 * PROBE_MINUTES)
 
     due = await missed_due(memory_path, cfg, now=now)
-    retry = False
+    retry = resume = False
     if due is None:
         # A scheduled run that was refused before it read (a writer still held the bank) is owed another try.
         due = retry_due(memory_path, now)
         retry = due is not None
+    if due is None and resume_owed(settings, memory_path):
+        # A scheduled run paused while the machine slept, now awake on power with Caffeinate on (2026-11-30).
+        due = _parse((sleep_paused.get_paused(memory_path) or {}).get("paused_at")) or now
+        resume = True
     if due is None:
         _noticed.pop(key, None)
         return
     seen = _noticed.get(key)
     if woke or seen is None or seen[0] != due:
-        _noticed[key] = (due, now)       # the settle starts: run on a later probe if still missed
-        what = "was refused by a write still in progress — trying again" if retry else "was missed — catching up"
+        _noticed[key] = (due, now, machine_state.mark())   # the settle starts: run on a later probe if still missed
+        what = ("was refused by a write still in progress — trying again" if retry
+                else "paused while this machine slept — going on" if resume else "was missed — catching up")
         logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run {what} after a short settle")
         return
     if now - seen[1] < SETTLE:
+        return
+    if len(seen) > 2 and machine_state.slept_s(seen[2]) > SLEPT_IN_SETTLE_S:
+        _noticed[key] = (due, now, machine_state.mark())
+        logger.info(f"Scheduled sleep: this machine slept again before the {_local_hhmm(due)} run could start — "
+                    "it runs once the machine stays awake")
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # never stack; whatever is reading may cover it, else the next probe
@@ -457,10 +474,34 @@ async def probe(settings) -> None:
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # a run began while the queue was counted: it reads what waits
+    if resume:
+        logger.info("Scheduled sleep: going on with the run paused while this machine slept (Caffeinate is on)")
+        await sleep_cycle.run(settings, cycle_id, user_triggered=False, drain=sleep_scheduler._scheduled_drain(settings))
+        return
     logger.info(f"Scheduled sleep: {'trying again' if retry else 'catching up on'} the "
                 f"{'refused' if retry else 'missed'} {_local_hhmm(due)} run")
     await sleep_cycle.run(settings, cycle_id, user_triggered=False,
                           drain=sleep_scheduler._scheduled_drain(settings), catch_up_for=_iso(due))
+
+
+def resume_owed(settings, memory_path) -> bool:
+    """A scheduled run paused because the machine slept or lost the network goes on by itself (2026-11-30, owner's
+    ask) only with Caffeinate on, on power, with the network back. A person's run waits for their Continue (ruling
+    15), and with Caffeinate off the next scheduled time picks it up."""
+    try:
+        from api.services import keep_awake, machine_power, machine_state
+
+        rec = sleep_paused.get_paused(Path(memory_path))
+        if not rec or rec.get("phase") != "paused" or rec.get("started_by") != "schedule":
+            return False
+        if not sleep_paused.offline_pause(rec) or not keep_awake.switch_on(settings):
+            return False
+        power = machine_power.read()
+        if power.sleeps and power.source != machine_power.AC:
+            return False
+        return machine_state.has_route()
+    except Exception:  # noqa: BLE001 - never a reason for the probe to fail
+        return False
 
 
 def history_index_turns_due(memory_path: Path) -> bool:

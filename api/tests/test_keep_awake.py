@@ -182,3 +182,48 @@ def test_a_missed_daily_time_is_owed_until_a_run_or_a_fire_took_it(tmp_path, mon
     assert keep_awake.owed_now(settings, now=now) is None
     sleep_scheduler.save_schedule(bank, ScheduleConfig(mode="manual", hour=3, minute=0))
     assert keep_awake.owed_now(settings, now=now) is None
+
+
+def test_the_run_record_says_what_the_hold_did(monkeypatch):
+    assert keep_awake.run_note(None) is None, "nothing happened: nothing on the record"
+    keep_awake._note("not_held", keep_awake.WAITS_POWER, _mac(source=BATTERY, lid_closed=True))
+    keep_awake._note("held", keep_awake.DUE, _mac())
+    keep_awake._note("released", "run_over", None)
+    assert keep_awake.run_note(None) == {"held": True, "blocked": "waits_power", "released": "run_over"}
+    assert keep_awake.run_note("2999-01-01T00:00:00+00:00") is None, "only what happened during this run"
+
+
+def test_a_hot_machine_cools_between_batches_only_with_the_switch_on(monkeypatch):
+    import asyncio
+
+    heat = iter(["serious", "serious", "nominal"])
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac(thermal=next(heat)))
+    monkeypatch.setattr(keep_awake, "COOL_LOOK_S", 0.01)
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: False)
+    assert asyncio.run(keep_awake.cool_down(object())) == 0.0
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: True)
+    assert asyncio.run(keep_awake.cool_down(object())) == pytest.approx(0.02)
+    assert [e["event"] for e in keep_awake.events()] == ["cooling", "cooled"]
+
+
+def test_a_scheduled_run_does_not_start_in_a_wake_that_will_not_last(monkeypatch):
+    import time as _time
+
+    assert keep_awake.may_start_scheduled(), "a machine that never slept starts as before"
+    monkeypatch.setattr(keep_awake, "_last_woke", _time.time() - 10)
+    assert keep_awake.just_woke() and not keep_awake.may_start_scheduled()
+    monkeypatch.setattr(keep_awake, "holding", lambda *a: True)
+    assert keep_awake.may_start_scheduled(), "held awake: the wake lasts"
+    monkeypatch.setattr(keep_awake, "holding", lambda *a: False)
+    monkeypatch.setattr(keep_awake, "_last_woke", _time.time() - keep_awake.JUST_WOKE_S - 1)
+    assert keep_awake.may_start_scheduled(), "awake for a while: a person is using it"
+
+
+def test_a_copy_says_caffeinate_is_set_on_the_main_machine(monkeypatch):
+    from api.services import runtime_layout
+
+    monkeypatch.setattr(runtime_layout, "mode", lambda *a, **k: "replica")
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: True)
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    snap = keep_awake.snapshot(object())
+    assert snap["state"] == "unavailable" and snap["words"] == "Set on the main machine"

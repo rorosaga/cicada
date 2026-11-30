@@ -175,6 +175,8 @@ struct ReaderColumn: View {
     }
 
     private var title: String {
+        // G249 — a saved post's header names what it is ("LinkedIn post"); its words are the card's.
+        if let post = loadedDoc?.post { return PostPlatform.of(post.platform).headerTitle }
         let known = loadedDoc.map(ReaderHeader.title) ?? router.current?.knownTitle ?? ""
         return known.isEmpty ? Copy.Provenance.untitled : known
     }
@@ -221,10 +223,33 @@ struct ReaderColumn: View {
             .padding(.top, CicadaTheme.scaled(4))
     }
 
+    @ViewBuilder
     private func document(_ doc: EpisodeText, scalars: ScalarText, target: ReaderTarget) -> some View {
         let presentation = jump.map {
             ReaderPresentation.citation($0, truncated: doc.truncated, textCount: scalars.count)
         } ?? ReaderPresentation.resolve(target: target, doc: doc, textCount: scalars.count)
+        // G249 — a saved post reads as the post it is, unless a cited sentence is what the Reader was opened to show:
+        // then the stored words, with the sentence washed (DR-31), as before.
+        if let post = doc.post, presentation.focus == nil {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    PostCard(post: post, unsavedAt: doc.unsavedAt, inset: Self.inset)
+                        .padding(.top, CicadaTheme.scaled(4))
+                    if let citations {
+                        notedList(citations, doc: doc, currentRange: nil)
+                            .padding(.horizontal, CicadaTheme.scaled(Self.inset))
+                            .padding(.top, CicadaTheme.scaled(32))
+                    }
+                }
+                .padding(.bottom, CicadaTheme.scaled(40))
+            }
+        } else {
+            textDocument(doc, scalars: scalars, target: target, presentation: presentation)
+        }
+    }
+
+    private func textDocument(_ doc: EpisodeText, scalars: ScalarText, target: ReaderTarget,
+                              presentation: ReaderPresentation) -> some View {
         let rows = citations?.citations ?? []
         let stops = ReaderNavigator.stops(rows, subjectId: target.subjectId)
         let position = ReaderNavigator.position(of: presentation.focus, in: stops)
@@ -732,6 +757,8 @@ struct ReaderBannerView: View {
 /// the window's edge — which is what the retired `.inspector` did. Pointer paths animate on the
 /// drawer curve; Esc arrives inside `Instant.run` and does not (DR-60, DR-61).
 struct ShellReaderHost<Page: View, Reader: View>: View {
+    /// The page's name for the Reader's dragged width (`PanelWidths`, "<panel>.reader"), owner 2026-11-30.
+    let panel: String
     let showsReader: Bool
     let navWidth: CGFloat
     @ViewBuilder var page: () -> Page
@@ -741,9 +768,11 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
 
     var body: some View {
         GeometryReader { geo in
+            let key = panel + ".reader"
             let plan = ColumnLayout.plan(contentWidth: geo.size.width, navWidth: navWidth,
                                          scale: CGFloat(CicadaTheme.uiScale), hasList: false,
-                                         hasDetail: true, hasTrailing: showsReader)
+                                         hasDetail: true, hasTrailing: showsReader,
+                                         trailingWidth: PanelWidths.shared.width(key))
             HStack(spacing: 0) {
                 page()
                     .frame(width: plan.detail, height: geo.size.height, alignment: .topLeading)
@@ -751,6 +780,12 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
                 if showsReader {
                     reader()
                         .frame(width: plan.trailing, height: geo.size.height)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.trailingRange {
+                                ColumnResizeHandle(panel: key, width: plan.trailing, range: range, side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
                         .transition(CicadaMotion.readerTransition(reduceMotion: reduceMotion))
                 }
             }

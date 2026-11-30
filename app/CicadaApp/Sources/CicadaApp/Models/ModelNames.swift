@@ -4,9 +4,9 @@ import Foundation
 /// that names who wrote a belief. D1 lifted G49's reservation for harness writes: capture records the model and
 /// effort of each agent turn, and a write is joined to its turn at read. Pure; `ModelNamesTests`.
 enum ModelNames {
-    /// Harnesses whose Stop hook reads the transcript (G105), so their turns can carry a model. Any other app that
+    /// Harnesses whose Stop hook reads the transcript (G105; Antigravity's too, G248), so their turns can carry a model. Any other app that
     /// writes through MCP never tells Cicada its model — D1's "model not shared by this app".
-    static let capturingHarnesses: Set<String> = ["claude-code", "codex"]
+    static let capturingHarnesses: Set<String> = ["claude-code", "codex", "antigravity"]
     /// Harnesses whose own hooks save their chats: the Stop-hook pair plus Cursor's and Gemini CLI's per-turn hooks
     /// (capture-everywhere). Their MCP writes are not yet joined to a captured turn, so they stay out of
     /// `capturingHarnesses` — "model not shared" remains the true line for those writes.

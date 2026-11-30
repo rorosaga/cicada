@@ -94,6 +94,22 @@ extension Copy {
         static func continueWhenOnline(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Continue once it's online. \(filedOf(filed, frozen, locale))."
         }
+        /// The same pause once the Mac is back (2026-11-30): past tense, and what happens next. Never "once it's
+        /// online" while it is.
+        static func pausedWhileLead(cause: String?) -> String {
+            switch cause {
+            case "asleep": "Paused while this Mac slept."
+            case "no_network": "Paused while this Mac was offline."
+            default: pausedConnectionLead
+            }
+        }
+        static func backContinue(next: String?, filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            let lead = next.map { "Continue now, or it picks up at \($0)." } ?? "Continue now."
+            return "\(lead) \(filedOf(filed, frozen, locale))."
+        }
+        static func backGoesOn(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            "It goes on by itself in a few minutes, or Continue now. \(filedOf(filed, frozen, locale))."
+        }
         /// While a run waits for the network to come back, then reads that part again on its own.
         static let waitingForNetworkLead = "Waiting for the network."
         static func waitingForNetworkTail(_ cause: String) -> String {
@@ -426,6 +442,16 @@ extension Copy {
         /// "Missed 3:00 AM — caught up at 8:12 AM". `missed` carries its day when it is not the run's own day.
         static func catchUpLine(missed: String, at: String, failed: Bool) -> String {
             "Missed \(missed) — \(failed ? "tried" : "caught up") at \(at)"
+        }
+        /// G243 — why a run took a night: how long the machine slept while it read, and whether Caffeinate could help.
+        static func asleepLine(slept: String, held: Bool?, blocked: String?) -> String {
+            let lead = "This Mac slept for \(slept) during this run."
+            switch (held, blocked) {
+            case (nil, _): return "\(lead) Caffeinate was off."
+            case (_, "waits_power"?): return "\(lead) Caffeinate needed power to keep it awake."
+            case (_, "cooling"?): return "\(lead) It was too hot to keep awake."
+            default: return lead
+            }
         }
         static func groupTimes(readFor: String?, pausedFor: String?, parked: Int,
                                _ locale: Locale = .autoupdatingCurrent) -> String? {

@@ -1,6 +1,6 @@
 {
  "generated": "2026-11-06",
- "count": 64,
+ "count": 65,
  "needs_a_mac": [
   "Calendar",
   "Contacts",
@@ -183,6 +183,29 @@
    "license": "Vendor’s own published asset; no licence beyond nominative use",
    "trademark": "Trademark of Anysphere, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
    "note": null
+  },
+  {
+   "slug": "antigravity",
+   "group": "agent",
+   "file": "antigravity.svg",
+   "format": "svg",
+   "pixels": null,
+   "meets_bar": true,
+   "source_tier": "official site",
+   "source_url": "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg",
+   "fetched": "2026-11-30",
+   "sha256": "d775965ea1f8060538c15f758a3e22487317211fcb6051333b5e023f35aa726f",
+   "umbrella": "Google Antigravity",
+   "sub_products": [
+    "Antigravity CLI (agy)",
+    "Antigravity desktop app",
+    "Antigravity IDE"
+   ],
+   "dark_variant": null,
+   "replaces_bundled": [],
+   "license": "Vendor’s own published asset; no licence beyond nominative use",
+   "trademark": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+   "note": "Google's press-kit icon, full colour. A distinct product mark apart from the Gemini sparkle (G248): Antigravity is its own harness, like Cursor."
   },
   {
    "slug": "opencode",

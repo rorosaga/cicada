@@ -9,6 +9,7 @@ from api.config import Settings, get_settings
 from api.models.schemas import (
     EpisodeChat,
     EpisodeMeetingBrief,
+    EpisodePostBrief,
     EpisodeQueueItem,
     ScheduleConfig,
     ScheduleResponse,
@@ -38,6 +39,8 @@ from api.models.schemas import (
     SleepTriggerResponse,
 )
 from api.services import (
+    authorship,
+    post_card,
     bank_index,
     channel_items,
     commit_changes,
@@ -513,12 +516,13 @@ async def sleep_queue(
 #: Bumped when a row of `GET /sleep/episodes` gains a field or changes for the same files (folded into its ETag).
 #: episodes-5: `site` is the link's own host, not its registrable domain (owner 2026-11-23).
 #: episodes-6: `openKind` / `openValue` — where the original opens (owner 2026-11-23).
+#: episodes-11: `post` — a saved post's compact card (G249, owner 2026-11-30).
 #: episodes-10: `device` is `null` for a conversation stamped with this computer's own id (it was a copy, then the home).
 #: episodes-9: `meeting` (call app, length, invitees) and a meeting's preview as its summary's plain words (owner
 #: 2026-11-23).
 #: episodes-7: `change` — new, updated or removed at its source (owner 2026-11-23).
 #: episodes-8: `chat` — the chat a sitting belongs to (owner 2026-11-23).
-EPISODES_SHAPE = "episodes-10"   # episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
+EPISODES_SHAPE = "episodes-11"   # episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
 
 
 @router.get("/sleep/episodes", response_model=list[EpisodeQueueItem])
@@ -587,9 +591,21 @@ def _episode_items(mp, window) -> list[EpisodeQueueItem]:
                 change=episode_revision.waiting_state(fm),
                 chat=EpisodeChat(**chat) if (chat := episode_copy.chat_of(fm)) else None,
                 meeting=EpisodeMeetingBrief(**facets["meeting"]) if facets["meeting"] else None,
+                post=_post_brief(mp, ep["id"], fm, body),
             )
         )
     return items
+
+
+def _post_brief(mp, episode_id: str, fm: dict, body: str) -> EpisodePostBrief | None:
+    """G249: a saved post's compact card; None for every other episode, and never a failed row."""
+    if not authorship.is_saved(fm):
+        return None
+    try:
+        got = post_card.brief(mp, episode_id, fm, body)
+    except Exception:  # noqa: BLE001 - a row is drawn without its card rather than not at all
+        return None
+    return EpisodePostBrief(**got) if got else None
 
 
 #: Bumped when `GET /sleep/kept` changes shape for the same files (folded into its ETag).
@@ -782,6 +798,9 @@ async def put_sleep_engine(body: SleepEngineChoice, settings: Settings = Depends
     if source == "env" and body.mode != pinned:
         # CICADA_LLM_MODE in the environment outranks the stored choice, so a
         # write here would answer 200 and change nothing the person can see.
+        raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
+    if source == "env" and any(choice is not None and choice.model for choice in (body.roles or {}).values()):
+        # A role's model stored under an environment pin would be read by nothing: refused, never stored and ignored.
         raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
     sleep_engine_prefs.validate_and_write(body, reg)
     return await sleep_engine_prefs.build_response(settings, reg)

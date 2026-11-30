@@ -139,7 +139,8 @@ def test_the_hook_and_mcp_scripts_exist_are_executable_and_reach_cicada_s_own_sc
     for name in ("capture", "recall", "source_edit"):
         assert (ROOT / "api" / "hooks" / f"{name}.py").is_file()
     launchers = (ROOT / "scripts" / "release" / "write-launchers.sh").read_text()
-    assert "capture|recall|registry|cursor|cursor_registry)" in launchers, "the app's cicada-hook takes these names"
+    assert "capture|recall|registry|cursor|cursor_registry|antigravity_plugin)" in launchers, \
+        "the app's cicada-hook takes these names"
     assert "source-edit) name=source_edit; shift ;;" in launchers, "and the source-edit hook (G244) by its dashed name"
     server = _json(MCP)["mcpServers"]
     assert list(server) == ["cicada"]

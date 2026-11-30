@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from api.models.schemas import (
     CycleUsage,
     CycleUsageModel,
+    CycleUsageRole,
     CycleUsagePlan,
     CycleUsagePlanShare,
     CycleUsagePlanWindow,
@@ -231,6 +232,39 @@ def _models_of(calls: list) -> list[CycleUsageModel]:
     return models
 
 
+def _roles_of(calls: list) -> list[CycleUsageRole]:
+    """The calls by role (``engine_roles.ROLE_BY_STAGE``), in the selector's order. A call whose stage has no role
+    (Ask, an unmapped label) is in no row, so the rows may sum to less than the run's total."""
+    from api.services import engine_roles
+
+    groups: dict[str, list] = {}
+    for c in calls:
+        role = engine_roles.role_of(getattr(c, "stage", None))
+        if role:
+            groups.setdefault(role, []).append(c)
+    out: list[CycleUsageRole] = []
+    for role in engine_roles.ROLES:
+        rows = groups.get(role)
+        if not rows:
+            continue
+        cost = _sum([r.cost_usd for r in rows])
+        equiv = _sum([r.equiv_cost_usd for r in rows])
+        bases = {_model_basis(r.engine, r.billing, r.cost_usd, r.equiv_cost_usd) for r in rows}
+        by_model: dict[str, int] = {}
+        for r in rows:
+            if r.model:
+                by_model[str(r.model)] = by_model.get(str(r.model), 0) + 1
+        out.append(CycleUsageRole(
+            role=role, calls=len(rows), failed_calls=sum(1 for r in rows if not r.ok),
+            input_tokens=sum(int(r.input_tokens) for r in rows), output_tokens=sum(int(r.output_tokens) for r in rows),
+            cost_usd=cost, equiv_cost_usd=equiv,
+            basis=bases.pop() if len(bases) == 1 else "mixed",
+            models=sorted(by_model, key=lambda m: (-by_model[m], m)),
+            stages=sorted({str(r.stage) for r in rows if getattr(r, "stage", None)}),
+        ))
+    return out
+
+
 def _plan_of(raw) -> CycleUsagePlan | None:
     if not (isinstance(raw, dict) and isinstance(raw.get("windows"), list)):
         return None
@@ -266,6 +300,7 @@ def usage_of_run(run, calls: list, ledger: "Ledger | None" = None) -> CycleUsage
         plan_share=plan_share(plan, connection, run_size(calls),
                               ledger.rates() if ledger is not None and connection else {},
                               ended_at=_epoch(run.ts)) if models else [],
+        roles=_roles_of(calls),
     )
 
 
@@ -314,6 +349,7 @@ def usage_for_drain(ledger: Ledger, drain_id: str) -> CycleUsage | None:
                               ended_at=max((e for e in (_epoch(r.ts) for r in rows) if e is not None),
                                            default=None))
         if models else [],
+        roles=_roles_of(calls),
     )
 
 

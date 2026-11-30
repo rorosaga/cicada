@@ -64,7 +64,7 @@ def setup(*, home, repo, python, spec):
             "argv": [s["argv"] for s in on], "display": [s["display"] for s in on], "note": NOTE}
 
 
-def wiring(*, home, repo, python):
+def wiring(*, home, repo, python, memory_root=None):
     from api.services.agent_wiring import config_state
     if not (home / ".cursor").is_dir():
         return {"id": ID, "installed": False, "binary": None, "recall": "off", "autosave": "n/a",

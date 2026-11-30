@@ -96,7 +96,7 @@ struct ClustersPage: View {
         let found = ClustersModel.matches(query: findOpen ? query : "", within: filtered) {
             graphVM.clusterSearchIndex().rank($0)
         }
-        ProgressiveColumns(hasDetail: open != nil, hasTrailing: provenance.isPresented,
+        ProgressiveColumns(panel: "clusters", hasDetail: open != nil, hasTrailing: provenance.isPresented,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: ClustersModel.eyebrow(groups: groups, tab: tab, matches: found, openId: columns.openId),
                        horizontalPadding: open == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL) {

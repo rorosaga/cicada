@@ -23,6 +23,10 @@ struct ColumnPlan: Equatable {
     var gutter: CGFloat
     /// The focus card's padding: `spacingCard` (28), 24 in STATE 2.
     var cardPadding: CGFloat
+    /// Owner 2026-11-30 — the widths a drag may give the list and the trailing column, in points; nil where that edge
+    /// cannot move (the list at full width, a column with no room past its floor). Equal ends are never offered.
+    var listRange: ClosedRange<CGFloat>? = nil
+    var trailingRange: ClosedRange<CGFloat>? = nil
 
     var listHidden: Bool { listStyle == .hidden }
 }
@@ -41,6 +45,11 @@ enum ColumnLayout {
     static let gutterNarrow: CGFloat = 24
     static let cardPaddingWide: CGFloat = 28    // `spacingCard`
     static let cardPaddingNarrow: CGFloat = 24
+    /// Owner 2026-11-30 ("make bigger and dynamic that side panel … by dragging the line"): the bounds a dragged width
+    /// keeps, in units. The floors are DR-27's; the list may narrow to 220 and widen to 560; the Reader widens until the
+    /// column beside it is at its own floor.
+    static let minDraggedList: CGFloat = 220
+    static let maxDraggedList: CGFloat = 560
 
     /// 280 at a 1200 window, 328 at 1440, straight between, clamped (§5.3's table).
     static func triageListWidth(window: CGFloat) -> CGFloat {
@@ -61,7 +70,8 @@ enum ColumnLayout {
     /// video picker (G162, §9 2026-09-30: 400, so a channel and "length unknown" fit); never narrower than the table's.
     static func plan(contentWidth: CGFloat, navWidth: CGFloat, scale: CGFloat,
                      hasList: Bool = true, hasDetail: Bool, hasTrailing: Bool,
-                     wideTriage: CGFloat? = nil) -> ColumnPlan {
+                     wideTriage: CGFloat? = nil, listWidth: CGFloat? = nil,
+                     trailingWidth: CGFloat? = nil) -> ColumnPlan {
         let s = max(scale, 0.1)
         let content = max(contentWidth, 0)
         let window = (content + max(navWidth, 0)) / s
@@ -71,8 +81,20 @@ enum ColumnLayout {
         func points(_ units: CGFloat) -> CGFloat { (units * s).rounded() }
         func scaled(_ units: CGFloat) -> CGFloat { (units * s * 10).rounded() / 10 }
 
+        // A dragged Reader (owner 2026-11-30) keeps the column beside it at its floor: the question's 440, or the list's
+        // 260 when the list is alone beside it. Where even the floors do not fit, the drag is ignored and DR-27 rules.
+        let readerCeiling = hasDetail ? available - minQuestion : (hasList ? available - titlesList : available)
+        let readerDraggable = hasTrailing && readerCeiling > minReader
         var listUnits: CGFloat = 0
         var readerUnits: CGFloat = hasTrailing ? min(readerWidth(window: window), available) : 0
+        if readerDraggable, let dragged = trailingWidth {
+            readerUnits = min(max(dragged, minReader), readerCeiling)
+        }
+        /// A dragged list, kept between its own bounds and the room the question's floor leaves it.
+        func draggedList(_ room: CGFloat) -> CGFloat? {
+            guard let dragged = listWidth else { return nil }
+            return min(max(dragged, minDraggedList), min(maxDraggedList, room))
+        }
         var style = ColumnPlan.ListStyle.hidden
         switch (hasList, hasDetail) {
         case (true, false):
@@ -83,14 +105,16 @@ enum ColumnLayout {
             }
         case (true, true) where !hasTrailing:
             let table = triageListWidth(window: window)
-            let triage = wideTriage.map { max(table, min($0, available - minQuestion)) } ?? table
+            let triage = draggedList(available - minQuestion)
+                ?? wideTriage.map { max(table, min($0, available - minQuestion)) } ?? table
             if available - triage >= minQuestion {
                 listUnits = triage
                 style = .triage
             }
         case (true, true):
-            if available - titlesList - readerUnits >= minQuestion {
-                listUnits = titlesList
+            let titles = draggedList(available - readerUnits - minQuestion) ?? titlesList
+            if available - titles - readerUnits >= minQuestion {
+                listUnits = titles
                 style = .titles
             } else if available - readerUnits < minQuestion {
                 readerUnits = overflowReader(available)
@@ -112,11 +136,23 @@ enum ColumnLayout {
             detail = 0
         }
         let narrow = hasDetail && hasTrailing
+        let listedStyle = hasList ? style : .hidden
+        // What a drag may reach from here, in points: the list beside a detail, and the Reader where it has room.
+        var listRange: ClosedRange<CGFloat>?
+        if hasDetail, listedStyle == .triage || listedStyle == .titles {
+            let ceiling = min(maxDraggedList, available - (hasTrailing ? readerUnits : 0) - minQuestion)
+            if ceiling > minDraggedList { listRange = points(minDraggedList)...points(ceiling) }
+        }
+        var trailingRange: ClosedRange<CGFloat>?
+        if readerDraggable, reader >= points(minReader) {
+            trailingRange = points(minReader)...points(readerCeiling)
+        }
         return ColumnPlan(
             list: list, detail: detail, trailing: hasTrailing ? max(content - list - detail, 0) : 0,
-            listStyle: hasList ? style : .hidden,
+            listStyle: listedStyle,
             gutter: scaled(narrow ? gutterNarrow : gutterWide),
-            cardPadding: scaled(narrow ? cardPaddingNarrow : cardPaddingWide))
+            cardPadding: scaled(narrow ? cardPaddingNarrow : cardPaddingWide),
+            listRange: listRange, trailingRange: trailingRange)
     }
 }
 
@@ -129,6 +165,8 @@ enum ColumnLayout {
 /// a rigid minimum can never widen the window (R-DI6). Animation belongs to the caller: a pointer
 /// path wraps its change in `withAnimation`, a keyboard path in `Instant.run` (DR-60).
 struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailing: View>: View {
+    /// The page's name for its dragged widths (`PanelWidths`: "<panel>.list", "<panel>.reader"), owner 2026-11-30.
+    let panel: String
     let hasDetail: Bool
     let hasTrailing: Bool
     /// The shell's navigation width, scaled (`ShellMetrics.navWidth(labelled:)`) — the table's widths
@@ -143,11 +181,16 @@ struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailing: View
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var listKey: String { panel + ".list" }
+    private var readerKey: String { panel + ".reader" }
+
     var body: some View {
         GeometryReader { geo in
+            let widths = PanelWidths.shared
             let plan = ColumnLayout.plan(contentWidth: geo.size.width, navWidth: navWidth,
                                          scale: CGFloat(CicadaTheme.uiScale),
-                                         hasDetail: hasDetail, hasTrailing: hasTrailing, wideTriage: wideTriage)
+                                         hasDetail: hasDetail, hasTrailing: hasTrailing, wideTriage: wideTriage,
+                                         listWidth: widths.width(listKey), trailingWidth: widths.width(readerKey))
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(plan)
@@ -159,6 +202,12 @@ struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailing: View
                             detail(plan)
                                 .frame(width: plan.detail)
                                 .frame(maxHeight: .infinity)
+                                .overlay(alignment: .leading) {
+                                    if let range = plan.listRange, !plan.listHidden {
+                                        ColumnResizeHandle(panel: listKey, width: plan.list, range: range, side: .leading)
+                                            .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                                    }
+                                }
                                 .transition(.opacity)
                         }
                     }
@@ -168,6 +217,12 @@ struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailing: View
                     trailing(plan)
                         .frame(width: plan.trailing)
                         .frame(maxHeight: .infinity)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.trailingRange {
+                                ColumnResizeHandle(panel: readerKey, width: plan.trailing, range: range, side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
                         .transition(CicadaMotion.readerTransition(reduceMotion: reduceMotion))
                 }
             }

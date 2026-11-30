@@ -104,7 +104,7 @@ class Agent:
 #: G217: the labels and folders come from the one table (``agent_catalog``); this tuple only fixes the Skills page's
 #: order, which predates the table.
 _SKILL_AGENT_ORDER = ("claude-code", "codex", "cursor", "opencode", "hermes", "openclaw", "gemini-cli")
-_SKILL_LABELS = {"gemini-cli": "Gemini CLI"}   # the Skills page's name, kept (the table says "Gemini CLI / Antigravity")
+_SKILL_LABELS = {"gemini-cli": "Gemini CLI"}   # the Skills page's name
 AGENTS: tuple[Agent, ...] = tuple(
     Agent(w.id, _SKILL_LABELS.get(w.id, w.label), w.home, w.skills, w.reads)
     for w in (agent_catalog.way(i) for i in _SKILL_AGENT_ORDER))
@@ -705,5 +705,6 @@ async def probe(*, home: Path, memory_root: Path, repo: Path = REPO_ROOT, python
     rows = [{**row, **autorecall_fields(by_id[row["id"]], home=home, repo=repo, python=python)}
             if row["installed"] and row.get("capabilities", {}).get("via") != "plugin" else row for row in rows]
     return {"agents": [*rows, *(_config_agent(a, home, resolve, python=python, repo=repo) for a in CONFIG_AGENT_BINARIES),
-                       *(adapter.wiring(home=home, repo=repo, python=python) for adapter in harness_integrations.LOCAL.values())], "python": python,
+                       *(adapter.wiring(home=home, repo=repo, python=python, memory_root=memory_root)
+                         for adapter in harness_integrations.LOCAL.values())], "python": python,
             "repo": str(repo), "memory": str(memory_root)}

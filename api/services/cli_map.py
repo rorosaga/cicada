@@ -322,8 +322,10 @@ ROWS: tuple[Row, ...] = (
     _app(("sleep", "schedule"), "When Sleep runs on its own; --mode manual|daily|interval, --at HH:MM, --every HOURS; "
                                 "--use-plan on|off lets scheduled runs use your plan.",
          (_f("mode"), _f("at"), _f("every", "int"), _f("use_plan")), via="backend", mutates=True, person=True),
-    _app(("sleep", "engine"), "Which engine and model Sleep reads with; --mode and --model change it.",
-         (_f("mode"), _f("model")), via="backend", mutates=True, person=True),
+    _app(("sleep", "engine"), "Which engine and model Sleep reads with; --mode and --model change it. --writer MODEL and "
+                              "--researcher MODEL give page writing and web lookups a model of their own on the same "
+                              "engine (`reader` goes back to the main model).",
+         (_f("mode"), _f("model"), _f("writer"), _f("researcher")), via="backend", mutates=True, person=True),
     _app(("sleep", "options"), "How Sleep reads: batch size, continue after a plan reset, the reserve, a key's spending limit, "
                                "--light-old-saves on|off (old bookmarks and saves out of a file read on the engine's lightest model).",
          (_f("batch_size", "int"), _f("continue_after_reset"), _f("reserve"), _f("spend_limit"), _f("light_old_saves")),

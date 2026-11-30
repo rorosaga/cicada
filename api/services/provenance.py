@@ -40,6 +40,7 @@ from api.models.schemas import (
     EpisodeCitations,
     EpisodeFocus,
     EpisodeChanges,
+    EpisodePost,
     EpisodeMeeting,
     EpisodeText,
     EpisodeTurn,
@@ -245,7 +246,21 @@ def episode_document(
         unsent=_unsent(fm, spans) if is_episode else [],
         meeting=EpisodeMeeting(**meeting_transcripts.meeting_wire(fm, summary_turn=summary_turn)) if meeting is not None else None,
         changes=_changes(memory_path, doc_id, fm, text) if is_episode else None,
+        post=_post(memory_path, doc_id, fm, text) if is_episode else None,
     )
+
+
+def _post(memory_path: Path, doc_id: str, fm: dict, text: str) -> EpisodePost | None:
+    """G249: a saved link's episode as a post card; None for every other episode. Never fails the document."""
+    from api.services import post_card
+
+    if source_spans.kind_of(doc_id, fm) != source_spans.SAVE:
+        return None
+    try:
+        got = post_card.of(memory_path, doc_id, fm, text)
+    except Exception:  # noqa: BLE001 - the Reader's text never waits on a card
+        return None
+    return EpisodePost(**got) if got else None
 
 
 def _changes(memory_path: Path, doc_id: str, fm: dict, text: str) -> EpisodeChanges | None:

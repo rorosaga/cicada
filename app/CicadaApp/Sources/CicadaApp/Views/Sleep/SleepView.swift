@@ -233,6 +233,8 @@ struct SleepView: View {
     /// `sleepVM.machines`, polled while the page shows. 2026-11-24: the chips in the title row set it, and it narrows
     /// the Queue and Past sleeps alike.
     @State private var openMachine: String?
+    /// The + on the Devices row opens the pairing sheet Settings → Devices uses (never a second pairing).
+    @State private var pairingDevice = false
 
     private static let tabsAnchor = "sleep.tabs"
     private static let topAnchor = "sleep.top"
@@ -438,7 +440,7 @@ struct SleepView: View {
     /// and the item the detail. The Reader is the trailing column in both.
     private func columns(_ page: SleepPageModel, tab: SleepTab) -> some View {
         let open = hasDetail(tab)
-        return ProgressiveColumns(hasDetail: open, hasTrailing: provenance.isPresented,
+        return ProgressiveColumns(panel: "sleep", hasDetail: open, hasTrailing: provenance.isPresented,
                                   navWidth: ShellMetrics.navWidth(labelled: labelledSidebar),
                                   wideTriage: inRun ? VideoRunLayout.pickerWidth : nil) { plan in
             if open { openEyebrow(page, tab: tab, plan: plan) }
@@ -483,6 +485,7 @@ struct SleepView: View {
                     // Reader narrows it — and the lazy stack then kept the old room under that id beside the new one:
                     // the top block drew twice, both copies live.
                     Color.clear.frame(height: 0).id(Self.topAnchor)
+                    devicesRow(gutter: plan.gutter)
                     if !SleepLayout.roomBeside(columnWidth: columnWidth) {
                         eyebrowRow(page, gutter: plan.gutter)
                             .id("sleep.title")
@@ -528,22 +531,33 @@ struct SleepView: View {
         })
     }
 
+    /// The Devices row (owner 2026-11-30): its heading with a + that pairs through Settings → Devices' sheet, a chip per
+    /// machine. Drawn once the machines are known, even for one, because the + needs a home.
+    private func devicesRow(gutter: CGFloat) -> some View {
+        MachineChipsView(machines: sleepVM.machines, selected: selectedMachine?.id,
+                         canManage: MachinesStrip.isMainHere(sleepVM.machines),
+                         add: { pairingDevice = true },
+                         select: { machine in Instant.run { openMachine = machine?.id } },
+                         update: { machine in Task { await sleepVM.requestUpdate(machine) } },
+                         updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed)
+            .padding(.horizontal, gutter)
+            .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
+            .sheet(isPresented: $pairingDevice) {
+                PairDeviceSheet { _ in pairingDevice = false; Task { await sleepVM.loadMachines() } }
+            }
+    }
+
     /// The page's eyebrow (DR-25, DR-26 — the first item, where the title used to be), with the staleness chip at its
     /// right while the backend is not answering (R-A12). The subtitle the title carried lives on as its hint.
     private func eyebrowRow(_ page: SleepPageModel, gutter: CGFloat, bare: Bool = false) -> some View {
-        // "Sleep · last read 3 min ago" (2026-11-24): the one place "last read" is said; the machines, when there are
-        // two or more, sit at the row's trailing edge.
+        // "Sleep · last read 3 min ago" (2026-11-24): the one place "last read" is said. The machines are their own row
+        // above it (`devicesRow`, 2026-11-30).
         EyebrowRow(eyebrow: SleepEyebrow.text(waiting: waitingCount, lastSleepAt: store.status.value?.lastSleepAt,
                                               now: .now),
                    horizontalPadding: gutter, adaptiveTrailing: true, bare: bare) {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                // R-A12: the chip explains the dimming below it, so it stays at full contrast and sits outside every
-                // desaturated group.
-                if let asOf = liveness.asOf { stalenessChip(asOf) }
-                MachineChipsView(machines: sleepVM.machines, selected: selectedMachine?.id) { machine in
-                    Instant.run { openMachine = machine?.id }
-                }
-            }
+            // R-A12: the chip explains the dimming below it, so it stays at full contrast and sits outside every
+            // desaturated group.
+            if let asOf = liveness.asOf { stalenessChip(asOf) }
         }
         .accessibilityHint(Copy.sleepSubtitle)
     }

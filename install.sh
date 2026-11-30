@@ -28,6 +28,9 @@
 #   the ones it registered before (no double fire). An enabled plugin that cannot run keeps
 #   this script's entries, with a warning naming the fix (never zero doors). Codex, Cursor,
 #   the venv, the backend and the memory folder stay this script's either way.
+#   Google Antigravity (when its `agy` command is present) gets one Antigravity plugin carrying the
+#   MCP server, the skill, the capture hook and (unless CICADA_RECALL=off) the recall hooks, built
+#   under $CICADA_HOME and installed by `agy plugin install` (api/hooks/antigravity_plugin.py).
 #
 # Test/override env vars (default to real locations):
 #   CICADA_MEMORY_PATH   memory dir            (default: ~/cicada/memory)
@@ -67,6 +70,7 @@ MCP_SERVER="$REPO/mcp/server.py"
 HOOK_SCRIPT="$REPO/api/hooks/capture.py"
 HOOKS_REGISTRY="$REPO/api/hooks/registry.py"
 CURSOR_REGISTRY="$REPO/api/hooks/cursor_registry.py"
+ANTIGRAVITY_PLUGIN="$REPO/api/hooks/antigravity_plugin.py"
 # The registered command, quoted per path so a space in $HOME survives the
 # harness's `sh -c`. One function so install, uninstall and doctor agree.
 hook_command() { printf '"%s" "%s" --harness %s' "$VENV_PY" "$HOOK_SCRIPT" "$1"; }
@@ -193,6 +197,7 @@ if [ "$DO_UNINSTALL" -eq 1 ]; then
     [ -f "$CODEX_HOOKS" ] && { run "$VENV_PY" "$HOOKS_REGISTRY" uninstall --settings "$CODEX_HOOKS" || true; }
     [ -f "$CODEX_AGENTS_MD" ] && { run "$VENV_PY" "$HOOKS_REGISTRY" agents-md-uninstall --settings "$CODEX_AGENTS_MD" || true; }
     [ -f "$CURSOR_HOOKS" ] && { run "$VENV_PY" "$CURSOR_REGISTRY" uninstall --settings "$CURSOR_HOOKS" || true; }
+    command -v agy >/dev/null 2>&1 && { run "$VENV_PY" "$ANTIGRAVITY_PLUGIN" uninstall || true; }
     ok "Capture, recall and source-edit hooks removed (if they existed)"
   else
     warn "venv missing — remove the api/hooks/capture.py and api/hooks/recall.py entries from $CLAUDE_SETTINGS by hand"
@@ -573,6 +578,22 @@ if [ -d "$HOME/.cursor" ] && [ "$(printf '%s' "${CICADA_RECALL:-}" | tr '[:upper
   fi
 fi
 
+# Google Antigravity: one plugin carries its MCP server, the skill, the capture hook and the recall hooks; `agy` itself
+# installs it (Antigravity is the only writer of its own folder). Re-running rebuilds and reinstalls it, so a moved
+# checkout or a new Cicada is picked up.
+if command -v agy >/dev/null 2>&1 && [ -x "$VENV_PY" ]; then
+  hdr "5d. Antigravity"
+  agy_recall=(--recall "$(recall_command antigravity)")
+  [ "$(printf '%s' "${CICADA_RECALL:-}" | tr '[:upper:]' '[:lower:]')" = "off" ] && agy_recall=()
+  agy_server="$("$VENV_PY" -c 'import json,sys; print(json.dumps({"command": sys.argv[1], "args": [sys.argv[2]], "env": {"CICADA_MEMORY_PATH": sys.argv[3]}}))' "$VENV_PY" "$MCP_SERVER" "$MEMORY_PATH")"
+  if run "$VENV_PY" "$ANTIGRAVITY_PLUGIN" install --capture "$(hook_command antigravity)" ${agy_recall[@]+"${agy_recall[@]}"} \
+      --server "$agy_server" --skill "$REPO/SKILL.md" --logo "$REPO/plugins/cicada/.claude-plugin/icon.png"; then
+    ok "Antigravity has Cicada through its plugin (MCP server, skill, capture${agy_recall:+ and recall} hooks)"
+  else
+    warn "Could not install Antigravity's Cicada plugin — the reason is above; the rest of the install goes on"
+  fi
+fi
+
 # --- 6. Background service: launchd on a Mac, a systemd user unit on Linux (G181) ---
 if [ "$OS_NAME" = "Linux" ]; then
   hdr "6. Backend service (systemd user unit)"
@@ -669,6 +690,7 @@ else
 fi
 [ "$DO_SKILL" -eq 1 ] && [ "$PLUGIN_ON" -ne 1 ] && echo "  skill:         $CLAUDE_SKILLS_DIR/cicada/SKILL.md"
 [ "$DO_CLI" -eq 1 ] && echo "  command line:  ~/.local/bin/cicada -> $REPO/scripts/cicada"
+command -v agy >/dev/null 2>&1 && echo "  Antigravity:   the Cicada plugin (~/.gemini/config/plugins/cicada), installed by agy"
 if [ -n "$CLIENT_OF" ]; then
   echo "  token:         this device's own, in ${CICADA_HOME:-$HOME/.cicada}/device_token or CICADA_API_TOKEN ('cicada device add <name>' on the server)"
   echo

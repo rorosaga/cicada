@@ -318,7 +318,12 @@ def _paused_for_the_person(memory_path: Path) -> bool:
     rec = sleep_paused.get_paused(memory_path)
     if rec is None:
         return False
-    if sleep_paused.schedule_may_replace(rec):
+    back = False
+    if sleep_paused.offline_pause(rec):
+        from api.services import machine_state
+
+        back = machine_state.has_route()
+    if sleep_paused.schedule_may_replace(rec, network_back=back):
         logger.info(f"Scheduled sleep: replacing a scheduled run paused by {rec.get('reason')} with a fresh one")
         sleep_cycle._drop_paused_record(memory_path)
         return False
@@ -391,6 +396,13 @@ async def _run_if_idle(settings: Settings, *, registered: ScheduleConfig | None 
     # The trigger that fired must be the ACTIVE bank's own: after a switch that did not re-register, a bank on
     # `manual` (or on another time) never runs on the last bank's time.
     if _stale_trigger(scheduler, settings, registered):
+        return
+    # G243: a timer that fires in one of a closed laptop's few-second wakes must not start a run that would read in
+    # slices. The time is left unhandled, so the catch-up runs it once the machine stays awake (or Caffeinate holds it).
+    from api.services import keep_awake
+
+    if not keep_awake.may_start_scheduled():
+        logger.info("Scheduled sleep: this machine only just woke and nothing holds it awake — left for the catch-up")
         return
     # This time took its turn, whatever follows (a running cycle, a pause, a failure): the catch-up never repeats it.
     sleep_catch_up.note_handled(settings.memory_path)

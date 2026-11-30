@@ -34,6 +34,7 @@ ROUTES: dict[str, str] = {
     "POST /devices": REFUSE,
     "POST /devices/me/key": REFUSE,
     "POST /devices/me/report": REFUSE,
+    "POST /devices/{device_id}/update": REFUSE,
     "POST /devices/pairing": REFUSE,
     "POST /devices/reach/serve": REFUSE,
     "POST /pair": REFUSE,
@@ -321,6 +322,7 @@ ROUTES: dict[str, str] = {
 }
 
 #: GETs a replica answers from the home (Sleep's own status — §3a: the home's run, not this copy's idle one).
+#: Caffeinate's status is not one: a copy answers it itself, "set on the main machine" (``keep_awake.snapshot``).
 GET_FROM_HOME = frozenset({"GET /sleep/status"})
 
 
