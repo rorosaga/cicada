@@ -1332,15 +1332,23 @@ theirs. A guess from what Cicada holds, never from the page; the app teaches its
 **`POST /sources/site-words` (G221, ruling 77e, 2026-11-26)** — a save click on a post its page names by no link
 (LinkedIn's feed). Body `{site, words}`: `site` a key of `site_later.SITES`, `words` what the post's block showed, one
 run of text a line (never the person's words). A save Cicada holds whose own first words are among them is that post,
-and the call answers as `site-change` does for its link. Any other post is held **outside every bank**
-(`$CICADA_HOME/site_later.json`, 0600: the scrubbed words, capped, 30 days at most, 40 per memory) and the answer is
-`{direction: saved, save}` with `save.url` a placeholder on the site's own host (`?cicada-later=<key>`, never a
-post's address) and empty `episodeId`. `POST` and `PUT /sources/saved-why` take that address and keep the answer
-beside the held words, asking for the list to be read at the agent's next chance. When `cicada_record_saved_list`
-shows a post whose words the held block contains, the answer is attached to that save as said when it was said, in
-its own commit as the person, and the held entry is dropped. The same words sent again while held take the save
-back (`direction: unsaved`). 422 for another site or fewer than 40 letters; 409 in a demo bank. No model reads any
-of it, and nothing is fetched.
+and the call answers as `site-change` does for its link. Any other post **is a save at once** (amended 2026-11-30):
+stored as `site-save` stores one, under a placeholder address on the site's own host (`?cicada-later=<key>`, never a
+post's address; `site_saves.target` takes it), with the scrubbed, capped words as the post's, unread so the night's
+Sleep takes it; the answer is `{direction: saved, save}` with that address as `save.url`, and `POST` and
+`PUT /sources/saved-why` take it like any saved link's. Outside every bank only a pointer is kept
+(`$CICADA_HOME/site_later.json`, 0600: the words, 30 days at most, 40 per memory), and the list is asked for at the
+agent's next chance. When `cicada_record_saved_list` shows a post whose words the held block contains, the save is
+given that link in place before the rows are written (`later_saves.give_link`: the index row under the link's own
+key with the placeholder as its alias, the episode's and the page's address), in the read's own commit, so the row is
+a post already in memory; a post already kept by its link is left as a second save, never merged. The same words sent
+again are the same post and the record decides the direction (`site-change` by the placeholder address). **While
+Sleep holds the pages** nothing is written: the reply's `save` has an empty `episodeId`, `saved-why` keeps the answer
+beside the pointer, the same words sent again take the save back, and `land_held_saves` writes the save with its
+answers when the pages are free (retried every five minutes, and run at the backend's start); a list read that comes
+first attaches the answers to the row it wrote. A placeholder address is never a page for an agent to read
+(`reading_hosts.classify`). 422 for another site or fewer than 40 letters; 409 in a demo bank, or for a save already
+in the bank sent again while Sleep holds the pages. No model reads any of it, and nothing is fetched.
 
 **`POST /sources/site-save` and `POST /sources/site-unsave` (G221, ruling 77, 2026-11-23)** — a save the person made
 inside a site, noticed by the app from the control they clicked (`app.md`, "A save inside a site"). Body

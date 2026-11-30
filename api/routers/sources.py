@@ -711,7 +711,7 @@ async def save_site_item(request: SiteSaveRequest, settings: Settings = Depends(
     (``POST /sources/saved-why``, by the returned ``url``) adds the person's own words to it. A post saved again after an unsave loses its ``left_site_at``
     mark. 422 for a site with no saved list or a link that is not a post of it, 409 in a demo bank or while Sleep
     holds the pages. Committed alone, as the person."""
-    from api.services import episode_ids, site_saves
+    from api.services import episode_ids, later_saves, site_later, site_saves
     from api.services.media_ingestor import MediaMeta, PreparedItem
 
     target = site_saves.target(request.site, request.url)
@@ -722,6 +722,16 @@ async def save_site_item(request: SiteSaveRequest, settings: Settings = Depends(
     text = site_saves.clean_text(request.text)
     title = site_saves.title_for(text, media_ingestor._fallback_title(url))
     added_at = episode_ids.utc_now_seconds()
+    later = site_later.key_of(url)
+    if later is not None:
+        # Ruling 77e: a post its page named by no link. Its words, title and moment are the held entry's (what the
+        # post's block showed when the person clicked), never the request's.
+        entry = await run_in_threadpool(site_later.find, memory_path, later[1])
+        if entry is None and not await run_in_threadpool(later_saves.in_bank, memory_path, later[0], later[1]):
+            raise HTTPException(status_code=422, detail="That is not a post of a site Cicada keeps saves for.")
+        text = str((entry or {}).get("words") or "")
+        title = site_later.title_of(text, target.site)
+        added_at = str((entry or {}).get("at") or added_at)
     item = RawItem(url=url, title=title, folder=site_saves.list_label(target, request.folders), origin=target.origin,
                    aliases=list(target.aliases),
                    preview=text or None, defer_enrich=True, added_at=added_at)
@@ -839,14 +849,19 @@ async def words_site_item(request: SiteWordsRequest, settings: Settings = Depend
 
     A post Cicada holds whose own first words are among them is that post: the click is settled as
     ``POST /sources/site-change`` settles it, by its link (held as on the list: taken off; else saved again). Any
-    other post was just saved and has no link yet: nothing is written into the bank, the moment is held outside it,
-    and the answer's ``save`` carries a placeholder address the notch's answer is posted against
-    (``POST /sources/saved-why``); the next read of the site's saved list names the post and attaches that answer.
-    The same words clicked again while held take the save back (``direction: unsaved``). The direction is the
-    record's word, never the page's: a post saved somewhere else since the list was last read, or held with no words
-    of its own, and taken off the list now is read as a save. 422 for a site whose pages name their posts, or for too
-    few words to name one; 409 in a demo bank."""
-    from api.services import episode_ids, saved_lists, site_later
+    other post was just saved and has no link yet. It is a save from this moment (owner 2026-11-30): stored as
+    ``POST /sources/site-save`` stores one, under a placeholder address on the site's own host with the block's
+    words as the post's, so tonight's Sleep reads it and the notch's answer (``POST /sources/saved-why``, by that
+    address) is attached the usual way; the next read of the site's saved list gives it its real link in place. The
+    same words clicked again are the same post, and the record decides which way that click went, as for any link.
+
+    While Sleep holds the pages nothing can be written: the save waits outside the bank with whatever the person
+    answers the notch (the answer's ``save`` then carries no episode), and is written when the pages are free; the
+    same words clicked again before that take it back. The direction is the record's word, never the page's: a post
+    saved somewhere else since the list was last read, or held with no words of its own, and taken off the list now
+    is read as a save. 422 for a site whose pages name their posts, or for too few words to name one; 409 in a demo
+    bank, or for a save already in the bank clicked again while Sleep holds the pages."""
+    from api.services import episode_ids, later_saves, saved_lists, site_later
 
     if request.site not in site_later.SITES:
         raise HTTPException(status_code=422, detail="That site's pages name their posts by a link.")
@@ -857,25 +872,139 @@ async def words_site_item(request: SiteWordsRequest, settings: Settings = Depend
     held = await run_in_threadpool(site_later.held_url, memory_path, request.site, words)
     if held is not None:
         return await change_site_item(SiteSaveRequest(site=request.site, url=held), settings)
-    entry, taken_back = await run_in_threadpool(site_later.hold, memory_path, request.site, words)
+    entry, known = await run_in_threadpool(site_later.hold, memory_path, request.site, words)
     address = site_later.later_url(request.site, entry["key"])
-    if taken_back:
+    stored = await run_in_threadpool(later_saves.in_bank, memory_path, request.site, entry["key"])
+    if known and not stored:
+        # Clicked again before it reached the bank: the save is taken back, and nothing was ever written.
+        await run_in_threadpool(site_later.drop, memory_path, [entry["key"]])
         return SiteChangeResponse(direction="unsaved", unsave=SiteUnsaveResponse(status="unknown", url=address))
-    platform = saved_lists.PLATFORMS[request.site]
-    return SiteChangeResponse(direction="saved", save=SiteSaveResponse(
-        status="created", url=address, title=site_later.title_of(words, request.site), origin=platform.origin,
-        episodeId="", mediaEntityId="", addedAt=entry.get("at") or episode_ids.utc_now_seconds()))
+    if not known:
+        # The list is what gives the post its link: ask for it to be read at the agent's next chance.
+        await run_in_threadpool(saved_lists.request_check, memory_path, request.site)
+    try:
+        return await change_site_item(SiteSaveRequest(site=request.site, url=address), settings)
+    except SleepWriting:
+        if stored:
+            raise
+        land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
+        platform = saved_lists.PLATFORMS[request.site]
+        return SiteChangeResponse(direction="saved", save=SiteSaveResponse(
+            status="created", url=address, title=site_later.title_of(words, request.site), origin=platform.origin,
+            episodeId="", mediaEntityId="", addedAt=entry.get("at") or episode_ids.utc_now_seconds()))
+
+
+#: How long a held save waits before the next try while Sleep holds the pages, and how many tries (half a day).
+_LAND_RETRY_S = 300.0
+_LAND_TRIES = 144
+_LANDING: dict[str, asyncio.Task] = {}
+
+
+async def land_held_saves(settings: Settings) -> int:
+    """Ruling 77e — write every save still held outside the bank (noticed while Sleep held the pages, or held by a
+    build that kept such saves out of the bank until their list was read) as the save it is, with the answers the
+    person gave the notch attached as said when they were said. Each write is ``POST /sources/site-save``'s and
+    ``POST /sources/saved-why``'s own, committed as the person. Raises :class:`SleepWriting` while Sleep holds the
+    pages (nothing is lost; :func:`land_held_saves_soon` tries again). Returns how many saves it wrote or completed.
+    A demo bank and a replica do nothing."""
+    from api.services import demo_guard, git_service, later_saves, replica_guard, site_later
+
+    memory_path = Path(settings.memory_path)
+    if demo_guard.is_demo(memory_path) or replica_guard.blocks():
+        return 0
+    done = 0
+    for entry in await run_in_threadpool(site_later.waiting, memory_path):
+        site, key = str(entry.get("site") or ""), str(entry.get("key") or "")
+        answers = [a for a in entry.get("answers") or [] if isinstance(a, dict)]
+        if site not in site_later.SITES or not key:
+            continue
+        stored = await run_in_threadpool(later_saves.in_bank, memory_path, site, key)
+        if stored and not answers:
+            continue
+        address = site_later.later_url(site, key)
+        if not stored:
+            try:
+                await save_site_item(SiteSaveRequest(site=site, url=address), settings)
+            except SleepWriting:
+                raise
+            except HTTPException as e:   # one entry that cannot be a save never keeps the others out
+                logger.warning(f"held saves: one was not written ({e.status_code})")
+                continue
+
+        async def attach() -> None:
+            paths: list[str] = []
+            for record in answers:
+                answer = saved_why.Answer(reasons=tuple(str(k) for k in record.get("reasons") or ()), project=None,
+                                          project_name=None, text=record.get("text") or None)
+                try:
+                    result = await run_in_threadpool(
+                        saved_why.attach, memory_path, url=address, answer=answer, at=record.get("at"),
+                        added_at=record.get("added_at"), via=record.get("via"))
+                except (ValueError, OSError):
+                    continue
+                path = f"episodes/{result['episode_id']}.md"
+                if result["changed"] and path not in paths:
+                    paths.append(path)
+            if paths:
+                try:
+                    await git_service.commit_paths(
+                        memory_path, saved_why.commit_message(Path(paths[0]).stem), paths)
+                except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
+                    logger.warning(f"held save answer commit failed: {type(e).__name__}: {e}")
+
+        if answers:
+            await write_admission.run_admitted(memory_path, attach, refuse=lambda: SleepWriting(SAVED_WHY_BUSY))
+            await run_in_threadpool(site_later.answered, memory_path, key, [a.get("at") for a in answers])
+        done += 1
+    return done
+
+
+def land_held_saves_soon(settings: Settings, *, delay_s: float = 0.0) -> bool:
+    """:func:`land_held_saves` in the background, one runner a memory: after ``delay_s``, and again every
+    :data:`_LAND_RETRY_S` while Sleep holds the pages. Never raises; a failure is tried again by the next trigger (a
+    start of the backend, the next save named by its words, an answer given to a held save)."""
+    try:
+        key = str(Path(settings.memory_path))
+        loop = asyncio.get_running_loop()
+        running = _LANDING.get(key)
+        if running is not None and not running.done() and running.get_loop() is loop:
+            return False
+
+        async def run() -> None:
+            wait = delay_s
+            for _ in range(_LAND_TRIES):
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                try:
+                    done = await land_held_saves(settings)
+                    if done:
+                        logger.info(f"held saves: {done} written into memory")
+                    return
+                except SleepWriting:
+                    wait = _LAND_RETRY_S
+                except Exception as e:  # noqa: BLE001 — a save held outside the bank is never lost by a failed try
+                    logger.warning(f"held saves: not written ({type(e).__name__})")
+                    return
+
+        _LANDING[key] = loop.create_task(run())
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"held saves: not started ({type(e).__name__})")
+        return False
 
 
 def _later_answer(memory_path, request, *, editing: bool) -> SavedWhyResponse | None:
-    """The answer to a save held by its words (``site_later``): kept beside it, outside the bank, until the site's
-    list names the post. ``None`` when the address is an ordinary saved link's."""
-    from api.services import episode_ids, saved_lists, site_later
+    """The answer to a save named by its words that is not in the bank yet (noticed while Sleep held the pages): kept
+    beside it, outside the bank, and attached when the save is written. ``None`` for an ordinary saved link's address,
+    and for a save named by its words that the bank holds (answered like any other, by its placeholder address)."""
+    from api.services import episode_ids, later_saves, site_later
 
     named = site_later.key_of(request.url)
     if named is None:
         return None
     site, key = named
+    if later_saves.in_bank(Path(memory_path), site, key):
+        return None
     answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
                                 editing=editing)
     at = request.at if editing else (saved_why.client_at(request.at) or episode_ids.utc_now_seconds())
@@ -886,8 +1015,6 @@ def _later_answer(memory_path, request, *, editing: bool) -> SavedWhyResponse | 
     answers = site_later.answer(Path(memory_path), key, record, replacing=request.at if editing else None)
     if answers is None:
         raise saved_why.SavedWhyError(404, "That link isn't saved yet")
-    # The list is what names the post: ask for it to be read at the agent's next chance.
-    saved_lists.request_check(Path(memory_path), site)
     return SavedWhyResponse(episode_id="", media_entity_id="", saved_why=SavedWhyRecord.model_validate(
         saved_why.wire(record, added_at=None)), history=[SavedWhyRecord.model_validate(h) for h in
                                                          saved_why.history_wire(answers, added_at=None)])
@@ -924,7 +1051,9 @@ async def save_why(request: SavedWhyRequest, settings: Settings = Depends(get_se
     try:
         later = await run_in_threadpool(_later_answer, memory_path, request, editing=False)
         if later is not None:
-            return later   # a save held by its words (G221, ruling 77e): outside the bank until its list names it
+            # A save named by its words that Sleep kept out of the bank (G221, ruling 77e): written when it can be.
+            land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
+            return later
         answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text)
         said_at = saved_why.client_at(request.at)
         via = saved_why.via_of(request.via)
@@ -969,6 +1098,7 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
     try:
         later = await run_in_threadpool(_later_answer, memory_path, request, editing=True)
         if later is not None:
+            land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
             return later
         answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
                                     editing=True)

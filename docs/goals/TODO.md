@@ -4024,6 +4024,23 @@ A whole row moves to DONE only after its remaining implementation and required a
    layout whose dropdown is plain buttons, not a menu). Trigger to revisit: wrong questions on unsaves reported by
    the owner, or LinkedIn giving feed posts a link.
 
+   **Amended 2026-11-30 (owner, on his first real save: the notch asked, he typed a reason, and the save was not in
+   the night's queue): "nothing is written into the bank" is withdrawn.** A single save waits for tonight (ruling
+   80), and this one waited for a list read that might be days away. A save named by its words is now **a save in
+   the bank at once**: the same episode, page and index row `site-save` writes, under a placeholder address on the
+   site's own host, with the block's words as the post's (never the person's), so Sleep reads it that night and the
+   notch's answer is attached the usual way. Outside the bank only a pointer stays (the words, to know the same
+   post clicked again and for the list to name it). When the saved list shows the post, **the save is given its
+   link in place** (`later_saves.give_link`: the row moves to the link's own key, the placeholder stays as its
+   alias, the episode and page say the link) before the read writes its rows, so the read finds a post already in
+   memory and never makes a second. The same words clicked again are settled by the record like any link (marked
+   off the list, nothing removed). While Sleep holds the pages the save waits outside the bank with its answer, as
+   before, and is written when they are free (also at the backend's start, which carries over what the first build
+   held). Known costs, accepted: an unsave misread as a save (above) now leaves a save in the bank, marked like any
+   other; a post the list shows with no words keeps its placeholder and the list's row is a second save; a
+   placeholder address is never offered to an agent to read. Decided on my recommendation under the owner's
+   standing word (2026-11-26); measured on a copy of his held save before it was carried over.
+
 78. **A source has streams, and the Sources page says what each one reads (owner, 2026-11-24; G245, amends DESIGN_RULES §9 of 2026-11-03/-04/-05/-06, ruling 30 point 1, ruling 62 point 3 and the Contacts/LinkedIn "enrich only" line; plan `docs/plans/2026-11-24-sources-redesign.md`).**
    The owner, redesigning the page: "cleaner and minimal with the cards we use for the consolidation queue"; importing
    from files "rarely will get used"; "better ability to check for connections with sources"; "remove the weird diagrams";
