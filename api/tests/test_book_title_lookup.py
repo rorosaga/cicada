@@ -202,6 +202,71 @@ def test_a_described_book_is_read_once_for_why_and_not_this_book_takes_it_back(e
     assert c.get("/entities/quiet-engines/book").json()["why"] is None
 
 
+def test_the_tail_reads_a_book_on_the_engine_the_persons_choice_resolves_to(env, monkeypatch):
+    """Sleep's tail hands this step its unresolved settings (Auto). A call built from those refuses before it is sent, so
+    every book read failed every night; the step resolves the engine itself, on the small tier, as In short does."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from api.config import Settings
+    from api.services import book_why, engine_errors, in_short, providers
+    c, memory, calls, docs = env
+    docs += [_doc("OL9W", "Quiet Engines", ["Bea Sample"])]
+    _sync(c, _ab_book("A2", "Quiet Engines", "Bea Sample"))
+    _run(memory)
+    raw = Settings(llm_mode="auto")
+    with pytest.raises(engine_errors.EngineUnavailable):      # the cause: Auto, unresolved, never falls to a key
+        providers.resolve_llm_fn(raw, stage=book_why.STAGE, is_async=False)(messages=[])
+
+    resolved, asked, built = SimpleNamespace(name="resolved"), [], []
+
+    async def engine_for(settings, *, user_triggered):
+        asked.append((settings, user_triggered))
+        return resolved, "label", "ok"
+
+    def resolve_llm_fn(settings, **kw):
+        built.append((settings, kw.get("stage"), kw.get("is_async")))
+        return lambda **_k: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="A study of machines that learn."))])
+
+    monkeypatch.setattr(in_short, "engine_for", engine_for)
+    monkeypatch.setattr(providers, "resolve_llm_fn", resolve_llm_fn)
+    assert asyncio.run(book_why.run(memory, raw, today="2026-11-30", user_triggered=True)) == ["entities/quiet-engines.md"]
+    assert asked == [(raw, True)] and built == [(resolved, book_why.STAGE, False)]
+    assert c.get("/entities/quiet-engines/book").json()["why"] == "A study of machines that learn."
+
+
+def test_a_book_read_waits_when_no_engine_may_run_and_stops_at_a_failure_every_book_would_meet(env, monkeypatch):
+    import asyncio
+
+    from api.config import Settings
+    from api.services import book_why, engine_errors, in_short, providers
+    c, memory, calls, docs = env
+    docs += [_doc("OL9W", "Quiet Engines", ["Bea Sample"]), _doc("OL8W", "Slow Rivers", ["Cal Sample"])]
+    _sync(c, _ab_book("A2", "Quiet Engines", "Bea Sample"), _ab_book("A3", "Slow Rivers", "Cal Sample"))
+    _run(memory)
+    assert len(book_why.candidates(memory)) == 2
+    built = []
+
+    async def no_plan(settings, *, user_triggered):
+        return None, "label", "scheduled_plan"      # ruling 4b: a scheduled run with the plan switch off
+
+    monkeypatch.setattr(in_short, "engine_for", no_plan)
+    monkeypatch.setattr(providers, "resolve_llm_fn", lambda *a, **k: built.append(a) or None)
+    assert asyncio.run(book_why.run(memory, Settings(llm_mode="auto"), today="2026-11-30")) == [] and built == []
+
+    sent = []
+
+    async def signed_out(**_kw):
+        sent.append(1)
+        raise engine_errors.EngineUnavailable("signed out")
+
+    assert asyncio.run(book_why.run(memory, None, llm_fn=signed_out, today="2026-11-30")) == []
+    assert len(sent) == 1, "the second book is not sent into the same failure"
+    assert len(book_why.candidates(memory)) == 2, "both still wait for the next run"
+
+
+
 def test_a_title_matched_book_draws_its_cover_by_the_catalogue_id_never_by_title():
     from api.services import media_preview
     src = media_preview._book_source({"book": {"title": "Quiet Engines", "isbns": [], "cover_id": 1234,

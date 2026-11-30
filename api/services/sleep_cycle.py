@@ -721,13 +721,15 @@ async def _resolve_papers_safely(memory_path: Path) -> None:
         logger.warning(f"Paper details failed: {type(e).__name__}: {e}")
 
 
-async def _resolve_books_safely(memory_path: Path, settings: Settings | None = None) -> None:
+async def _resolve_books_safely(memory_path: Path, settings: Settings | None = None, *,
+                                user_triggered: bool = False) -> None:
     """G233/G39: the book episodes a door staged while this cycle held the pages, and the scans whose ISBN waited for
     its lookup, made pages. The lookup (Open Library, then Google Books) is the unattended background call
     ``CICADA_ALLOW_CONNECTOR_FETCH`` gates (``book_jobs.lookup_waiting`` records a gated skip); the apply is
     deterministic and runs regardless — a book from Apple Books or Goodreads needs no lookup. Bounded
     (``book_lookup.RUN_MAX`` numbers, ``books.MAX_APPLY`` episodes), never fatal, in the clean-tree-guarded branch for
-    the paper step's reason, committing only its own paths under ``cicada``. No LLM."""
+    the paper step's reason, committing only its own paths under ``cicada``. No LLM but ``book_why``'s one short read a
+    described book, on the engine the person's choice resolves to (``user_triggered`` decides whether a plan may run)."""
     try:
         from api.services import book_jobs, books, folder_source
 
@@ -739,7 +741,7 @@ async def _resolve_books_safely(memory_path: Path, settings: Settings | None = N
         if settings is not None:
             from api.services import book_why
             report["cicada_paths"] = list(report["cicada_paths"]) + await book_why.run(
-                memory_path, settings, today=date.today().isoformat())
+                memory_path, settings, today=date.today().isoformat(), user_triggered=user_triggered)
         if report["paths"] or report["cicada_paths"]:
             await folder_source.commit_paths_for(memory_path, report["paths"] + report["cicada_paths"],
                                                  subject="Books", trigger="books/apply",
@@ -2197,7 +2199,7 @@ async def _run_engine_independent_tail(
             else:
                 await _backfill_links_safely(memory_path, settings, user_triggered=user_triggered)
             await _resolve_papers_safely(memory_path)
-            await _resolve_books_safely(memory_path, None if no_model else settings)
+            await _resolve_books_safely(memory_path, None if no_model else settings, user_triggered=user_triggered)
             await _replay_wispr_todos_safely(memory_path)
     else:
         logger.warning(
