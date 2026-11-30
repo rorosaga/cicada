@@ -611,6 +611,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /devices/me/key": (OUTSIDE, None),   # 2026-10-29: a device binds its own key, in $CICADA_HOME
     "POST /devices/me/report": (OUTSIDE, None),
     "POST /devices/setup/check": (OUTSIDE, None),   # 2026-11-30: a press kept as a time, or this server's own probe
+    "PUT /devices/{device_id}/keys/{provider}": (OUTSIDE, None),   # 2026-11-30: held in memory for the computer
+    "DELETE /devices/{device_id}/keys/{provider}": (OUTSIDE, None),
+    "PUT /sync/keys-managed": (OUTSIDE, None),   # $CICADA_HOME/sync, never a bank
     "POST /devices/{device_id}/update": (OUTSIDE, None),   # 2026-11-30: a press kept as a time, in $CICADA_HOME/sync   # 2026-11-30: a device's version and counts, in $CICADA_HOME/sync
     "POST /devices/reach/serve": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank
@@ -631,6 +634,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sync/home/move": (BANKS, None),
     "POST /sync/home/take-over": (BANKS, None),
     "POST /sync/devices/me": (OUTSIDE, None),
+    "POST /sync/devices/me/keys": (OUTSIDE, None),   # 2026-11-30: hands a computer its key changes, from memory
     # G132 phase 3b: the relay setting, joining and pairing over it, enrolment and the app's LAN finds — every one in
     # $CICADA_HOME (the relay state, devices.db, the pairing codes, the discovered addresses), never the bank.
     "PUT /sync/relay": (OUTSIDE, None),

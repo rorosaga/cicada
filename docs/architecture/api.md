@@ -578,6 +578,20 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   `setupCheck: {requestedAt}`, so it probes again and announces at once; the press ends when a list probed after it
   arrives (or after an hour). 404 unknown or removed; 409 `setup_check_not_possible` for a phone. Write-admission
   `outside`; replica `refuse`.
+- **Keys per machine (2026-11-30, owner; coordinator's yes to copying main's key and to "main may manage my keys" on by
+  default).** Each row carries `keys`: `{managed, items: [{provider, label, hint, sameAsMain, verifiedAt, waiting}],
+  refused}` or `null` (a phone, or before a computer said). A computer says its keys with its announcement as hints
+  and fingerprints (`device_keys`: sha-256 of the key salted with the shared memory's id, 16 hex), so "same key as
+  main" is a comparison of hashes; no route serves a fingerprint or a key. **`PUT /devices/{id}/keys/{provider}`**
+  `{"from": "main"}` (the key this machine uses) or `{"key": ...}`, **`DELETE`** the same path (master token): 202
+  `{requestedAt}`; the change is held **in memory only** (never on disk, gone after an hour or a restart); the
+  computer's next announcement is answered `keys: {waiting}`, it asks **`POST /sync/devices/me/keys`** with its own
+  token over its own route and gets `{changes}` once. There it is checked with the provider (`key_check`) and saved
+  through `connections.byok` (`secrets.env`, 0600) only when not refused; a refusal comes back as `refused`. 404 unknown
+  device or provider; 409 `key_change_not_possible` in words (a phone, no key here to copy, a computer that manages its
+  own keys); 422 a key that is not one line. **`GET`/`PUT /sync/keys-managed {on}`** — on THIS computer, whether the
+  main machine may change its keys (on by default; `$CICADA_HOME/sync/keys_managed_by_main`; master token, a copy
+  answers it itself). A key for a computer is used only where the person picks it as an engine (ruling 31).
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files

@@ -35,6 +35,9 @@ ROUTES: dict[str, str] = {
     "POST /devices/me/key": REFUSE,
     "POST /devices/me/report": REFUSE,
     "POST /devices/{device_id}/update": REFUSE,
+    "PUT /devices/{device_id}/keys/{provider}": REFUSE,
+    "DELETE /devices/{device_id}/keys/{provider}": REFUSE,
+    "PUT /sync/keys-managed": LOCAL,
     "POST /devices/setup/check": REFUSE,
     "POST /devices/pairing": REFUSE,
     "POST /devices/reach/serve": REFUSE,
@@ -56,6 +59,7 @@ ROUTES: dict[str, str] = {
     "POST /sync/home/move": FORWARD,
     "POST /sync/home/take-over": LOCAL,
     "POST /sync/devices/me": REFUSE,
+    "POST /sync/devices/me/keys": REFUSE,
     # G132 phase 3b: the relay setting, joining over the relay and the app's LAN finds are this computer's own; a copy
     # never enrols another device nor pairs one (the home does).
     "PUT /sync/relay": LOCAL,

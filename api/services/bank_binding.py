@@ -78,6 +78,9 @@ NO_BANK_WRITE = frozenset({
     # 2026-11-30: a device says what it runs and holds — `$CICADA_HOME/sync`, never a bank.
     ("POST", "/devices/me/report"),
     ("POST", "/devices/{device_id}/update"),
+    ("PUT", "/devices/{device_id}/keys/{provider}"),
+    ("DELETE", "/devices/{device_id}/keys/{provider}"),
+    ("PUT", "/sync/keys-managed"),
     ("POST", "/devices/setup/check"),
     # G132 phase 1 B: this computer's own copy and its restart — `$CICADA_HOME` and `banks.yaml`, never a bank's pages;
     # right after a restart the app may still name the bank it had open (review of #567).
@@ -88,6 +91,8 @@ NO_BANK_WRITE = frozenset({
     ("PUT", "/sync/publish"),
     # G132 phase 2: a device of the group says where it is and how far its copy is — `$CICADA_HOME`'s devices.db.
     ("POST", "/sync/devices/me"),
+    # 2026-11-30: a computer takes its key changes from the home's memory — `secrets.env` on that computer, no bank.
+    ("POST", "/sync/devices/me/keys"),
     # 2026-10-29 (owner, "Yes, one click"): the person's click runs one tailnet serve — Tailscale's state, no bank.
     ("POST", "/devices/reach/serve"),
     ("POST", "/agent-api/tokens"),

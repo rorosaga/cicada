@@ -1529,7 +1529,8 @@ def announce_body(memory_path: Path, seq: int | None) -> dict:
     # Phase 3b: the commit the copy is at, so the home can coalesce a lagging device's deltas from there.
     return {"signKey": device_key.public_jwk(create=True), "address": own_address() or "", "door": own_door() or {},
             "bankId": pin.id if pin is not None else None, "seq": seq,
-            "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build(), "setup": _own_setup()}
+            "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build(), "setup": _own_setup(),
+            "keys": _own_keys()}
 
 
 def _own_build() -> dict | None:
@@ -1550,6 +1551,16 @@ def _own_setup() -> dict | None:
 
         return device_setup.announce_part(get_settings())
     except Exception:  # noqa: BLE001 — nor is a list of sign-ins
+        return None
+
+
+def _own_keys() -> dict | None:
+    """2026-11-30: this copy's API keys as hints and salted fingerprints (``device_keys``), never a key."""
+    try:
+        from api.services import device_keys
+
+        return device_keys.announce_part()
+    except Exception:  # noqa: BLE001 — nor are key hints
         return None
 
 
