@@ -88,6 +88,7 @@ struct LampPopover: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            caffeinateRow
             if sleepVM.lampWriteFailed {
                 Text(Copy.scheduleWriteFailed)
                     .font(CicadaTheme.captionFont)
@@ -103,6 +104,28 @@ struct LampPopover: View {
         .padding(CicadaTheme.spacingLG)
         .frame(width: 360, alignment: .leading)
         .background(CicadaTheme.surface)
+        .task { await CaffeinateModel.shared.load() }
+    }
+
+    /// G243 — Caffeinate's row, here only until the home machine's chip in the Devices row carries its mug
+    /// (`CaffeinateButton`); then this row goes, so the page says it once. Same model as the mug and its popover.
+    @ViewBuilder private var caffeinateRow: some View {
+        let model = CaffeinateModel.shared
+        if let status = model.status, status.applies {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                Toggle(Copy.caffeinate, isOn: Binding(get: { status.on }, set: { on in Task { await model.set(on) } }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(CicadaTheme.font(size: 13, weight: .semibold))
+                    .disabled(model.writing)
+                Text(model.writeFailed ? Copy.caffeinateWriteFailed
+                     : (status.on && !status.words.isEmpty ? status.words : Copy.caffeinateCaption))
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(model.writeFailed ? CicadaTheme.danger
+                                     : (status.on && status.warns ? CicadaTheme.warning : CicadaTheme.textTertiary))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
