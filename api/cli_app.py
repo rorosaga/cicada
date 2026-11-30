@@ -1014,6 +1014,18 @@ def cmd_github_repos(boot, args) -> Result:
     return Result(text="\n".join(lines) or "No repositories yet.", data=data, warnings=_warn(boot))
 
 
+def cmd_github_access(boot, args) -> Result:
+    """G252: what agents read of the person's GitHub through Cicada — the log, never what was read."""
+    limit = getattr(args, "limit", None) or 50
+    data = call(boot, "GET", f"/sources/github/access?limit={int(limit)}")
+    rows = data.get("entries") or []
+    lines = [f"{r.get('at', '')[:16].replace('T', ' ')}  {r.get('harness') or r.get('door') or '?'}  {r.get('op')}"
+             f"{' ' + r['repo'] if r.get('repo') else ''}{' ' + r['target'] if r.get('target') else ''}"
+             f"  {r.get('outcome')}" for r in rows]
+    return Result(text="\n".join(lines) or "No agent has read your GitHub through Cicada in the last 30 days.",
+                  data=data, warnings=_warn(boot))
+
+
 def cmd_github_connect(boot, args) -> Result:
     """GitHub's device flow through the backend: the code is printed here, the person enters it on github.com (on any
     device — a server with no browser connects the same way), and the backend, asked every few seconds, keeps the
@@ -1944,7 +1956,7 @@ COMMANDS = {
     "connector list": cmd_connector_list, "connector connect": cmd_connector_connect,
     "connector disconnect": cmd_connector_disconnect, "connector sync": cmd_connector_sync,
     "funnel status": cmd_funnel_status, "funnel on": cmd_funnel_on, "funnel off": cmd_funnel_off,
-    "github connect": cmd_github_connect, "github repos": cmd_github_repos, "github project": cmd_github_project,
+    "github connect": cmd_github_connect, "github access": cmd_github_access, "github repos": cmd_github_repos, "github project": cmd_github_project,
     "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner, "agent folders": cmd_agent_folders, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
     "picture set": cmd_picture_set, "picture initials": cmd_picture_initials, "picture clear": cmd_picture_clear,
     "bank list": cmd_bank_list, "bank use": cmd_bank_use, "bank create": cmd_bank_create,
