@@ -314,6 +314,14 @@ def _normal_at(raw: str | None) -> str:
     return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def _at_key(raw) -> str:
+    """A stored answer's time in the one form two spellings of the same moment share (``Z`` and ``+00:00``)."""
+    try:
+        return _normal_at(raw)
+    except SavedWhyError:
+        return str(raw or "")
+
+
 def render(answer: Answer, *, at: str, added_at: str | None) -> str:
     """The section's text (without its heading): when it was said and saved, then one line per answer."""
     # A reason given WITH the save (a phone's share sheet, G91) was said at the moment of saving: one time, said once.
@@ -448,8 +456,9 @@ def edit(memory_path: Path, *, url: str, at: str, answer: Answer, bank: str | No
     def build(fm: dict):
         records = records_of(fm)
         for i, r in enumerate(records):
-            if str(r.get("at") or "") == at:
-                new = _record(answer, at=at, added_at=r.get("added_at"), via=via)
+            if _at_key(r.get("at")) == at:
+                # The answer keeps its own time as stored (one given with no client time is stored in the `Z` form).
+                new = _record(answer, at=str(r.get("at")), added_at=r.get("added_at"), via=via)
                 if _same_words(r, new):
                     # 2026-10-19 (owner: the star on a saved page opens the same panel, filled in): an edit that
                     # changes nothing writes nothing — no `edited_at`, no rewrite, no commit, not queued for Sleep.

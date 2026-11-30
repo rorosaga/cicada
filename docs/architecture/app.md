@@ -1715,9 +1715,10 @@ reader also returns what the post's block shows (`SiteMenuReading.words`: each r
 button left out, bounded by `maxWordNodes` and `maxWordLetters`), read only on such a site and only for the item in the
 save's place. `SiteMenuRule.item` then names the post by those words (`SiteSaveItem.byWords`, no link) when they hold
 enough letters to tell it from another (`names`), or by the address on a post's own page. The click goes to
-`POST /sources/site-words` (`SaveWhyCenter.siteWords`): a post Cicada holds is settled by its link; any other is held
-outside the memory and asked about at once, at a placeholder address the answer is posted to, and the saved list's
-next read names the post and attaches the answer (`api.md`). The direction is always the record's: the item's label
+`POST /sources/site-words` (`SaveWhyCenter.siteWords`): a post Cicada holds is settled by its link; any other is
+saved at once under a placeholder address (amended 2026-11-30: it waits for tonight's Sleep like any single save) and
+asked about at that address, and the saved list's next read gives the save its real link in place (`api.md`). The
+direction is always the record's: the item's label
 is matched in no language and nothing is learned from it (`SiteMenuRule.outcome` answers `changed` for such a site,
 and `settle` keeps nothing of what it wore). The saved list's own page is an older layout (a dropdown of plain
 buttons): a post taken off the list there is not noticed.
@@ -1847,9 +1848,9 @@ Accessibility." with one button, Open Settings (a link to the pane); a refused w
 Not now, held saves are dropped); a Yes that opens a page leaves at once. A site's ring and check (`ConnectedRing`) show
 only for a turned-on source.
 
-**Not built:** a post taken off the list on LinkedIn's own saved-posts page (its dropdown is no menu to macOS), and a
-real save click through the installed app on LinkedIn (ruling 77e was checked on the live page's structure and on real
-saved posts' words, with the Mac locked: the reader itself was not run there); Reddit's menus on old Reddit; a real save through the installed app on Reddit or YouTube (the reader was
+**Not built:** a post taken off the list on LinkedIn's own saved-posts page (its dropdown is no menu to macOS; a save
+on LinkedIn's feed was seen working in the installed app on the owner's own click, 2026-11-30: the notch asked and
+kept his answer); Reddit's menus on old Reddit; a real save through the installed app on Reddit or YouTube (the reader was
 run on the live pages, the click itself was not);
 Safari and a keyboard save (unmeasured); the site's folders at the moment of saving and a screen to give a folder its
 reason (the backend holds both, `api.md`); the post's words on sites other than X. **The notch's mascot is the worm's

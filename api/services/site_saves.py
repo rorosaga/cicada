@@ -79,6 +79,13 @@ def target(site: str, url: str) -> Target | None:
     platform = saved_lists.PLATFORMS.get(site)
     if platform is None or not platform.folder or platform.base:
         return None   # a second list of a site (X likes, G245) is read by the person's agent, never noticed as a click
+    from api.services import site_later
+
+    later = site_later.key_of(url)
+    if later is not None:
+        # Ruling 77e: a post its page named by no link, kept under a placeholder address until its list names it.
+        return (Target(site, platform.name, platform.origin, platform.folder, site_later.later_url(site, later[1]), ())
+                if later[0] == site else None)
     found = saved_lists.canonical(site, url)
     if found is None:
         return None

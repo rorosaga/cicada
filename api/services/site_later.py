@@ -1,4 +1,4 @@
-"""A save noticed on a page that names no post: held by its words until the site's list names it (G221, ruling 77e).
+"""A save noticed on a page that names no post: named by its words until the site's list names it (G221, ruling 77e).
 
 LinkedIn's feed shows a post with no link to it and no id of its own (measured 2026-11-25 and 2026-11-26: the block's
 DOM id is a token of the page, the post's address appears only on the post's own page and on the saved list). The app
@@ -8,13 +8,17 @@ the post is named by those words:
 * **A post Cicada already holds** (the list was read, or it was saved from its own page) is found by its own first
   words inside what the block showed, and by its author's name when the save keeps one. The click is then about that
   link, and the record decides which way it went (``POST /sources/site-change``).
-* **Any other post** was just saved, and has no link yet. Nothing is written into the bank for it: a row with no link
-  would be a second row the day the list read brings the post. Instead the moment is held here, outside every bank
-  (the block's words, scrubbed and capped, and when), with whatever the person answers the notch. The next read of
-  the site's saved list names the post; the answer is then attached to that save as said when it was said, and the
-  held words are dropped. A held save the person takes back (the same words clicked again) is dropped at once.
+* **Any other post** was just saved, and has no link yet. It is a save like any other from that moment (owner
+  2026-11-30: a save made with a reason was missing from the night's queue): written into the bank at once under a
+  placeholder address on the site's own host (:func:`later_url`), with the block's words as the post's words, so
+  the night's Sleep reads it and the notch's answer is attached the usual way. What is kept here, outside every
+  bank, is only the pointer: the block's words (scrubbed and capped) and when, so the same words clicked again are
+  known as the same post (the record then decides the direction) and the next read of the site's saved list can
+  name it. That read gives the save its real link in place (``later_saves.give_link``): one save, never a second.
 
-Held entries are few, short-lived (:data:`KEEP`) and never read by a model. Nothing here fetches a page.
+A save noticed while Sleep holds the pages waits here with whatever the person answers the notch, and is written
+when the pages are free (``later_saves``). Held entries are few, short-lived (:data:`KEEP`) and never read by a
+model. Nothing here fetches a page.
 """
 from __future__ import annotations
 
@@ -207,19 +211,47 @@ def _same_post(a: str, b: str) -> bool:
 
 
 def hold(memory_path: Path, site: str, words: str, now: datetime | None = None) -> tuple[dict, bool]:
-    """Hold a save just made on a post no link names. Returns ``(entry, taken_back)``: when the same post is already
-    held, the click took the save back, the held entry is dropped and returned with ``taken_back`` true."""
+    """The pointer of a save just made on a post no link names. Returns ``(entry, known)``: ``known`` when the same
+    post is already held (the same words clicked again), in which case that entry is returned and nothing is added."""
     moment = _now(now)
     with _locked() as data:
         held = _entries(data, memory_path, moment)
         for entry in held:
             if entry.get("site") == site and _same_post(entry.get("words") or "", words):
-                held.remove(entry)
-                return entry, True
+                return dict(entry), True
         entry = {"key": secrets.token_hex(8), "site": site, "words": words, "at": moment.isoformat(), "answers": []}
         held.append(entry)
         del held[:-MAX_HELD]
-        return entry, False
+        return dict(entry), False
+
+
+def waiting(memory_path: Path) -> list[dict]:
+    """Every save held for this memory, oldest first."""
+    return [dict(e) for e in _entries(_load(), memory_path, _now(None))]
+
+
+def drop(memory_path: Path, keys) -> int:
+    """Forget the held saves under ``keys``: named by their list, or taken back before they reached the bank."""
+    keys = {str(k) for k in keys or ()}
+    if not keys or not path().is_file():
+        return 0
+    with _locked() as data:
+        held = _entries(data, memory_path, _now(None))
+        gone = [e for e in held if e.get("key") in keys]
+        for entry in gone:
+            held.remove(entry)
+        return len(gone)
+
+
+def answered(memory_path: Path, key: str, ats) -> None:
+    """The answers given at ``ats`` are on the save in the bank now: they leave the held entry."""
+    ats = {str(a) for a in ats or ()}
+    if not ats or not path().is_file():
+        return
+    with _locked() as data:
+        for entry in _entries(data, memory_path, _now(None)):
+            if entry.get("key") == key:
+                entry["answers"] = [a for a in entry.get("answers") or [] if str(a.get("at")) not in ats]
 
 
 def find(memory_path: Path, key: str) -> dict | None:
@@ -241,24 +273,19 @@ def answer(memory_path: Path, key: str, record: dict, replacing: str | None = No
         return list(entry["answers"])
 
 
-def settle(memory_path: Path, site: str, rows) -> list[tuple[str, list[dict]]]:
-    """The list was read: ``rows`` is ``(link, words)`` for each post it showed. Every held save one of them names is
-    dropped from here and returned as ``(link, answers)`` for the caller to attach; a held save named by no row
-    waits. A row names a held save when its own first words are in the words the block showed."""
+def named(memory_path: Path, site: str, rows) -> list[tuple[str, dict]]:
+    """The list was read: ``rows`` is ``(link, words)`` for each post it showed. Every held save one of them names,
+    as ``(link, entry)``; nothing is dropped here (the caller drops what it could link, :func:`drop`). A row names a
+    held save when its own first words are in the words the block showed; the longest such start wins."""
     rows = [(url, text) for url, text in rows if url and len(fold(text)) >= MIN_FOLD]
     if not rows or not path().is_file():
         return []
-    out: list[tuple[str, list[dict]]] = []
-    with _locked() as data:
-        held = _entries(data, memory_path, _now(None))
-        for entry in [e for e in held if e.get("site") == site]:
-            block = fold(entry.get("words"))
-            sized = [(_prefix_in(text, block, MIN_FOLD), url) for url, text in rows]
-            size, url = max(sized, default=(0, ""))
-            if not size:
-                continue
-            held.remove(entry)
-            if entry.get("answers"):
-                out.append((url, list(entry["answers"])))
+    out: list[tuple[str, dict]] = []
+    for entry in waiting(memory_path):
+        if entry.get("site") != site:
+            continue
+        block = fold(entry.get("words"))
+        size, url = max(((_prefix_in(text, block, MIN_FOLD), url) for url, text in rows), default=(0, ""))
+        if size:
+            out.append((url, entry))
     return out
-

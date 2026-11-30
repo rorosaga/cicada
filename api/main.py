@@ -276,6 +276,9 @@ async def lifespan(app: FastAPI):
     from api.services import list_pages
 
     list_pages.start_sync(settings.memory_path, delay_s=list_pages.SETTLE_S)
+    # A save named by its words that is still held outside the bank (noticed while Sleep held the pages, or by a build
+    # that kept such saves out until their list was read) is written as the save it is (G221, ruling 77e).
+    sources.land_held_saves_soon(settings, delay_s=20.0)
     logger.info(f"Memory path: {settings.memory_path}")
     logger.info(f"LLM model: {settings.litellm_model}")
 

@@ -260,6 +260,11 @@ def classify(url: str) -> Verdict:
         return _refuse(CLASS_BAD, host)
     if _side_effect(parsed, host):
         return _refuse(CLASS_SIDE_EFFECT, host)
+    from api.services import site_later  # lazy: it imports the saved lists
+
+    if site_later.key_of(raw) is not None:
+        # A save its page named by no link (G221, ruling 77e): the address is a placeholder, not a page to read.
+        return _refuse(CLASS_BAD, host)
     if _is_local(host):
         return _refuse(CLASS_LOCAL, host)
     if _vendor(parsed, host):

@@ -2039,12 +2039,14 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     if ctx.sleep_answer:
         return SAVED_LIST_SLEEPING
     idx = media_ingestor.load_url_index(memory_path)
+    # G221 (ruling 77e): a save made on a page that named no post is in the bank under a placeholder address. A row
+    # here that shows that post gives the save its link first, so the row below is that save and never a second.
+    linked, unstored = _link_held_saves(memory_path, key, rows, idx)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
     created = duplicates = listed = dropped = refiled = dated = named = own = 0
     seen: set[str] = set()
     known: list[bool] = []
-    paths: list[str] = []
-    shown: list[tuple[str, str]] = []
+    paths: list[str] = list(linked)
     for row in rows:
         row = row if isinstance(row, dict) else {}
         found = saved_lists.canonical(key, row.get("url"))
@@ -2060,7 +2062,6 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             continue
         seen.add(url)
         text = _one_line(row.get("text"), SAVED_TEXT_MAX)
-        shown.append((url, text))
         if p.site == "x.com" and author and not author.startswith("@") and " " not in author:
             author = "@" + author
         title = (_one_line(text, SAVED_TITLE_MAX) if text
@@ -2108,7 +2109,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         known.append(res.status != "created" and not res.collection_added and not moved)
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
-    if created or duplicates:
+    if created or duplicates or linked:
         before_index = index_file.read_bytes() if index_file.is_file() else None
         media_ingestor.save_url_index(memory_path, idx)
         index_changed = (index_file.read_bytes() if index_file.is_file() else None) != before_index
@@ -2120,8 +2121,9 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         saved_lists.note(memory_path, key, "failed", **who)
         return (f"Recorded: the read failed. None of the {dropped} row(s) were {p.name} posts, so nothing was written; "
                 f"the list is offered again later. Open {p.name}'s {p.label} page and read that list." + unkept)
-    saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled, continues=continuing,
-                     reached_end=at_end, **who)
+    relinked = sum(1 for path in linked if path.startswith("episodes/"))   # a save given its link is news of the list
+    saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked,
+                     continues=continuing, reached_end=at_end, **who)
     if folder_name:
         saved_lists.stamp_folder(memory_path, key, folder_name)
     if paths:
@@ -2130,11 +2132,12 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{listed} saved link(s) now list {p.name} {p.label} (trigger: {ctx.trigger})"] if listed else []) + (
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
-            [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else [])
+            [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
+            ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else [])
         agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
                                    author=ctx.author, session=ctx.session_id)
         _list_pages_catch_up(memory_path)
-    _name_held_saves(memory_path, saved_lists.base_of(key), shown)
+    _answer_unstored_saves(memory_path, unstored)
     extra = (f" {dropped} row(s) were not {p.name} posts and were left out." if dropped else "") + (
         f" {own} row(s) were the person's own posts and were left out: only a post they reposted is kept." if own else "")
     stop = ""
@@ -2162,22 +2165,52 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             f"{more}{stop}{folders_said()}{started}{extra}{unkept}")
 
 
-def _name_held_saves(memory_path: Path, site: str, shown: list[tuple[str, str]]) -> int:
-    """G221 (ruling 77e): a save the app noticed on a page that named no post (LinkedIn's feed) was held by its words,
-    outside the bank (``site_later``). This read shows the post with its link, so the save is named now: what the
-    person answered the notch then is attached to it, as said when it was said, in a commit of its own as the person
-    (the read's own commit is the harness's). Returns how many saves gained their answer. Never raises."""
+def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:
+    """G221 (ruling 77e): a save the app noticed on a page that named no post (LinkedIn's feed) is in the bank under a
+    placeholder address, with a pointer outside it (``site_later``: the words its block showed). This read shows the
+    post with its link, so the save is given that link in place (``later_saves.give_link``) before the rows are
+    written: the row is then a post already in memory. ``idx`` is the read's loaded index, changed here and saved by
+    the read. Returns ``(paths, unstored)``: the bank paths that changed, for the read's own commit, and each
+    ``(link, entry)`` of a held save that never reached the bank (:func:`_answer_unstored_saves`). Never raises."""
+    from api.services import later_saves, saved_lists, site_later
+
+    site = saved_lists.base_of(key)
+    if site not in site_later.SITES:
+        return [], []
+    shown: dict[str, tuple[str, list[str]]] = {}
+    for row in rows:
+        row = row if isinstance(row, dict) else {}
+        found = saved_lists.canonical(key, row.get("url"))
+        if found is not None:
+            shown.setdefault(found[0], (_one_line(row.get("text"), SAVED_TEXT_MAX), list(found[1])))
+    paths: list[str] = []
+    unstored: list[tuple[str, dict]] = []
+    try:
+        for url, entry in site_later.named(memory_path, site, [(url, text) for url, (text, _) in shown.items()]):
+            changed = later_saves.give_link(memory_path, idx, site_later.later_url(site, str(entry.get("key"))),
+                                            url, shown[url][1])
+            if changed is None:
+                unstored.append((url, entry))
+                continue
+            site_later.drop(memory_path, [entry.get("key")])
+            paths += [path for path in changed if path not in paths]
+    except Exception as exc:  # noqa: BLE001 — a save not linked now is linked by a later read; the read goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: a held save was not linked ({type(exc).__name__})")
+    return paths, unstored
+
+
+def _answer_unstored_saves(memory_path: Path, unstored: list[tuple[str, dict]]) -> int:
+    """A held save that never reached the bank (noticed while Sleep held the pages, and not written since) is the row
+    this read just wrote for its post: what the person answered the notch then is attached to that save, as said when
+    it was said, in a commit of its own as the person (the read's own commit is the harness's), and the held entry is
+    dropped, so the post is never written a second time. Returns how many saves gained an answer. Never raises."""
     from api.services import git_service, saved_why, site_later
 
-    if site not in site_later.SITES:
-        return 0
     paths: list[str] = []
-    try:
-        named = site_later.settle(memory_path, site, shown)
-    except OSError:
-        return 0
-    for url, answers in named:
-        for record in answers:
+    for url, entry in unstored:
+        for record in entry.get("answers") or []:
             answer = saved_why.Answer(reasons=tuple(str(k) for k in record.get("reasons") or ()), project=None,
                                       project_name=None, text=record.get("text") or None)
             try:
@@ -2188,6 +2221,10 @@ def _name_held_saves(memory_path: Path, site: str, shown: list[tuple[str, str]])
             path = f"episodes/{result['episode_id']}.md"
             if result["changed"] and path not in paths:
                 paths.append(path)
+        try:
+            site_later.drop(memory_path, [entry.get("key")])
+        except OSError:
+            pass
     if paths:
         agent_commits.commit_write(memory_path, subject="Why it was saved",
                                    lines=[f"{path}: updated (trigger: {saved_why.TRIGGER})" for path in paths],
@@ -2346,7 +2383,7 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list,
                 paths.append(f"entities/{res.media_entity_id}.md")
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
-    if created or duplicates:
+    if created or duplicates or linked:
         before_index = index_file.read_bytes() if index_file.is_file() else None
         media_ingestor.save_url_index(memory_path, idx)
         index_changed = (index_file.read_bytes() if index_file.is_file() else None) != before_index
