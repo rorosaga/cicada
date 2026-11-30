@@ -232,7 +232,7 @@ class TranscriptCaptureRequest(BaseModel):
     Snake_case on purpose: the sender is a stdlib
     script, not the app."""
 
-    harness: Literal["claude-code", "codex"]
+    harness: Literal["claude-code", "codex", "antigravity"]
     session_id: str
     transcript_path: str
     cwd: str | None = None
@@ -331,7 +331,7 @@ class SessionCaptureRequest(BaseModel):
     """A harness session read on the machine where it lives, by Cicada's own extractor (G181 phase 2, owner ruling
     2): what the extractor kept, never a path. Snake_case: the sender is the Stop hook."""
 
-    harness: Literal["claude-code", "codex"]
+    harness: Literal["claude-code", "codex", "antigravity"]
     session_id: str = Field(..., min_length=1, max_length=200)
     conversation: dict
     transcript_bytes: int = Field(..., ge=0)

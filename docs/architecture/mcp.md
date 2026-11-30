@@ -1391,6 +1391,25 @@ pointer and arbitrary extras never leave the hook or enter its logs. Only the ex
 ids/hashes/times are recorded; no episode is created. Pass the episode in the hint to
 `cicada_continue(session=…)` on demand, including when GUI MCP cwd is unknown.
 
+**Antigravity: one plugin (G248, 2026-11-30, verified on agy 1.5.18).** Google Antigravity — the `agy` CLI, the
+desktop app and the IDE — is its own harness, apart from Gemini CLI (`agent_catalog`: way `antigravity`, `clientInfo`
+`antigravity-client`). Its plugin system is the door: `api/hooks/antigravity_plugin.py install` writes a native
+plugin under Cicada's own home (`$CICADA_HOME/plugins/antigravity/cicada`: `plugin.json`, `mcp_config.json` naming the
+`cicada` stdio server, `hooks.json`, `skills/cicada/SKILL.md`, `rules/cicada.md` — the always-on rule Codex gets in
+its `AGENTS.md`) and runs `agy plugin install <that folder>`, so Antigravity alone writes `~/.gemini/config` (its own
+guardrails treat an agent editing its `hooks.json` as tampering). `hooks.json` holds two named hooks:
+`cicada-capture` (`Stop` → `capture.py --harness antigravity`, `capture-and-sleep.md`) and, unless recall is off,
+`cicada-recall` (`SessionStart` and `PreInvocation` → `recall.py --harness antigravity`). Antigravity has no prompt
+event: `PreInvocation` fires before every model call, so only `invocationNum` 0 is read as the person's prompt
+(`lastUserInput`). The note goes back as `{"injectSteps": [{"systemMessage": {"systemMessage": <note>, "metadata":
+{"user_markdown": <the line the person sees>}}}]}`; its log keeps it as a `SYSTEM_MESSAGE` step, so capture never reads
+it back. Every firing prints JSON (`{}` when there is nothing), which Antigravity requires. `install.sh` builds and
+installs the plugin when `agy` is on the PATH (`--uninstall` runs `agy plugin uninstall cicada`);
+`/agents/setup?harness=antigravity` is a prompt holding the same one command. `/agents/wiring`'s `antigravity` row
+(`antigravity_integration`) reads the installed plugin parse-only: `recall` is its MCP entry, `autosave` the capture
+hook, `autorecall` the recall hooks, each switch the same install with or without its part (the last part off
+uninstalls). The release launcher takes `cicada-hook antigravity_plugin`.
+
 **Capability/status honesty.** `/agents/wiring` adds the Cursor row: `recall` is MCP *registration*
 state (live connectivity remains `/agents/live`); `autorecall` is startup hook *configuration* state;
 `autosave` is the capture hooks' configuration state (capture-everywhere, 2026-10-14: `capabilities.capture:

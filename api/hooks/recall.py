@@ -39,12 +39,21 @@ latency. It NEVER holds the prompt, a page id or a response body (FastAPI's
 422 echoes its input). An error line names the exception class only, because
 a message can carry the input (R-H10).
 
+Antigravity (``--harness antigravity``, registered by the Antigravity plugin Cicada builds): its hooks send camelCase
+and have no prompt event. ``SessionStart`` is the session start; ``PreInvocation`` fires before every model call, so
+only its first in a turn (``invocationNum`` 0) is read as the person's prompt, taken from ``lastUserInput``. Antigravity
+reads a hook's stdout as JSON and takes a note as an injected system message
+(``{"injectSteps": [{"systemMessage": {"systemMessage": …}}]}``), which its log keeps as a step of its own — so the
+capture never reads Cicada's note back as the person's words. With nothing to say this script prints ``{}``. Verified
+against agy 1.5.18 (2026-11-30).
+
 Stdlib only, run by path: a hook has no cwd guarantee and no venv on its
 ``sys.path``, so nothing here imports ``api.*`` (G105 R14).
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -62,6 +71,27 @@ LOG_MAX_BYTES = 1024 * 1024
 HEAD_CHARS = 6000
 TAIL_CHARS = 2000
 EVENTS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit"}
+
+
+def antigravity_payload(payload: dict) -> dict:
+    """An Antigravity hook payload as the fields this script reads. A ``PreInvocation`` after the turn's first model
+    call is no event (``hook_event_name`` left empty): the agent working, not the person asking."""
+    event = payload.get("hookEventName")
+    if event == "PreInvocation":
+        event = "UserPromptSubmit" if payload.get("invocationNum") in (0, None) else ""
+    return {"session_id": payload.get("conversationId"), "hook_event_name": event, "cwd": payload.get("cwd"),
+            "model": payload.get("modelName"), "prompt": payload.get("lastUserInput")}
+
+
+def antigravity_output(context: str | None, shown: str | None) -> dict:
+    """The note as Antigravity takes it: a system message the agent reads; the line the person sees, when there is
+    one, as the message's ``user_markdown`` (Antigravity shows it in place of the note)."""
+    if not (isinstance(context, str) and context.strip()):
+        return {}
+    message: dict = {"systemMessage": context}
+    if isinstance(shown, str) and shown.strip():
+        message["metadata"] = {"user_markdown": shown}
+    return {"injectSteps": [{"systemMessage": message}]}
 _REASON_RE = re.compile(r"[a-z_]{1,32}")
 
 
@@ -136,6 +166,9 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         except IndexError:
             pass
     tag = f"{harness} ?"
+    if harness == "antigravity":
+        # Antigravity parses a hook's stdout as JSON: something is always printed, ``{}`` when there is no note.
+        real_stdout, stdout = stdout, io.StringIO()
     try:
         if _off(environ, "CICADA_RECALL"):
             _log(log_path, f"{tag} skipped: CICADA_RECALL=off")
@@ -148,6 +181,8 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if not isinstance(payload, dict):
             _log(log_path, f"{tag} skipped: stdin is not an object")
             return 0
+        if harness == "antigravity":
+            payload = antigravity_payload(payload)
         session_id = str(payload.get("session_id") or "")
         tag = f"{harness} {session_id[:8] or '?'}"
         hook_event = str(payload.get("hook_event_name") or "")
@@ -213,7 +248,9 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                 shown = parsed.get("shown")
             except (ValueError, AttributeError, TypeError):
                 reason = "unparseable"
-        if isinstance(context, str) and context.strip():
+        if harness == "antigravity":
+            stdout.write(json.dumps(antigravity_output(context, shown)))
+        elif isinstance(context, str) and context.strip():
             output = {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context}}
             if harness == "claude-code" and isinstance(shown, str) and shown.strip():
                 # The line the person sees; the note itself stays between Cicada and the agent. Claude Code's common
@@ -224,6 +261,13 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         _log(log_path, f"{tag} {event} http {status} {reason} pages={pages} {ms}ms")
     except Exception as exc:  # noqa: BLE001 - the harness must never see a failure
         _log(log_path, f"{tag} error: {type(exc).__name__}")
+    finally:
+        if harness == "antigravity":
+            try:
+                real_stdout.write(stdout.getvalue() or "{}")
+                real_stdout.flush()
+            except (OSError, ValueError):
+                pass
     return 0
 
 

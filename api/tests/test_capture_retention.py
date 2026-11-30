@@ -10,6 +10,11 @@ CWD = "/home/example/alpha-project"
 MARKER = "[Cicada: part of this reply was not kept]"
 
 
+def effort(harness):
+    """Antigravity's log names the model only; its effort is part of the model id (``…-high``), never a field."""
+    return None if harness == "antigravity" else "high"
+
+
 def lines(harness, turns):
     out = []
     if harness == "codex":
@@ -23,6 +28,11 @@ def lines(harness, turns):
             if role == "assistant":
                 obj["message"]["model"] = "synthetic-model"
                 obj["effort"] = "high"
+        elif harness == "antigravity":
+            obj = ({"source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": ts,
+                    "content": f"<USER_REQUEST>\n{text}\n</USER_REQUEST>"} if role == "user" else
+                   {"source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": ts, "model": "synthetic-model",
+                    "content": text})
         else:
             obj = {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": role,
                    "channel": "final" if role == "assistant" else None,
@@ -38,6 +48,9 @@ def capture(tmp_path, monkeypatch, harness, turns):
     monkeypatch.setattr(tc, "harness_root", lambda h: root)
     monkeypatch.setattr(tc, "_episode_cache", {})
     path = root / f"{SID}.jsonl"
+    if harness == "antigravity":   # its log lives in the conversation's own folder (transcript_capture)
+        path = root / "antigravity-cli" / "brain" / SID / ".system_generated" / "logs" / "transcript_full.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines(harness, turns)) + "\n")
     result = tc.capture_transcript(memory, harness=harness, session_id=SID, transcript_path=str(path), cwd=CWD,
                                    keep_assistant=True)
@@ -97,8 +110,8 @@ def test_long_final_reply_keeps_scrubbed_head_tail_and_non_speaker_gap(tmp_path,
     view = provenance.episode_document(memory, result.episode_id)
     assert any(t.role == "gap" and doc.body[t.content_start:t.end] == MARKER for t in view.turns)
     fragments = [t for t in view.turns if t.role == "assistant"]
-    assert [(t.model, t.effort) for t in fragments] == [("synthetic-model", "high")] * 2
-    assert view.agent.model == "synthetic-model" and view.agent.effort == "high"
+    assert [(t.model, t.effort) for t in fragments] == [("synthetic-model", effort(harness))] * 2
+    assert view.agent.model == "synthetic-model" and view.agent.effort == effort(harness)
     assert len(evidence.mask_gaps(doc.body, gaps)) == len(doc.body)
     _, again, same = capture(tmp_path, monkeypatch, harness, [("user", "first role"), ("assistant", reply)])
     assert again.status == "unchanged" and same.body == doc.body and same.frontmatter == doc.frontmatter
@@ -202,7 +215,7 @@ def test_reply_tail_cut_cannot_manufacture_a_turn_marker(tmp_path, monkeypatch, 
     assert ev.kind == "assistant" and ev.start == at and doc.body[ev.start:ev.end] == "probe-tail-sentinel"
     reader = provenance.episode_document(memory, result.episode_id)
     assert [t.role for t in reader.turns] == ["user", "assistant", "gap", "assistant"]
-    assert reader.turns[-1].model == "synthetic-model" and reader.turns[-1].effort == "high"
+    assert reader.turns[-1].model == "synthetic-model" and reader.turns[-1].effort == effort(harness)
     conv = tx.extract(harness, lines(harness, [("user", "first role"), ("assistant", reply)]))
     assert len(conv.turns[1].text) == 2000 and doc.frontmatter["turn_count"] == 2
     assert doc.body[g0:g1] == MARKER and doc.frontmatter["reply_gaps"][0]["offset"] == g0

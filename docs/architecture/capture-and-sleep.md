@@ -253,8 +253,8 @@ wake of an unchanged file (the watch fires on each write Chrome makes) rewrote t
 `Bookmark sync` commit, and the file's mtime ticked the app's sources domain. A pending bookmark removal
   question is retired on the channel's next sync, its link marked from the day it was asked (`_retire_removal_questions`,
   trigger `sync/bookmark_left`); papers' `removal` questions are untouched.
-- **Capture must not depend on a model deciding to call a tool** (G105). Every Claude Code and
-  Codex session is captured by the harness's own `Stop` hook
+- **Capture must not depend on a model deciding to call a tool** (G105). Every Claude Code,
+  Codex and Antigravity session is captured by the harness's own `Stop` hook
   (`api/hooks/capture.py` → `POST /capture/transcript`; on a client of a server elsewhere, read there and posted as
   turns to `POST /capture/session`, below). Cursor and Gemini CLI are captured by their own
   per-turn hooks, whose payloads carry the words (see *Capture from every agent* below); no Cursor or Gemini
@@ -1727,6 +1727,7 @@ fixtures, not yet run against the installed app.
 | Codex | `Stop` in `~/.codex/hooks.json` | `session_id`, `transcript_path` (JSONL) | Every session (G105); payload R9-unverified |
 | Cursor | `beforeSubmitPrompt`, `afterAgentResponse` in `~/.cursor/hooks.json` | `prompt`; `text` (final reply); `conversation_id`, `generation_id`, `model`; `transcript_path` nullable, format undocumented | Every local chat, per turn (`turn_capture`); unverified |
 | Gemini CLI | `AfterAgent` in `~/.gemini/settings.json` | `prompt`, `prompt_response`, `stop_hook_active`, `session_id`; `transcript_path` format undocumented | Every session, per exchange (`turn_capture`); unverified |
+| Antigravity (G248) | `Stop` in the Cicada plugin's `hooks.json` (`~/.gemini/config/plugins/cicada`, installed by `agy plugin install`) | camelCase: `conversationId`, `transcriptPath` (JSONL, one step a line), `hookEventName`, `cwd`, `lastUserInput`; no reply field | Every conversation (G105's path: the backend reads the log under `~/.gemini`), verified on agy 1.5.18 |
 | T3 Code (G228) | none of its own: the harness it drives fires Cicada's hooks (Claude Code through the Agent SDK with the person's user settings; Codex's `app-server` with `~/.codex/hooks.json` in its "existing login" setup; Cursor's SDK with user settings) | the driving harness's payload; the host is read by the hook from its own launch chain (exec paths only) | Every thread, as its harness's one episode labelled `host: t3code` (below); Claude Code verified only as far as T3 Code's recorded SDK fixtures (SessionStart hooks fire), the rest unverified |
 | Claude app (desktop) | none; MCP only | — | Every turn its model relays through `cicada_capture_turns` on its local connection (ruling 57, below), stored as relayed; an export upgrades it |
 | Claude on the web and phone, ChatGPT, Grok | none; remote connector (G135) | — | Every turn its model relays through `cicada_capture_turns` (ruling 32, below), stored as relayed; an export upgrades it |
@@ -1903,8 +1904,17 @@ a payload over 1 MiB post nothing. `cursor_registry --hook startup|capture` make
 `~/.cursor/hooks.json`, every other tool's entries kept; `/agents/wiring` reports capture as Cursor's `autosave`,
 with its install in `connect` and its removal in `autosave_off`. **Gemini CLI** runs the capture script as
 `capture.py --harness gemini-cli` under `AfterAgent` (registered by the setup prompt the person's own agent runs;
-`registry.py` writes its timeout in milliseconds), prints `{}` and posts the exchange. Both log one line per
-firing to `capture.log` in the Stop hook's shape (`<harness> <sid8> <event> <outcome>`), never content: a
+`registry.py` writes its timeout in milliseconds), prints `{}` and posts the exchange. **Antigravity** (G248) runs
+`capture.py --harness antigravity` under `Stop`: the script reads `conversationId`, `transcriptPath`, `hookEventName`
+and `cwd` as Claude Code's four fields (never `lastUserInput`), prints `{}` (Antigravity parses a hook's stdout) and
+posts to `/capture/transcript`. The backend reads only `~/.gemini/<surface>/brain/<conversation id>/.system_generated/
+logs/transcript[_full].jsonl` for a surface of `antigravity-cli`, `antigravity` or `antigravity-ide` — that exact
+depth, the id the conversation's own folder (`transcript_capture._antigravity_log`), the compact log read as its full
+sibling. `extract_antigravity` keeps a `USER_INPUT` step from `USER_EXPLICIT` (its `<USER_REQUEST>` only, never the
+harness's metadata blocks) and the last `PLANNER_RESPONSE` before the next one; a response carrying `tool_calls`, and
+every other step type (`GENERIC` tool results, commands, browser steps), make what came before narration; the
+harness's own steps (`SYSTEM_MESSAGE`, where Cicada's injected note lands) are counted and never kept. All three
+log one line per firing to `capture.log` in the Stop hook's shape (`<harness> <sid8> <event> <outcome>`), never content: a
 validation error's echoed `detail` is logged as `invalid request`.
 
 **A session from another machine (G181 phase 2, owner ruling 2, 2026-10-16 — the transcript rail amended).** When

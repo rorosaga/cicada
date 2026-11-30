@@ -3053,7 +3053,8 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
 #: or "in your messages". A source not listed is "in another conversation".
 HEARD_IN = {"claude-code": "you talked to Claude about", "claude-export": "you talked to Claude about",
             "codex": "you talked to Codex about", "cursor": "you talked to Cursor about",
-            "gemini-cli": "you talked to Gemini about", "chatgpt-export": "you talked to ChatGPT about",
+            "gemini-cli": "you talked to Gemini about", "antigravity": "you talked to Antigravity about",
+            "chatgpt-export": "you talked to ChatGPT about",
             "gemini-export": "you talked to Gemini about",
             # The origins those sources really write (#527 review): Apple Notes `apple-notes`, the Telegram bot's
             # notes `telegram`, Calendar on this Mac `calendar-local` and a subscribed one `calendar`, Reminders

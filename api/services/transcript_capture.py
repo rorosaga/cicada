@@ -155,7 +155,30 @@ def harness_root(harness: str) -> Path:
         return session_stats.transcripts_root()
     if harness == "codex":
         return Path.home() / ".codex" / "sessions"
+    if harness == "antigravity":
+        return Path.home() / ".gemini"
     raise TranscriptRefused("bad_harness")
+
+
+#: Antigravity keeps one data folder per surface under ``~/.gemini`` — the CLI (``agy``), the desktop app and the IDE
+#: (its hook reference, read 2026-11-30) — and each conversation's log in its own ``brain/<conversation id>`` folder.
+ANTIGRAVITY_APPS = ("antigravity-cli", "antigravity", "antigravity-ide")
+#: The compact log and the full one; the CLI's hook names the full one (agy 1.5.18), the docs the compact one.
+ANTIGRAVITY_LOGS = ("transcript_full.jsonl", "transcript.jsonl")
+
+
+def _antigravity_log(root: Path, path: Path, sid: str) -> Path:
+    """R2 for Antigravity: ``<root>/<app>/brain/<sid>/.system_generated/logs/<log>`` exactly, nothing deeper or
+    shallower, the session id the conversation's own folder. The compact log is read as its full sibling when that
+    exists (same folder, same checks): the compact one cuts long steps, and a cut person turn would be stored cut."""
+    parts = path.relative_to(root).parts
+    if (len(parts) != 6 or parts[0] not in ANTIGRAVITY_APPS or parts[1] != "brain" or parts[2] != sid
+            or parts[3:5] != (".system_generated", "logs") or parts[5] not in ANTIGRAVITY_LOGS):
+        raise TranscriptRefused("stem_mismatch")
+    full = path.with_name(ANTIGRAVITY_LOGS[0])
+    if path.name != full.name and full.is_file() and not full.is_symlink():
+        return full
+    return path
 
 
 def validate_transcript_path(harness: str, session_id: str, raw_path: str) -> Path:
@@ -186,6 +209,8 @@ def validate_transcript_path(harness: str, session_id: str, raw_path: str) -> Pa
         raise TranscriptRefused("stem_mismatch")
     if harness == "codex" and sid not in path.name:
         raise TranscriptRefused("stem_mismatch")
+    if harness == "antigravity":
+        path = _antigravity_log(root, path, sid)
     if path.stat().st_size > MAX_TRANSCRIPT_BYTES:
         raise TranscriptRefused("too_large")
     return path

@@ -189,9 +189,9 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   where it gives what the harness cannot (history, metadata, reliability) — the person connects each one (off by default,
   said in words, one-click revoke), read-only, the normal capture path, no private name sent. 47a: Telegram (`network.md`);
   ruling 49: never from the Mac's own store, connected by a QR the phone scans.
-- **Capture never depends on a model calling a tool where a hook exists (G105; ruling 57 for the apps with none).** Claude Code and Codex sessions are captured by the
-  harness's own Stop hook; the backend reads a transcript only when it resolves under the harness root as
-  `<session_id>.jsonl`. Only the person's turns and the agent's final reply are kept, plus each agent
+- **Capture never depends on a model calling a tool where a hook exists (G105; ruling 57 for the apps with none).** Claude Code, Codex and Antigravity sessions are captured by the
+  harness's own Stop hook; the backend reads a transcript only when it resolves under the harness root and
+  names its session id. Only the person's turns and the agent's final reply are kept, plus each agent
   turn's model and effort, capped after scrubbing (G110 A2).
   Cursor and Gemini CLI hooks post the turn's own words to `/capture/turn` (no transcript read). **One episode per session** (G104). Cicada's own `claude -p` / `codex exec` spawns run with
   `CICADA_CAPTURE=off` and `CICADA_RECALL=off` (separate switches, `mcp.md`). Stop is the trigger; PreCompact and SessionEnd run the same hook as an idempotent
