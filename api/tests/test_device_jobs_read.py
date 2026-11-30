@@ -21,7 +21,9 @@ from api.services import harness_agent as ha
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import read_kind, remote, sandbox
 
-MAC_SANDBOX = sandbox.system() == "Darwin" and sandbox.available()[0]
+#: The real sandbox: sandbox-exec on a Mac, bubblewrap on Linux (saga-01). On Linux pytest's temp folder must not be under
+#: /tmp, which the read sandbox masks: run with `--basetemp` under the home there.
+REAL_SANDBOX = sandbox.available()[0]
 INIT = {"type": "system", "subtype": "init", "tools": ["Read", "Glob", "Grep", "StructuredOutput"], "mcp_servers": []}
 
 
@@ -166,7 +168,7 @@ def test_no_sandbox_means_nothing_is_read(home, monkeypatch):
 # --- a real session in the real sandbox (a Mac) ----------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_a_read_job_returns_located_quotes_only_and_the_sandbox_holds(home, tmp_path):
     device_jobs.set_allowed("read", True)
     where = str(sandbox.person_home() / "notes" / "plan.md")
@@ -186,7 +188,7 @@ def test_a_read_job_returns_located_quotes_only_and_the_sandbox_holds(home, tmp_
     assert reads and reads[0]["path"] == where and "Zephyr" not in json.dumps(lines)   # the trace holds no content
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_a_quote_the_session_did_not_read_or_a_never_list_path_does_not_leave(home, tmp_path):
     device_jobs.set_allowed("read", True)
     where = str(sandbox.person_home() / "notes" / "plan.md")

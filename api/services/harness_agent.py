@@ -268,7 +268,9 @@ STOPPED_WORDS = {"timeout": "took too long", "too_many_calls": "made too many ca
                  "failed": "the session failed", "unexpected_tools": "the session held tools it was not given",
                  "no_init": "the session did not say what tools it held",
                  "scan_limit": "the session searched more than one question may",
-                 "no_browser": "the person's own browser is not running or not reachable, so the signed-in browser was not used"}
+                 "no_browser": "the person's own browser is not running or not reachable, so the signed-in browser was not used",
+                 "device_timeout": "the other computer did not read itself in time",
+                 "device_refused": "the other computer did not let it read (its switch, its caps, its sandbox or its sign-in)"}
 
 #: A non-zero exit reaches the session as ``Exit code N`` and then the helper's own line: a refusal is that line.
 _HELPER_REFUSED = re.compile(r"^(?:Exit code \d+\n)?refused:")

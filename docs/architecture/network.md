@@ -819,8 +819,14 @@ computer takes it like a test job (`POST /sync/devices/me/jobs`; no archive: `GE
 back the result; the home keeps a read's findings and drops them from any test result (`remote.clean_read`). **The trace**
 on that computer: one line per tool call (`job_kind: read`, the tool, the path, the bytes, allowed or refused), never content.
 *Residual risk:* a key pasted into an ordinary file can still reach the model, as with any Claude Code session there; it is
-scrubbed from what leaves. Verified with a fake `claude` inside the real Mac sandbox (a key under `~/.ssh` unreadable, a write
-outside refused, a quote the session never read dropped); one real session on saga-01 waits for this to merge.
+scrubbed from what leaves. Verified with a fake `claude` inside the real sandbox, on a Mac (sandbox-exec) and on saga-01 (bubblewrap 0.11.1 under
+Ubuntu's AppArmor user-namespace rule): a key under `~/.ssh` unreadable, a write outside refused, a quote the session never
+read dropped. **The asking side** (`harness_questions`): when this computer's own private session found nothing, a question
+(a conflict or a clarification, never a pair) goes to a computer that announced within two minutes that it allows `read`
+(`device_for_read`), before the web; its brief is the private one's with the other computer named and no conversation copy.
+The home waits up to 6 minutes; what comes back is rebuilt as a session whose calls are the windows that computer read, so
+`decide` and `verify` locate every quote again here. A settle's evidence says where it was read (`server-example:/srv/…`,
+`read_on`), and nothing the device read ever reaches a web brief.
 
 **47a amended — one-to-one chats only, each with the other person's consent (owner, 2026-10-28).** Telegram's terms, read the same day: API Terms §1.5 — "you are prohibited from using, accessing or aggregating data obtained from the Telegram platform to train … or otherwise engage in the development, enhancement or deployment of artificial intelligence, machine learning models" — and telegram.org/tos/content-licensing, "Large Language Models and AI": "Telegram firmly prohibits the scraping, indexing, harvesting, aggregation or use of data obtained from its platform to train, fine-tune, validate or otherwise engage in the development, enhancement, benchmarking or deployment of artificial intelligence, machine learning models and similar technologies. Exceptions may be granted in instances where all relevant users individually provide explicit, informed, affirmative and continued consent that is strictly limited to the specific content and chat, channel, or non-global context window for which it was requested." Sleep reads a sitting with a model, so the owner chose "1:1 with consent": group chats and channels are never offered and the backend refuses them; ticking a one-to-one chat needs the person to confirm, per chat and in plain words, that the other person agreed — explicitly, knowing what it means, for that chat only — said to be the person's responsibility, which Cicada cannot verify; the confirmation is kept with its date outside every bank (`$CICADA_HOME/telegram/consents.json`, 0600, a chat id and a time); unticking withdraws it and stops the reading. **Revisit** if Telegram grants Cicada an exception or changes those terms.
 
