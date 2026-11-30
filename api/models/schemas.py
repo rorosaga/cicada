@@ -4628,6 +4628,18 @@ class SleepRunOptions(CamelModel):
     light_old_saves: bool = True
 
 
+class CaffeinateStatus(CamelModel):
+    """G243, Caffeinate: whether this machine is kept awake for Sleep, in one state and one line of plain words
+    (``keep_awake.snapshot``). The switch itself is ``keepAwake`` on ``/sleep/run-options``."""
+    on: bool = False
+    # off | ready | holding | on_battery | waits_power | cooling | not_needed | unavailable; unknown reads as ready.
+    state: str = "off"
+    level: str = "ok"            # ok | warn (warn: Sleep cannot be kept awake as things stand)
+    words: str = ""
+    until: Optional[str] = None  # when the current hold ends by itself (ISO, UTC)
+    lines: list[str] = Field(default_factory=list)
+
+
 class SleepRunOptionsUpdate(CamelModel):
     """A PUT body; omitted fields are left alone (``reservePct: null`` clears it, ``spendLimitUsd: null`` is off)."""
     batch_size: Optional[int] = None

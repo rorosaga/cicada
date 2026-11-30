@@ -1,3 +1,4 @@
+import asyncio
 import re
 from datetime import datetime, timedelta
 
@@ -29,6 +30,7 @@ from api.models.schemas import (
     SleepQueueItem,
     SleepQueueResponse,
     SleepRunDetail,
+    CaffeinateStatus,
     SleepRunOptions,
     SleepRunOptionsUpdate,
     SleepStatusResponse,
@@ -662,6 +664,15 @@ async def get_run_options(settings: Settings = Depends(get_settings)):
     return _run_options_response(settings)
 
 
+@router.get("/sleep/caffeinate", response_model=CaffeinateStatus)
+async def get_caffeinate(settings: Settings = Depends(get_settings)):
+    """G243, Caffeinate: is this machine kept awake for Sleep, and if not, why. Read-only; the switch is ``keepAwake``
+    on ``/sleep/run-options``. Not a Store domain — no ETag. Reads the machine's power off the event loop."""
+    from api.services import keep_awake
+
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
 @router.put("/sleep/run-options", response_model=SleepRunOptions)
 async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depends(get_settings)):
     """Merge the fields sent; validate against the choice lists (422 otherwise). Never 409s: a
@@ -699,6 +710,11 @@ async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depe
         changes["light_old_saves"] = body.light_old_saves
     if changes:
         sleep_run_prefs.write(get_registry(settings), **changes)
+    if "keep_awake" in changes:
+        # Caffeinate: the switch takes effect now — off lets go at once, on holds if a run is reading or close.
+        from api.services import keep_awake
+
+        await asyncio.create_task(keep_awake.watch(settings))   # its own context: the watch unpins the bank
     return _run_options_response(settings)
 
 
