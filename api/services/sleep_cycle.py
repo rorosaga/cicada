@@ -3093,6 +3093,9 @@ async def _drain(
         # Between batches, and while the next one only reads episodes and calls the
         # engine, no page is held (`is_writing`); Stage 2 of the batch opens the window.
         _state.writing = False
+        # G243, Caffeinate: a machine running hot cools before the next batch (the person's switch; bounded).
+        from api.services import keep_awake as _caffeinate
+        await _caffeinate.cool_down(settings)
         if getattr(settings, "memory_path", pinned) != pinned:
             stop = sleep_drain.DrainStop(
                 "bank_switched",

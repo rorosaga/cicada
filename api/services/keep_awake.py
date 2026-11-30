@@ -25,6 +25,8 @@ due, the hold is taken inside that wake, the Mac stays up, and the catch-up runs
 * on battery below ``BATTERY_START`` percent (it lets go below ``BATTERY_FLOOR`` once holding);
 * critical heat.
 
+Serious heat does not end the hold: the run waits between batches until the machine cools (``cool_down``, bounded).
+
 Lid closed on power: the assertion is held; whether macOS then stays in its screen-off wake for the whole run is
 unverified on this Mac (the owner's lid test, G243), so no status line promises it.
 
@@ -248,6 +250,52 @@ def events(since_iso: str | None = None) -> list[dict]:
     """What the hold did, oldest first, optionally only from ``since_iso`` on. Enums, numbers and times only."""
     keys = ("at", "event", "reason", "source", "charge", "lidClosed", "thermal")
     return [dict(zip(keys, e)) for e in list(_events) if since_iso is None or e[0] >= since_iso]
+
+
+def run_note(since_iso: str | None) -> dict | None:
+    """What the hold did during a run that started at ``since_iso``, for the run's record: was it held, the last reason
+    it was not, and why it was last let go. None when nothing happened (the switch off). Enums only."""
+    try:
+        since = datetime.fromisoformat(since_iso) if since_iso else None
+    except ValueError:
+        since = None
+    seen = [e for e in events() if since is None or datetime.fromisoformat(e["at"]) >= since - timedelta(minutes=15)]
+    if not seen:
+        return None
+
+    def last(event: str) -> str | None:
+        return next((e["reason"] for e in reversed(seen) if e["event"] == event), None)
+
+    return {"held": any(e["event"] == "held" for e in seen), "blocked": last("not_held"), "released": last("released")}
+
+
+#: Serious heat: a run waits between batches until the machine cools, at most this long, looking this often.
+COOL_MAX_S = 15 * 60
+COOL_LOOK_S = 30
+
+
+async def cool_down(settings) -> float:
+    """Between two batches: while the machine reports serious or critical heat, wait (bounded). Only with the switch on.
+    Returns the seconds waited. Never raises."""
+    from api.services.machine_power import SERIOUS
+
+    waited = 0.0
+    try:
+        if not switch_on(settings):
+            return 0.0
+        while waited < COOL_MAX_S:
+            power = await asyncio.to_thread(machine_power.read, fresh=True)
+            if power.thermal not in (SERIOUS, CRITICAL):
+                break
+            if waited == 0.0:
+                _note("cooling", power.thermal, power)
+            await asyncio.sleep(COOL_LOOK_S)
+            waited += COOL_LOOK_S
+        if waited:
+            _note("cooled" if waited < COOL_MAX_S else "cooling_gave_up", "heat", None)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Caffeinate: cool-down check failed (%s)", type(e).__name__)
+    return waited
 
 
 def switch_on(settings) -> bool:
