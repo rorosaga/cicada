@@ -926,6 +926,10 @@ struct CicadaApp: App {
         )
         // G191 v2 — the developer-only preview (hidden unless its defaults key is set; never in a release).
         menuBarManager.onPreviewSaveWhy = { [saveWhy] channel in Task { await saveWhy.preview(channel: channel) } }
+        // G243 — the person's own keep-awake (owner 2026-11-30): its items in the menu's Caffeinate slot; a change
+        // re-reads the status so the mug and the time left follow at once.
+        menuBarManager.keepAwakeItems = { KeepAwakeMenu.shared.items() }
+        KeepAwakeMenu.shared.onChange = { [menuBarManager] in Task { await menuBarManager.refreshCaffeinate() } }
         // G191 v3 — Bookmarks…: the history under the status item; a row opens its page in the Feed.
         menuBarManager.onShowBookmarks = { [bookmarkHistory, store, appRouter] anchor in
             bookmarkHistory.toggle(store: store, anchor: anchor) { row in

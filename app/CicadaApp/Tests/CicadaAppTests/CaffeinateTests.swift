@@ -163,3 +163,74 @@ final class CaffeinateScreenOffTests: XCTestCase {
         XCTAssertTrue(failing.writeFailed)
     }
 }
+
+/// The manual keep-awake in the menu bar (owner 2026-11-30): its title, its submenu, and what a click asks.
+@MainActor
+final class KeepAwakeMenuTests: XCTestCase {
+    private func defaults() -> UserDefaults {
+        let d = UserDefaults(suiteName: "KeepAwakeMenuTests")!
+        d.removePersistentDomain(forName: "KeepAwakeMenuTests")
+        return d
+    }
+
+    func testTheTitleSaysTheTimeLeft() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let until = ISO8601DateFormatter().string(from: now.addingTimeInterval(3 * 3600 + 12 * 60 + 30))
+        XCTAssertEqual(KeepAwakeMenu.title(CaffeinateManual(), now: now), "Keep this Mac awake")
+        XCTAssertEqual(KeepAwakeMenu.title(CaffeinateManual(on: true, until: until), now: now),
+                       "Keeping this Mac awake · 3 h 12 m left")
+        XCTAssertEqual(KeepAwakeMenu.title(CaffeinateManual(on: true), now: now),
+                       "Keeping this Mac awake · until you turn it off")
+        let soon = ISO8601DateFormatter().string(from: now.addingTimeInterval(7 * 60 + 5))
+        XCTAssertEqual(KeepAwakeMenu.title(CaffeinateManual(on: true, until: soon), now: now), "Keeping this Mac awake · 7 m left")
+    }
+
+    func testTheSubmenuOffAndOn() {
+        let menu = KeepAwakeMenu(defaults: defaults())
+        menu.model = CaffeinateModel(fetch: { CaffeinateStatus() })
+        let off = menu.items()
+        XCTAssertEqual(off.count, 1)
+        let titles = off[0].submenu!.items.map(\.title)
+        XCTAssertEqual(titles, ["Until I turn it off", "For 1 hour", "For 4 hours", "Until tomorrow morning", "",
+                                "Keep the screen on", "Screen can turn off"])
+        XCTAssertEqual(off[0].submenu!.items[5].state, .on, "the screen stays on by default, like caffeinate -dimsu")
+        XCTAssertTrue(off[0].submenu!.items.allSatisfy { $0.isSeparatorItem || $0.target === menu })
+    }
+
+    func testOnBatteryItWarnsAndTurnOffShows() async {
+        let menu = KeepAwakeMenu(defaults: defaults())
+        let on = CaffeinateStatus(manual: CaffeinateManual(on: true, screenOn: false, words: "Kept awake by you", onBattery: true))
+        menu.model = CaffeinateModel(fetch: { on })
+        await menu.model.load()
+        let items = menu.items()
+        XCTAssertEqual(items.map(\.title), ["Keeping this Mac awake · until you turn it off", "On battery: plugging in is recommended"])
+        XCTAssertFalse(items[1].isEnabled)
+        let sub = items[0].submenu!.items
+        XCTAssertEqual(sub.last?.title, "Turn off")
+        XCTAssertEqual(sub.first { $0.title == "Screen can turn off" }?.state, .on, "the hold's own choice")
+    }
+
+    func testAClickAsksTheBackendAndTheAnswerIsTheStatus() async {
+        var asked: [KeepAwakeAction] = []
+        let model = CaffeinateModel(fetch: { CaffeinateStatus() }, keepAwakeCall: { action in
+            asked.append(action)
+            return CaffeinateStatus(manual: CaffeinateManual(on: action != .stop, until: nil, screenOn: true))
+        })
+        let started = await model.keepAwake(.start("4h", screenOn: true))
+        XCTAssertTrue(started)
+        XCTAssertEqual(model.status?.manual.on, true)
+        let stopped = await model.keepAwake(.stop)
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(model.status?.manual.on, false)
+        XCTAssertEqual(asked, [.start("4h", screenOn: true), .stop])
+        let failing = CaffeinateModel(fetch: { CaffeinateStatus() }, keepAwakeCall: { _ in throw URLError(.timedOut) })
+        let failed = await failing.keepAwake(.stop)
+        XCTAssertFalse(failed)
+    }
+
+    func testAnOlderServerHasNoManualHold() throws {
+        let s = try JSONDecoder().decode(CaffeinateStatus.self, from: Data(#"{"on": true, "state": "holding"}"#.utf8))
+        XCTAssertFalse(s.manual.on)
+        XCTAssertEqual(MenuBarManager.withCaffeinate("Cicada — Happy", false, manual: true), "Cicada — Happy · keeping this Mac awake")
+    }
+}

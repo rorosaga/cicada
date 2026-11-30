@@ -4726,6 +4726,21 @@ class SleepRunOptions(CamelModel):
     keep_awake_screen_off: bool = True
 
 
+class CaffeinateManual(CamelModel):
+    """The manual keep-awake on THIS machine: ``until`` ISO (null: until turned off), whether the screen stays on, and
+    its status line ("Kept awake by you · 3 h 12 m left")."""
+    on: bool = False
+    until: Optional[str] = None
+    screen_on: bool = False
+    words: str = ""
+    on_battery: bool = False     # held on battery: macOS lets a closed lid sleep anyway; plugging in is recommended
+
+
+class CaffeinateManualScreen(CamelModel):
+    """``PUT /caffeinate/manual``: keep the screen on, or let it turn off, for the hold already on."""
+    screen_on: bool
+
+
 class CaffeinateStatus(CamelModel):
     """G243, Caffeinate: whether this machine is kept awake for Sleep, in one state and one line of plain words
     (``keep_awake.snapshot``). The switch itself is ``keepAwake`` on ``/sleep/run-options``."""
@@ -4738,6 +4753,14 @@ class CaffeinateStatus(CamelModel):
     lines: list[str] = Field(default_factory=list)
     # The screen-off switch (``keepAwakeScreenOff`` on ``/sleep/run-options``), so the popover needs one read.
     screen_off: bool = True
+    # The person's own keep-awake from the menu bar (owner 2026-11-30), apart from the Sleep hold.
+    manual: CaffeinateManual = Field(default_factory=lambda: CaffeinateManual())
+
+
+class CaffeinateManualBody(CamelModel):
+    """``POST /caffeinate/manual``: for how long (until_off | 1h | 4h | morning) and whether the screen stays on."""
+    for_: str = Field(alias="for")
+    screen_on: bool = True
 
 
 class SleepRunOptionsUpdate(CamelModel):
