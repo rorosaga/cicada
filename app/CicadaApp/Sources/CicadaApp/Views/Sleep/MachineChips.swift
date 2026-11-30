@@ -144,6 +144,16 @@ struct MachineChip: View {
         .softCard(shape: .block, inset: .none, hovering: hovering, selected: isSelected)
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        // The mug is not drawn until its status is known, and SwiftUI never runs a task on a view that draws nothing,
+        // so the chip that always exists reads it, and again each minute while the page is shown (the hold starts
+        // and ends on its own).
+        .task(id: isMain) {
+            guard isMain else { return }
+            while !Task.isCancelled {
+                await CaffeinateModel.shared.load()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 }
 
