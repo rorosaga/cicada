@@ -212,6 +212,7 @@ def _after_write(memory_path, target, req, settings):
             logger.info(f"capture: the demo bank is open — saved the {req.harness} session into '{target.name}'")
         awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                                  hook_event=req.hook_event)
+        awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
     return landed
 
 
@@ -479,6 +480,7 @@ async def capture_turn_endpoint(req: TurnCaptureRequest, request: Request,
         logger.info(f"capture: the demo bank is open — saved the {req.harness} turn into '{target.name}'")
     awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                              hook_event=req.hook_event)
+    awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
     return {"status": result.status, "episodeId": result.episode_id, "turnsUser": result.turns_user,
             "turnsAssistant": result.turns_assistant, "bank": target.name, "bankId": filed,
             "redirectedFrom": target.redirected_from}

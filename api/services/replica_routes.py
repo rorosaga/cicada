@@ -112,6 +112,7 @@ ROUTES: dict[str, str] = {
     "PUT /skills/kinds": LOCAL,
     "PUT /skills/{name}/agents/{agent}": LOCAL,
     "PUT /settings/editors": LOCAL,
+    "PUT /agents/browser": LOCAL,   # ROR-162: this computer's own agent browser switch, outside every bank
     "POST /agent-requests": LOCAL,                        # per device, labelled with the device (coordinator call 6)
     # --- reads computed here (an answer, a preview, a search) — they write nothing -------------------------------------
     "POST /ask": LOCAL,
@@ -318,6 +319,11 @@ ROUTES: dict[str, str] = {
     "PUT /sources/save-folder-reason": FORWARD,
     "PUT /sources/telegram/settings": FORWARD,
     "PUT /sources/whatsapp/settings": FORWARD,
+    # G251: the chats Cicada follows — the home holds the ticks and the follow state, like the ticks above.
+    "POST /sources/chat-follow/{key}/chat": FORWARD,
+    "POST /sources/chat-follow/{key}/unmatched": FORWARD,
+    "POST /sources/chat-follow/{key}/stop": FORWARD,
+    "PUT /sources/chat-follow/allow-all": FORWARD,
     "PUT /videos/queue/{key}": FORWARD,
 }
 

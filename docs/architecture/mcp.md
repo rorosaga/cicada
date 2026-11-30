@@ -720,6 +720,30 @@ toasts a link that just hit one (`ReadWords.newlyWalled`; the first look after l
 nothing). The wall reads in the text ladder with a neutral glyph, never `warning` (DR-7), and the agent's own note shows
 as "<agent> noted: …". No line says "in your browser" of what an agent did, or promises what it will not do.
 
+**The browser kept for agents (G250, ROR-162, owner 2026-11-30).** Chrome asks "Allow remote debugging?" once per new
+debugging connection to the person's everyday profile, so the main path is a second Chrome on its own profile that never
+asks: `api/hooks/agent_browser.py` holds its one folder (`$CICADA_HOME/agent-chrome`, 0700, outside every bank), its one
+loopback port (`PORT` 9230, inside `read_browser.DEBUG_PORTS`) and the one browser-harness daemon name every agent shares
+(`cicada-agents`). Run as a program — `~/.cicada/bin/cicada-agent-browser [url]` in a release, the file by path in a
+checkout — it starts the browser if it is not running (`open -n -a` the first Chromium-family app found, with
+`--user-data-dir`, `--remote-debugging-port`, `--remote-debugging-address=127.0.0.1`), opens `url` in it (a second start
+hands the address to the running profile), prints its address and warms the shared daemon. It is told running by its
+profile's `SingletonLock` naming a live pid plus `/json/version` answering (Chrome writes `DevToolsActivePort` only for a
+port it chose). **Only an agent's shell or the person's click runs it; the backend never does**
+(`test_agent_browser.py::test_no_backend_code_starts_the_browser`). `GET /agents/browser` (`agent_browser.status`) says
+`setUp`, `running`, `address`, `forAgents`, the `launcher` command and `sites` — the sites agents read with the person's
+browser (the same keys as `harness_browse.connected_sites`, never one they said never to explore), each with its sign-in
+page (`agent_browser.SIGN_IN`) and the name and domains of its session cookie (`SESSION_COOKIES`, for the app's *Signed in*: the backend opens no profile file); `PUT /agents/browser {forAgents}` is the person's switch, on by default, an off stored in
+`$CICADA_HOME/agent-browser.json`. **Agents use it without being told:** while it is set up and the switch is on, the
+SessionStart hook (`recall.agent_browser_line`) appends `export BU_CDP_URL=…` and `export BU_NAME=cicada-agents` to Claude
+Code's own `CLAUDE_ENV_FILE` (run before every shell command of the session; nothing in the harness's settings is
+edited), once, and adds one line to the note naming the address and the start command; another harness gets the line
+with the variables in words; a session that already names its own browser (`BU_CDP_URL`/`BU_CDP_WS`) is left alone.
+**Cicada's own agent** (ruling 84's signed-in compartment) gets the same `harness_env` (`harness_questions.default_browse`)
+while it is in use, so its reads go through the sites signed in there and never through the everyday profile; it attaches
+only to a daemon that already exists, so a browser not running leaves that compartment for the run. Nothing reads a cookie,
+a password or a page of that profile.
+
 **YouTube lists (G71 / G166, owner 2026-10-16: "the agent being able to go to youtube using the browser to monitor
 stuff … like for youtube watch later/history").** The third door onto the watch record (`capture-and-sleep.md`, *Watch
 history*), on this section's rails: Cicada never spawns a browser, never signs in and never fetches either page; it only
@@ -1130,6 +1154,10 @@ never opens a browser and never schedules an agent.
   refused with "keep the files and record again" while Sleep writes. A shot is a file the agent saved (the design board's
   by-identity refusal of `~/.claude`, `~/.codex`, `~/.cicada`, `~/Library` and the bank) or base64, ≤ 12 MB. When the
   person turned signed-in exploring off, a record claiming `signed_in: true` is refused.
+- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
+  `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
+  (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,
+  in the app. Under the person's "allow all" switch it approves without a question.
 - **`cicada_export_requests(done?)`** (ROR-126, ruling 58b; stdio only, `catalog.NEVER_REMOTE`; refused in a demo bank) is the
   person's yes per provider to having their agent request a chat export. No `done` lists what waits (`state: asked`) with the
   provider's export page and the rules: use the person's own browser session, never sign in or ask for a password, never open

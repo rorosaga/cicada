@@ -145,6 +145,9 @@ def load_settings(memory_path: Path) -> dict:
             # 2026-11-03 — the person's pin on the Sources page (`chat_live.load_settings`'s rule).
             "pinned": bool(entry.get("pinned")),
         }
+        if isinstance(entry.get("follow"), dict):
+            # G251: a chat Cicada follows on the person's yes (`chat_follow`), read from ``follow.reads_from``.
+            conversations[str(cid)]["follow"] = entry["follow"]
     return {"suggest_agents": bool(data.get("suggest_agents", True)), "conversations": conversations}
 
 
@@ -184,6 +187,8 @@ def update_settings(memory_path: Path, *, suggest_agents: bool | None = None, co
                 entry["service"] = conversation["service"]
             if conversation.get("ticked") is not None:
                 entry["ticked"] = bool(conversation["ticked"])
+                if not entry["ticked"]:
+                    entry.pop("follow", None)   # G251: the person's untick ends a follow
             if "actor" in conversation:
                 raw = conversation.get("actor") if isinstance(conversation.get("actor"), dict) else {}
                 kind = raw.get("kind")
@@ -866,6 +871,11 @@ def ingest(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict
     actor = actor_for(settings, cid, meta)
     counts = Counts()
     incoming, reactions = _messages(rows, counts)
+    follow_start = (entry.get("follow") or {}).get("reads_from")
+    if follow_start:
+        # G251: a followed chat reads back its window only (two weeks before the person's yes), never further.
+        lo = _instant(episode_staging.normalise_timestamp(follow_start) or follow_start)
+        incoming = [m for m in incoming if _instant(m.ts) >= lo]
     targets = {r.target for r in reactions}
     episodes_dir = memory_path / "episodes"
     with episode_staging.STAGE_LOCK:

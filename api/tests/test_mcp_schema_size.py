@@ -10,7 +10,11 @@ import json
 from _stdio_server import stdio_server
 
 AFTER = 73_956
-BOUND = int(AFTER * 1.05)
+#: Raised with a reason (2026-11-30): G251's `cicada_follow_chat`, the owner's ask that an agent hearing about a chat can
+#: ask to follow it, at its shortest (546 characters). The 5% had been spent by then, and the longest descriptions left
+#: belong to areas other sessions own.
+FOLLOW_CHAT = 546
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT
 
 
 def test_the_tool_list_stays_small():

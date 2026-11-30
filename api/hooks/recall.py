@@ -142,8 +142,57 @@ def _client(environ) -> bool:
     return remote_client.is_client(environ)
 
 
+def agent_browser_line(environ, harness: str) -> str | None:
+    """ROR-162: when the browser kept for agents is set up on this machine and the person's switch is on, point this
+    session at it and say so in one line. Claude Code gets ``BU_CDP_URL``/``BU_NAME`` through its own ``CLAUDE_ENV_FILE``
+    (exports run before each shell command of the session: browser-harness attaches there with no word from the agent);
+    another harness gets the line with the variables to set. ``None`` when it is not set up, turned off, or the session
+    already names a browser of its own (``BU_CDP_URL`` / ``BU_CDP_WS``). Never starts the browser; reads no page."""
+    import agent_browser  # stdlib sibling: the one folder, port and switch
+
+    if environ.get("BU_CDP_URL") or environ.get("BU_CDP_WS"):
+        return None
+    if not agent_browser.set_up(environ) or not agent_browser.for_agents(environ):
+        return None
+    pairs = agent_browser.harness_env()
+    exported = False
+    env_file = str(environ.get("CLAUDE_ENV_FILE") or "")
+    if harness == "claude-code" and env_file:
+        try:
+            try:
+                held = Path(env_file).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                held = ""
+            lines = [f"export {k}={v}" for k, v in pairs.items()]
+            missing = [ln for ln in lines if ln not in held.splitlines()]
+            if missing:
+                with open(env_file, "a", encoding="utf-8") as fh:
+                    fh.write(("" if not held or held.endswith("\n") else "\n") + "\n".join(missing) + "\n")
+            exported = True
+        except OSError:
+            exported = False
+    release = agent_browser.home(environ) / "bin" / "cicada-agent-browser"
+    start = str(release) if release.is_file() else f'"{sys.executable}" "{Path(__file__).with_name("agent_browser.py")}"'
+    where = agent_browser.address()
+    if exported:
+        how = "browser-harness already attaches to it in this session"
+    else:
+        how = "point browser-harness at it with " + " ".join(f"{k}={v}" for k, v in pairs.items())
+    return (f"Browser: a Chrome kept for agents runs at {where} and never asks the person to allow debugging; {how}. "
+            f"The person signs in there only to the sites agents may read. If it does not answer, start it: {start}")
+
+
 def _off(environ, key: str) -> bool:
     return str(environ.get(key, "")).strip().lower() == "off"
+
+
+def _emit(stdout, hook_event: str, line: str | None, harness: str = "") -> None:
+    """Print the browser line alone, when the backend could not be asked, in the harness's own shape."""
+    if line:
+        out = antigravity_output(line, None) if harness == "antigravity" else \
+            {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": line}}
+        stdout.write(json.dumps(out))
+        stdout.flush()
 
 
 def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_path=None, token_path=None) -> int:
@@ -166,6 +215,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         except IndexError:
             pass
     tag = f"{harness} ?"
+    browser_line, hook_event, printed = None, "", False
     if harness == "antigravity":
         # Antigravity parses a hook's stdout as JSON: something is always printed, ``{}`` when there is no note.
         real_stdout, stdout = stdout, io.StringIO()
@@ -193,6 +243,11 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if event == "user_prompt_submit" and payload.get("agent_id"):
             _log(log_path, f"{tag} {event} skipped: a sub-agent's prompt")
             return 0
+        if event == "session_start":
+            try:
+                browser_line = agent_browser_line(environ, harness)
+            except Exception as exc:  # noqa: BLE001 - the browser line never costs the note
+                _log(log_path, f"{tag} agent browser: {type(exc).__name__}")
         if _client(environ):
             # G181 phase 2: the backend is on another machine (CICADA_API_BASE), reached with this device's token.
             import hook_client as remote_client
@@ -200,6 +255,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
             base, token, problem = remote_client.target(environ)
             if problem:
                 _log(log_path, f"{tag} {event} skipped: {problem}")
+                _emit(stdout, hook_event, browser_line, harness)
                 return 0
             url = f"{base}/capture/hook-context"
         else:
@@ -213,6 +269,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
             url = f"http://127.0.0.1:{port}/capture/hook-context"
         if not token:
             _log(log_path, f"{tag} {event} skipped: no api_token at {token_path.name}")
+            _emit(stdout, hook_event, browser_line, harness)
             return 0
         prompt = payload.get("prompt")
         body = {
@@ -248,8 +305,11 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                 shown = parsed.get("shown")
             except (ValueError, AttributeError, TypeError):
                 reason = "unparseable"
+        if browser_line:
+            context = f"{context.rstrip()}\n\n{browser_line}" if isinstance(context, str) and context.strip() else browser_line
         if harness == "antigravity":
             stdout.write(json.dumps(antigravity_output(context, shown)))
+            printed = True
         elif isinstance(context, str) and context.strip():
             output = {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context}}
             if harness == "claude-code" and isinstance(shown, str) and shown.strip():
@@ -258,9 +318,15 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                 output["systemMessage"] = shown
             stdout.write(json.dumps(output))
             stdout.flush()
+            printed = True
         _log(log_path, f"{tag} {event} http {status} {reason} pages={pages} {ms}ms")
     except Exception as exc:  # noqa: BLE001 - the harness must never see a failure
         _log(log_path, f"{tag} error: {type(exc).__name__}")
+        if not printed:   # the backend did not answer: the browser line still reaches the session
+            try:
+                _emit(stdout, hook_event, browser_line, harness)
+            except Exception:  # noqa: BLE001
+                pass
     finally:
         if harness == "antigravity":
             try:

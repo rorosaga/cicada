@@ -84,7 +84,7 @@ GRANT_ENV = "CICADA_BROWSE_GRANT"
 STATE_ENV = "CICADA_BROWSE_STATE"
 HARNESS = "browser-harness"
 #: Chrome's remote-debugging ports (its own and the harness's usual one): never an address a page may be asked for.
-DEBUG_PORTS = frozenset(range(9222, 9230))
+DEBUG_PORTS = frozenset(range(9222, 9231))   # 9230: the browser kept for agents (`api/hooks/agent_browser.PORT`)
 
 #: Words that make an address an action or a private area rather than a page to read: **the second layer** (the first is the allow
 #: pattern a followed link must match). A **token** is a run of letters and digits in a path segment, a query key or a query value, all

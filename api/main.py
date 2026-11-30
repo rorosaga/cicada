@@ -25,6 +25,7 @@ from api.routers import (
     banks,
     books,
     capture,
+    chat_follow as chat_follow_routes,
     chat_sources,
     claims,
     clarifications,
@@ -371,6 +372,10 @@ async def lifespan(app: FastAPI):
 
     scheduler.add_job(source_polls.scheduled_poll, "interval", hours=source_polls.SCHEDULE_HOURS, id="source-polls",
                       replace_existing=True)
+    # G251: a followed chat stops after a week of quiet, or once the person unticked it elsewhere; hourly.
+    from api.services import chat_follow
+
+    scheduler.add_job(chat_follow.scheduled_tend, "interval", hours=1, id="chat-follow-tend", replace_existing=True)
     # Sleep page v5: the opt-in continue-after-reset (TODO ruling 15) needs the scheduler, and a
     # paused run that had armed it re-arms after a restart (its sidecar says when).
     from api.services import sleep_autocontinue
@@ -514,6 +519,7 @@ app.include_router(banks.router, tags=["banks"])
 app.include_router(settings_router.router, tags=["settings"])
 app.include_router(local_sources.router, tags=["local-sources"])
 app.include_router(chat_sources.router, tags=["chat-sources"])
+app.include_router(chat_follow_routes.router, tags=["chat-follow"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])
