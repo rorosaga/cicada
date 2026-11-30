@@ -186,16 +186,23 @@ extension Copy {
         static let signIn = "Sign in"
         static let signedIn = "Signed in"
         static let forAgents = "Agents use it by default"
-        static let notSetUp = "A browser of its own that agents drive without asking you to allow each connection. "
-            + "Open it, then sign in to the sites below."
-        static let running = "Running. Agents drive it without asking you each time."
-        static let stopped = "Not running. Open it here, or an agent starts it when it needs it."
+        static let running = "Running"
+        static let stopped = "Not running"
+        static let notSetUp = "Not set up yet"
+        static let runningHint = "Agents drive it without asking you to allow each connection."
+        static let stoppedHint = "Open it here, or an agent starts it when it needs it."
+        static let notSetUpHint = "A Chrome of its own for agents. Open it, then sign in to each site below."
         static let anyProgram = "Any program on this Mac can use this browser without asking, so sign in there only to "
             + "the sites agents should reach."
         static let sitesLabel = "Sign in to the sites agents read"
         static let noSites = "No sites yet. Turn on the sites agents may read in Sources, and they show here."
+        static let waiting = "Finish in the agent browser"
+        static let unchecked = "Cicada can't check this one"
         static let forAgentsHelp = "New agent sessions use this browser. Off, they use your everyday browser, "
             + "which asks you to allow each connection."
+        static func progress(_ done: Int, of total: Int) -> String {
+            total > 0 && done == total ? (total == 1 ? "Signed in" : "All \(total) signed in") : "\(done) of \(total) signed in"
+        }
         static func failed(_ why: String) -> String { why.isEmpty ? "It did not open." : "It did not open: \(why)" }
     }
 

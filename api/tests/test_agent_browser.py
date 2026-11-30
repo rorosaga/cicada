@@ -95,6 +95,51 @@ def test_the_launcher_starts_its_own_profile_on_its_port(home, monkeypatch):
     assert (home / launcher.FOLDER_NAME).stat().st_mode & 0o777 == 0o700
 
 
+def _fake_devtools(monkeypatch, pages):
+    asked = []
+
+    def devtools(path, method="GET", timeout=3.0):
+        asked.append((method, path))
+        if path == "/json/list":
+            return [{"id": p, "type": "page"} for p in pages] + [{"id": "ui", "type": "browser_ui"}]
+        if path.startswith("/json/new?"):
+            return {"id": "NEW1", "type": "page"}
+        return None
+
+    monkeypatch.setattr(launcher, "_devtools", devtools)
+    monkeypatch.setattr(launcher, "_spawn", lambda argv: pytest.fail("a running browser is shown, never started again"))
+    monkeypatch.setattr(launcher, "answers", lambda **kw: True)
+    return asked
+
+
+def test_open_again_brings_the_running_browser_forward(home, monkeypatch):
+    """The owner's bug (2026-12-01): its window closed, Chrome kept running, and a second Open did nothing."""
+    env = {"CICADA_HOME": str(home)}
+    asked = _fake_devtools(monkeypatch, ["LATEST", "OLDER"])
+    assert launcher.start(environ=env) == (True, launcher.address())
+    assert asked == [("GET", "/json/list"), ("GET", "/json/activate/LATEST")]
+    asked = _fake_devtools(monkeypatch, [])
+    assert launcher.start(environ=env) == (True, launcher.address())
+    assert asked == [("GET", "/json/list"), ("PUT", "/json/new?chrome%3A%2F%2Fnewtab%2F"), ("GET", "/json/activate/NEW1")]
+
+
+def test_a_sign_in_page_opens_in_a_new_tab_of_the_running_browser(home, monkeypatch):
+    asked = _fake_devtools(monkeypatch, ["LATEST"])
+    assert launcher.start("https://example.com/login?next=/a&b=1", environ={"CICADA_HOME": str(home)})[0]
+    assert asked == [("PUT", "/json/new?https%3A%2F%2Fexample.com%2Flogin%3Fnext%3D%2Fa%26b%3D1"),
+                     ("GET", "/json/activate/NEW1")]
+
+
+def test_a_silent_endpoint_falls_back_to_handing_the_address_over(home, monkeypatch):
+    spawned = []
+    monkeypatch.setattr(launcher, "answers", lambda **kw: True)
+    monkeypatch.setattr(launcher, "show", lambda url="": False)
+    monkeypatch.setattr(launcher, "find_browser", lambda environ=None: ["chrome"])
+    monkeypatch.setattr(launcher, "_spawn", spawned.append)
+    assert launcher.start("https://example.com/", environ={"CICADA_HOME": str(home)})[0]
+    assert spawned and spawned[0][-1] == "https://example.com/"
+
+
 def test_a_port_held_by_another_program_is_refused_not_shared(home, monkeypatch):
     monkeypatch.setattr(launcher, "answers", lambda **kw: False)
     monkeypatch.setattr(launcher, "_port_taken", lambda: True)

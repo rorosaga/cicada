@@ -726,8 +726,12 @@ asks: `api/hooks/agent_browser.py` holds its one folder (`$CICADA_HOME/agent-chr
 loopback port (`PORT` 9230, inside `read_browser.DEBUG_PORTS`) and the one browser-harness daemon name every agent shares
 (`cicada-agents`). Run as a program — `~/.cicada/bin/cicada-agent-browser [url]` in a release, the file by path in a
 checkout — it starts the browser if it is not running (`open -n -a` the first Chromium-family app found, with
-`--user-data-dir`, `--remote-debugging-port`, `--remote-debugging-address=127.0.0.1`), opens `url` in it (a second start
-hands the address to the running profile), prints its address and warms the shared daemon. It is told running by its
+`--user-data-dir`, `--remote-debugging-port`, `--remote-debugging-address=127.0.0.1`), opens `url` in it, prints its
+address and warms the shared daemon. **Already running, it is brought to the front** (`show`, 2026-12-01) through its own
+loopback DevTools endpoint: `url` opens in a new tab (`PUT /json/new`), else its latest tab is shown, or a new tab when
+every window was closed (a Mac Chrome keeps running with none: the case where a second *Open* used to do nothing), then
+`/json/activate` raises that very process, never the everyday Chrome; a silent endpoint falls back to handing the address
+to the running profile. It is told running by its
 profile's `SingletonLock` naming a live pid plus `/json/version` answering (Chrome writes `DevToolsActivePort` only for a
 port it chose). **Only an agent's shell or the person's click runs it; the backend never does**
 (`test_agent_browser.py::test_no_backend_code_starts_the_browser`). `GET /agents/browser` (`agent_browser.status`) says
