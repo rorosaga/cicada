@@ -1641,6 +1641,42 @@ class EpisodeRelay(CamelModel):
     label: Optional[str] = None
 
 
+class EpisodePost(CamelModel):
+    """G249 (owner 2026-11-30) — a saved link's episode read as the post it is (`post_card.of`), so the Reader draws a post
+    card, not the stored markdown. Every field is read from the save's own record; nothing is fetched or guessed.
+    ``url`` is None while the save holds a placeholder address (``placeholder``, ruling 77e). ``author`` is only a
+    recorded field (the list's author, the page's channel), never a line of a feed block; ``context`` is what a feed
+    block showed above the post, as shown. ``preview`` is the API path of the picture Cicada already stores
+    (``/entities/<id>/preview?v=``), None when there is none (a walled site's post never has one)."""
+
+    platform: Optional[str] = None
+    url: Optional[str] = None
+    placeholder: bool = False
+    author: Optional[str] = None
+    context: list[str] = []
+    posted: Optional[str] = None
+    title: Optional[str] = None
+    text: str = ""
+    reason: Optional[str] = None
+    reason_at: Optional[str] = None
+    reason_inherited: bool = False
+    note: Optional[str] = None
+    folder: Optional[str] = None
+    saved: Optional[str] = None
+    site: Optional[str] = None
+    preview: Optional[str] = None
+    media_entity_id: Optional[str] = None
+
+
+class EpisodePostBrief(CamelModel):
+    """G249 — a saved post's compact card on a queue row (`post_card.brief`)."""
+
+    author: Optional[str] = None
+    excerpt: Optional[str] = None
+    preview: Optional[str] = None
+    placeholder: bool = False
+
+
 class EpisodeChanges(CamelModel):
     """What changed in a WAITING episode since Sleep last read it (owner 2026-11-23, `episode_revision.since_read`):
     ``state`` is ``new`` | ``updated`` | ``removed``; ``changed`` are ``[start, end]`` offsets into the document's
@@ -1707,6 +1743,8 @@ class EpisodeText(CamelModel):
     meeting: Optional[EpisodeMeeting] = None
     #: Owner 2026-11-23 (`chg1`): a waiting episode's state and, for one read before and edited since, what changed.
     changes: Optional[EpisodeChanges] = None
+    #: G249 (owner 2026-11-30): a saved link's episode as a post card (`post_card.of`); null for every other document.
+    post: Optional[EpisodePost] = None
 
 
 EpisodeTurn.model_rebuild()
@@ -4390,6 +4428,9 @@ class EpisodeQueueItem(CamelModel):
     # Owner 2026-11-23 (episodes-9) — a meeting's call app, length and invitees, so its row wears the app's mark; its
     # `preview` is then the recorder's summary as plain words. None for every other episode.
     meeting: Optional[EpisodeMeetingBrief] = None
+    # G249 (episodes-11, owner 2026-11-30) — a saved post's compact card: who posted it, a few of its words, the picture
+    # Cicada already holds and whether its link is real yet (`post_card.brief`); None for every other episode.
+    post: Optional["EpisodePostBrief"] = None
 
 
 SCHEDULE_MODES = ("manual", "daily", "interval", "after_import")

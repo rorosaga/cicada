@@ -207,23 +207,35 @@ struct EpisodeCard: View {
     /// One Sleep already read is faded until the pointer is on it; a kept save never is.
     private var faded: Bool { showsState && item.processed }
     private var kind: String? { EpisodeRowAction.copyKind(item) }
-    private var target: String? { EpisodeRowText.target(kind: kind, value: item.copyValue) }
+    /// G249 — a save still under its placeholder address names no page: the footer says when its link comes.
+    private var target: String? {
+        item.post?.placeholder == true ? Copy.PostCard.linkComing : EpisodeRowText.target(kind: kind, value: item.copyValue)
+    }
 
     var body: some View {
         Button(action: activate) {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-                HStack(alignment: .center, spacing: CicadaTheme.scaled(7)) {
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.scaled(7)) {
                     if showsState, let change = EpisodeChange.of(item) {
                         Circle().fill(change.color)
                             .frame(width: CicadaTheme.scaled(Tag.dotSize + 1), height: CicadaTheme.scaled(Tag.dotSize + 1))
                             .accessibilityHidden(true)   // the card's label says it
                     }
-                    Text(item.title ?? Copy.SleepDetailsWords.untitled)
-                        .font(CicadaTheme.rowFont)
-                        .foregroundStyle(faded ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
-                        .lineLimit(1)
+                    if let post = item.post {
+                        // G249 — a saved post's compact card: who posted it and its words, the stored picture beside.
+                        PostCardCompact(brief: post, title: item.title, faded: faded)
+                    } else {
+                        Text(item.title ?? Copy.SleepDetailsWords.untitled)
+                            .font(CicadaTheme.rowFont)
+                            .foregroundStyle(faded ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
+                            .lineLimit(1)
+                    }
+                    if let unsaved = PostCardText.unsaved(item.unsavedAt) {
+                        Spacer(minLength: CicadaTheme.spacingSM)
+                        Tag(text: unsaved)
+                    }
                 }
-                if let preview = EpisodeRowText.preview(item) {
+                if item.post == nil, let preview = EpisodeRowText.preview(item) {
                     PageLineText(preview, excerpt: true)
                         .font(CicadaTheme.bodyFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
