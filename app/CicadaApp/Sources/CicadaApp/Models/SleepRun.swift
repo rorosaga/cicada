@@ -260,6 +260,8 @@ enum SleepRunOptionsChange: Equatable {
     case spendLimitUsd(Double?)
     /// G243: keep the Mac awake while Sleep reads (on power).
     case keepAwake(Bool)
+    /// G243 (owner 2026-11-30): with the lid closed and an external display, let the display sleep while it holds.
+    case keepAwakeScreenOff(Bool)
 
     var body: [String: Any] {
         switch self {
@@ -269,6 +271,7 @@ enum SleepRunOptionsChange: Equatable {
         case .spendLimitUsd(let usd): ["spendLimitUsd": usd.map { $0 as Any } ?? NSNull()]
         case .scheduledUsePlan(let on): ["scheduledUsePlan": on]
         case .keepAwake(let on): ["keepAwake": on]
+        case .keepAwakeScreenOff(let on): ["keepAwakeScreenOff": on]
         }
     }
 }

@@ -326,6 +326,51 @@ async def cool_down(settings) -> float:
     return waited
 
 
+#: Clamshell mode (owner 2026-11-30): plugged in, lid closed, an external display on all night. The Mac is fully awake,
+#: so the hold keeps it so; the display, which nothing needs while Sleep reads, is put to sleep after this long
+#: without keyboard or mouse input (``pmset displaysleepnow``, no admin). Never a display assertion (``-d``).
+SCREEN_OFF_IDLE_S = 10 * 60
+CLAMSHELL_WORDS = "Lid closed, external display: fully awake"
+#: The owner keeps the lock on display sleep (2026-11-30): nothing wakes the display for an agent, and this says why.
+SCREEN_AGENTS_WORDS = "While the screen is off this Mac is locked: agents that use the screen don't work until you're back"
+_screen_off_at: float | None = None
+
+
+def screen_off_on(settings) -> bool:
+    from api.services import sleep_run_prefs
+    from api.services.connections.registry import get_registry
+
+    try:
+        return sleep_run_prefs.load(get_registry(settings)).keep_awake_screen_off
+    except Exception:  # noqa: BLE001 - unreadable prefs: the default
+        return True
+
+
+def screen_off_if_idle(settings, *, power: Power | None = None, idle_s: float | None = None) -> bool:
+    """While Caffeinate holds in clamshell mode with the display drawn and nobody has touched the Mac for
+    ``SCREEN_OFF_IDLE_S``: put the displays to sleep, once per stretch without input. The hold stays (``-i -s``, never
+    ``-d``), so the Mac stays awake. True when it turned the screen off. Never raises."""
+    global _screen_off_at
+    try:
+        if not holding() or not screen_off_on(settings):
+            return False
+        power = power or machine_power.read(fresh=True)
+        if power.source == BATTERY or not power.clamshell_display or not power.graphics:
+            return False
+        idle = machine_power.hid_idle_s() if idle_s is None else idle_s
+        if idle is None or idle < SCREEN_OFF_IDLE_S:
+            return False
+        if _screen_off_at is not None and time.time() - _screen_off_at < idle:
+            return False        # already turned off in this stretch without input; something else woke it
+        subprocess.run(["pmset", "displaysleepnow"], capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+        _screen_off_at = time.time()
+        _note("screen_off", "idle", power)
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Caffeinate: screen-off check failed (%s)", type(e).__name__)
+        return False
+
+
 def switch_on(settings) -> bool:
     from api.services import sleep_run_prefs
     from api.services.connections.registry import get_registry
@@ -368,7 +413,8 @@ async def watch(settings) -> None:
         if not on and _proc is None:
             return
         reason = await wanted(settings) if on else None
-        await asyncio.to_thread(apply, on, reason)
+        if await asyncio.to_thread(apply, on, reason):
+            await asyncio.to_thread(screen_off_if_idle, settings)
     except Exception as e:  # noqa: BLE001 - the watch never takes the scheduler down
         logger.warning("Caffeinate: watch failed (%s)", type(e).__name__)
 
@@ -496,9 +542,16 @@ def snapshot(settings=None) -> dict:
         settings = get_settings()
     on = switch_on(settings)
     power = machine_power.read()
+    screen_off = screen_off_on(settings)
 
     def out(state: str, words: str, *, level: str = OK, until: str | None = None, lines: list[str] | None = None):
-        return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines or []}
+        lines = list(lines or [])
+        if power.clamshell_display and power.source != BATTERY and state not in (OFF, NOT_NEEDED, UNAVAILABLE):
+            lines.insert(0, CLAMSHELL_WORDS)
+            if screen_off:
+                lines.insert(1, SCREEN_AGENTS_WORDS)
+        return {"on": on, "state": state, "level": level, "words": words, "until": until, "lines": lines,
+                "screen_off": screen_off}
 
     try:
         from api.services import runtime_layout
@@ -530,8 +583,8 @@ def snapshot(settings=None) -> dict:
 
 
 def reset_for_tests() -> None:
-    global _since, _capped, _last_state, _tick_mark, _last_woke
-    _tick_mark, _last_woke = None, None
+    global _since, _capped, _last_state, _tick_mark, _last_woke, _screen_off_at
+    _tick_mark, _last_woke, _screen_off_at = None, None, None
     with _lock:
         _drop("test")
         _runs.clear()
