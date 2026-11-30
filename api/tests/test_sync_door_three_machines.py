@@ -126,6 +126,12 @@ def trio(tmp_path):
             w.stop()
 
 
+def _holds(m: Machine, sha: str) -> bool:
+    """``sha`` is in ``m``'s history (its head or an ancestor of it)."""
+    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=str(m.bank),
+                          capture_output=True).returncode == 0
+
+
 @pytest.mark.slow
 def test_the_door_is_preferred_carries_everything_and_survives_a_network_switch(trio):
     alpha, bravo, charlie, wires, tokens = trio
@@ -142,7 +148,9 @@ def test_the_door_is_preferred_carries_everything_and_survives_a_network_switch(
     for i in range(5):
         _tool(alpha, "cicada_add_backlog_item", project="alpha-project", title=f"Door item {i}", description="x")
         want, started = _head(alpha), time.perf_counter()
-        assert _wait(lambda: _head(bravo) == want, 30, every=0.02), bravo.log.read_text()[-3000:]
+        # Holds `want`, not "sits on it": the home may commit again at once, and a copy that fast-forwards straight
+        # past `want` between two polls has carried it all the same (the CI flake of 2026-11-24).
+        assert _wait(lambda: _holds(bravo, want), 30, every=0.02), bravo.log.read_text()[-3000:]
         timings.append((time.perf_counter() - started) * 1000)
     _tool(bravo, "cicada_add_backlog_item", project="alpha-project", title="From bravo by the door", description="x")
     assert _wait(lambda: _items(alpha, "From bravo by the door") == 1, 30)

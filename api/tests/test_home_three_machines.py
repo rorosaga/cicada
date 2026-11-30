@@ -77,6 +77,20 @@ def _following(m: Machine, home: Machine) -> bool:
         return False
 
 
+def _settled(home: Machine, copies, quiet: float = 2.0, timeout: float = 60.0) -> bool:
+    """Every copy sits on the home's head, and that head has not moved for ``quiet`` seconds."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        head = _head(home)
+        if all(_following(c, home) for c in copies):
+            time.sleep(quiet)
+            if _head(home) == head and all(_following(c, home) for c in copies):
+                return True
+        else:
+            time.sleep(0.2)
+    return False
+
+
 def _tool(m: Machine, tool: str, **arguments) -> dict:
     status, body = m.call("POST", "/tools/call", {"tool": tool, "arguments": arguments,
                                                   "caller": {"harness": "claude-code"}}, timeout=60)
@@ -218,11 +232,14 @@ def test_a_crash_on_either_side_mid_hand_off_finishes_one_hand_off(trio):
 def test_take_over_a_lost_home_and_the_old_home_comes_back(trio):
     alpha, bravo, charlie, tokens = trio
     charlie_id = _device_id(tokens[charlie])
+    # Both copies on the home's head, and the head still: the home commits its registry as copies announce, and a
+    # CHARLIE stopped one commit short sets a second commit aside on BRAVO (the CI flake of 2026-11-24 and -26).
+    assert _settled(alpha, (bravo, charlie)), (_head(alpha), _head(bravo), _head(charlie))
     charlie.stop()                                     # CHARLIE misses what follows
     item = _tool(alpha, "cicada_add_backlog_item", project="alpha-project", title="Golf example item",
                  description="placeholder")
     assert not item.get("error"), item
-    assert _wait(lambda: _following(bravo, alpha), 30)
+    assert _settled(alpha, (bravo,))
     fork = _head(alpha)
     # A note saved on ALPHA itself stays uncommitted until Sleep (G135's rule) — then ALPHA is lost.
     _tool(alpha, "cicada_save_episode", content="decided the hotel-example budget", title="Hotel")
