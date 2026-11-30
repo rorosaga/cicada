@@ -700,7 +700,7 @@ enum ReadWords {
     /// A connection label as the app names it (`claude-code` reads as "Claude Code").
     static func harnessName(_ raw: String) -> String {
         let names = ["claude-code": "Claude Code", "codex": "Codex", "claude-web": "Claude", "chatgpt": "ChatGPT",
-                     "cursor": "Cursor", "gemini": "Gemini"]
+                     "cursor": "Cursor", "gemini": "Gemini", "antigravity": "Antigravity"]
         if let known = names[raw.lowercased()] { return known }
         return raw.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
     }

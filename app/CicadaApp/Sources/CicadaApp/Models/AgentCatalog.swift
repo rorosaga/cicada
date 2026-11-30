@@ -52,6 +52,9 @@ enum AgentCatalog {
               kind: .remote(.grok), setupHarnesses: ["grok"], featured: true),
         .init(id: "gemini-cli", name: "Gemini CLI", mark: "gemini-cli", symbol: "terminal",
               kind: .prompt(runsItself: true), setupHarnesses: ["gemini-cli"], featured: false),
+        // G248: Antigravity is its own harness with its own mark, apart from Gemini CLI and the Gemini sparkle.
+        .init(id: "antigravity", name: "Antigravity", mark: "antigravity", symbol: "terminal",
+              kind: .prompt(runsItself: true), setupHarnesses: ["antigravity"], featured: false),
         // No vendor, so no mark: the neutral glyph Integrations' "Other agents" wears (DR-52).
         .init(id: "other", name: "Another agent", mark: nil, symbol: IntegrationHarnessRows.otherAgentsSymbol,
               kind: .anyAgent, setupHarnesses: ["other"], featured: false,

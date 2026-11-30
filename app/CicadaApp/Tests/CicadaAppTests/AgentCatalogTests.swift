@@ -37,6 +37,18 @@ final class AgentCatalogTests: XCTestCase {
         XCTAssertEqual(other.kind, .anyAgent)
     }
 
+    /// G248: a pill of its own, not featured, running its own setup prompt.
+    func testAntigravityIsItsOwnPill() {
+        let entry = AgentCatalog.entry(for: "antigravity")!
+        XCTAssertEqual(entry.name, "Antigravity")
+        XCTAssertEqual(entry.mark, "antigravity")
+        XCTAssertEqual(entry.kind, .prompt(runsItself: true))
+        XCTAssertFalse(entry.featured)
+        XCTAssertEqual(entry.setupHarnesses, ["antigravity"])
+        XCTAssertTrue(ModelNames.capturingHarnesses.contains("antigravity"))
+        XCTAssertNil(AgentSteps.honesty(for: entry), "it saves its own conversations")
+    }
+
     func testTheClaudeAppLandsOnTheClaudePill() {
         XCTAssertEqual(AgentCatalog.entry(for: "claude-desktop")?.id, "claude")
         XCTAssertEqual(AgentCatalog.entry(for: "codex")?.id, "codex")

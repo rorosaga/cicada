@@ -14,6 +14,19 @@
       "umbrella": "Amp"
     },
     {
+      "file": "antigravity.png",
+      "id": "antigravity",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/antigravity.svg",
+      "sha256": "9eb4388364266bdd63303e4b28c25d8afdf303a2552e5a0a7e3938d6868e68de",
+      "sourceTier": "official site",
+      "sourceUrl": "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg",
+      "svgSha256": "d775965ea1f8060538c15f758a3e22487317211fcb6051333b5e023f35aa726f",
+      "umbrella": "Google Antigravity"
+    },
+    {
       "file": "arc.png",
       "id": "arc",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",

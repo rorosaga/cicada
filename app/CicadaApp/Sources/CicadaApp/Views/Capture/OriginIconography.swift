@@ -29,7 +29,7 @@ enum OriginIconography {
     /// (quote the `--include`; zsh globs it otherwise) and against
     /// `api/services/source_overview.py::CATALOG`'s `mark`/`origins` columns.
     static let allKnownOrigins: [String] = [
-        "mcp", "claude-code", "claude-desktop", "cursor", "codex", "gemini-cli",
+        "mcp", "claude-code", "claude-desktop", "cursor", "codex", "gemini-cli", "antigravity",
         "claude-export", "chatgpt-export", "gemini-export",
         "chrome-bookmark", "safari-bookmark", "safari-tab", "apple-notes",
         "telegram", "rss", "calendar", "share-sheet", "bookmark", "saved-link",
@@ -166,6 +166,8 @@ enum OriginIconography {
         // spelled once, above: a second copy here was unreachable (Swift takes
         // the first match) and told the next editor a lie about where to edit.
         case "gemini-cli": "Gemini CLI"
+        // G248: Google Antigravity (its CLI `agy`, the app and the IDE), its own harness apart from Gemini CLI.
+        case "antigravity": "Antigravity"
         // Round 4 C8 — the three local agents the Agents page connects (R-AG3).
         case "opencode": "OpenCode"
         case "hermes": "Hermes"
@@ -255,7 +257,7 @@ enum OriginIconography {
         // `terminal` for them. `gemini-cli` is the one id here that is not
         // shadowed, and `terminal` is its live answer — narrowing the case,
         // not deleting it, is what keeps that true.
-        case "gemini-cli", "opencode", "hermes", "openclaw": "terminal"
+        case "gemini-cli", "antigravity", "opencode", "hermes", "openclaw": "terminal"
         case "folder": "folder"
         case "wispr-flow": "waveform"
         // A recorder's folder of meetings where the recorder's app is not here: the folder's own glyph (2026-11-23).
@@ -313,6 +315,8 @@ enum OriginIconography {
         case "folder", "hex": Color(hex: 0x3B9AF2)
         // `gemini-cli` alone — see the same narrowing in `symbol` above.
         case "gemini-cli": CicadaTheme.textPrimary
+        // Antigravity's own blue, only seen when the bundled mark is missing.
+        case "antigravity": Color(hex: 0x3186FF)
         case "unknown": CicadaTheme.textTertiary
         default: CicadaTheme.textSecondary
         }
@@ -341,6 +345,7 @@ enum OriginIconography {
         case "claude-export", "claude-desktop": "claude-desktop"
         case "cursor": "cursor"
         case "gemini-cli": "gemini-cli"
+        case "antigravity": "antigravity"
         // Round 4 C8 — the agent pills' own marks (OpenCode through the `repo` origin, R-AG9).
         case "opencode": "opencode"
         case "hermes": "hermes"

@@ -29,6 +29,7 @@ upstream URL, and its licence line says exactly that instead of inventing one.
 | id | file | origin | source | licence | restrictions |
 |---|---|---|---|---|---|
 | `amp` | amp.png | set | https://ampcode.com/app-icon.svg?v=4 | Vendor’s own published asset; no licence beyond nominative use | Trademark of Amp (Sourcegraph); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
+| `antigravity` | antigravity.png | set | https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg | Vendor’s own published asset; no licence beyond nominative use | Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
 | `arc` | arc.png | set | https://arc.net/favicon.svg | Vendor’s own published asset; no licence beyond nominative use | Trademark of The Browser Company; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
 | `brave` | brave.png | set | https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/brave.svg | svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark) | Trademark of Brave Software, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
 | `chrome` | chrome.png | set | https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/chrome.svg | svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark) | Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
@@ -102,5 +103,5 @@ upstream URL, and its licence line says exactly that instead of inventing one.
 | `zed-dark` | zed-dark.png | recut | derived: zed.png (this manifest) — monoflip zed.png zed-dark.png | Vendor’s own published asset; no licence beyond nominative use | Trademark of Zed Industries; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
 | `zoom` | zoom.png | set | https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fc/d0/96/fcd09664-56c3-f856-4311-da9dcbae1fd2/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/1024x1024bb.png | Vendor’s own published asset; no licence beyond nominative use | Trademark of Zoom Video Communications, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed. |
 
-73 marks, rasterized at 256 px; a PNG source served
+74 marks, rasterized at 256 px; a PNG source served
 smaller (Instinct 64 px, Warp 196 px) is shipped as served, because upscaling would be fake resolution.
