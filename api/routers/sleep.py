@@ -714,7 +714,7 @@ async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depe
         # Caffeinate: the switch takes effect now — off lets go at once, on holds if a run is reading or close.
         from api.services import keep_awake
 
-        await keep_awake.watch(settings)
+        await asyncio.create_task(keep_awake.watch(settings))   # its own context: the watch unpins the bank
     return _run_options_response(settings)
 
 

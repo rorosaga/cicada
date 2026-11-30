@@ -231,6 +231,8 @@ def release(run_id: str) -> None:
     """The run is over, whichever way it ended. Idempotent. ``watch`` takes the hold again if something else wants it."""
     global _since, _capped, _last_state
     with _lock:
+        if run_id not in _runs:
+            return          # a run that never asked (the switch off, an upkeep-only run) lets nothing go
         _runs.discard(run_id)
         if not _runs:
             _drop("run_over")
