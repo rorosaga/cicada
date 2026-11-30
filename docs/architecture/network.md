@@ -726,8 +726,23 @@ the door, the harness, the session id, the repository, the operation, its target
 number), the outcome (`read`, `not_found`, `no_permission`, `bad_request`, `rate_limited`, `signed_out`, `too_large`,
 `binary`, `unreachable`, `failed`) and the bytes GitHub sent — never a word of what was read. `GET
 /sources/github/access?limit=` and `cicada github access` show it; Disconnect keeps it. Local doors only for now
-(`catalog.NEVER_REMOTE`): which remote scope may read a private repository's code is the owner's to decide. Clones and
-test runs are the next slices (G252).
+(`catalog.NEVER_REMOTE`): which remote scope may read a private repository's code is the owner's to decide.
+
+**Clones (G252 slice 2).** `op=clone` (`github_clones`) asks the repository's record first (its size, and whether it is
+in sight), then makes or refreshes a shallow clone in `$CICADA_HOME/repos/<owner>__<name>` and answers its path. Only on
+the memory's home, where the token is: a client or replica refuses it in words and never sends it on. git runs with no
+shell and no caller fragment: `clone --depth 1 --single-branch --no-recurse-submodules --no-tags` from
+`https://github.com/<owner>/<name>.git`, then `fetch --depth 1` and a detached checkout to refresh. Its environment is the
+scrubbed spawn environment minus every `GIT_*`, `GH_*`, `GITHUB_*` and SSH agent variable and Cicada's own, with no
+global or system git config (no credential helper, alias or `insteadOf`), no prompt, no LFS download, hooks pointed at
+nothing, `https` the only protocol and no redirect. **The token is never an argument and never in the clone's config:** it
+is one environment-only `http.https://github.com/.extraheader` entry (`GIT_CONFIG_COUNT`), gone with the process. With
+no connection a public repository clones anonymously. A repository GitHub reports over 500 MB is refused before a byte
+is fetched; a clone that comes to more is removed and refused. Each clone's marker (`.git/cicada-clone.json`: the
+repository, the ref, the commit, when made and last used) is what makes it Cicada's: every clone call first removes
+clones unused for 14 days, then the least recently used until the folder is under 3 GB; a folder with no marker is never
+touched or cloned over. The clone is logged like every read (`op: clone`, the ref as its target). Test runs are the next
+slice: a sandboxed job on the home or a device that turned it on, the token never leaving the home (G252).
 
 **47a amended — one-to-one chats only, each with the other person's consent (owner, 2026-10-28).** Telegram's terms, read the same day: API Terms §1.5 — "you are prohibited from using, accessing or aggregating data obtained from the Telegram platform to train … or otherwise engage in the development, enhancement or deployment of artificial intelligence, machine learning models" — and telegram.org/tos/content-licensing, "Large Language Models and AI": "Telegram firmly prohibits the scraping, indexing, harvesting, aggregation or use of data obtained from its platform to train, fine-tune, validate or otherwise engage in the development, enhancement, benchmarking or deployment of artificial intelligence, machine learning models and similar technologies. Exceptions may be granted in instances where all relevant users individually provide explicit, informed, affirmative and continued consent that is strictly limited to the specific content and chat, channel, or non-global context window for which it was requested." Sleep reads a sitting with a model, so the owner chose "1:1 with consent": group chats and channels are never offered and the backend refuses them; ticking a one-to-one chat needs the person to confirm, per chat and in plain words, that the other person agreed — explicitly, knowing what it means, for that chat only — said to be the person's responsibility, which Cicada cannot verify; the confirmation is kept with its date outside every bank (`$CICADA_HOME/telegram/consents.json`, 0600, a chat id and a time); unticking withdraws it and stops the reading. **Revisit** if Telegram grants Cicada an exception or changes those terms.
 

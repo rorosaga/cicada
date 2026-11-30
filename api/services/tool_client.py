@@ -30,7 +30,9 @@ from api.services import runtime_layout
 
 DEFAULT_TIMEOUT_S = 60.0
 #: Tools that may wait on a model or a fetch on the server.
-SLOW_TOOLS = {"cicada_ask": 120.0, "cicada_save_url": 30.0, "cicada_record_watch": 30.0, "cicada_save_design": 60.0}
+SLOW_TOOLS = {"cicada_ask": 120.0, "cicada_save_url": 30.0, "cicada_record_watch": 30.0, "cicada_save_design": 60.0,
+              # G252: a clone waits on git, up to `github_clones.GIT_TIMEOUT_S`.
+              "cicada_github": 200.0}
 
 
 class ToolClientError(RuntimeError):
