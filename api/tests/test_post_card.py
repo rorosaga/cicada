@@ -120,3 +120,14 @@ def test_a_title_cut_from_the_middle_of_the_words_is_not_said_twice(tmp_path: Pa
     words = "First line of the post.\nSecond line, with a twist."
     body = _body(LI_URL, description=words, title="Second line, with a…")
     assert post_card.of(tmp_path, "ep_2026-11-30_008", {"url": LI_URL, "title": "Second line, with a…"}, body)["title"] is None
+
+
+def test_a_queue_row_says_when_its_save_was_taken_off_its_list(memory):
+    path = memory / "episodes" / "ep_2026-11-30_001.md"
+    parsed = markdown_parser.parse(path)
+    markdown_parser.write(path, {**parsed.frontmatter, "left_site_at": "2026-11-30T16:08:07Z"}, parsed.body)
+    bank_index.invalidate()
+    with TestClient(main.app) as client:
+        rows = {r["id"]: r for r in client.get("/sleep/episodes").json()}
+    assert rows["ep_2026-11-30_001"]["unsavedAt"].startswith("2026-11-30T16:08:07")
+    assert rows["ep_2026-11-30_002"]["unsavedAt"] is None

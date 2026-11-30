@@ -516,13 +516,14 @@ async def sleep_queue(
 #: Bumped when a row of `GET /sleep/episodes` gains a field or changes for the same files (folded into its ETag).
 #: episodes-5: `site` is the link's own host, not its registrable domain (owner 2026-11-23).
 #: episodes-6: `openKind` / `openValue` — where the original opens (owner 2026-11-23).
+#: episodes-12: `unsavedAt` — the save was taken off its list after saving (notch_posts, ruling 87).
 #: episodes-11: `post` — a saved post's compact card (G249, owner 2026-11-30).
 #: episodes-10: `device` is `null` for a conversation stamped with this computer's own id (it was a copy, then the home).
 #: episodes-9: `meeting` (call app, length, invitees) and a meeting's preview as its summary's plain words (owner
 #: 2026-11-23).
 #: episodes-7: `change` — new, updated or removed at its source (owner 2026-11-23).
 #: episodes-8: `chat` — the chat a sitting belongs to (owner 2026-11-23).
-EPISODES_SHAPE = "episodes-11"   # episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
+EPISODES_SHAPE = "episodes-12"   # episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
 
 
 @router.get("/sleep/episodes", response_model=list[EpisodeQueueItem])
@@ -592,6 +593,7 @@ def _episode_items(mp, window) -> list[EpisodeQueueItem]:
                 chat=EpisodeChat(**chat) if (chat := episode_copy.chat_of(fm)) else None,
                 meeting=EpisodeMeetingBrief(**facets["meeting"]) if facets["meeting"] else None,
                 post=_post_brief(mp, ep["id"], fm, body),
+                unsaved_at=history_index.unsaved_wire(fm),
             )
         )
     return items
