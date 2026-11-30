@@ -125,6 +125,7 @@ struct RunBarSchedule: View {
                                           set: { if !$0 { room.lampPopover = nil } }),
                      arrowEdge: .bottom) { LampPopover(page: page) }
             LampSwitch()
+            CaffeinateButton()
         }
     }
 }

@@ -357,6 +357,9 @@ struct RunItemsView: View {
                 if let catchUp = card.catchUp {
                     Text(catchUp).monospacedDigit()
                 }
+                if let asleep = card.asleepLine {
+                    Text(asleep).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                }
             }
             .font(CicadaTheme.metaFont)
             .foregroundStyle(CicadaTheme.textSecondary)

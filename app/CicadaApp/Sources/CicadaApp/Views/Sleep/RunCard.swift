@@ -50,6 +50,8 @@ struct RunCardModel: Equatable, Identifiable {
     let members: [SleepHistoryEntry]
     /// G235 — "1 conversation may hold a password"; `nil` when this run has nothing to say.
     var sensitiveLine: String? = nil
+    /// G243 — "This Mac slept for 6 h during this run. …", when it did.
+    var asleepLine: String? = nil
 
     /// "Claude Code (your plan) · claude-haiku-5-5" — the engine in words (the person's own choice, `Copy.engineLabel`)
     /// and the models the ledger says ran; `nil` when neither was recorded.
@@ -108,7 +110,8 @@ struct RunCardModel: Equatable, Identifiable {
                 usage: ref.usageSummary ?? (members.count == 1 ? newest.usageSummary : nil),
                 durationMs: ref.readMs > 0 ? ref.readMs : nil,
                 outcome: outcome(ref, detail: detail ?? details[ref.id]), members: members,
-                sensitiveLine: ref.sensitive.map { Copy.Sensitive.runLine(conversations: $0.conversations, kinds: $0.kinds, locale) })
+                sensitiveLine: ref.sensitive.map { Copy.Sensitive.runLine(conversations: $0.conversations, kinds: $0.kinds, locale) },
+                asleepLine: RunPresentation.asleep(ref))
         }
     }
 

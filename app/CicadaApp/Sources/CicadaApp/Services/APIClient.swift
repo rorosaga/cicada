@@ -3868,6 +3868,11 @@ actor APIClient {
         return try await put("/sleep/run-options", body: change.body)
     }
 
+    /// G243, Caffeinate: is the machine that runs Sleep kept awake for it, and if not, why.
+    func fetchCaffeinate() async throws -> CaffeinateStatus {
+        return try await get("/sleep/caffeinate")
+    }
+
     /// `GET /sleep/queue` — bounded (≤ 200), frontmatter only.
     func fetchSleepQueue(origin: String? = nil, state: String? = nil, offset: Int = 0,
                          limit: Int = 50) async throws -> SleepQueueResponse {

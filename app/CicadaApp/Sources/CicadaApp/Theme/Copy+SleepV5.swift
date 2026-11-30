@@ -443,6 +443,16 @@ extension Copy {
         static func catchUpLine(missed: String, at: String, failed: Bool) -> String {
             "Missed \(missed) — \(failed ? "tried" : "caught up") at \(at)"
         }
+        /// G243 — why a run took a night: how long the machine slept while it read, and whether Caffeinate could help.
+        static func asleepLine(slept: String, held: Bool?, blocked: String?) -> String {
+            let lead = "This Mac slept for \(slept) during this run."
+            switch (held, blocked) {
+            case (nil, _): return "\(lead) Caffeinate was off."
+            case (_, "waits_power"?): return "\(lead) Caffeinate needed power to keep it awake."
+            case (_, "cooling"?): return "\(lead) It was too hot to keep awake."
+            default: return lead
+            }
+        }
         static func groupTimes(readFor: String?, pausedFor: String?, parked: Int,
                                _ locale: Locale = .autoupdatingCurrent) -> String? {
             var text: [String] = []
