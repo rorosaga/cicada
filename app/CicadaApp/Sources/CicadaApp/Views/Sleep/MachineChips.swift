@@ -25,6 +25,8 @@ struct MachineChipsView: View {
     let openKeysSettings: () -> Void
 
     @State private var open: String?
+    /// The machine whose Details sheet is open (2026-12-01: everything the popover leaves out, each thing once).
+    @State private var details: String?
 
     var body: some View {
         if !machines.isEmpty {
@@ -50,6 +52,14 @@ struct MachineChipsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Copy.Machines.chipsLabel)
             }
+            .sheet(isPresented: Binding(get: { details != nil }, set: { if !$0 { details = nil } })) {
+                if let machine = machines.first(where: { $0.id == details }) {
+                    MachineDetailSheet(machine: machine, machines: machines, vm: vm,
+                                       openGitHub: { details = nil; openGitHub() },
+                                       openKeysSettings: { details = nil; openKeysSettings() },
+                                       close: { details = nil })
+                }
+            }
         }
     }
 
@@ -69,9 +79,13 @@ struct MachineChipsView: View {
                         updating: updatePressed.contains(machine.id), problem: updateProblems[machine.id],
                         update: { update(machine) },
                         showQueue: { select(selected == machine.id ? nil : machine); open = nil },
-                        vm: vm, openGitHub: { open = nil; openGitHub() },
-                        openKeysSettings: { open = nil; openKeysSettings() })
-                        .frame(width: CicadaTheme.scaled(340), alignment: .leading)
+                        openGitHub: { open = nil; openGitHub() },
+                        openDetails: {
+                            open = nil
+                            // After the popover has gone, so the sheet takes the window's keyboard.
+                            DispatchQueue.main.async { details = machine.id }
+                        })
+                        .frame(width: CicadaTheme.scaled(320), alignment: .leading)
                 }
             }
         }
@@ -157,24 +171,21 @@ struct MachineChip: View {
     }
 }
 
-/// The word on the main machine's chip (owner 2026-11-30: no house glyph; a quiet "main" after the name). A word label
-/// in the meta face and tertiary ink inside a hairline ring — no fill, never the accent — so it reads as a word and not
-/// as a count capsule (DR-51), the ring being what DR-9 uses in place of a shadow.
+/// The pill on the main machine's chip and in its popover (owner 2026-12-01: "a proper 'Main' pill" — it was a
+/// hairline ring around a tertiary "main"). The app's word label (`Tag`, DR-44): a capsule of the selected-row fill,
+/// secondary ink, never the accent. The chip's `.help` and VoiceOver label say "the main machine" in words.
 struct MainTag: View {
     var body: some View {
-        Text(Copy.Machines.mainTag)
-            .font(CicadaTheme.metaFont)
-            .foregroundStyle(CicadaTheme.textTertiary)
-            .lineLimit(1)
+        Tag(text: Copy.Machines.mainTag)
             .fixedSize()
-            .padding(.horizontal, CicadaTheme.scaled(5))
-            .overlay(CicadaTheme.shape(CicadaTheme.scaled(4)).strokeBorder(CicadaTheme.border, lineWidth: 1))
             .accessibilityHidden(true)
     }
 }
 
-/// What a click on a chip opens: the machine's words, its version against the main machine's, one press to update a
-/// computer that is behind, and the way to narrow the page to what it captured. Plain lines, no cards (DR-37, DR-59).
+/// What a click on a chip opens (owner 2026-12-01: "keep it minimal, only what matters"): the name and the Main pill,
+/// one status line (with Update while the computer is behind), Caffeinate's line only while it matters, Show its queue,
+/// one line of what works, one line per thing that does not (its command shown once, on Set up), and Details… for
+/// the rest (`MachineDetailSheet`). Plain lines, no cards (DR-37, DR-59).
 struct MachineDetailView: View {
     let machine: MachineStatus
     let machines: [MachineStatus]
@@ -184,13 +195,14 @@ struct MachineDetailView: View {
     let problem: String?
     let update: () -> Void
     let showQueue: () -> Void
-    let vm: SleepViewModel
     let openGitHub: () -> Void
-    let openKeysSettings: () -> Void
+    let openDetails: () -> Void
+
+    @State private var showingFix: String?
 
     var body: some View {
-        let detail = MachinesStrip.detail(machine, in: machines)
         let action = MachinesStrip.updateAction(machine, in: machines)
+        let problems = MachinesStrip.setupProblems(machine)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             HStack(spacing: CicadaTheme.spacingSM) {
                 Image(systemName: MachineChip.glyph(machine))
@@ -205,37 +217,67 @@ struct MachineDetailView: View {
             }
             HStack(spacing: CicadaTheme.scaled(6)) {
                 MachineLight(light: MachinesStrip.light(machine))
-                line(detail.status, primary: true)
-            }
-            if let version = detail.version { line(version) }
-            if let compare = detail.compare { line(compare) }
-            if let synced = detail.synced { line(synced) }
-            if let updater = detail.updater { line(updater) }
-            if let awake = detail.awake { line(awake) }
-            if action != .none {
+                line(MachinesStrip.statusLine(machine, in: machines), primary: true)
+                Spacer(minLength: 0)
                 if action == .updating || updating {
                     Text(Copy.Machines.updating)
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                         .help(Copy.Machines.updatingHelp)
-                } else {
+                } else if action == .available {
                     NeutralButton(title: Copy.Machines.updateButton, size: .compact,
                                   help: Copy.Machines.updateButtonHelp, action: update)
                 }
             }
             if let problem { line(problem) }
+            if let awake = MachinesStrip.awakeLine(machine, in: machines) {
+                HStack(spacing: CicadaTheme.scaled(6)) {
+                    Image(systemName: "mug")
+                        .font(CicadaTheme.font(size: 10, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                        .accessibilityHidden(true)
+                    line(awake)
+                }
+            }
             if machines.count > 1, machine.queue > 0 || filtered {
                 TextButton(title: filtered ? Copy.Machines.showEveryMachine : Copy.Machines.showQueue,
                            help: filtered ? Copy.Machines.showEveryMachine : Copy.Machines.showQueueHelp,
                            inline: true, flushLeading: true, action: showQueue)
             }
-            MachineSetupPanel(machine: machine, machines: machines, vm: vm, openGitHub: openGitHub)
-            MachineKeysPanel(machine: machine, machines: machines, vm: vm, openKeysSettings: openKeysSettings)
-            KeysManagedSwitch(machine: machine, machines: machines, vm: vm)
-            TestsAllowedSwitch(machine: machine)
+            if !machine.isPhone, !machine.revoked {
+                if let summary = MachinesStrip.setupSummary(machine) { line(summary) }
+                ForEach(problems) { problemRow($0) }
+            }
+            TextButton(title: Copy.Machines.details, help: Copy.Machines.detailsHelp, inline: true,
+                       flushLeading: true, action: openDetails)
         }
         .padding(CicadaTheme.spacingMD)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func problemRow(_ problem: MachinesStrip.SetupProblem) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(4)) {
+            HStack(spacing: CicadaTheme.scaled(6)) {
+                Text(problem.text)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !problem.commands.isEmpty {
+                    TextButton(title: showingFix == problem.id ? Copy.Machines.hide : Copy.Machines.setUp,
+                               help: Copy.Machines.setUpHelp, inline: true) {
+                        showingFix = showingFix == problem.id ? nil : problem.id
+                    }
+                } else if problem.opensGitHub, MachinesStrip.isMainHere(machines) {
+                    TextButton(title: Copy.Machines.connect, help: Copy.Machines.connectHelp, inline: true,
+                               action: openGitHub)
+                }
+            }
+            if showingFix == problem.id {
+                line(Copy.Machines.runOn(MachinesStrip.displayName(machine)))
+                ForEach(problem.commands, id: \.self) { CommandBox(command: $0) }
+            }
+        }
     }
 
     private func line(_ text: String, primary: Bool = false) -> some View {

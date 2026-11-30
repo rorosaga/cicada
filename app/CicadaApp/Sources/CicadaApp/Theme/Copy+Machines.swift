@@ -31,8 +31,8 @@ extension Copy {
         // 2026-11-30 — the Devices row on the Sleep page (owner: a heading with a +, a chip per machine, "main" for the
         // machine that runs consolidation; the light's states are said in words, never alone).
         static let devices = "Devices"
-        /// The word on the main machine's chip, after its name (owner 2026-11-30: a word, not the house glyph).
-        static let mainTag = "main"
+        /// The pill on the main machine's chip and in its popover (owner 2026-12-01: "a proper 'Main' pill").
+        static let mainTag = "Main"
         static let addDevice = "Add a device"
         static let addDeviceHelp = "Pair a phone or another computer"
         static let removedWord = "removed"
@@ -76,8 +76,8 @@ extension Copy {
         static let setupAgents = "Agents"
         static let setupGitHub = "GitHub"
         static let setupOK = "Connected"
-        static func setupNotConnected(_ name: String) -> String { "Not connected on \(name)" }
-        static func setupMissing(_ name: String) -> String { "Not installed on \(name)" }
+        static let setupNotConnectedHere = "Not connected"
+        static let setupMissingHere = "Not installed"
         static let setupNeedsFix = "Needs a fix"
         static func setupThrough(_ main: String) -> String { "Through \(main)" }
         static func setupChecked(_ ago: String) -> String { "Checked \(ago)" }
@@ -129,5 +129,39 @@ extension Copy {
         static let sendKeyHelp = "The key goes to that computer, which checks it with its provider before saving it"
         static let keyChangeFailed = "Couldn't send this to that computer."
         static let plansAndKeysHelp = "Open this computer's keys in Settings"
+
+        // 2026-12-01 — the popover in a few lines, the rest behind Details… (owner: "keep it minimal, only what matters").
+        static let statusOnline = "Online"
+        static let statusUpToDate = "Up to date"
+        static let statusUpdateAvailable = "Update available"
+        static let statusNewer = "Newer than the main machine"
+        static let statusOffline = "Offline"
+        static func statusOfflineSeen(_ ago: String) -> String { "Offline · last seen \(ago)" }
+        static let statusReconnecting = "Reconnecting"
+        static let statusRemoved = "Removed"
+        static let statusNeverSent = "Nothing sent yet"
+        static func statusLastSent(_ ago: String) -> String { "Last sent \(ago)" }
+        static func apiKeysCount(_ n: Int) -> String { n == 1 ? "1 API key" : "\(n) API keys" }
+        static func agentsNotSetUp(_ n: Int) -> String { "\(n) agent apps not set up" }
+        static func plansNotConnected(_ n: Int) -> String { "\(n) plans not connected" }
+        /// One item that is not set up: "Codex not set up", "ChatGPT plan not connected", "GitHub not connected".
+        static func problemOne(_ label: String, _ state: MachinesStrip.SetupState) -> String {
+            switch state {
+            case .missing: "\(label) not installed"
+            case .needsFix: "\(label) needs a fix"
+            case .notConnected: label.hasSuffix(" plan") || label == "GitHub" ? "\(label) not connected" : "\(label) not set up"
+            case .ok, .throughMain: label
+            }
+        }
+        static let setUp = "Set up"
+        static let setUpHelp = "Show the command to run on that computer"
+        static let hide = "Hide"
+        static let details = "Details…"
+        static let detailsHelp = "Everything about this machine: plans, keys, agents, version"
+        static let sectionStatus = "Status"
+        static let sectionThisComputer = "This computer"
+        static func commitLine(_ commit: String) -> String { "Commit \(commit)" }
+        static let openPlansAndKeys = "Open Plans & keys ›"
+        static let done = "Done"
     }
 }

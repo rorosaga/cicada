@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 2026-11-30 (G212) — the Devices detail's light, setup panel and API keys.
+/// 2026-11-30 (G212) — the Devices detail's light and API keys (the setup groups are `MachineSetupSections`).
 ///
 /// The light has four looks and the words always say which (`.help`, VoiceOver, the detail's first line): green dot,
 /// amber dot, grey dot, and — while a computer reconnects — an amber ring half filled (DR-9: a ring, no shadow; DR-61:
@@ -25,88 +25,6 @@ struct MachineLight: View {
         }
         .frame(width: side, height: side)
         .accessibilityHidden(true)
-    }
-}
-
-/// What is set up on a machine: Plans, Agents and GitHub, each item with its state in words and a way to fix it. A fix
-/// that is a command is shown to copy and run on that computer, never run here (DR-40's quiet buttons; no cards).
-struct MachineSetupPanel: View {
-    let machine: MachineStatus
-    let machines: [MachineStatus]
-    let vm: SleepViewModel
-    let openGitHub: () -> Void
-
-    var body: some View {
-        let canCheck = MachinesStrip.canCheckSetup(machine, in: machines)
-        let checking = vm.setupChecking.contains(machine.id) || machine.setup?.checkRequestedAt != nil
-        if !machine.isPhone, !machine.revoked, machine.setup != nil || canCheck {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                if let setup = machine.setup {
-                    ForEach(MachinesStrip.setupGroups(setup), id: \.title) { group in
-                        VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                            Text(group.title)
-                                .font(CicadaTheme.metaMediumFont)
-                                .foregroundStyle(CicadaTheme.textSecondary)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(group.items) { item in itemRow(item) }
-                        }
-                    }
-                    if let checked = MachinesStrip.checkedLine(setup) { quiet(checked) }
-                } else {
-                    quiet(Copy.Machines.setupNotSaid)
-                }
-                if canCheck {
-                    if checking {
-                        quiet(Copy.Machines.checking)
-                    } else {
-                        TextButton(title: Copy.Machines.checkAgain, help: Copy.Machines.checkAgainHelp, inline: true,
-                                   flushLeading: true) { Task { await vm.checkSetup(machine) } }
-                    }
-                }
-                if let problem = vm.setupProblems[machine.id] { quiet(problem) }
-            }
-        }
-    }
-
-    private func itemRow(_ item: MachineSetupItem) -> some View {
-        let words = MachinesStrip.setupWords(item, machine: machine, in: machines)
-        let ok = MachinesStrip.setupState(item) == .ok || MachinesStrip.setupState(item) == .throughMain
-        return VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-            Text("\(item.label) · \(words)")
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(ok ? CicadaTheme.textTertiary : CicadaTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let fix = item.fix, !ok { fixView(fix, item: item) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func fixView(_ fix: MachineSetupItem.Fix, item: MachineSetupItem) -> some View {
-        switch fix.kind {
-        case "command":
-            if let command = fix.command, !command.isEmpty {
-                VStack(alignment: .leading, spacing: CicadaTheme.scaled(4)) {
-                    quiet(Copy.Machines.runOn(MachinesStrip.displayName(machine)))
-                    CommandBox(command: command)
-                }
-            }
-        case "open":
-            // Only on the main machine, which holds the master token and the GitHub connection's door.
-            if MachinesStrip.isMainHere(machines), fix.target == "settings.github" {
-                TextButton(title: Copy.Machines.connect, help: Copy.Machines.connectHelp, inline: true,
-                           flushLeading: true, action: openGitHub)
-            }
-        default:
-            EmptyView()   // `check_again`: the panel's one button
-        }
-    }
-
-    private func quiet(_ text: String) -> some View {
-        Text(text)
-            .font(CicadaTheme.metaFont)
-            .foregroundStyle(CicadaTheme.textTertiary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -139,7 +57,7 @@ struct MachineKeysPanel: View {
                     .task { await vm.loadKeyProviders() }   // the brand names, not only once Add a key opened
                 if access == .selfManaged { quiet(Copy.Machines.manageOwn(name)) }
                 if isServer {
-                    TextButton(title: Copy.plansAndKeys, help: Copy.Machines.plansAndKeysHelp, inline: true,
+                    TextButton(title: Copy.Machines.openPlansAndKeys, help: Copy.Machines.plansAndKeysHelp, inline: true,
                                flushLeading: true, action: openKeysSettings)
                 }
                 if access == .available {
