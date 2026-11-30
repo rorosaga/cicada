@@ -984,3 +984,11 @@ def test_a_run_that_has_not_started_leaves_quietly_when_the_process_is_going_dow
         assert hq.start_run(memory, S(), user_triggered=True) is False, "nothing starts once the process is stopping"
     finally:
         hq._STOPPING.clear()
+
+
+def test_the_reaper_on_a_home_where_no_session_ever_ran_writes_nothing(scratch_home):
+    # Every backend start runs it in the background; a start must not add a folder to $CICADA_HOME (a GET that "writes
+    # nothing" once saw it appear mid-request).
+    before = sorted(scratch_home.rglob("*"))
+    assert ha.reap_orphans() == 0
+    assert sorted(scratch_home.rglob("*")) == before
