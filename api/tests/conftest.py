@@ -305,6 +305,8 @@ def _disable_logo_fetch(monkeypatch):
     # G159 (2026-10-09): a person's public-profile photo has its own gate too; no test ever asks the real services.
     monkeypatch.setenv("CICADA_ALLOW_PERSON_PHOTO_FETCH", "off")
     monkeypatch.setenv("CICADA_ALLOW_PERSON_PHOTO_PROXY", "off")
+    # G251: the post-capture chat-follow read stays out of every other test's bank (test_chat_follow turns it on).
+    monkeypatch.setenv("CICADA_CHAT_FOLLOW", "off")
 
 
 @pytest.fixture(autouse=True)

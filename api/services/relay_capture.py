@@ -150,6 +150,7 @@ def capture_turns(ctx: mcp_tools.ToolContext, message, previous_reply=None, *, a
 
     if queue_index:
         awake_read.after_capture(memory_path, result.episode_id, status=result.status)
+        awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
     return mcp_tools.Reply(_REPLIES.get(result.status, "Captured."), code=None,
                            data={"status": result.status, "episode_id": result.episode_id})
 

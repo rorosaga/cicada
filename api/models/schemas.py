@@ -3028,6 +3028,9 @@ class InboxKind(str, Enum):
     agent_request = "agent_request"
     # G235: the one review of what may be sensitive, one row per conversation. The person's alone (`sensitive_flags`).
     sensitive = "sensitive"
+    # G251: read the person's chat with someone while it's relevant? One per (source, page), the person's alone, in the
+    # app (`chat_follow`): `yes` | `not_now` | `never`.
+    chat_follow = "chat_follow"
 
 
 class RequiredInput(str, Enum):

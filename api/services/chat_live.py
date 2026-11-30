@@ -116,7 +116,11 @@ def load_settings(memory_path: Path, spec: ChatSpec) -> dict:
             # 2026-11-03 (owner: "right click → pin a chat to the top") — the person's pin, kept with the chat's tick so
             # every client of this bank lists it first; ids only, an unticked chat's included (nothing of its words).
             "pinned": bool(entry.get("pinned")),
+            # G251: a chat Cicada follows on the person's yes (`chat_follow`): why, since when, from when it reads.
+            "follow": entry.get("follow") if isinstance(entry.get("follow"), dict) else None,
         }
+        if conversations[str(cid)]["follow"] is None:
+            conversations[str(cid)].pop("follow")
     return {"conversations": conversations}
 
 
@@ -157,6 +161,8 @@ def update_settings(memory_path: Path, spec: ChatSpec, conversation: dict, *, no
             if entry["ticked"] and not entry.get("reads_from"):
                 entry["reads_from"] = at
             log.append({"at": at, "kind": "ticked" if entry["ticked"] else "unticked", "by": "person"})
+            if not entry["ticked"]:
+                entry.pop("follow", None)   # G251: the person's untick ends a follow; `chat_follow.tend` records it
         if conversation.get("history"):
             if not entry["ticked"]:
                 raise NotSelected(f"Tick this conversation on the Sources page → {spec.label} before reading its "

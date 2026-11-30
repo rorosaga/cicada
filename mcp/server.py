@@ -588,6 +588,20 @@ TOOLS = [
         },
     },
     {
+        # G251: a conversation about an ongoing chat with someone. Local only; the person answers in the app.
+        "name": "cicada_follow_chat",
+        "description": "Ask the person, in their inbox, to let Cicada follow their WhatsApp, Messages or Telegram chat with someone they are discussing. They answer in the app; never answer for them.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "person": {"type": "string", "description": "Page id or exact name."},
+                "source": {"type": "string", "enum": ["whatsapp", "imessage", "telegram"]},
+                "reason": {"type": "string", "description": "One sentence, no message words."},
+            },
+            "required": ["person", "source", "reason"],
+        },
+    },
+    {
         # ROR-126: the exports the person said yes to. Stdio only; the queue lives outside every bank.
         "name": "cicada_export_requests",
         "description": "The chat exports the person said yes to having you request, one provider at a time, in their own signed-in browser. With no `done`, lists what is waiting and each provider's export page. With `done`, reports each: requested once you asked the provider, or manual when a sign-in, captcha or changed page stopped you (never sign in for them, never open their email). It changes only the request list.",
@@ -1766,6 +1780,9 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
         return handle_video_claim(arguments.get("limit"), arguments.get("release"))
     elif name == "cicada_export_requests":
         return mcp_tools.export_requests(_ctx(), arguments.get("done"))
+    elif name == "cicada_follow_chat":
+        return mcp_tools.follow_chat(_ctx(), arguments.get("person", ""), arguments.get("source", ""),
+                                     arguments.get("reason", ""))
     elif name == "cicada_explore_queue":
         return mcp_tools.explore_queue_list(_ctx(), arguments.get("limit"))
     elif name == "cicada_explore_claim":

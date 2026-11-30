@@ -50,6 +50,8 @@ QUIET_S = 600.0
 ENDED_S = 5.0
 #: Step 0 waits this long after a capture, so a burst of turns embeds once.
 INDEX_SETTLE_S = 3.0
+#: G251's detector waits this long after a capture, so a burst of turns is read once.
+FOLLOW_SETTLE_S = 30.0
 #: An import of more conversations than this gets step 0 only and waits for Sleep. Reading a whole export on the
 #: person's plan, unasked, is not a quick read.
 IMPORT_READ_MAX = 5
@@ -93,7 +95,7 @@ class _Job:
     due: float
     bank: str = field(compare=False)
     episode: str = field(compare=False)
-    kind: str = field(compare=False)          # "index" | "read"
+    kind: str = field(compare=False)          # "index" | "read" | "follow" (G251)
     settings: object = field(compare=False, default=None)
     tries: int = field(compare=False, default=0)
     #: An import's ids, embedded in one upsert (``episode`` is then the import's key, not an id).
@@ -177,6 +179,20 @@ def after_capture(memory_path: Path, episode_id: str | None, *, status: str | No
         logger.debug(f"awake_read: not queued: {type(exc).__name__}")
 
 
+def queue_follow(memory_path: Path, episode_id: str | None, *, status: str | None) -> None:
+    """G251: a captured conversation's own turns may be about a chat; :mod:`chat_follow` reads them, with no model, on
+    this worker after a short settle. Its own switch (``CICADA_CHAT_FOLLOW``), apart from the awake read's. Never raises."""
+    try:
+        from api.services import chat_follow
+
+        if not episode_id or status not in ("created", "updated") or not chat_follow.enabled():
+            return
+        QUEUE.put(_Job(time.monotonic() + _env_seconds("CICADA_CHAT_FOLLOW_SETTLE_S", FOLLOW_SETTLE_S),
+                       str(Path(memory_path)), episode_id, "follow"))
+    except Exception as exc:  # noqa: BLE001 - capture's answer never depends on this
+        logger.debug(f"chat_follow: not queued: {type(exc).__name__}")
+
+
 def after_import(memory_path: Path, episode_ids: list[str], *, settings=None) -> None:
     """An import's touched conversations: step 0 for each, and step 1 when the import is small enough
     (:data:`IMPORT_READ_MAX`)."""
@@ -200,6 +216,10 @@ def run_job(job: _Job) -> str:
     bank = Path(job.bank)
     if job.kind == "index":
         outcome = index_now(bank, list(job.many) or job.episode, settings=job.settings)
+    elif job.kind == "follow":
+        from api.services import chat_follow
+
+        outcome = "sleep_running" if _sleep_running() else chat_follow.after_capture(bank, job.episode)
     else:
         outcome = asyncio.run(quick_read(bank, job.episode, settings=job.settings))
     if outcome in ("sleep_running", "reindexing", "admission") and job.tries + 1 < MAX_TRIES:

@@ -76,7 +76,8 @@ def next_inbox_num(inbox_dir: Path) -> int:
 
 
 def _required_input_for(kind: str) -> str:
-    if kind in ("decay", "conflict", "divergence", "normalization", "removal", "followup", "page_edit", "sensitive"):
+    if kind in ("decay", "conflict", "divergence", "normalization", "removal", "followup", "page_edit", "sensitive",
+                "chat_follow"):
         return "choice"
     if kind == "merge_suggestion":
         return "merge"
@@ -963,6 +964,8 @@ def _action_label(kind: str, request: InboxResolveRequest, options: list[dict]) 
         if key in ("keep", "remove"):
             return key
         return action or "answer"
+    if kind == "chat_follow":
+        return "skip" if action == "skip" else (key or action or "answer")
     if kind == "page_edit":
         # G198: the person applies an agent's proposed edit or leaves the page as it is.
         if action in ("skip", "dismiss"):
@@ -1537,8 +1540,10 @@ async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings
 
     parsed = markdown_parser.parse(path)
     kind = str(parsed.frontmatter.get("kind", "decay"))
-    if kind == "sensitive" and ((request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote):
-        # G235: taking words out of a conversation, or leaving them, is the person's act alone.
+    if kind in ("sensitive", "chat_follow") and ((request.via or "").strip().lower() == "agent" or request.relayed_by
+                                                  or request.quote):
+        # G235: taking words out of a conversation, or leaving them, is the person's act alone. G251: so is letting
+        # Cicada read someone else's messages.
         raise HTTPException(403, "This is the person's to answer, in the app.")
     if kind == "page_edit" and ((request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote):
         # A relayed quote is an agent's account (G115): it never stands in for the person applying a proposal either.
@@ -1687,6 +1692,8 @@ async def _route_resolution(kind: str, path, parsed, request, settings, item_id:
         entity_id, skipped, committed = await _resolve_page_edit(path, parsed, settings, label, before)
     elif kind == "sensitive":
         entity_id, skipped, committed = await _resolve_sensitive(path, parsed, request, settings, label, before)
+    elif kind == "chat_follow":
+        entity_id, skipped, committed = await _resolve_chat_follow(path, parsed, settings, label, before)
     else:
         raise HTTPException(400, f"Unknown kind {kind}")
     return entity_id, skipped, extra_lines, emit_extra, committed
@@ -3136,6 +3143,30 @@ async def _resolve_sensitive(path, parsed, request, settings, label: str, before
     if done["failed"]:
         raise HTTPException(409, "Some of this could not be taken out. It is still there; try again.")
     return "", False, True
+
+
+async def _resolve_chat_follow(path, parsed, settings, label: str, before) -> tuple[str, bool, bool]:
+    """G251: ``yes`` lets Cicada follow the chat (the app then finds it and ticks it), ``not_now`` may be asked again
+    after a week, ``never`` is never asked again. Commits the retired question and the request together, as the
+    person's."""
+    import asyncio
+
+    from api.services import chat_follow, git_service
+
+    entity_id = str(parsed.frontmatter.get("entity_id", "") or "")
+    if label == "skip":
+        return entity_id, True, False
+    try:
+        paths = await asyncio.to_thread(chat_follow.answer, settings.memory_path, path, dict(parsed.frontmatter), label)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    message = git_service.build_commit_message(
+        f"Inbox resolution (chat_follow) {date.today().isoformat()}",
+        [f"{p}: {'removed' if p.startswith('inbox/') else 'updated'} (trigger: {chat_follow.TRIGGER_ANSWER}:{label})"
+         for p in paths], authors=["user"])
+    await asyncio.to_thread(chat_follow.commit, settings.memory_path, message, paths, before=before)
+    bank_index.invalidate(settings.memory_path)
+    return entity_id, False, True
 
 
 # ---------- G198: an agent's proposed page edit ----------

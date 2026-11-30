@@ -4914,7 +4914,7 @@ def change_source(ctx: ToolContext, subject: str, ref: str, predicate: str | Non
 EDIT_SLEEPING = ("Nothing changed — Cicada is consolidating memory right now, and an edit made now could be swept "
                  "into its commit under the wrong name. Try again in a few minutes.")
 #: Inbox kinds only the person answers, in the app: an edit can never resolve one (nor an agent its own proposal).
-APP_ONLY_INBOX_KINDS = frozenset({"normalization", "page_edit", "agent_request", "sensitive"})
+APP_ONLY_INBOX_KINDS = frozenset({"normalization", "page_edit", "agent_request", "sensitive", "chat_follow"})
 
 
 @_holding_pages
@@ -7935,6 +7935,54 @@ def _explore_because(plan: dict) -> str:
     if plan.get("capped_by") == "hour":
         tail += " · cut to what this site's hour still allows"
     return "; ".join(bits) + tail
+
+
+@_holding_pages
+def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
+    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. One inbox
+    question the person answers in the app (or an approval under their "allow all" switch); committed under the agent."""
+    from api.services import agent_commits, chat_follow, markdown_parser
+    from api.services.id_utils import resolve_entity_file
+
+    memory_path = ctx.memory_path()
+    if ctx.sleep_running():
+        return EDIT_SLEEPING
+    if source not in chat_follow.SOURCES:
+        return f"Nothing asked — source is one of {', '.join(chat_follow.SOURCES)}."
+    reason = " ".join(str(reason or "").split())[:300]
+    if not reason:
+        return "Nothing asked — say why in `reason`, in a short sentence the person will read."
+    page = resolve_entity_file(memory_path, (person or "").strip()) if (person or "").strip() else None
+    table = chat_follow.people(memory_path)
+    if page is None:
+        pid = table.one(person or "")
+        page = resolve_entity_file(memory_path, pid) if pid else None
+    fm = markdown_parser.parse(page).frontmatter if page is not None else {}
+    pid = str(fm.get("id") or (page.stem if page is not None else ""))
+    if page is None or fm.get("type") != "person" or pid not in table.titles:
+        return (f"Nothing asked — '{person}' is not one known person's page (not the person themselves). Use the "
+                "page id from `cicada_recall`.")
+    hit = chat_follow.Hit(pid, table.titles[pid], source, "agent")
+    raised = chat_follow.raise_requests(memory_path, [hit], {pid}, reason=reason, author=ctx.author)
+    if raised.paths:
+        agent_commits.commit_write(
+            memory_path, subject="Chat follow request",
+            lines=[f"{p}: {'created' if p.startswith('inbox/') else 'updated'} (trigger: {ctx.trigger})"
+                   for p in raised.paths] + ["", f"Reason: {reason}"],
+            paths=raised.paths, author=ctx.author, session=ctx.session_id)
+    label = chat_follow.SOURCES[source].label
+    if raised.asked:
+        return (f"Asked: the person's inbox now asks whether Cicada may read their {label} chat with "
+                f"{hit.name}. They answer in the app; nothing is read until they say yes.")
+    if raised.approved:
+        return (f"The person lets Cicada follow {label} chats without asking, so the chat with {hit.name} will be "
+                "read once the app finds it.")
+    state = (chat_follow.load(memory_path)["follows"].get(chat_follow.follow_key(source, pid)) or {}).get("state")
+    return {"following": f"Cicada already follows the {label} chat with {hit.name}.",
+            "asked": f"The person was already asked about the {label} chat with {hit.name}.",
+            "never": f"The person said never for {hit.name} on {label}. Don't ask again.",
+            "declined": f"The person said not now for {hit.name} on {label}, recently. Don't ask again yet.",
+            }.get(state, f"Nothing new to ask about {hit.name} on {label}.")
 
 
 def export_requests(ctx: ToolContext, done: list | None = None) -> str:

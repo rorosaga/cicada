@@ -1154,6 +1154,10 @@ never opens a browser and never schedules an agent.
   refused with "keep the files and record again" while Sleep writes. A shot is a file the agent saved (the design board's
   by-identity refusal of `~/.claude`, `~/.codex`, `~/.cicada`, `~/Library` and the bank) or base64, ≤ 12 MB. When the
   person turned signed-in exploring off, a record claiming `signed_in: true` is refused.
+- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
+  `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
+  (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,
+  in the app. Under the person's "allow all" switch it approves without a question.
 - **`cicada_export_requests(done?)`** (ROR-126, ruling 58b; stdio only, `catalog.NEVER_REMOTE`; refused in a demo bank) is the
   person's yes per provider to having their agent request a chat export. No `done` lists what waits (`state: asked`) with the
   provider's export page and the rules: use the person's own browser session, never sign in or ask for a password, never open

@@ -538,7 +538,12 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/whatsapp/sync": (HELD, None),
     "PUT /sources/whatsapp/settings": (HELD, None),
     "POST /sources/whatsapp/conversations": (NONE, None),      # the person's tick per listed chat, stores nothing
-    "PUT /sources/telegram/settings": (HELD, None),            # a history ask reads in the background (per write)
+    "PUT /sources/telegram/settings": (HELD, None),
+    # G251: the chats Cicada follows on the person's yes — the follow state and the ticks, committed as the person's.
+    "POST /sources/chat-follow/{key}/chat": (HELD, None),
+    "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
+    "POST /sources/chat-follow/{key}/stop": (HELD, None),
+    "PUT /sources/chat-follow/allow-all": (HELD, None),            # a history ask reads in the background (per write)
     # Ruling 47a: the sign-in steps and the log-out write only the session file outside every bank.
     "POST /sources/telegram/qr": (OUTSIDE, None),         # owner 2026-10-29: the QR connect, the same session file
     "POST /sources/telegram/connect": (OUTSIDE, None),
@@ -756,6 +761,8 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_propose_skill": (OUTSIDE, None),
     "cicada_create_skill": (OUTSIDE, None),
     "cicada_export_requests": (OUTSIDE, None),
+    # G251: one chat-follow question in the inbox and the follow state, committed alone, in one hold.
+    "cicada_follow_chat": (ADMITTED, "follow_chat"),
     **{t: (NONE, None) for t in (
         "cicada_handshake", "cicada_recall", "cicada_recall_detail", "cicada_open_hub", "cicada_get_perspective",
         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources", "cicada_ask",
