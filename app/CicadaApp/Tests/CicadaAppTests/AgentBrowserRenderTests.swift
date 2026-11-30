@@ -13,25 +13,39 @@ final class AgentBrowserRenderTests: XCTestCase {
             throw XCTSkip("set AGENT_BROWSER_RENDER_DIR to render the agent browser screenshots")
         }
         let base = URL(fileURLWithPath: dir)
+        func session(_ domain: String, _ name: String) -> AgentBrowserStatus.Site.Session {
+            .init(domains: [domain], names: [name])
+        }
         let sites: [AgentBrowserStatus.Site] = [
-            .init(site: "linkedin", name: "LinkedIn", signInUrl: "https://www.linkedin.com/login"),
-            .init(site: "substack", name: "Substack", signInUrl: "https://substack.com/sign-in"),
-            .init(site: "x", name: "X", signInUrl: "https://x.com/i/flow/login"),
-            .init(site: "youtube", name: "YouTube", signInUrl: "https://accounts.google.com/"),
+            .init(site: "x", name: "X", signInUrl: "https://x.com/i/flow/login", session: session("x.com", "auth_token")),
+            .init(site: "instagram", name: "Instagram", signInUrl: "https://www.instagram.com/accounts/login/",
+                  session: session("instagram.com", "sessionid")),
+            .init(site: "linkedin", name: "LinkedIn", signInUrl: "https://www.linkedin.com/login",
+                  session: session("linkedin.com", "li_at")),
+            .init(site: "reddit", name: "Reddit", signInUrl: "https://www.reddit.com/login/",
+                  session: session("reddit.com", "reddit_session")),
+            .init(site: "youtube", name: "YouTube", signInUrl: "https://accounts.google.com/",
+                  session: session("youtube.com", "LOGIN_INFO")),
+            .init(site: "substack", name: "Substack", signInUrl: "https://substack.com/sign-in",
+                  session: session("substack.com", "substack.sid")),
+            .init(site: "pinterest", name: "Pinterest", signInUrl: "https://www.pinterest.com/login/"),
         ]
-        let states: [(String, AgentBrowserStatus)] = [
-            ("new", AgentBrowserStatus(setUp: false, running: false, address: "http://127.0.0.1:9230", sites: sites)),
-            ("running", AgentBrowserStatus(setUp: true, running: true, address: "http://127.0.0.1:9230", sites: sites)),
+        let address = "http://127.0.0.1:9230"
+        let states: [(String, AgentBrowserStatus, Set<String>)] = [
+            ("new", AgentBrowserStatus(setUp: false, running: false, address: address, sites: sites), []),
+            ("partway", AgentBrowserStatus(setUp: true, running: true, address: address, sites: sites), ["x", "linkedin"]),
+            ("stopped", AgentBrowserStatus(setUp: true, running: false, address: address, sites: sites),
+             ["x", "instagram", "linkedin", "reddit", "youtube", "substack"]),
         ]
         let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
         CicadaTheme.uiScale = 1.0
         let held = CicadaTheme.mode
         defer { CicadaTheme.mode = held }
-        for (name, status) in states {
+        for (name, status, signedIn) in states {
             for dark in [false, true] {
                 CicadaTheme.mode = dark ? .dark : .light
-                let view = VStack(alignment: .leading, spacing: 0) { AgentBrowserCard(load: { status }) }
+                let view = VStack(alignment: .leading, spacing: 0) { AgentBrowserCard(load: { status }, sessions: { _ in signedIn }) }
                     .settingsCardSurface()
                     .padding(CicadaTheme.spacingXL)
                     .frame(width: 680, alignment: .topLeading)

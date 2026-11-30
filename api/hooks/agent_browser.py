@@ -9,8 +9,8 @@ any program on this Mac can drive this browser without a prompt.
 Run as a program it is **the launcher** (``~/.cicada/bin/cicada-agent-browser`` in a release; this file by path in a
 checkout)::
 
-    cicada-agent-browser            start it if it is not running; print its address
-    cicada-agent-browser <url>      the same, and open <url> in it (a site's sign-in page from the app's setup step)
+    cicada-agent-browser            start it if it is not running, else bring it to the front; print its address
+    cicada-agent-browser <url>      the same, and open <url> in a new tab there (a site's sign-in page from the app)
     cicada-agent-browser --status   print its address if it is running, else exit 1; never starts it
 
 Who may start it: the person's click in the app, or an agent from its own shell. **Cicada's backend never runs this
@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -169,13 +170,45 @@ def _warm_daemon() -> None:
         pass
 
 
+def _devtools(path: str, method: str = "GET", timeout: float = 3.0):
+    request = urllib.request.Request(f"{address()}{path}", method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as resp:
+        body = resp.read(1 << 20)
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def show(url: str = "") -> bool:
+    """Bring the running browser to the front through its own loopback DevTools endpoint: open ``url`` in a new tab, or
+    with no ``url`` show its latest tab — a new tab when every window was closed (on a Mac Chrome keeps running with
+    none, which is when a second *Open* used to do nothing). DevTools activates that very process, never the person's
+    everyday Chrome. False when the endpoint did not answer."""
+    try:
+        if url:
+            target = _devtools("/json/new?" + urllib.parse.quote(url, safe=""), method="PUT")
+        else:
+            listed = _devtools("/json/list")
+            pages = [t for t in listed if isinstance(t, dict) and t.get("type") == "page"] if isinstance(listed, list) else []
+            target = pages[0] if pages else _devtools("/json/new?" + urllib.parse.quote("chrome://newtab/", safe=""),
+                                                      method="PUT")
+        target_id = target.get("id") if isinstance(target, dict) else None
+        if not isinstance(target_id, str) or not target_id.isalnum():
+            return False
+        _devtools(f"/json/activate/{target_id}")
+        return True
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+
+
 def start(url: str = "", *, environ=None, wait_s: float = 20.0) -> tuple[bool, str]:
-    """Start it if it is not running (and open ``url`` in it when given). ``(ok, address or why not)``.
-    **Never called by the backend.**"""
+    """Start it if it is not running, else bring it to the front (:func:`show`); open ``url`` in it when given.
+    ``(ok, address or why not)``. **Never called by the backend.**"""
     if url and not url.startswith(("https://", "http://")):
         return False, "only an http or https address can be opened"
     running = answers(environ=environ)
-    if running and not url:
+    if running and show(url):
         return True, address()
     if not running and _port_taken():
         return False, f"port {PORT} is held by another program; close it and try again"
@@ -185,8 +218,8 @@ def start(url: str = "", *, environ=None, wait_s: float = 20.0) -> tuple[bool, s
     target = folder(environ)
     target.mkdir(parents=True, exist_ok=True)
     os.chmod(target, 0o700)
-    # With the browser running, this second start hands the address to it (Chrome's one-process-per-profile rule) and
-    # brings its window forward; the flags are then ignored.
+    # With the browser running but its endpoint silent, this second start hands the address to it (Chrome's
+    # one-process-per-profile rule), which opens a window; the flags are then ignored.
     _spawn(argv + flags(environ) + ([url] if url else []))
     if running:
         return True, address()

@@ -59,4 +59,21 @@ final class AgentBrowserCardTests: XCTestCase {
         make.waitUntilExit()
         XCTAssertEqual(AgentBrowserSessions.signedIn(profile: profile, sites: [linkedin, x, plain]), ["x"])
     }
+
+    /// Owner 2026-12-01: "2 of 6 signed in" — only the sites Cicada can check count, so it can reach "All".
+    func testProgressCountsOnlyTheSitesItCanCheck() {
+        let session = AgentBrowserStatus.Site.Session(domains: ["x.com"], names: ["auth_token"])
+        let sites: [AgentBrowserStatus.Site] = [
+            .init(site: "x", name: "X", signInUrl: "https://x.com/", session: session),
+            .init(site: "reddit", name: "Reddit", signInUrl: "https://reddit.com/", session: session),
+            .init(site: "pinterest", name: "Pinterest", signInUrl: "https://pinterest.com/"),
+        ]
+        let partway = AgentBrowserProgress(sites: sites, signedIn: ["x", "pinterest"])
+        XCTAssertEqual([partway.done, partway.total], [1, 2])
+        XCTAssertFalse(partway.complete)
+        XCTAssertEqual(Copy.AgentBrowser.progress(1, of: 2), "1 of 2 signed in")
+        XCTAssertTrue(AgentBrowserProgress(sites: sites, signedIn: ["x", "reddit"]).complete)
+        XCTAssertEqual(Copy.AgentBrowser.progress(2, of: 2), "All 2 signed in")
+        XCTAssertFalse(AgentBrowserProgress(sites: [], signedIn: []).complete)
+    }
 }
