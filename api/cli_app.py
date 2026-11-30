@@ -713,8 +713,13 @@ def cmd_sleep_schedule(boot, args) -> Result:
                   warnings=_warn(boot))
 
 
+#: What `--writer` / `--researcher` take to drop a role's own model (it follows the main model again).
+FOLLOW_READER = ("reader", "default")
+
+
 def cmd_sleep_engine(boot, args) -> Result:
-    if args.mode is None and args.model is None:
+    own = {role: getattr(args, role, None) for role in ("writer", "researcher")}
+    if args.mode is None and args.model is None and not any(v is not None for v in own.values()):
         eng = call(boot, "GET", "/sleep/engine")
     else:
         require_person("Choosing Sleep's engine")
@@ -722,8 +727,15 @@ def cmd_sleep_engine(boot, args) -> Result:
         body = {"mode": args.mode or current.get("mode")}
         if args.model is not None:
             body["model"] = args.model
+        roles = {role: (None if value.strip().lower() in FOLLOW_READER else {"model": value})
+                 for role, value in own.items() if value is not None}
+        if roles:
+            body["roles"] = roles
         eng = call(boot, "PUT", "/sleep/engine", body=body)
     text = f"Sleep reads with: {eng.get('mode', '?')} · {eng.get('model', '?')} (set by {eng.get('source', '?')})"
+    # A role with a model of its own gets a line; with none chosen the output is what it always was.
+    chosen = [r for r in eng.get("roles") or [] if isinstance(r, dict) and r.get("chosen")]
+    text += "".join(f"\n{str(r.get('role', '?')).capitalize()}: {r.get('model', '?')}" for r in chosen)
     return Result(text=text, data=eng, warnings=_warn(boot))
 
 

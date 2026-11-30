@@ -969,13 +969,30 @@ bank reads (the pair it pinned at its start): `$CICADA_HOME/connections.json` is
 `SleepEngineRefresh` reloads `GET /sleep/engine` on it; that body's `runKeepsEngine` is true while such a run reads on
 an engine other than the one its kind (manual or scheduled) resolves to now.
 
-**The four roles of a Sleep (ruling 85, 2026-11-30; `engine_roles`; read-only so far).** Every model call is made
+**The four roles of a Sleep (ruling 85, 2026-11-30; `engine_roles`).** Every model call is made
 under a `stage`, and one table (`engine_roles.ROLE_BY_STAGE`) says which role that stage plays: `reader` (extraction,
 the quick read, link, recording and meeting reads), `writer` (page rewrites, In short, a book's line, a source-grounded
 rewrite), `judge` (name and value decisions, the fact fold, inbox tending, skills) or `researcher` (the web check, web
 context). `ask` and `catchup` are the person's own questions and have no role. `GET /sleep/engine` carries `roles`:
-one row per role with the `slot` it reads today (`main` or `small`) and that slot's `model`; a `PUT` does not take it
-yet. `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
+one row per role with the engine `slot` it follows (`main` or `small`), the `model` it runs on, `chosen` (that model is
+the role's own stored choice) and `choosable` (a `PUT` may give it one). **A choice (step b).** The Reader's model is
+`model` and the Judge's is `disambiguationModel`, the two slots that existed before roles and mean what they meant. The
+Writer and the Researcher take a model of their own: `PUT /sleep/engine` `{mode, roles: {writer: {model}, researcher:
+{model}}}`; a role given as `null` (or with a `null` model) follows the Reader's model again, a role not named is
+kept, and an omitted `roles` changes nothing. Stored as `roles` in the `sleep-engine` pref, for the mode that wrote it:
+a change of mode, or of the key a `byok` model bills, drops every stored role unless the same `PUT` names roles. 422,
+with nothing written: `reader` or `judge` in `roles` (the sentence names the field), an unknown role, a model id the
+engine refuses, `auto` or `local` (no engine for a role to attach to; one model reads every step), and on a key a model
+billed to another key than the main model's (same source only, for now). 409 under a `CICADA_LLM_MODE` pin, where a
+stored role would be read by nothing; clearing is never refused. **Routing** is one place, the provider door
+(`providers.resolve_llm_fn` asks `engine_roles.model_for(settings, stage)` for every engine family): a chosen Writer
+writes `merge` and `rewrite`, a chosen Researcher runs `web_check` and `web_context` (over the Claude plan's lookup
+tier); every other stage keeps the model its call site picks, so a step the code reads on the light model (In short, a
+book's line) stays there and a second look by the main model is never moved. With nothing chosen every call is sent on
+the model it was sent on before. A batch of old bulk saves runs on its one lighter model whatever a role chose
+(`light_reads`); on a key a role's model needs a price before the run starts (`sleep_spend.guard_for`); a tool's
+pre-flight checks it like the main model (`cli_engines.preflight`). The CLI: `cicada sleep engine --writer MODEL
+--researcher MODEL` (`reader` goes back). `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
 tokens, `costUsd`, `equivCostUsd`, `basis` (`mixed` when a role's calls ran on two bills), its `models` (most calls
 first) and `stages`; a role nothing called is absent, and a call with no role is in no row, so the rows can sum to less
 than the run's total. The run detail's shape tag is `roles-1`. A stage a call site names that the table does not know

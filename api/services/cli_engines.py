@@ -895,7 +895,10 @@ async def preflight(spec: EngineSpec, settings) -> tuple[bool, str, str | None]:
     if not st.connected:
         return False, st.sentence, None
     saved = model_for_stage(settings, None)
-    for model in {saved, model_for_stage(settings, "disambiguation")} - {""}:
+    from api.services import engine_roles
+
+    # A role's own model (ruling 85) is asked of this tool too: the same two checks before the first spawn.
+    for model in {saved, model_for_stage(settings, "disambiguation"), *engine_roles.chosen(settings).values()} - {""}:
         refused = metered_refusal(spec, model)
         if refused:
             return False, refused, None

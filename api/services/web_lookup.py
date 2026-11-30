@@ -356,7 +356,10 @@ async def engine_for(settings, *, user_triggered: bool) -> tuple[Any, str | None
         return lookup_tier(resolved, settings), label, "plan"
     if mode != "byok":
         return None, label, "no_search_tool"
-    model = str(getattr(resolved, "litellm_model", "") or "")
+    from api.services import engine_roles
+
+    # The model the call is sent on: the Researcher's own when the person chose one (ruling 85), else the main one.
+    model = engine_roles.model_for(resolved, STAGE) or str(getattr(resolved, "litellm_model", "") or "")
     from api.services.connections import byok
 
     if byok.provider_for_model(model) not in SEARCH_REPORTED_PROVIDERS:

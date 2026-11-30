@@ -6,8 +6,6 @@ Guidance for Claude Code working in this repository.
 read it before proposing work — and each subsystem's full description lives in [`docs/architecture/`](docs/architecture/)
 (see *Where the detail lives*).
 
----
-
 ## Project
 
 **Cicada** — Author: Rodrigo Sagastegui.
@@ -81,8 +79,6 @@ plans and harnesses (G50 connections, G76 install, G92 onboarding). A hardcoded 
 that only exists on the author's machine, a bank that cannot be handed over intact — each is a bug
 against the mission, not a polish item.
 
----
-
 ## Branches
 
 - `main`: production/stable branch
@@ -90,8 +86,6 @@ against the mission, not a polish item.
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
 2026-10-06): CI tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
-
----
 
 ## Backlog and handoff (`docs/goals/`)
 
@@ -128,14 +122,10 @@ intended voice. When a row needs an example, use placeholders (`<surname-a>`, `a
 `bob-example`) and say "real values redacted". **The repo is public; the bank is not, and the line
 between them is this rule.**
 
----
-
 ## Repository Structure
 
 `api/` FastAPI backend, `app/` SwiftUI macOS app, `mcp/` the MCP server, `memory/` the runtime bank
-(gitignored), `docs/goals/` the backlog. Read the tree with `ls` — it is not duplicated here.
-
----
+(gitignored), `docs/goals/` the backlog. Read the tree with `ls`.
 
 ## Where the detail lives (read the doc for the area you touch)
 
@@ -156,8 +146,6 @@ each subsystem — module names, wire shapes, routes, the app's views — lives 
 **Keeping it this size.** A PR updates the area doc its change makes wrong, and touches this file only
 when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines that point at the doc.
 `api/tests/test_claude_md_size.py` fails above 60,000 characters and checks the linked docs exist.
-
----
 
 ## The rails (binding — each is stated in full in its area doc)
 
@@ -263,6 +251,7 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   read from cached status, an unknown or hung tool skipped in words, never a stall; Grok never on Auto (`capture-and-sleep.md`).
   **Ruling 63:** a key whose provider has an official SDK row (`direct_engines`) is served by that
   SDK, every other key by LiteLLM; a key's limit is a pause that never says the person's plan (`capture-and-sleep.md`, "A Claude key").
+  **Ruling 85:** a role's own model routes only its stages, at the one door (`engine_roles`, `api.md`).
   **46a:** Auto and schedules run Cursor only on Cursor's own models; a third-party one there is labelled "billed separately at list price", never auto-picked. Continue-after-reset is opt-in (ruling 15). A scheduled time the Mac slept through runs once, after a short settle, as a scheduled
   run — never over a pause or a running cycle (`sleep_catch_up`, owner 2026-10-19, `features.md`).
 - **The write window (G177):** `sleep_cycle.is_writing()` is the one predicate behind every "Sleep is running" refusal,
@@ -552,8 +541,6 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
 The binding decisions (rulings 1–17 and the dated amendments) live in [`docs/goals/TODO.md`](docs/goals/TODO.md). A ruling
 is revisited only on the trigger its row names.
 
----
-
 ## UX Principles
 
 1. **Minimal friction**: responding to a nudge = one tap. Never require "memory maintenance".
@@ -562,12 +549,10 @@ is revisited only on the trigger its row names.
 3. **User authority**: agent proposes, user disposes. Every automated action can be overridden.
 4. **Non-intrusive nudging**: available when wanted, not pushed. The inbox is there when you want it.
 
----
-
 ## Key Design Decisions
 
 | Decision | Rationale |
-|----------|-----------|
+|---|---|
 | Markdown over Neo4j | Same relational expressiveness at personal scale. Zero infrastructure. Portable. The LLM is the query engine. |
 | sqlite-vec over LEANN/FAISS | Stored (not recomputed) vectors give single-lookup latency with no cloud dependency; the index is derived and disposable. |
 | FTS5 beside sqlite-vec | Type-as-you-go needs words, not meanings: a derived lexical index answers a prefix without an embedding call, and finds aliases, claims and conversation text by what they say. |
@@ -580,8 +565,6 @@ is revisited only on the trigger its row names.
 | d3-force in WKWebView | Best graph-visualization ecosystem. Sufficient at personal scale (G109). |
 | Filesystem as single source of truth | No separate database. The API reads/writes the same files as Sleep. |
 | Decay class over a bare per-writer rate | A hardcoded float was invisible to the agent, unchangeable by the user, and decayed bookmarks — artifacts that never become less true. |
-
----
 
 ## Installation & Setup
 
