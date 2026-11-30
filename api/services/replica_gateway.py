@@ -39,7 +39,7 @@ def keep_session(raw: bytes) -> dict:
         raise Refused("bad_request")
     harness, session_id = fields.get("harness"), fields.get("session_id")
     path = fields.get("transcript_path")
-    if harness not in ("claude-code", "codex") or not isinstance(session_id, str) or not session_id.strip() \
+    if harness not in ("claude-code", "codex", "antigravity") or not isinstance(session_id, str) or not session_id.strip() \
             or not isinstance(path, str) or not path:
         raise Refused("bad_request")
     host = fields.get("host") if isinstance(fields.get("host"), str) else None

@@ -74,6 +74,13 @@ are what is kept — so the path is never forwarded and the backend opens nothin
 stdout as JSON, so for it this script prints ``{}``. Unverified against an
 installed Gemini CLI; the log line is the verification signal.
 
+Antigravity (its CLI ``agy``, its desktop app and its IDE): registered under ``Stop`` as ``--harness antigravity``
+through the Antigravity plugin Cicada builds (``antigravity_plugin``). Its hooks send camelCase — ``conversationId``,
+``transcriptPath``, ``hookEventName``, ``cwd`` — which this script reads as the four fields above and nothing else
+(``lastUserInput`` is never forwarded), so the rest is Claude Code's path exactly: the backend validates the log under
+``~/.gemini`` and does the one read. Antigravity parses a hook's stdout as JSON, so for it this script prints ``{}``,
+which lets the agent stop. Verified against agy 1.5.18 (2026-11-30).
+
 Codex (R9): its Stop payload is unverified, so a payload without
 ``transcript_path`` is logged as ``skipped: no transcript_path`` and exits 0
 — nothing breaks, and that log line is the verification signal.
@@ -118,6 +125,19 @@ EVENTS = ("Stop", "PreCompact", "SessionEnd", "AfterAgent")
 LOG_MAX_BYTES = 1024 * 1024
 #: Harnesses whose hook carries the turn's words, posted to ``/capture/turn``.
 TURN_HARNESSES = ("gemini-cli",)
+#: Harnesses that parse a hook's stdout as JSON: each gets ``{}``, which changes nothing.
+JSON_STDOUT_HARNESSES = ("gemini-cli", "antigravity")
+#: Antigravity's camelCase hook fields → the names every other harness sends (agy 1.5.18, 2026-11-30). Only these.
+ANTIGRAVITY_FIELDS = (("conversationId", "session_id"), ("transcriptPath", "transcript_path"),
+                      ("hookEventName", "hook_event_name"), ("cwd", "cwd"))
+
+
+def antigravity_payload(payload: dict) -> dict:
+    """An Antigravity hook payload in the shape the rest of this script reads; a payload already in that shape (the
+    detached child of a long read gets the parent's) is returned as it is."""
+    if "conversationId" not in payload:
+        return payload
+    return {snake: payload[camel] for camel, snake in ANTIGRAVITY_FIELDS if camel in payload}
 #: A turn payload holds the person's prompt and the reply; read at most this much.
 TURN_INPUT_BYTES = 1024 * 1024
 #: What one turn may post (the backend's ``turn_capture.TEXT_MAX_CHARS``).
@@ -597,8 +617,8 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
             pass
     tag = f"{harness} ? ?"
     turn_harness = harness in TURN_HARNESSES
-    if turn_harness:
-        # Gemini CLI parses a hook's stdout as JSON; an empty object changes nothing.
+    if harness in JSON_STDOUT_HARNESSES:
+        # Gemini CLI and Antigravity parse a hook's stdout as JSON; an empty object changes nothing.
         stdout = sys.stdout if stdout is None else stdout
         try:
             stdout.write("{}\n")
@@ -621,6 +641,8 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if not isinstance(payload, dict):
             _log(log_path, f"{tag} skipped: stdin is not an object")
             return 0
+        if harness == "antigravity":
+            payload = antigravity_payload(payload)
         session_id = str(payload.get("session_id") or "")
         event = str(payload.get("hook_event_name") or "")
         event = event if event in EVENTS else "other"

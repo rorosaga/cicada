@@ -68,7 +68,7 @@ POINTER_CHARS = 240
 MAX_LISTED = 3
 #: The slice of an assembly's deadline kept for the one full parse after the index refresh.
 VIEW_RESERVE_S = 0.05
-HARNESS_NAMES = {"claude-code": "Claude Code", "codex": "Codex"}
+HARNESS_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
 UNREADABLE = "unreadable"
 
 _ROW_STR_KEYS = ("id", "harness", "session_id", "captured_at", "last_turn_at", "processed_by")

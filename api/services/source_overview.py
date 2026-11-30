@@ -246,6 +246,7 @@ HARNESS_LABELS = {
     "codex-remote": "Codex (remote)",
     "vscode": "GitHub Copilot",
     "gemini-cli": "Gemini CLI",
+    "antigravity": "Antigravity",
     "remote-app": "Other remote app",
     "agent-api": "Agents over HTTP",   # G213: an agent token's episodes (`catalog.API_HARNESS`)
     "unknown": "Other agents",

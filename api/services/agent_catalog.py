@@ -135,9 +135,15 @@ UMBRELLAS: tuple[Umbrella, ...] = (
         Intelligence("byok-openai", "OpenAI API key", "key"),
     )),
     Umbrella("google", "Google Gemini", "gemini", 1, ways=(
-        Way("gemini-cli", "Gemini CLI / Antigravity", ("stdio", "hooks", "remote"),
-            clients=("gemini", "antigravity", "agy"), setup=("gemini-cli",), remote_app="gemini-cli", pill=True,
+        Way("gemini-cli", "Gemini CLI", ("stdio", "hooks", "remote"),
+            clients=("gemini",), setup=("gemini-cli",), remote_app="gemini-cli", pill=True,
             home=".gemini", skills=".gemini/skills", reads=(".agents/skills",)),
+        # Antigravity (2026-11-30) is its own harness, not Gemini CLI: the ``agy`` CLI, the desktop app and the IDE
+        # share one plugin folder, one hook system and one conversation log shape. ``agy`` 1.5.18 names itself
+        # ``antigravity-client`` in ``initialize``. Not a pill until the app draws its mark: it lights ``other``.
+        Way("antigravity", "Antigravity", ("stdio", "hooks"), clients=("antigravity", "agy"), setup=("antigravity",),
+            home=".gemini/config", note="Cicada adds itself as one Antigravity plugin: the memory tools, the skill "
+                                        "and the hooks that save and recall."),
         Way("gemini-app", "Gemini app", ("remote",), tier=3,
             note="Added on the web, it shows on the phone too; it needs Cicada reachable from the internet."),
     ), intelligence=(

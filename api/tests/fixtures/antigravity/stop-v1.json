@@ -1,0 +1,17 @@
+{
+ "artifactDirectoryPath": "/synthetic/home/.gemini/antigravity-cli/brain/0b1c2d3e-0000-4000-8000-00000000aaaa",
+ "conversationId": "0b1c2d3e-0000-4000-8000-00000000aaaa",
+ "cwd": "/synthetic/alpha-project",
+ "lastUserInput": "SENTINEL-PROMPT When does alpha-project ship?",
+ "modelName": "gemini-4-hydrogen-high",
+ "transcriptPath": "/synthetic/home/.gemini/antigravity-cli/brain/0b1c2d3e-0000-4000-8000-00000000aaaa/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/synthetic/alpha-project"
+ ],
+ "hookEventName": "Stop",
+ "continuationActive": false,
+ "error": "",
+ "executionNum": 0,
+ "fullyIdle": true,
+ "terminationReason": "NO_TOOL_CALL"
+}

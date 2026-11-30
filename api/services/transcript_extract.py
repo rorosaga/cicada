@@ -18,7 +18,7 @@ The RULING (G105, 2026-09-03) is implemented literally:
 * from (b)'s lines, exactly two more facts and nothing else of them (round 4
   D1, C1): the model id and the reasoning effort — Claude Code's
   ``message.model`` and top-level ``effort``, Codex's ``turn_context.payload.model``
-  and ``.effort`` — cleaned by ``agent_turns`` (unknown values dropped) and
+  and ``.effort``, Antigravity's step ``model`` — cleaned by ``agent_turns`` (unknown values dropped) and
   carried on the agent turn only;
 * on what survives: fenced code stripped, secrets scrubbed, a per-turn cap
   and a session cap (R6) that keeps the head and the tail and drops the
@@ -56,7 +56,7 @@ from api.services.evidence import REPLY_GAP_LINE
 from api.services.episode_scrub import REDACTED, scrub as _scrub  # R-LS6: one rule set
 from api.services.agent_turns import clean_effort, clean_model  # round 4 C1: one vocabulary
 
-HARNESSES = ("claude-code", "codex")
+HARNESSES = ("claude-code", "codex", "antigravity")
 
 #: Later person turns keep their head; final replies keep head + tail plus a
 #: recorded gap, all within 2k. The first eligible person message gets 16k
@@ -607,6 +607,86 @@ def extract_codex(
     return b.finish(session_id, cwd)
 
 
+# --- Antigravity ---------------------------------------------------------------
+
+#: The person's words inside an Antigravity ``USER_INPUT`` step: the agent wraps them in ``<USER_REQUEST>`` and adds
+#: its own blocks after (the local time, a settings change) — verified on agy 1.5.18, 2026-11-30.
+_AGY_REQUEST_RE = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.DOTALL)
+#: Steps that are the agent talking to itself or the harness talking to the model, never a turn and never a tool call:
+#: a hook's injected note (``SYSTEM_MESSAGE``, so Cicada's own note is never captured back, G110 gate C) among them.
+AGY_HARNESS_STEPS = frozenset({
+    "SYSTEM_MESSAGE", "EPHEMERAL_MESSAGE", "CONVERSATION_HISTORY", "CHECKPOINT", "KI_INSERTION", "DIRECTORY_RULES",
+    "KNOWLEDGE_ARTIFACTS", "RETRIEVE_MEMORY", "MEMORY", "ERROR_MESSAGE", "TASK_BOUNDARY", "DUMMY",
+})
+
+
+def _agy_request(content: str) -> str | None:
+    """What the person typed, from one ``USER_INPUT`` step: the ``<USER_REQUEST>`` blocks, joined. A step without one
+    is kept whole only when it opens with no tag at all (an older shape); one that opens with another tag is the
+    harness's, never the person's (losing a harness block is fine, inventing a person's words is not)."""
+    found = [m.strip() for m in _AGY_REQUEST_RE.findall(content)]
+    if found:
+        return "\n\n".join(t for t in found if t)
+    return content if _first_tag(content) is None else None
+
+
+def extract_antigravity(
+    lines: Iterable[str],
+    *,
+    keep_assistant: bool = True,
+    turn_cap: int | None = None,
+    session_cap: int | None = None,
+    tail_block: int | None = None,
+    host: str | None = None,
+) -> Conversation:
+    """One Antigravity conversation log (``brain/<id>/.system_generated/logs/transcript*.jsonl``, one step a line) →
+    the same conversation shape.
+
+    A step is ``{step_index, source, type, status, created_at, content}``, plus ``model`` and token counts on a model
+    step. ``USER_INPUT`` from ``USER_EXPLICIT`` is the person (its ``<USER_REQUEST>`` only); ``PLANNER_RESPONSE`` from
+    ``MODEL`` is the agent speaking, narration when it carries ``tool_calls``; every other step type the agent takes is a tool call (a command, a file view or
+    edit, a browser step, a sub-agent), which makes what it said before it narration (R4). The harness's own steps
+    (:data:`AGY_HARNESS_STEPS`) are counted and never a boundary. A ``USER_INPUT`` from any other source — a hook's
+    injected user message — is not the person speaking and is counted as a harness step."""
+    b = _Builder("antigravity", keep_assistant=keep_assistant, turn_cap=turn_cap or TURN_CAP_CHARS,
+                 session_cap=session_cap or SESSION_CAP_CHARS,  # read per call, so a test can pin a small cap
+                 tail_block=tail_block or TAIL_BLOCK_TURNS,
+                 first_cap=FIRST_USER_CAP_CHARS if turn_cap is None else (turn_cap or TURN_CAP_CHARS), host=host)
+    for raw in lines:
+        raw = raw.strip()
+        if not raw:
+            continue
+        obj = _parse(raw, b)
+        if obj is None:
+            continue
+        typ = str(obj.get("type") or "")
+        source = str(obj.get("source") or "")
+        content = obj.get("content") if isinstance(obj.get("content"), str) else ""
+        ts = str(obj.get("created_at") or "") or None
+        if typ == "USER_INPUT":
+            if source != "USER_EXPLICIT":
+                b.count_msg("harness_step")
+                continue
+            text = _agy_request(content)
+            if not text or not text.strip():
+                b.count_msg("harness_tag" if content.strip() else "empty")
+                continue
+            b.user(text, ts)
+        elif typ == "PLANNER_RESPONSE":
+            b.assistant_text(content, ts, obj.get("model"))
+            calls = obj.get("tool_calls")
+            if isinstance(calls, list) and calls:
+                # A reply that calls a tool is narration on the way to it (its result follows as its own step).
+                b.count_block("tool_call", len(calls))
+                b.assistant_tool_call()
+        elif typ in AGY_HARNESS_STEPS:
+            b.count_msg("harness_step")
+        else:
+            b.count_block(typ.lower() or "unknown")
+            b.assistant_tool_call()
+    return b.finish(None, None)
+
+
 def clean_turn(role: str, text: str, *, first: bool, ts: str | None = None,
                model: str | None = None, host: str | None = None) -> tuple[Turn | None, dict]:
     """One turn through the SAME cleaning a transcript turn gets — code fences
@@ -659,4 +739,6 @@ def extract(harness: str, lines: Iterable[str], **kw) -> Conversation:
         return extract_claude_code(lines, **kw)
     if harness == "codex":
         return extract_codex(lines, **kw)
+    if harness == "antigravity":
+        return extract_antigravity(lines, **kw)
     raise ValueError(f"unknown harness {harness!r} (known: {', '.join(HARNESSES)})")
