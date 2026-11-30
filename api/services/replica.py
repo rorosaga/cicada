@@ -528,6 +528,34 @@ def _announce(seq: int | None, *, force: bool = False) -> None:
         digest = (answer or {}).get("registry") if isinstance(answer, dict) else None
         if digest and digest != home_move.registry_digest(home_move.load_mirror(mp)):
             home_move._refresh_mirror(mp)   # noqa: SLF001 — a device joined, moved or registered its key
+        _carry_out_update(answer)
+
+
+UPDATE_HANDLED_FILE = "update_handled"
+
+
+def _carry_out_update(answer) -> None:
+    """2026-11-30: the person pressed Update for this computer on the main machine's Devices row. Start this install's
+    own updater (``build_info.run_updater``), once per press: the press's time is kept in
+    ``$CICADA_HOME/sync/update_handled`` so a restart the update itself causes does not start it again."""
+    req = ((answer or {}).get("update") or {}).get("requestedAt") if isinstance(answer, dict) else None
+    if not isinstance(req, (int, float)) or isinstance(req, bool):
+        return
+    from api.services import build_info, runtime_layout
+
+    path = runtime_layout.cicada_home() / "sync" / UPDATE_HANDLED_FILE
+    try:
+        if float(path.read_text(encoding="utf-8").strip()) == float(req):
+            return
+    except (OSError, ValueError):
+        pass
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(repr(float(req)), encoding="utf-8")
+    except OSError:
+        return   # unable to remember it: never risk starting the updater on every announcement
+    started = build_info.run_updater()
+    logger.info(f"replica: the main machine asked for an update; this computer's updater {'started' if started else 'could not start'}")
 
 
 def _reconcile(mp: Path, folder: Path, exc: Exception, *, bundle: Path | None = None) -> dict:

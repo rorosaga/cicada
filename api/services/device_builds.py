@@ -57,6 +57,8 @@ def clean(build) -> dict | None:
     commit = build.get("commit")
     out = {"version": version, "commit": commit if isinstance(commit, str) and _SHA.match(commit) else None,
            "committedAt": _iso_or_none(build.get("committedAt"))}
+    if build.get("updatable") is True:
+        out["updatable"] = True
     up = build.get("updater")
     if isinstance(up, dict):
         cleaned = {k: _iso_or_none(up.get(k)) for k in ("updatedAt", "checkedAt")}
@@ -137,4 +139,54 @@ def wire(build: dict | None) -> dict | None:
            "committedAt": build.get("committedAt")}
     if build.get("updater"):
         out["updater"] = build["updater"]
+    out["updatable"] = bool(build.get("updatable"))
     return out
+
+
+# --- the one-press Update ----------------------------------------------------------------------------------------------
+# The main machine never reaches into a device: the person's press is kept here as a time, the device reads it in the
+# answer to its next `POST /sync/devices/me` and starts its own updater (`build_info.run_updater`). A request ends
+# when the device reports the main machine's build, or after REQUEST_TTL_S.
+
+REQUESTS_FILE = "device_update_requests.json"
+REQUEST_TTL_S = 3600.0
+
+
+def _requests_path() -> Path:
+    return _path().with_name(REQUESTS_FILE)
+
+
+def _write(path: Path, data: dict) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
+def request_update(device_id: str, *, now: float | None = None) -> float:
+    """Keep the person's press for ``device_id``; returns the request's time."""
+    at = now or time.time()
+    path = _requests_path()
+    with _LOCK:
+        data = _read(path)
+        data[device_id] = at
+        _write(path, data)
+    return at
+
+
+def pending_update(device_id: str, *, now: float | None = None) -> float | None:
+    """The time of ``device_id``'s open request, or None (none, or older than :data:`REQUEST_TTL_S`)."""
+    at = _read(_requests_path()).get(device_id)
+    if not isinstance(at, (int, float)) or (now or time.time()) - at > REQUEST_TTL_S:
+        return None
+    return float(at)
+
+
+def end_update(device_id: str) -> None:
+    path = _requests_path()
+    with _LOCK:
+        data = _read(path)
+        if data.pop(device_id, None) is not None:
+            _write(path, data)

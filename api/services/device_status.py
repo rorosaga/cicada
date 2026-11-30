@@ -167,8 +167,10 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         # A capture device (a phone) runs its own app line with its own version: it is shown, never compared with
         # the main machine's Cicada (it would read as behind forever).
         b = said.get(device_id)
-        return {"build": device_builds.wire(b),
-                "update": device_builds.compare(b, main_build) if kind == "full" else "unknown"}
+        state = device_builds.compare(b, main_build) if kind == "full" else "unknown"
+        asked = device_builds.pending_update(device_id) if state == "behind" else None
+        return {"build": device_builds.wire(b), "update": state, "updateRequestedAt": _iso(last_seen(
+            datetime.fromtimestamp(asked, tz=timezone.utc))) if asked else None}
 
     rows = [{"id": None, "name": machine_name(), "role": "server", "current": asking_device is None,
              "connected": True, "how": "local", "lastSeenAt": _iso(now), "queue": server_waiting,
@@ -177,6 +179,7 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
              "home": server_home, "keepsCopy": True,
              "behind": server_behind, "revoked": False, "unsent": None,
              "build": device_builds.wire(own_build), "update": "current" if server_home else "unknown",
+             "updateRequestedAt": None,
              "syncedAt": _iso(last_seen(replica.state().get("appliedAt"))) if shared and not server_home else None,
              "awake": _awake() if server_home else None}]
     known = {own.id} if own is not None else set()
@@ -230,6 +233,6 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                         "connected": False, "how": None, "lastSeenAt": None, "queue": counts[device_id],
                         "parked": parked.get(device_id, 0), "catchUp": catching.get(device_id), "home": False,
                         "keepsCopy": False, "behind": None, "revoked": True, "unsent": None,
-                        "syncedAt": None, "build": None, "update": "unknown"})
+                        "syncedAt": None, "build": None, "update": "unknown", "updateRequestedAt": None})
     return {"devices": rows + removed, "connectedWithinSeconds": CONNECTED_WITHIN_S,
             "copyConnectedWithinSeconds": int(COPY_ONLINE_WITHIN_S)}
