@@ -426,6 +426,23 @@ struct WhatsAppReader: Sendable {
         }
     }
 
+    /// G251 — where a followed chat's read-back starts: the cursor just before the first row dated at or after `date`
+    /// (`ZMESSAGEDATE`), so the read takes up the window's rows and no older. A chat with no row that recent starts at
+    /// its newest row, as a live tick does. Row ids are not date-ordered after a history sync, so the first row is the
+    /// lowest id among the recent ones: nothing recent can sit below it.
+    func cursor(before date: Date, in chat: WhatsAppChat) throws -> Int64 {
+        try withCopy { db in
+            let msg = try Self.columns("ZWAMESSAGE", db)
+            guard msg.contains("ZCHATSESSION"), msg.contains("ZMESSAGEDATE") else { throw WhatsAppReadError.unreadable }
+            let recent = try db.query("""
+                SELECT MIN(Z_PK) AS first FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1 AND ZMESSAGEDATE >= ?2
+                """, binds: [.int(chat.sessionPk), .real(date.timeIntervalSinceReferenceDate)])
+            if let first = recent.first.flatMap({ Self.int($0["first"]) }) { return max(0, first - 1) }
+            return try db.query("SELECT COALESCE(MAX(Z_PK), 0) AS top FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1",
+                                binds: [.int(chat.sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
+        }
+    }
+
     /// The names WhatsApp itself keeps for a group's members, by member JID (the app's own, never posted with the JID).
     func memberNames(_ chat: WhatsAppChat) throws -> [String: String] {
         try withCopy { db in

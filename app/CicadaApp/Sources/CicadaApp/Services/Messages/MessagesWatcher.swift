@@ -11,7 +11,7 @@ import Observation
 /// every saved sitting. **A refused read** (Full Disk Access revoked) lights the row `blocked` with the browsers' fix.
 @MainActor
 @Observable
-final class MessagesWatcher {
+final class MessagesWatcher: ChatFollowSource {
     nonisolated static let channel = "imessage"
     nonisolated static var messagesFolder: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages", isDirectory: true)
@@ -308,6 +308,54 @@ final class MessagesWatcher {
         await describe()
         await refreshWaiting()
     }
+
+    // MARK: Following a chat (G251)
+
+    /// Every conversation Messages keeps, with the name the app shows for it — the Contacts card's, else the chat's
+    /// own, never a handle — for the follow's own match. Not the picker's list: that one stops at `listLimit`.
+    func followCandidates() async throws -> [ChatFollowCandidate] {
+        var wide = reader
+        wide.listLimit = 50_000
+        let listed: [MessagesConversation]
+        do {
+            listed = try await Task.detached(priority: .utility) { try wide.conversations() }.value
+        } catch {
+            throw ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead("Messages"))
+        }
+        let people = listed.filter { !$0.isGroup && !$0.isSelf }
+        let found = await lookUp(people.map(\.handle))
+        for conversation in people {
+            if let card = found[conversation.handle] { cards[conversation.id] = card }
+        }
+        return listed.map { conversation in
+            ChatFollowCandidate(id: conversation.id, name: postedName(of: conversation),
+                                shown: name(of: conversation), isGroup: conversation.isGroup,
+                                isSelf: conversation.isSelf, lastActivity: conversation.lastActivity)
+        }
+    }
+
+    func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
+
+    /// The backend ticked the conversation for a follow: start its cursor at the read-back's first row (a conversation
+    /// the person had ticked keeps its own, and a cursor already further back stays), then refresh the ticks and read.
+    func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async {
+        let bank = self.bank()
+        if !tickedBefore {
+            let reader = self.reader
+            let target = try? await Task.detached(priority: .userInitiated) { () throws -> Int64? in
+                guard let conversation = try reader.conversations(ids: [chatId]).first else { return nil }
+                return try reader.cursor(before: readsFrom, in: conversation)
+            }.value
+            let stored = defaults.data(forKey: cursorKey(bank, chatId)) == nil ? nil : cursor(bank: bank, id: chatId)
+            if let target,
+               let start = ChatFollowMatcher.startCursor(existing: stored?.rowid, target: target, tickedBefore: false) {
+                save(MessagesCursor(rowid: start, edits: stored?.edits ?? [:]), bank: bank, id: chatId)
+            }
+        }
+        await bankChanged()
+    }
+
+    func ticksChanged() async { await bankChanged() }
 
     // MARK: Reading
 

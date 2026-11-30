@@ -1,0 +1,272 @@
+import Foundation
+import Observation
+
+/// A chat source the follow can find a chat in and start reading (WhatsApp, Messages, Telegram). The conformances live
+/// beside each reader: only the reader knows its own list and its own cursor.
+@MainActor
+protocol ChatFollowSource: AnyObject {
+    /// Every chat on this source with the app's own name for it. Throws `ChatFollowUnavailable` — in words — when the
+    /// list cannot be read now (no access, not installed, not connected).
+    func followCandidates() async throws -> [ChatFollowCandidate]
+    /// Whether the person already ticks this chat (before the follow ticked it).
+    func isTicked(_ chatId: String) -> Bool
+    /// The backend has ticked the chat: start its read-back — a chat the person had not ticked before starts at
+    /// `readsFrom`, one they had keeps its own cursor — then read.
+    func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async
+    /// The ticks moved on the backend (a follow ended): look again, stop reading what is no longer ticked.
+    func ticksChanged() async
+}
+
+/// A chat list that cannot be read now, said in words for the Followed row.
+struct ChatFollowUnavailable: Error, Equatable {
+    let words: String
+}
+
+/// G251 (owner 2026-11-30) — the app's half of "Cicada follows the real chat while a conversation is about one".
+///
+/// **Finding.** Whenever the follow list holds an `approved` request (on launch, on a memory switch, after the inbox
+/// moves, and every few minutes), the app matches the page's names against that source's own chat list (never a
+/// group, never the person's own chat; exact after whitespace and case, never fuzzy). Exactly one chat → the backend
+/// ticks it and the app reads back two weeks (`ChatFollowSource.beginFollow`). None, or several → the backend is told
+/// (`unmatched`) and the Followed list offers "Pick the chat". A request left without a chat is tried again when its
+/// list can be read, at most every `retryNoChat`, never telling the backend a second time.
+///
+/// **Not a Store domain.** `GET /sources/chat-follow` ships no ETag, so the list is held here, in memory, per memory
+/// (a switch empties it), and re-read as above and whenever a page that shows it opens.
+@MainActor
+@Observable
+final class ChatFollowModel {
+    nonisolated static let sourceKeys = ["whatsapp", "imessage", "telegram"]
+    /// The days a follow reads back — the backend's `READ_BACK_DAYS`, the fallback when a row carries no start.
+    nonisolated static let readBackDays = 14
+
+    private(set) var follows: [ChatFollowRow] = []
+    private(set) var allowAll: [String: Bool] = [:]
+    private(set) var loaded = false
+    /// Per source: why its chat list could not be read (an approved request waits on it, in words).
+    private(set) var unavailable: [String: String] = [:]
+    /// The requests being acted on (a find, a stop, a pick).
+    private(set) var working: Set<String> = []
+    /// A request's last refusal, in the backend's own sentence.
+    private(set) var errors: [String: String] = [:]
+    /// The allow-all switch's last failure, per source.
+    private(set) var switchErrors: [String: String] = [:]
+
+    @ObservationIgnored private let api: any ChatFollowAPI
+    @ObservationIgnored private var sources: [String: any ChatFollowSource]
+    @ObservationIgnored private let bank: @MainActor () -> String
+    @ObservationIgnored private let minimumInterval: Duration
+    @ObservationIgnored private let retryNoChat: Duration
+    @ObservationIgnored private let clock: @Sendable () -> Date
+    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
+    @ObservationIgnored private var lastPass: ContinuousClock.Instant?
+    @ObservationIgnored private var lastTried: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var passRunning = false
+    @ObservationIgnored private var passWanted = false
+    @ObservationIgnored private var loop: Task<Void, Never>?
+
+    init(api: any ChatFollowAPI = APIClient.shared, sources: [String: any ChatFollowSource] = [:],
+         bank: @escaping @MainActor () -> String = { "default" }, minimumInterval: Duration = .seconds(180),
+         retryNoChat: Duration = .seconds(1800), clock: @escaping @Sendable () -> Date = { Date() },
+         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        self.api = api
+        self.sources = sources
+        self.bank = bank
+        self.minimumInterval = minimumInterval
+        self.retryNoChat = retryNoChat
+        self.clock = clock
+        self.now = now
+    }
+
+    /// The readers, once they exist (the app builds them beside this model).
+    func attach(_ sources: [String: any ChatFollowSource]) { self.sources = sources }
+
+    // MARK: Lifecycle
+
+    /// On launch: look now, then every few minutes for as long as the app runs.
+    func start() {
+        guard loop == nil else { return }
+        loop = Task { [weak self] in
+            await self?.refresh(gap: .zero)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                guard !Task.isCancelled else { return }
+                await self?.refresh()
+            }
+        }
+    }
+
+    /// Another memory: its own requests, found again from nothing.
+    func bankChanged() async {
+        follows = []
+        allowAll = [:]
+        loaded = false
+        unavailable = [:]
+        errors = [:]
+        lastTried = [:]
+        await refresh(gap: .zero)
+    }
+
+    /// The rows of one source's page, newest first, bar the ones the person said never to.
+    func rows(for source: String) -> [ChatFollowRow] { ChatFollowText.listed(follows, source: source) }
+
+    func isOn(_ source: String) -> Bool { allowAll[source] ?? false }
+
+    // MARK: Reading the list and finding the chats
+
+    /// Read the list and find a chat for every approved request. `gap` is how soon after the last pass another may run:
+    /// the default for the periodic look, a few seconds when the inbox moved, none on launch or a memory switch.
+    func refresh(gap: Duration? = nil) async {
+        if passRunning {
+            passWanted = true   // what changed after the running pass read the list is read by one more
+            return
+        }
+        if let last = lastPass, now() - last < (gap ?? minimumInterval) { return }
+        passRunning = true
+        defer { passRunning = false }
+        repeat {
+            passWanted = false
+            let bank = self.bank()
+            await BankScope.bound(to: bank) { await self.pass(bank: bank) }
+            lastPass = now()
+        } while passWanted
+    }
+
+    private func pass(bank: String) async {
+        guard let answer = try? await api.fetchChatFollow(), self.bank() == bank else { return }
+        await apply(answer)
+        var lists: [String: Result<[ChatFollowCandidate], ChatFollowUnavailable>] = [:]
+        for row in answer.follows where isWaiting(row) {
+            guard let source = sources[row.source] else { continue }
+            let list: Result<[ChatFollowCandidate], ChatFollowUnavailable>
+            if let known = lists[row.source] {
+                list = known
+            } else {
+                list = await candidates(of: source, key: row.source)
+                lists[row.source] = list
+            }
+            guard self.bank() == bank, case .success(let chats) = list else { continue }
+            switch ChatFollowMatcher.match(names: row.names, among: chats) {
+            case .one(let chat): await follow(row, chat)
+            case .none, .several:
+                if row.state == "approved" { await markUnmatched(row) }
+                lastTried[row.key] = now()
+            }
+        }
+    }
+
+    /// An approved request looks for its chat; one that found none is tried again, rarely.
+    private func isWaiting(_ row: ChatFollowRow) -> Bool {
+        switch row.state {
+        case "approved": return true
+        case "no_chat":
+            guard let last = lastTried[row.key] else { return true }
+            return now() - last >= retryNoChat
+        default: return false
+        }
+    }
+
+    private func candidates(of source: any ChatFollowSource, key: String)
+        async -> Result<[ChatFollowCandidate], ChatFollowUnavailable> {
+        do {
+            let chats = try await source.followCandidates()
+            unavailable[key] = nil
+            return .success(chats)
+        } catch let error as ChatFollowUnavailable {
+            unavailable[key] = error.words
+            return .failure(error)
+        } catch {
+            let words = Copy.ChatFollow.cannotRead(Self.label(key))
+            unavailable[key] = words
+            return .failure(ChatFollowUnavailable(words: words))
+        }
+    }
+
+    private func markUnmatched(_ row: ChatFollowRow) async {
+        guard let answer = try? await api.followUnmatched(key: row.key) else { return }
+        await apply(answer)
+    }
+
+    /// Tick the chat at the backend, then read back from the day the answer names.
+    private func follow(_ row: ChatFollowRow, _ chat: ChatFollowCandidate) async {
+        guard let source = sources[row.source] else { return }
+        working.insert(row.key)
+        defer { working.remove(row.key) }
+        let tickedBefore = source.isTicked(chat.id)
+        do {
+            let answer = try await api.followChat(key: row.key, id: chat.id, name: chat.name.isEmpty ? nil : chat.name)
+            errors[row.key] = nil
+            await apply(answer, ticksChangedFor: [])
+            let since = answer.follows.first { $0.key == row.key }?.readsFrom
+            let readsFrom = ChatFollowText.date(since)
+                ?? clock().addingTimeInterval(-Double(Self.readBackDays) * 86_400)
+            await source.beginFollow(chatId: chat.id, readsFrom: readsFrom, tickedBefore: tickedBefore)
+        } catch {
+            errors[row.key] = Copy.Chats.failure(error)
+        }
+    }
+
+    // MARK: The person's acts
+
+    /// The person's Stop: what was read stays.
+    func stop(_ row: ChatFollowRow) async {
+        working.insert(row.key)
+        defer { working.remove(row.key) }
+        do {
+            let answer = try await api.stopFollow(key: row.key)
+            errors[row.key] = nil
+            await apply(answer, ticksChangedFor: [row.source])
+        } catch {
+            errors[row.key] = Copy.Chats.failure(error)
+        }
+    }
+
+    /// The chats "Pick the chat" offers: the ones that matched when several did, else every one-to-one chat.
+    func pickList(for row: ChatFollowRow) async -> Result<[ChatFollowCandidate], ChatFollowUnavailable> {
+        guard let source = sources[row.source] else {
+            return .failure(ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(row.label)))
+        }
+        switch await candidates(of: source, key: row.source) {
+        case .success(let chats): return .success(ChatFollowMatcher.pickList(names: row.names, among: chats))
+        case .failure(let error): return .failure(error)
+        }
+    }
+
+    /// The person picked the chat.
+    func pick(_ row: ChatFollowRow, _ chat: ChatFollowCandidate) async { await follow(row, chat) }
+
+    func setAllowAll(source: String, on: Bool) async {
+        do {
+            let answer = try await api.setFollowAllowAll(source: source, on: on)
+            switchErrors[source] = nil
+            await apply(answer, ticksChangedFor: [])
+            // A switch turned on approves nothing already asked; what a later conversation raises is found at once.
+            await refresh(gap: .zero)
+        } catch {
+            switchErrors[source] = Copy.Chats.failure(error)
+        }
+    }
+
+    // MARK: The answer
+
+    /// Keep the answer. A follow that ended since the last one (quiet for a week, unticked elsewhere) moved the
+    /// backend's ticks, so its source looks at them again — or the person's own Stop says which source to.
+    private func apply(_ answer: ChatFollowAnswer, ticksChangedFor stopped: Set<String> = []) async {
+        var moved = stopped
+        for row in answer.follows where row.state == "stopped" {
+            if follows.first(where: { $0.key == row.key })?.state == "following" { moved.insert(row.source) }
+        }
+        follows = answer.follows
+        allowAll = answer.allowAll
+        loaded = true
+        for key in moved { await sources[key]?.ticksChanged() }
+    }
+
+    static func label(_ source: String) -> String {
+        switch source {
+        case "whatsapp": Copy.Chats.whatsAppTitle
+        case "telegram": Copy.Chats.telegramTitle
+        default: "Messages"
+        }
+    }
+}

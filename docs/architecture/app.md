@@ -1280,6 +1280,31 @@ each with *Read history* and the tick; ticking opens a system alert (*Did they a
 per-chat sentence with the chat's name — *They agreed* ticks, Cancel doesn't — and unticking withdraws it; *Disconnect* (a
 text button beside the sheet's one *Done*) ends the session at Telegram.
 
+**The chats Cicada follows (G251, owner 2026-11-30; backend in `capture-and-sleep.md`).** The app does the finding, because
+only it holds the chat lists (the G179 rail). `ChatFollowModel` (environment; not a Store domain — `GET /sources/chat-follow`
+ships no ETag — so it holds the list in memory per memory and re-reads it on launch, on a memory switch, when the inbox's
+count moves (at most every 10 s), when a chat page opens, and every 5 minutes at most every 3) takes each `approved` request
+and matches its `names` (the page's title and aliases) against that source's own list through `ChatFollowSource`, which
+`WhatsAppWatcher`, `MessagesWatcher` and `TelegramChats` conform to: the name the app shows (the Contacts card's, else the
+chat's own — a chat known only by its number has no name and never matches), over every chat the store keeps, not the
+picker's capped list. `ChatFollowMatcher`: one-to-one chats only (never a group, a bot or the person's own chat), exact after
+whitespace, case and composed-letter folding, never fuzzy. One match → `POST …/chat`; none or several → `POST …/unmatched`
+once, the row reads "Couldn't find one chat", and a request without a chat is looked for again at most every 30 minutes without
+telling the backend twice. A list that cannot be read (no access, not installed, Telegram not connected) tells the backend
+nothing: the row says so in words. **Read-back:** `WhatsAppReader.cursor(before:in:)` and `MessagesReader.cursor(before:in:)`
+give the cursor just before the lowest row id dated at or after `readsFrom` (ids are not date-ordered after a history sync),
+or the newest row when nothing is that recent; a chat the person had ticked keeps its own cursor, never moved, and a stale
+cursor from a past tick is brought back to the window, never forward past it (`ChatFollowMatcher.startCursor`). Telegram needs
+nothing in the app: the backend reads its history. A follow the backend ended (quiet, unticked) makes its reader look at the
+ticks again. **The Followed section** (`ChatFollowSection`, on the WhatsApp, Messages and Telegram pages above the chats;
+DR-81, DR-34, DR-40, DR-47, DR-59, DR-7, DR-9): one row per request that is not *never* — going-on first — with the person,
+the state in words, why (said, pasted or an agent's reason, plus "See the conversation" opening the Reader on the episode),
+since when, messages read and the newest, **Stop** while following, waiting or unmatched, and **Pick the chat** when unmatched
+(`ChatFollowPicker`: the chats that matched when several did, else every one-to-one chat, with the search). Five rows, then
+"All N" in a sheet. Stopped rows say why: you stopped it, quiet for a week, you unticked the chat. **Allow all:** WhatsApp and
+Messages each have a switch off by default (`SourceWayIn`, warning glyph), worded as dangerous; turning it on asks first in a
+confirmation; Telegram has none and says why in one line.
+
 **Ask why (G191).** When the bookmark watch's own file event starts a sync (`BookmarkSyncSignal.live`, a task-local
 the watcher sets; a catch-up, Sync now, Turn on or folder import is never live) and the result has exactly one fresh
 bookmark, `SaveWhyPolicy` asks "What made you save this?" — unless the switch is off, the channel's sync was a first

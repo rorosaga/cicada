@@ -27,7 +27,7 @@ import Observation
 /// size or modification time moved since the last pass began (`WhatsAppReader.signature`).
 @MainActor
 @Observable
-final class WhatsAppWatcher {
+final class WhatsAppWatcher: ChatFollowSource {
     nonisolated static let channel = "whatsapp"
     nonisolated static let source = "whatsapp"
 
@@ -368,6 +368,55 @@ final class WhatsAppWatcher {
             for (id, data) in changed { postedPhotos[id] = data?.hashValue ?? 0 }
         }
     }
+
+    // MARK: Following a chat (G251)
+
+    /// Every one-to-one and group chat WhatsApp keeps, with the name the app shows for it — the Contacts card's, else
+    /// WhatsApp's own, never a number — for the follow's own match. Not the picker's list: that one stops at
+    /// `listLimit`, and a chat the person follows may rank below it.
+    func followCandidates() async throws -> [ChatFollowCandidate] {
+        var wide = reader
+        wide.listLimit = 50_000
+        let listed: [WhatsAppChat]
+        do {
+            listed = try await Task.detached(priority: .utility) {
+                try wide.checkAccess()
+                return try wide.chats(lids: wide.lidAccounts())
+            }.value
+        } catch {
+            throw ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(Copy.Chats.whatsAppTitle))
+        }
+        let found = await lookUp(listed.filter { !$0.isSelf }.compactMap(\.phoneHandle))
+        for chat in listed {
+            if let handle = chat.phoneHandle, let card = found[handle] { cards[chat.id] = card }
+        }
+        return listed.map { chat in
+            ChatFollowCandidate(id: chat.id, name: postedName(of: chat), shown: name(of: chat), isGroup: chat.group,
+                                isSelf: chat.isSelf, lastActivity: chat.lastActivity)
+        }
+    }
+
+    func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
+
+    /// The backend ticked the chat for a follow: start its cursor at the read-back's first row (a chat the person had
+    /// ticked keeps its own, and a cursor already further back stays), then refresh the ticks and read.
+    func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async {
+        let bank = self.bank()
+        if !tickedBefore {
+            let reader = self.reader
+            let target = try? await Task.detached(priority: .userInitiated) { () throws -> Int64? in
+                guard let chat = try reader.chats(ids: [chatId]).first else { return nil }
+                return try reader.cursor(before: readsFrom, in: chat)
+            }.value
+            if let target, let start = ChatFollowMatcher.startCursor(existing: cursor(bank: bank, id: chatId),
+                                                                    target: target, tickedBefore: false) {
+                save(start, bank: bank, id: chatId)
+            }
+        }
+        await bankChanged()
+    }
+
+    func ticksChanged() async { await bankChanged() }
 
     // MARK: Watching
 
