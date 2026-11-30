@@ -126,6 +126,9 @@ def via_of(raw: str | None) -> str | None:
     return text
 
 
+#: The ``via`` of a reason sent with the save from a paired, capture-only phone (G91): set by the route from the
+#: token's kind, never by the client.
+VIA_PHONE = "phone"
 #: The commit trigger.
 TRIGGER = "user/saved_why"
 WRITER = "saved-why"
@@ -271,9 +274,11 @@ MAX_CLIENT_AGE = timedelta(hours=24)
 CLIENT_SKEW = timedelta(seconds=60)
 
 
-def client_at(raw: str | None, *, now: datetime | None = None) -> str | None:
+def client_at(raw: str | None, *, now: datetime | None = None,
+              max_age: timedelta | None = MAX_CLIENT_AGE) -> str | None:
     """The answer's time as the app recorded it (aware UTC ISO, seconds), or ``None`` when the client sent none.
-    :class:`SavedWhyError` (422) for a naive, unparseable, future or over-a-day-old value — never guessed."""
+    :class:`SavedWhyError` (422) for a naive, unparseable, future or over-a-day-old value — never guessed.
+    ``max_age=None`` is the phone's save (G91): its outbox never expires, so a reason said days ago is still its own."""
     if raw is None or not str(raw).strip():
         return None
     text = str(raw).strip()
@@ -289,7 +294,7 @@ def client_at(raw: str | None, *, now: datetime | None = None) -> str | None:
     dt = dt.astimezone(timezone.utc).replace(microsecond=0)
     if dt > now + CLIENT_SKEW:
         raise SavedWhyError(422, "`at` is in the future")
-    if now - dt > MAX_CLIENT_AGE:
+    if max_age is not None and now - dt > max_age:
         raise SavedWhyError(422, "`at` is more than a day old")
     return dt.isoformat()
 
