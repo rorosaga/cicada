@@ -1758,7 +1758,7 @@ and the answer is posted with `via` the site's origin. **A save made while Sleep
 is held** (`SiteSaveOutbox`, per Mac, one per post, outside every bank, up to a day), stored when the writing flag goes false
 (`retryHeld`) and asked about only if its moment is still within five minutes — a stale one is stored and never asked
 late; taking the post off again before it landed drops it. An unsave goes to `POST /sources/site-unsave`: never asked
-about, the save stays and shows "no longer on …" (`leftBrowser`; ruling 85: `unsavedAt` on the row, for the card's
+about, the save stays and shows "no longer on …" (`leftBrowser`; ruling 87: `unsavedAt` on the row, for the card's
 "Unsaved" badge). When the notch still asks about that very post and the person has not touched the panel, the
 question leaves (`SaveWhyCenter.withdrawAsk`); a touched panel stays, as always. Logs (`site-save`) hold an outcome word, what
 settled it and milliseconds, never a link or a label.

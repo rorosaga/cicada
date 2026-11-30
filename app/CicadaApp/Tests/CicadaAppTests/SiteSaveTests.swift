@@ -558,7 +558,7 @@ final class SiteSaveTests: XCTestCase {
         XCTAssertTrue(dropped.siteOutbox.entries.isEmpty)
     }
 
-    /// Ruling 85 (owner 2026-11-30): the post was bookmarked, the notch asked, and it was unbookmarked a moment later.
+    /// Ruling 87 (owner 2026-11-30): the post was bookmarked, the notch asked, and it was unbookmarked a moment later.
     /// The question has no save to be about, so an untouched panel leaves. A second save is asked about again.
     @MainActor
     func testAnUnsaveRightAfterTheSaveTakesTheUntouchedQuestionAway() async {

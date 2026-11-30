@@ -2086,7 +2086,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             dated += int(bool(posted))
         else:
             duplicates += 1
-            # Ruling 85: the list shows it, so a save held as taken off the list is on it again.
+            # Ruling 87: the list shows it, so a save held as taken off the list is on it again.
             if res.episode_id and site_saves.clear_left(memory_path / "episodes" / f"{res.episode_id}.md"):
                 resaved += 1
                 back = True
@@ -2136,7 +2136,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     relinked = sum(1 for path in linked if path.startswith("episodes/"))   # a save given its link is news of the list
     saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked + resaved,
                      continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
-    # Ruling 85: a save this list should have shown and did not is off the list (taken off on a phone, another
+    # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
     # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
     unsaved_now, unsaved_doubt = ([], 0) if (folder_name or p.bounded) else _mark_gone_saves(
         memory_path, key, p, whole=at_end)
@@ -2190,7 +2190,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
 
 
 def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool) -> tuple[list[str], int]:
-    """Ruling 85: the saves of this list the open pass shows are off it (``unsaved_lists.gone``) are marked so, each
+    """Ruling 87: the saves of this list the open pass shows are off it (``unsaved_lists.gone``) are marked so, each
     under its episode's lock: one no model read leaves the queue and the pile, one already read keeps what was learned
     and carries the mark. Returns ``(paths, held_back)``: the episodes that changed, for the read's own commit, and how
     many looked gone but were too many for one read to settle. Never raises."""
@@ -2391,7 +2391,7 @@ SUBSTACK_LIST_SLEEPING = ("Not recorded: Cicada is consolidating memory right no
 def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list, folder: str | None = None,
                     whole: bool = False) -> tuple[list[str], list[str], str, int]:
     """Saved posts: each a save where saved links go (ruling 30; read by Sleep since ruling 80), under ``substack-saved``. The liked list
-    is the same write under its own folder (ROR-138). Ruling 85: a post held as off the list that the list shows is on
+    is the same write under its own folder (ROR-138). Ruling 87: a post held as off the list that the list shows is on
     it again; with ``whole`` (this one call holds the whole list) a save of this list it does not show is off it."""
     from api.services import media_ingestor, site_saves, substack, substack_lists, unsaved_lists
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
@@ -2594,7 +2594,7 @@ def record_substack_list(ctx: ToolContext, list_name: str, outcome: str, items=N
                      "Cicada takes in a day. Nothing was saved; the list is offered again tomorrow.", code="refused")
     if ctx.sleep_answer:
         return SUBSTACK_LIST_SLEEPING
-    # Ruling 85: `reached_end` says this one call holds the whole list, so a save it does not show is off the list.
+    # Ruling 87: `reached_end` says this one call holds the whole list, so a save it does not show is off the list.
     whole = _truthy(reached_end)
     writer = {"saved": lambda c, m, r: _substack_saved(c, m, r, whole=whole),
               "liked": lambda c, m, r: _substack_saved(c, m, r, folder=substack_lists.FOLDER_LIKED, whole=whole),

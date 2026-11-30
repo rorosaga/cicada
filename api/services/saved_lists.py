@@ -573,7 +573,7 @@ PASS_SHOWN_MAX = 5000
 
 
 def pass_seen(memory_path: Path, key: str) -> dict:
-    """The open pass's own record (ruling 85): ``shown`` (the ids of the saves its calls showed, in order),
+    """The open pass's own record (ruling 87): ``shown`` (the ids of the saves its calls showed, in order),
     ``started``, ``from_top`` (its first call began at the top of the list) and ``shown_cut``. ``{}`` with none."""
     held = last(memory_path, key).get("pass")
     return dict(held) if isinstance(held, dict) else {}
@@ -602,7 +602,7 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
     ``failed``: the second in a row on one site pauses it (:data:`FAILED_PAUSE`), the way a login wall does; any read of
     the site, or the person's turning a list on, ends the count.
 
-    ``shown`` (ruling 85, a ``read``): the ids of the saves this call's rows are, kept on the pass so its last call
+    ``shown`` (ruling 87, a ``read``): the ids of the saves this call's rows are, kept on the pass so its last call
     can tell which saves the list no longer shows (``unsaved_lists``); ``from_top`` says a new pass began at the top
     of the list. Ids only, in this machine state, gone with the pass."""
     moment = _now(now)

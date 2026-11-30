@@ -466,7 +466,7 @@ async def sync_bookmarks(
             bookmark_seen.write_channel_seen(memory_path, channel, at=at, **wanted)
             seen_touched = True
 
-    # Ruling 85: a bookmark gone from every browser that held it is a save off its list; one back in a browser is on it.
+    # Ruling 87: a bookmark gone from every browser that held it is a save off its list; one back in a browser is on it.
     unsaved_paths = _settle_unsaved(memory_path) if seen_touched else []
     if retired_paths or seen_touched or revived_paths or unsaved_paths:
         await _commit_removals(memory_path, retired_paths, seen_touched, revived_paths, unsaved_paths)
@@ -660,7 +660,7 @@ def _revive(memory_path: Path, resaved: list[dict[str, Any]]) -> list[str]:
 
 
 def _settle_unsaved(memory_path: Path) -> list[str]:
-    """Ruling 85 (owner 2026-11-30: "unsaves must be captured"): what the seen-set's ``left`` map says, carried onto the
+    """Ruling 87 (owner 2026-11-30: "unsaves must be captured"): what the seen-set's ``left`` map says, carried onto the
     bookmark's own save. A link no browser holds any more (it left each one that had it) is marked as every unsave is
     (``site_saves.mark_left``, with the moment it left the last of them): unread, it leaves the queue and the pile;
     read, it keeps what was learned. A link back in a browser loses the mark and waits again where it waited. Only a
@@ -720,7 +720,7 @@ async def _commit_removals(memory_path: Path, retired_paths: list[str], seen_tou
                    | ({"sources/bookmark_seen.json"} if seen_touched else set()))
     # G191 v3: a removed bookmark saved again is active again — bookkeeping the browser's file proved, no model.
     lines = [f"{p}: updated (trigger: sync/bookmark_resave)" for p in sorted(revived_paths)]
-    # Ruling 85: a bookmark gone from every browser (or back in one) says so on its own save.
+    # Ruling 87: a bookmark gone from every browser (or back in one) says so on its own save.
     lines += [f"{p}: updated (trigger: sync/bookmark_left)" for p in unsaved_paths]
     # G191 v4: a bookmark leaving the browser is a status on the seen-set, not a question.
     lines += [f"{p}: removed (trigger: sync/bookmark_left)" for p in retired]

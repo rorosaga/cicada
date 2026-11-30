@@ -994,7 +994,7 @@ def revise_section(path: Path, heading: str, build, *, writer: str, bank: str | 
         if new_body == body and fm == before_fm:
             return False
         if new_body != body and fm.get("processed_by") != history_index.UNSAVED_BY:
-            # Ruling 85: a save taken off its list unread stays out of the queue whatever is written on it since.
+            # Ruling 87: a save taken off its list unread stays out of the queue whatever is written on it since.
             fm["processed"] = False
             # G114 R6: `processed_by` is written only beside `processed: true`.
             fm.pop("processed_by", None)

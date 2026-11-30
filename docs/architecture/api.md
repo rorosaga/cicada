@@ -1420,7 +1420,7 @@ from a platform's list Sleep reads it (ruling 80), and `POST /sources/saved-why`
 person's own words to it. Answers `{status: created|duplicate, url, title, origin, episodeId,
 mediaEntityId, addedAt, folders, reason}`. **Unsave** takes the same body and removes nothing: the save's episode
 gains `left_site_at`, served as one more `leftBrowser` entry named for the site and as `unsavedAt`, cleared when the
-post is saved again; `{status: marked|unchanged|unknown, url}`. **Ruling 85 (2026-11-30):** a save no model has read
+post is saved again; `{status: marked|unchanged|unknown, url}`. **Ruling 87 (2026-11-30):** a save no model has read
 is withdrawn by the same write (`processed_by: unsaved`, `unsaved_from: waiting|pile`: out of the queue and the pile,
 never read, nothing deleted) and put back where it waited when saved again; one already read keeps what it taught.
 `unsavedAt` (ISO instant, null while kept; shape `unsaved-1`) is one field for every source, on `/sources` rows and

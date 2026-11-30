@@ -403,7 +403,7 @@ def upsert(memory_path: Path, repo: Repo, idx: dict, *, origin: str, starred: bo
     was = (fm.get(GITHUB_KEY) or {}).get("full_name") if isinstance(fm.get(GITHUB_KEY), dict) else None
     changed |= _merge_block(fm, repo, starred=starred, starred_at=starred_at, added=added, owned=owned)
     if starred and status != "created":
-        paths += _star_left(memory_path, fm, False)   # ruling 85: starred again (or still): the save is on its list
+        paths += _star_left(memory_path, fm, False)   # ruling 87: starred again (or still): the save is on its list
     if status != "created":
         # ROR-122: GitHub's id found the page across a rename; its name follows the repository's newest one.
         changed |= source_names.apply(fm, "github", repo.full_name, day=date.today().isoformat(), was=was,
@@ -419,7 +419,7 @@ def upsert(memory_path: Path, repo: Repo, idx: dict, *, origin: str, starred: bo
 
 
 def _star_left(memory_path: Path, fm: dict, left: bool) -> list[str]:
-    """Ruling 85: a repository no longer starred is a save off its list, and one starred again is on it. The star's
+    """Ruling 87: a repository no longer starred is a save off its list, and one starred again is on it. The star's
     own save (the page's episode of origin ``github-starred``) carries the mark every unsave leaves
     (``site_saves.mark_left``): unread, it leaves the queue and the pile; read, it keeps what was learned. Returns the
     episode paths that changed. A repository the person owns or added by hand has no such save and is left."""
@@ -478,7 +478,7 @@ def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, logi
                 parsed = markdown_parser.parse(page)
                 block = parsed.frontmatter.get(GITHUB_KEY) or {}
                 if not block.get("starred"):
-                    if block.get("unstarred_on"):   # unstarred before ruling 85: its save says so too, once
+                    if block.get("unstarred_on"):   # unstarred before ruling 87: its save says so too, once
                         out["paths"] += _star_left(memory_path, parsed.frontmatter, True)
                     continue
                 block = {**block, "starred": False, "unstarred_on": date.today().isoformat()}

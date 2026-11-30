@@ -1711,7 +1711,7 @@ class EpisodeText(CamelModel):
     #: save, an imported conversation. Null when the two are the same day or two, and for an episode from before the
     #: ruling (unknown) and a page.
     received_at: Optional[str] = None
-    #: Ruling 85: since when a save is off the list it was saved on (ISO instant); null while kept, and for no save.
+    #: Ruling 87: since when a save is off the list it was saved on (ISO instant); null while kept, and for no save.
     unsaved_at: Optional[str] = None
     harness: Optional[str] = None
     origin: Optional[str] = None
@@ -5431,7 +5431,7 @@ class MediaSourceItem(CamelModel):
     # the sync instant that first saw it gone (`bookmark_seen` `left`). Cicada keeps the bookmark; this is its status.
     # Empty while every browser that had it still does, and for a link no browser synced.
     left_browser: list["BookmarkLeft"] = []
-    # Ruling 85 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave on
+    # Ruling 87 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave on
     # the site, an unstar, a bookmark gone from every browser), as an ISO instant with its zone; null while it is
     # kept. One field for every source: a card draws "Unsaved" and the day from it. Saving it again clears it.
     unsaved_at: Optional[str] = None

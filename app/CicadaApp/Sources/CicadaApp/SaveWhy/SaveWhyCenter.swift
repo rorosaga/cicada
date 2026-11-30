@@ -811,7 +811,7 @@ final class SaveWhyCenter {
         try? await api.unsaveSiteItem(site: item.site, url: item.url)
     }
 
-    /// Ruling 85 (owner 2026-11-30: "unsaves must be captured") — the person took the post off their list while the
+    /// Ruling 87 (owner 2026-11-30: "unsaves must be captured") — the person took the post off their list while the
     /// notch still asked what made them save it. The question has no save to be about any more, so a panel they have
     /// not touched leaves; one they touched stays, as always (only the person closes what they started answering).
     private func withdrawAsk(about urls: [String]) {

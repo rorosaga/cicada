@@ -1,4 +1,4 @@
-"""Which saves a re-read of a saved list no longer shows (ruling 85, owner 2026-11-30: "unsaves must be captured").
+"""Which saves a re-read of a saved list no longer shows (ruling 87, owner 2026-11-30: "unsaves must be captured").
 
 The notch sees an unsave only on the page it happens on, on this Mac. A post taken off a list anywhere else (a phone,
 another browser, a page whose control is not noticed) is found here, the next time the person's agent reads that list

@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from api.services import episode_scrub, episode_staging, history_index, saved_lists
 
-#: The episode key an unsave leaves: when the person took the post off their list on the site (ruling 85: one key for
+#: The episode key an unsave leaves: when the person took the post off their list on the site (ruling 87: one key for
 #: every source, ``history_index.UNSAVED_KEY``).
 LEFT_KEY = history_index.UNSAVED_KEY
 #: The post's own words, as its page showed them to the person: a short preview, never the person's words.
@@ -125,14 +125,14 @@ def _set_left(path: Path, at: str | None) -> bool:
             if held is None:
                 return False
             fm.pop(LEFT_KEY, None)
-            history_index.put_back(fm)   # ruling 85: withdrawn unread, it waits again where it waited
+            history_index.put_back(fm)   # ruling 87: withdrawn unread, it waits again where it waited
             return True
         if held is not None:
             # Already off the list: the moment it left stands (a second click is not a later leaving). One marked
-            # before ruling 85 and still waiting leaves the queue now.
+            # before ruling 87 and still waiting leaves the queue now.
             return history_index.withdraw(fm)
         fm[LEFT_KEY] = at
-        history_index.withdraw(fm)       # ruling 85: not read yet, so never read
+        history_index.withdraw(fm)       # ruling 87: not read yet, so never read
         return True
 
     return episode_staging.amend_frontmatter(path, edit)

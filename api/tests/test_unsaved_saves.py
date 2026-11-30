@@ -1,4 +1,4 @@
-"""Ruling 85 (owner 2026-11-30: "unsaves must be captured") — a save taken off the list it was saved on. Before any
+"""Ruling 87 (owner 2026-11-30: "unsaves must be captured") — a save taken off the list it was saved on. Before any
 model read it, it leaves the queue and the pile and is never read; after, it keeps what was learned and carries the
 mark with its date; saved again, it is back as it was. Noticed by the notch (``site-unsave``), by a re-read of the
 site's list, by the bookmark sync and by the stars sync. Synthetic posts and links only."""

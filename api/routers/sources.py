@@ -1042,7 +1042,7 @@ def land_held_saves_soon(settings: Settings, *, delay_s: float = 0.0) -> bool:
 
 
 async def withdraw_unsaved_saves(settings: Settings) -> int:
-    """Ruling 85 — a save that carries the unsaved mark and still waits for Sleep leaves the queue now
+    """Ruling 87 — a save that carries the unsaved mark and still waits for Sleep leaves the queue now
     (``history_index.withdraw_unsaved``): one marked before that rule, so the person does not see it wait until the
     night's own sweep. Committed alone as Cicada's bookkeeping. Raises :class:`SleepWriting` while Sleep holds the pages
     (its drain's start does the same sweep). A demo bank and a replica do nothing. Returns how many it withdrew."""
@@ -1475,7 +1475,7 @@ def _left_site(fm: dict) -> list[BookmarkLeft]:
     at = site_saves.left_at(fm)
     origin = str(fm.get("origin") or "")
     if not at or origin.endswith("-bookmark"):
-        return []   # ruling 85: a bookmark's own save carries the mark too; its browser's entry already says it
+        return []   # ruling 87: a bookmark's own save carries the mark too; its browser's entry already says it
     name = next((platform.name for platform in saved_lists.PLATFORMS.values() if platform.origin and platform.origin == origin),
                 "GitHub" if origin == "github-starred" else origin)
     return [BookmarkLeft(browser=name, channel=origin, since=at)]
@@ -1509,7 +1509,7 @@ def _capture_thumbs(memory_path: Path) -> dict[str, str]:
 #: answer's `before` (2026-11-23: the words an edit replaced, for the app's history); `site-key-2`: `siteKey` is the
 #: link's own host, not its registrable domain (owner 2026-11-23); `save-folders-1` added `saveFolders` and
 #: `folderWhy` (G221: the site's folders a save is filed in and the reasons they carry).
-#: `unsaved-1` added `unsavedAt` (ruling 85) and halves an unsaved save's `relevance`.
+#: `unsaved-1` added `unsavedAt` (ruling 87) and halves an unsaved save's `relevance`.
 SHAPE = "site-key-2+save-folders-1+unsaved-1"
 
 
@@ -1645,7 +1645,7 @@ async def list_sources(
                     tags = fm.get("tags") or []
                     relevance = media_ingestor.compute_relevance(fm)
                     if history_index.unsaved_at(episode_fm.get(str(entry.get("episode_id") or "")) or {}):
-                        # Ruling 85: off the list it was saved on, it ranks at a share of what a kept save would.
+                        # Ruling 87: off the list it was saved on, it ranks at a share of what a kept save would.
                         relevance *= history_index.UNSAVED_WEIGHT
                     pr = fm.get("personal_relevance")
                     personal_relevance = pr if isinstance(pr, str) and pr else None

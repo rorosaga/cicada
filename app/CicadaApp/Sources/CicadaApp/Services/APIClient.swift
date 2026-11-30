@@ -290,7 +290,7 @@ struct MediaFeedItem: Codable, Identifiable {
     /// G191 v4 — the browsers this bookmark has left (one per browser whose file no longer holds it, with since when).
     /// Cicada keeps the bookmark; this is its status. Empty from an older backend.
     var leftBrowser: [BookmarkLeft] = []
-    /// Ruling 85 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave
+    /// Ruling 87 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave
     /// on the site, an unstar, a bookmark gone from every browser): an ISO instant, nil while it is kept and from an
     /// older backend. One field for every source; a card draws "Unsaved" and the day from it.
     var unsavedAt: String? = nil
