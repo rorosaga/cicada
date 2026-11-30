@@ -22,6 +22,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from api.services import machine_state
+
 from api.services import engine_errors
 
 #: Why a drain stopped before it read everything it froze. ``reserve`` is the
@@ -144,6 +146,8 @@ class DrainState:
     first_run: bool = False                               # no earlier Sleep commit in this bank
     calls: int = 0                                        # engine calls made in this run; never decreases
     started_mono: float = field(default_factory=time.monotonic)
+    # G243: where the two machine clocks stood when this leg began, so the record can say how long the machine slept.
+    leg_mark: object = field(default_factory=machine_state.mark)
     paused_ms: int = 0                                    # time spent paused before this leg (carried across Continue)
     filed_ids: set[str] = field(default_factory=set)
     requeued_ids: set[str] = field(default_factory=set)   # read but not filed: failed, or stopped by the reserve

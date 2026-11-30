@@ -4010,6 +4010,10 @@ class SleepRunRef(CamelModel):
     sensitive: Optional[SleepRunSensitive] = None
     #: A scheduled run that stood in for a time the Mac slept or was off through: that time (aware ISO). Owner 2026-10-19.
     catch_up_for: Optional[str] = None
+    #: G243: how long the machine slept while this run read (0 on a run that never stalled), and what Caffeinate's hold
+    #: did: ``{held: bool, blocked: state?, released: reason?}`` (enums; ``keep_awake``). None when the switch was off.
+    slept_ms: int = 0
+    awake: Optional[dict] = None
     # Owner 2026-10-26 (the run card): the run's whole figures, joined at read from its batches' `sleep_run` ledger
     # rows (pages made and changed), its summary (questions) and every call tagged with its run (usage, models).
     # `None` when not recorded (telemetry off), never zero.

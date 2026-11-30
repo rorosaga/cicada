@@ -80,6 +80,20 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
 
     base = prev.get("corrections") if state == "running" else prev.get("corrections_base")
     corrections = corrections_record.merge(base, getattr(ds, "corrections", None))
+    # G243: how long the machine slept while this run read (a stalled night explains itself), summed over its legs,
+    # and what Caffeinate's hold did. `slept_base` is what earlier legs slept, fixed when a leg begins.
+    slept_base = int(prev.get("slept_ms") or 0) if state == "running" else int(prev.get("slept_base") or 0)
+    slept_ms, awake = slept_base, prev.get("awake")
+    try:
+        from api.services import keep_awake, machine_state
+
+        slept_ms += int(machine_state.slept_s(getattr(ds, "leg_mark", None)) * 1000)
+        note = keep_awake.run_note(prev.get("started_at") or now)
+        if note:
+            awake = {**(awake if isinstance(awake, dict) else {}), **{k: v for k, v in note.items() if v is not None}}
+            awake["held"] = bool(note["held"] or (prev.get("awake") or {}).get("held"))
+    except Exception:  # noqa: BLE001 - the record never fails a run
+        pass
     summary = {
         "id": ds.drain_id,
         "started_by": ds.started_by,
@@ -102,6 +116,9 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
         # The scheduled time a catch-up run stood in for (aware ISO); a Continue's new leg keeps the first leg's.
         "catch_up_for": getattr(ds, "catch_up_for", None) or prev.get("catch_up_for"),
         "sensitive": sensitive,
+        "slept_ms": slept_ms,
+        "slept_base": slept_base,
+        **({"awake": awake} if awake else {}),
         "replaced_ids": replaced,
         "corrections": corrections,
         "corrections_base": base,
@@ -207,4 +224,6 @@ def to_run_ref(summary: dict) -> dict:
         "read_ms": int(summary.get("read_ms") or 0), "paused_ms": int(summary.get("paused_ms") or 0),
         "catch_up_for": summary.get("catch_up_for"),
         "sensitive": sensitive_block(summary),
+        "slept_ms": int(summary.get("slept_ms") or 0),
+        "awake": summary.get("awake") if isinstance(summary.get("awake"), dict) else None,
     }
