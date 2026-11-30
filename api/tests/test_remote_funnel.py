@@ -984,7 +984,7 @@ def stranger(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path", [
     "/", "/healthz", "/graph", "/entities", "/inbox", "/docs", "/redoc", "/openapi.json", "/remote/status",
     "/remote/funnel", "/remote/connectors", "/remote/oauth/requests", "/devices", "/devices/reach", "/sync/status",
-    "/tools/call", "/capture/mine",
+    "/tools/call", "/capture/mine", "/capture/queue",
 ])
 def test_no_backend_route_is_there(stranger, path):
     assert stranger.get(path).status_code == 404
