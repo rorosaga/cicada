@@ -78,6 +78,7 @@ NO_BANK_WRITE = frozenset({
     # 2026-11-30: a device says what it runs and holds — `$CICADA_HOME/sync`, never a bank.
     ("POST", "/devices/me/report"),
     ("POST", "/devices/{device_id}/update"),
+    ("POST", "/devices/setup/check"),
     # G132 phase 1 B: this computer's own copy and its restart — `$CICADA_HOME` and `banks.yaml`, never a bank's pages;
     # right after a restart the app may still name the bank it had open (review of #567).
     ("PUT", "/sync/replica"),
