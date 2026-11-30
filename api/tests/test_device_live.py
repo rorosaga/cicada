@@ -163,8 +163,13 @@ def test_a_relay_carried_request_is_heard(server):
         class state:
             pass
 
+    from api.services import device_context
+
     assert device_tokens.store().get(device["id"]) is not None
-    auth._admit_relay_device(_Req(), device["id"])
+    try:
+        auth._admit_relay_device(_Req(), device["id"])
+    finally:
+        device_context.bind(None)   # the admission binds the device for its request; never leak it into later tests
     assert device_live.heard_at(device["id"]) is not None
 
 

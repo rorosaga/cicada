@@ -537,6 +537,36 @@ def _announce(seq: int | None, *, force: bool = False) -> None:
                 _announce(seq, force=True)    # the new list, at once rather than at the next minute
         except Exception:  # noqa: BLE001 — Check again is never worth a missed catch-up
             pass
+        if _take_keys(answer):
+            _announce(seq, force=True)        # the new hints, at once
+
+
+def _take_keys(answer) -> bool:
+    """2026-11-30: the person changed this computer's API keys on the main machine. Ask for the changes with this
+    copy's own token (``POST /sync/devices/me/keys``) and carry them out (``device_keys.apply``: checked with the
+    provider, saved only when not refused, nothing when "main may manage my keys" is off here). Never logs a key."""
+    keys = (answer or {}).get("keys") if isinstance(answer, dict) else None
+    if not isinstance(keys, dict) or not keys.get("waiting"):
+        return False
+    try:
+        from api.services import device_keys
+
+        if not device_keys.managed():
+            return False
+        status, _h, body = request("POST", "/sync/devices/me/keys", body=b"{}",
+                                   headers={"Content-Type": "application/json"}, timeout=10)
+        if status is None or not 200 <= status < 300 or not isinstance(body, dict):
+            return False
+        import asyncio
+
+        from api.config import get_settings
+
+        done = asyncio.run(device_keys.apply(body.get("changes") or [], get_settings()))
+        logger.info(f"device keys: {done['set']} set, {done['removed']} removed, {done['refused']} refused")
+        return True
+    except Exception as exc:  # noqa: BLE001 — told again on the next press
+        logger.info(f"device keys: not taken ({type(exc).__name__})")
+        return False
 
 
 UPDATE_HANDLED_FILE = "update_handled"

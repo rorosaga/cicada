@@ -8,6 +8,7 @@ pinned to or checked against a bank (``bank_binding.NO_BANK_WRITE``). The token 
 """
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -347,6 +348,82 @@ async def request_device_update(device_id: str):
     at = await run_in_threadpool(device_builds.request_update, device_id)
     from datetime import datetime, timezone
 
+    return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+class DeviceKey(BaseModel):
+    #: ``"main"``: the key this machine uses for that provider. Else ``key``: the one the person pasted.
+    source: Literal["main"] | None = Field(None, alias="from")
+    key: str | None = Field(None, max_length=512)
+
+
+KEY_REFUSED = "key_change_not_possible"
+
+
+async def _key_target(device_id: str, provider: str):
+    from api.services import device_keys
+
+    if provider not in device_keys.providers():
+        raise HTTPException(status_code=404, detail="No such provider.")
+    try:
+        device = await run_in_threadpool(device_tokens.store().get, device_id)
+    except KeyError:
+        device = None
+    if device is None or not device.active:
+        raise HTTPException(status_code=404, detail="No such device.")
+    if device.kind != "full":
+        return None, JSONResponse(status_code=409, content={"code": KEY_REFUSED,
+                                                            "detail": "A phone holds no API keys."})
+    said = await run_in_threadpool(device_keys.said, device_id)
+    if said is not None and said.get("managed") is False:
+        return None, JSONResponse(status_code=409, content={
+            "code": KEY_REFUSED, "detail": "This computer manages its own keys. Turn on \"main may manage my keys\" "
+                                           "on it to change them from here."})
+    return device, None
+
+
+@router.put("/devices/{device_id}/keys/{provider}", status_code=202)
+async def set_device_key(device_id: str, provider: str, body: DeviceKey):
+    """2026-11-30: give a computer an API key from the main machine — the one this machine uses (``{"from": "main"}``)
+    or a pasted one (``{"key": ...}``). Held in memory until the computer asks for it on its next check-in (it checks
+    the key with the provider and saves it only when not refused); never written here, never shown back. 202
+    ``{requestedAt}``. 404 unknown device or provider; 409 ``key_change_not_possible`` in words (a phone, a computer
+    that manages its own keys, no key here to copy); 422 a key that is not one line. Master token only."""
+    from datetime import datetime, timezone
+
+    from api.services import device_keys
+    from api.services.connections import secrets
+
+    device, refused = await _key_target(device_id, provider)
+    if refused is not None:
+        return refused
+    if body.source == "main":
+        value = (os.environ.get(device_keys.providers()[provider].env) or "").strip()
+        if not value:
+            return JSONResponse(status_code=409, content={"code": KEY_REFUSED,
+                                                          "detail": "This computer has no key for that provider."})
+    else:
+        value = (body.key or "").strip()
+        try:
+            secrets.validate_secret_value(value)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Paste the key as one line.") from None
+    at = device_keys.offer(device.id, provider, "set", value)
+    return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+@router.delete("/devices/{device_id}/keys/{provider}", status_code=202)
+async def remove_device_key(device_id: str, provider: str):
+    """2026-11-30: remove a computer's API key for one provider, carried out on its next check-in. 202
+    ``{requestedAt}``; the same refusals as setting one."""
+    from datetime import datetime, timezone
+
+    from api.services import device_keys
+
+    device, refused = await _key_target(device_id, provider)
+    if refused is not None:
+        return refused
+    at = device_keys.offer(device.id, provider, "remove")
     return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 

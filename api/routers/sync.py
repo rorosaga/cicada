@@ -446,6 +446,8 @@ class AnnounceBody(BaseModel):
     #: 2026-11-30, additive: what is set up on this device (``device_setup``): ``{items, checkedAt}``, enums and
     #: product names only.
     setup: dict | None = None
+    #: 2026-11-30, additive: this device's API keys as hints and salted fingerprints, never a key (``device_keys``).
+    keys: dict | None = None
 
 
 def _refused_move(exc) -> JSONResponse:
@@ -591,6 +593,13 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
                     await run_in_threadpool(device_setup.end_check, device.id, float(checked))
         except Exception:  # noqa: BLE001 — nor is a list of sign-ins
             pass
+    if isinstance(body.keys, dict) and device.kind == "full":
+        from api.services import device_keys
+
+        try:
+            await run_in_threadpool(device_keys.record, device.id, body.keys)
+        except Exception:  # noqa: BLE001 — nor are key hints
+            pass
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
     answer = {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
               "registry": home_move.registry_digest(rows)}
@@ -606,7 +615,48 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
     check = await run_in_threadpool(device_setup.pending_check, device.id)
     if check is not None:
         answer["setupCheck"] = {"requestedAt": check}
+    from api.services import device_keys
+
+    # 2026-11-30: the person changed this computer's keys on the main machine; it asks for them (`replica._announce`).
+    waiting = device_keys.waiting(device.id) if device.kind == "full" else 0
+    if waiting:
+        answer["keys"] = {"waiting": waiting}
     return answer
+
+
+class KeysManaged(BaseModel):
+    on: bool
+
+
+@router.get("/keys-managed")
+async def get_keys_managed():
+    """2026-11-30: on THIS computer, whether the main machine may change its API keys (``device_keys``)."""
+    from api.services import device_keys
+
+    return {"on": await run_in_threadpool(device_keys.managed)}
+
+
+@router.put("/keys-managed")
+async def put_keys_managed(body: KeysManaged):
+    """2026-11-30: turn "main may manage my keys" on or off on THIS computer (on by default for a paired computer).
+    This server's own token only (``auth.MASTER_ONLY_WRITE_PREFIXES``); a copy answers it itself."""
+    from api.services import device_keys
+
+    await run_in_threadpool(device_keys.set_managed, body.on)
+    return {"on": device_keys.managed()}
+
+
+@router.post("/devices/me/keys")
+async def take_device_keys(request: Request):
+    """2026-11-30: a computer asks for the key changes the person made for it on the main machine, with its own token,
+    over its own route; each is handed over once and forgotten (``device_keys``: held in memory only). A phone, the
+    server's own token or a computer with nothing waiting gets ``{changes: []}``. Never logged."""
+    from api.services import device_keys
+
+    device = getattr(request.state, "device", None)
+    if device is None or device.kind != "full":
+        return {"changes": []}
+    return {"changes": device_keys.take(device.id)}
 
 
 @router.get("/peer")

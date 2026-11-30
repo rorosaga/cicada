@@ -237,7 +237,7 @@ _DEVICE_READABLE = frozenset({("GET", "/devices"), ("GET", "/devices/status")})
 #: the person's Sleep page on any of their full devices asks the home to move (`POST /sync/home/move`).
 #: G132 phase 3b: the relay setting, joining over the relay and the app's LAN finds are this computer's own acts.
 MASTER_ONLY_WRITE_PREFIXES = ("/remote", "/agent-api", "/sync/publish", "/sync/replica", "/sync/home/take-over",
-                              "/sync/relay", "/sync/discovered", "/sync/network")
+                              "/sync/relay", "/sync/discovered", "/sync/network", "/sync/keys-managed")
 _MASTER_ONLY_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 
