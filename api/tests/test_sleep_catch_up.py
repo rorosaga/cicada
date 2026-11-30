@@ -637,3 +637,21 @@ def test_a_run_that_starts_or_a_cleared_record_takes_the_notice_away(night):
     assert sleep_catch_up.refusal(n.memory) is not None
     sleep_catch_up.clear_refused(n.memory)
     assert sleep_catch_up.refusal(n.memory) is None and sleep_catch_up.refusal_notice(n.memory) is None
+
+
+def test_a_machine_that_slept_during_the_settle_starts_it_over(rig, monkeypatch):
+    """2026-11-30 (G243): a closed laptop wakes for seconds at a time. Two probes may still land close together on
+    the wall clock; if the machine slept in between, the wake will not last and the run must not start in it."""
+    from api.services import machine_state
+
+    slept = {"s": 600.0}
+    monkeypatch.setattr(machine_state, "slept_s", lambda _mark: slept["s"])
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 18, 3))
+    _probe(rig)                                   # noticed
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # the machine slept in between: the settle starts over
+    assert rig.calls == []
+    slept["s"] = 0.0
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # awake for the whole settle: it runs
+    assert len(rig.calls) == 1

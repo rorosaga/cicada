@@ -204,3 +204,16 @@ def test_a_hot_machine_cools_between_batches_only_with_the_switch_on(monkeypatch
     monkeypatch.setattr(keep_awake, "switch_on", lambda _s: True)
     assert asyncio.run(keep_awake.cool_down(object())) == pytest.approx(0.02)
     assert [e["event"] for e in keep_awake.events()] == ["cooling", "cooled"]
+
+
+def test_a_scheduled_run_does_not_start_in_a_wake_that_will_not_last(monkeypatch):
+    import time as _time
+
+    assert keep_awake.may_start_scheduled(), "a machine that never slept starts as before"
+    monkeypatch.setattr(keep_awake, "_last_woke", _time.time() - 10)
+    assert keep_awake.just_woke() and not keep_awake.may_start_scheduled()
+    monkeypatch.setattr(keep_awake, "holding", lambda *a: True)
+    assert keep_awake.may_start_scheduled(), "held awake: the wake lasts"
+    monkeypatch.setattr(keep_awake, "holding", lambda *a: False)
+    monkeypatch.setattr(keep_awake, "_last_woke", _time.time() - keep_awake.JUST_WOKE_S - 1)
+    assert keep_awake.may_start_scheduled(), "awake for a while: a person is using it"
