@@ -234,7 +234,11 @@ def _no_real_tailscale(monkeypatch, tmp_path_factory):
                                             and words[1] == "-c")
             if shell and re.search(r"(?i)\btailscale\b", " ".join(words)):
                 raise FileNotFoundError(f"no real tailscale in tests: {words}")
-            if any(is_real(word, kwargs.get("env")) for word in words):
+            run = words
+            if words and Path(words[0]).name == "bwrap" and "--" in words:
+                # G252: a sandbox masks `/var/lib/tailscale` by path; only the command it runs (after `--`) is a program.
+                run = words[words.index("--") + 1:]
+            if any(is_real(word, kwargs.get("env")) for word in run):
                 raise FileNotFoundError(f"no real tailscale in tests: {words[0]}")
             super().__init__(args, *rest, **kwargs)
 
