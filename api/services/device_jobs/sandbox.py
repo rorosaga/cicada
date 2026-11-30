@@ -177,3 +177,93 @@ def linux_argv(layout: Layout, command: list[str], env: dict[str, str], *, socke
         argv += ["--setenv", key, value]
     argv += ["--chdir", str(layout.work), "--", *command]
     return argv
+
+
+# --- the read kind's shape (machine_sync's design §3, owner 2026-11-30): the whole disk readable, nothing writable ------
+#
+# A ``read`` job is Cicada's own agent reading this computer the way Claude Code running here would, read-only: every file
+# the person's account can read, minus the never-list, through a Claude Code session that runs inside this sandbox. Unlike
+# a ``test`` job it keeps the person's own home readable and its HOME is the person's (Claude Code finds its sign-in there),
+# so ``~/.claude`` is the one never-list folder the OS leaves to it: the session's tools are refused it by Claude Code's own
+# rules (``read_kind.policy``), and its writes there are Claude Code's own state. Kept apart from :func:`mac_profile` and
+# :func:`linux_argv` on purpose: the test kind's shape is pinned by its own tests.
+
+#: The never-list folders the read job's own Claude Code needs at the OS level (its sign-in and state); its tools are denied them.
+READ_CLAUDE_STATE = (".claude", ".claude.json")
+
+
+def _read_never_paths() -> list[Path]:
+    home = person_home()
+    return [p for p in _never_paths() if p not in {home / n for n in READ_CLAUDE_STATE}]
+
+
+def _claude_state() -> list[Path]:
+    home = person_home()
+    return [home / n for n in READ_CLAUDE_STATE if (home / n).exists()]
+
+
+def mac_read_profile(layout: Layout, *, denied_ports: tuple[int, ...]) -> str:
+    """sandbox-exec's profile for a read job. Last match wins: the never-list is denied after every allow, and outbound
+    traffic is loopback only (the proxy), never ``(local ip …)``, which would match an outbound socket's own end."""
+    home = person_home()
+    rw = [layout.tmp, *_claude_state()]
+    lines = [
+        "(version 1)",
+        "(allow default)",
+        # Other people's homes and mounted drives: never read. This person's own home is readable.
+        '(deny file-read* (subpath "/Users") (subpath "/Volumes"))',
+        f"(allow file-read* (literal \"/Users\") (subpath {_sb_str(home)}))",
+        "(deny file-write*)",
+        *(f"(allow file-write* (subpath {_sb_str(p.resolve())}))" for p in rw),
+        '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (subpath "/dev/fd"))',
+        *(f"(deny file-read* file-write* (subpath {_sb_str(p)}))" for p in _read_never_paths()),
+        # The job's own folders live under Cicada's home, which the never-list denies: give back only them.
+        *(f"(allow file-read-metadata (literal {_sb_str(p)}))" for p in _ancestors([layout.root])),
+        f"(allow file-read* (subpath {_sb_str(layout.root.resolve())}))",
+        f"(allow file-write* (subpath {_sb_str(layout.tmp.resolve())}))",
+        "(deny network-outbound)",
+        '(allow network-outbound (remote ip "localhost:*"))',
+        "(allow network-outbound (remote unix-socket))",
+        *(f'(deny network-outbound (remote ip "localhost:{port}"))' for port in denied_ports),
+        "(deny process-exec (literal \"/usr/bin/sudo\") (literal \"/usr/bin/su\") (literal \"/usr/bin/login\"))",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def mac_read_argv(layout: Layout, command: list[str], *, denied_ports: tuple[int, ...]) -> list[str]:
+    profile = layout.root / "profile.sb"
+    profile.write_text(mac_read_profile(layout, denied_ports=denied_ports), encoding="utf-8")
+    os.chmod(profile, 0o400)
+    return ["/usr/bin/sandbox-exec", "-f", str(profile), *command]
+
+
+def linux_read_argv(layout: Layout, command: list[str], env: dict[str, str], *, socket_dir: Path | None) -> list[str]:
+    """bubblewrap for a read job: the whole disk read-only, other homes and the never-list masked, the person's own home
+    readable, its own namespaces (no network but loopback, where the forwarder reaches the proxy), no new privileges."""
+    home = person_home()
+    argv = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--clearenv",
+            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    # Every other home on the computer, masked; this person's own stays readable.
+    for shared in ("/home", "/Users"):
+        base = Path(shared)
+        if base.is_dir():
+            for entry in sorted(base.iterdir()):
+                try:
+                    if entry.resolve() != home and entry.is_dir():
+                        argv += ["--tmpfs", str(entry)]
+                except OSError:
+                    continue
+    for p in _read_never_paths():
+        if p.is_dir():
+            argv += ["--tmpfs", str(p)]
+        elif p.exists():
+            argv += ["--ro-bind", "/dev/null", str(p)]
+    for p in _claude_state():
+        argv += ["--bind", str(p), str(p)]           # Claude Code's own sign-in and state; its tools are refused them
+    argv += ["--ro-bind", str(layout.root), str(layout.root), "--bind", str(layout.tmp), str(layout.tmp)]
+    if socket_dir is not None:
+        argv += ["--bind", str(socket_dir), str(socket_dir)]
+    for key, value in env.items():
+        argv += ["--setenv", key, value]
+    argv += ["--chdir", str(home), "--", *command]
+    return argv

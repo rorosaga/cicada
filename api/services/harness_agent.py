@@ -90,10 +90,14 @@ TRANSCRIPT_KEEP = 200000  # the whole stream's text, in memory only, so a test o
 PRIVATE = "private"
 WEB = "web"
 SIGNED_IN = "signed_in"
+#: Another of the person's computers, read whole and read-only by a session that runs THERE, inside that computer's own
+#: sandbox (``device_jobs.read_kind``, owner 2026-11-30): the private compartment's tools, the whole disk as its one root
+#: minus the never-list, and nothing that can send (amends ruling 84 with a fourth compartment that never meets the others).
+DEVICE = "device"
 #: The tools each compartment holds, exactly (``system/init`` must list these and no others, bar the answer's own tool). The signed-in
 #: compartment's one tool is ``Bash`` and a permission rule limits it to its launcher (:func:`settings_for`).
 COMPARTMENT_TOOLS = {PRIVATE: frozenset({"Read", "Glob", "Grep"}), WEB: frozenset({"WebSearch", "WebFetch"}),
-                     SIGNED_IN: frozenset({"Bash"})}
+                     SIGNED_IN: frozenset({"Bash"}), DEVICE: frozenset({"Read", "Glob", "Grep"})}
 #: The helper's verbs a session may run.
 BROWSE_VERBS = ("open", "text", "status", "close")
 ANSWER_TOOL = "StructuredOutput"
@@ -171,7 +175,9 @@ def settings_for(policy: Policy) -> dict:
     allow = [_rule("Read", root) for root in roots]
     deny = [*never, "WebSearch", "WebFetch"]
     deny += [_rule("Read", path) for path in spellings(policy.refused)]
-    deny += [*hf.root_deny(roots), *policy.deny]
+    # A device session reads the whole computer like Claude Code would (any kind of file), so the document-kind rules of a
+    # granted folder do not apply; its own name rules (keys, `.env`) come in ``policy.deny``.
+    deny += [*(hf.root_deny(roots) if policy.compartment != DEVICE else ()), *policy.deny]
     return {"permissions": {"allow": allow, "deny": list(dict.fromkeys(deny))}}
 
 
@@ -466,7 +472,7 @@ def folder_of(path: str, folders: tuple[str, ...]) -> str:
 def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout: float = SESSION_TIMEOUT_S,
         max_calls: int = MAX_CALLS, on_call: Callable[[Call], None] | None = None,
         expected_tools: frozenset[str] | None = None, compartment: str = "", folders: tuple[str, ...] = (),
-        copies_dir: str = "") -> Session:
+        copies_dir: str = "", on_start: Callable[[int], None] | None = None) -> Session:
     """Run one session, reading its stream as it goes: the audit grows call by call (``on_call`` shows each as it is made),
     and a session over its call count or its clock is killed, the question left as it was. With ``expected_tools`` the
     session's own ``system/init`` must list exactly those tools and no MCP server, or it is killed before it can call
@@ -484,6 +490,8 @@ def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout:
         session.stopped = "no_binary"
         return session
     reg = _register(proc.pid)
+    if on_start is not None:
+        on_start(proc.pid)          # a device job's kill switch holds the process group (``device_jobs.cancel``)
     by_id: dict[str, Call] = {}
     killed = threading.Event()
     seen_init = False

@@ -797,6 +797,31 @@ lists the clones (repository, ref, commit, size, last used) and `DELETE /sources
 Remove (only marked folders in that one folder); GitHub's source page shows both (`app.md`). Test runs are the next
 slice: a sandboxed job on the home or a device that turned it on, the token never leaving the home (G252).
 
+**Reading another computer (remote access v2; owner 2026-11-30, through the coordinator: yes to whole-machine read-only
+access, on that computer's own Claude plan sign-in, turned on only from its own shell; machine_sync).** A `device_jobs` job
+of kind `read` (`device_jobs.read_kind`): Cicada's own agent asks one of its open questions of another of the person's
+computers, and that computer reads itself for it. **Its switch:** `cicada jobs on read` on that computer (or `PUT
+/sync/jobs-allowed {kind: read}` with its own token); off by default, off kills a running read; the test switch never turns it
+on. **Caps:** 8 reads and 80 minutes in any 24 hours, 5 minutes each, one at a time. **The window:** a request carries a
+deadline at most 15 minutes ahead, set by the home's agent run; a request past it reads nothing. **The session** is Claude Code
+on THAT computer's plan sign-in (`harness_agent.build_argv`, the pinned safe mode, `dontAsk`, the environment `scrubbed_env`'s:
+never a key; a computer whose plan is not signed in refuses in words) in a fourth compartment, `harness_agent.DEVICE` (amends
+ruling 84): `Read`, `Glob`, `Grep` only, the whole disk its one root, the never-list, `/proc`, `/sys`, `/dev`, Cicada's home and
+`~/.claude` refused by Claude Code's own rules, and `.env*`, `*.pem`, `*.key`, `id_*`, `*.p12`, `*.kdbx`, `*credentials*`
+refused by name anywhere. **Its sandbox** (`sandbox.mac_read_profile` / `linux_read_argv`, kept apart from the test kind's):
+the person's own home readable and every other home masked, nothing writable but the job's temp folder and Claude Code's own
+state, the never-list masked by the OS too, no new privileges and `sudo` refused, outbound network only to the job's proxy,
+which reaches the model's API and the sign-in's refresh only (`proxy.ANTHROPIC`). **What leaves the computer:** only what
+`harness_agent.verify` located in what a tool call really returned, at most 3 quotes, each with its path and 1,200
+characters around it, scrubbed, none under the never-list or key-shaped; and the answer's own status, option, short answer
+and confidence. Never a file, a listing or a transcript. The home's `remote.send_read` keeps the question in memory, the
+computer takes it like a test job (`POST /sync/devices/me/jobs`; no archive: `GET …/archive` is a 404 for a read) and posts
+back the result; the home keeps a read's findings and drops them from any test result (`remote.clean_read`). **The trace**
+on that computer: one line per tool call (`job_kind: read`, the tool, the path, the bytes, allowed or refused), never content.
+*Residual risk:* a key pasted into an ordinary file can still reach the model, as with any Claude Code session there; it is
+scrubbed from what leaves. Verified with a fake `claude` inside the real Mac sandbox (a key under `~/.ssh` unreadable, a write
+outside refused, a quote the session never read dropped); one real session on saga-01 waits for this to merge.
+
 **47a amended — one-to-one chats only, each with the other person's consent (owner, 2026-10-28).** Telegram's terms, read the same day: API Terms §1.5 — "you are prohibited from using, accessing or aggregating data obtained from the Telegram platform to train … or otherwise engage in the development, enhancement or deployment of artificial intelligence, machine learning models" — and telegram.org/tos/content-licensing, "Large Language Models and AI": "Telegram firmly prohibits the scraping, indexing, harvesting, aggregation or use of data obtained from its platform to train, fine-tune, validate or otherwise engage in the development, enhancement, benchmarking or deployment of artificial intelligence, machine learning models and similar technologies. Exceptions may be granted in instances where all relevant users individually provide explicit, informed, affirmative and continued consent that is strictly limited to the specific content and chat, channel, or non-global context window for which it was requested." Sleep reads a sitting with a model, so the owner chose "1:1 with consent": group chats and channels are never offered and the backend refuses them; ticking a one-to-one chat needs the person to confirm, per chat and in plain words, that the other person agreed — explicitly, knowing what it means, for that chat only — said to be the person's responsibility, which Cicada cannot verify; the confirmation is kept with its date outside every bank (`$CICADA_HOME/telegram/consents.json`, 0600, a chat id and a time); unticking withdraws it and stops the reading. **Revisit** if Telegram grants Cicada an exception or changes those terms.
 
 **How 47a is built.** `telegram_port` is the one seam to Telegram (plain values out, a fake in every test): Telethon v1

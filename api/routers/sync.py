@@ -696,6 +696,11 @@ class JobResult(BaseModel):
     why: str | None = None
     words: str | None = Field(None, max_length=2_000)
     outcome: str | None = None
+    #: machine_sync's read kind only (``device_jobs.remote.clean_read`` keeps them for a read, drops them for a test).
+    findings: list[dict] | None = Field(None, max_length=10)
+    answer: dict | None = None
+    stopped: str | None = Field(None, max_length=80)
+    calls: int | None = None
 
 
 def _full_device(request: Request):

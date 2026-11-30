@@ -55,13 +55,18 @@ while True:
 '''
 
 
-def host_allowed(host: str, port: int) -> str:
-    """'' when the job may reach ``host:port``, else the reason (for the trace)."""
+#: What a ``read`` job's own Claude Code session reaches (machine_sync's design §3): the model's API and the plan sign-in's
+#: refresh, nothing else. Its non-essential traffic is turned off in its environment.
+ANTHROPIC = frozenset({"api.anthropic.com", "console.anthropic.com", "platform.claude.com", "claude.ai"})
+
+
+def host_allowed(host: str, port: int, hosts: frozenset[str] = REGISTRIES) -> str:
+    """'' when the job may reach ``host:port``, else the reason (for the trace). ``hosts``: the kind's allowed hosts."""
     host = (host or "").lower().rstrip(".")
     if port != PORT:
         return "port"
-    if host not in REGISTRIES:
-        return "not a package registry"
+    if host not in hosts:
+        return "not a package registry" if hosts is REGISTRIES else "not an allowed host"
     return ""
 
 
@@ -82,8 +87,9 @@ def _public(host: str) -> str | None:
 class Proxy:
     """One job's proxy. ``trace(op, host, nbytes, outcome, reason)`` records each connection."""
 
-    def __init__(self, trace, *, unix_path: Path | None = None):
+    def __init__(self, trace, *, unix_path: Path | None = None, hosts: frozenset[str] = REGISTRIES):
         self._trace = trace
+        self.hosts = hosts
         self.unix_path = unix_path
         self.port: int | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -140,7 +146,7 @@ class Proxy:
             target = parts[1]
             host, _, raw_port = target.rpartition(":")
             port = int(raw_port) if raw_port.isdigit() else 0
-            why = host_allowed(host, port)
+            why = host_allowed(host, port, self.hosts)
             address = None if why else await asyncio.to_thread(_public, host)
             if not why and address is None:
                 why = "not a public address"
