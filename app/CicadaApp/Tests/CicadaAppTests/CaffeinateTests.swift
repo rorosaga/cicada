@@ -83,3 +83,52 @@ final class CaffeinatePopoverRenderTests: XCTestCase {
         }
     }
 }
+
+/// G243, Caffeinate in the menu bar (owner 2026-11-30): a mug on the worm while the Mac is held, and the menu's line.
+final class CaffeinateMenuBarTests: XCTestCase {
+    func testTheMugIsDrawnOnlyWhileHeldInTheEmptyCorner() {
+        for state in [BookwormState.sleeping(stage: 3), .happy, .awake, .curious(count: 7)] {
+            let plain = BookwormOverlays.grid(for: state)
+            let held = BookwormOverlays.grid(for: state, keepingAwake: true)
+            XCTAssertEqual(BookwormOverlays.grid(for: state, keepingAwake: false), plain)
+            for r in 0..<BookwormOverlays.size {
+                for (c, (a, b)) in zip(plain[r], held[r]).enumerated() where a != b {
+                    XCTAssertTrue((11...15).contains(r) && (0...5).contains(c), "\(state) changed (\(r), \(c))")
+                }
+            }
+            XCTAssertEqual(Array(held[11]).prefix(4).map(String.init).joined(), "aaaa", "\(state)")
+        }
+    }
+
+    func testTheCountPillAndTheStageDotsStayWhole() {
+        let pill = BookwormOverlays.badgeOverlay(150)
+        let held = BookwormOverlays.grid(for: .curious(count: 150), keepingAwake: true)
+        for r in 0..<BookwormOverlays.size {
+            for (c, ch) in pill[r].enumerated() where ch != "." { XCTAssertEqual(Array(held[r])[c], ch, "(\(r), \(c))") }
+        }
+        XCTAssertEqual(BookwormOverlays.grid(for: .sleeping(stage: 2), keepingAwake: true)[17],
+                       BookwormOverlays.stageDots(2)[17])
+    }
+
+    func testOnlyAHoldNowCountsNeverAPlannedOrRefusedOne() {
+        func hold(_ on: Bool, _ state: String) -> (Bool, Bool) {
+            let h = MenuBarManager.caffeinateHold(CaffeinateStatus(on: on, state: state))
+            return (h.holding, h.onBattery)
+        }
+        XCTAssertTrue(hold(true, "holding") == (true, false))
+        XCTAssertTrue(hold(true, "on_battery") == (true, true))
+        for state in ["ready", "waits_power", "cooling", "not_needed", "unavailable", "off"] {
+            XCTAssertTrue(hold(true, state) == (false, false), state)
+        }
+        XCTAssertTrue(hold(false, "holding") == (false, false))
+        XCTAssertTrue(MenuBarManager.caffeinateHold(nil) == (false, false))
+    }
+
+    func testTheMenuLineAndTheHoverText() {
+        XCTAssertEqual(Copy.MenuBar.caffeinateLine(onBattery: false), "Keeping this Mac awake for Sleep · until it finishes")
+        XCTAssertTrue(Copy.MenuBar.caffeinateLine(onBattery: true).contains("plugging in is recommended"))
+        XCTAssertEqual(MenuBarManager.withCaffeinate("Cicada — Asleep", false), "Cicada — Asleep")
+        XCTAssertEqual(MenuBarManager.withCaffeinate("Cicada — Asleep", true),
+                       "Cicada — Asleep · keeping this Mac awake for Sleep")
+    }
+}

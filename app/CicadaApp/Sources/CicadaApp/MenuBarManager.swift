@@ -45,7 +45,7 @@ final class MenuBarManager: NSObject {
     /// The worm's frame on screen, rendered at `pointSize` — what the step's flight carries to the menu bar, so it lands
     /// as the status item it becomes (the real state, not the step's illustration).
     func currentImage(pointSize: CGFloat) -> NSImage {
-        BookwormRenderer.smallImage(state: state, frameStep: frameStep, pointSize: pointSize)
+        BookwormRenderer.smallImage(state: state, frameStep: frameStep, pointSize: pointSize, keepingAwake: keepingAwake)
     }
 
     /// The intro is over: record it, and let the worm into the menu bar the way the caller asks — flown from the step
@@ -158,6 +158,21 @@ final class MenuBarManager: NSObject {
         isVisible && !displaysAsleep && !reduceMotion
     }
 
+    /// Whether Caffeinate holds the Mac now, and on battery: a hold is `holding` or `on_battery`, never a hold that is
+    /// only planned ("Stays awake from 02:50") or refused.
+    nonisolated static func caffeinateHold(_ status: CaffeinateStatus?) -> (holding: Bool, onBattery: Bool) {
+        guard let status, status.on else { return (false, false) }
+        switch status.state {
+        case "holding": return (true, false)
+        case "on_battery": return (true, true)
+        default: return (false, false)
+        }
+    }
+
+    nonisolated static func withCaffeinate(_ label: String, _ keepingAwake: Bool) -> String {
+        keepingAwake ? Copy.MenuBar.withCaffeinate(label) : label
+    }
+
     nonisolated static func accessibilityLabel(for state: BookwormState) -> String {
         Copy.MenuBar.itemLabel(state.title, state.detail)
     }
@@ -180,6 +195,13 @@ final class MenuBarManager: NSObject {
     private var displaysAsleep = false
     private var displayObservers: [NSObjectProtocol] = []
     private var currentSnapshot: StatusSnapshot?
+    /// G243, Caffeinate (owner 2026-11-30): while the Mac is held awake for Sleep the worm carries a mug and the menu
+    /// says so. Read from `CaffeinateModel.shared` (the Sleep page's mug reads the same), each minute and whenever a
+    /// run starts or ends, since the Store's status pushes do not carry it.
+    private var keepingAwake = false
+    private var caffeinateOnBattery = false
+    @ObservationIgnored private var caffeinateTask: Task<Void, Never>?
+    @ObservationIgnored private var lastSleepStatus: String?
     /// Sleep page v5 — what the run item and the header say (`SleepDoor`): "Consolidate now — all 287", and while a run
     /// is paused "Paused — 98 of 287 filed" with "Continue on the Sleep page…", which opens the page and never continues.
     var sleepDoor: (@MainActor () -> SleepDoor)?
@@ -231,6 +253,12 @@ final class MenuBarManager: NSObject {
         statusItem?.isVisible = isVisible
         transition(to: .awake)
         rebuildMenu()
+        caffeinateTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshCaffeinate()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
 
         // Re-evaluate the timer when the user toggles Reduce Motion (R7).
         // NOT `NotificationCenter.default`: AppKit posts this one to the
@@ -294,6 +322,17 @@ final class MenuBarManager: NSObject {
         }
     }
 
+    /// Reads Caffeinate's status; redraws the worm and the menu only when the hold changed.
+    func refreshCaffeinate() async {
+        await CaffeinateModel.shared.load()
+        let hold = Self.caffeinateHold(CaffeinateModel.shared.status)
+        guard hold.holding != keepingAwake || hold.onBattery != caffeinateOnBattery else { return }
+        keepingAwake = hold.holding
+        caffeinateOnBattery = hold.onBattery
+        renderCurrentFrame()
+        rebuildMenu()
+    }
+
     /// The ``Store`` owns sleep running→idle edge detection; it tells us when a
     /// cycle finished so `digesting` fires exactly once from one authority.
     func noteCycleFinished(at date: Date = Date()) {
@@ -304,6 +343,11 @@ final class MenuBarManager: NSObject {
     /// Wired to ``SleepViewModel.onStatusChanged`` so the 1..5 stage dots advance
     /// within ~1s during a running cycle without waiting for the 30s poll.
     func applySleep(_ sleep: SleepStatusResponse) {
+        if sleep.status != lastSleepStatus {
+            // A run starting or ending takes or drops Caffeinate's hold: read it now, not at the next minute.
+            lastSleepStatus = sleep.status
+            Task { [weak self] in await self?.refreshCaffeinate() }
+        }
         var snap = currentSnapshot ?? Self.unknownSnapshot
         snap.sleep = StatusSnapshot.Sleep(
             status: sleep.status,
@@ -372,16 +416,18 @@ final class MenuBarManager: NSObject {
         let image: NSImage
         if let greeting, greeting.index < greeting.beats.count {
             image = BookwormRenderer.smallImage(state: state, frameStep: greeting.beats[greeting.index].step,
-                                                pointSize: Self.spritePointSize, pose: MenuBarGreeting.pose)
+                                                pointSize: Self.spritePointSize, pose: MenuBarGreeting.pose,
+                                                keepingAwake: keepingAwake)
         } else {
-            image = BookwormRenderer.smallImage(state: state, frameStep: frameStep, pointSize: Self.spritePointSize)
+            image = BookwormRenderer.smallImage(state: state, frameStep: frameStep, pointSize: Self.spritePointSize,
+                                                keepingAwake: keepingAwake)
         }
-        let label = Self.accessibilityLabel(for: state)
+        let label = Self.withCaffeinate(Self.accessibilityLabel(for: state), keepingAwake)
         image.accessibilityDescription = label
         button.image = image
         button.setAccessibilityLabel(label)
         // The badge's number, in words, on hover ("12 conversations waiting for Sleep", owner 2026-10-19).
-        button.toolTip = Self.toolTip(for: state)
+        button.toolTip = Self.withCaffeinate(Self.toolTip(for: state), keepingAwake)
         button.imagePosition = .imageOnly
         button.title = ""
     }
@@ -417,6 +463,13 @@ final class MenuBarManager: NSObject {
         let nextItem = NSMenuItem(title: nextSleepLine(), action: nil, keyEquivalent: "")
         nextItem.isEnabled = false
         menu.addItem(nextItem)
+        if keepingAwake {
+            let awakeItem = NSMenuItem(title: Copy.MenuBar.caffeinateLine(onBattery: caffeinateOnBattery), action: nil,
+                                       keyEquivalent: "")
+            awakeItem.image = NSImage(systemSymbolName: "mug.fill", accessibilityDescription: nil)
+            awakeItem.isEnabled = false
+            menu.addItem(awakeItem)
+        }
         // R-IB22 — the text twin of an export reminder, permission or not.
         insertExportWaitItems(in: menu, at: menu.items.count)
 

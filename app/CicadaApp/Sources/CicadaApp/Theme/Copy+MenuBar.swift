@@ -24,6 +24,14 @@ extension Copy {
         /// The prefix `refreshExportWaitItems` finds the "Next sleep" line by.
         static let nextSleepPrefix = "Next sleep:"
 
+        /// G243, Caffeinate (owner 2026-11-30): the menu's line while the Mac is held awake for Sleep, and the tail
+        /// the status item's hover text gains then. On battery the line says what the Sleep page says.
+        static func caffeinateLine(onBattery: Bool) -> String {
+            onBattery ? "Keeping this Mac awake for Sleep · on battery, plugging in is recommended"
+                : "Keeping this Mac awake for Sleep · until it finishes"
+        }
+        static func withCaffeinate(_ label: String) -> String { "\(label) · keeping this Mac awake for Sleep" }
+
         static let saveClipboardURL = "Save clipboard URL"
         static let openCicada = "Open Cicada"
         static let quitCicada = "Quit Cicada"
