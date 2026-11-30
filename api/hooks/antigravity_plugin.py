@@ -161,8 +161,26 @@ def status(*, capture: str | None, recall: str | None, home: Path | None = None)
     return out
 
 
+#: Where Antigravity's installer puts ``agy`` (``~/.local/bin``, observed with agy 1.5.18) and the usual package
+#: folders: an app opened from the Finder and the background service run with a bare ``PATH``.
+AGY_DIRS = (".local/bin", "/opt/homebrew/bin", "/usr/local/bin")
+
+
+def find_agy(home: Path | None = None) -> str | None:
+    """``agy`` on the ``PATH``, else in one of :data:`AGY_DIRS` (a relative one under ``home``)."""
+    found = shutil.which("agy")
+    if found:
+        return found
+    base = home or Path.home()
+    for folder in AGY_DIRS:
+        candidate = (base / folder if not folder.startswith("/") else Path(folder)) / "agy"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
 def _agy(binary: str | None) -> str | None:
-    return binary or shutil.which("agy")
+    return binary or find_agy()
 
 
 def install(args, environ=os.environ, run=subprocess.run) -> int:

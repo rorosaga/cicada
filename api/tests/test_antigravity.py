@@ -249,3 +249,13 @@ def test_the_row_offers_the_one_install_and_reads_the_installed_plugin(tmp_path,
     setup = antigravity_integration.setup(home=tmp_path, repo=repo, python=py,
                                           spec={"command": py, "env": {"CICADA_MEMORY_PATH": str(tmp_path / "m")}})
     assert setup["argv"] == [argv] and setup["kind"] == "prompt"
+
+
+def test_agy_is_found_where_its_installer_puts_it_even_with_a_bare_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert plugin.find_agy(tmp_path) is None or not plugin.find_agy(tmp_path).startswith(str(tmp_path))
+    agy = tmp_path / ".local" / "bin" / "agy"
+    agy.parent.mkdir(parents=True)
+    agy.write_text("#!/bin/sh\n")
+    agy.chmod(0o755)
+    assert plugin.find_agy(tmp_path) == str(agy)

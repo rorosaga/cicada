@@ -10,7 +10,6 @@ MCP server; each switch reinstalls the plugin with or without its part. Verified
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 from api.services import runtime_layout
@@ -104,7 +103,8 @@ def wiring(*, home, repo, python, memory_root: Path | None = None):
     fresh = state["mcp"] == "off"           # no plugin yet: a first switch turns on both parts
     saving, recalling = save in ("on", "stale"), remember in ("on", "stale")
     off = [uninstall_step(repo=repo, python=python)]
-    return {"id": ID, "installed": True, "binary": shutil.which(BINARY),
+    from api.hooks import antigravity_plugin
+    return {"id": ID, "installed": True, "binary": antigravity_plugin.find_agy(home),
             "recall": state["mcp"], "autosave": save,
             "connect": [step(recall=recalling or fresh)] if save in ("off", "stale") else [],
             "autorecall": remember,
