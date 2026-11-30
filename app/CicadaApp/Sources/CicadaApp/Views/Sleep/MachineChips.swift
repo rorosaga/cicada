@@ -232,6 +232,7 @@ struct MachineDetailView: View {
             MachineSetupPanel(machine: machine, machines: machines, vm: vm, openGitHub: openGitHub)
             MachineKeysPanel(machine: machine, machines: machines, vm: vm, openKeysSettings: openKeysSettings)
             KeysManagedSwitch(machine: machine, machines: machines, vm: vm)
+            TestsAllowedSwitch(machine: machine)
         }
         .padding(CicadaTheme.spacingMD)
         .accessibilityElement(children: .contain)

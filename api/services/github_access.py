@@ -27,6 +27,7 @@ import json
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,7 +37,7 @@ from loguru import logger
 
 from api.services.connectors import github, github_auth, tier2
 
-OPS = ("repos", "tree", "file", "issues", "issue", "pulls", "pull", "clone")
+OPS = ("repos", "tree", "file", "issues", "issue", "pulls", "pull", "clone", "test")
 STATES = ("open", "closed", "all")
 LOG_DIR = "github"
 LOG_FILE = "access.jsonl"
@@ -387,11 +388,70 @@ async def _clone(token: str, repo: str, ref: str | None) -> Read:
     return Read(head, "", n)
 
 
+#: How long a ``test`` call waits for its job before it answers "still running" (under the client's 200 s).
+TEST_WAIT_S = 150
+
+
+def _test_words(job) -> Read:
+    r = job.result or {}
+    if job.state == "running":
+        return Read(f"The tests of {job.subject} are still running (job {job.id}, {int(time.time() - job.started)} s so "
+                    "far). Ask again with op=test for this repository to get the result; nothing new starts while it "
+                    "runs.", "")
+    if job.state in ("refused", "failed") and r.get("words"):
+        raise AccessError(str(r["words"]), str(r.get("outcome") or job.state))
+    failed = r.get("failed") or []
+    state = {"passed": "passed", "failed": "failed", "timeout": "stopped at its time limit",
+             "killed": f"was stopped ({r.get('why') or 'cancelled'})"}.get(str(r.get("state")), str(r.get("state")))
+    head = (f"`{r.get('command')}` on {job.subject} {state}: exit {r.get('exit')}, {r.get('seconds')} s"
+            + (f", in the {r.get('step')} step" if r.get("step") == "dependencies" else "")
+            + (f", {len(failed)} failing" if failed else "") + ". It ran sandboxed on a copy of Cicada's clone (no "
+            "secrets, network to package registries only); the clone itself is unchanged.")
+    body = ("Failing:\n" + "\n".join(f"- {n}" for n in failed) + "\n\n" if failed else "") + \
+        "Last of the output:\n" + str(r.get("tail") or "")
+    return Read(head, body, int(r.get("output_bytes") or 0))
+
+
+async def _test(token: str, repo: str, script: str, requester: dict) -> Read:
+    """Run the repository's own tests, sandboxed, on this computer (`device_jobs`, kind ``test``), on its person's yes."""
+    import asyncio
+
+    from api.services import device_jobs, github_clones
+    from api.services.device_jobs import test_kind
+
+    job = device_jobs.latest("test", repo)
+    if job is not None and (job.state == "running" or not job.delivered):
+        await asyncio.to_thread(job.finished.wait, TEST_WAIT_S)
+        return _deliver(job)
+    try:
+        device_jobs.admit("test")          # refuse before a clone is made for nothing
+    except device_jobs.Refused as exc:
+        raise AccessError(exc.words, exc.outcome) from None
+    if not github_clones.exists(repo):
+        await _clone(token, repo, None)
+    source = github_clones.folder(repo)
+    try:
+        job = device_jobs.launch("test", repo, requester,
+                                 lambda j: test_kind.run(j, repo=repo, source=source, script=script or None))
+    except device_jobs.Refused as exc:
+        raise AccessError(exc.words, exc.outcome) from None
+    await asyncio.to_thread(job.finished.wait, TEST_WAIT_S)
+    return _deliver(job)
+
+
+def _deliver(job) -> Read:
+    """A finished job's answer is given once (a refusal included), so the next call starts a fresh run."""
+    job.delivered = job.state != "running"
+    return _test_words(job)
+
+
 def _target(op: str, path: str, number, ref: str = "") -> str:
     if op in ("tree", "file"):
         return path
     if op == "clone":
         return ref
+    if op == "test":
+        return path
     if op in ("issue", "pull"):
         return str(number or "")
     return ""
@@ -422,6 +482,9 @@ async def read(memory_path: Path, op: str, *, repo: str = "", path: str = "", re
                 result = await _issue(token, full, _number(number))
             elif op == "clone":
                 result = await _clone(token, full, _ref(ref))
+            elif op == "test":
+                result = await _test(token, full, str(path or "").strip()[:20],
+                                     {"door": door, "harness": harness, "session": session})
             else:
                 result = await _pull(token, full, _number(number))
         nbytes = result.nbytes

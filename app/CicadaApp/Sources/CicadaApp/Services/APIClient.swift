@@ -4524,6 +4524,16 @@ actor APIClient {
         return answer.on
     }
 
+    /// G252 — `GET /sync/jobs-allowed`: which jobs agents may run on THIS computer, their limits and today's use.
+    func fetchJobsAllowed() async throws -> JobsAllowed {
+        try await get("/sync/jobs-allowed", timeout: Self.refreshTimeout)
+    }
+
+    /// G252 — `PUT /sync/jobs-allowed {kind, on}`: this computer's own switch.
+    func setJobsAllowed(kind: String, on: Bool) async throws -> JobsAllowed {
+        try await put("/sync/jobs-allowed", body: ["kind": kind, "on": on])
+    }
+
     /// `PUT /sync/keys-managed {on}` — turn "main may manage my keys" on or off on THIS computer.
     func setKeysManaged(_ on: Bool) async throws -> Bool {
         struct Answer: Decodable { let on: Bool }

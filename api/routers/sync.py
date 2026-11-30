@@ -646,6 +646,31 @@ async def put_keys_managed(body: KeysManaged):
     return {"on": device_keys.managed()}
 
 
+class JobsAllowed(BaseModel):
+    kind: str = "test"
+    on: bool
+
+
+@router.get("/jobs-allowed")
+async def get_jobs_allowed():
+    """G252: on THIS computer, which jobs agents may run here (off unless turned on here), each kind's caps and what
+    the last 24 hours used."""
+    from api.services import device_jobs
+
+    return {"kinds": await run_in_threadpool(device_jobs.status)}
+
+
+@router.put("/jobs-allowed")
+async def put_jobs_allowed(body: JobsAllowed):
+    """G252 (owner 2026-11-30): turn "agents may run tests here" on or off on THIS computer. This server's own token
+    only (``auth.MASTER_ONLY_WRITE_PREFIXES``), never another device's; off kills a running job at once."""
+    from api.services import device_jobs
+
+    if body.kind not in device_jobs.KINDS:
+        raise HTTPException(status_code=422, detail=f"kind is one of {', '.join(device_jobs.KINDS)}")
+    return {"kinds": await run_in_threadpool(device_jobs.set_allowed, body.kind, body.on)}
+
+
 @router.post("/devices/me/keys")
 async def take_device_keys(request: Request):
     """2026-11-30: a computer asks for the key changes the person made for it on the main machine, with its own token,

@@ -38,6 +38,7 @@ ROUTES: dict[str, str] = {
     "PUT /devices/{device_id}/keys/{provider}": REFUSE,
     "DELETE /devices/{device_id}/keys/{provider}": REFUSE,
     "PUT /sync/keys-managed": LOCAL,
+    "PUT /sync/jobs-allowed": LOCAL,             # G252: this computer's own switch, decided only here
     "POST /devices/setup/check": REFUSE,
     "POST /devices/pairing": REFUSE,
     "POST /devices/reach/serve": REFUSE,

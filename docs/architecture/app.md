@@ -2795,7 +2795,9 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   the main machine holds one) or a pasted key in a `SecureField` that is cleared before the request leaves and never echoed
   or logged; `managed == false` reads "<name> manages its own keys" with the actions gone; the server row lists its own
   keys with a link to Settings' Plans & keys). On a copy's own detail `KeysManagedSwitch` is "<main> may manage my keys"
-  (`GET`/`PUT /sync/keys-managed`). Every press goes through `SleepViewModel` (`MachineOps`), none reaches `APIClient`
+  (`GET`/`PUT /sync/keys-managed`). On this computer's own detail (home or copy, never a phone) `TestsAllowedSwitch` is "Agents may run
+  tests on this computer" (G252; `GET`/`PUT /sync/jobs-allowed`, off by default) with its limits and today's use in one
+  line under it; it owns its small model (`TestsAllowedModel`), not `MachineOps`. Every press goes through `SleepViewModel` (`MachineOps`), none reaches `APIClient`
   from Views/Sleep.
 
 **Sources page — v3 (owner 2026-10-19; supersedes v2's tile grid, G124, DS-3c).** The owner: *"The Sources page needs
