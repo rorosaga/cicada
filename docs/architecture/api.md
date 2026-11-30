@@ -604,6 +604,15 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   own keys); 422 a key that is not one line. **`GET`/`PUT /sync/keys-managed {on}`** — on THIS computer, whether the
   main machine may change its keys (on by default; `$CICADA_HOME/sync/keys_managed_by_main`; master token, a copy
   answers it itself). A key for a computer is used only where the person picks it as an engine (ruling 31).
+- **Jobs agents may run on a computer (G252; `network.md`, "Test runs").** **`GET`/`PUT /sync/jobs-allowed {kind, on}`**
+  — on THIS computer, which kinds of job agents may run here (`test`; off by default; `$CICADA_HOME/sync/jobs.json`;
+  the PUT is this server's own token only, `auth.MASTER_ONLY_WRITE_PREFIXES`, and a copy answers it itself); the answer is
+  `{kinds: {test: {on, jobsToday, minutesToday, maxJobs, maxMinutes, jobMinutes, running}}}`; off kills a running job.
+  A computer's announcement carries `jobs: {test: bool}`; when the home asks it to run one, the answer carries `jobs:
+  {waiting, cancel}`, and it calls **`POST /sync/devices/me/jobs`** (`{jobs: [{id, kind, repo, sha256, size, script}]}`,
+  each once), **`GET /sync/devices/me/jobs/{id}/archive`** (the code, `application/gzip`) and **`POST
+  /sync/devices/me/jobs/{id}/result`** (`{state, exit, seconds, command, step, failed, tail, output_bytes, why, words,
+  outcome}`), all with its own token as a full computer (403 otherwise; 404 a job not its own).
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files

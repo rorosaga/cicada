@@ -448,6 +448,8 @@ class AnnounceBody(BaseModel):
     setup: dict | None = None
     #: 2026-11-30, additive: this device's API keys as hints and salted fingerprints, never a key (``device_keys``).
     keys: dict | None = None
+    #: G252, additive: which jobs this device's person lets agents run there (``{"test": bool}``).
+    jobs: dict | None = None
 
 
 def _refused_move(exc) -> JSONResponse:
@@ -600,6 +602,10 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
             await run_in_threadpool(device_keys.record, device.id, body.keys)
         except Exception:  # noqa: BLE001 — nor are key hints
             pass
+    if isinstance(body.jobs, dict) and device.kind == "full":
+        from api.services.device_jobs import remote as job_remote
+
+        job_remote.record_allows(device.id, body.jobs)
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
     answer = {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
               "registry": home_move.registry_digest(rows)}
@@ -621,6 +627,13 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
     waiting = device_keys.waiting(device.id) if device.kind == "full" else 0
     if waiting:
         answer["keys"] = {"waiting": waiting}
+    if device.kind == "full":
+        from api.services.device_jobs import remote as job_remote
+
+        # G252: a job the home asks this computer to run, and the ones it cancelled (`replica._take_jobs`).
+        jobs = job_remote.announce_part(device.id)
+        if jobs:
+            answer["jobs"] = jobs
     return answer
 
 
@@ -669,6 +682,62 @@ async def put_jobs_allowed(body: JobsAllowed):
     if body.kind not in device_jobs.KINDS:
         raise HTTPException(status_code=422, detail=f"kind is one of {', '.join(device_jobs.KINDS)}")
     return {"kinds": await run_in_threadpool(device_jobs.set_allowed, body.kind, body.on)}
+
+
+class JobResult(BaseModel):
+    state: str | None = None
+    exit: int | None = None
+    seconds: float | None = None
+    command: str | None = None
+    step: str | None = None
+    failed: list[str] | None = None
+    tail: str | None = Field(None, max_length=20_000)
+    output_bytes: int | None = None
+    why: str | None = None
+    words: str | None = Field(None, max_length=2_000)
+    outcome: str | None = None
+
+
+def _full_device(request: Request):
+    device = getattr(request.state, "device", None)
+    if device is None or device.kind != "full":
+        raise HTTPException(status_code=403, detail="Only a computer of the group takes jobs, with its own token.")
+    return device
+
+
+@router.post("/devices/me/jobs")
+async def take_device_jobs(request: Request):
+    """G252: a computer takes the jobs the home asked it to run, with its own token over its own route; each handed
+    once. What to run and how to check the code, never a credential."""
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    return {"jobs": job_remote.take(device.id)}
+
+
+@router.get("/devices/me/jobs/{job_id}/archive")
+async def get_device_job_archive(job_id: str, request: Request):
+    """G252: the code of a job this computer took (a ``tar.gz`` of the home's copy, its SHA-256 in the job)."""
+    from fastapi.responses import FileResponse
+
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    path = job_remote.archive(device.id, job_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such job for this computer.")
+    return FileResponse(path, media_type="application/gzip")
+
+
+@router.post("/devices/me/jobs/{job_id}/result")
+async def post_device_job_result(job_id: str, body: JobResult, request: Request):
+    """G252: a computer's result for a job it ran: only the fields a result has, capped and scrubbed again."""
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    if not job_remote.finish(device.id, job_id, body.model_dump(exclude_none=True)):
+        raise HTTPException(status_code=404, detail="No such job waiting for this computer's result.")
+    return {"ok": True}
 
 
 @router.post("/devices/me/keys")

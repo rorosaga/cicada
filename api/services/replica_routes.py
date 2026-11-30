@@ -61,6 +61,8 @@ ROUTES: dict[str, str] = {
     "POST /sync/home/take-over": LOCAL,
     "POST /sync/devices/me": REFUSE,
     "POST /sync/devices/me/keys": REFUSE,
+    "POST /sync/devices/me/jobs": REFUSE,                    # G252: the home's job requests, never a copy's
+    "POST /sync/devices/me/jobs/{job_id}/result": REFUSE,
     # G132 phase 3b: the relay setting, joining over the relay and the app's LAN finds are this computer's own; a copy
     # never enrols another device nor pairs one (the home does).
     "PUT /sync/relay": LOCAL,
