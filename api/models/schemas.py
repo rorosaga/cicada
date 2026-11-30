@@ -5164,6 +5164,21 @@ class SourceSaveRequest(CamelModel):
     session_id: Optional[str] = None
     harness: Optional[str] = None
     project_dir: Optional[str] = None
+    # G91 (2026-11-30) — the reason given WITH the save (a paired phone's share sheet, where the save and its reason are
+    # one act and one queued item): the record `POST /sources/saved-why` writes, by the same writer. When it carries
+    # words, `note` is not written (it is what a server from before this field keeps). Additive: an older client sends none.
+    why: Optional["SaveWhy"] = None
+
+
+class SaveWhy(CamelModel):
+    """A save's reason sent with the save: reason keys and/or the person's own words, and when they said it."""
+
+    model_config = ConfigDict(extra="forbid")
+    reasons: list[str] = []
+    text: Optional[str] = None
+    # When the person saved it on their device (aware ISO, not in the future). A phone's outbox may hold a save for
+    # days, so this is not bounded by age; it dates the reason and, for a new link, the save itself.
+    at: Optional[str] = None
 
 
 class SourceSaveResponse(CamelModel):
@@ -5175,6 +5190,9 @@ class SourceSaveResponse(CamelModel):
     thumbnail: Optional[str] = None
     message: str
     note_episode_id: Optional[str] = None  # G140 Q-R10 — the kept note's episode on a duplicate
+    # G91 — the reason as recorded, when the save carried one (`why`). Absent from a server before the field, which
+    # tells the sender its words were kept as a note instead.
+    saved_why: Optional["SavedWhyRecord"] = None
 
 
 class SourceUploadResponse(CamelModel):
