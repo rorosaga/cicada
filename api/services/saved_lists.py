@@ -567,9 +567,22 @@ def _pass_open(held, moment: datetime, is_whole: bool = True) -> bool:
     return at is not None and moment - at < PASS_WINDOW and int(held.get("calls") or 0) < calls
 
 
+#: How many saves one pass remembers it was shown (:func:`note`'s ``shown``). A longer pass is marked cut, and
+#: nothing is then inferred from what it did not show.
+PASS_SHOWN_MAX = 5000
+
+
+def pass_seen(memory_path: Path, key: str) -> dict:
+    """The open pass's own record (ruling 87): ``shown`` (the ids of the saves its calls showed, in order),
+    ``started``, ``from_top`` (its first call began at the top of the list) and ``shown_cut``. ``{}`` with none."""
+    held = last(memory_path, key).get("pass")
+    return dict(held) if isinstance(held, dict) else {}
+
+
 def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: str | None = None,
          profile_url: str | None = None, continues: bool = False, reached_end: bool = False,
-         new: int | None = None, now: datetime | None = None) -> bool:
+         new: int | None = None, now: datetime | None = None, shown: list[str] | None = None,
+         from_top: bool = False) -> bool:
     """Record an outcome. A read counts toward the day and clears that site's pause (the agent was signed in);
     ``needs_login``/``blocked`` start one. ``handle`` and ``profile_url`` (already cleaned) are kept beside it, in this
     machine state and never a bank; one not given leaves the last one standing.
@@ -587,7 +600,11 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
     ``None`` leaves the count alone.
 
     ``failed``: the second in a row on one site pauses it (:data:`FAILED_PAUSE`), the way a login wall does; any read of
-    the site, or the person's turning a list on, ends the count."""
+    the site, or the person's turning a list on, ends the count.
+
+    ``shown`` (ruling 87, a ``read``): the ids of the saves this call's rows are, kept on the pass so its last call
+    can tell which saves the list no longer shows (``unsaved_lists``); ``from_top`` says a new pass began at the top
+    of the list. Ids only, in this machine state, gone with the pass."""
     moment = _now(now)
     counted = False
     with _locked() as data:
@@ -610,9 +627,15 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
                 entry["pass"] = {**held_pass, "at": moment.isoformat(), "calls": int(held_pass.get("calls") or 0) + 1}
                 items = int(entry.get("items") or 0) + int(items)
             else:
-                entry["pass"] = {"at": moment.isoformat(), "calls": 1, "empty_before": int(entry.get("empty_reads") or 0)}
+                entry["pass"] = {"at": moment.isoformat(), "calls": 1, "empty_before": int(entry.get("empty_reads") or 0),
+                                 "started": moment.isoformat(), "from_top": bool(from_top)}
                 _count(data, bank, moment)
                 counted = True
+            if shown is not None:
+                ids = list(dict.fromkeys([*(entry["pass"].get("shown") or []), *(str(i) for i in shown if i)]))
+                if len(ids) > PASS_SHOWN_MAX:
+                    ids, entry["pass"]["shown_cut"] = ids[-PASS_SHOWN_MAX:], True
+                entry["pass"]["shown"] = ids
             if new is not None:
                 entry["pass"]["new"] = int(entry["pass"].get("new") or 0) + max(0, int(new))
                 entry["empty_reads"] = 0 if entry["pass"]["new"] else int(entry["pass"].get("empty_before") or 0) + 1

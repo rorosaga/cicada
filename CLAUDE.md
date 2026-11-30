@@ -482,10 +482,10 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   Liquid Glass only in the chrome layer; a keyboard action never animates; every duration is spelled in `CicadaMotion` (sprites within `CicadaMotion`'s caps, TODO ruling 18).
   **The redesign (ruling 48, owner 2026-10-28):** a page is an article carrying its beliefs as citations, never a stacked
   fold; the Inbox lives on Home and each page, off the rail (DESIGN_RULES §9 2026-10-28, DR-77…DR-81).
-- **Saves inside a site (G221, ruling 77):** the app notices the person's own click on a site's save control
-  by Accessibility: that control and its row, or its menu (77a), only, on a connected site (77b: or to offer it at a save click, kept only on Yes), no word matched in any language;
-  unknown layouts ask nothing, direction by record; 77e: a post no link names is told by its words, saved at once, linked when listed; the front
-  page brings the offer only with Accessibility granted, never prompted (`app.md`, "A save inside a site").
+- **Saves inside a site (G221, ruling 77):** the app sees the person's own click on a site's save control
+  by Accessibility: that control and its row, or its menu (77a), only, on a connected site (77b: or to offer it at a save click, kept on Yes), no word matched, any language;
+  unknown layouts ask nothing, direction by record; 77e: a post no link names goes by its words, saved at once; 87: unsaved unread, never read; else marked; the front
+  page offers only with Accessibility granted, never prompted (`app.md`, "A save inside a site").
 - **Bookmarks (G191 v3, 2026-10-15):** the app removes a bookmark from the person's browser only on their click, after
   asking in words — Chrome through Apple Events (the Automation prompt only then, or from the Permissions row's own click, owner 2026-11-03), never Safari, never the backend; it
   sees Chrome's bookmark bubble from window bounds alone (no title, no permission), only after the person's own click,

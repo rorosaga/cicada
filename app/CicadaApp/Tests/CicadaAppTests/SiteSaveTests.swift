@@ -558,6 +558,29 @@ final class SiteSaveTests: XCTestCase {
         XCTAssertTrue(dropped.siteOutbox.entries.isEmpty)
     }
 
+    /// Ruling 87 (owner 2026-11-30): the post was bookmarked, the notch asked, and it was unbookmarked a moment later.
+    /// The question has no save to be about, so an untouched panel leaves. A second save is asked about again.
+    @MainActor
+    func testAnUnsaveRightAfterTheSaveTakesTheUntouchedQuestionAway() async {
+        let item = SiteSaveItem(site: "x", origin: "x-bookmarks", url: "https://x.com/alpha_user/status/19",
+                                title: "Post by @alpha_user")
+        let other = SiteSaveItem(site: "x", origin: "x-bookmarks", url: "https://x.com/alpha_user/status/20",
+                                 title: "Post by @alpha_user")
+        let api = SiteSaveFakeAPI()
+        let center = SaveWhyCenter(prefs: SaveWhyPrefs(defaults: TestDefaults.suite("SiteSaveTests.\(UUID().uuidString)")!),
+                                   api: api)
+        await center.siteSaved(item, text: "an idea")
+        XCTAssertEqual(center.state?.item?.url, item.url)
+        XCTAssertTrue(center.isShowing)
+        // Another post taken off the list says nothing about this question.
+        await center.siteUnsaved(other)
+        XCTAssertTrue(center.isShowing)
+        await center.siteUnsaved(item)
+        XCTAssertFalse(center.isShowing, "the save it asked about is gone")
+        let unsaved = await api.unsaved
+        XCTAssertEqual(unsaved, ["x \(other.url)", "x \(item.url)"])
+    }
+
     /// A save made while Sleep held the pages used to vanish (the refusal was swallowed). It is held, stored when the
     /// backend can take it, and asked about only while the moment is still near; a stale one is stored and not asked.
     @MainActor
@@ -625,8 +648,11 @@ private actor SiteSaveFakeAPI: SavedWhyAPI {
     var changed: [String] = []
     /// Clicks on a post named by its words; held after an odd number of them.
     var worded: [String] = []
+    /// Posts taken off their list (`site-unsave`), in order.
+    var unsaved: [String] = []
     var refusing = false
     func refuse(_ on: Bool = true) { refusing = on }
+    func unsaveSiteItem(site: String, url: String) async throws { unsaved.append("\(site) \(url)") }
 
     func freshBookmarks(_ bytes: BookmarkBytes) async throws -> BookmarkSyncResult {
         BookmarkSyncResult(new: 0, skipped: 0, sources: [])

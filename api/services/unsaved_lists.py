@@ -1,0 +1,90 @@
+"""Which saves a re-read of a saved list no longer shows (ruling 87, owner 2026-11-30: "unsaves must be captured").
+
+The notch sees an unsave only on the page it happens on, on this Mac. A post taken off a list anywhere else (a phone,
+another browser, a page whose control is not noticed) is found here, the next time the person's agent reads that list
+(``cicada_record_saved_list``): a save Cicada holds as on the list that the read should have shown, and did not, is
+marked as off it (``site_saves.mark_left``: withdrawn unread, flagged when read; nothing is removed). Two rules, both
+only for a pass that began at the top of the list's own page, never for a folder's page or a bounded timeline:
+
+* **The whole list was read** (the pass reached its end): every save of this list the pass did not show is off it.
+* **The top of the list was read** and the site orders the list newest saved first (:data:`ORDERED`): a save whose own
+  click Cicada saw (it carries the instant, ``added_at``) is off the list when the pass showed at least
+  :data:`OLDER_ROWS` posts of this list that Cicada already held before that instant. Those sit below it on the
+  page, so the pass went past where it would be. A save known only from an earlier read has no instant of its own
+  and waits for a whole read.
+
+A read is the agent's account of a page, and a page can load badly: when more saves look gone than :data:`MAX_GONE`
+and :data:`MAX_SHARE` allow (:data:`MAX_MANY` at most), none is marked and the count is only reported. A save marked wrongly loses its mark the
+next time a read shows it. Pure file reads here; the caller marks, under its own write admission, and commits.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from api.services import bank_index, history_index, site_later
+
+#: Lists their site shows newest saved first, so a row's place says when it was saved.
+ORDERED = frozenset({"x", "instagram", "linkedin", "reddit", "tiktok", "pinterest"})
+#: How many shown posts held before a save's own instant it takes to say the pass went past it (one could have been
+#: saved again since, which moves it to the top).
+OLDER_ROWS = 2
+#: Two clocks and a click's own delay: a row counts as older, and a save as made before the pass, only by this much.
+MARGIN = timedelta(seconds=60)
+#: How many saves one pass may mark as gone: this many on any list, up to this share of a longer list's saves, and
+#: never more than :data:`MAX_MANY`. More than that is taken as a bad read.
+MAX_GONE = 5
+MAX_SHARE = 0.05
+MAX_MANY = 25
+
+
+def _moment(value) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+
+
+def _received(fm: dict) -> datetime | None:
+    return _moment(fm.get("received_at")) or _moment(fm.get("timestamp"))
+
+
+def gone(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool,
+         folder: str | None = None) -> tuple[list[str], int]:
+    """``(ids, held_back)``: the episode ids of this list's saves the pass shows are off it, and how many more looked
+    gone but were held back as too many for one read. ``seen`` is the pass's record (``saved_lists.pass_seen``).
+    ``folder``: the list's own label, when its origin is shared with another list of the site (a save filed elsewhere
+    is not this list's to say anything about)."""
+    started = _moment(seen.get("started"))
+    if not origin or not seen.get("from_top") or seen.get("shown_cut") or started is None:
+        return [], 0
+    shown = {str(i) for i in seen.get("shown") or ()}
+    held: list[tuple[str, dict]] = []
+    for entry in bank_index.files(Path(memory_path), "episodes"):
+        fm = entry.frontmatter or {}
+        if str(fm.get("origin") or "") != origin or history_index.save_shaped(fm) is None:
+            continue
+        if folder is not None and str(fm.get("folder") or "") != folder:
+            continue
+        if fm.get("source_deleted_at") or site_later.key_of(fm.get("url")) is not None:
+            continue   # removed in Cicada, or a save its list has not named yet (ruling 77e): neither is on a page
+        held.append((str(fm.get("id") or entry.path.stem), fm))
+    older = sorted(at for eid, fm in held if eid in shown and (at := _received(fm)) is not None)
+    out: list[str] = []
+    for eid, fm in held:
+        if eid in shown or history_index.unsaved_at(fm):
+            continue
+        received = _received(fm)
+        if received is None or received > started - MARGIN:
+            continue   # saved while the pass was running: the page it read may predate it
+        if whole:
+            out.append(eid)
+            continue
+        clicked = _moment(fm.get("added_at"))
+        if key in ORDERED and clicked is not None and clicked <= started - MARGIN \
+                and sum(1 for at in older if at < clicked - MARGIN) >= OLDER_ROWS:
+            out.append(eid)
+    if len(out) > min(MAX_MANY, max(MAX_GONE, int(MAX_SHARE * len(held)))):
+        return [], len(out)
+    return out, 0

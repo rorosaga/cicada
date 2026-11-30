@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
-from api.services import episode_scrub, episode_staging, saved_lists
+from api.services import episode_scrub, episode_staging, history_index, saved_lists
 
-#: The episode key an unsave leaves: when the person took the post off their list on the site.
-LEFT_KEY = "left_site_at"
+#: The episode key an unsave leaves: when the person took the post off their list on the site (ruling 87: one key for
+#: every source, ``history_index.UNSAVED_KEY``).
+LEFT_KEY = history_index.UNSAVED_KEY
 #: The post's own words, as its page showed them to the person: a short preview, never the person's words.
 TEXT_MAX = 500
 #: A video saved on YouTube: the origin and the list label ``cicada_record_youtube_list`` writes for Watch later.
@@ -124,10 +125,14 @@ def _set_left(path: Path, at: str | None) -> bool:
             if held is None:
                 return False
             fm.pop(LEFT_KEY, None)
+            history_index.put_back(fm)   # ruling 87: withdrawn unread, it waits again where it waited
             return True
         if held is not None:
-            return False   # already off the list: the moment it left stands (a second click is not a later leaving)
+            # Already off the list: the moment it left stands (a second click is not a later leaving). One marked
+            # before ruling 87 and still waiting leaves the queue now.
+            return history_index.withdraw(fm)
         fm[LEFT_KEY] = at
+        history_index.withdraw(fm)       # ruling 87: not read yet, so never read
         return True
 
     return episode_staging.amend_frontmatter(path, edit)

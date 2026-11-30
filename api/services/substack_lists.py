@@ -302,7 +302,9 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
     spec = LISTS[names[0]]
     lines = [f"- The person's Substack {spec.label}: {spec.url}{spec.how} — read {spec.reads}."]
     tail = (f"Record it with `cicada_record_substack_list(list, outcome, items=[{spec.shape}], via)` (list "
-            f"`{spec.key}`). If Substack asks you to sign in, do not sign in or type credentials: record "
+            f"`{spec.key}`)." + (" Add `reached_end=true` when the rows you send are the whole list."
+                                 if spec.key in ("saved", "liked") else "")
+            + " If Substack asks you to sign in, do not sign in or type credentials: record "
             "`needs_login` and stop."
             if can_record else
             "If Substack asks you to sign in, do not sign in or type credentials: stop and tell the person.")
