@@ -21,7 +21,8 @@ from api.services.connectors import github, tier2
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import sandbox, test_kind
 
-MAC_SANDBOX = sandbox.system() == "Darwin" and sandbox.available()[0]
+#: A real run needs this computer's own sandbox: sandbox-exec on a Mac, bwrap on Linux (skipped where there is none).
+REAL_SANDBOX = sandbox.system() in ("Darwin", "Linux") and sandbox.available()[0]
 
 
 @pytest.fixture
@@ -206,36 +207,48 @@ def test_failing_names_and_a_scrubbed_tail():
     assert "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB" not in test_kind.tail(out)
 
 
-# --- the real sandbox (a Mac) -------------------------------------------------------------------------------------
+# --- the real sandbox (sandbox-exec on a Mac, bwrap on Linux) ---------------------------------------------------
 
 PROBE = r"""#!/bin/sh
 fail=0
-ls "$PERSON/.ssh" >/dev/null 2>&1 && { echo "LEAK ssh"; fail=1; }
-ls "$PERSON/Documents" >/dev/null 2>&1 && { echo "LEAK documents"; fail=1; }
-ls /Users/Shared >/dev/null 2>&1 && { echo "LEAK other homes"; fail=1; }
-ls /Volumes >/dev/null 2>&1 && { echo "LEAK volumes"; fail=1; }
-ls "$SEEN_HOME" >/dev/null 2>&1 && { echo "LEAK cicada home"; fail=1; }
-touch /tmp/cicada-job-probe-$$ 2>/dev/null && { echo "LEAK tmp write"; rm -f /tmp/cicada-job-probe-$$; fail=1; }
+for f in "$PERSON/.ssh/canary" "$PERSON/Documents/canary" "$SEEN_HOME/canary" /etc/shadow; do
+  cat "$f" >/dev/null 2>&1 && { echo "LEAK $f"; fail=1; }
+done
+if [ "$(uname)" = Linux ]; then
+  ls /home/*/.ssh >/dev/null 2>&1 && { echo "LEAK other homes"; fail=1; }
+else
+  ls /Users/Shared >/dev/null 2>&1 && { echo "LEAK other homes"; fail=1; }
+  ls /Volumes >/dev/null 2>&1 && { echo "LEAK volumes"; fail=1; }
+fi
+touch "/tmp/$TMP_PROBE" 2>/dev/null
+python3 -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)" 2>/dev/null && { echo "LEAK internet"; fail=1; }
 env | grep -E "TOKEN|API_KEY|CICADA_" && { echo "LEAK env"; fail=1; }
 echo "edited" > in-copy.txt || { echo "cannot write own copy"; fail=1; }
 exit $fail
 """
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_a_real_job_sees_nothing_of_the_person_and_changes_only_its_copy(home, tmp_path, monkeypatch):
+    import uuid
+
     device_jobs.set_allowed("test", True)
     monkeypatch.setenv("GITHUB_TOKEN_PROBE", "placeholder")
-    person = str(sandbox.person_home())
-    src = _repo(tmp_path / "src", f"test:\n\tPERSON={person} SEEN_HOME={device_jobs.home()} ./probe.sh\n",
-                {"probe.sh": PROBE})
+    person = sandbox.person_home()
+    for canary in (person / ".ssh" / "canary", person / "Documents" / "canary", device_jobs.home() / "canary"):
+        canary.parent.mkdir(parents=True, exist_ok=True)
+        canary.write_text("secret")
+    tmp_probe = f"cicada-job-probe-{uuid.uuid4().hex[:8]}"
+    src = _repo(tmp_path / "src", f"test:\n\tPERSON={person} SEEN_HOME={device_jobs.home()} TMP_PROBE={tmp_probe} "
+                f"./probe.sh\n", {"probe.sh": PROBE})
     job = _run(src)
     assert job.result["state"] == "passed", job.result["tail"]
+    assert not Path("/tmp", tmp_probe).exists()                  # nothing written to this computer's /tmp
     assert not (src / "in-copy.txt").exists()                    # the clone is never changed
     assert not (device_jobs.jobs_root() / job.id).exists()      # the copy is gone
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_failing_tests_are_named_and_turning_off_stops_a_running_job(home, tmp_path):
     device_jobs.set_allowed("test", True)
     failing = _run(_repo(tmp_path / "a", "test:\n\t@echo 'FAILED tests/test_x.py::test_y - boom'; exit 1\n"))
@@ -262,7 +275,7 @@ def test_the_tool_refuses_in_words_when_this_computer_does_not_allow_it(home):
     assert not github_clones.root().exists()                     # nothing cloned for a refused run
 
 
-@pytest.mark.skipif(not MAC_SANDBOX, reason="needs sandbox-exec (a Mac)")
+@pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
 def test_the_tool_runs_the_clones_tests_and_reports(home, tmp_path, monkeypatch):
     device_jobs.set_allowed("test", True)
     origin = tmp_path / "github" / "bob-example" / "alpha-project"

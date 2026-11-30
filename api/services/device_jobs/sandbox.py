@@ -61,8 +61,26 @@ def available() -> tuple[bool, str]:
     if system() == "Linux":
         if not shutil.which("bwrap"):
             return False, "bubblewrap (bwrap) is not installed on this computer"
-        return True, ""
+        return _bwrap_works()
     return False, f"jobs are not supported on {system()}"
+
+
+_BWRAP_PROBE: list[tuple[bool, str]] = []
+
+
+def _bwrap_works() -> tuple[bool, str]:
+    """Installed is not enough: a kernel or AppArmor rule can refuse unprivileged namespaces. One real try, kept."""
+    if not _BWRAP_PROBE:
+        import subprocess
+
+        try:
+            ok = subprocess.run(["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev",
+                                 "--proc", "/proc", "--", "/bin/true"], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        _BWRAP_PROBE.append((True, "") if ok else
+                            (False, "bubblewrap is installed but this computer refuses it its own namespaces"))
+    return _BWRAP_PROBE[0]
 
 
 def person_home() -> Path:
