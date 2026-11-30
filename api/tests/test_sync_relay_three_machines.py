@@ -327,6 +327,13 @@ def trio_relay_only(tmp_path):
         relay.stop()
 
 
+def _said(m, limit: int) -> str:
+    """A machine's own log lines (its services' words), access-log lines left out, the last ``limit`` characters."""
+    lines = [ln for ln in m.log.read_text().splitlines() if '"GET /' not in ln and '"POST /' not in ln
+             and '"PUT /' not in ln]
+    return "\n".join(lines)[-limit:]
+
+
 @pytest.mark.slow
 def test_the_home_moves_over_the_relay(trio_relay_only):
     _relay, alpha, bravo, charlie, _wires, tokens = trio_relay_only
@@ -342,7 +349,10 @@ def test_the_home_moves_over_the_relay(trio_relay_only):
         except Exception:  # noqa: BLE001
             return False
 
-    assert _wait(bravo_home, 120), bravo.log.read_text()[-5000:] + alpha.log.read_text()[-3000:]
+    # A CI-only failure (2026-11-30, 3/3 locally) left a message of access-log lines alone: what each machine's relay
+    # link and move said is what tells a lost hand-off frame from a refused record, so keep those lines only.
+    assert _wait(bravo_home, 120), ("BRAVO\n" + _said(bravo, 6000) + "\nALPHA\n" + _said(alpha, 3000)
+                                    + "\nCHARLIE\n" + _said(charlie, 1500) + "\n" + json.dumps(_transport(bravo)))
     assert _wait(lambda: (_transport(bravo).get("relay") or {}).get("role") == "home", 60), _transport(bravo)
     # The old home follows the new one, and so does CHARLIE — all over the relay.
     _tool(bravo, "cicada_add_backlog_item", project="alpha-project", title="Made on the new home", description="x")
