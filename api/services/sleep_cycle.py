@@ -4998,6 +4998,31 @@ def _episode_session_map(episodes: list[dict]) -> dict[str, str]:
     return mapping
 
 
+def _batch_model(authors: list[str], settings: Settings | None) -> str | None:
+    """The model a batch's ledger row names (Past sleeps shows it beside the batch): of the models the engine reported,
+    the one the batch was read on — the engine's main model (``engine_select.author_model``; a lighter batch carries the
+    lighter model there) — else the first. The reported list is sorted by name, so its first entry is whichever name
+    sorts first: on a key with a small judge model that was the judge's, and every batch read on the main model was
+    shown under the small one (found 2026-11-30). A plan's alias (``sonnet``) matches the one reported name holding it."""
+    if not authors:
+        return None
+    try:
+        from api.services import engine_select
+
+        main = str(engine_select.author_model(settings) or "") if settings is not None else ""
+    except Exception:  # noqa: BLE001 - a label for Past sleeps, never worth failing a commit
+        main = ""
+    tail = main.rsplit("/", 1)[-1].strip()
+    if tail and tail != "unknown":
+        exact = [a for a in authors if a == main or a.rsplit("/", 1)[-1] == tail]
+        if exact:
+            return exact[0]
+        holding = [a for a in authors if tail in a.rsplit("/", 1)[-1]]
+        if len(holding) == 1:
+            return holding[0]
+    return authors[0]
+
+
 async def _finalize(
     memory_path: Path,
     cycle_id: str,
@@ -5293,7 +5318,7 @@ async def _finalize(
     cycle_usage.reset_cache()  # the engine menu's "last cycle" is now stale
 
     duration_ms = int((time.monotonic() - started) * 1000) if started is not None else None
-    model = resolved_authors[0] if resolved_authors else None
+    model = _batch_model(resolved_authors, settings)
     if connection is not None:
         event_connection, event_billing = connection, (billing or "subscription")
     elif model:
