@@ -500,12 +500,13 @@ enum MachinesStrip {
 
     static func setupState(_ item: MachineSetupItem) -> SetupState { SetupState(rawValue: item.state) ?? .needsFix }
 
-    /// "Connected", "Not connected on <name>", "Not installed on <name>", "Needs a fix", "Through <main>".
+    /// "Connected", "Not connected", "Not installed", "Needs a fix", "Through <main>". The machine's name is the Details
+    /// sheet's title, so a row never repeats it (2026-12-01).
     static func setupWords(_ item: MachineSetupItem, machine: MachineStatus, in machines: [MachineStatus]) -> String {
         switch setupState(item) {
         case .ok: return Copy.Machines.setupOK
-        case .notConnected: return Copy.Machines.setupNotConnected(displayName(machine))
-        case .missing: return Copy.Machines.setupMissing(displayName(machine))
+        case .notConnected: return Copy.Machines.setupNotConnectedHere
+        case .missing: return Copy.Machines.setupMissingHere
         case .needsFix: return Copy.Machines.setupNeedsFix
         case .throughMain:
             return Copy.Machines.setupThrough(machines.first { isHome($0, in: machines) }.map(displayName) ?? Copy.Machines.mainFallback)

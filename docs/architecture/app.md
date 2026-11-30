@@ -2787,7 +2787,7 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   offline; the main chip adds "reconnecting to the relay" while `relay == "reconnecting"`. The push is `event: devices`
   (`SyncEngine.handle` → `Store.applyDevicesEvent`, a counter); the Sleep page reloads `/devices/status` when it moves, and
   the 30 s poll (5 s while a check or a key change is open) stays the fallback. The detail then shows, below Show its queue,
-  **`MachineSetupPanel`** (Plans, Agents, GitHub from `setup.items`, each "label · state in words"; a `command` fix is a
+  **`MachineSetupSections`** (Plans, Agents, GitHub from `setup.items`, each "label · state in words"; a `command` fix is a
   monospaced copyable box under "Run this on <name>", never run by the app; an `open` fix is Connect, main machine only,
   routed to the GitHub source's page; one Check again for the panel, main machine only, `POST /devices/setup/check`:
   200 replaces the server's panel, 202 shows "Checking…" while `checkRequestedAt` is set, a 409's `detail` shown as it
@@ -2801,6 +2801,8 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   tests on this computer" (G252; `GET`/`PUT /sync/jobs-allowed`, off by default) with its limits and today's use in one
   line under it; it owns its small model (`TestsAllowedModel`), not `MachineOps`. Every press goes through `SleepViewModel` (`MachineOps`), none reaches `APIClient`
   from Views/Sleep.
+
+**The popover, minimal (owner 2026-12-01: "a disaster of repetition").** The chip carries a real **Main** pill (`MainTag`, the app's `Tag`: a capsule of the selected-row fill, DR-44), only on the machine that runs Sleep. The popover (`MachineDetailView`) shows only what matters: the name with the pill, then ONE status line (`MachinesStrip.statusLine`, for example "Online · Up to date", "Online · Update available" with Update at its right, or "Offline · last seen …"). Caffeinate's line follows only while it holds, plans a hold or warns (`awakeLine`; "Off" is no longer printed), then Show its queue, and one line of what works (`setupSummary`: "Claude plan, ChatGPT plan · 4 API keys · GitHub"). Below that comes one line per kind of problem (`setupProblems`: "5 agent apps not set up", "ChatGPT plan not connected", "GitHub not connected"). Each problem's distinct commands appear once, behind its Set up; GitHub has Connect instead. Last comes **Details…**, which opens `MachineDetailSheet`, where each thing is listed once: Status (version, the main machine's version when behind, the updater's last check, last sync, Caffeinate, the short commit), Plans (never a key card while the keys list is there: `detailGroups`, `isKeyCard`), API keys (`MachineKeysPanel`, with "Open Plans & keys ›" on the server), Agents with their command once at the group's end (`distinctCommands`), GitHub, Check again, and This computer's switches. A row no longer repeats the machine's name ("Not connected"). Nothing the old popover held is dropped.
 
 **Sources page — v3 (owner 2026-10-19; supersedes v2's tile grid, G124, DS-3c).** The owner: *"The Sources page needs
 an urgent redesign. It has these graphs and stuff, and it's not intuitive … in two clicks I click on something, then I

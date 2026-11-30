@@ -237,7 +237,7 @@ final class MachinesStripTests: XCTestCase {
     }
 
     func testTheMainTagFollowsTheHomeAndCopyLivesInCopy() {
-        XCTAssertEqual(Copy.Machines.mainTag, "main")
+        XCTAssertEqual(Copy.Machines.mainTag, "Main")
         let server = machine(nil, "studio-example", role: "server", home: true)
         let copy = machine("c", "server-example", home: false)
         XCTAssertTrue(MachinesStrip.isHome(server, in: [server, copy]))
@@ -368,8 +368,8 @@ final class MachinesStripTests: XCTestCase {
         let all = [server, box]
         func words(_ state: String) -> String { MachinesStrip.setupWords(item("x", "agent", "Agent", state), machine: box, in: all) }
         XCTAssertEqual(words("ok"), "Connected")
-        XCTAssertEqual(words("not_connected"), "Not connected on server-example")
-        XCTAssertEqual(words("missing"), "Not installed on server-example")
+        XCTAssertEqual(words("not_connected"), "Not connected")
+        XCTAssertEqual(words("missing"), "Not installed")
         XCTAssertEqual(words("needs_fix"), "Needs a fix")
         XCTAssertEqual(words("through_main"), "Through studio-example")
         XCTAssertEqual(words("something_new"), "Needs a fix", "an unknown state is never read as fine")
