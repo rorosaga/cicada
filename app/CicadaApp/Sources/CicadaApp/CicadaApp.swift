@@ -147,6 +147,9 @@ struct CicadaApp: App {
     @State private var whatsApp: WhatsAppWatcher
     /// Ruling 47a: Telegram's row — the backend holds the person's session; the app shows the steps and the ticks.
     @State private var telegram = TelegramChats()
+    /// G251 — the chats Cicada follows on the person's yes: the app finds each one in these three readers' lists, reads
+    /// back two weeks, and lists what is followed on their pages.
+    @State private var chatFollow: ChatFollowModel
     /// G218 — activity traces: off until the person agrees to the consent sheet; then the app captures and This Mac's
     /// backend keeps them sealed outside every bank. Never on a server connection.
     @State private var traceRecorder = TraceRecorder.live()
@@ -274,6 +277,7 @@ struct CicadaApp: App {
         _contactsReader = State(initialValue: ContactsReader(activity: activity, bank: { [store] in store.bank }))
         _messages = State(initialValue: MessagesWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
         _whatsApp = State(initialValue: WhatsAppWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
+        _chatFollow = State(initialValue: ChatFollowModel(bank: { [store] in store.bank }))
         _inventory = State(initialValue: LocalInventory(probes: LocalInventory.live(watcher: lights)))
         _graphVM = State(initialValue: GraphViewModel(store: store))
         _inboxVM = State(initialValue: InboxViewModel(store: store))
@@ -421,8 +425,15 @@ struct CicadaApp: App {
             Task { await messages.bankChanged() }
             Task { await whatsApp.bankChanged() }
             Task { await telegram.bankChanged() }
+            // G251 — the new memory's requests, found again from nothing.
+            Task { await chatFollow.bankChanged() }
             // Owner decision 5 (2026-10-16) — the new memory's bookmarks, past its own "what was synced".
             Task { await browserWatcher.bankChanged() }
+        }
+        // G251 — the inbox moved (the person answered a question, SSE delivered a new one): look for the chat of any
+        // request they said yes to. The model keeps a few seconds between looks.
+        .onChange(of: store.inbox.value?.count) { _, _ in
+            Task { await chatFollow.refresh(gap: .seconds(10)) }
         }
         .onAppear { launch() }
     }
@@ -471,6 +482,7 @@ struct CicadaApp: App {
             .environment(messages)
             .environment(whatsApp)
             .environment(telegram)
+            .environment(chatFollow)
             .environment(traceRecorder)
             .environment(loginItems)
             .environment(backendAgent)
@@ -765,6 +777,9 @@ struct CicadaApp: App {
         messages.start()
         // G179 (2026-10-28) — reads only the WhatsApp chats this memory has ticked.
         whatsApp.start()
+        // G251 — looks for the chat of every request the person said yes to, and again every few minutes.
+        chatFollow.attach(["whatsapp": whatsApp, "imessage": messages, "telegram": telegram])
+        chatFollow.start()
         // G218 — records only if the person turned traces on (the backend holds that choice; no answer, no recording).
         Task { await traceRecorder.start() }
         // G229 — after every reader above is armed: what they catch up on since the app was last open, said to the

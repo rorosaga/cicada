@@ -820,6 +820,8 @@ struct SourceCatalogDetail: View {
             }
             cameIn
         default:
+            // G251 — the chats Cicada follows on the person's yes, above the chats themselves (WhatsApp, Messages, Telegram).
+            if let follow = ChatFollowPage.source(forEntry: row.entry.id) { ChatFollowSection(source: follow) }
             if let people = SourceStreamItems.connections(pageStreams) {
                 peopleContent(people)
             } else {

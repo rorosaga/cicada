@@ -313,6 +313,31 @@ struct MessagesReader: Sendable {
                             count: messages.count, hasMore: rows.count == batchLimit)
     }
 
+    /// G251 — where a followed conversation's read-back starts: the ROWID just before the first message dated at or
+    /// after `date` (`message.date`, nanoseconds on a recent macOS, seconds on an old one), so the read takes up the
+    /// window's rows and no older. With no message that recent it starts at the conversation's newest, as a live read
+    /// does. The first row is the lowest ROWID among the recent ones: nothing recent sits below it.
+    func cursor(before date: Date, in conversation: MessagesConversation) throws -> Int64 {
+        let db = try open()
+        defer { db.close() }
+        do {
+            try db.exec("BEGIN")
+            defer { try? db.exec("COMMIT") }
+            let recent = try db.query("""
+                SELECT MIN(m.ROWID) AS first FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID
+                WHERE j.chat_id = ?1
+                  AND (CASE WHEN m.date > 100000000000 THEN m.date / 1000000000.0 ELSE m.date END) >= ?2
+                """, binds: [.int(conversation.chatRowId), .real(date.timeIntervalSinceReferenceDate)])
+            if let first = recent.first.flatMap({ Self.int($0["first"]) }) { return max(0, first - 1) }
+            return try db.query("""
+                SELECT COALESCE(MAX(m.ROWID), 0) AS top FROM message m
+                JOIN chat_message_join j ON j.message_id = m.ROWID WHERE j.chat_id = ?1
+                """, binds: [.int(conversation.chatRowId)]).first.flatMap { Self.int($0["top"]) } ?? 0
+        } catch {
+            throw MessagesReadError.unreadable(String(describing: error))
+        }
+    }
+
     // MARK: helpers
 
     /// The column names of one of `chat.db`'s tables, so a column a newer macOS added is read only where it exists.

@@ -5573,3 +5573,32 @@ extension APIClient {
                        body: ["reason": reason, "edits": [["old": old, "new": new, "all": true, "pin": true]]])
     }
 }
+
+// MARK: G251 — the chats Cicada follows on the person's yes
+
+extension APIClient: ChatFollowAPI {
+    /// `GET /sources/chat-follow` — every request with its state, why, since when and what was read; `allowAll` per source.
+    func fetchChatFollow() async throws -> ChatFollowAnswer { try await get("/sources/chat-follow") }
+
+    /// `POST /sources/chat-follow/{key}/chat` — the chat the app found (or the person picked): ticked, two weeks back.
+    func followChat(key: String, id: String, name: String?) async throws -> ChatFollowAnswer {
+        var body: [String: Any] = ["id": id]
+        if let name, !name.isEmpty { body["name"] = name }
+        return try await post(Self.provenancePath("/sources/chat-follow", key, "/chat"), body: body)
+    }
+
+    /// `POST /sources/chat-follow/{key}/unmatched` — no single chat matched; the person picks.
+    func followUnmatched(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
+    }
+
+    /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.
+    func stopFollow(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/stop"))
+    }
+
+    /// `PUT /sources/chat-follow/allow-all` — WhatsApp or Messages; the backend refuses Telegram (422).
+    func setFollowAllowAll(source: String, on: Bool) async throws -> ChatFollowAnswer {
+        try await put("/sources/chat-follow/allow-all", body: ["source": source, "on": on])
+    }
+}
