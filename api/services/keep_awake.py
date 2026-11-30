@@ -155,6 +155,29 @@ def _stop(proc: subprocess.Popen | None) -> None:
             pass
 
 
+#: How long a renewal waits for the new assertion before ending the old one anyway (the old lease still runs out).
+ASSERT_WAIT_S = 3.0
+
+
+def asserting(pid: int) -> bool:
+    """Whether macOS lists an assertion held by ``pid`` (``pmset -g assertions``). Read-only."""
+    try:
+        out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True, timeout=3,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return f"pid {pid}(" in out
+
+
+def _wait_asserting(proc: subprocess.Popen) -> bool:
+    end = time.monotonic() + ASSERT_WAIT_S
+    while time.monotonic() < end and proc.poll() is None:
+        if asserting(proc.pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def _drop(reason: str, power: Power | None = None) -> None:
     """Let go now. Idempotent."""
     global _proc, _flags, _expires
@@ -182,6 +205,11 @@ def _take(flags: tuple[str, ...], reason: str, power: Power | None) -> bool:
             logger.warning("Caffeinate: could not start %s (%s)", _CAFFEINATE, type(e).__name__)
             return False
         old, _proc, _flags, _expires = _proc, proc, flags, time.time() + LEASE_S
+        if old is not None and old.poll() is None:
+            # A started process is not yet an assertion. Ending the old one first left an instant with nothing held,
+            # and with the lid closed macOS slept in it at once (the lid test, 2026-11-30: "Clamshell Sleep" in the
+            # same second as a renewal). Callers run off the event loop, so this short wait blocks no request.
+            _wait_asserting(proc)
         _stop(old)
         if fresh:
             _note("held", reason, power)
