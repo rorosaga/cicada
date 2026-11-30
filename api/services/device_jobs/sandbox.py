@@ -267,7 +267,9 @@ def linux_read_argv(layout: Layout, command: list[str], env: dict[str, str], *, 
         if base.is_dir():
             for entry in sorted(base.iterdir()):
                 try:
-                    if entry.resolve() != home and entry.is_dir():
+                    real = entry.resolve()
+                    # Another person's home is masked; this person's own (or a folder that holds it) stays.
+                    if real != home and real not in home.parents and entry.is_dir():
                         argv += ["--tmpfs", str(entry)]
                 except OSError:
                     continue

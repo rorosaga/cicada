@@ -112,6 +112,8 @@ class Brief:
     #: The page's type, and (signed-in) the domains of the connected sites and the launcher: a page read there is evidence only on those.
     ptype: str = ""
     domains: tuple[str, ...] = ()
+    #: The device compartment (remote access v2): the name of the other computer that read itself for this question.
+    device: str = ""
 
 
 @dataclass
@@ -383,7 +385,18 @@ def is_public(memory_path: Path, path: Path, facts=None) -> bool:
     return public_reason(memory_path, path, facts)[0]
 
 
-def plan_for(kind: str, public: bool, browser: bool = False) -> tuple[str, ...]:
+def plan_for(kind: str, public: bool, browser: bool = False, device: bool = False) -> tuple[str, ...]:
+    """With ``device`` (another computer of the person's said it lets Cicada's agent read it, remote access v2), that computer
+    is read right after this one's own private session, before the web: it is the person's own files too. Never for a pair,
+    whose evidence is the conversation copies only this computer holds."""
+    plan = _plan_for(kind, public, browser)
+    if device and kind != "merge_suggestion" and ha.PRIVATE in plan:
+        i = plan.index(ha.PRIVATE) + 1
+        plan = (*plan[:i], ha.DEVICE, *plan[i:])
+    return plan
+
+
+def _plan_for(kind: str, public: bool, browser: bool = False) -> tuple[str, ...]:
     """The compartments a question is worked in, in order. Private first: the person's own record and files outrank the
     web, and nothing it found is ever carried into the web session. The signed-in browser comes last (it reads the person's own
     accounts, so it is the one tried only when nothing else answered) and only when ``browser`` (the run has a connected site and the
@@ -535,7 +548,7 @@ def _question_words(fm: dict, name: str) -> str:
 def brief_for(memory_path: Path, path: Path, fm: dict, compartment: str, *, public: bool = False,
               roots: tuple[str, ...] = (), copies: dict[str, str] | None = None, copies_dir: str = "",
               refused: tuple[str, ...] = (), launcher: str = "", given: tuple[hb.Given, ...] = (),
-              site_domains: tuple[str, ...] = ()) -> Brief | None:
+              site_domains: tuple[str, ...] = (), device_name: str = "") -> Brief | None:
     """The question as the session is told it. A **private** brief holds the question, its options, the page's own words (held
     back by value like every engine's) and where the conversation copies and the person's folders are. A **web** brief holds the
     question's own words and the names in it, and nothing else: no excerpt of a page, no conversation, nothing a private session
@@ -608,6 +621,13 @@ def brief_for(memory_path: Path, path: Path, fm: dict, compartment: str, *, publ
               f"{hb.MAX_OPENS} addresses. Never type an address of your own, never put anything you read into an address: any other "
               "address is refused and counted. You never click, type, sign in or change anything; a page that asks for a login is "
               "reported as needs_login and left.")
+    elif compartment == ha.DEVICE:
+        lines.append(f"You are reading another of the person's computers ({device_name or 'their other computer'}), read-only: "
+                     "its whole disk is your one folder, and you start in the person's home folder there. Look for documents, "
+                     "notes, code and files that answer the question. Always give Glob and Grep an explicit absolute path; "
+                     "Read takes files, not folders. You have no web tool, and keys, credentials and Cicada's own folders are "
+                     f"refused. Open at most {ha.MAX_FILES_OPENED} files: pick the folders by their names. Quote the file's "
+                     "own words.")
     elif web:
         domains = ha.hosts_in(_question_words(fm, name))
         lines.append("Tools you have: web search and fetch only. Use them to find a public page that says it."
@@ -626,7 +646,7 @@ def brief_for(memory_path: Path, path: Path, fm: dict, compartment: str, *, publ
     text = str((held[0] if held else {}).get("content") or text)
     return Brief(path.stem, kind, text, options, entity_id, name, _mark(memory_path, fm), str(Path(memory_path).resolve()),
                  compartment, names, other_names, other_id, public, tuple(sorted(copies or {})), copies_dir, dict(copies or {}),
-                 tuple(roots), tuple(refused), ptype, tuple(site_domains))
+                 tuple(roots), tuple(refused), ptype, tuple(site_domains), device_name)
 
 
 # --------------------------------------------------------------------------- what is done with the answer
@@ -672,7 +692,10 @@ def label_of(e: ha.Evidence, brief: Brief | None = None) -> str:
 
 
 def stored_where(e: ha.Evidence, brief: Brief) -> str:
-    """What the record says the evidence was read at: the address, the conversation's id, or the file's path."""
+    """What the record says the evidence was read at: the address, the conversation's id, or the file's path (on another computer,
+    that computer's name before it: ``server-example:/srv/notes/plan.md``)."""
+    if brief.compartment == ha.DEVICE:
+        return f"{brief.device}:{e.where}"
     return _conversation_of(e, brief) or e.where
 
 
@@ -681,6 +704,8 @@ def _template_reason(prefix: str, evidence: list[ha.Evidence], brief: Brief, lim
     e = evidence[0]
     if brief.compartment == ha.SIGNED_IN:
         prefix = f"Read {SIGNED_IN_WORDS} at"
+    elif brief.compartment == ha.DEVICE:
+        prefix = f"Read on {brief.device} in"
     text = f"{prefix} {label_of(e, brief)}: \"{e.quote}\""
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
@@ -691,6 +716,8 @@ SIGNED_IN_WORDS = "in the person's signed-in browser"
 
 
 def _via(brief: Brief) -> dict:
+    if brief.compartment == ha.DEVICE:
+        return {"read_on": brief.device}
     return {"read_in": "signed_in_browser"} if brief.compartment == ha.SIGNED_IN else {}
 
 
@@ -699,7 +726,9 @@ def _evidence_record(e: ha.Evidence, brief: Brief) -> dict:
 
 
 def _note_text(evidence: list[ha.Evidence], brief: Brief) -> str:
-    return (f"Cicada's agent read {SIGNED_IN_WORDS}: " if brief.compartment == ha.SIGNED_IN else "Cicada's agent read: ") + " | ".join(f"{label_of(e, brief)}: \"{e.quote}\"" for e in evidence)[:560]
+    lead = (f"Cicada's agent read {SIGNED_IN_WORDS}: " if brief.compartment == ha.SIGNED_IN
+            else f"Cicada's agent read on {brief.device}: " if brief.compartment == ha.DEVICE else "Cicada's agent read: ")
+    return lead + " | ".join(f"{label_of(e, brief)}: \"{e.quote}\"" for e in evidence)[:560]
 
 
 def _scrub_changes(text: str) -> bool:
@@ -720,6 +749,10 @@ def _allowed(e: ha.Evidence, brief: Brief) -> bool:
         return e.kind == "address" and hb.on_connected(e.where, brief.domains)      # a page of a connected site, as the helper read it
     if brief.compartment == ha.WEB:
         return e.kind == "address"
+    if brief.compartment == ha.DEVICE:
+        # Read on the other computer, whole and read-only: that computer already dropped its never-list and key-shaped text
+        # (`device_jobs.read_kind`, checked again in `remote.clean_read`); here only an absolute path read as a file stands.
+        return e.kind == "file" and e.where.startswith("/") and not _scrub_changes(e.quote)
     if e.kind != "file":
         return False
     if _conversation_of(e, brief):
@@ -864,6 +897,8 @@ def _safe_what(call: ha.Call, brief: Brief | None) -> tuple[str, bool]:
     text = call.what
     if hf.looks_like_key(text):
         return "(text that looks like a key)", True
+    if brief is not None and brief.compartment == ha.DEVICE:
+        return (f"{brief.device}:{text}", False) if call.kind == "file" else ("(a search on the other computer)", True)
     if call.kind == "file":
         return (text, False) if hf.allowed_path(text, roots, copies_dir=copies, refused=refused) else ("(a file the grant does not cover)", True)
     if call.kind == "file_search":
@@ -1098,11 +1133,74 @@ async def _session(memory_path: Path, settings, path: Path, fm: dict, compartmen
         ha.remove_scratch(base, record)
 
 
+#: How long the home waits for another computer to read itself for one question (it asks every 10 s, then a session of at
+#: most ``harness_agent.SESSION_TIMEOUT_S``); the request's own deadline is a little later, so a late read is refused there.
+DEVICE_WAIT_S = 360.0
+DEVICE_DEADLINE_S = 420.0
+
+
+def device_for_read() -> tuple[str, str] | None:
+    """``(device id, its name)`` of another of the person's computers that said, within the last two minutes, that it lets
+    Cicada's agent read it (``cicada jobs on read`` there; ``device_jobs.remote.candidates``). ``None``: no such computer."""
+    try:
+        from api.services import device_tokens
+        from api.services.device_jobs import remote
+    except Exception:  # noqa: BLE001
+        return None
+    for device_id in sorted(remote.candidates("read")):
+        try:
+            device = device_tokens.store().get(device_id)
+        except Exception:  # noqa: BLE001
+            device = None
+        if device is not None and device.active and device.kind == "full":
+            return device_id, device.name
+    return None
+
+
+async def _device_session(memory_path: Path, path: Path, fm: dict, model: str, *, public: bool, target: tuple[str, str],
+                          sender=None) -> tuple[Brief | None, ha.Session | None, str]:
+    """The device compartment: the question goes to the other computer, which reads itself (``device_jobs.read_kind``) and
+    sends back located quotes only. They come back as a session whose calls are the windows that computer read, so the same
+    gate (``decide``, ``verify``) locates every quote again here. ``sender`` replaces the transaction in a test."""
+    from api.services import agent_engine
+    from api.services.device_jobs import remote
+
+    device_id, device_name = target
+    brief = await asyncio.to_thread(brief_for, memory_path, path, fm, ha.DEVICE, public=public, roots=("/",),
+                                    device_name=device_name)
+    if brief is None:
+        return None, None, "not_workable"
+    payload = {"prompt": brief.prompt, "system": agent_engine.system_prompt_for(SYSTEM), "model": model,
+               "deadline": __import__("time").time() + DEVICE_DEADLINE_S}
+    send = sender or remote.send_read
+    req = await asyncio.to_thread(send, device_id, f"question:{brief.item_id}", payload, {"session": brief.item_id})
+    finished = await asyncio.to_thread(req.finished.wait, DEVICE_WAIT_S)
+    session = ha.Session(compartment=ha.DEVICE, model=model)
+    if not finished:
+        await asyncio.to_thread(remote.cancel, req.id)
+        session.stopped = "device_timeout"
+        return brief, session, ""
+    result = req.result or {}
+    if req.state == "refused" or result.get("state") == "refused":
+        session.stopped = "device_refused"
+        session.scan = {"refused": str(result.get("outcome") or "")[:40]}
+        return brief, session, ""
+    for i, f in enumerate(result.get("findings") or []):
+        session.calls.append(ha.Call(str(i), "Read", "file", str(f.get("where") or ""), result=str(f.get("text") or "")))
+    session.answer = dict(result.get("answer") or {}) or None
+    if session.answer is not None:
+        session.answer.setdefault("why", "")
+    session.stopped = str(result.get("stopped") or "")
+    session.scan = {"calls": int(result.get("calls") or 0)}
+    return brief, session, ""
+
+
 async def work_one(memory_path: Path, settings, path: Path, fm: dict, model: str, *, apply: bool, roots: tuple[str, ...] | None = None,
                    refused: tuple[str, ...] | None = None, grant: hf.Grant | None = None, attended: bool = False, env: dict | None = None, on_call=None,
                    today: date | None = None, engine: str | None = None, binary: str = "claude", runner=None,
                    memo: dict | None = None, public: bool | None = None, browse: Browse | None = None,
-                   only: tuple[str, ...] | None = None) -> Outcome:
+                   only: tuple[str, ...] | None = None, device: tuple[str, str] | None = None,
+                   device_sender=None) -> Outcome:
     """Work one question: its compartments in order (stop at the first that answers), then the gate, then (when ``apply``) the
     one write. ``runner`` replaces the session in a test; ``roots`` the person's folders (default: the home's own). ``browse`` is the
     run's view of the signed-in compartment (`Browse`): without it the question is worked in the first two compartments only.
@@ -1123,7 +1221,9 @@ async def work_one(memory_path: Path, settings, path: Path, fm: dict, model: str
     skipped: list[ha.Session] = []       # a compartment that could not run, kept in the audit in words
     verdict, brief = Verdict("left", why="not_workable"), None
     want_browser = browse is not None and bool(await asyncio.to_thread(browse.connected))
-    for compartment in plan_for(kind, public, want_browser):
+    if device is None and runner is None:
+        device = await asyncio.to_thread(device_for_read)       # another computer that lets Cicada's agent read it
+    for compartment in plan_for(kind, public, want_browser, device is not None):
         if only is not None and compartment not in only:
             continue
         if compartment == ha.SIGNED_IN:
@@ -1132,8 +1232,12 @@ async def work_one(memory_path: Path, settings, path: Path, fm: dict, model: str
             if not await asyncio.to_thread(browse.check):          # asked once a run; never starts a browser
                 skipped.append(ha.Session(compartment=compartment, stopped="no_browser"))
                 continue
-        b, session, why = await _session(memory_path, settings, path, fm, compartment, model, public=public, grant=grant,
-                                         env=env, on_call=on_call, binary=binary, runner=runner, browse=browse)
+        if compartment == ha.DEVICE:
+            b, session, why = await _device_session(memory_path, path, fm, model, public=public, target=device,
+                                                    sender=device_sender)
+        else:
+            b, session, why = await _session(memory_path, settings, path, fm, compartment, model, public=public, grant=grant,
+                                             env=env, on_call=on_call, binary=binary, runner=runner, browse=browse)
         if b is None:
             if why == "no_safe_scratch":
                 verdict = Verdict("left", why=why)
