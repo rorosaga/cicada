@@ -34,6 +34,11 @@ FRESH_S = 120
 LAPSE_S = 30 * 60
 RESULT_KEYS = ("state", "exit", "seconds", "command", "step", "failed", "tail", "output_bytes", "why", "words",
                "outcome")
+#: What only a ``read`` job's result carries (machine_sync): located quotes and the answer's own fields, never a file.
+READ_RESULT_KEYS = ("findings", "answer", "stopped", "calls")
+MAX_FINDINGS = 3
+FINDING_TEXT = 1200
+FINDING_QUOTE = 240
 
 
 @dataclass
@@ -43,9 +48,11 @@ class Request:
     kind: str
     repo: str
     requester: dict
-    archive: Path
+    archive: Path | None
     sha256: str
     size: int
+    #: A ``read`` job's question (its brief, system prompt, model and deadline); a ``test`` job's is empty.
+    payload: dict = field(default_factory=dict)
     created: float = field(default_factory=time.time)
     state: str = "waiting"          # waiting | taken | running | done | refused | lapsed
     result: dict = field(default_factory=dict)
@@ -119,6 +126,24 @@ def send(device_id: str, kind: str, repo: str, source: Path, requester: dict) ->
     return req
 
 
+def send_read(device_id: str, subject: str, payload: dict, requester: dict) -> Request:
+    """The home asks another computer to read itself for one question (machine_sync's ``read`` kind): no code travels,
+    only the question; the answer is located quotes (``read_kind``)."""
+    lapse()
+    job_id = uuid.uuid4().hex[:12]
+    req = Request(job_id, device_id, "read", subject, dict(requester), None, "", 0, dict(payload))
+    with _LOCK:
+        _REQUESTS[job_id] = req
+    device_jobs.trace(kind="job", op="send", job=job_id, job_kind="read", path=subject, outcome="allowed",
+                      reason=f"to {device_id}")
+    return req
+
+
+def _drop_archive(r: Request) -> None:
+    if r.archive is not None:
+        r.archive.unlink(missing_ok=True)
+
+
 def latest(kind: str, repo: str) -> Request | None:
     rows = [r for r in _REQUESTS.values() if r.kind == kind and r.repo == repo]
     return max(rows, key=lambda r: r.created) if rows else None
@@ -142,15 +167,19 @@ def take(device_id: str) -> list[dict]:
         for r in _REQUESTS.values():
             if r.device == device_id and r.state == "waiting":
                 r.state = "taken"
-                out.append({"id": r.id, "kind": r.kind, "repo": r.repo, "sha256": r.sha256, "size": r.size,
-                            "script": str(r.requester.get("script") or "")})
+                spec = {"id": r.id, "kind": r.kind, "repo": r.repo, "sha256": r.sha256, "size": r.size,
+                        "script": str(r.requester.get("script") or "")}
+                if r.kind == "read":
+                    spec["payload"] = dict(r.payload)
+                out.append(spec)
     return out
 
 
 def archive(device_id: str, job_id: str) -> Path | None:
     r = _REQUESTS.get(job_id)
-    if r is None or r.device != device_id or r.state not in ("taken", "running") or not r.archive.is_file():
-        return None
+    if (r is None or r.device != device_id or r.state not in ("taken", "running") or r.archive is None
+            or not r.archive.is_file()):
+        return None                     # a read job has no archive: its code never travels
     r.state = "running"
     return r.archive
 
@@ -168,10 +197,15 @@ def finish(device_id: str, job_id: str, result: dict) -> bool:
     for key in ("tail", "words"):
         if key in clean:
             clean[key], _ = episode_scrub.scrub(str(clean[key] or "")[-4000:])
+    if r.kind == "read":                # only a read carries findings: a test result never does
+        clean.update(clean_read(result))
     state = str(clean.get("state") or "")
     r.result = clean
-    r.state = "refused" if state == "refused" or clean.get("words") and not clean.get("command") else "done"
-    r.archive.unlink(missing_ok=True)
+    if r.kind == "read":
+        r.state = "refused" if state == "refused" else "done"
+    else:
+        r.state = "refused" if state == "refused" or clean.get("words") and not clean.get("command") else "done"
+    _drop_archive(r)
     r.finished.set()
     device_jobs.trace(kind="job", op="result", job=job_id, job_kind=r.kind, path=r.repo,
                       outcome=state or r.state, reason=f"from {device_id}")
@@ -186,7 +220,7 @@ def cancel(job_id: str) -> bool:
     if r.state == "waiting":
         r.state, r.result = "refused", {"words": "The run was cancelled before the other computer took it.",
                                          "outcome": "killed"}
-        r.archive.unlink(missing_ok=True)
+        _drop_archive(r)
         r.finished.set()
     return True
 
@@ -198,10 +232,47 @@ def lapse(now: float | None = None) -> None:
             if not r.finished.is_set() and now - r.created > LAPSE_S:
                 r.state, r.result = "refused", {"words": "The other computer did not run it in time; ask again.",
                                                  "outcome": "lapsed"}
-                r.archive.unlink(missing_ok=True)
+                _drop_archive(r)
                 r.finished.set()
             if r.finished.is_set() and now - r.created > 24 * 3600:
                 _REQUESTS.pop(r.id, None)
+
+
+def clean_read(result: dict) -> dict:
+    """A read job's result as the home keeps it: at most :data:`MAX_FINDINGS` located quotes with the path and the text
+    around each (scrubbed again here, key-shaped ones dropped), and the answer's own fields. Nothing else."""
+    from api.services import episode_scrub
+    from api.services import harness_files as hf
+
+    findings = []
+    for f in (result.get("findings") or [])[:MAX_FINDINGS] if isinstance(result.get("findings"), list) else []:
+        if not isinstance(f, dict):
+            continue
+        where, quote = str(f.get("where") or "")[:500], " ".join(str(f.get("quote") or "").split())
+        if not where.startswith("/") or not quote or len(quote) > FINDING_QUOTE:
+            continue
+        if hf.looks_like_key(quote) or hf.looks_like_key(where):
+            continue
+        text, _ = episode_scrub.scrub(str(f.get("text") or "")[:FINDING_TEXT])
+        side = f.get("side") if f.get("side") in ("a", "b") else ""
+        findings.append({"where": where, "quote": quote, "text": text, "side": side})
+    answer = result.get("answer") if isinstance(result.get("answer"), dict) else {}
+    kept: dict = {}
+    if answer.get("status") in ("answered", "not_found", "needs_login", "cannot_tell"):
+        kept["status"] = answer["status"]
+    if isinstance(answer.get("option"), str):
+        kept["option"] = answer["option"][:64]
+    if isinstance(answer.get("answer"), str):
+        kept["answer"] = episode_scrub.scrub(answer["answer"][:300])[0]
+    try:
+        kept["confidence"] = float(answer.get("confidence"))
+    except (TypeError, ValueError):
+        kept["confidence"] = 0.0
+    kept["evidence"] = [{"where": f["where"], "quote": f["quote"], **({"side": f["side"]} if f["side"] else {})}
+                        for f in findings]
+    calls = result.get("calls")
+    return {"findings": findings, "answer": kept, "stopped": str(result.get("stopped") or "")[:40],
+            "calls": calls if isinstance(calls, int) and not isinstance(calls, bool) else 0}
 
 
 # --- the computer's side -------------------------------------------------------------------------------------------
@@ -256,6 +327,9 @@ def run_taken(spec: dict, fetch_archive, post_result) -> None:
     job_id = str(spec.get("id") or "")
     kind = str(spec.get("kind") or "")
     repo = str(spec.get("repo") or "")
+    if kind == "read" and job_id:
+        _run_read(job_id, repo, spec.get("payload"), post_result)
+        return
     if kind != "test" or not job_id or not repo:
         post_result(job_id, {"state": "refused", "words": "This computer does not run that kind of job.",
                              "outcome": "bad_request"})
@@ -287,6 +361,31 @@ def run_taken(spec: dict, fetch_archive, post_result) -> None:
     finally:
         archive_path.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)
+        REMOTE_LOCAL.pop(job_id, None)
+
+
+def _run_read(job_id: str, subject: str, payload, post_result) -> None:
+    """A read the home asked of this computer: its own switch, caps and sandbox decide (``read_kind``)."""
+    from api.services.device_jobs import read_kind
+
+    if not isinstance(payload, dict):
+        post_result(job_id, {"state": "refused", "words": "The question did not arrive whole.", "outcome": "bad_request"})
+        return
+    try:
+        job = device_jobs.launch("read", subject or "question", {"home_job": job_id},
+                                 lambda j: read_kind.run(j, payload))
+    except device_jobs.Refused as exc:
+        post_result(job_id, {"state": "refused", "words": exc.words, "outcome": exc.outcome})
+        return
+    REMOTE_LOCAL[job_id] = job.id
+    try:
+        job.finished.wait()
+        result = dict(job.result or {})
+        result.setdefault("state", job.state)
+        if job.state == "refused":
+            result["state"] = "refused"
+        post_result(job_id, result)
+    finally:
         REMOTE_LOCAL.pop(job_id, None)
 
 

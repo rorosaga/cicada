@@ -70,6 +70,10 @@ class Kind:
 #: The kinds this computer knows. ``read`` (machine_sync) adds its row here.
 KINDS: dict[str, Kind] = {
     "test": Kind("test", "run tests", max_jobs_per_day=12, max_minutes_per_day=60, job_seconds=600),
+    # machine_sync's remote read (owner 2026-11-30, v2): Cicada's own agent reads this whole computer read-only, one
+    # question a job, in a Claude Code session on this computer's own plan sign-in (``read_kind``).
+    "read": Kind("read", "read this computer's files for Cicada's agent", max_jobs_per_day=8, max_minutes_per_day=80,
+                 job_seconds=300),
 }
 
 

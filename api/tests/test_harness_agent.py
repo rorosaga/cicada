@@ -63,7 +63,11 @@ def test_only_the_signed_in_compartment_holds_a_shell_and_only_as_one_command_an
     for compartment, tools in ha.COMPARTMENT_TOOLS.items():
         assert ("Bash" in tools) == (compartment == ha.SIGNED_IN)
         for other, other_tools in ha.COMPARTMENT_TOOLS.items():
-            assert compartment == other or not (tools & other_tools)
+            # The device compartment is the private one's file tools, run on another of the person's computers inside that
+            # computer's own sandbox (remote access v2): the two never meet in one session, and neither can send.
+            same_kind = {compartment, other} == {ha.PRIVATE, ha.DEVICE}
+            assert compartment == other or same_kind or not (tools & other_tools)
+    assert not ha.COMPARTMENT_TOOLS[ha.DEVICE] & {"Bash", "WebFetch", "WebSearch", "Write", "Edit"}
     for compartment in (ha.PRIVATE, ha.WEB):
         assert not any("Bash" in r for r in ha.settings_for(ha.Policy(compartment, roots=("/r",)))["permissions"]["allow"])
     assert all(r.startswith("Bash(/s/rb ") for r in ha.settings_for(ha.Policy(ha.SIGNED_IN, browse="/s/rb"))["permissions"]["allow"])

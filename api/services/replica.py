@@ -578,7 +578,9 @@ def _post_job_result(job_id: str, result: dict) -> None:
     import json as _json
 
     keep = {k: result.get(k) for k in ("state", "exit", "seconds", "command", "step", "failed", "tail",
-                                       "output_bytes", "why", "words", "outcome") if result.get(k) is not None}
+                                       "output_bytes", "why", "words", "outcome",
+                                       # machine_sync's read kind: located quotes and the answer's fields only
+                                       "findings", "answer", "stopped", "calls") if result.get(k) is not None}
     for _attempt in range(3):
         status, _h, _b = request("POST", f"/sync/devices/me/jobs/{job_id}/result",
                                  body=_json.dumps(keep).encode("utf-8"),
