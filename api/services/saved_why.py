@@ -316,7 +316,8 @@ def _normal_at(raw: str | None) -> str:
 
 def render(answer: Answer, *, at: str, added_at: str | None) -> str:
     """The section's text (without its heading): when it was said and saved, then one line per answer."""
-    when = f"Said {at}" + (f", about a bookmark saved {added_at}" if added_at else "") + "."
+    # A reason given WITH the save (a phone's share sheet, G91) was said at the moment of saving: one time, said once.
+    when = f"Said {at}" + (f", about a bookmark saved {added_at}" if added_at and added_at != at else "") + "."
     lines = [when]
     lines += [f"- {LABELS[k]}" for k in answer.reasons]
     if answer.project_name:

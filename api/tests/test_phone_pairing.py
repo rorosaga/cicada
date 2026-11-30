@@ -217,6 +217,7 @@ def test_a_link_saved_from_the_phone_carries_its_reason(server, monkeypatch):
     assert parsed.frontmatter["processed"] is False
     text = episode.read_text()
     assert "## User note" not in text and text.split("## Why it was saved")[1].count("for alpha") == 1
+    assert f"Said {said}.\n" in text   # said as it was saved: one time, never "about a bookmark saved" the same second
     # The same item again is the first answer; the same link later, with another reason, keeps both, and no note.
     assert client.post("/sources/save", json=body, headers=headers).json() == first.json()
     before = set(_episodes(memory))
