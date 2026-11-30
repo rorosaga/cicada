@@ -435,6 +435,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sleep/parked/retry": (SLEEP, None),
     "POST /sleep/cancel": (SLEEP, None),
     "PUT /sleep/run-options": (OUTSIDE, None),
+    "DELETE /caffeinate/manual": (OUTSIDE, None),   # G243: $CICADA_HOME/keep_awake_manual.json, never a bank
+    "POST /caffeinate/manual": (OUTSIDE, None),
+    "PUT /caffeinate/manual": (OUTSIDE, None),
     "PUT /sleep/schedule": (OUTSIDE, None),
     "PUT /sleep/engine": (OUTSIDE, None),
     # Engine picker v2: re-reads one card's model list; writes only the model cache in $CICADA_HOME.
