@@ -529,6 +529,14 @@ def _announce(seq: int | None, *, force: bool = False) -> None:
         if digest and digest != home_move.registry_digest(home_move.load_mirror(mp)):
             home_move._refresh_mirror(mp)   # noqa: SLF001 — a device joined, moved or registered its key
         _carry_out_update(answer)
+        try:
+            from api.config import get_settings
+            from api.services import device_setup
+
+            if device_setup.carry_out_check(answer, get_settings()):
+                _announce(seq, force=True)    # the new list, at once rather than at the next minute
+        except Exception:  # noqa: BLE001 — Check again is never worth a missed catch-up
+            pass
 
 
 UPDATE_HANDLED_FILE = "update_handled"

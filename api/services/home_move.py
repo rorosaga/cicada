@@ -1529,7 +1529,7 @@ def announce_body(memory_path: Path, seq: int | None) -> dict:
     # Phase 3b: the commit the copy is at, so the home can coalesce a lagging device's deltas from there.
     return {"signKey": device_key.public_jwk(create=True), "address": own_address() or "", "door": own_door() or {},
             "bankId": pin.id if pin is not None else None, "seq": seq,
-            "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build()}
+            "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build(), "setup": _own_setup()}
 
 
 def _own_build() -> dict | None:
@@ -1539,6 +1539,17 @@ def _own_build() -> dict | None:
     try:
         return build_info.report()
     except Exception:  # noqa: BLE001 — a version is never worth a missed announcement
+        return None
+
+
+def _own_setup() -> dict | None:
+    """2026-11-30: what is set up on this copy (``device_setup``), from its cache, for its Devices detail."""
+    try:
+        from api.config import get_settings
+        from api.services import device_setup
+
+        return device_setup.announce_part(get_settings())
+    except Exception:  # noqa: BLE001 — nor is a list of sign-ins
         return None
 
 

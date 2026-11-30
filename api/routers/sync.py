@@ -443,6 +443,9 @@ class AnnounceBody(BaseModel):
     unsent: dict | None = None
     #: 2026-11-30, additive: the Cicada this device runs (``build_info.report``) — version, commit id, times only.
     build: dict | None = None
+    #: 2026-11-30, additive: what is set up on this device (``device_setup``): ``{items, checkedAt}``, enums and
+    #: product names only.
+    setup: dict | None = None
 
 
 def _refused_move(exc) -> JSONResponse:
@@ -578,6 +581,16 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
                 await run_in_threadpool(device_builds.end_update, device.id)   # the press was carried out
         except Exception:  # noqa: BLE001 — nor is a version
             pass
+    if isinstance(body.setup, dict) and device.kind == "full":
+        from api.services import device_setup
+
+        try:
+            if await run_in_threadpool(device_setup.record, device.id, body.setup.get("items")):
+                checked = body.setup.get("checkedAt")
+                if isinstance(checked, (int, float)) and not isinstance(checked, bool):
+                    await run_in_threadpool(device_setup.end_check, device.id, float(checked))
+        except Exception:  # noqa: BLE001 — nor is a list of sign-ins
+            pass
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
     answer = {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
               "registry": home_move.registry_digest(rows)}
@@ -587,6 +600,12 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
     pending = await run_in_threadpool(device_builds.pending_update, device.id)
     if pending is not None:
         answer["update"] = {"requestedAt": pending}
+    from api.services import device_setup
+
+    # 2026-11-30: the person pressed Check again for this computer; it probes again (`replica._announce`).
+    check = await run_in_threadpool(device_setup.pending_check, device.id)
+    if check is not None:
+        answer["setupCheck"] = {"requestedAt": check}
     return answer
 
 

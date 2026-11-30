@@ -564,6 +564,20 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   (`null` when no relay link runs, else `connected` / `reconnecting`), handed over by `sync_relay_link` itself
   (`device_live.relay_link`, so nothing outside the relay side imports it). `/sync/events` sends `devices`
   (`{changed: true}`) when any link changes (`device_live.signature`, memory only); the app reads `/devices/status` again.
+- **Setup per machine (2026-11-30).** Each row carries `setup`: `{items: [{id, kind: engine|agent|integration, label,
+  state: ok|not_connected|missing|needs_fix|through_main, fix}], checkedAt, checkRequestedAt}` or `null` (a phone, or a
+  computer that has not said it). Each computer builds its own (`device_setup`) from the probes its Settings use — the
+  plan sign-ins and a key's card (`connections.registry`), the agents installed there (`agent_wiring.probe`), GitHub
+  (on another computer `through_main`, G252) — cached ten minutes, refreshed off the event loop; a copy sends it as
+  `setup: {items, checkedAt}` on `POST /sync/devices/me`, and the home keeps the latest (`$CICADA_HOME/sync/
+  device_setup.json`, 0600). Never an account, email, key or path: `clean` keeps only the known shape. `fix` is
+  `{kind: "command", command}` (a fixed line to run on that computer: `cicada setup`, a sign-in's own command — a
+  sign-in is never done for the person), `{kind: "open", target}` (a Settings pane on the main machine) or
+  `{kind: "check_again"}`. **`POST /devices/setup/check {device}`** (master token): `null` probes this server now → 200
+  `{setup}`; a computer's id keeps the press as a time → 202 `{requestedAt}` and its next announcement is answered
+  `setupCheck: {requestedAt}`, so it probes again and announces at once; the press ends when a list probed after it
+  arrives (or after an hour). 404 unknown or removed; 409 `setup_check_not_possible` for a phone. Write-admission
+  `outside`; replica `refuse`.
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files

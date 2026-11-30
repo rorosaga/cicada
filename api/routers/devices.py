@@ -350,6 +350,40 @@ async def request_device_update(device_id: str):
     return {"requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
+class SetupCheck(BaseModel):
+    #: A device id, or ``null`` for this server.
+    device: str | None = Field(None, max_length=64)
+
+
+@router.post("/devices/setup/check")
+async def check_device_setup(body: SetupCheck, settings: Settings = Depends(get_settings)):
+    """2026-11-30, a machine's Devices detail: Check again. For this server, probe now and answer ``{setup}`` (200).
+    For another computer, nothing is sent to it: the press is kept as a time and the computer probes again when it next
+    checks in (``POST /sync/devices/me`` answers ``setupCheck``), then sends its new list — 202 ``{requestedAt}``.
+    404 for an unknown or removed device; 409 ``setup_check_not_possible`` for a phone (it has no such list). Master
+    token only (``/devices`` prefix)."""
+    from api.services import device_setup
+
+    if body.device is None:
+        device_setup.forget()
+        items = await run_in_threadpool(device_setup.own, settings, wait=True)
+        return {"setup": device_setup.wire_own(items)}
+    try:
+        device = await run_in_threadpool(device_tokens.store().get, body.device)
+    except KeyError:
+        device = None
+    if device is None or not device.active:
+        raise HTTPException(status_code=404, detail="No such device.")
+    if device.kind != "full":
+        return JSONResponse(status_code=409, content={"code": "setup_check_not_possible",
+                                                      "detail": "A phone has nothing to check here."})
+    at = await run_in_threadpool(device_setup.request_check, device.id)
+    from datetime import datetime, timezone
+
+    return JSONResponse(status_code=202, content={
+        "requestedAt": datetime.fromtimestamp(at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
 @router.get("/devices/reach")
 async def device_reach(request: Request, check: bool = False, settings: Settings = Depends(get_settings)):
     """Settings → Devices' guided reach step (master token: under ``/devices``). Where this machine stands on the
