@@ -145,11 +145,22 @@ def close_open_pause(memory_path: Path, run_id: str) -> None:
     _save(memory_path, data)
 
 
-def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | None = None) -> None:
+#: The counts a run's sidecar carries after every batch (``sleep_paused.build``) -> the summary's own names.
+_SIDECAR_COUNTS = (("filed", "filed"), ("calls", "calls"), ("committed_batches", "committed_batches"),
+                   ("skipped", "skipped"), ("elapsed_ms", "read_ms"))
+
+
+def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | None = None,
+                       record: dict | None = None) -> None:
     """A run that was reading when its process went away (``sleep_paused.recover_after_restart``):
     its summary becomes a paused run with one open ``restart`` pause from the moment it was
     recovered — the same moment Continue measures ``paused_ms`` from — so the run's detail never
-    shows 'running' for a run nothing is reading, or a pause time with no pause."""
+    shows 'running' for a run nothing is reading, or a pause time with no pause.
+
+    ``record`` is the run's sidecar. The summary is written when a leg begins and when it ends; a process that goes away
+    in between leaves the leg-start counts (a first leg: all zero) while the sidecar, written after every batch, holds
+    what was filed. Its counts are taken where they are higher, so a run that filed six batches and was then restarted
+    never reads as "0 filed" in Past sleeps (found 2026-11-30: two such runs)."""
     data = load(memory_path)
     run = data["runs"].get(run_id)
     if not run:
@@ -159,6 +170,16 @@ def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | 
         pauses.append({"from": _iso(paused_at_ts), "to": None, "reason": "restart", "resets_at": None})
     run["pauses"] = pauses
     run["state"] = "paused"
+    if isinstance(record, dict) and record.get("run_id") == run_id:
+        for theirs, ours in _SIDECAR_COUNTS:
+            try:
+                run[ours] = max(int(run.get(ours) or 0), int(record.get(theirs) or 0))
+            except (TypeError, ValueError):
+                continue
+        run["batches"] = max(int(run.get("batches") or 0), int(run.get("committed_batches") or 0))
+        owner = record.get("owner_beliefs")
+        if isinstance(owner, dict) and owner:
+            run["owner"] = owner
     _save(memory_path, data)
 
 

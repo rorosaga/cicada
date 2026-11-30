@@ -271,6 +271,48 @@ def test_a_restart_turns_a_running_sidecar_into_a_restart_pause(tmp_path, monkey
     assert sleep_paused.recover_after_restart(memory) is None, "an already paused record is left alone"
 
 
+def test_a_run_cut_by_a_restart_keeps_what_it_filed_in_past_sleeps(tmp_path, monkeypatch):
+    """The summary is written when a leg begins and when it ends; the sidecar after every batch. A process that goes away
+    in between left the leg-start zeros in Past sleeps for a run that had filed batches (two such runs, 2026-11-25/26)."""
+    from api.services import sleep_runs
+
+    ids = episode_ids(6)
+    memory = seed_bank(tmp_path, ids)
+    install(monkeypatch)
+    ds = sleep_drain.DrainState(drain_id="sleep_dead", frozen_ids=ids, batch_size=3, batch=1)
+    sleep_runs.record_leg(memory, ds, state="running")                     # the leg begins: nothing filed yet
+    assert sleep_runs.get(memory, "sleep_dead")["filed"] == 0
+    ds.filed, ds.committed_batches, ds.calls, ds.batch = 3, 1, 40, 2      # a batch commits; only the sidecar hears
+    ds.owner_beliefs = {"at_start": 10, "after_first_batch": 12, "beliefs": 12}
+    sleep_paused.save(memory, sleep_paused.build(ds, phase="running", engine_label="claude-cli"))
+
+    assert sleep_paused.recover_after_restart(memory) == "paused"
+    run = sleep_runs.get(memory, "sleep_dead")
+    assert (run["state"], run["filed"], run["committed_batches"], run["calls"]) == ("paused", 3, 1, 40)
+    assert run["batches"] >= 1 and run["owner"]["beliefs"] == 12
+    assert run["pauses"][-1]["reason"] == "restart" and run["pauses"][-1]["to"] is None
+
+    # Another run's sidecar, or none, changes no count; a count never goes down.
+    sleep_runs.mark_restart_pause(memory, "sleep_dead", record={"run_id": "sleep_other", "filed": 99})
+    sleep_runs.mark_restart_pause(memory, "sleep_dead", record={"run_id": "sleep_dead", "filed": 1, "calls": "x"})
+    sleep_runs.mark_restart_pause(memory, "sleep_dead")
+    run = sleep_runs.get(memory, "sleep_dead")
+    assert (run["filed"], run["calls"], len(run["pauses"])) == (3, 40, 1)
+
+
+def test_a_batch_is_named_by_the_model_it_was_read_on_not_the_first_by_name():
+    from types import SimpleNamespace
+
+    key = SimpleNamespace(llm_mode="byok", litellm_model="anthropic/model-main", no_engine_reason="")
+    assert sleep_cycle._batch_model(["model-judge", "model-main"], key) == "model-main"
+    lighter = SimpleNamespace(llm_mode="byok", litellm_model="anthropic/model-judge", no_engine_reason="")
+    assert sleep_cycle._batch_model(["model-judge", "model-main"], lighter) == "model-judge"
+    assert sleep_cycle._batch_model(["model-judge", "model-main"], None) == "model-judge", "nothing known: the first"
+    other = SimpleNamespace(llm_mode="byok", litellm_model="vendor/elsewhere", no_engine_reason="")
+    assert sleep_cycle._batch_model(["model-judge", "model-main"], other) == "model-judge"
+    assert sleep_cycle._batch_model([], key) is None
+
+
 def test_a_paused_record_outlives_a_restart(tmp_path, monkeypatch):
     """An update may restart the backend under a paused run (scripts/dev/auto-update.sh, 2026-10-17): the pause, its
     sentence and the queue survive, and Continue reads what was waiting."""
