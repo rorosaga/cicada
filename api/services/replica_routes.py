@@ -34,6 +34,7 @@ ROUTES: dict[str, str] = {
     "POST /devices": REFUSE,
     "POST /devices/me/key": REFUSE,
     "POST /devices/me/report": REFUSE,
+    "POST /devices/{device_id}/update": REFUSE,
     "POST /devices/pairing": REFUSE,
     "POST /devices/reach/serve": REFUSE,
     "POST /pair": REFUSE,

@@ -544,7 +544,18 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   (`unsent`, `{waiting, held, rejected}`); a field in another shape is dropped. Answers `{ok, kept: {build, unsent}}`;
   the master token 400. Kept in `$CICADA_HOME/sync/device_builds.json` (0600, versions, ids and times only) and
   `device_unsent.json`; a copy also sends `build` in every `POST /sync/devices/me`. Write-admission `outside`; replica
-  `refuse`.
+  `refuse`. `build.updatable` says whether a press can start that install's own updater (a dev or server checkout's
+  launchd/systemd unit, `build_info.run_updater`).
+- `POST /devices/{device_id}/update` (2026-11-30, master token only) — the Devices row's one-press Update. Nothing is
+  sent to the device: the press is kept as a time (`device_builds.request_update`,
+  `$CICADA_HOME/sync/device_update_requests.json`), the device's next `POST /sync/devices/me` is answered
+  `update: {requestedAt}`, and the copy starts its OWN updater once per press (`replica._carry_out_update`, a fixed
+  `launchctl kickstart -k` / `systemctl --user restart --no-block`, the press remembered in
+  `$CICADA_HOME/sync/update_handled` so the restart it causes does not start it again). The request ends when the device
+  reports the main machine's build, or after an hour. 202 `{requestedAt}`; 404 for an unknown or revoked device; 409
+  `{code: "update_not_possible", detail}` in words for a phone, a computer that never reported, one whose updater a
+  press cannot start (a release app updates itself) or one already current. A `/devices/status` row carries
+  `updateRequestedAt` while a press is open on a computer that is behind. Write-admission `outside`; replica `refuse`.
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files
