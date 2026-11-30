@@ -838,6 +838,42 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
     return {"captures": await asyncio.to_thread(scan)}
 
 
+#: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
+QUEUE_ORIGIN_MAX = 40
+
+
+@router.get("/capture/queue")
+async def capture_queue(request: Request, settings: Settings = Depends(get_settings)):
+    """What waits for tonight's Sleep, for a paired phone's read-only view (2026-11-30): the SAME rows and rules as
+    ``GET /sleep/queue`` (one selection, ``sleep_queue.collect``), told as counts per source — each with how many are
+    the asking device's own — plus the asking device's own waiting items (id, title, link, time, state) and the older
+    saves' count. **Another device's or source's item never appears here as an id, a title, a link or a time: counts
+    only.** That is the whole line a capture-only token keeps (a lost phone reads no memory). Frontmatter only, never a
+    body. A device token only: the server's own token has no captures of its own here."""
+    from api.models.schemas import CaptureQueueItem, CaptureQueueResponse, CaptureQueueSource
+    from api.services import saved_words, sleep_queue
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
+    rows, kept = await asyncio.to_thread(sleep_queue.collect, settings.memory_path)
+    counts: dict[str, list[int]] = {}
+    mine: list[CaptureQueueItem] = []
+    for row in rows:
+        origin = (row.item.origin or "unknown")[:QUEUE_ORIGIN_MAX]
+        tally = counts.setdefault(origin, [0, 0])
+        tally[0] += 1
+        if row.device_id == device.id:
+            tally[1] += 1
+            mine.append(CaptureQueueItem(id=row.item.id, title=row.item.title, url=row.url,
+                                         timestamp=row.item.timestamp, state=row.item.state, origin=origin))
+    sources = [CaptureQueueSource(origin=o, count=c, mine=m)
+               for o, (c, m) in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
+    mine.sort(key=lambda i: i.timestamp, reverse=True)
+    return CaptureQueueResponse(total=len(rows), sources=sources, mine=mine, kept=kept,
+                                kept_per_night=saved_words.per_night())
+
+
 class OfferedEpisodeRequest(BaseModel):
     """G132 phase 2: one episode an old home set aside after a take-over, offered back (``home_move.reconcile``)."""
 

@@ -262,8 +262,8 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
 - **Kinds.** `POST /devices/pairing` takes `kind: "capture"` (the default — a phone) or `"full"` (another computer);
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
-  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38) and `GET /capture/mine`
-  (`auth.CAPTURE_ROUTES`, exact paths) — every
+  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine` and
+  `GET /capture/queue` (`auth.CAPTURE_ROUTES`, exact paths) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
@@ -306,13 +306,25 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
     is G195's and G91's later business.
 - **`GET /capture/mine`** (a device token): the asking device's newest captures, at most 20 of the newest 500
   episodes — `{captures: [{id, title, timestamp, processed, url}]}`, never a body, never another device's.
+- **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
+  Sleep, as **counts**, never the memory's items — `{total, sources: [{origin, count, mine}], mine: [{id, title, url,
+  timestamp, state, origin}], kept, keptPerNight}`. The rows and the rules are `GET /sleep/queue`'s, one selection
+  (`sleep_queue.collect`: the older-saves pile is `kept`, what no model reads is no row, a read item only while the
+  running drain holds it as filed), so the phone and the Mac never disagree; `sources` is those rows grouped by
+  `sleep_cycle.queue_origin` (the key the Mac's Sleep page groups by), largest first, ties by key, `mine` the number of
+  that source's rows the asking device sent (`device` stamp equal to its id); `mine[]` is the asking device's own waiting
+  items, newest first, with the queue's `state` (`waiting | reading | read | filed | could_not_be_read | parked`).
+  **The limit a capture-only token keeps (a lost phone reads no memory):** an item another device or source sent is a
+  number in `count`, never an id, a title, a link or a time; the asking device's own link is the one URL it sees.
+  Frontmatter only (the bank index), never a body; the master token has no device and gets 400. Hyrum, mode A: stable —
+  the five keys, the three `sources` keys, the `mine` keys; not stable — the order inside a tie.
 - **`Idempotency-Key`** on `POST /sources/save`, `POST /capture/note` and `POST /capture/file`: a resend with the same key gets the first
   answer and writes nothing (`idempotency`). Measured on a scratch server: a link with a note resent **without** a key
   writes one more "Note on …" episode; with the key, none. Keys are scoped to the sender (`device:<id>` or `server`),
   the pinned bank's id (a replay after a bank switch runs in the bank now open) and the route, kept as sha256 with the answer's JSON in `$CICADA_HOME/idempotency/keys.db` (outside every bank),
   for 24 h; only a 2xx is kept, so a refused save (Sleep, a bad link) runs again.
-- **Hyrum, mode A:** stable — the two kind words, `CAPTURE_ROUTES`' four routes (`/capture/file` added 2026-10-23, an
-  addition only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
+- **Hyrum, mode A:** stable — the two kind words, `CAPTURE_ROUTES`' routes (`/capture/file` added 2026-10-23 and
+  `/capture/queue` 2026-11-30, additions only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
   `kind` words, the file route's form fields and answer keys, the episode's `file:` record keys, the header name; not
   stable — the 24 h TTL, the 20/500 limits, the suggested 8443, the 25 MB cap, the `$CICADA_HOME/files` layout.
 

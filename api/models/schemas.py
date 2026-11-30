@@ -4796,6 +4796,33 @@ class SleepQueueResponse(CamelModel):
     kept_per_night: int = 0
 
 
+class CaptureQueueSource(CamelModel):
+    """One source's waiting items on a phone's view: how many in all, how many are the asking device's own."""
+    origin: str
+    count: int
+    mine: int = 0
+
+
+class CaptureQueueItem(CamelModel):
+    """One waiting item the asking device sent itself (never another device's)."""
+    id: str
+    title: Optional[str] = None
+    url: Optional[str] = None
+    timestamp: str = ""
+    state: str = "waiting"          # as `SleepQueueItem.state`
+    origin: str = "unknown"
+
+
+class CaptureQueueResponse(CamelModel):
+    """``GET /capture/queue`` (a device token's read-only view of tonight's Sleep): counts per source, the asking
+    device's own waiting items, and the older saves' count — the numbers `GET /sleep/queue` gives the Mac."""
+    total: int
+    sources: list[CaptureQueueSource] = Field(default_factory=list)
+    mine: list[CaptureQueueItem] = Field(default_factory=list)
+    kept: int = 0
+    kept_per_night: int = 0
+
+
 class SleepEngineRoleChoice(CamelModel):
     """One role's own model in a PUT (``SleepEngineChoice.roles``); a null model clears it."""
     model: Optional[str] = None

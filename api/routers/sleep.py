@@ -68,6 +68,7 @@ from api.services import (
     sleep_scheduler,
     sync_service,
 )
+from api.services import sleep_queue as sleep_queue_service
 from api.services.connections.registry import get_registry
 from api.services.sleep_cycle import (
     queue_origin,
@@ -471,44 +472,8 @@ async def sleep_queue(
     ``waiting | reading | read | filed | could_not_be_read | parked`` and, for a failure, a
     reason enum and how many tries it has had. Frontmatter only (the bank index, never a body),
     bounded (``limit`` ≤ 200); the app refetches it when the run's counts move, not per tick."""
-    ds = active_drain(get_sleep_state(), settings)
-    parked = sleep_parked.valid(settings.memory_path)
-    frozen = set(ds.frozen_ids) if ds is not None else set()
-    in_batch = set(ds.live.ids) if ds is not None and not ds.batch_counted else set()
-    rows: list[SleepQueueItem] = []
-    kept = 0
-    own_device = episode_copy.own_device_id()
-    for f in bank_index.files(settings.memory_path, "episodes"):
-        fm = f.frontmatter
-        ep_id = str(fm.get("id", f.stem))
-        processed = bool(fm.get("processed", False))
-        # Ruling 80: a save in the older pile waits its turn, not tonight: no row, and the page's one line counts it ("N
-        # saves not read yet"). A save waiting for tonight is a row like any item; a record another service keeps is neither.
-        if history_index.save_state(fm) == "pile" and not fm.get("source_deleted_at"):
-            kept += 1
-            continue
-        if not processed and not history_index.waits_for_model(fm):
-            continue
-        if processed and (ds is None or ep_id not in ds.filed_ids):
-            continue
-        o = queue_origin(fm)
-        st, reason, attempts = "waiting", None, 0
-        if ds is not None and (ep_id in frozen or ep_id in ds.filed_ids):
-            st, reason, attempts = sleep_drain.episode_state(ds, ep_id)
-        elif ep_id in parked:
-            st, reason, attempts = "parked", parked[ep_id].get("reason"), int(parked[ep_id].get("attempts") or 0)
-        if origin and o != origin:
-            continue
-        if state and st != state:
-            continue
-        rows.append(SleepQueueItem(
-            id=ep_id, timestamp=str(fm.get("timestamp", "") or ""), origin=o,
-            title=(str(fm["title"]) if fm.get("title") else None), state=st, reason=reason,
-            attempts=attempts,
-            batch=ds.live.index if (ds is not None and ep_id in in_batch) else None,
-            device=episode_copy.wire_device(fm.get("device"), own_device),
-        ))
-    rows.sort(key=lambda r: _episode_sort_key({"timestamp": r.timestamp, "id": r.id}))
+    found, kept = await run_in_threadpool(sleep_queue_service.collect, settings.memory_path, origin=origin, state=state)
+    rows = [r.item for r in found]   # the one selection, shared with the phone's `GET /capture/queue`
     return SleepQueueResponse(total=len(rows), offset=offset, items=rows[offset:offset + limit], kept=kept,
                               kept_per_night=saved_words.per_night())
 
