@@ -21,14 +21,36 @@ from api.services import harness_agent as ha
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import read_kind, remote, sandbox
 
-#: The real sandbox: sandbox-exec on a Mac, bubblewrap on Linux (saga-01). On Linux pytest's temp folder must not be under
-#: /tmp, which the read sandbox masks: run with `--basetemp` under the home there.
+#: The real sandbox: sandbox-exec on a Mac, bubblewrap on Linux (saga-01, CI). The read sandbox masks /tmp, so on Linux
+#: these tests keep their files under the home (:func:`_root`), never pytest's temp folder.
 REAL_SANDBOX = sandbox.available()[0]
+
+
+def _root(tmp_path: Path) -> Path:
+    if sandbox.system() != "Linux":
+        return tmp_path
+    import pwd
+    import uuid
+
+    # The account's own home from the password database: the suite points HOME at a temp folder (under /tmp).
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".cache" / f"cicada-read-test-{uuid.uuid4().hex[:10]}"
 INIT = {"type": "system", "subtype": "init", "tools": ["Read", "Glob", "Grep", "StructuredOutput"], "mcp_servers": []}
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
+def root(tmp_path):
+    r = _root(tmp_path)
+    r.mkdir(parents=True, exist_ok=True)
+    yield r
+    if r != tmp_path:
+        import shutil
+
+        shutil.rmtree(r, ignore_errors=True)
+
+
+@pytest.fixture
+def home(root, monkeypatch):
+    tmp_path = root
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     person = tmp_path / "person"
     (person / ".ssh").mkdir(parents=True)
@@ -191,7 +213,8 @@ def test_no_sandbox_means_nothing_is_read(home, monkeypatch):
 
 
 @pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
-def test_a_read_job_returns_located_quotes_only_and_the_sandbox_holds(home, tmp_path):
+def test_a_read_job_returns_located_quotes_only_and_the_sandbox_holds(home, root):
+    tmp_path = root
     device_jobs.set_allowed("read", True)
     where = str(sandbox.person_home() / "notes" / "plan.md")
     quote = "Zephyr is the team release name."
@@ -211,7 +234,8 @@ def test_a_read_job_returns_located_quotes_only_and_the_sandbox_holds(home, tmp_
 
 
 @pytest.mark.skipif(not REAL_SANDBOX, reason="needs this computer's sandbox (sandbox-exec or bwrap)")
-def test_a_quote_the_session_did_not_read_or_a_never_list_path_does_not_leave(home, tmp_path):
+def test_a_quote_the_session_did_not_read_or_a_never_list_path_does_not_leave(home, root):
+    tmp_path = root
     device_jobs.set_allowed("read", True)
     where = str(sandbox.person_home() / "notes" / "plan.md")
     made_up = _fake(tmp_path, [_answer(where, "Zephyr was cancelled in May.")], where=where,
