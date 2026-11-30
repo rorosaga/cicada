@@ -132,7 +132,8 @@ struct MachineChip: View {
             .accessibilityLabel(isSelected ? Copy.Machines.chipSelected(help) : help)
             .accessibilityHint(Copy.Machines.detailLabel(MachinesStrip.displayName(machine)))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            // TODO(caffeinate): `if isMain { CaffeinateButton(compact: true) }` here, at the main chip's trailing edge, once it is on dev.
+            // G243, Caffeinate: the page's one mug, at the main chip's trailing edge (it hides where it does not apply).
+            if isMain { CaffeinateButton(compact: true) }
         }
         .padding(.horizontal, CicadaTheme.scaled(9))
         .frame(height: CicadaTheme.scaled(26))

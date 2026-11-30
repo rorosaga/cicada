@@ -3,8 +3,8 @@ import SwiftUI
 /// Caffeinate's door (G243, ROR-161; owner 2026-11-30: "a coffee mug icon button that opens the feature's settings").
 /// A mug: plain when off, filled when on (the selected fill, never the accent — DR-5), with an amber dot when Sleep
 /// cannot be kept awake as things stand. Drawn only where it applies: a machine that never sleeps has no button.
-/// It reads `CaffeinateModel.shared`, so it needs no wiring — the Sleep page's run bar and the home machine's chip
-/// in the Devices row place the same button.
+/// It reads `CaffeinateModel.shared`, so it needs no wiring: the main machine's chip in the Devices row places it
+/// (`compact: true`), the page's one mug.
 struct CaffeinateButton: View {
     var model: CaffeinateModel = .shared
     /// Inside a chip: a 20 pt square with no fill of its own, so it never grows a 26 pt row or draws a second ring
