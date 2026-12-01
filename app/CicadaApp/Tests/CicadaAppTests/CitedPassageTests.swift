@@ -71,6 +71,9 @@ final class CitedPassageTests: XCTestCase {
                     let oneText = try Self.rawPixels(Text(CitedSpan.fallback(long)).font(CicadaTheme.quoteFont)
                         .lineSpacing(CicadaTheme.quoteLineSpacing).foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        // Selectable like the passage: a selectable `Text` wraps on its own engine, so the reference
+                        // must be one too, or a borderline width (320 pt at 1.4×) breaks a line differently.
+                        .textSelection(.enabled)
                         .environment(\.layoutDirection, direction), width: width)
                     let passage = try Self.rawPixels(CitedPassage(segments: long, color: .white)
                         .environment(\.layoutDirection, direction), width: width)
@@ -100,7 +103,7 @@ final class CitedPassageTests: XCTestCase {
     func test_noSelectablePassageCarriesTheRendererDirectly() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        for file in ["Views/Provenance/ReaderColumn.swift", "Views/Inbox/InboxFocusCard.swift"] {
+        for file in ["Views/Provenance/ReaderColumn.swift", "Views/Inbox/QuestionEvidenceView.swift"] {
             let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
             // `RevealingPassage` is `CitedPassage` with a person's number tokens shown (G81).
             XCTAssertTrue(source.contains("CitedPassage(") || source.contains("RevealingPassage("), file)
