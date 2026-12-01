@@ -214,6 +214,18 @@ a KE/node plateau at tick 400 is the signature of a force that broke rule 1.
 is opened; an open bubble's pages sit at packed places never simulated, so neither opening nor closing touches alpha.
 The full description is in `features.md` ("One bubble per list").
 
+**Zooming is smooth (2026-12-01, owner: "the zooming out and zooming in should be way smoother").** The canvas takes
+the wheel from d3-zoom (`wireZoomInput`): a pinch (ctrl-wheel) or a small step applies at once; a large step (a mouse
+wheel's notch) glides, the scale approaching its target exponentially (`ZOOM_GLIDE_TAU_MS`) round the pointer; − and +
+add half an octave each to the same glide, so quick clicks compound; WebKit's own `gesture*` pinch events drive the
+scale directly (a ctrl-wheel during one is ignored). Every camera move (fit, reveal, a list) eases on a sine
+(`CAMERA_EASE`). A frame draws only what reaches the view (`viewWorld`: links with both ends past one edge and dots
+outside are skipped); edge labels take only midpoints on screen, at most `EDGE_LABEL_BUDGET`, with widths cached per
+text (`labelWidth`) and overlaps found on a grid (`RectGrid`) — the unbounded pass was ~1 s a frame past `ZOOM_EDGE_LABELS`
+on the owner's shape. Measured in a real WKWebView on `bankShaped1015` plus 5.5k saves in 48 lists: every zoom path
+(pinch, scroll, wheel, buttons, fit, into and out of a list, pinch at k 2.5) holds 60 fps with no dropped frame, `draw`
+p95 ≤ 7 ms (was 780–1,330 ms past k 2.2).
+
 **The layout settles and stops (G109, 2026-10-14).** Collide is alpha-scaled too (below alpha 0.03), so every force
 cools together and the layout comes to rest instead of freezing mid-motion at the alpha cut-off; a settle check ends a
 cooled layout once it looks still. The simulation keeps one link per connected pair at d3's default strength, weakened on a

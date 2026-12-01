@@ -21,14 +21,14 @@ extension Copy {
         static let zoomIn = "Zoom in"
         static let zoomOut = "Zoom out"
         static let fit = "Fit the whole graph"
-        static let panOffHelp = "Pan mode — drag anywhere to move the graph (or hold Shift)"
-        static let panOnHelp = "Pan mode is on — click to return to normal (or just hold Shift)"
+        static let panOffHelp = "Pan mode (or hold Shift)"
+        static let panOnHelp = "Pan mode is on"
 
         // A list's bubble, open (owner 2026-11-25)
         static func bubbleHolds(_ count: Int, noun: String) -> String {
             "\(count.formatted()) \(count == 1 ? Self.singular(noun) : noun)"
         }
-        static let bubbleClose = "Back to the whole graph (Esc)"
+        static let bubbleClose = "Back to the whole graph"
         static let bubbleOpenPage = "Open this list's page"
         static func bubbleLabel(_ name: String) -> String { "Open list: \(name)" }
         private static func singular(_ noun: String) -> String {
@@ -64,7 +64,7 @@ extension Copy {
 
         // Find on the canvas (R-DG5)
         static let findOnCanvas = "Find on the canvas"
-        static let closeFind = "Close (Esc)"
+        static let closeFind = "Close"
         static let noNodeMatches = "No node matches"
 
         // The Graph's `?` (R-DG6)
