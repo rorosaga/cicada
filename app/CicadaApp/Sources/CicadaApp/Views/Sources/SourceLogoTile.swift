@@ -98,10 +98,10 @@ struct StatusWord: View {
     let word: String
     let tone: Tone
 
-    /// The words the dot's colour already says.
-    static let saidByTheDot: Set<String> = [
+    /// The words the dot's colour already says: `StatusDot`'s, plus a stream's plain Read.
+    static let saidByTheDot: Set<String> = StatusDot.saidByTheDot.union([
         Copy.SourcePage.connected, Copy.SourcePage.off, Copy.Streams.read, Copy.Streams.off, Copy.Streams.notConnected,
-    ]
+    ])
 
     static func printsWord(_ word: String) -> Bool { !saidByTheDot.contains(word) }
 
