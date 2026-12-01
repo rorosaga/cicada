@@ -56,7 +56,7 @@ RECORDER_EXCLUDE = {"hex": ("audio/**",)}
 RECORDERS = {"hex": "Hex"}
 #: A recorder whose meetings arrive through the person's own sign-in (never a folder): named in the meeting note,
 #: never offered as a folder's recorder (`RECORDERS`).
-HOSTED_RECORDERS = {"fireflies": "Fireflies", "granola": "Granola"}
+HOSTED_RECORDERS = {"fireflies": "Fireflies", "granola": "Granola", "circleback": "Circleback", "wispr-flow": "Wispr Flow", "read-ai": "Read AI", "otter": "Otter"}
 #: The labels a recorder gives the person's own lines (ruling 52a): Hex's ``You``, and ``Me`` — the same convention in
 #: other recorders' exports. Compared case-folded; nothing else, never a name, is ever read as the person.
 OWN_LABELS = frozenset({"you", "me"})
