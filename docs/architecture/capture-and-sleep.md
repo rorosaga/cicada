@@ -557,6 +557,49 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   await re-checks, so a read in flight when the person pressed it never posts and never turns the row back on. **Not
   built (slice):** a list the person names as a project's backlog mapping into G150 items with no model — the G219 row
   holds the design.
+  **Apple Mail (G155, owner 2026-12-01; the university's Outlook, iCloud and any IMAP account, as Mail syncs them).**
+  The app reads Mail through its own AppleScript (`osascript`, the Automation prompt, asked only at Connect) — never
+  Full Disk Access, never a file under `~/Library/Mail`; the backend never opens a path. Off until the person clicks
+  Connect (`MailReader`, `AppleMailReader`): one click, owner 2026-12-01 ("every connection is one click, for any
+  user"), asks the Automation prompt, ticks **every account Mail lists** (each is ticked once when first seen, so an
+  account the person unticks stays off and a newly added one is ticked; defaults `cicada.mail.accounts`, `.seen`) and
+  reads them. With no account in Mail the row says so in one line and a button opens System Settings → Internet Accounts
+  (the person adds Gmail, Outlook, iCloud or any IMAP account there; Mail syncs it). Two posts a read, both through
+  `mail_source.plan`:
+  - `POST /sources/apple-mail/screen` (computes only): headers of each ticked account's Inbox, Sent and Archive (Junk,
+    Trash, Drafts and every other folder are never read; a Gmail account's `[Gmail]/Sent Mail` is its Sent, and
+    `[Gmail]/All Mail` is never read, so nothing is read twice). Gmail's `[Gmail]/Important` is read for headers only:
+    its Message-IDs mark the same messages in the other folders `important` on the wire, which the backend reads as
+    `IMPORTANT`; its own messages are never posted — sender, To/Cc, the thread ids, `List-Id`/`List-Unsubscribe`/
+    `Precedence`/`Auto-Submitted`, Mail's junk and flag marks — go through `mail_importance.decide` (Mail's junk is
+    `SPAM`, flagged is `STARRED`; `mine` is the accounts' addresses plus whoever sent a message found in a Sent
+    mailbox; `correspondents` is every address the person has written to). The answer names the messages to read;
+    a rejected message's words are never fetched. `known` (people Cicada knows) is not passed yet;
+  - `POST /sources/apple-mail/sync`: the kept messages with their words. The backend decides again (a newer app cannot
+    widen what is stored), cuts quoted lines, the "On … wrote:" / "El … escribió:" tail, an Outlook `From:/Sent:`
+    block and the `-- ` signature, folds the rest to one line, caps it at 4,000 characters and stages it (the stager
+    scrubs; writer `apple-mail`). 413 above 600 messages a request, 422 for a message with no key or no offset time,
+    409 in a demo bank; one `user` commit per sync (`capture/apple-mail`), scoped to what it wrote.
+  One episode per thread, source id `apple-mail:<hash of the thread's root message id>`; a thread is every message
+  whose `Message-ID`/`In-Reply-To`/`References` meet, within the post and the ids a stored thread holds, so it keeps
+  its key when an older message arrives later. A new message in a stored thread rebuilds the episode from its own
+  body and re-stages it in place (a revision Sleep reads); a thread whose body no longer matches its keys is left as
+  it is. Dated by the first message; each line's time is its message's received time.
+  **Whose words:** a message from the person's own address is `user:`, unless it carries an agent's mark
+  (`connectors.linear._AGENT_MARK`), when it is `assistant:`; every other sender is `speaker:<display name>` (else the
+  address's local part; two senders sharing a name get `-2`). Nobody else is ever `user`. A forged `From:` of the
+  person's own address in the Inbox would read as theirs (no SPF/DMARC check yet).
+  **At rest:** message ids, thread ids and participants are salted hashes in the episode's frontmatter; the addresses
+  the person has written to are salted hashes in `sources/mail.json` (the importance rule only asks "is this one of
+  them"), so no address is stored raw. The window is 14 days on the first read, then since the last read began (an
+  hour's overlap, never past 30 days); a mailbox over 250 messages in the window is read again over half of it (down
+  to a day), so Mail's slow `whose` is never asked for thousands at once, and every script run is cut at 150 s.
+  A mailbox that fails does not move its account's cursor; a denied Automation says so and turns the row off. The row
+  (`apple-mail`, label Mail, `envelope`) is always listed; it reads Connected only with an account ticked and the
+  Automation grant (`LocalReaders.on`). Reads on launch, after a bank switch, every two hours while Mail is already
+  open (Cicada never launches Mail on a timer) and on Refresh. **Not measured:** the AppleScript was compiled against
+  Mail's dictionary but never run against a real account (the build runs on scratch state only), so the 150 s and
+  250-message bounds are untested on a large Exchange mailbox; VIP is not exposed by Mail's AppleScript.
   A Notion export (G219 slice 1; ruling 38): the Markdown & CSV zip on the one intake (`/intake/sniff`,
   `/intake/import`; `notion_export.looks_like` decides by names — most `.md`/`.csv` files carry Notion's 32-hex id, and
   no chat export's files are present; part zips are read one level down). `notion_export.parse_zip` makes documents

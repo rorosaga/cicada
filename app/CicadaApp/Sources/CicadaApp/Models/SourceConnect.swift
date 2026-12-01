@@ -125,7 +125,7 @@ enum SourceConnect {
     static func choice(_ entry: SourceCatalogEntry) -> Choice? {
         switch entry.id {
         case MessagesWatcher.channel, WhatsAppWatcher.channel, TelegramChats.channel: .chats
-        case RemindersReader.channel: .lists
+        case RemindersReader.channel, MailReader.channel: .lists
         case "folders", SourceCatalog.hexId, SourceCatalog.meetingFoldersId: .folder
         case "github", "linear", "notion", "telegram": .signIn
         case "rss", "calendar": .feedAddress

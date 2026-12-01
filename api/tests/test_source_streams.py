@@ -120,7 +120,7 @@ def _streams(bank, source, **kw) -> dict[str, dict]:
 #: module emits is one of these, a browser (`browser:<id>`), or an agent (`overview:<id>`) — what the app matches by.
 CATALOGUE_IDS = {
     "x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "spotify", "tiktok", "substack",
-    "calendar-local", "contacts-local", "reminders-local", "imessage", "whatsapp", "traces", "notes", "voice-memos",
+    "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage", "whatsapp", "traces", "notes", "voice-memos",
     "folders", "apple-books", "google-books", "goodreads", "book-scan", "files", "notion", "chat-exports", "rss",
     "calendar", "telegram", "telegram-chats", "hex", "meeting-folders",
 }

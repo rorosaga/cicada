@@ -241,6 +241,11 @@ enum SourceCatalog {
         SourceCatalogEntry(id: RemindersReader.channel, group: .thisMac, category: .calendars,
                            title: Copy.remindersTitle, origin: RemindersReader.channel,
                            channels: [RemindersReader.channel], verb: .connect(Copy.Catalog.connectReminders)),
+        // G155: the accounts the person ticks in Mail (university Outlook, iCloud, any IMAP), read by the app through
+        // Mail's own AppleScript (`MailReader`), one way.
+        SourceCatalogEntry(id: MailReader.channel, group: .thisMac, category: .messaging, title: Copy.mailTitle,
+                           origin: MailReader.channel, channels: [MailReader.channel],
+                           verb: .connect(Copy.Catalog.connectMail)),
         SourceCatalogEntry(id: "imessage", group: .thisMac, category: .messaging, title: "Messages", origin: "imessage",
                            channels: [MessagesWatcher.channel], verb: .connect(Copy.Catalog.chooseChats)),
         // G179 (2026-10-28): WhatsApp read live from its Mac store, the Messages way (`WhatsAppWatcher`).

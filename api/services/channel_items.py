@@ -159,6 +159,7 @@ _ORIGIN_CHANNELS = {
     "wispr-flow": (wispr_flow.ORIGIN,),
     "telegram": ("telegram",),
     "imessage": ("imessage",),
+    "apple-mail": ("apple-mail",),
     "whatsapp": ("whatsapp",),
     "telegram-chats": ("telegram-chats",),
     "notion": ("notion-export",),

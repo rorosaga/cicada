@@ -47,7 +47,7 @@ from api.services import name_guard, pair_evidence, person_leads
 
 #: Chats and the person's address book: a name said here (outside a link) is someone from their life.
 CHAT_SOURCES = frozenset({
-    "imessage", "messages", "whatsapp", "telegram-chats", "email", "gmail", "contacts", "linkedin",
+    "imessage", "messages", "whatsapp", "telegram-chats", "email", "gmail", "apple-mail", "contacts", "linkedin",
     "linkedin-connections", "profile-read",
 })
 #: The one platform word a handle's query may carry: the site the record links its account on.

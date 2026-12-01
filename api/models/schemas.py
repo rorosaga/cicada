@@ -6312,6 +6312,66 @@ class RemindersLocalSyncResponse(CamelModel):
     bank: str = ""
 
 
+class MailAccount(CamelModel):
+    """One Mail account the person ticked (G155): Mail's own id and name, and the addresses it receives at. Never a
+    password and never a message."""
+
+    id: str = Field(max_length=200)
+    name: str = Field(default="", max_length=120)
+    addresses: list[str] = Field(default_factory=list, max_length=50)
+
+
+class MailMessage(CamelModel):
+    """One message of a ticked account. A header pass (``/screen``) carries no ``body``; the words pass (``/sync``) carries
+    it for the messages the first pass kept. ``key`` is the app's own handle (account, mailbox, Mail's id), echoed back."""
+
+    key: str = Field(max_length=200)
+    account: str = Field(default="", max_length=120)
+    mailbox_kind: str = Field(default="other", max_length=16)
+    message_id: str = Field(default="", max_length=998)
+    in_reply_to: str = Field(default="", max_length=998)
+    references: str = Field(default="", max_length=8000)
+    sender: str = Field(default="", max_length=400)
+    to: list[str] = Field(default_factory=list, max_length=100)
+    cc: list[str] = Field(default_factory=list, max_length=100)
+    subject: str = Field(default="", max_length=500)
+    date: str = Field(max_length=64)
+    junk: bool = False
+    flagged: bool = False
+    vip: bool = False
+    #: Gmail's ``[Gmail]/Important`` holds the message (the app matched its Message-ID): read as ``IMPORTANT``.
+    important: bool = False
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: Optional[str] = Field(default=None, max_length=60_000)
+
+
+class MailRequest(CamelModel):
+    """``POST /sources/apple-mail/screen`` and ``/sync`` (G155)."""
+
+    accounts: list[MailAccount] = Field(default_factory=list, max_length=40)
+    messages: list[MailMessage] = Field(default_factory=list)
+
+
+class MailScreenResponse(CamelModel):
+    keep: list[str] = []
+    already: list[str] = []
+    skipped: dict[str, int] = {}
+    seen: int = 0
+
+
+class MailSyncResponse(CamelModel):
+    seen: int = 0
+    already: int = 0
+    empty: int = 0
+    unreadable: int = 0
+    threads: int = 0
+    created: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: dict[str, int] = {}
+    bank: str = ""
+
+
 class TabGroupTab(CamelModel):
     title: str = ""
     url: str = ""

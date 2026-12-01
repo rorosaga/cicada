@@ -416,6 +416,8 @@ struct CicadaApp: App {
             Task { await notesWatcher.bankChanged() }
             // G219 — the new memory gets the ticked lists too (a demo's 409 is said in words).
             Task { await remindersReader.bankChanged() }
+            // G155 — the new memory gets the ticked Mail accounts too (a demo's 409 is said in words).
+            Task { await MailReader.shared.bankChanged() }
             // G39 — the new memory gets the books it has not seen.
             Task { await appleBooksReader.bankChanged() }
             Task { await voiceMemosReader.bankChanged() }
@@ -799,6 +801,8 @@ struct CicadaApp: App {
         notesWatcher.start()
         // G219 — reads only if the person connected Reminders and ticked a list, and macOS still says yes.
         remindersReader.start()
+        // G155 — reads only if the person connected Mail and ticked an account, and only while Mail is open.
+        MailReader.shared.start()
         // G39 — reads only if the person turned Apple Books on.
         appleBooksReader.start()
         // G43 — reads only if the person turned Voice Memos on.

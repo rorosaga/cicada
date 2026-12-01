@@ -85,6 +85,7 @@ enum SourceBlurb {
         "calendar-local": "Events from the calendars on this Mac.",
         // G219.
         "reminders-local": "Reminders from the lists you ticked.",
+        "apple-mail": Copy.mailReads,
         // G39, G233.
         "apple-books": "Your Apple Books library: what you're reading and finished, your highlights and notes.",
         "goodreads": "Your Goodreads shelves, ratings and reviews, from the export you chose.",

@@ -69,6 +69,9 @@ GATED = {
     ("PUT", "/sources/contacts-local/book"): "/sources/contacts-local/book",
     # G219: Apple Reminders — the ticked lists, episodes only.
     ("POST", "/sources/reminders-local/sync"): "/sources/reminders-local/sync",
+    # G155: Apple Mail — the headers pass (computes only) and the words pass; a demo bank reads no mailbox.
+    ("POST", "/sources/apple-mail/screen"): "/sources/apple-mail/screen",
+    ("POST", "/sources/apple-mail/sync"): "/sources/apple-mail/sync",
     # 2026-10-16: LinkedIn connections — the import writes person pages; the preview is pointless into a demo bank.
     ("POST", "/sources/linkedin-connections/preview"): "/sources/linkedin-connections/preview",
     ("POST", "/sources/linkedin-connections/import"): "/sources/linkedin-connections/import",

@@ -201,9 +201,9 @@ final class SourceGridTests: XCTestCase {
 
     func testACategoryOrASectionFindsItsWholeGroup() {
         // Owner 2026-11-05: the Telegram bot's tile (a token in a file) shows only for a bot already set up.
-        XCTAssertEqual(Set(found("messaging")), Set(["imessage", WhatsAppWatcher.channel, TelegramChats.channel]))
+        XCTAssertEqual(Set(found("messaging")), Set(["imessage", WhatsAppWatcher.channel, TelegramChats.channel, MailReader.channel]))
         XCTAssertEqual(Set(found("messaging", in: rows(channels: [channel("telegram")]))),
-                       Set(["imessage", WhatsAppWatcher.channel, "telegram", TelegramChats.channel]))
+                       Set(["imessage", WhatsAppWatcher.channel, "telegram", TelegramChats.channel, MailReader.channel]))
         XCTAssertTrue(found("conversations").contains("imessage"), "a kind is found by its own word")
     }
 

@@ -153,6 +153,7 @@ enum SourceGrid {
         "calendar-local": ["Apple", "iCal", "events"],
         "contacts-local": ["Apple", "people", "address book"],
         RemindersReader.channel: ["Apple", "tasks", "to-do"],
+        MailReader.channel: ["email", "Outlook", "iCloud", "inbox", "IMAP"],
         "imessage": ["Apple", "iMessage", "SMS", "texts"],
         WhatsAppWatcher.channel: ["Meta", "chats"],
         SourceCatalog.tracesId: ["screen", "screenshots", "activity"],
