@@ -225,7 +225,7 @@ enum ClustersModel {
     /// A saved page's generated summary is "Saved link — <its own title>." (or "From a feed — …"): the row already says
     /// the title, so a summary that only says it again is no line at all. One that adds anything stays.
     static func repeatsName(_ line: String, of e: Entity) -> Bool {
-        guard e.type == .media, let dash = line.range(of: " — ") else { return false }
+        guard e.type == .media, let dash = line.range(of: " \u{2014} ") else { return false }
         let verb = line[..<dash.lowerBound]
         guard verb.hasPrefix("Saved ") || verb == "From a feed" else { return false }
         func norm(_ t: String) -> String {
@@ -238,7 +238,7 @@ enum ClustersModel {
     /// (the origin's mark, the chip), so only what follows the dash is shown, and nothing if that is the title again.
     static func tileLine(_ e: Entity, links: PageLinkIndex = .empty) -> String? {
         guard let text = line(e, links: links) else { return nil }
-        guard e.type == .media, text.hasPrefix("Saved "), let dash = text.range(of: " — ") else { return text }
+        guard e.type == .media, text.hasPrefix("Saved "), let dash = text.range(of: " \u{2014} ") else { return text }
         let rest = String(text[dash.upperBound...]).trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? nil : rest
     }

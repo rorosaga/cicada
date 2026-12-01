@@ -165,13 +165,13 @@ extension Copy {
         static let continueHelpGeneric = "Continues this run on the engine you chose."
 
         static let endRunHelp = "Forgets this pause. Nothing waiting changes, and Consolidate now starts a new run."
-        static let continueFailed = "Couldn't continue the run — nothing changed."
+        static let continueFailed = "Couldn't continue the run. Nothing changed."
         static let startFailed = "Couldn't start reading. Nothing changed; try again in a moment."
         static let engineUnread = "Couldn't read which engine is set."
         static let engineUnsaved = "Couldn't change the engine. Nothing changed."
         static let engineTryAgain = "Try again"
-        static let endRunFailed = "Couldn't end the run — nothing changed."
-        static let retryFailed = "Couldn't retry — nothing changed."
+        static let endRunFailed = "Couldn't end the run. Nothing changed."
+        static let retryFailed = "Couldn't retry. Nothing changed."
         static let pausedAnnouncement = "Sleep paused."
         static let continuedAnnouncement = "Sleep continued."
 
@@ -194,15 +194,15 @@ extension Copy {
             progressive.map { "Stopped while \($0.lowercased())" } ?? "Stopped"
         }
         /// After a cancel: what the person should expect. No digits: the object's own count says how many.
-        static let stoppedKeepsFiled = "What is filed stays filed — the rest wait."
+        static let stoppedKeepsFiled = "What is filed stays filed, the rest wait."
         /// After a run ended at a limit; the reset time is in Past sleeps.
-        static let stoppedAtLimit = "Your plan's limit was reached — the rest wait."
+        static let stoppedAtLimit = "Your plan's limit was reached, the rest wait."
         /// While the last stage files: what a Pause or Cancel does now — the run object's one note and the controls'
         /// tooltip (2026-11-26; it sat under the controls, and before 2026-10-16 it was the stage caption, a third
         /// saying of "Filing"). A stop asked for
         /// now is honoured once this batch is committed (`sleep_cycle`: a cancel after writes began finishes its
         /// commit), so nothing is refused and nothing is lost.
-        static let filingWhisper = "Filing can't be interrupted — a stop waits until it's saved."
+        static let filingWhisper = "Filing can't be interrupted. A stop waits until it's saved."
         static let couldNotBeReadPhrase = "could not be read"
         static func couldNotBeRead(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "\(count(n, locale)) \(couldNotBeReadPhrase)"
@@ -284,7 +284,7 @@ extension Copy {
             "Scheduled runs use \(engine)" + (charged ? ", charged per use." : ".")
         }
         static let cancel = "Cancel"
-        static let optionsWriteFailed = "Couldn't save that — nothing changed."
+        static let optionsWriteFailed = "Couldn't save that. Nothing changed."
 
         // MARK: The engine menu (ruling 12's home for the reserve's figure)
 
@@ -295,7 +295,7 @@ extension Copy {
             usd == usd.rounded() ? "$\(Int(usd))" : "$" + String(format: "%.2f", usd)
         }
         static let spendHelp = "Sleep runs only. A run stops here and files what it read, about one read over at most."
-        static let keyLimitTail = "Stopped at your API key's limit — details in Past sleeps."
+        static let keyLimitTail = "Stopped at your API key's limit. Details in Past sleeps."
         static func reserveChoice(_ pct: Int) -> String { "\(pct)% of the window" }
         static func reserveValue(_ pct: Int, windows: [String]) -> String {
             guard !windows.isEmpty else { return "\(pct)% of each window it reports" }
@@ -377,10 +377,10 @@ extension Copy {
             case "key_limit": "Paused at your API key's limit"
             case "spend": "Paused at your spending limit"
             case "plan_back": planBackLead
-            case "engine": "Paused — the engine stopped"
-            case "offline": "Paused — this Mac was offline"
-            case "connection": "Paused — the connection kept dropping"
-            case "restart": "Paused — Cicada restarted"
+            case "engine": "Paused: the engine stopped"
+            case "offline": "Paused: this Mac was offline"
+            case "connection": "Paused: the connection kept dropping"
+            case "restart": "Paused: Cicada restarted"
             case "bank_switched": bankSwitchedLead
             default: "Paused"
             }
@@ -433,7 +433,7 @@ extension Copy {
         /// A scheduled run that stood in for a time the Mac slept or was off through (owner 2026-10-19):
         /// "Missed 3:00 AM — caught up at 8:12 AM". `missed` carries its day when it is not the run's own day.
         static func catchUpLine(missed: String, at: String, failed: Bool) -> String {
-            "Missed \(missed) — \(failed ? "tried" : "caught up") at \(at)"
+            "Missed \(missed): \(failed ? "tried" : "caught up") at \(at)"
         }
         /// G243 — why a run took a night: how long the machine slept while it read, and whether Caffeinate could help.
         static func asleepLine(slept: String, held: Bool?, blocked: String?) -> String {
@@ -516,11 +516,11 @@ extension Copy {
         // MARK: Doors
 
         static func consolidateAll(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            n > 0 ? "Consolidate now — all \(count(n, locale))" : Copy.consolidateNow
+            n > 0 ? "Consolidate now: all \(count(n, locale))" : Copy.consolidateNow
         }
         static let continueOnSleepPage = "Continue on the Sleep page…"
         static func pausedMenuTitle(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "Paused — \(filedOf(filed, frozen, locale))"
+            "Paused: \(filedOf(filed, frozen, locale))"
         }
         /// The paused header before the run's record has loaded: no count is better than a wrong one.
         static let pausedMenuPlain = "Paused"

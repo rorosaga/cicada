@@ -8,7 +8,7 @@ extension Copy {
     static let switchToLight = "Switch to light appearance"
     static let switchToDark = "Switch to dark appearance"
     static let settingsHelp = "Settings (⌘,)"
-    static let settingsAttentionHelp = "Settings — a connection needs you (⌘,)"
+    static let settingsAttentionHelp = "Settings: a connection needs you (⌘,)"
     static let settingsAttentionLabel = "Settings, a connection needs attention"
     /// Lower-case: it follows a comma or a middle dot ("Sleep · consolidating"). NOT
     /// `consolidating` — `Copy.swift:146` already declares that name ("Consolidating…"), and a
@@ -24,9 +24,9 @@ extension Copy {
     /// G183(d) — the switcher's `.help` while the server has not yet answered a switch (DR-41).
     static func switchingMemoryBank(_ name: String) -> String { "Switching to \(name)…" }
     /// G183(d) — a write or a second switch asked for while a bank switch waits on the server.
-    static let switchingMemory = "Switching memory — try again in a moment."
+    static let switchingMemory = "Switching memory. Try again in a moment."
     /// G183(d) — the server refused a write made in a bank that is no longer active (`bank_mismatch`); nothing landed.
-    static let memorySwitched = "Memory switched — try that again"
+    static let memorySwitched = "Memory switched. Try that again"
     static let noMemoryBanks = "No memory banks yet"
     static let newMemoryBankItem = "New memory bank…"
     /// The dropdown's pinned add row (app-fixes-1109).

@@ -546,7 +546,7 @@ final class BookmarksV3Tests: XCTestCase {
                                     via: "safari-bookmark")
         let held = SavedWhyRecord(text: "for May", at: "2026-11-23T08:00:00Z", held: true)
         let entries = ReasonTimeline.entries([first, resave, held], bookmarkOrigin: "chrome-bookmark")
-        XCTAssertEqual(entries.map(\.text), ["for May", "saw them again at a talk", "To read later — worth applying to",
+        XCTAssertEqual(entries.map(\.text), ["for May", "saw them again at a talk", "To read later: worth applying to",
                                              "their hiring page"])
         XCTAssertEqual(entries.map(\.origin), [nil, "safari-bookmark", "cicada", "chrome-bookmark"])
         XCTAssertEqual(entries.map(\.answerAt), ["2026-11-23T08:00:00Z", "2026-11-22T18:00:00+00:00",

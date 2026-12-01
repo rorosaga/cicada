@@ -33,7 +33,7 @@ final class SleepMeadowTests: XCTestCase {
     /// ROR-118 (2026-11-06): beside the room the lead is a small chip, not a 40 pt headline. The count stays a numeral,
     /// "overdue" becomes a capitalised tag, and the sentence's stop and dash stay with the sentence.
     func test_theChipSaysTheCountAndOverdueInFewWords() {
-        let overdue = statusParts(SentenceLine(lead: "21 to read — overdue.", numeral: "21", qualifier: "overdue"))
+        let overdue = statusParts(SentenceLine(lead: "21 to read, overdue.", numeral: "21", qualifier: "overdue"))
         XCTAssertEqual(overdue.tag, "Overdue")
         XCTAssertEqual(overdue.runs, [SentenceRun(text: "21", kind: .numeral), SentenceRun(text: " to read", kind: .plain)])
         let waiting = statusParts(SentenceLine(lead: "21 to read.", numeral: "21"))
@@ -48,8 +48,8 @@ final class SleepMeadowTests: XCTestCase {
 
     /// VoiceOver still hears the whole lead (count and "overdue"), whatever the chip draws.
     func test_theChipsSpokenLineIsTheWholeLead() {
-        let line = SentenceLine(lead: "21 to read — overdue.", numeral: "21", qualifier: "overdue")
-        XCTAssertEqual(line.spoken, "21 to read — overdue.")
+        let line = SentenceLine(lead: "21 to read, overdue.", numeral: "21", qualifier: "overdue")
+        XCTAssertEqual(line.spoken, "21 to read, overdue.")
     }
 
     /// The lead may shrink to one line only as far as the display face's floor.

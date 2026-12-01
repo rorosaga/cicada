@@ -49,7 +49,7 @@ extension Copy {
         menuBarVisible ? "Starts quietly: no window, just the bookworm in the menu bar."
                        : "Starts quietly: no window, just Cicada in the Dock."
     }
-    static let loginItemNeedsApproval = "Almost there — allow Cicada in System Settings → General → Login Items."
+    static let loginItemNeedsApproval = "Almost there: allow Cicada in System Settings → General → Login Items."
     /// R-FA7 — the person asked, macOS did not keep it: an ad-hoc-signed build may never be enabled, and the row
     /// must never pretend it was (D3).
     static let loginItemNotKept = "macOS isn't opening Cicada at login. If you didn't turn it off there, "
@@ -62,9 +62,9 @@ extension Copy {
     static func backgroundDetail(_ state: BackendAgentState) -> String {
         switch state {
         // R-HO16 — what keeps going is the backend's work; the Calendar read is app-side (D2) and stops on quit.
-        case .running: "On — Sleep's schedule and your agents' saves keep going after you quit."
+        case .running: "On: Sleep's schedule and your agents' saves keep going after you quit."
         case .stopped: "Installed, but not running. Install again to restart it."
-        case .missing: "Off — memory only updates while Cicada is open."
+        case .missing: "Off: memory only updates while Cicada is open."
         case .checking: "Checking…"
         case .installing: "Installing…"
         case .unknown: "Couldn't check the background service."
@@ -97,14 +97,14 @@ extension Copy {
         }
     }
     static let backgroundInstallHelp = "Runs the command below from your Cicada folder"
-    static let backgroundNoPython = "Cicada's Python environment is missing — run the one-time install under Agents first."
+    static let backgroundNoPython = "Cicada's Python environment is missing. Run the one-time install under Agents first."
     static let backgroundLaunchdRefused = "macOS wouldn't start the background service. The log in your Cicada folder says why."
     static let backgroundRefused = "Cicada only runs its own install script."
     /// Finding 5 — neither the running backend nor api/.env named the memory folder; guessing one would point the
     /// always-on service at an empty folder with no error (the bank split-brain class).
     static let backgroundNeedsBackend = "Cicada couldn't tell which memory folder to use. Open Cicada so its backend is running, then Install again."
     /// Finding 6 — installing hands the port to launchd and stops the app's own backend, which would cut a cycle short.
-    static let backgroundWaitForSleep = "Wait for Sleep to finish reading — installing restarts Cicada's backend."
+    static let backgroundWaitForSleep = "Wait for Sleep to finish reading. Installing restarts Cicada's backend."
     /// Never `Copy.intakeFailed` ("The import didn't finish.") — that is `AgentConnect`'s import sentence.
     static let backgroundInstallFailed = "Cicada couldn't set up the background service. Try again in a moment."
 
@@ -171,20 +171,20 @@ extension Copy {
     static let agentConnectForMe = "Connect for me"
     static let agentConnecting = "Connecting…"
     static let agentConnectHow = "Cicada runs exactly these commands, then new sessions pick it up."
-    static let agentConnected = "Connected — new sessions pick Cicada up."
+    static let agentConnected = "Connected: new sessions pick Cicada up."
     static let agentRefused = "Cicada didn't run these: they aren't the commands it expects. Copy them from below instead."
     static let agentCopyPrompt = "Copy setup prompt"
     static let agentCopied = "Copied"
     static func agentPromptHow(_ name: String) -> String {
-        "Paste this into \(name) — it runs the commands the prompt names itself and changes nothing else."
+        "Paste this into \(name). It runs the commands the prompt names itself and changes nothing else."
     }
     static let agentOpenInCursor = "Open in Cursor"
     static let agentOpenInCursorHow = "Cursor asks before it adds Cicada."
     /// The Mac app is "Claude Desktop" everywhere (ruling 39, 2026-10-24), apart from claude.ai and the phone apps.
     static let agentSetUpClaude = "Set up Claude Desktop"
     static let agentSetUpClaudeHow = "Everything else in its settings stays. Your old file is saved beside it first."
-    static let agentClaudeDone = "Done — quit and reopen Claude Desktop to finish."
-    static let agentClaudeAlready = "Claude Desktop is already set up — quit and reopen it if the tools don't show."
+    static let agentClaudeDone = "Done: quit and reopen Claude Desktop to finish."
+    static let agentClaudeAlready = "Claude Desktop is already set up. Quit and reopen it if the tools don't show."
     static let agentClaudeNotSetUp = "Open Claude Desktop once, then try again."
     static let agentClaudeUnreadable = "Cicada couldn't read Claude Desktop's settings file, so it left it untouched. Add the snippet below by hand."
 
@@ -194,19 +194,19 @@ extension Copy {
     /// Never "Nothing leaves this Mac": events become episodes, and Sleep, Ask or a remote connector can send those to
     /// a cloud engine — that sentence is Ollama's alone (`honestyOllama`). Final review of round 4, finding 4.
     static let calendarOff = "Connect asks macOS to share your calendars with Cicada."
-    static let calendarDenied = "Calendar access is off for Cicada — turn it on in System Settings → Privacy & Security → Calendars, then Connect again."
+    static let calendarDenied = "Calendar access is off for Cicada. Turn it on in System Settings → Privacy & Security → Calendars, then Connect again."
     static let calendarSyncing = "Syncing…"
     /// DR-21 — the count through `UsageFormat.count`, in the locale the row was asked for.
     static func calendarSynced(_ when: String, events: Int, locale: Locale = .autoupdatingCurrent) -> String {
         "Synced \(when) · \(events == 1 ? "1 event" : "\(UsageFormat.count(events, locale: locale)) events")"
     }
-    static let calendarNeedsUpdate = "This version of Cicada's background service can't read calendars yet — update Cicada."
+    static let calendarNeedsUpdate = "This version of Cicada's background service can't read calendars yet. Update Cicada."
     static let calendarBackendDown = "Cicada's background service isn't answering."
     static let calendarSyncFailed = "Couldn't sync your calendars. Cicada will try again."
-    static let calendarNotReady = "Your calendars aren't ready to read yet — Cicada will try again."
+    static let calendarNotReady = "Your calendars aren't ready to read yet. Cicada will try again."
     /// Sync now on the `calendar-local` card before Calendar was connected (G142): the app reads EventKit only after
     /// the person's own Connect, so a Sources card never starts that first read.
-    static let calendarConnectFirst = "Connect Calendar on the Sources page first — Cicada reads it only after you do."
+    static let calendarConnectFirst = "Connect Calendar on the Sources page first. Cicada reads it only after you do."
     static func calendarSyncedSummary(_ events: Int?, locale: Locale = .autoupdatingCurrent) -> String {
         guard let events else { return "Calendar synced" }
         return "Calendar synced · \(UsageFormat.count(events, locale: locale)) \(events == 1 ? "event" : "events")"
@@ -233,17 +233,17 @@ extension Copy {
     /// macOS has no read-only grant for reminders: the prompt asks for full access, so the row says so before it.
     static let remindersOff = "Connect asks macOS to share your reminders with Cicada. macOS only offers full access; "
         + "Cicada only reads, and never changes a reminder."
-    static let remindersDenied = "Reminders access is off for Cicada — turn it on in System Settings → Privacy & "
+    static let remindersDenied = "Reminders access is off for Cicada. Turn it on in System Settings → Privacy & "
         + "Security → Reminders, then Connect again."
     static let remindersNoLists = "Tick the lists Cicada should read. Nothing is read until you do."
     static func remindersSynced(_ when: String, reminders: Int, locale: Locale = .autoupdatingCurrent) -> String {
         "Synced \(when) · \(reminders == 1 ? "1 reminder" : "\(UsageFormat.count(reminders, locale: locale)) reminders")"
     }
-    static let remindersNotReady = "Your reminders aren't ready to read yet — Cicada will try again."
+    static let remindersNotReady = "Your reminders aren't ready to read yet. Cicada will try again."
     static let remindersSyncFailed = "Couldn't sync your reminders. Cicada will try again."
-    static let remindersNeedsUpdate = "This version of Cicada's background service can't read reminders yet — update "
+    static let remindersNeedsUpdate = "This version of Cicada's background service can't read reminders yet. Update "
         + "Cicada."
-    static let remindersConnectFirst = "Connect Reminders on the Sources page first — Cicada reads it only after you do."
+    static let remindersConnectFirst = "Connect Reminders on the Sources page first. Cicada reads it only after you do."
     static let remindersStopTitle = "Stop reading your reminders?"
     static let remindersStopDetail = "Reminders already in your memory stay there."
     static let remindersListsHeader = "Lists to read"
@@ -301,11 +301,11 @@ extension Copy {
     static let bankDeleteTitle = "Delete a bank"
     static let bankDeleteDetail = "The bank you're using, and the one that is your memory folder itself, can't be deleted here."
     static func bankDeleteSheetBody(_ name: String) -> String {
-        "\u{201C}\(name)\u{201D} moves to the .trash folder inside your memory folder. Nothing is erased yet — you can move it back by hand."
+        "\u{201C}\(name)\u{201D} moves to the .trash folder inside your memory folder. Nothing is erased yet. You can move it back by hand."
     }
     static func bankDeleteTypeToConfirm(_ name: String) -> String { "Type \(name) to confirm" }
     static let telemetryTitle = "Usage ledger"
-    static let telemetryOn = "On — ids and counts only, never your words."
+    static let telemetryOn = "On: ids and counts only, never your words."
     static let telemetryOff = "Off."
     static let reachingTheInternet = "Reaching the internet"
     static let outboundConnectorsTitle = "Nightly connector check"
@@ -350,7 +350,7 @@ extension Copy {
     /// A gate's value; `—` until `/status` says (a value, never a guess).
     static let gateOn = "On"
     static let gateOff = "Off"
-    static let notKnownYet = "—"
+    static let notKnownYet = "Unknown"
     static func remoteOn(_ live: Int) -> String {
         "On · \(UsageFormat.count(live)) \(live == 1 ? "connection" : "connections")"
     }
@@ -360,8 +360,8 @@ extension Copy {
     static let memorySection = "Memory"
     /// Search & files took finding (owner, 2026-10-14): Memory keeps how Cicada tidies what it knows.
     static let memorySubtitle = "How Cicada tidies what it knows."
-    static let sleepIsRunning = "Sleep is running — try again when it finishes."
-    static let alreadyRunning = "Already running — try again when it finishes."
+    static let sleepIsRunning = "Sleep is running. Try again when it finishes."
+    static let alreadyRunning = "Already running. Try again when it finishes."
     // G147 — How things fade
     static let fadeHeader = "How things fade"
     static let fadePaceTitle = "Learns from your answers"
@@ -370,8 +370,8 @@ extension Copy {
     static let fadeNotNow = "Not now"
     static let fadeReset = "Reset"
     static let fadeBusyHelp = "Saving your last change…"
-    static let fadeLoadFailed = "Couldn't read your answers just now — open this page again to retry."
-    static let fadeSaveFailed = "Couldn't save that — try again."
+    static let fadeLoadFailed = "Couldn't read your answers just now. Open this page again to retry."
+    static let fadeSaveFailed = "Couldn't save that. Try again."
 
     // MARK: Skills (G138)
     static let skills = "Skills"
@@ -388,9 +388,9 @@ extension Copy {
     static let install = "Install"
     static let update = "Update"
     static let remove = "Remove"
-    static let changedByYou = "Changed by you — Cicada won't touch it."
+    static let changedByYou = "Changed by you. Cicada won't touch it."
     static let installedByHand = "Installed (not by Cicada)"
-    static let differentCopy = "A different copy is installed — Cicada won't touch it."
+    static let differentCopy = "A different copy is installed. Cicada won't touch it."
     static let sourceMissing = "Cicada's skill file isn't on this Mac."
     static let whatItNeeds = "What it needs"
     static let showExactCommand = "Show the exact command"
@@ -406,10 +406,10 @@ extension Copy {
     static let installDidntFinish = "It didn't finish. Here's what the installer said:"
     static func agentMissing(_ program: String) -> String {
         program == "npx"
-            ? "This needs Node.js (for npx). Install it from nodejs.org, then try again — or copy the command."
+            ? "This needs Node.js (for npx). Install it from nodejs.org, then try again, or copy the command."
             : "\(program) isn't installed on this Mac. Copy the command to run it where it is."
     }
-    static let connectInYourAgent = "Connect it in your agent — it will ask you to sign in."
+    static let connectInYourAgent = "Connect it in your agent. It will ask you to sign in."
     /// G166 — a skill your agent installs itself from a sentence (`agent-prompt`): Cicada shows and copies it.
     static let skillPromptLead = "Give this to your agent. It installs the skill itself, and Cicada runs nothing."
     static let copySkillPrompt = "Copy for your agent"
@@ -417,7 +417,7 @@ extension Copy {
 
     // MARK: Plans & keys — OpenRouter sign-in (R-AG10)
     static let signInWithOpenRouter = "Sign in with OpenRouter"
-    static let openRouterFinishInBrowser = "Finish signing in in your browser — this card updates itself."
+    static let openRouterFinishInBrowser = "Finish signing in in your browser. This card updates itself."
     static let openRouterCouldNotOpen = "Couldn't open OpenRouter's sign-in page. Paste a key instead."
 
     // MARK: Who reads — Settings → Intelligence (R-AG11, R-AG12, R-AG14)
@@ -444,8 +444,8 @@ extension Copy {
     /// waits under one fold (DR-39). A name appears only as the person's own connection (copy rail).
     enum EngineHeadline {
         static let auto = "Auto"
-        static func usingPlan(_ label: String) -> String { "Using your \(label) — you're signed in." }
-        static func usingLocal(_ label: String) -> String { "Using \(label) on this Mac — no plan is signed in." }
+        static func usingPlan(_ label: String) -> String { "Using your \(label). You're signed in." }
+        static func usingLocal(_ label: String) -> String { "Using \(label) on this Mac. No plan is signed in." }
         static let usingKey = "Using your API key."
         static let nothingYet = "Nothing to read with yet. Sign in to a plan and Auto uses it."
         /// Ruling 36 D1 (2026-10-22): Auto has no local rung. Ruling 46 (2026-10-28): Cursor, then OpenCode, last.

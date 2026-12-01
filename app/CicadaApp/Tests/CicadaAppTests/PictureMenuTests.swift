@@ -46,7 +46,7 @@ final class PictureMenuTests: XCTestCase {
             XCTAssertFalse(text.contains("PictureActions.run"), path)
         }
         XCTAssertEqual(Copy.People.changeHelp("Bob Example", source: .upload),
-                       "Picture you added. Change the picture for Bob Example — or drop one here")
+                       "Picture you added. Change the picture for Bob Example, or drop one here")
         XCTAssertEqual(Copy.People.changeHelp("Bob Example", source: nil), Copy.People.changeHelp("Bob Example"))
     }
 

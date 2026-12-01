@@ -11,7 +11,7 @@ enum LocalSourceRowText {
 
     static func wisprLine(_ channel: SourceChannel?, settings: WisprFlowSettings) -> String {
         guard settings.enabled else { return "Your meetings and notes from Wispr Flow on this Mac." }
-        guard let channel else { return "On — the first sync is on its way" }
+        guard let channel else { return "On. The first sync is on its way" }
         return IntegrationRowState.line(channel)
     }
 
@@ -187,7 +187,7 @@ struct AddFolderRow: View {
 
     static var obsidian: AddFolderRow {
         AddFolderRow(title: "Obsidian vault",
-                     blurb: "A vault is a folder of notes — pick it and Cicada keeps up with your edits.",
+                     blurb: "A vault is a folder of notes. Pick it and Cicada keeps up with your edits.",
                      bundleId: obsidianBundleId, symbol: OriginIconography.symbol(for: "obsidian"),
                      panelMessage: "Choose your Obsidian vault")
     }
@@ -592,7 +592,7 @@ struct WisprFlowPanel: View {
 
     var body: some View {
         SettingsSheet(title: "Wispr Flow", onClose: onDone) {
-            Text("Your meetings — with who said what — and your Scratchpad notes come in on their own.")
+            Text("Your meetings (with who said what) and your Scratchpad notes come in on their own.")
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -603,7 +603,7 @@ struct WisprFlowPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Your name in meetings", text: $names)
                 .textFieldStyle(.roundedBorder)
-            Text("So your own words are credited to you — everyone else's stay theirs.")
+            Text("So your own words are credited to you, and everyone else's stay theirs.")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -216,7 +216,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
         let rows = LastCycleRow.runRows(drain: nil, paused: paused, run: nil, detail: nil, parkedCount: 0,
                                         runBilling: nil, reserveValue: nil, locale: V5Fixture.en)
         let row = try XCTUnwrap(rows.first { $0.kind == .paused })
-        XCTAssertEqual(row.title, "Paused — this Mac was offline")
+        XCTAssertEqual(row.title, "Paused: this Mac was offline")
         XCTAssertEqual(row.text, diagnosis)
         XCTAssertEqual(Copy.SleepV5.pauseRow(from: "3:00 AM", to: nil, reason: "offline"),
                        "Paused at 3:00 AM · this Mac was offline")
@@ -280,8 +280,8 @@ final class SleepV5RoomSentenceTests: XCTestCase {
             let row = try XCTUnwrap(LastCycleRow.runRows(drain: nil, paused: paused, run: nil, detail: nil, parkedCount: 0,
                                                          runBilling: nil, reserveValue: nil, locale: V5Fixture.en)
                 .first { $0.kind == .paused })
-            XCTAssertEqual(row.title, cause == "connection" ? "Paused — the connection kept dropping"
-                                                            : "Paused — this Mac was offline")
+            XCTAssertEqual(row.title, cause == "connection" ? "Paused: the connection kept dropping"
+                                                            : "Paused: this Mac was offline")
         }
         XCTAssertEqual(Copy.SleepV5.pauseRow(from: "3:00 AM", to: nil, reason: "connection"),
                        "Paused at 3:00 AM · the connection kept dropping")
@@ -846,11 +846,11 @@ final class SleepV5RunDetailTests: XCTestCase {
 final class SleepV5DoorsTests: XCTestCase {
     func test_theMenuBarSaysAllAndNeverContinues() {
         let idle = SleepDoor(paused: nil, readable: 287, batchSize: 25)
-        XCTAssertEqual(idle.menuItemTitle, "Consolidate now — all 287")
+        XCTAssertEqual(idle.menuItemTitle, "Consolidate now: all 287")
         XCTAssertNil(idle.menuHeader)
         let paused = SleepDoor(paused: (98, 287), readable: 189, batchSize: 25)
         XCTAssertEqual(paused.menuItemTitle, "Continue on the Sleep page…")
-        XCTAssertEqual(paused.menuHeader, "Paused — 98 of 287 filed")
+        XCTAssertEqual(paused.menuHeader, "Paused: 98 of 287 filed")
     }
 
     /// Review fix — a pause whose record has not loaded (the Sleep page never opened) says "Paused", never
@@ -880,7 +880,7 @@ final class SleepV5DoorsTests: XCTestCase {
         let debt = try JSONDecoder().decode(SleepDebtInfo.self, from: Data(body.utf8))
         XCTAssertEqual(debt.readable, 7)
         XCTAssertEqual(SleepDoor(paused: nil, readable: debt.readable, batchSize: 25).menuItemTitle,
-                       "Consolidate now — all 7")
+                       "Consolidate now: all 7")
     }
 
     /// Only the Sleep page's Continue resumes a paused run: one call site passes `continueRun: true`, and every door
@@ -1107,14 +1107,14 @@ final class SleepCatchUpRowTests: XCTestCase {
             + #""state":"finished","catchUpFor":"2026-10-19T03:00:00+00:00"}"#
         let ref = try JSONDecoder().decode(SleepRunRef.self, from: Data(json.utf8))
         XCTAssertEqual(ref.catchUpFor, "2026-10-19T03:00:00+00:00")
-        XCTAssertEqual(RunPresentation.catchUp(ref, timeZone: utc), "Missed 3:00 AM — caught up at 8:12 AM")
+        XCTAssertEqual(RunPresentation.catchUp(ref, timeZone: utc), "Missed 3:00 AM: caught up at 8:12 AM")
         var failed = ref
         failed.state = "failed"
-        XCTAssertEqual(RunPresentation.catchUp(failed, timeZone: utc), "Missed 3:00 AM — tried at 8:12 AM")
+        XCTAssertEqual(RunPresentation.catchUp(failed, timeZone: utc), "Missed 3:00 AM: tried at 8:12 AM")
         var nextDay = ref
         nextDay.catchUpFor = "2026-10-18T03:00:00+00:00"
         nextDay.startedAt = "2026-10-19T01:05:00+00:00"
-        XCTAssertEqual(RunPresentation.catchUp(nextDay, timeZone: utc), "Missed Oct 18, 3:00 AM — caught up at 1:05 AM")
+        XCTAssertEqual(RunPresentation.catchUp(nextDay, timeZone: utc), "Missed Oct 18, 3:00 AM: caught up at 1:05 AM")
     }
 
     func test_anyOtherRunSaysNothing() throws {

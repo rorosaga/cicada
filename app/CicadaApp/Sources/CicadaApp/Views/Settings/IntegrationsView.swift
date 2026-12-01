@@ -403,7 +403,7 @@ private struct IntegrationHarnessRow: View {
                 Text(source.label)
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
-                Text("Captured automatically — no setup needed")
+                Text("Captured automatically, no setup needed")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
             }
@@ -438,7 +438,7 @@ private struct IntegrationExportOnlyRow: View {
                 Text(tile.title)
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
-                Text("Import only — no standing connection")
+                Text("Import only, no standing connection")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
             }

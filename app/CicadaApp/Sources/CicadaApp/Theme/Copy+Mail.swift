@@ -5,7 +5,7 @@ extension Copy {
     static let mailTitle = "Mail"
     /// The one line that says what is read; no paragraph (DESIGN_RULES §9).
     static let mailReads = "Mail you sent, threads you answered, and received mail that matters."
-    static let mailDenied = "Mail access is off for Cicada — turn it on in System Settings → Privacy & Security → "
+    static let mailDenied = "Mail access is off for Cicada. Turn it on in System Settings → Privacy & Security → "
         + "Automation, then Connect again."
     static let mailNoAccounts = "Tick the accounts to read. Nothing is read until you do."
     static let mailNoneFound = "No Mail accounts yet. Add one in System Settings → Internet Accounts."
@@ -14,7 +14,7 @@ extension Copy {
     static let mailTimedOut = "Mail took too long to answer. Cicada will try again."
     static let mailFailed = "Couldn't read Mail. Cicada will try again."
     static let mailSyncFailed = "Couldn't sync Mail. Cicada will try again."
-    static let mailNeedsUpdate = "This version of Cicada's background service can't read Mail yet — update Cicada."
+    static let mailNeedsUpdate = "This version of Cicada's background service can't read Mail yet. Update Cicada."
     static let mailConnectFirst = "Connect Mail on the Sources page first."
     static let mailStopTitle = "Stop reading Mail?"
     static let mailStopDetail = "Mail already in your memory stays there."

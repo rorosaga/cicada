@@ -42,7 +42,7 @@ final class BankScopeTests: XCTestCase {
         let ok = await store.perform(InboxResolve(id: "inbox-001", action: "archive"))
         XCTAssertFalse(ok)
         XCTAssertEqual(store.visibleInbox.map(\.id), ["inbox-001"], "rolled back")
-        XCTAssertEqual(store.toast, "Memory switched — try that again")
+        XCTAssertEqual(store.toast, "Memory switched. Try that again")
         XCTAssertEqual(DecayChangeFailure.message(api.writeError!), Copy.memorySwitched)
     }
 }

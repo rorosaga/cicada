@@ -285,7 +285,7 @@ private struct ConnectionCard: View {
         } else if awaitingTerminal, let cmd = connection.login?.command {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 Text(terminalFallback
-                     ? "Couldn't open Terminal — the command was copied to your clipboard. Paste it into any terminal and finish signing in; this card updates itself."
+                     ? "Couldn't open Terminal. The command was copied to your clipboard. Paste it into any terminal and finish signing in; this card updates itself."
                      : "Finish signing in in the Terminal window, then this card updates itself.")
                     .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                 CommandBox(command: cmd)
@@ -293,7 +293,7 @@ private struct ConnectionCard: View {
         } else {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 if let cmd = connection.login?.command, connection.login?.mode == "terminal" {
-                    Text("Cicada can't sign you in — Claude Code does. Run this once and this card updates itself:")
+                    Text("Cicada can't sign you in. Claude Code does. Run this once and this card updates itself:")
                         .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                     CommandBox(command: cmd)
                 }

@@ -10,7 +10,7 @@ extension Copy {
     }
     static func agentConnectTitle(_ name: String) -> String { "Connect \(name)" }
     static let agentFoundOnMac = "Found on this Mac."
-    static let agentNotFoundOnMac = "Not found on this Mac yet — you can still copy the setup."
+    static let agentNotFoundOnMac = "Not found on this Mac yet. You can still copy the setup."
     static let agentRunsInCloud = "Runs in the cloud and reaches this Mac through From anywhere."
     static let agentConnectedBadge = "Connected"
     static func agentStepSend(_ name: String) -> String { "Copy and send this to \(name)" }
@@ -20,7 +20,7 @@ extension Copy {
     static let agentStepOpenCursor = "Open in Cursor"
     static let agentStepCursorHow = "Cursor asks you to confirm. Then open a new chat."
     static let agentStepSaveChats = "Save chats on their own"
-    static let agentStepSaveChatsHow = "Cicada keeps what you type and each final reply in a local chat — never files, tools or thinking."
+    static let agentStepSaveChatsHow = "Cicada keeps what you type and each final reply in a local chat, never files, tools or thinking."
     /// Ruling 39 (2026-10-24, "avoid repetition"): the step's title, its line, its button (*Set up Claude Desktop*) and
     /// the button's caption (`agentSetUpClaudeHow`) each say a different thing.
     static let agentStepClaudeApp = "Add Cicada to Claude Desktop"
@@ -30,12 +30,12 @@ extension Copy {
     static func agentStepLink(_ name: String) -> String { "Create a link for \(name)" }
     static let agentStepAdvanced = "Advanced"
     static let agentStepConfirm = "Confirm"
-    static func agentStepConfirmHow(_ name: String) -> String { "Cicada sees \(name) connect — this turns green by itself." }
+    static func agentStepConfirmHow(_ name: String) -> String { "Cicada sees \(name) connect. This turns green by itself." }
     static func agentWaiting(_ name: String) -> String { "Waiting for \(name)…" }
     static let agentConnectedNow = "Connected just now"
     static func agentConnectedAgo(_ relative: String) -> String { "Connected \(relative)" }
     static let agentConnectedPlain = "Connected"
-    static let agentNoAutosave = "Saves when you or it asks — it has no automatic save."
+    static let agentNoAutosave = "Saves when you or it asks. It has no automatic save."
     static let agentCreateLink = "Create a link"
     static let agentOpenFromAnywhere = "Open From anywhere"
     static let agentNeedsReach = "Turn on From anywhere first. It needs a tunnel you run."

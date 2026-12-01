@@ -34,7 +34,7 @@ extension Copy {
         static let waitingToChoose = "Waiting for you to choose what to read."
         static let phonePrompt = "Phone number"
         static let countrySearch = "Search countries or codes"
-        static func countryHelp(_ name: String) -> String { "\(name) — choose another country" }
+        static func countryHelp(_ name: String) -> String { "\(name): choose another country" }
         static func countryAccessibility(_ name: String, _ dial: String) -> String { "Country: \(name), \(dial)" }
         static func codeAccessibility(_ length: Int) -> String { "\(length)-digit code" }
     }

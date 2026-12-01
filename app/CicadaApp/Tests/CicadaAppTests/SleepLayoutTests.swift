@@ -230,7 +230,7 @@ final class SleepLivenessTests: XCTestCase {
     /// alive": `SyncEngine.start` holds it false for the whole reconnect
     /// backoff while the loop inside that window is still polling a healthy
     /// backend every 3 s. Keying the chip off the flag alone printed
-    /// "Not connected — showing the last reading · as of 16:12" with 16:12
+    /// "Not connected. Showing the last reading · as of 16:12" with 16:12
     /// seconds old, on every backend restart. A confirmation younger than
     /// `staleAfter` is not stale, whatever the transport says.
     func test_aRecentConfirmationIsNotStaleEvenWhileTheStreamIsDown() {

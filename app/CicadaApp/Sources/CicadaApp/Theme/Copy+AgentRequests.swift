@@ -56,7 +56,7 @@ extension Copy {
         static let showMoreHelp = "Show the other pages' links"
         static func allPages(_ n: Int) -> String { "All \(UsageFormat.count(n)) pages" }
         static func rowHelp(yes: Bool, label: String) -> String {
-            yes ? "Keep \(label) as a place to check" : "Not a place to check — never proposed again"
+            yes ? "Keep \(label) as a place to check" : "Not a place to check, never proposed again"
         }
         static let failed = "Couldn't save that answer"
     }

@@ -40,15 +40,15 @@ final class SettingsDefaultsPassTwoTests: XCTestCase {
     func testAutoSaysWhatItUsesNowAndWhy() {
         let plan = EngineHeadline.of(response(selected: "auto", engine: "claude-cli"))
         XCTAssertEqual(plan.title, "Auto")
-        XCTAssertEqual(plan.line, "Using your Claude plan — you're signed in.")
+        XCTAssertEqual(plan.line, "Using your Claude plan. You're signed in.")
         XCTAssertEqual(plan.mark, "agent")
         XCTAssertTrue(plan.isAuto)
         XCTAssertFalse(plan.needsSignIn)
 
         XCTAssertEqual(EngineHeadline.of(response(selected: "auto", engine: "codex-cli")).line,
-                       "Using your ChatGPT plan — you're signed in.")
+                       "Using your ChatGPT plan. You're signed in.")
         XCTAssertEqual(EngineHeadline.of(response(selected: "auto", engine: "ollama")).line,
-                       "Using Ollama on this Mac — no plan is signed in.")
+                       "Using Ollama on this Mac. No plan is signed in.")
         let none = EngineHeadline.of(response(selected: "auto", engine: "none"))
         XCTAssertTrue(none.needsSignIn, "nothing to read with: the line points at signing in")
         XCTAssertEqual(none.line, Copy.EngineHeadline.nothingYet)

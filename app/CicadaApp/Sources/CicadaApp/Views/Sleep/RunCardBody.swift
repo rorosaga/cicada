@@ -136,7 +136,7 @@ struct RunPageChip: View {
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
         .disabled(page.gone)
-        .help(page.gone ? "\(label) — \(Copy.RunCard.goneHelp)" : Copy.RunCard.pageHelp(label, change, canShow: canShowChange))
+        .help(page.gone ? "\(label): \(Copy.RunCard.goneHelp)" : Copy.RunCard.pageHelp(label, change, canShow: canShowChange))
         .accessibilityLabel(Copy.RunCard.pageLabel(label, change))
         .accessibilityHint(page.gone ? "" : canShowChange ? Copy.RunCard.changeHint : Copy.RunCard.openPage(label))
         .accessibilityValue(canShowChange && !page.gone ? (isOpen ? Copy.Lists.expanded : Copy.Lists.collapsed) : "")

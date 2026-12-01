@@ -140,7 +140,7 @@ struct RunCardModel: Equatable, Identifiable {
     func whenText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
         let time = timeText(timeZone: timeZone)
         let day = Self.dayWord(ranAt, now: now, timeZone: timeZone) ?? dayText(timeZone: timeZone)
-        return time == "—" ? day : "\(day), \(time)"
+        return !time.contains(":") ? day : "\(day), \(time)"
     }
 
     /// "Today" / "Yesterday" for an instant in the reader's zone; nil for any other day.

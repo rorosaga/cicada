@@ -23,7 +23,7 @@ struct RelatedCardModel: Equatable {
         }
         let written = String(text[first.range.lowerBound..<end].characters)
         let rest = String(text[end...].characters)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "—–-:").union(.whitespacesAndNewlines))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\u{2014}–-:").union(.whitespacesAndNewlines))
         let target = resolve(ref)
         return RelatedCardModel(target: target, title: target?.name ?? written, meta: rest.isEmpty ? nil : rest,
                                 url: target.flatMap { PageInline.pageURL($0.id) } ?? url)

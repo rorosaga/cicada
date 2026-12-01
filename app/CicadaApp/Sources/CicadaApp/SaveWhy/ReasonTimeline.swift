@@ -60,6 +60,6 @@ enum ReasonTimeline {
     static func words(labels: [String], project: String?, text: String?) -> String {
         let names = (labels + [project].compactMap { $0 }).joined(separator: " · ")
         let said = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return [names, said].filter { !$0.isEmpty }.joined(separator: " — ")
+        return [names, said].filter { !$0.isEmpty }.joined(separator: ": ")
     }
 }

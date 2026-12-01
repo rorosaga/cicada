@@ -147,7 +147,7 @@ final class ResolveGraceTests: XCTestCase {
         hold(store, "inbox-001")
         await store.flushHeld()
         XCTAssertEqual(store.visibleInbox.map(\.id), ["inbox-001", "inbox-002"])
-        XCTAssertEqual(store.toast, "Couldn't resolve that item — reverted")
+        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
     }
 
     /// R-DI4 — a skipped question is still pending: gone for the window, back after the send.

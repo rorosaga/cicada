@@ -62,10 +62,10 @@ enum DecayClass: String, Codable, CaseIterable, Identifiable {
     /// One-line "what this means" for the picker menu.
     var blurb: String {
         switch self {
-        case .evergreen: "Never fades. For artifacts — saved links, media — and anything you want kept."
+        case .evergreen: "Never fades. For artifacts (saved links, media) and anything you want kept."
         case .durable: "Fades slowly. For stable preferences, skills, long-lived concepts."
         case .active: "The default. Fades if it stops coming up."
-        case .volatile: "Expected to change within weeks — a role, a status, a current focus."
+        case .volatile: "Expected to change within weeks: a role, a status, a current focus."
         }
     }
 

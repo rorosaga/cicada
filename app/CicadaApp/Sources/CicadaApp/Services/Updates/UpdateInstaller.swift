@@ -478,7 +478,7 @@ struct UpdateInstaller: Sendable {
         let sidecar = sidecarURL(stagedApp: URL(fileURLWithPath: plan.stagedApp)).path
         var s = """
         #!/bin/sh
-        # Cicada updater (G182) — written by Cicada.app as it quits, run once, detached from it.
+        # Cicada updater (G182): written by Cicada.app as it quits, run once, detached from it.
         # Waits for the app to exit, swaps in the verified copy staged beside it, and moves the old copy to the Trash.
         # On any failure the old copy goes back where it was and the reason is left for the app to show once.
         trap '' HUP INT

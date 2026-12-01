@@ -91,7 +91,7 @@ final class ProjectStoryTests: XCTestCase {
         let followups = ProjectStory.followups([wire.followup])
         XCTAssertEqual(followups[threads[1].claimId]?.id, wire.followup.id)
         XCTAssertNil(followups[threads[0].claimId])
-        XCTAssertEqual(ProjectStory.pendingLine(t.pending, today: today), "1 conversation is waiting for Sleep — the newest from today")
+        XCTAssertEqual(ProjectStory.pendingLine(t.pending, today: today), "1 conversation is waiting for Sleep, the newest from today")
         let garden = try ProjectFixtures.timeline("garden-sensor-project")
         XCTAssertEqual(ProjectStory.nowEmpty(garden, today: today, locale: us),
                        "Nothing in motion right now · last heard Sep 14 (9 days ago)")
@@ -107,12 +107,12 @@ final class ProjectStoryTests: XCTestCase {
         func meta(_ i: Int) -> String {
             ProjectPlan.meta(rows[i], onName: rows[i].milestone.on.flatMap { names.name(for: $0) }, today: today, locale: us)
         }
-        XCTAssertEqual(meta(0), "Done Aug 9 — 3 days early")
+        XCTAssertEqual(meta(0), "Done Aug 9, 3 days early")
         XCTAssertEqual(meta(1), "Oct 1 · in 8 days")
         XCTAssertEqual(meta(2), "Oct 5 · in 12 days", "no \"on Pick And Place Demo\" when the milestone bears its name")
         XCTAssertEqual(meta(3), "Nov 2 · in 40 days")
         XCTAssertEqual(ProjectPlan.chain(rows[1].milestone, today: today, locale: us),
-                       ["Sep 9 — planned Jul 22", "Oct 1 — moved by you on Sep 10"])
+                       ["Sep 9: planned Jul 22", "Oct 1: moved by you on Sep 10"])
         XCTAssertEqual(ProjectPlan.diamond(rows[0]), .filled)
         XCTAssertEqual(ProjectPlan.diamond(rows[1]), .hollow)
         XCTAssertFalse(ProjectPlan.canMarkDone(rows[0]))
@@ -161,7 +161,7 @@ final class ProjectStoryTests: XCTestCase {
     /// R-PP26 — one wording for Resume's outcome, the Reader's and this page's.
     func testResumeSaysWhatHappenedInWords() {
         XCTAssertEqual(ResumeOutcome.launched("Ghostty").toast, "Reopening in Ghostty…")
-        XCTAssertEqual(ResumeOutcome.gone.toast, "That conversation's transcript is gone — nothing to resume")
+        XCTAssertEqual(ResumeOutcome.gone.toast, "That conversation's transcript is gone, nothing to resume")
         XCTAssertEqual(ResumeOutcome.failed("x").toast, "x")
     }
 }

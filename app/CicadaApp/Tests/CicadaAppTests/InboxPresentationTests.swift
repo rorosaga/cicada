@@ -147,7 +147,7 @@ final class InboxPresentationTests: XCTestCase {
         XCTAssertEqual(age.text, "4w")
         XCTAssertEqual(age.help, "Aug 25, 2026")
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
-        XCTAssertEqual(InboxRowAge.of(none, now: now).text, "—")
+        XCTAssertEqual(InboxRowAge.of(none, now: now).text, "")
         XCTAssertEqual(InboxRowAge.of(none, now: now).help, Copy.Inbox.noSourceAge)
     }
 

@@ -160,9 +160,9 @@ final class SleepRoomGroupTests: XCTestCase {
     /// Owner QA 2026-10-17 (amends R-Z5's reserved tail line): the headline reserves no empty line under it. A line
     /// with no tail is exactly the lead's height; a tail adds one line and no more.
     func test_aLineWithNoTailIsTheLeadAlone() throws {
-        let bare = SentenceLine(lead: "1 to read — overdue.", numeral: "1", qualifier: "overdue", tone: .warning)
+        let bare = SentenceLine(lead: "1 to read, overdue.", numeral: "1", qualifier: "overdue", tone: .warning)
         var tailed = bare
-        tailed.tail = "The lamp is off — I read when you ask."
+        tailed.tail = "The lamp is off. I read when you ask."
         tailed.action = .openLamp
         let none = try slotHeight(bare)
         let lead = try size(Text("1 to read").font(CicadaTheme.displayFont(size: RoomSentenceView.leadSize)), width: 760).height

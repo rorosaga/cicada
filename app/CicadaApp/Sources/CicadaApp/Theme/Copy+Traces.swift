@@ -10,8 +10,8 @@ extension Copy {
         static let title = "Traces"
         static let turnOn = "Turn on"
         static let turnOnEllipsis = "Turn on…"
-        static let whatTheyAre = "Traces keep a short, private timeline of what was in front of you on this Mac — the "
-            + "app, the window, the page and when — so you can find \"the video I watched at 3:20\" later. They stay on "
+        static let whatTheyAre = "Traces keep a short, private timeline of what was in front of you on this Mac, the "
+            + "app, the window, the page and when, so you can find \"the video I watched at 3:20\" later. They stay on "
             + "this Mac, encrypted, and are deleted on their own."
 
         // MARK: - The state line
@@ -21,7 +21,7 @@ extension Copy {
         static func pausedUntil(_ when: String) -> String { "Paused until \(when)." }
         static let off = "Off."
         static let notThisMac = "This Mac only. Cicada here talks to a server, and traces stay on the Mac that records "
-            + "them — turn them on in Cicada on that Mac."
+            + "them. Turn them on in Cicada on that Mac."
         static func failed(_ why: String) -> String { "Traces couldn't be read: \(why)" }
         static let tryAgain = "Try again"
 
@@ -40,8 +40,8 @@ extension Copy {
         static let wipeTitle = "Wipe all traces?"
         static let wipeConfirm = "Wipe all traces"
         static let wipeMessage = "This deletes every trace and screenshot, your traces settings and the key that locks "
-            + "them, and turns traces off. What was already added to your memory — what you watched and read, and day "
-            + "summaries — stays in your memory."
+            + "them, and turns traces off. What was already added to your memory (what you watched and read, and day "
+            + "summaries) stays in your memory."
         static let wiped = "Every trace is gone, and traces are off."
         static let turnOff = "Turn off"
         static let turnOffHelp = "Stop recording. What was kept stays until it is deleted on its own, or until you wipe it."
@@ -93,9 +93,9 @@ extension Copy {
         static func removeHelp(_ name: String) -> String { "Stop leaving out \(name)" }
         static let excludedSites = "Sites"
         static let excludedSitesNone = "No sites left out yet."
-        static let sitePrompt = "A site to leave out — your bank, a health site…"
-        static let badBundle = "That isn't an app identifier — it looks like com.example.App."
-        static let badSite = "That isn't a site name — it looks like bank.example."
+        static let sitePrompt = "A site to leave out, like your bank, a health site…"
+        static let badBundle = "That isn't an app identifier. It looks like com.example.App."
+        static let badSite = "That isn't a site name. It looks like bank.example."
 
         // MARK: - Browsers and titles per app
 
@@ -124,14 +124,14 @@ extension Copy {
         static let whatTitle = "What is recorded"
         static let what = [
             "The app in front, and when.",
-            "Window titles, once you allow Accessibility — never for chat and mail apps.",
-            "The page's address, only from browsers you allow — never private windows.",
-            "A screenshot of every screen you have connected when what's in front changes — at most every five minutes, "
-                + "every fifteen while it doesn't — showing only apps whose windows may be kept. Its text is read on this Mac.",
+            "Window titles, once you allow Accessibility, never for chat and mail apps.",
+            "The page's address, only from browsers you allow, never private windows.",
+            "A screenshot of every screen you have connected when what's in front changes, at most every five minutes, "
+                + "every fifteen while it doesn't, showing only apps whose windows may be kept. Its text is read on this Mac.",
             "Nothing while paused, while the screen is locked, while you type a password, or in apps and sites you leave out.",
         ]
         static let whereTitle = "Where it stays"
-        static let where_ = "Only on this Mac, in Cicada's own folder, encrypted — outside your memory and its history. "
+        static let where_ = "Only on this Mac, in Cicada's own folder, encrypted, outside your memory and its history. "
             + "Never sent anywhere, and never readable by your other devices or by remote agents."
         static let howLongTitle = "How long"
         static let howLong = "The timeline for 30 days; screenshots and their text for 7 days. Then they are deleted on "
@@ -141,7 +141,7 @@ extension Copy {
             + "A daily summary Sleep learns from only if you turn it on."
         static let wipeTitleConsent = "How to wipe"
         static let wipeHow = "Wipe all traces deletes everything and its key. Pause any time from the menu bar."
-        static let honestLimit = "Anything running as you on this Mac can read what you can — so traces are kept small, "
+        static let honestLimit = "Anything running as you on this Mac can read what you can, so traces are kept small, "
             + "short-lived and encrypted."
         static let notNow = "Not now"
         static let turnOnFailed = "Traces couldn't be turned on."
@@ -221,7 +221,7 @@ extension Copy {
         static let allScreensOffer = "Screenshots can now cover every screen you have connected."
         /// Once, for someone upgraded with the YouTube switch on (2026-10-28).
         static let readingNotice = "This used to be YouTube only. It now keeps the pages you stay on and the videos "
-            + "you watch on any site, from browsers you allow — kept to search, never read by a model. The switch "
+            + "you watch on any site, from browsers you allow, kept to search, never read by a model. The switch "
             + "is right above if you'd rather not."
         static let gotIt = "Got it"
         static let review = "Review…"

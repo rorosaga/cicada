@@ -81,14 +81,14 @@ extension Copy {
         /// CIC8 — where a chat export comes from, and where its conversations show once imported.
         static let howChatExports = "ChatGPT, Claude and Gemini each email a link to a .zip of your chats. Drop it "
             + "here as it is, without unzipping. Imported chats also show on their app's row on the Agents page."
-        static let howBookmarksFile = "A bookmarks file any browser exports (HTML or JSON) — in Chrome, Bookmarks → "
+        static let howBookmarksFile = "A bookmarks file any browser exports (HTML or JSON). In Chrome, Bookmarks → "
             + "Bookmark manager → ⋮ → Export bookmarks."
         static let whatCameIn = "What came in"
         static let reading = "Reading"
         static func readSite(_ name: String) -> String { "Your agent may read \(name) in your browser" }
         /// G206 (#426) — what exists: the person's own agent on this Mac reads the saved list in their signed-in browser
         /// once its switch is on, at most 10 reads a day; or an export. (2026-10-23: it said "coming".)
-        static let instagramHonest = "Your own agent on this Mac can read your Saved posts in your signed-in browser — "
+        static let instagramHonest = "Your own agent on this Mac can read your Saved posts in your signed-in browser: "
             + "turn on the list below. Or import a data export."
         static let savedListOff = "Your own agent reads this list in your signed-in browser, at most 10 times a day. "
             + "Sleep then reads the posts it brings in, a few a night, newest first."

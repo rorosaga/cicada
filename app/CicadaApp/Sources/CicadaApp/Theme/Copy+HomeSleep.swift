@@ -24,7 +24,7 @@ extension Copy {
         /// Settings → Sleep). Three places said it two ways before.
         static let whenYouStart = "When you start a cycle"
         static let scheduledCycles = "Scheduled cycles"
-        static let writeFailed = "Couldn't change the engine — nothing changed."
+        static let writeFailed = "Couldn't change the engine. Nothing changed."
         static let moreInSettings = "More in Settings → Intelligence ›"
         static let plansAndKeys = "Plans & keys ›"
         static let autoPrefix = "Auto"
@@ -40,7 +40,7 @@ extension Copy {
         static let refresh = "Refresh"
         static let refreshing = "Reading the list…"
         static let refreshHelp = "Ask the tool for its model list again"
-        static let refreshFailed = "Couldn't read the list just now — showing the last one."
+        static let refreshFailed = "Couldn't read the list just now. Showing the last one."
         /// Where the list came from and when, in words. The card's own name is the person's choice (provider-neutral
         /// copy names nothing else); a list Cicada keeps itself says so.
         static func freshness(card: String, own: Bool, age: String?) -> String {
@@ -164,7 +164,7 @@ extension Copy {
         static let shareNotRead = "share of the plan not recorded"
         static let measuredNote = "Measured: the plan's own reading before and after the run."
         static let underNote =
-            "The plan's reading did not move by a whole point, so the run used under one percent of it — too small to read, not zero."
+            "The plan's reading did not move by a whole point, so the run used under one percent of it. Too small to read, not zero."
         static func estimatedNote(samples: Int?) -> String {
             let runs = samples.map { "\($0) earlier run\($0 == 1 ? "" : "s")" } ?? "earlier runs"
             return "Estimated, not read from the plan: this run's size at list price against how far \(runs) moved "
@@ -207,15 +207,15 @@ extension Copy {
         static func episodeIdHelp(_ id: String) -> String { "Episode \(id)" }
         static let failedTitle = "Sleep cycle error"
         static let cancelledTitle = "Cancelled"
-        static let cancelledText = "Stopped cleanly before any writes — nothing was lost."
+        static let cancelledText = "Stopped cleanly before any writes. Nothing was lost."
         /// A stopped person-started run (G163): earlier batches are filed and stay so; the batch that was
         /// still reading is dropped and read again next time, so this never says "nothing was lost".
         static func cancelledDrainText(filed: Int, frozen: Int, locale: Locale = .autoupdatingCurrent) -> String {
-            "Stopped at a safe point — \(UsageFormat.count(filed, locale: locale)) of \(UsageFormat.count(frozen, locale: locale)) filed stay filed; the rest wait for the next Consolidate."
+            "Stopped at a safe point: \(UsageFormat.count(filed, locale: locale)) of \(UsageFormat.count(frozen, locale: locale)) filed stay filed; the rest wait for the next Consolidate."
         }
         /// Nothing was filed yet: the batch that was reading is dropped, so its reads are paid again.
         static func cancelledDrainNoneText() -> String {
-            "Stopped — nothing was filed; the batch being read is dropped and read again next time."
+            "Stopped. Nothing was filed; the batch being read is dropped and read again next time."
         }
         /// Last cycle's row for a run that read everything waiting, in batches — only a run that finished.
         static let drainTitle = "Read everything"
@@ -240,7 +240,7 @@ extension Copy {
             "Episode cap reached (\(UsageFormat.count(cap, locale: locale)))"
         }
         static func capText(processed: Int, queued: Int, locale: Locale = .autoupdatingCurrent) -> String {
-            "\(UsageFormat.count(processed, locale: locale)) of \(UsageFormat.count(queued, locale: locale)) processed — the rest stay queued for the next cycle."
+            "\(UsageFormat.count(processed, locale: locale)) of \(UsageFormat.count(queued, locale: locale)) processed. The rest stay queued for the next cycle."
         }
         static let warningTitle = "Completed with warnings"
         static let untitled = "Untitled"
@@ -259,10 +259,10 @@ extension Copy {
         /// Renders a saved rule verbatim — the one place a glob can appear, and only if the person
         /// typed one before DS-3b (R-HS17: a round trip never drops a rule).
         static func filesMatching(_ rule: String) -> String { "Files matching \(rule)" }
-        static let noSubfolders = "No subfolders here — everything in this folder counts as yours."
+        static let noSubfolders = "No subfolders here. Everything in this folder counts as yours."
         /// A folder watched from another Mac (G133 `paths:`): its subfolders can't be listed here.
         static let notOnThisMac =
-            "This folder isn't on this Mac — open Manage on the Mac that has it to add a subfolder."
+            "This folder isn't on this Mac. Open Manage on the Mac that has it to add a subfolder."
         static let chooseSubfolder = "Choose a subfolder…"
         static func pickInside(_ folder: String) -> String { "Pick a folder inside \(folder)." }
         static let manageHelp = "Changing this re-reads the folder so every file is credited to the right author."

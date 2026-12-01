@@ -173,7 +173,7 @@ enum LooseValue: Codable, Hashable {
         var c = encoder.singleValueContainer()
         switch self { case .string(let s): try c.encode(s); case .number(let d): try c.encode(d); case .null: try c.encodeNil() }
     }
-    var text: String { switch self { case .string(let s): s; case .number(let d): d == d.rounded() ? "\(Int(d))" : "\(d)"; case .null: "—" } }
+    var text: String { switch self { case .string(let s): s; case .number(let d): d == d.rounded() ? "\(Int(d))" : "\(d)"; case .null: "Unknown" } }
     var number: Double? { if case .number(let d) = self { d } else { nil } }
 }
 

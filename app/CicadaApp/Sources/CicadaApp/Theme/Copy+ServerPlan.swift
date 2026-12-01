@@ -12,7 +12,7 @@ extension Copy {
             "Runs on their own may read with the plan you signed in to. They count against its limits, like the runs "
             + "you start; one that reaches a limit pauses, and the next picks up once the limit resets."
         static let usePlanOffDetail =
-            "Off: a run on its own never reads with your plan — only with an API key you chose or a local model. Runs "
+            "Off: a run on its own never reads with your plan, only with an API key you chose or a local model. Runs "
             + "you start may always use your plan."
         static let writeFailed = "That didn't save. Try again."
 

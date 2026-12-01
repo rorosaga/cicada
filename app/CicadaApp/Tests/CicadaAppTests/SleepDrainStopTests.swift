@@ -221,7 +221,7 @@ final class SleepDrainStopTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(tail).contains("nothing was lost"))
         XCTAssertLessThanOrEqual(try XCTUnwrap(tail).count, SentenceLine.maxTail)
         c.drain = nil
-        XCTAssertEqual(roomSentence(c).tail, "Stopped early — nothing was lost.")
+        XCTAssertEqual(roomSentence(c).tail, "Stopped early: nothing was lost.")
     }
 
     /// 2026-10-16: a drain's cost and time are the whole run's (`LastCycleFigures`), so a multi-batch run is titled as

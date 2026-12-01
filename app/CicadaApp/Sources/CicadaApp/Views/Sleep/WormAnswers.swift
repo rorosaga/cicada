@@ -74,7 +74,7 @@ private func count(_ n: Int, _ ctx: RoomContext) -> String { UsageFormat.count(n
 /// link live; until then Z-P5 renders it as words).
 private func whenRung(_ ctx: RoomContext) -> SentenceLine? {
     guard ctx.lampLit else {
-        return SentenceLine(lead: "The lamp is off — I read when you ask.",
+        return SentenceLine(lead: "The lamp is off. I read when you ask.",
                             tail: "Press Consolidate now, or light the lamp.", action: .openLamp)
     }
     guard let when = ctx.nextRunWhen else { return nil }

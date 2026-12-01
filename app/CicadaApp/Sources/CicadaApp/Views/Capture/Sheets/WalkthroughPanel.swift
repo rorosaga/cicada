@@ -68,12 +68,12 @@ enum WalkthroughVendor: String, CaseIterable, Identifiable {
             "Open Google Takeout and click “Deselect all”.",
             "Select YouTube, then limit it to “playlists” and “history”.",
             "Export as a .zip and download it.",
-            "Drop the .zip here — Cicada reads the playlists and watch history.",
+            "Drop the .zip here. Cicada reads the playlists and watch history.",
         ]
         case .instagram: [
             "Open Accounts Center → Your information and permissions.",
             "Choose “Export your information”, Saved, JSON format.",
-            "Instagram emails you a link — download and unzip it.",
+            "Instagram emails you a link. Download and unzip it.",
             "Drop saved_posts.json here.",
         ]
         case .tiktok: [
@@ -108,7 +108,7 @@ enum WalkthroughVendor: String, CaseIterable, Identifiable {
         case .takeout: "Your YouTube playlists and watch history as saved links."
         case .instagram: "Your saved Instagram posts as saved links."
         case .tiktok: "Your TikTok favourites and likes as saved links."
-        case .linkedin: "Your saved LinkedIn items — links and dates only."
+        case .linkedin: "Your saved LinkedIn items: links and dates only."
         case .redditExport: "A one-off backfill past Reddit's 1,000-item API cap."
         case .gemini: "Your Gemini prompts and replies, each with its date."
         }

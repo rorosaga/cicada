@@ -58,9 +58,9 @@ enum SourceBlurb {
         "comet-bookmarks": "Bookmarks you save in Comet, read from its main profile as you add them.",
         "dia-bookmarks": "Bookmarks you save in Dia, read from its main profile as you add them.",
         // Round 4 (G160, R-SR3): only after the person turns its own switch on.
-        "chrome-tab-groups": "Your open Chrome tab groups — each group's name, colour and its tabs' titles and links, kept in step while it is on.",
+        "chrome-tab-groups": "Your open Chrome tab groups: each group's name, colour and its tabs' titles and links, kept in step while it is on.",
         // G71 (2026-10-16): only after the person turns its own switch on; never the rest of the history.
-        "chrome-youtube-history": "The YouTube videos you watch in Chrome — one entry per day of what you watched, never saved links. Nothing else in your history is read.",
+        "chrome-youtube-history": "The YouTube videos you watch in Chrome, one entry per day of what you watched, never saved links. Nothing else in your history is read.",
         "safari-tabs": "Your open Safari tabs across devices, via iCloud.",
         "pinterest": "Pins you save on Pinterest, as links with their boards.",
         "reddit": "Posts and comments you save on Reddit, as links with their titles.",
@@ -70,18 +70,18 @@ enum SourceBlurb {
         "linkedin": "Posts you save on LinkedIn, as links with their titles.",
         "tiktok": "Videos you save on TikTok, as links with their captions.",
         // Sources v3 (review of #347): history rows, never saves (G71, ruling 30).
-        "youtube-history": "What you watched on YouTube — one entry per day, never saved links.",
-        "tiktok-history": "What you watched on TikTok — one entry per day, never saved links.",
+        "youtube-history": "What you watched on YouTube, one entry per day, never saved links.",
+        "tiktok-history": "What you watched on TikTok, one entry per day, never saved links.",
         "rss": "New posts from the feeds you subscribed to.",
         "calendar": "Events from the calendars you subscribed to.",
         "telegram": "Messages you send the bot, as notes.",
         "notes": "Notes you write in Apple Notes.",
         "files": "Links you pasted or files you dropped.",
-        "wispr-flow": "Your Wispr Flow meetings — with who said what — and Scratchpad notes.",
+        "wispr-flow": "Your Wispr Flow meetings (with who said what) and Scratchpad notes.",
         // Sources v4 (owner 2026-10-19: "just put what the source is").
         "imessage": "The Messages conversations you ticked, by chat.",
-        "whatsapp": "The WhatsApp chats you ticked, by chat — groups included.",
-        "telegram-chats": "The Telegram chats you ticked, through your own account — groups included.",
+        "whatsapp": "The WhatsApp chats you ticked, by chat, groups included.",
+        "telegram-chats": "The Telegram chats you ticked, through your own account, groups included.",
         "calendar-local": "Events from the calendars on this Mac.",
         // G219.
         "reminders-local": "Reminders from the lists you ticked.",

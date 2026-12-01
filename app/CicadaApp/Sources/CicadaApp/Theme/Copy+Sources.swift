@@ -12,13 +12,13 @@ extension Copy {
     static let sourceNotConnected = "Not connected"
     static let syncingNow = "Syncing now"
     static let stopSyncing = "Stop syncing"
-    static let stopSyncingHelp = "Stop syncing — what already came in stays"
-    static let syncStopped = "Stopped — what already came in stays."
+    static let stopSyncingHelp = "Stop syncing. What already came in stays"
+    static let syncStopped = "Stopped. What already came in stays."
     /// A 409 from the bookmark route: the last sync (perhaps one just stopped) is still saving on this Mac.
     static let bookmarkSyncBusy = "Your last bookmark sync is still finishing. Try again in a minute."
     /// 2026-11-03 — a watched browser's header line (`BrowserFreshness`): what "up to date" is measured against.
     static func browserUpToDate(_ browser: String, changed: String) -> String {
-        "Up to date with \(browser) on this Mac — its bookmarks here last changed \(changed)"
+        "Up to date with \(browser) on this Mac. Its bookmarks here last changed \(changed)"
     }
     /// …and, once that file has been quiet a day, how another device's bookmarks get here. Safari: iCloud's own
     /// sync writes them into Safari's file on this Mac, Safari open or not. The Chromium family: the browser syncs
@@ -55,11 +55,11 @@ extension Copy {
         case .tabGroups: "open tab groups"
         }
     }
-    static let browserOffLine = "Found on this Mac — turn it on to bring your bookmarks in"
+    static let browserOffLine = "Found on this Mac. Turn it on to bring your bookmarks in"
     static func browserNothingYet(_ name: String) -> String { "\(name) has no bookmarks in its main profile yet" }
     static let browserTurnOn = "Turn on"
     /// Not "main profile": a Safari that looks empty is usually one macOS is hiding until Full Disk Access is on.
-    static let safariNothingYet = "Nothing from Safari yet — turn it on to bring your bookmarks in"
+    static let safariNothingYet = "Nothing from Safari yet. Turn it on to bring your bookmarks in"
     static let browserTryAgain = "Try again"
     static let browserSyncNow = "Refresh"
     static func browsersUnsupported(_ names: [String]) -> String {
@@ -77,7 +77,7 @@ extension Copy {
     static let tabGroupsTitle = "Open tab groups"
     static let tabGroupsLive = "Live"
     static let tabGroupsSwitch = "Read Chrome's open tab groups"
-    static let tabGroupsOffLine = "Off — turn it on to bring in each group's name, colour and its tabs' titles and links"
+    static let tabGroupsOffLine = "Off. Turn it on to bring in each group's name, colour and its tabs' titles and links"
     static let tabGroupsNoneYet = "Chrome hasn't saved any open windows on this Mac yet"
     static let tabGroupsNoneOpen = "No open tab groups right now"
     static func tabGroupsCount(_ groups: Int, tabs: Int, locale: Locale = .autoupdatingCurrent) -> String {
@@ -93,13 +93,13 @@ extension Copy {
     static let tabGroupsUpToDate = "Already up to date"
     static let tabGroupsUnreadable = "Chrome keeps its open tabs in a form Cicada can't read yet."
     static let tabGroupsSyncFailed = "Couldn't bring your tab groups in. Cicada will try again."
-    static let tabGroupsTurnOnFirst = "Turn on Chrome's open tab groups on the Sources page first — Cicada reads them only after you do."
+    static let tabGroupsTurnOnFirst = "Turn on Chrome's open tab groups on the Sources page first. Cicada reads them only after you do."
     static let tabGroupUnnamed = "Unnamed group"
 
     // MARK: YouTube watch history from Chrome (G71, 2026-10-16)
     static let watchHistoryTitle = "YouTube history"
     static let watchHistorySwitch = "Read the YouTube videos you watch in Chrome"
-    static let watchHistoryOffLine = "Off — turn it on to keep a daily record of the YouTube videos you watch in Chrome. Only YouTube video pages are read, never the rest of your history"
+    static let watchHistoryOffLine = "Off. Turn it on to keep a daily record of the YouTube videos you watch in Chrome. Only YouTube video pages are read, never the rest of your history"
     static let watchHistoryNoneYet = "Chrome hasn't kept any history on this Mac yet"
     static let watchHistoryReading = "Reading the YouTube videos in Chrome's history"
     static func watchHistorySending(_ visits: Int, locale: Locale = .autoupdatingCurrent) -> String {
@@ -115,10 +115,10 @@ extension Copy {
     }
     static let watchHistoryUnreadable = "Chrome's history couldn't be read just now. Cicada will try again."
     static let watchHistorySyncFailed = "Couldn't bring your YouTube history in. Cicada will try again."
-    static let watchHistoryTurnOnFirst = "Turn on YouTube history on the Sources page first — Cicada reads it only after you do."
+    static let watchHistoryTurnOnFirst = "Turn on YouTube history on the Sources page first. Cicada reads it only after you do."
     /// The import drop's switch (Takeout, TikTok): history is brought in as days, never as saves.
     static let importIncludeHistory = "Include watch history"
-    static let importIncludeHistoryDetail = "Kept as one entry per day of what you watched — never as saved links."
+    static let importIncludeHistoryDetail = "Kept as one entry per day of what you watched, never as saved links."
     static func importHistoryLeftOut(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
         "\(UsageFormat.count(n, locale: locale)) watched \(n == 1 ? "video" : "videos") left out"
     }
@@ -126,13 +126,13 @@ extension Copy {
         "\(UsageFormat.count(videos, locale: locale)) watched \(videos == 1 ? "video" : "videos") over \(UsageFormat.count(days, locale: locale)) \(days == 1 ? "day" : "days")"
     }
     static let sourceBackendDown = "Cicada's background service isn't answering."
-    static let sourceNeedsUpdate = "This version of Cicada's background service can't read this yet — update Cicada."
+    static let sourceNeedsUpdate = "This version of Cicada's background service can't read this yet. Update Cicada."
 
     // MARK: Contacts (G154)
     static let contactsTitle = "Contacts"
     static let contactsMeta = "Enriches people Cicada already knows"
     static let contactsOff = "Connect asks macOS to share your contacts. Nobody new is ever added."
-    static let contactsDenied = "Contacts access is off for Cicada — turn it on in System Settings → Privacy & Security → Contacts, then Connect again."
+    static let contactsDenied = "Contacts access is off for Cicada. Turn it on in System Settings → Privacy & Security → Contacts, then Connect again."
     static let contactsEmpty = "No contacts to read yet"
     static let contactsReading = "Reading your contacts"
     static func contactsMatching(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
@@ -147,7 +147,7 @@ extension Copy {
     static let contactsStopTitle = "Stop reading your contacts?"
     static let contactsStopDetail = "What Cicada already learned about people stays."
     static let contactsStop = "Stop reading"
-    static let contactsConnectFirst = "Connect Contacts on the Sources page first — Cicada reads them only after you do."
+    static let contactsConnectFirst = "Connect Contacts on the Sources page first. Cicada reads them only after you do."
     static let contactsSyncFailed = "Couldn't sync your contacts. Cicada will try again."
     static let contactsCardRef = "Their card in Contacts"
 

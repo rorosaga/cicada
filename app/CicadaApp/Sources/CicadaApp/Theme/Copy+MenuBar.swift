@@ -8,11 +8,11 @@ import Foundation
 extension Copy {
     enum MenuBar {
         /// The status item's name in VoiceOver and its hover text: "Cicada — Happy, nothing waiting for Sleep".
-        static func itemLabel(_ title: String, _ detail: String) -> String { "Cicada — \(title), \(detail)" }
+        static func itemLabel(_ title: String, _ detail: String) -> String { "Cicada: \(title), \(detail)" }
         /// The hover text while the badge counts: "Cicada — 12 conversations waiting for Sleep".
-        static func itemWaiting(_ n: Int) -> String { "Cicada — \(Copy.waitingForSleep(n))" }
+        static func itemWaiting(_ n: Int) -> String { "Cicada: \(Copy.waitingForSleep(n))" }
         /// The header line when no Sleep door is known yet: "Happy — nothing waiting for Sleep".
-        static func header(_ title: String, _ detail: String) -> String { "\(title) — \(detail)" }
+        static func header(_ title: String, _ detail: String) -> String { "\(title): \(detail)" }
 
         /// The quiet line under the mood (owner 2026-11-30's menu): "Slept 2 hours ago · next Tomorrow, 3:00 AM",
         /// "No Sleep yet · next Today, 11:00 PM", "Slept 2 hours ago · not scheduled". The day is `RelativeDay`'s (DR-58).
@@ -45,7 +45,7 @@ extension Copy {
         static let keepAwakeTurnOff = "Turn off"
         static let keepAwakeUntilYouTurnItOff = "until you turn it off"
         static let keepAwakeOnBattery = "On battery: plugging in is recommended"
-        static let keepAwakeFailed = "Couldn't change this — nothing changed"
+        static let keepAwakeFailed = "Couldn't change this. Nothing changed"
         /// "3 h 12 m left" / "7 m left".
         static func timeLeft(minutes: Int) -> String {
             minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) m left" : "\(max(1, minutes)) m left"
@@ -67,7 +67,7 @@ extension Copy {
         static func flash(_ message: String) -> String { "Cicada: \(message)" }
         static let clipboardHasNoURL = "Clipboard has no URL"
         static func saved(_ url: String) -> String { "Saved \(url)" }
-        static let saveComingSoon = "Save URL — coming soon"
+        static let saveComingSoon = "Save URL: coming soon"
         static let saveFailed = "Save failed"
     }
 
@@ -83,7 +83,7 @@ extension Copy {
         static let reading = "Reading"
         static let error = "Error"
 
-        static let awakeDetail = "idle — listening for conversations"
+        static let awakeDetail = "idle, listening for conversations"
         static func sleepingDetail(stage: Int, of total: Int = 5) -> String { "stage \(stage)/\(total)" }
         static let digestingDetail = "chewing on new memories…"
         static let hungryDetail = "no conversations in 48h"

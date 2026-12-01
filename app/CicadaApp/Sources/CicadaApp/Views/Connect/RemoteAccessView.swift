@@ -646,7 +646,7 @@ struct RemoteConnectorRow: View {
                         .buttonStyle(.cicadaPlain)
                         .foregroundStyle(canRotate ? CicadaTheme.accent : CicadaTheme.textTertiary)
                         .disabled(!canRotate)
-                        .help(canRotate ? "Make a new link — the old one stops working"
+                        .help(canRotate ? "Make a new link. The old one stops working"
                                         : "Set up a way to reach this Mac first")
                 }
                 if let onRevoke {
@@ -674,7 +674,7 @@ struct RemoteSignInApproval: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            Text("Only type a code shown in a browser you opened just now. Didn't start a sign-in? Deny it — nothing connects without the code.")
+            Text("Only type a code shown in a browser you opened just now. Didn't start a sign-in? Deny it. Nothing connects without the code.")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -63,11 +63,11 @@ extension Copy {
         static let opening = "A few quick ones, the things you use most first."
         static let skipped = "Let's leave that one."
         static let done = "That's everything for now. Thanks for catching me up."
-        static let stopped = "Okay — we can pick this up any time."
+        static let stopped = "Okay, we can pick this up any time."
         static let didNotCatch = "I didn't quite catch that. Tap an answer, or say it another way."
         static func tapsOnly(_ why: String?) -> String {
             let reason = (why ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return reason.isEmpty ? "I can only take taps right now." : "I can only take taps right now — \(reason)"
+            return reason.isEmpty ? "I can only take taps right now." : "I can only take taps right now: \(reason)"
         }
         static let notOpen = "That one was already answered."
         static let openFull = "Open the full question"

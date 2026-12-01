@@ -9,7 +9,7 @@ final class SleepHistoryPresentationTests: XCTestCase {
     // MARK: durationText
 
     func testDurationTextIsAnEmDashWhenNoLedgerRowJoined() {
-        XCTAssertEqual(SleepHistoryPresentation.durationText(ms: nil), "—")
+        XCTAssertEqual(SleepHistoryPresentation.durationText(ms: nil), "Unknown")
     }
 
     func testDurationTextUnderAMinuteIsWholeSeconds() {
@@ -198,7 +198,7 @@ final class SleepHistoryPresentationTests: XCTestCase {
     /// A legacy `--date=short` value (a cached snapshot, or an older backend) has
     /// no time — `—`, never a fabricated midnight (R-A14).
     func testTimeTextIsADashForALegacyDateOnlyValue() {
-        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-01"), "—")
-        XCTAssertEqual(SleepHistoryPresentation.timeText("not-a-date"), "—")
+        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-01"), "")
+        XCTAssertEqual(SleepHistoryPresentation.timeText("not-a-date"), "")
     }
 }

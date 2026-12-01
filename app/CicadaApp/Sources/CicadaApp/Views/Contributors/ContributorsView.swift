@@ -125,7 +125,7 @@ struct ContributorDrillDown: View {
                 HStack(spacing: CicadaTheme.spacingXS) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(CicadaTheme.diffRemoved)
-                    Text("Couldn't load these commits — tap to retry")
+                    Text("Couldn't load these commits. Tap to retry")
                         .font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                 }

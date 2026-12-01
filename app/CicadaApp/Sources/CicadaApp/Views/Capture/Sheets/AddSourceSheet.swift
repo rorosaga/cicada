@@ -82,10 +82,10 @@ enum AddSourceTile: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .claudeExport, .chatgptExport, .geminiExport: chatVendor?.walkthrough.summary ?? ""
-        case .bookmarksFile: "An exported bookmarks file — HTML or JSON."
+        case .bookmarksFile: "An exported bookmarks file, HTML or JSON."
         case .pasteLink: "One URL, saved and enriched right now."
         case .rssFeed: "A blog or Substack Cicada checks for new posts."
-        case .calendar: "A webcal/ICS URL — events become episodes."
+        case .calendar: "A webcal or ICS URL. Its events become conversations."
         case .safari: "Bookmarks by folder, Reading List, and every tab open on your iPhone."
         case .chrome: "Bookmarks by folder, read straight off this Mac."
         case .appleNotes: "One-way import from your local Notes library."
@@ -686,7 +686,7 @@ struct AddSourceSheet: View {
             case .chrome:
                 BookmarkFolderPanel(browser: .chrome)
             case .appleNotes:
-                Text("One-way import from Notes.app. The first sync asks macOS for automation access — allow it once.")
+                Text("One-way import from Notes.app. The first sync asks macOS for automation access: allow it once.")
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                 Button("Refresh") { Task { await syncNotes() } }
@@ -804,7 +804,7 @@ struct AddSourceSheet: View {
         let ok = await store.perform(SubscribeFeed(url: url, tags: []))
         feedText = ok ? "" : feedText
         busy = false
-        if ok { await finish("Subscribed — Cicada polls it from now on") } else { result = nil; error = store.toast }
+        if ok { await finish("Subscribed. Cicada checks it from now on") } else { result = nil; error = store.toast }
     }
 
     private func subscribeCalendar() async {
@@ -814,7 +814,7 @@ struct AddSourceSheet: View {
         let ok = await store.perform(SubscribeCalendar(url: url, tags: []))
         calendarText = ok ? "" : calendarText
         busy = false
-        if ok { await finish("Subscribed — events arrive on the next poll") } else { result = nil; error = store.toast }
+        if ok { await finish("Subscribed. Events arrive on the next check") } else { result = nil; error = store.toast }
     }
 
     private func syncNotes() async {
@@ -966,7 +966,7 @@ struct AddSourceSheet: View {
     /// than raw JSON, and give 404 a "not shipped yet" spin.
     static func friendlyError(_ error: Error) -> String {
         if case APIError.httpError(let code, let msg) = error {
-            if code == 404 { return "That endpoint isn't available yet — update the Cicada backend." }
+            if code == 404 { return "This needs a newer Cicada. Update Cicada." }
             if let data = msg.data(using: .utf8),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let detail = obj["detail"] as? String {

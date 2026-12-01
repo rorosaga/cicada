@@ -22,15 +22,15 @@ final class FadeWordsTests: XCTestCase {
 
     func testTheDetailsRowSaysThePaceAndTheWeeks() {
         XCTAssertEqual(FadeWords.detail(decay(.active, 0.020073, 12), fallback: .active, locale: us),
-                       "Slowly — mentioned across 12 weeks")
+                       "Slowly: mentioned across 12 weeks")
         XCTAssertEqual(FadeWords.detail(decay(.active, 0.05, 1), fallback: .active, locale: us),
-                       "At the usual pace — mentioned in a single week")
+                       "At the usual pace: mentioned in a single week")
         XCTAssertEqual(FadeWords.detail(decay(.durable, 0.010918, 4), fallback: .durable, locale: us),
-                       "Very slowly — mentioned across 4 weeks")
+                       "Very slowly: mentioned across 4 weeks")
         XCTAssertEqual(FadeWords.detail(decay(.evergreen, 0, 30), fallback: .evergreen, locale: us), "Never")
         XCTAssertEqual(FadeWords.detail(decay(.volatile, 0.15, 0), fallback: .volatile, locale: us), "Quickly")
         XCTAssertEqual(FadeWords.detail(decay(.active, 0.0125, 1200), fallback: .active, locale: us),
-                       "Very slowly — mentioned across 1,200 weeks")
+                       "Very slowly: mentioned across 1,200 weeks")
     }
 
     func testAnOlderBackendKeepsTheClassWords() {

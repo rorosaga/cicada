@@ -99,7 +99,7 @@ enum Copy {
     static let lampOff = "The lamp is off."
     static let lampOffExplainer = "I read only when you press Consolidate now."
     /// The Sleep page's schedule sentence with the lamp off — the one place the page says it (owner 2026-10-16).
-    static let lampOffSentence = "The lamp is off — I read when you ask."
+    static let lampOffSentence = "The lamp is off. I read when you ask."
     static let lampHint = "Opens the schedule"
     /// The switch beside the schedule line (owner 2026-11-07): its VoiceOver name.
     static let lampSwitch = "Lamp"
@@ -112,12 +112,12 @@ enum Copy {
     static let caffeinateLidNote = "With the lid closed it needs power."
     static let caffeinateScreenOffSwitch = "Turn the screen off while it holds"
     static let caffeinateScreenOffCaption = "With the lid closed and a display connected, after 10 minutes without use. The Mac stays awake."
-    static let caffeinateWriteFailed = "Couldn't change this — nothing changed."
+    static let caffeinateWriteFailed = "Couldn't change this. Nothing changed."
     static let caffeinateHint = "Opens Caffeinate"
     static func caffeinateLabel(on: Bool, words: String) -> String {
         "\(caffeinate), \(on ? "on" : "off")\(words.isEmpty || words == "Off" ? "" : ". \(words)")."
     }
-    static let scheduleWriteFailed = "Couldn't change the schedule — nothing changed."
+    static let scheduleWriteFailed = "Couldn't change the schedule. Nothing changed."
     static let openInSources = "Open in Sources ›"
     static func moreInDetails(_ n: Int) -> String { "+\(UsageFormat.count(n)) more in Queue" }
     /// The lamp popover's line while the lamp is off (§7.2): what a scheduled
@@ -144,7 +144,7 @@ enum Copy {
     /// choosing to call a tool, and not a property of any one MCP client),
     /// so the sentence names the harnesses rather than the client.
     static let aboutCicadaCapture =
-        "Every Claude Code and Codex session is saved as it ends, by the harness's own hook — no button, no tool call. "
+        "Every Claude Code and Codex session is saved as it ends, by the harness's own hook, no button, no tool call. "
         + "Bookmarks, feeds, calendars and chat exports arrive through \(settingsIntegrations) and the + on the Sleep page."
 
     /// Sleep. Nothing consolidates until a schedule is chosen
@@ -153,7 +153,7 @@ enum Copy {
     /// TODO.md ruling 4 — a scheduled cycle passes `user_triggered=False`
     /// and never spends plan quota — stated rather than hidden.
     static let aboutCicadaSleep =
-        "Consolidation is not automatic. Sleep runs when you press Consolidate on the Sleep page, or on the schedule you pick in \(settingsSleep) — nightly, every few hours, or after an import. "
+        "Consolidation is not automatic. Sleep runs when you press Consolidate on the Sleep page, or on the schedule you pick in \(settingsSleep): nightly, every few hours, or after an import. "
         + "A scheduled cycle never spends your plan quota."
 
     // MARK: Shared action verbs
@@ -235,7 +235,7 @@ enum Copy {
     static let copied = "Copied"
     static let openSignInPage = "Open the sign-in page"
     static let deviceCodeStarting = "Getting a sign-in code from ChatGPT…"
-    static let deviceCodeRawFallback = "No code yet — here's what ChatGPT's sign-in said so far:"
+    static let deviceCodeRawFallback = "No code yet. Here's what ChatGPT's sign-in said so far:"
     static let deviceCodeInstructions = "Enter this code on the ChatGPT page that just opened:"
     static let deviceCodeWaiting = "Waiting for you to finish signing in…"
     static let deviceCodeDone = "Signed in."
@@ -274,7 +274,7 @@ enum Copy {
     /// a few seconds. Said plainly rather than left for the user to wonder
     /// why the button didn't clear the instant the cycle stopped.
     static let cancelSleepExplainer =
-        "Stops at the next safe point — never mid-write. Nothing is lost: any "
+        "Stops at the next safe point, never mid-write. Nothing is lost: any "
         + "conversations not yet read stay queued for the next cycle. A few "
         + "housekeeping checks (logos, connectors) can still run right after, "
         + "so \"Cancelling…\" may stay up a few seconds longer than expected."
@@ -284,14 +284,15 @@ enum Copy {
     /// reads are paid again, so the copy says what is kept (earlier batches) and what is not (the batch
     /// still reading), never "nothing is lost". (The one-line captions under the controls retired 2026-11-26.)
     static let cancelDrainExplainer =
-        "Stops at the next safe point — never mid-write. Batches already filed stay filed and the rest stay "
+        "Stops at the next safe point, never mid-write. Batches already filed stay filed and the rest stay "
         + "queued for the next Consolidate. A batch that has not started filing is dropped, so its reading "
         + "is done again next time."
     /// A bank switch is refused while Consolidate reads: the run is pinned to its bank. The server's own
     /// sentence is shown when it sent one; this is the fallback (`BankSwitchFailure`).
-    static let bankSwitchWhileReading = "Cicada is reading — stop it first, or wait for it to finish, then switch."
-    /// The whisper line's hover reason when the next run is "—" (R-A14: a dash
-    /// is a value with a reason).
+    static let bankSwitchWhileReading = "Cicada is reading. Stop it first, or wait for it to finish, then switch."
+    /// The whisper line when the next run is not known, and its hover reason (R-A14: an unknown is a value with a
+    /// reason).
+    static let nextRunUnknown = "Next run not known yet"
     static let nextRunUnknownReason = "Cicada hasn't worked out the next run yet."
 
     /// Pause/resume the nightly auto-run schedule — the third quick control
@@ -307,7 +308,7 @@ enum Copy {
     /// what is on screen is the last thing it said. Deliberately not an
     /// error — the Store's whole promise is that a view never blanks, and a
     /// disconnect is a fact about the connection, not a failure of the cycle.
-    static let notConnectedExplainer = "Not connected — showing the last reading."
+    static let notConnectedExplainer = "Not connected. Showing the last reading."
 
     /// The chip that dates a desaturated page. 24-hour, zero-padded, because
     /// it sits inline next to a title and `4:12 PM` is three glyphs wider for
@@ -371,7 +372,7 @@ enum Copy {
 
     // MARK: Pointers
 
-    static let noConnections = "No connections yet — add one in \(settingsPlansAndKeys)."
+    static let noConnections = "No connections yet. Add one in \(settingsPlansAndKeys)."
 
     // MARK: Derived
 
@@ -433,7 +434,7 @@ enum Copy {
     /// Shown after the browser is handed the consent URL — the callback lands
     /// back on the local backend, so there is nothing to paste back.
     static let connectorAuthorizeHint =
-        "Approve it in the browser tab, then come back — Cicada finishes on its own."
+        "Approve it in the browser tab, then come back. Cicada finishes on its own."
 
     /// Why a Connect-route tile still offers an export walkthrough.
     static let connectorExportBackfill =
@@ -455,5 +456,5 @@ enum Copy {
     /// `channel_registry` always yields thirteen rows. Never shown while a
     /// fetch is in flight or an error is latched (`IntegrationsView.
     /// loadState`), so it can only ever mean "confirmed nothing".
-    static let integrationsEmpty = "No integrations found — is the Cicada backend running?"
+    static let integrationsEmpty = "No integrations found. Is the Cicada backend running?"
 }

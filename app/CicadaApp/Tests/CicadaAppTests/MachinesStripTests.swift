@@ -95,16 +95,16 @@ final class MachinesStripTests: XCTestCase {
         let server = machine(nil, "device-s", role: "server", home: true, keepsCopy: true)
         let behind = machine("b", "device-b", how: "tailscale", queue: 2, keepsCopy: true, behind: 3, lastSeenAt: fiveMin)
         let all = [server, behind]
-        XCTAssertEqual(MachinesStrip.help(server, in: all, now: now), "device-s — online · the main machine, runs Sleep")
+        XCTAssertEqual(MachinesStrip.help(server, in: all, now: now), "device-s: online · the main machine, runs Sleep")
         XCTAssertEqual(MachinesStrip.help(behind, in: all, now: now),
-                       "device-b — 3 changes behind · keeps a copy over Tailscale · 2 waiting · heard from 5 min ago")
+                       "device-b: 3 changes behind · keeps a copy over Tailscale · 2 waiting · heard from 5 min ago")
         let gone = machine("c", "device-c", connected: false, lastSeenAt: fiveMin)
-        XCTAssertEqual(MachinesStrip.help(gone, in: all + [gone], now: now), "device-c — offline · last heard from 5 min ago")
+        XCTAssertEqual(MachinesStrip.help(gone, in: all + [gone], now: now), "device-c: offline · last heard from 5 min ago")
         let never = machine("d", "device-d", connected: false)
-        XCTAssertEqual(MachinesStrip.help(never, in: all + [never], now: now), "device-d — offline · not heard from yet")
+        XCTAssertEqual(MachinesStrip.help(never, in: all + [never], now: now), "device-d: offline · not heard from yet")
         let removed = machine("e", "device-e", queue: 1, revoked: true)
         XCTAssertEqual(MachinesStrip.help(removed, in: all + [removed], now: now),
-                       "device-e (removed) — removed · 1 waiting · removed, its conversations still wait")
+                       "device-e (removed): removed · 1 waiting · removed, its conversations still wait")
         let unsent = machine("f", "device-f", unsent: 1)
         XCTAssertTrue(MachinesStrip.help(unsent, in: all + [unsent], now: now).contains("1 conversation not sent yet"))
     }
@@ -216,7 +216,7 @@ final class MachinesStripTests: XCTestCase {
         XCTAssertEqual(MachinesStrip.light(phone), .quiet)
         XCTAssertEqual(MachinesStrip.statusWord(phone, now: now), "last sent 5 min ago")
         XCTAssertFalse(MachinesStrip.help(phone, in: [phone], now: now).contains("offline"))
-        XCTAssertEqual(MachinesStrip.help(phone, in: [phone], now: now), "Example Phone — last sent 5 min ago")
+        XCTAssertEqual(MachinesStrip.help(phone, in: [phone], now: now), "Example Phone: last sent 5 min ago")
         XCTAssertEqual(MachinesStrip.statusWord(machine("p", connected: false, kind: "capture"), now: now), "nothing sent yet")
         // Connected, a phone is green even if a body says "behind": its app is its own version line.
         let live = machine("p", lastSeenAt: fiveMin, kind: "capture", update: "behind")

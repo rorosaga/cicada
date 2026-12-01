@@ -120,7 +120,7 @@ extension Copy {
         static func pagesIn(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String { noun(n, "page", "pages", locale) }
         static func moreOnRow(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String { "+\(count(n, locale)) more" }
         static func pageHelp(_ name: String, _ change: SleepConsolidated.Change, canShow: Bool) -> String {
-            canShow ? "\(name) — \(changeWord(change).lowercased()). Click to see what changed." : "\(name) — \(changeWord(change).lowercased())"
+            canShow ? "\(name): \(changeWord(change).lowercased()). Click to see what changed." : "\(name): \(changeWord(change).lowercased())"
         }
         static func pageLabel(_ name: String, _ change: SleepConsolidated.Change) -> String {
             "\(name), \(changeWord(change).lowercased())"

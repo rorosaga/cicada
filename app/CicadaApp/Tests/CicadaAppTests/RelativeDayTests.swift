@@ -57,7 +57,7 @@ final class RelativeDayTests: XCTestCase {
         XCTAssertEqual(RelativeDay.compactAge(t.adding(-9), today: t), "9d")
         XCTAssertEqual(RelativeDay.compactAge(t.adding(-29), today: t), "4w")
         XCTAssertEqual(RelativeDay.compactAge(t.adding(-120), today: t), "4mo")
-        XCTAssertEqual(RelativeDay.compactAge(nil, today: t), "—")
+        XCTAssertEqual(RelativeDay.compactAge(nil, today: t), "")
         XCTAssertEqual(RelativeDay.group(t, today: t), .today)
         XCTAssertEqual(RelativeDay.group(t.adding(-1), today: t), .yesterday)
         XCTAssertEqual(RelativeDay.group(t.adding(-6), today: t), .thisWeek)

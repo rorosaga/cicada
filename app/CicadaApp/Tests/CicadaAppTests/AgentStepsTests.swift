@@ -82,7 +82,7 @@ final class AgentStepsTests: XCTestCase {
         XCTAssertEqual(s.map(\.title), ["Copy and send this to your agent", "Confirm"])
         XCTAssertEqual(s[0].actions, [.copy("Please connect Cicada…")])
         XCTAssertEqual(s[0].snippet, "Please connect Cicada…")
-        XCTAssertEqual(s[1].detail, "Cicada sees your agent connect — this turns green by itself.")
+        XCTAssertEqual(s[1].detail, "Cicada sees your agent connect. This turns green by itself.")
         XCTAssertEqual(s[1].trailing, "Waiting for your agent…")
         XCTAssertEqual(AgentSteps.honesty(for: entry), Copy.agentNoAutosave)
         XCTAssertEqual(steps("other")[0].detail, Copy.agentStepPreparing)
@@ -128,7 +128,7 @@ final class AgentStepsTests: XCTestCase {
         XCTAssertNil(AgentSteps.honesty(for: AgentCatalog.entry(for: "claude-code")!))
         XCTAssertNil(AgentSteps.honesty(for: AgentCatalog.entry(for: "codex")!))
         XCTAssertEqual(AgentSteps.honesty(for: AgentCatalog.entry(for: "grok")!), Copy.agentNoAutosave)
-        XCTAssertEqual(Copy.agentNoAutosave, "Saves when you or it asks — it has no automatic save.")
+        XCTAssertEqual(Copy.agentNoAutosave, "Saves when you or it asks. It has no automatic save.")
     }
 
     func testTheSummaryCountsWhatIsConnected() {

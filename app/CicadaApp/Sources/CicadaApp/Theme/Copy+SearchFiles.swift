@@ -58,7 +58,7 @@ extension Copy {
         static let stopWatchingKeeps = "Everything Cicada already learned from this folder stays in your memory."
         /// How much of it Sleep will read — a count of notes, never a count of passes nobody can picture.
         static func sleepWillRead(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
-            n == 0 ? "Nothing here for Sleep to read yet — an agent's notes are kept, not read."
+            n == 0 ? "Nothing here for Sleep to read yet. An agent's notes are kept, not read."
                 : "Sleep will read \(notes(n, locale: locale)) of your own."
         }
 
@@ -72,8 +72,8 @@ extension Copy {
         static let tryAgain = "Try again"
         static let download = "Download"
         static let on = "On"
-        static let sleepRunningHelp = "Sleep is running — change this when it finishes."
-        static let downloadRunningHelp = "One download at a time — this one can start when the current one finishes."
+        static let sleepRunningHelp = "Sleep is running. Change this when it finishes."
+        static let downloadRunningHelp = "One download at a time. This one can start when the current one finishes."
         /// Review B2 — a failed re-read says it in the page's own words, never the backend's diagnostic sentence.
         static let rereadFailed = "Search couldn't switch, so it keeps working as before. The next Sleep tries again."
 
@@ -87,8 +87,8 @@ extension Copy {
                 : "On, built in. A sharper version finds looser matches, in any language: a one-time download that stays on this Mac. Then it re-reads your memory once, in the background."
         }
         static let meaningTurnOnHelp = "Downloads the sharper version once, then switches search to it."
-        static let meaningBuiltIn = "On, built in — quick, and good for most memories."
-        static let meaningReadyHere = "On, built in. The sharper version is already on this Mac — turn it on to use it."
+        static let meaningBuiltIn = "On, built in: quick, and good for most memories."
+        static let meaningReadyHere = "On, built in. The sharper version is already on this Mac. Turn it on to use it."
         static let meaningUseHelp = "Switches search to the sharper version, which re-reads your memory once."
         static let meaningSharper = "The sharper version, on this Mac."
         static let meaningLarger = "The larger version, on this Mac."
@@ -110,7 +110,7 @@ extension Copy {
         static let gettingReady = "Getting ready. You can close Settings; it keeps going."
         static func rereading(done: Int, total: Int) -> String {
             total > 0
-                ? "Re-reading your memory for sharper matches — step \(done) of \(total). Search keeps working meanwhile."
+                ? "Re-reading your memory for sharper matches, step \(done) of \(total). Search keeps working meanwhile."
                 : "Re-reading your memory for sharper matches. Search keeps working meanwhile."
         }
         static let waitsForSleep = "Switching waits for Sleep to finish. Search keeps working."
@@ -124,9 +124,9 @@ extension Copy {
         }
         static let imagesTurnOnHelp = "Downloads image understanding once. It stays on this Mac; your screenshots never leave it."
         static let imagesWaitsForMeaning = "Find looks by what they show. Needs the sharper search above first."
-        static let imagesWaitsHelp = "Turn on the sharper search above first — images build on it."
+        static let imagesWaitsHelp = "Turn on the sharper search above first. Images build on it."
         static let imagesWaitsForDownload = "Waits for the download above."
-        static let imagesWaitsForDownloadHelp = "One download at a time — this one starts when the one above finishes."
+        static let imagesWaitsForDownloadHelp = "One download at a time. This one starts when the one above finishes."
         static let imagesOn = "Looks are found by what they show."
         static let imagesUnsupported = "Understanding images needs macOS 15 or later on a Mac with Apple silicon. Words still work."
 
@@ -135,7 +135,7 @@ extension Copy {
 
         // MARK: Pointers from elsewhere
         static let integrationsLinkLead = "Folders are in"
-        static let folderNotSetUpHere = "This folder isn't set up on this Mac yet — open \(pointer) to finish."
+        static let folderNotSetUpHere = "This folder isn't set up on this Mac yet. Open \(pointer) to finish."
 
         /// Every sentence the page shows, with sample arguments — the lint's input.
         static let defaultVisible: [String] = [
@@ -148,7 +148,7 @@ extension Copy {
             meaningOffer(bytes: 585_000_000), meaningOffer(bytes: 0), meaningTurnOnHelp, meaningBuiltIn, meaningReadyHere,
             meaningUseHelp, meaningSharper, meaningLarger, meaningOther, meaningMissing(bytes: 585_000_000),
             meaningMissing(bytes: 0), meaningMissingLarger, meaningNotYet(bytes: 585_000_000), meaningNotYet(bytes: 0),
-            meaningWordsOnly, downloading("Downloading — 312 of 585 MB"), gettingReady,
+            meaningWordsOnly, downloading("Downloading: 312 of 585 MB"), gettingReady,
             rereading(done: 1, total: 3), rereading(done: 0, total: 0), waitsForSleep, switchesAtNextSleep, loadFailed,
             imagesOffer(bytes: 309_000_000), imagesOffer(bytes: 0), imagesTurnOnHelp, imagesWaitsForMeaning,
             imagesWaitsHelp, imagesWaitsForDownload, imagesWaitsForDownloadHelp, imagesOn, imagesUnsupported,

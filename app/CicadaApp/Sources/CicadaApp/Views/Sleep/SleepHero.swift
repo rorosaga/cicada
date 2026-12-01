@@ -91,8 +91,8 @@ func bracketTail(_ state: BookwormState, debt: SleepDebtView?) -> String {
         return "to read"
     case .hungry:
         let count = debt?.unprocessedCount ?? 0
-        guard count > 0 else { return "overdue — hasn't consolidated in a while" }
-        return "conversation\(count == 1 ? "" : "s") behind — overdue"
+        guard count > 0 else { return "overdue, hasn't consolidated in a while" }
+        return "conversation\(count == 1 ? "" : "s") behind, overdue"
     case .error:
         return "last cycle failed"
     }
@@ -157,10 +157,10 @@ enum HeroMeter: Equatable {
         case .reading(let read, let total):
             return "Read \(UsageFormat.count(read)) of \(UsageFormat.count(total)) so far."
         case .rested(let pct):
-            if unprocessed == 0 { return "Fully rested — nothing is waiting." }
+            if unprocessed == 0 { return "Fully rested. Nothing is waiting." }
             // Looks pass 2 (2026-10-23): a hungry room's headline already says "N to read — overdue." above this
             // readout, so the sentence says what the number is made of instead of saying "overdue" again (DR-38).
-            return "Rested \(pct)% — based on how much is waiting, and for how long."
+            return "Rested \(pct)%, based on how much is waiting, and for how long."
         }
     }
 }

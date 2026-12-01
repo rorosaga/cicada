@@ -59,7 +59,7 @@ extension Copy {
     /// macOS refused the read: the exact fix, in one line (the capture rail).
     static let appleBooksDenied = "Turn on Cicada in System Settings → Privacy & Security → Full Disk Access, then Refresh."
     static let appleBooksSyncFailed = "Couldn't sync Apple Books. Cicada will try again."
-    static let appleBooksNeedsUpdate = "This version of Cicada's background service can't read books yet — update "
+    static let appleBooksNeedsUpdate = "This version of Cicada's background service can't read books yet. Update "
         + "Cicada."
 
     static let goodreadsHow = "From Goodreads: My Books → Import and export → Export Library. When the file is "

@@ -150,7 +150,7 @@ enum SaveWhyPreview {
     /// A synthetic bookmark (placeholder site), stamped now.
     static func sample(channel: String, now: Date = Date()) -> FreshBookmark {
         let browser = channel.replacingOccurrences(of: "-bookmarks", with: "")
-        return FreshBookmark(url: "https://alpha.example/notes/on-design", title: "Alpha example — notes on design",
+        return FreshBookmark(url: "https://alpha.example/notes/on-design", title: "Alpha example: notes on design",
                              origin: "\(browser)-bookmark", channel: channel, episodeId: "",
                              addedAt: ISO8601DateFormatter().string(from: now))
     }

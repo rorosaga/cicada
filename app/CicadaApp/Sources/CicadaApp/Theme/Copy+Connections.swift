@@ -153,7 +153,7 @@ extension Copy {
                 case "open": "Open Tailscale on this Mac."
                 case "sign-in": "Sign in to Tailscale on this Mac."
                 case "turn-on": "Tailscale is off on this Mac. Turn it on from its menu."
-                case "serve": "Serve this Mac to your own devices, privately — Cicada can run it, or run it in Terminal:"
+                case "serve": "Serve this Mac to your own devices, privately. Cicada can run it, or run it in Terminal:"
                 case "unfunnel": "This Mac's Cicada is open to the internet. Close it with:"
                 case "ready": "Your devices reach this Mac on Tailscale."
                 default: "Cicada could not read Tailscale's state."

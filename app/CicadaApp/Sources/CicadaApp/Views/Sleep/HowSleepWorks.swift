@@ -23,7 +23,7 @@ struct HowSleepWorksContent: View {
 
             row(icon: "tray.and.arrow.down",
                 title: "Capture",
-                detail: "Conversations, links and imports land as episodes — no model runs at capture time.")
+                detail: "Conversations, links and imports land as episodes, no model runs at capture time.")
 
             ForEach(SleepStages.all) { stage in
                 row(icon: stage.symbol, title: stage.title, detail: stage.detail)
@@ -41,7 +41,7 @@ struct HowSleepWorksContent: View {
             // Names the destination through `Copy.settingsSleep` rather
             // than retyping "Settings → Sleep" — `CopyConstantsTests`
             // greps the whole source tree for the literal.
-            Text("Scheduled runs never use a plan you signed in to — only a cycle you start yourself does. Change when it runs in \(Copy.settingsSleep).")
+            Text("Scheduled runs never use a plan you signed in to, only a cycle you start yourself does. Change when it runs in \(Copy.settingsSleep).")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

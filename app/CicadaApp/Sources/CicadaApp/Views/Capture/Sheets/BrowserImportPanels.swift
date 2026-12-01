@@ -302,7 +302,7 @@ struct BookmarkFolderPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             Text(browser == .safari
-                 ? "Tick the folders to import — Favorites, Bookmarks Menu and Reading List are all here. Only URLs Cicada hasn't seen become new items."
+                 ? "Tick the folders to import. Favorites, Bookmarks Menu and Reading List are all here. Only URLs Cicada hasn't seen become new items."
                  : "Tick the folders to import from Chrome's default profile. Only URLs Cicada hasn't seen become new items.")
                 .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -11,7 +11,7 @@ extension Copy {
         static let current = "Current"
         static let past = "Past"
         static let fading = "Fading"
-        static let fadingHelp = "Projects in motion until a while ago — quiet longer than their usual rhythm, heard from in the last 90 days"
+        static let fadingHelp = "Projects in motion until a while ago: quiet longer than their usual rhythm, heard from in the last 90 days"
         static func showMore(_ next: Int, left: Int) -> String {
             "Show \(UsageFormat.count(next)) more · \(UsageFormat.count(left)) not shown"
         }
@@ -39,7 +39,7 @@ extension Copy {
         static func partOf(_ name: String) -> String { "Part of \(name) ›" }
         static func loadFailed(_ error: any Error) -> String {
             if let api = error as? APIError, case .serverUnreachable = api {
-                return "Cicada's backend isn't answering. It restarts on its own — try again in a moment."
+                return "Cicada's backend isn't answering. It restarts on its own. Try again in a moment."
             }
             return "Something went wrong reading your projects. Try again in a moment."
         }
@@ -108,7 +108,7 @@ extension Copy {
         static func milestoneOverdue(_ day: String) -> String { "\(day) · overdue" }
         static func milestonePassed(_ day: String) -> String { "\(day) · passed, no word" }
         static func milestoneMissed(_ day: String) -> String { "\(day) · missed" }
-        static func earlierTarget(_ name: String) -> String { "\(name) — its earlier date" }
+        static func earlierTarget(_ name: String) -> String { "\(name): its earlier date" }
         static func movedOn(_ from: String, _ on: String) -> String { on.isEmpty ? from : "\(from), moved \(on)" }
         static func nextMark(_ name: String, _ distance: String) -> String { "\(name) · \(distance)" }
         static func earlier(_ n: Int) -> String { n == 1 ? "1 earlier" : "\(UsageFormat.count(n)) earlier" }
@@ -129,7 +129,7 @@ extension Copy {
         }
         static func waiting(_ n: Int, newest: String?) -> String {
             let count = n == 1 ? "1 conversation is" : "\(UsageFormat.count(n)) conversations are"
-            return newest.map { "\(count) waiting for Sleep — the newest from \($0)" } ?? "\(count) waiting for Sleep"
+            return newest.map { "\(count) waiting for Sleep, the newest from \($0)" } ?? "\(count) waiting for Sleep"
         }
         static let waitingHelp = "Cicada reads these the next time it sleeps; until then they aren't in this project's story."
         static func threadSince(_ day: String) -> String { "Since \(day)" }
@@ -161,10 +161,10 @@ extension Copy {
         static let showHelp = "Open the words this came from beside the project"
         static let yourNote = "Your note in Cicada"
         static let setByYou = "Set by you in Cicada"
-        static let pageHistory = "From the page's history — no source sentence"
+        static let pageHistory = "From the page's history, no source sentence"
         static let noSource = "[ no source recorded ]"
         static let you = "you"
-        static func youHelp(_ name: String) -> String { "\(name) — you" }
+        static func youHelp(_ name: String) -> String { "\(name): you" }
         static func openEntity(_ name: String, type: String) -> String { "Open \(name), \(type.lowercased())" }
         static func openLink(_ host: String) -> String { host.isEmpty ? "Open the link" : "Open \(host)" }
         static let resume = "Resume"
@@ -187,10 +187,10 @@ extension Copy {
         static func missed(_ day: String?) -> String { day.map { "Missed · \($0)" } ?? "Missed" }
         static let dropped = "Dropped"
         static func moved(_ n: Int) -> String { n == 1 ? "moved once" : "moved \(UsageFormat.count(n)) times" }
-        static func plannedOn(target: String, on: String) -> String { "\(target) — planned \(on)" }
-        static func movedByYou(target: String, on: String) -> String { "\(target) — moved by you on \(on)" }
-        static func movedOnDay(target: String, on: String) -> String { "\(target) — moved on \(on)" }
-        static let noPlan = "No plan yet. Nothing here is late or missing — it just hasn't been dated."
+        static func plannedOn(target: String, on: String) -> String { "\(target): planned \(on)" }
+        static func movedByYou(target: String, on: String) -> String { "\(target): moved by you on \(on)" }
+        static func movedOnDay(target: String, on: String) -> String { "\(target): moved on \(on)" }
+        static let noPlan = "No plan yet. Nothing here is late or missing. It just hasn't been dated."
         static let documentsAndLinks = "Documents & links"
         static let partsOfThisProject = "Parts of this project"
         static func lastSeen(_ day: String) -> String { "last \(day)" }
@@ -199,14 +199,14 @@ extension Copy {
         static let openProject = "Open project ›"
 
         // MARK: Writes (R-PP19…R-PP22, R-PP25)
-        static let logPlaceholder = "Log progress — “Yesterday I got …”"
+        static let logPlaceholder = "Log progress: “Yesterday I got …”"
         static func logLabel(_ name: String) -> String { "Log progress on \(name)" }
         static let logButton = "Log"
         static let logHint = "⏎ saves it as done · ⌘⏎ as still going · the day comes from your words, or the date chip"
         static let saving = "Saving…"
-        static func logged(_ name: String, day: String, how: String) -> String { "Logged on \(name) for \(day) — \(how)" }
+        static func logged(_ name: String, day: String, how: String) -> String { "Logged on \(name) for \(day): \(how)" }
         /// The server folded the note into a line already on the page (rule 2): nothing new to take back.
-        static func alreadyNoted(_ name: String) -> String { "Already on \(name) — noted" }
+        static func alreadyNoted(_ name: String) -> String { "Already on \(name), noted" }
         static let fromYourWords = "dated from your words"
         static let fromTheChip = "the day you picked"
         static let noDayInWords = "no day in your words, so today"
@@ -219,7 +219,7 @@ extension Copy {
         static let stopped = "Stopped"
         static let doneHelp = "Mark it done, dated today (D)"
         static let stillGoingHelp = "Still going as of today"
-        static let stoppedHelp = "It stopped without finishing — dated today"
+        static let stoppedHelp = "It stopped without finishing, dated today"
         static let markDone = "Mark done"
         static let rename = "Rename"
         static let renameHelp = "Change what this milestone is called"
@@ -227,17 +227,17 @@ extension Copy {
         static let cancel = "Cancel"
         static let addMilestone = "Add a milestone"
         static let milestoneName = "What's the milestone?"
-        static let milestonePlaceholder = "A milestone — “Demo dry run”"
+        static let milestonePlaceholder = "A milestone: “Demo dry run”"
         static let addDate = "Add a date"
         static let removeDate = "No date"
         static let add = "Add"
         static let notRight = "Not right"
-        static let notRightHelp = "Cicada misheard — take this back"
+        static let notRightHelp = "Cicada misheard, take this back"
         static let sleepBusy = "Sleep is writing this project, try again in a moment"
-        static let sleepRunningHelp = "Sleep is running — this can be saved once it finishes"
-        static let saveFailed = "Couldn't save that — nothing changed"
-        static let notOnProject = "That's no longer on this project — showing what's there now"
-        static let backendDown = "Cicada's backend isn't answering — nothing changed"
+        static let sleepRunningHelp = "Sleep is running. This can be saved once it finishes"
+        static let saveFailed = "Couldn't save that, nothing changed"
+        static let notOnProject = "That's no longer on this project. Showing what's there now"
+        static let backendDown = "Cicada's backend isn't answering, nothing changed"
     }
 }
 
@@ -262,7 +262,7 @@ extension Copy.Projects {
         static let titleLabel = "Task"
         static let titlePlaceholder = "The task, in a line"
         static let descriptionLabel = "Why"
-        static let descriptionPlaceholder = "Why it matters — the problem, what you saw, what a fix must respect (optional)"
+        static let descriptionPlaceholder = "Why it matters: the problem, what you saw, what a fix must respect (optional)"
         static let reading = "Reading the backlog…"
         static let readingItem = "Reading the item…"
         static let failedTitle = "The backlog didn't load"
@@ -288,7 +288,7 @@ extension Copy.Projects {
         static let reopen = "Reopen"
         static let startHelp = "Mark it as being worked on"
         static let markDoneHelp = "Mark it done"
-        static let dropHelp = "Set it aside for good — it stays under All"
+        static let dropHelp = "Set it aside for good, it stays under All"
         static let reopenHelp = "Put it back on the open list"
         static let emptyOpen = "Nothing open."
         static let emptyDoing = "Nothing in progress."

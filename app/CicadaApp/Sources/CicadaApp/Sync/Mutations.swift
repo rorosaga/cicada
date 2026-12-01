@@ -98,7 +98,7 @@ struct InboxResolve: Mutation {
     /// G177/G183 — a refusal while Sleep holds the pages says so; every other failure keeps the generic words (a
     /// malformed-claims 409's detail names page ids, DR-54).
     var failureMessage: String {
-        SleepRefusal.matches(failure.value) ? Copy.sleepIsRunning : "Couldn't resolve that item — reverted"
+        SleepRefusal.matches(failure.value) ? Copy.sleepIsRunning : "Couldn't resolve that item (reverted)"
     }
     var refreshDomains: Set<SyncDomain> { [.inbox] }
 }
@@ -249,7 +249,7 @@ struct SetConnectionTier: Mutation {
         restoreConnection(store, memo.value)
     }
 
-    var failureMessage: String { "Couldn't change the plan tier — reverted" }
+    var failureMessage: String { "Couldn't change the plan tier (reverted)" }
     /// Reconciled on both paths: on success the server's real row (account,
     /// price note) replaces the locally-painted one; on failure it settles
     /// whatever else moved while the write was in flight.
@@ -277,7 +277,7 @@ struct SetUseForSleep: Mutation {
         restoreConnection(store, memo.value)
     }
 
-    var failureMessage: String { "Couldn't change the Sleep engine — reverted" }
+    var failureMessage: String { "Couldn't change the Sleep engine (reverted)" }
     var refreshDomains: Set<SyncDomain> { [.connections] }
 }
 
@@ -304,7 +304,7 @@ struct SetConnectionKey: Mutation {
         restoreConnection(store, memo.value)
     }
 
-    var failureMessage: String { "Couldn't save that key — reverted" }
+    var failureMessage: String { "Couldn't save that key (reverted)" }
     /// Reconciled on both paths: on success the server's real row (account,
     /// price note) replaces the locally-painted one; on failure it settles
     /// whatever else moved while the write was in flight.
@@ -329,7 +329,7 @@ struct RemoveConnectionKey: Mutation {
         restoreConnection(store, memo.value)
     }
 
-    var failureMessage: String { "Couldn't remove that key — reverted" }
+    var failureMessage: String { "Couldn't remove that key (reverted)" }
     /// Reconciled on both paths: on success the server's real row (account,
     /// price note) replaces the locally-painted one; on failure it settles
     /// whatever else moved while the write was in flight.
@@ -354,7 +354,7 @@ struct LogoutConnection: Mutation {
         restoreConnection(store, memo.value)
     }
 
-    var failureMessage: String { "Couldn't disconnect — reverted" }
+    var failureMessage: String { "Couldn't disconnect (reverted)" }
     /// Reconciled on both paths: on success the server's real row (account,
     /// price note) replaces the locally-painted one; on failure it settles
     /// whatever else moved while the write was in flight.
@@ -382,7 +382,7 @@ struct SubscribeFeed: Mutation {
         store.feeds.value?.removeAll { $0.url == url }
     }
 
-    var failureMessage: String { "Couldn't subscribe to that feed — reverted" }
+    var failureMessage: String { "Couldn't subscribe to that feed (reverted)" }
     var refreshDomains: Set<SyncDomain> { [.feeds] }
 }
 
@@ -410,7 +410,7 @@ struct UnsubscribeFeed: Mutation {
         store.feeds.value = rows
     }
 
-    var failureMessage: String { "Couldn't unsubscribe from that feed — reverted" }
+    var failureMessage: String { "Couldn't unsubscribe from that feed (reverted)" }
     var refreshDomains: Set<SyncDomain> { [.feeds] }
 }
 
@@ -433,7 +433,7 @@ struct SubscribeCalendar: Mutation {
         store.calendars.value?.removeAll { $0.url == url }
     }
 
-    var failureMessage: String { "Couldn't subscribe to that calendar — reverted" }
+    var failureMessage: String { "Couldn't subscribe to that calendar (reverted)" }
     var refreshDomains: Set<SyncDomain> { [.calendars] }
 }
 
@@ -461,7 +461,7 @@ struct UnsubscribeCalendar: Mutation {
         store.calendars.value = rows
     }
 
-    var failureMessage: String { "Couldn't unsubscribe from that calendar — reverted" }
+    var failureMessage: String { "Couldn't unsubscribe from that calendar (reverted)" }
     var refreshDomains: Set<SyncDomain> { [.calendars] }
 }
 
@@ -471,7 +471,7 @@ struct UnsubscribeCalendar: Mutation {
 /// 409 with a sentence written for the person ("Cicada is reading — stop it first, …"); every other failure
 /// keeps the old words. A 404's or a 400's detail names ids and is never shown (DR-54).
 enum BankSwitchFailure {
-    static let generic = "Couldn't switch project — reverted"
+    static let generic = "Couldn't switch project (reverted)"
 
     static func message(_ error: (any Error)?) -> String {
         guard case .httpError(let code, let body)? = error as? APIError, code == 409 else { return generic }
@@ -562,7 +562,7 @@ struct SyncSafariTabs: Mutation {
     func optimistic(_ store: Store) async {}
     func request(_ api: any SyncAPI) async throws { memo.value = try await api.syncSafariTabs(db: db, wal: wal, devices: devices) }
     func rollback(_ store: Store) async {}
-    var failureMessage: String { "Couldn't finish importing those tabs — Sleep › Saved shows what landed" }
+    var failureMessage: String { "Couldn't finish importing those tabs (Sleep › Saved shows what landed)" }
     var refreshDomains: Set<SyncDomain> { [.channels, .sources, .status] }
 }
 
@@ -594,7 +594,7 @@ struct SyncBrowserBookmarks: Mutation {
     /// Whether the server answered 409 — another sync of this bank still running (`BookmarkSyncBusy`).
     var wasBusy: Bool { busy.value == true }
     private let busy = MutationMemo<Bool>()
-    var failureMessage: String { wasBusy ? Copy.bookmarkSyncBusy : "Couldn't finish syncing those bookmarks — Sleep › Saved shows what landed" }
+    var failureMessage: String { wasBusy ? Copy.bookmarkSyncBusy : "Couldn't finish syncing those bookmarks (Sleep › Saved shows what landed)" }
     // `.inbox` added for G129 slice 2: a sync that proposes a `removal` item
     // writes to the inbox domain, and without it here the Deletions
     // subsection would wait for the next SSE/poll tick instead of updating
@@ -620,6 +620,6 @@ struct SyncChromiumBookmarks: Mutation {
     func rollback(_ store: Store) async {}
     var wasBusy: Bool { busy.value == true }
     private let busy = MutationMemo<Bool>()
-    var failureMessage: String { wasBusy ? Copy.bookmarkSyncBusy : "Couldn't finish syncing those bookmarks — Sleep › Saved shows what landed" }
+    var failureMessage: String { wasBusy ? Copy.bookmarkSyncBusy : "Couldn't finish syncing those bookmarks (Sleep › Saved shows what landed)" }
     var refreshDomains: Set<SyncDomain> { [.channels, .sources, .status, .inbox] }
 }

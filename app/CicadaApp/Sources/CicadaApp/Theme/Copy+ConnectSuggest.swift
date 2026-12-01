@@ -58,7 +58,7 @@ extension Copy {
 
         static let settingTitle = "Suggest connecting apps"
         static let settingDetail = "When you open an app Cicada can read and it isn't connected, the notch may offer "
-            + "it — at most once a day."
+            + "it, at most once a day."
         static let declinedLabel = "Not suggested"
         static let suggestAgain = "Suggest again"
         static func suggestAgainHelp(_ name: String) -> String { "Let Cicada suggest \(name) again" }

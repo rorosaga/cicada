@@ -121,7 +121,7 @@ final class SleepRunStripTests: XCTestCase {
     func test_aJustFinishedRunKeepsTheWarningThatPointsAtPastSleeps() throws {
         let warned = try XCTUnwrap(Self.line(Self.finished(indexWarning: "The search index is out of date."), finished: true))
         XCTAssertEqual(warned.kind, .finished)
-        XCTAssertEqual(warned.note, RunLine.Note(text: "Finished with a warning — it's in Past sleeps.", style: .detail,
+        XCTAssertEqual(warned.note, RunLine.Note(text: "Finished with a warning: it's in Past sleeps.", style: .detail,
                                                   action: .openDetails(.lastCycle)))
         let clean = try XCTUnwrap(Self.line(Self.finished(), finished: true))
         XCTAssertEqual(clean.note?.action, .whatChanged, "with no warning the way to what changed is the note")

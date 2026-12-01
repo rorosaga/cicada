@@ -23,7 +23,7 @@ struct LinkedInConnectionsImport: Codable, Equatable {
 /// What the Connections section says, in words — pure, so the tests read the sentences the person reads.
 enum LinkedInConnectionsWords {
     /// The one sentence under "Connections" (the brief: what it does, in one sentence).
-    static let what = "Adds each connection's profile link, company and role to the people already in your memory — it never adds anyone new."
+    static let what = "Adds each connection's profile link, company and role to the people already in your memory, and never adds anyone new."
     static let pick = "Choose Connections.csv…"
     /// Review of #391: the kept export can be forgotten — Sleep then matches nobody from it again.
     static let forget = "Forget kept connections"

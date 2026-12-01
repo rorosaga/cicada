@@ -49,7 +49,7 @@ enum GraphHoverCardContent {
         guard sentence.count > limit else { return sentence.isEmpty ? nil : sentence }
         let cut = sentence.prefix(limit)
         let atWord = cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? String(cut)
-        return atWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:—-")) + "…"
+        return atWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:\u{2014}-")) + "…"
     }
 }
 

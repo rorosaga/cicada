@@ -173,7 +173,7 @@ final class SourcesV4Tests: XCTestCase {
         let quiet = BrowserFreshness.of(channel: "safari-bookmarks", changed: fiveDays)
         let line = SourceDetailText.state(liveness: watching, status: .synced(fiveDays), fullError: nil, now: now,
                                           locale: us, freshness: quiet)
-        XCTAssertEqual(line?.text, "Up to date with Safari on this Mac — its bookmarks here last changed 5 days ago. "
+        XCTAssertEqual(line?.text, "Up to date with Safari on this Mac. Its bookmarks here last changed 5 days ago. "
                        + "Ones saved on another device reach Cicada once iCloud copies them into Safari on this Mac; "
                        + "if one is missing, check Safari here.")
         XCTAssertEqual(line?.isAlarm, false, "nothing is broken; the line explains, it does not alarm")
@@ -181,7 +181,7 @@ final class SourcesV4Tests: XCTestCase {
         let recent = BrowserFreshness.of(channel: "chrome-bookmarks", changed: now.addingTimeInterval(-3 * 3600))
         XCTAssertEqual(SourceDetailText.state(liveness: watching, status: .synced(now.addingTimeInterval(-3 * 3600)),
                                               fullError: nil, now: now, locale: us, freshness: recent)?.text,
-                       "Up to date with Chrome on this Mac — its bookmarks here last changed 3 hours ago",
+                       "Up to date with Chrome on this Mac. Its bookmarks here last changed 3 hours ago",
                        "a browser that changed today needs no note about other devices")
         let chromeQuiet = BrowserFreshness.of(channel: "chrome-bookmarks", changed: fiveDays)
         XCTAssertTrue(SourceDetailText.state(liveness: watching, status: .synced(fiveDays), fullError: nil, now: now,

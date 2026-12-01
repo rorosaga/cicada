@@ -8,7 +8,7 @@ final class InboxRowSlotTests: XCTestCase {
     func testEveryCompactAgeFitsTheRowSlot() {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         let ages = [InboxAge.compact(days: 0), InboxAge.compact(days: 13), InboxAge.compact(days: 59),
-                    InboxAge.compact(days: 350), InboxAge.compact(days: 36_500), "—"]
+                    InboxAge.compact(days: 350), InboxAge.compact(days: 36_500)]
         for age in ages {
             let width = (age as NSString).size(withAttributes: [.font: font]).width
             XCTAssertLessThanOrEqual(width, InboxRowAge.slotWidth, "“\(age)” is \(width) pt")

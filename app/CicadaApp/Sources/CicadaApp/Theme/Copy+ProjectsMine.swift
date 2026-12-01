@@ -65,7 +65,7 @@ extension Copy {
         static func conversations(_ n: Int) -> String { "Conversations · \(UsageFormat.count(n))" }
         static let noConversations = "No conversation is tied to this project yet."
         static let notAboutThis = "Not about this project"
-        static let tieHelp = "Cicada ties a conversation by its repository, your own words naming the project, what Sleep wrote about it, or your choice — never by a name that happens to come up."
+        static let tieHelp = "Cicada ties a conversation by its repository, your own words naming the project, what Sleep wrote about it, or your choice, never by a name that happens to come up."
         static func whyLine(_ counts: [String: Int]) -> String {
             let order: [(String, String)] = [("named", "you named it in"), ("repo", "in its repository"),
                                              ("claims", "Sleep tied"), ("added", "added by hand"),

@@ -48,7 +48,7 @@ final class SleepAtRestTests: XCTestCase {
     func test_theHeadlineIsPlainAndTheLampIsSaidOnce() throws {
         let page = Self.page(try Self.overdue())
         let line = roomSentence(page.roomContext(locale: Locale(identifier: "en_US")))
-        XCTAssertEqual(line.lead, "23 to read — overdue.")
+        XCTAssertEqual(line.lead, "23 to read, overdue.")
         XCTAssertEqual(line.tone, .plain, "no orange overdue (DR-7)")
         XCTAssertEqual(line.tail, "It's been 3 days.", "the one secondary line, in plain words")
         XCTAssertFalse(line.spoken.contains("lamp"), "the lamp is not said above the controls")

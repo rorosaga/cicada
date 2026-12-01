@@ -243,7 +243,7 @@ enum ProjectPlan {
             let head = Copy.Projects.doneOn(day(ISODay(m.doneOn) ?? today))
             if let days = row.state.days {
                 let tail = days < 0 ? Copy.Projects.early(-days) : (days > 0 ? Copy.Projects.late(days) : Copy.Projects.onItsDate)
-                words = "\(head) — \(tail)"
+                words = "\(head), \(tail)"
             } else {
                 words = head
             }

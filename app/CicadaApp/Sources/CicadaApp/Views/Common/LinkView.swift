@@ -60,7 +60,7 @@ enum LinkGrammar {
     private static let bare = regex(#"(?<![\w<"'=/])(https?://[^\s<>"'`\]]+)"#)
     private static let image = regex(#"!\[[^\]]*\]\([^)]*\)"#)
     private static let item = regex(#"^\s*(?:[-*+]|\d+\.)\s+"#)
-    private static let note = regex(#"^\s+[—–-]\s+"#)
+    private static let note = regex(#"^\s+[\x{2014}–-]\s+"#)
     private static let code = regex("`+[^`]*`+")
     private static let bareTrail = Set(".,;:!?)'\"")
 

@@ -151,7 +151,7 @@ struct FindPanelBody: View {
                     // Only what a search actually reaches (final review,
                     // finding 4): conversations and beliefs arrive with the
                     // server tier (G136 S4), so they are named now.
-                    ? "Type to find anything Cicada remembers — people, projects, conversations, beliefs, saved links, questions and settings."
+                    ? "Type to find anything Cicada remembers: people, projects, conversations, beliefs, saved links, questions and settings."
                     : "Nothing matches “\(trimmed)”.")
             .font(CicadaTheme.bodyFont)
             .foregroundStyle(CicadaTheme.textSecondary)

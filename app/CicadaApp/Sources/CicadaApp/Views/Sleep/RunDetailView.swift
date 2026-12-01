@@ -67,7 +67,7 @@ enum RunPresentation {
         guard ref.startedBy == "schedule", let missed = ref.catchUpFor, let start = ref.startedAt else { return nil }
         let at = SleepHistoryPresentation.timeText(start, timeZone: timeZone)
         var missedText = SleepHistoryPresentation.timeText(missed, timeZone: timeZone)
-        guard missedText != "—", at != "—" else { return nil }
+        guard !missedText.isEmpty, !at.isEmpty else { return nil }
         let day = SleepHistoryPresentation.dateText(missed, timeZone: timeZone)
         if day != SleepHistoryPresentation.dateText(start, timeZone: timeZone) { missedText = "\(day), \(missedText)" }
         return Copy.SleepV5.catchUpLine(missed: missedText, at: at, failed: ref.state == "failed")

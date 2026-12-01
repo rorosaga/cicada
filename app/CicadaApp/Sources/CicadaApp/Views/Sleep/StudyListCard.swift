@@ -142,7 +142,7 @@ func nextRunSentence(_ schedule: ScheduleConfig, nextSleepAt: String?,
     if let when = nextRunWhen(schedule, nextSleepAt: nextSleepAt, locale: locale, timeZone: timeZone) {
         return "Next run \(when)"
     }
-    return schedule.mode == "after_import" ? "Next run after the next import" : "Next run —"
+    return schedule.mode == "after_import" ? "Next run after the next import" : Copy.nextRunUnknown
 }
 
 /// "What is waiting for the next cycle", grouped by source (G125 — replaces

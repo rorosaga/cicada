@@ -256,7 +256,7 @@ struct OwnToolRow: View {
     /// above an `agent login` box reads "Cursor is signed out." (say it once, 2026-12-01).
     static func detail(_ detail: String?, beside command: String?) -> String? {
         guard let detail, let command, !command.isEmpty else { return detail }
-        let pattern = #"\s*(?:—|-|,)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
+        let pattern = #"\s*(?:\x{2014}|-|,)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
         let cut = detail.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         return cut == detail ? detail : cut.trimmingCharacters(in: .whitespaces)
     }

@@ -31,12 +31,12 @@ enum FolderWatchError: Error, LocalizedError, Equatable {
 enum LocalSourceCopy {
     static let folderPermissionFix =
         "Cicada can't read this folder. Allow it under System Settings → Privacy & Security → Files and Folders, then try again."
-    static let folderMissing = "This folder isn't on this Mac — it may live on another computer, or it moved."
+    static let folderMissing = "This folder isn't on this Mac. It may live on another computer, or it moved."
     static let folderNotWatched =
         "Cicada couldn't start watching this folder. It will try again the next time it syncs."
     static let folderNotSetUpHere = Copy.SearchFiles.folderNotSetUpHere
-    static let wisprTurnedOff = "Wispr Flow is turned off — switch it on from the Sources page."
-    static let alreadySyncing = "Already syncing — anything new will follow right after."
+    static let wisprTurnedOff = "Wispr Flow is turned off. Switch it on from the Sources page."
+    static let alreadySyncing = "Already syncing. Anything new will follow right after."
     static let synced = "Synced"
 
     /// What the scan left out, in one line (nil when nothing): the file, and why — over `FolderScanner.maxFileBytes`

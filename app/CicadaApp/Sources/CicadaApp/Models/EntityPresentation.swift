@@ -359,13 +359,13 @@ enum DetailsWords {
         case .evergreen: "Never"
         case .durable: "Slowly"
         case .active: "If it stops coming up"
-        case .volatile: "Quickly — it's expected to change"
+        case .volatile: "Quickly, it's expected to change"
         }
     }
 
     /// DR-58 — the day, then the age phrase the inbox uses.
     static func lastMentioned(_ iso: String, now: Date, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let day = EntityDates.day(iso, locale: locale) else { return "—" }
+        guard let day = EntityDates.day(iso, locale: locale) else { return "Unknown" }
         return "\(day) · \(InboxAge.phrase(days: InboxAge.days(since: iso, now: now)))"
     }
 

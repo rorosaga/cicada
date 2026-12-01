@@ -12,7 +12,7 @@ enum LauncherInstaller {
         let target = CicadaRuntime.bundledBin(bundlePath: bundlePath).appendingPathComponent(name).path
         return """
         #!/bin/sh
-        # Cicada launcher — rewritten by Cicada.app each time it opens, pointing at the copy that opened last (G182).
+        # Cicada launcher: rewritten by Cicada.app each time it opens, pointing at the copy that opened last (G182).
         # Agents, hooks and the background service run this stable path, so moving or updating the app never breaks them.
         target=\(singleQuoted(target))
         if [ ! -x "$target" ]; then

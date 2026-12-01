@@ -52,7 +52,7 @@ struct SettingsSectionLink<Label: View>: View {
 
     private var destination: String {
         switch home {
-        case let .settings(section, _): "\(Copy.settings) — \(section.title)"
+        case let .settings(section, _): "\(Copy.settings): \(section.title)"
         case let .page(tab): tab.title
         case .readingInBrowser: Copy.Reading.inBrowserTitle
         }

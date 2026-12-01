@@ -78,8 +78,8 @@ enum InboxHelp {
         .init(key: "1–9", does: "Answer with an option"),
         .init(key: "↑ ↓", does: "Move through the questions, or the answers"),
         .init(key: "⏎", does: "Answer with the highlighted option"),
-        .init(key: "O", does: "Other… — say what's actually true"),
-        .init(key: "L", does: "Not now — ask again in 7 days"),
+        .init(key: "O", does: "Other…, say what's actually true"),
+        .init(key: "L", does: "Not now, ask again in 7 days"),
         .init(key: "⌘Z", does: "Undo the last answer"),
         .init(key: "Esc", does: "Close Other…, then the rightmost column"),
         .init(key: "Tab", does: "Move between the list, the question and the conversation"),
@@ -264,7 +264,7 @@ enum GraphHelp {
     static let keys: [Key] = [
         .init(key: "⌘F", does: "Find a node on the canvas"),
         .init(key: "⌘K", does: "Search all of your memory"),
-        .init(key: "Esc", does: "Close find, the legend, the conversation, then the page — one at a time"),
+        .init(key: "Esc", does: "Close find, the legend, the conversation, then the page, one at a time"),
         .init(key: "⌘[", does: "Back to the page you came from"),
         .init(key: "Shift", does: "Hold to pan, or turn on the pan button"),
     ]

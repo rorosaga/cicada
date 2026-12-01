@@ -2,7 +2,7 @@ import Foundation
 
 /// Sources v4 (owner 2026-10-19) — the words of a source's one header, its faces and its watched days.
 extension Copy {
-    static let consolidateSourceHelp = "Read what is waiting now — Sleep reads everything waiting, this source included"
+    static let consolidateSourceHelp = "Read what is waiting now. Sleep reads everything waiting, this source included"
 
     /// "+4" in the circle after a row's faces; spoken in full.
     static func facesMore(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
@@ -21,7 +21,7 @@ extension Copy {
     static let watchedDayFailed = "Couldn't read that day. Try opening it again."
     static let watchedDayEmpty = "No videos recorded for that day."
     static let watchedOpenHelp = "Open the video"
-    static let watchedOpenSavedHelp = "Open in Saved — you saved this one too"
+    static let watchedOpenSavedHelp = "Open in Saved (you saved this one too)"
     static func watchedTimes(_ n: Int) -> String { n > 1 ? "watched \(n) times" : "" }
 
     /// A Messages chat's row (review of #358): "3 sittings"; a sitting under it: "12 messages".

@@ -108,8 +108,8 @@ final class UsageViewModel {
     var feedback: ConsumptionFeedback? { range == "month" ? store.consumption.value?.feedback : nil }
 
     var feedbackValue: String {
-        guard let f = feedback else { return "—" }
-        guard let r = f.rate else { return f.resolutions == 0 ? "—" : "n/a" }
+        guard let f = feedback else { return "Not yet" }
+        guard let r = f.rate else { return f.resolutions == 0 ? "Not yet" : "n/a" }
         return "\(Int((r * 100).rounded()))%"
     }
 

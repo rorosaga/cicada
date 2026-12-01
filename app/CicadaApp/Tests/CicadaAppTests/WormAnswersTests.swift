@@ -41,7 +41,7 @@ final class WormAnswersTests: XCTestCase {
 
     func test_theLampOffRungPointsAtTheLamp() {
         let rung = wormAnswers(ctx(.reading) { $0.lampLit = false; $0.nextRunWhen = nil })[1]
-        XCTAssertEqual(rung.lead, "The lamp is off — I read when you ask.")
+        XCTAssertEqual(rung.lead, "The lamp is off. I read when you ask.")
         XCTAssertEqual(rung.action, .openLamp)
     }
 
