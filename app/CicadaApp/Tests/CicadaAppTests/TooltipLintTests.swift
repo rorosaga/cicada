@@ -76,7 +76,7 @@ final class TooltipLintTests: XCTestCase {
 
     func testTheLintResolvesCopy() throws {
         let copy = try Self.copyStrings()
-        XCTAssertEqual(Self.resolve("Copy.Pages.useThis", copy), "Use this", "the lint would pass vacuously")
+        XCTAssertEqual(Self.resolve("Copy.Inbox.undo", copy), "Undo", "the lint would pass vacuously")
     }
 
     // MARK: Parsing
