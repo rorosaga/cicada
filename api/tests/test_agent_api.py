@@ -352,7 +352,9 @@ def test_new_operations_take_the_cli_command_spelled_with_underscores():
                         # G227 follow-up (coordinator 2026-10-29): a remote merge or split is a proposal.
                         "page_merge", "page_split", "page_undo",
                         # G110 slice 4 (owner 2026-12-01): a captured agent session, by id or topic.
-                        "continue"}
+                        "continue",
+                        # G253 (ruling 92): an agent's decision for the person, asked or closed.
+                        "decision_ask"}
 
 
 def test_each_operation_needs_exactly_its_tool_s_scope():
