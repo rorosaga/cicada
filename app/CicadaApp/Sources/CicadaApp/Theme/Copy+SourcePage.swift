@@ -15,6 +15,10 @@ extension Copy {
         static let notReading = "Not reading yet"
         /// "last item today" — the day the newest item came in, after the status word.
         static func lastItem(_ day: String) -> String { "last item \(day)" }
+        /// An off source that still holds something says what, in its own noun: "1 thread kept", "12 bookmarks kept".
+        static func kept(_ total: Int, noun: (one: String, many: String)) -> String {
+            "\(UsageFormat.count(total)) \(total == 1 ? noun.one : noun.many) kept"
+        }
         static let nothingYet = "nothing in yet"
         /// 2026-11-04 — the app a source reads was removed from this Mac.
         static let notInstalled = "not installed"

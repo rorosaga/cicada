@@ -633,7 +633,7 @@ struct ConnectorSlot: View {
                         showPanel = true
                     }, ways: ways)
                 } else {
-                    VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                    SpacedColumn(spacing: CicadaTheme.spacingMD) {
                         SourceConnectArea(line: channel.lastError, lineIsAttention: channel.lastError != nil, ways: ways)
                         // Choosing what is read (owner 2026-11-09): the picker for a sign-in with containers.
                         ConnectorScopeBlock(connectorId: channel.id,

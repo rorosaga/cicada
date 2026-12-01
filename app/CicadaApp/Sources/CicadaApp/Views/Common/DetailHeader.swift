@@ -13,6 +13,8 @@ struct DetailHeader<Mark: View>: View {
     let closeHelp: String
     var closeShortcut: KeyboardShortcut? = nil
     let onClose: () -> Void
+    /// The page's one primary action, on the title row left of the ×, where the eye lands (a source page that is Off).
+    var action: AnyView? = nil
     @ViewBuilder var mark: () -> Mark
 
     var body: some View {
@@ -38,6 +40,7 @@ struct DetailHeader<Mark: View>: View {
                     }
                 }
                 Spacer(minLength: CicadaTheme.spacingSM)
+                if let action { action.fixedSize() }
                 IconButton(systemName: "xmark", help: closeHelp, shortcut: closeShortcut, action: onClose)
             }
         }

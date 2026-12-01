@@ -42,6 +42,46 @@ enum SourceConnectState: Equatable {
     }
 }
 
+/// The page's one primary rides the head (macOS detail panes put their main action on the title row, right-aligned):
+/// `SourcePageLayout` sets this environment so a `SourceConnectArea` inside it hands its primary up instead of drawing it
+/// under the Reads block, and draws only what is left (its line and ways).
+private struct SourceHeaderHostsPrimaryKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var sourceHeaderHostsPrimary: Bool {
+        get { self[SourceHeaderHostsPrimaryKey.self] }
+        set { self[SourceHeaderHostsPrimaryKey.self] = newValue }
+    }
+}
+
+/// *Check now* (the Reads block) and *Refresh* (the footer) read the same source the same way, so a page that shows Check
+/// now says it once: its footer leaves Refresh out and keeps the quiet Disconnect (`SourceCatalogDetail` sets this).
+private struct SourceChecksFromReadsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var sourceChecksFromReads: Bool {
+        get { self[SourceChecksFromReadsKey.self] }
+        set { self[SourceChecksFromReadsKey.self] = newValue }
+    }
+}
+
+/// What the area hands up: equal while the words, glyph and enabled state are, so the head redraws only on a change.
+struct SourceHeadPrimary: Equatable {
+    var title: String
+    var systemImage: String?
+    var help: String?
+    var isDisabled: Bool
+    var action: () -> Void
+    static func == (a: SourceHeadPrimary, b: SourceHeadPrimary) -> Bool {
+        a.title == b.title && a.systemImage == b.systemImage && a.help == b.help && a.isDisabled == b.isDisabled
+    }
+}
+
+struct SourceHeadPrimaryKey: PreferenceKey {
+    static var defaultValue: SourceHeadPrimary? { nil }
+    static func reduce(value: inout SourceHeadPrimary?, nextValue: () -> SourceHeadPrimary?) {
+        value = value ?? nextValue()
+    }
+}
+
 /// The connect area's one primary action (DR-5, DR-40: at most one per surface).
 struct SourcePrimaryAction {
     let title: String
@@ -130,6 +170,8 @@ struct SourcePageLayout<Connect: View, Content: View, Footer: View>: View {
     @ViewBuilder var content: () -> Content
     @ViewBuilder var footer: () -> Footer
 
+    @State private var headPrimary: SourceHeadPrimary?
+
     /// The status line sits under the name: the mark tile (36) and the head's gap.
     static var statusIndent: CGFloat { CicadaTheme.scaled(36) + CicadaTheme.spacingMD }
 
@@ -138,7 +180,12 @@ struct SourcePageLayout<Connect: View, Content: View, Footer: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 DetailHeader(title: title, backLabel: backLabel, onShowList: onShowList,
                              closeHelp: Copy.Lists.closeSource,
-                             closeShortcut: KeyboardShortcut("[", modifiers: .command), onClose: onClose) {
+                             closeShortcut: KeyboardShortcut("[", modifiers: .command), onClose: onClose,
+                             action: headPrimary.map { primary in
+                                 AnyView(PrimaryActionButton(title: primary.title, systemImage: primary.systemImage,
+                                                             help: primary.help, large: true, action: primary.action)
+                                     .disabled(primary.isDisabled))
+                             }) {
                     SourceLogoTile(origin: origin)
                 }
                 SourceStatusLine(status: status, help: statusHelp)
@@ -157,7 +204,7 @@ struct SourcePageLayout<Connect: View, Content: View, Footer: View>: View {
             .padding(.horizontal, CicadaTheme.spacingXL)
             .padding(.bottom, CicadaTheme.spacingLG)
             ScrollView {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
+                SpacedColumn(spacing: CicadaTheme.spacingXL) {
                     connect()
                     content()
                     footer()
@@ -166,6 +213,8 @@ struct SourcePageLayout<Connect: View, Content: View, Footer: View>: View {
                 .padding(.horizontal, CicadaTheme.spacingXL)
                 .padding(.bottom, CicadaTheme.spacingXL)
             }
+            .environment(\.sourceHeaderHostsPrimary, true)
+            .onPreferenceChange(SourceHeadPrimaryKey.self) { headPrimary = $0 }
         }
         .frame(maxWidth: CicadaTheme.scaled(ColumnLayout.questionMaxWidth + 64), maxHeight: .infinity,
                alignment: .topLeading)
@@ -187,26 +236,40 @@ struct SourceConnectArea<Extra: View>: View {
     var ways: [SourceWayIn] = []
     @ViewBuilder var extra: () -> Extra
 
+    @Environment(\.sourceHeaderHostsPrimary) private var headHostsPrimary
+
     var body: some View {
-        if primary != nil || line != nil || !ways.isEmpty || Extra.self != EmptyView.self {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                if primary != nil || line != nil {
-                    HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
-                        if let primary {
-                            PrimaryActionButton(title: primary.title, systemImage: primary.systemImage,
-                                                action: primary.action)
-                                .disabled(primary.isDisabled)
-                                .help(primary.help ?? primary.title)
-                                .fixedSize()
+        // On a source page the head draws the primary (see `sourceHeaderHostsPrimary`); elsewhere it stays under the line.
+        let inlinePrimary = headHostsPrimary ? nil : primary
+        Group {
+            if inlinePrimary == nil, line == nil, ways.isEmpty, Extra.self == EmptyView.self {
+                // Nothing to draw here (only a primary the head carries): a zero-size carrier keeps the preference alive,
+                // and `SpacedColumn` gives it no gap.
+                Color.clear.frame(width: 0, height: 0)
+            } else {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                    if inlinePrimary != nil || line != nil {
+                        HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
+                            if let primary = inlinePrimary {
+                                PrimaryActionButton(title: primary.title, systemImage: primary.systemImage,
+                                                    action: primary.action)
+                                    .disabled(primary.isDisabled)
+                                    .help(primary.help ?? primary.title)
+                                    .fixedSize()
+                            }
+                            if let line { SourceConnectLine(text: line, isAttention: lineIsAttention) }
+                            Spacer(minLength: 0)
                         }
-                        if let line { SourceConnectLine(text: line, isAttention: lineIsAttention) }
-                        Spacer(minLength: 0)
                     }
+                    extra()
+                    if !ways.isEmpty { SourceWaysList(ways: ways) }
                 }
-                extra()
-                if !ways.isEmpty { SourceWaysList(ways: ways) }
             }
         }
+        .background(Color.clear.preference(key: SourceHeadPrimaryKey.self, value: headHostsPrimary ? primary.map {
+            SourceHeadPrimary(title: $0.title, systemImage: $0.systemImage, help: $0.help, isDisabled: $0.isDisabled,
+                              action: $0.action)
+        } : nil))
     }
 }
 
@@ -343,10 +406,20 @@ struct SourceSection<Rows: View>: View {
 /// the same size and edge as a list's "All N"; a destructive one asks
 /// first in a confirmation whose button carries the danger role. `note` is what the last action said, one line.
 struct SourcePageFooter: View {
-    var actions: [SourceFooterAction]
+    var allActions: [SourceFooterAction]
     var note: String? = nil
 
     @State private var confirming: SourceFooterAction.ID?
+    @Environment(\.sourceChecksFromReads) private var checksFromReads
+
+    init(actions: [SourceFooterAction], note: String? = nil) {
+        self.allActions = actions
+        self.note = note
+    }
+
+    private var actions: [SourceFooterAction] {
+        checksFromReads ? allActions.filter { $0.id != "refresh" } : allActions
+    }
 
     var body: some View {
         if !actions.isEmpty || note != nil {
@@ -382,4 +455,33 @@ struct SourcePageFooter: View {
     }
 
     private var confirmed: SourceFooterAction? { actions.first { $0.id == confirming } }
+}
+
+
+/// The page's column: children stacked from the leading edge with one gap between them, and **no gap for a child that
+/// measures zero high** (a slot that has nothing to draw, or the carrier that hands the head its primary).
+struct SpacedColumn: Layout {
+    var spacing: CGFloat
+
+    private func heights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let hs = heights(subviews, width: proposal.width)
+        let shown = hs.filter { $0 > 0 }
+        let width = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)).width }.max() ?? 0
+        return CGSize(width: proposal.width ?? width,
+                      height: shown.reduce(0, +) + spacing * CGFloat(max(shown.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            if size.height > 0 { y += size.height + spacing }
+        }
+    }
 }

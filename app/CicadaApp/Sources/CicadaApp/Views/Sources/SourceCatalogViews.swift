@@ -343,7 +343,7 @@ struct SourceCatalogDetail: View {
         let run = SourceRowText.status(channel: channel, watch: watch, run: channel.flatMap { activity?.run(for: $0.id) })
         return SourcePageStatus.of(row: row.status, run: run, latest: latest, check: chatCheck,
                                    notInstalled: row.notInstalled, waitingOn: row.waitingOn, browser: row.browser,
-                                   readsThroughAI: SourceHeadLine.readsThroughAI(row.entry))
+                                   readsThroughAI: SourceHeadLine.readsThroughAI(row.entry), kept: kept)
     }
 
     private var chatCheck: ChatCheck? {
@@ -387,14 +387,26 @@ struct SourceCatalogDetail: View {
     private var searchPrompt: String {
         guard let first = listChannels.first else { return Copy.SourcePage.searchPrompt(total: nil, noun: ("item", "items")) }
         let list = itemsCache?.list(first.id)
-        // The prompt names the rows the list draws: chats, days, else the channel's own noun.
-        let noun: (one: String, many: String) = switch list?.items.first {
+        let total = listChannels.count == 1 ? (list?.all ?? list?.total) : nil
+        return Copy.SourcePage.searchPrompt(total: total, noun: listNoun(first, list))
+    }
+
+    /// The prompt and the status name the rows the list draws: chats, days, else the channel's own noun.
+    private func listNoun(_ first: (id: String, label: String?), _ list: ChannelItemsList?) -> (one: String, many: String) {
+        switch list?.items.first {
         case let item? where item.kind == .chat: ("chat", "chats")
         case let item? where item.videos != nil: ("day", "days")
         default: CapturedItems.noun(channel: first.id, countNoun: channels.first { $0.id == first.id }?.countNoun)
         }
-        let total = listChannels.count == 1 ? (list?.all ?? list?.total) : nil
-        return Copy.SourcePage.searchPrompt(total: total, noun: noun)
+    }
+
+    /// An off source that still holds something says what ("Off · 1 thread kept"), in the list's own count and noun, so
+    /// a last-item day never reads as a source still reading.
+    private var kept: String? {
+        guard row.status == .off, listChannels.count == 1, let first = listChannels.first,
+              let list = itemsCache?.list(first.id) else { return nil }
+        let total = list.all ?? list.total
+        return total > 0 ? Copy.SourcePage.kept(total, noun: listNoun(first, list)) : nil
     }
     private var mine: [SourceChannel] { SourceCatalog.channelsOf(row.entry, in: channels) }
     private var overview: SourceOverview? {
@@ -437,6 +449,7 @@ struct SourceCatalogDetail: View {
         } footer: {
             if drill == nil && !compact { footerSlot }
         }
+        .environment(\.sourceChecksFromReads, checkNowShown)
         .sheet(item: $flowTile) { tile in
             AddSourceSheet(initialTile: tile, onClose: { flowTile = nil }, flowOnly: true)
         }
@@ -539,12 +552,25 @@ struct SourceCatalogDetail: View {
                 SourceReadsBlock(streams: streams, results: check?.results ?? [:], checking: check?.checking ?? [],
                                  pending: pendingSwitch, isChecking: check?.isChecking ?? false,
                                  checkedAt: check?.lastCheckedAt, failure: check?.failure,
-                                 showsCheck: !compact && onCheckNow != nil, now: clock ?? context.date,
+                                 showsCheck: Self.showsCheckNow(compact: compact, hasCheck: onCheckNow != nil, status: row.status),
+                                 now: clock ?? context.date,
                                  onToggle: { toggle($0, on: $1) }, onFix: { NSWorkspace.shared.open($0.settingsURL()) },
                                  onCheck: { onCheckNow?() })
             }
             if let switchNote { SourceConnectLine(text: switchNote, isAttention: true) }
         }
+    }
+
+    /// *Check now* asks the connections that exist; a source that is Off has none, so the page's one primary is the
+    /// connect step below the Reads block, never a second button beside the section label (DR-5).
+    static func showsCheckNow(compact: Bool, hasCheck: Bool, status: SourceCatalogStatus) -> Bool {
+        !compact && hasCheck && status != .off
+    }
+
+    /// The Reads block draws its *Check now* (so the footer's Refresh would be the same action twice).
+    private var checkNowShown: Bool {
+        Self.showsCheckNow(compact: compact, hasCheck: onCheckNow != nil, status: row.status)
+            && !pageStreams.filter { !$0.stream.isDerived }.isEmpty
     }
 
     /// A stream's switch (plan 3.2, section 7): the one connect plan decides — turn off is one call; turn on needs agent

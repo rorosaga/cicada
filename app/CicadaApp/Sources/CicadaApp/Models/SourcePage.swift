@@ -42,8 +42,10 @@ enum SourcePageStatus: Equatable {
     case syncing(detail: String?)
     /// One thing the person must do, in words ("sign in again").
     case needsYou(String)
-    /// Not reading now; `lastItem` is the newest thing it brought in before, when it holds any.
-    case off(lastItem: String?)
+    /// Not reading now; `lastItem` is the newest thing it brought in before, when it holds any. `kept` is what it still
+    /// holds, in words ("1 thread kept"): an off source that holds something says so, rather than a last day that reads
+    /// as if it were still reading.
+    case off(lastItem: String?, kept: String? = nil)
     /// ROR-118 round 6 — a site read through the person's AI, still switched off. Six readers took "Off" for a fault or
     /// a switch they could not find; it says what is true: nothing is being read yet, and the button below starts it.
     case notReading(lastItem: String?)
@@ -62,7 +64,7 @@ enum SourcePageStatus: Equatable {
     static func of(row: SourceCatalogStatus, run: SourceRowStatus, latest: String?,
                    check: ChatCheck? = nil, notInstalled: Bool = false,
                    waitingOn: String? = nil, browser: BrowserRead? = nil,
-                   readsThroughAI: Bool = false) -> SourcePageStatus {
+                   readsThroughAI: Bool = false, kept: String? = nil) -> SourcePageStatus {
         if notInstalled { return .notInstalled }
         if case .syncing(let detail, _, _) = run { return .syncing(detail: detail) }
         // ROR-7 — a read waiting on the person reads the same on the tile and on the page it opens, whether its reader
@@ -73,7 +75,7 @@ enum SourcePageStatus: Equatable {
         switch row {
         case .needsSignIn: return .needsYou(Copy.SourcePage.signInAgain)
         case .waitingForAgent: return .needsYou(Copy.SourcePage.connectAnAgent)
-        case .off: return readsThroughAI ? .notReading(lastItem: latest) : .off(lastItem: latest)
+        case .off: return readsThroughAI ? .notReading(lastItem: latest) : .off(lastItem: latest, kept: kept)
         case .connected:
             if case .problem(let why) = run {
                 return .needsYou(why == Copy.sourceNeedsAccess ? Copy.SourcePage.allowAccess : why)
@@ -126,10 +128,17 @@ enum SourcePageStatus: Equatable {
             case .signedOut: return Copy.Browser.signedOutDetail
             case .couldntRead: return Copy.Browser.couldntReadDetail
             }
-        case .off(let latest), .notReading(let latest):
-            return ISODay(latest).map {
-                Copy.SourcePage.lastItem(Self.dayWord(Self.cameIn($0, today: today), today: today, locale: locale))
-            }
+        case .off(let latest, let kept):
+            if let kept { return kept }
+            return Self.lastItemWords(latest, today: today, locale: locale)
+        case .notReading(let latest):
+            return Self.lastItemWords(latest, today: today, locale: locale)
+        }
+    }
+
+    private static func lastItemWords(_ latest: String?, today: ISODay, locale: Locale) -> String? {
+        ISODay(latest).map {
+            Copy.SourcePage.lastItem(Self.dayWord(Self.cameIn($0, today: today), today: today, locale: locale))
         }
     }
 

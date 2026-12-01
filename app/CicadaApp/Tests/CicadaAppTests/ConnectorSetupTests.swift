@@ -153,12 +153,12 @@ final class ConnectorSetupTests: XCTestCase {
             ConnectorSetupState.syncSummary(
                 ConnectorSyncResult(status: "skipped", reason: "not connected",
                                     new: 0, seen: 0, error: nil)),
-            "Skipped — not connected")
+            "Skipped: not connected")
         XCTAssertEqual(
             ConnectorSetupState.syncSummary(
                 ConnectorSyncResult(status: "error", reason: nil, new: 0, seen: 0,
                                     error: "RuntimeError: 429 rate limited")),
-            "Sync failed — RuntimeError: 429 rate limited")
+            "Sync failed: RuntimeError: 429 rate limited")
     }
 
     /// M1 (final review): X's pay-per-use billing (`resourcesRead`) must

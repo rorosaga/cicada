@@ -321,7 +321,7 @@ def _static_specs() -> dict[str, list[Spec]]:
         "granola": [s("granola.meetings", "granola", "Meetings", "events", "account", control="setup",
                         channel="granola-api", counts="episodes", origins=("granola-api",),
                         channel_rows=("granola-api",), connector="granola-api", depth="read")],
-        "gmail": [s("gmail.threads", "gmail", "Mail", "chats", "account", control="setup", channel="gmail-api",
+        "gmail": [s("gmail.threads", "gmail", "Threads", "chats", "account", control="setup", channel="gmail-api",
                     counts="episodes", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",
                     depth="read")],
         "google-calendar": [s("google-calendar.events", "google-calendar", "Events", "events", "account", control="setup",
