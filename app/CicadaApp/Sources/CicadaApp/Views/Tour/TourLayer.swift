@@ -175,16 +175,15 @@ struct CoachMark: View {
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: CicadaTheme.spacingXS) {
-                TextButton(title: Copy.Tour.skip, keyHint: "esc", help: Copy.Tour.skipHelp, action: skip)
+                TextButton(title: Copy.Tour.skip, action: skip)
                     .keyboardShortcut(.cancelAction)
                 Spacer(minLength: CicadaTheme.spacingSM)
                 if index > 0 {
-                    TextButton(title: Copy.Tour.back, help: Copy.Tour.backHelp, action: back)
+                    TextButton(title: Copy.Tour.back, action: back)
                 }
                 NeutralButton(title: isLast ? Copy.Tour.done : Copy.Tour.next,
                               trailingSystemImage: isLast ? nil : "arrow.right", size: .compact,
-                              shortcut: .defaultAction, help: isLast ? Copy.Tour.doneHelp : Copy.Tour.nextHelp,
-                              action: next)
+                              shortcut: .defaultAction, action: next)
             }
             .padding(.top, CicadaTheme.spacingXS)
         }

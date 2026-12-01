@@ -49,7 +49,6 @@ struct OptionRow: View {
                         .foregroundStyle(hovering ? CicadaTheme.textPrimary : CicadaTheme.accentText)
                 }
                 if let age = option.ageCapsule { Tag(text: age) }
-                if highlighted { KeyHint("⏎") }
                 if let number { KeyHint(String(number)) }
             }
             .padding(.leading, CicadaTheme.scaled(14))

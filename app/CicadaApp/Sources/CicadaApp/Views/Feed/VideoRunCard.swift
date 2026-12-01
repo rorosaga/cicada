@@ -256,7 +256,6 @@ struct VideoRunCard: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(disabled || model.isCopying)
                 .help(Copy.Videos.copyForAgentHelp)
-            KeyHint("⏎")
             Spacer()
             if !disabled {
                 TextButton(title: Copy.Videos.clearSelection) { model.clearSelection() }

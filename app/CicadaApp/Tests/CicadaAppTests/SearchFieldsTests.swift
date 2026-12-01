@@ -9,16 +9,13 @@ final class SearchFieldsTests: XCTestCase {
               api: FakeSyncAPI())
     }
 
-    func testEscapeClearsThenLeavesAndTheHintShowsOnlyWhenIdle() {
+    func testEscapeClearsThenLeaves() {
         XCTAssertEqual(CicadaSearchField.escape(textIsEmpty: false), .clear)
         XCTAssertEqual(CicadaSearchField.escape(textIsEmpty: true), .blur)
-        XCTAssertTrue(CicadaSearchField.showsFindHint(text: "", focused: false))
-        XCTAssertFalse(CicadaSearchField.showsFindHint(text: "", focused: true))
-        XCTAssertFalse(CicadaSearchField.showsFindHint(text: "a", focused: false))
     }
 
     func testTheSearchAllRowCarriesTheWordsTrimmed() {
-        XCTAssertEqual(SearchAllMemoryRow.title("  alpha "), "Search all of memory for “alpha” (⌘K)")
+        XCTAssertEqual(SearchAllMemoryRow.title("  alpha "), "Search all of memory for “alpha”")
         XCTAssertEqual(SearchAllMemoryRow.trimmed("  alpha "), "alpha")
     }
 

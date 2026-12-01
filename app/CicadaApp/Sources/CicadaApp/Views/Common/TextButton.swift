@@ -6,7 +6,6 @@ struct TextButton: View {
     static let height: CGFloat = 32
 
     let title: String
-    var keyHint: String? = nil
     var help: String? = nil
     /// R-FA1 — a text button that sits inside a sentence line of chips; 32 pt would stretch the line. Same kind
     /// (DR-40), only the height and type step down to a participant chip's 22 pt.
@@ -28,10 +27,7 @@ struct TextButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                Text(title)
-                if let keyHint { KeyHint(keyHint) }
-            }
+            Text(title)
             .font(inline ? CicadaTheme.metaMediumFont : CicadaTheme.bodyFont)
             .foregroundStyle(hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
             .padding(.horizontal, inset)
@@ -40,7 +36,7 @@ struct TextButton: View {
                 .fill(hovering ? CicadaTheme.bgSelected : Color.clear))
         }
         .buttonStyle(.cicadaPlain)
-        .help(help ?? title)
+        .help(Tooltip.extra(help, label: title) ?? "")
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
         .padding(.leading, flushLeading ? -inset : 0)

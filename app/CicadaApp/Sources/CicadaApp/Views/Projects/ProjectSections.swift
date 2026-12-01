@@ -375,14 +375,13 @@ struct ProjectPlanSection: View {
                 }
                 NeutralButton(title: Copy.Projects.add, size: .compact,
                               isDisabled: writesBlocked || newName.trimmingCharacters(in: .whitespaces).isEmpty,
-                              help: Copy.Projects.addMilestoneHelp,
                               disabledHelp: writesBlocked ? Copy.Projects.sleepRunningHelp : Copy.Projects.milestoneName) {
                     submitAdd()
                 }
             }
             .padding(.horizontal, CicadaTheme.spacingMD)
         } else if showsAddButton {
-            TextButton(title: Copy.Projects.addMilestone, keyHint: "M", help: Copy.Projects.addMilestoneHelp) {
+            TextButton(title: Copy.Projects.addMilestone) {
                 adding = true
                 DispatchQueue.main.async { addFocused = true }
             }

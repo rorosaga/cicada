@@ -296,7 +296,6 @@ struct HomeView: View {
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                KeyHint("⏎")   // DR-49 — the key that acts, shown where it acts
             }
             .padding(.horizontal, CicadaTheme.scaled(10))
             .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))

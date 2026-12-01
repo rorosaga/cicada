@@ -44,7 +44,7 @@ struct EntityCardHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if canGoBack {
-                TextButton(title: Copy.Graph.backTo(backTargetName), keyHint: "⌘[", help: Copy.Graph.backHelp(backTargetName),
+                TextButton(title: Copy.Graph.backTo(backTargetName),
                            action: onBack)
                     .keyboardShortcut("[", modifiers: .command)
                     .lineLimit(1)

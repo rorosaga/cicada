@@ -2,9 +2,12 @@ import SwiftUI
 
 /// The one icon-only button (DR-40, DR-53, DR-69): a 28 × 28 hit area, a 14 pt glyph (16 in the
 /// titlebar), `textTertiary` at rest and `textPrimary` on a `bgSelected` hover. `help` is not
-/// optional: an icon-only control always says what it does and its shortcut, in `.help` and to
-/// VoiceOver.
+/// optional: an icon-only control always says what it does to VoiceOver, and in `.help` unless its glyph says it by
+/// itself (`saysItself`: a ✕ closes, a ↺10 skips back) — owner 2026-12-01, no "Close" tooltip on a ✕.
 struct IconButton: View {
+    /// Glyphs whose action is the glyph: no tooltip, the accessibility label still names it.
+    static let saysItself: Set<String> = ["xmark", "xmark.circle", "xmark.circle.fill", "gobackward.10", "goforward.10"]
+
     enum Size {
         case titlebar, inline
         var role: CicadaTheme.IconRole { self == .titlebar ? .titlebar : .list }
@@ -39,7 +42,7 @@ struct IconButton: View {
         }
         .buttonStyle(.cicadaPlain)
         .keyboardShortcut(shortcut)
-        .help(help)
+        .help(Self.saysItself.contains(systemName) ? "" : help)
         .accessibilityLabel(accessibilityLabel ?? help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .modifier(AssistivePress(action: accessibilityPress))

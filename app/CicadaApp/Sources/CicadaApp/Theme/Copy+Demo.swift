@@ -35,13 +35,9 @@ extension Copy {
         static func accessibilityLabel(_ n: Int, of total: Int) -> String { "Tour, step \(progress(n, of: total))" }
 
         static let next = "Next"
-        static let nextHelp = "Next stop (Return)"
         static let back = "Back"
-        static let backHelp = "Previous stop (Left arrow)"
         static let done = "Done"
-        static let doneHelp = "End the tour (Return)"
         static let skip = "Skip tour"
-        static let skipHelp = "End the tour now (Esc)"
 
         static let searchTitle = "Search everything you've kept"
         static let searchBody = "Type a name, a project or half a sentence you remember. ⌘K opens this from any page, "

@@ -400,7 +400,7 @@ struct InboxUndoRow: View {
             Spacer(minLength: CicadaTheme.spacingSM)
             NeutralButton(title: Copy.Inbox.undo, size: .compact,
                           shortcut: shortcutEnabled ? KeyboardShortcut("z", modifiers: .command) : nil,
-                          help: Copy.Inbox.undoHelp, action: onUndo)
+                          action: onUndo)
         }
         .padding(.horizontal, CicadaTheme.scaled(10))
         .frame(height: CicadaTheme.scaled(height))

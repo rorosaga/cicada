@@ -44,10 +44,8 @@ struct ProjectLogField: View {
                         return .handled
                     }
                 dateChip
-                if isEmpty {
-                    KeyHint("L")
-                } else {
-                    NeutralButton(title: Copy.Projects.logButton, size: .compact, keyHint: "⏎",
+                if !isEmpty {
+                    NeutralButton(title: Copy.Projects.logButton, size: .compact,
                                   isDisabled: blocked || saving, help: Copy.Projects.logHint,
                                   disabledHelp: Copy.Projects.sleepRunningHelp) { submit("done") }
                 }

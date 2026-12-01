@@ -25,7 +25,7 @@ struct InlineLink: View {
                 .modifier(InlineLinkTarget(hovering: hovering))
         }
         .buttonStyle(.cicadaPlain)
-        .help(help ?? title)
+        .help(Tooltip.extra(help, label: title) ?? "")
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
     }

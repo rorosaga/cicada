@@ -47,7 +47,6 @@ struct CommandBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.cicadaPlain)
-            .help(Copy.findInMemoryHelp)
             .accessibilityLabel("\(Copy.searchYourMemory), ⌘K")
             }
         }

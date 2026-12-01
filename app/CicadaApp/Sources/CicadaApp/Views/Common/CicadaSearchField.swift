@@ -4,8 +4,8 @@ import SwiftUI
 /// Clusters, the Feed and a source's conversations all use it, so
 /// the keys are learned once: Esc clears and a second Esc leaves the field;
 /// ↑/↓ reach the page's result list when it has one; ⏎ submits. A 28 pt
-/// capsule — magnifier, prompt, a clear button when there is text, a "⌘F"
-/// hint when it is empty and idle.
+/// capsule — magnifier, prompt, a clear button when there is text. No "⌘F" is printed in it (2026-12-01: a key is
+/// drawn only where keys are the subject — the command bar's ⌘K and the `?` sheet).
 ///
 /// ⌘F arrives through the `pageFind` menu command (A6), published only while
 /// `findEnabled` — the graph's field sits under every other tab (R-SU10) —
@@ -72,12 +72,6 @@ struct CicadaSearchField: View {
                 .buttonStyle(.cicadaPlain)
                 .foregroundStyle(CicadaTheme.textTertiary)
                 .accessibilityLabel("Clear search")
-            } else if Self.showsFindHint(text: text, focused: focused) {
-                Text("⌘F")
-                    .font(CicadaTheme.font(size: 10))
-                    .foregroundStyle(CicadaTheme.textTertiary)
-                    .help("Find on this page (⌘F)")
-                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, CicadaTheme.spacingSM)
@@ -100,7 +94,6 @@ struct CicadaSearchField: View {
     }
 
     static func escape(textIsEmpty: Bool) -> EscapeAction { textIsEmpty ? .blur : .clear }
-    static func showsFindHint(text: String, focused: Bool) -> Bool { text.isEmpty && !focused }
 }
 
 private struct SearchFieldChrome: ViewModifier {
