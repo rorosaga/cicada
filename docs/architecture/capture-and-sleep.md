@@ -1404,6 +1404,18 @@ this Mac, with times — off by default, on only after the consent sheet (Source
   a model, which the rail forbids; "what was that video at 15:20" is answered through the watched day Ask and recall
   already read. Remote doors and other devices never see traces.
 
+**A picture saved from the phone (owner 2026-12-01: "send the screenshot to cicada with a reason and that can get
+consolidated and searched too").** The iPhone's share sheet takes one or more screenshots or photos with the same reasons
+and words a link gets, and posts each to `POST /capture/file` (`why`, the text the phone read from it with Apple's own
+recogniser, and a small JPEG `preview`). A picture is a **save** (`saved_images`, `origin: saved-image`, queued for
+tonight like a single save): the reason sits in `## Why it was saved` (`saved_why`, `via: phone`), a caption an older
+phone sends in `## User note`, and the picture's words in `## Text in the picture`, which `saved_reading` tells Stage 1
+are the picture's: a chat's other people, a post's author, a page, never the person, whatever "I" they say. Their
+claims are `external:picture`; phone numbers in them are scrubbed like a chat's. The bytes and the preview stay outside
+every bank (`capture_files`' store, never converted); `GET /capture/pictures/{episode}` serves them to the app (never to
+a capture-only token); `image_index` embeds the preview as a `saved` picture, and the episode's words are in the text
+indexes. No page is made for a picture; the app draws its save as a post card (`post_card`, `platform: picture`).
+
 **Every save is read (ruling 80, owner 2026-11-24, G246: "if i save it already has a reason").** Ruling 62's lean pass below
 is what is left of it: the **pile**. `history_index` is the one place; `SAVES_READ = False` restores ruling 62 whole (capture
 writes every save index-only, `take_turns` releases nothing, `retire` retires a queued save again).

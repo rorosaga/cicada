@@ -29,7 +29,7 @@ struct PostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             if post.reason != nil || post.note != nil { reasonBox }
-            postBody
+            if platform.isPicture { pictureBody } else { postBody }
             actions
             let footer = PostCardText.footer(post)
             if !footer.isEmpty {
@@ -94,6 +94,28 @@ struct PostCard: View {
             }
             if !post.text.isEmpty { words }
             media
+        }
+        .padding(CicadaTheme.spacingMD)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
+        .overlay(CicadaTheme.shape(CicadaTheme.cornerRadius).strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1))
+    }
+
+    // MARK: A saved picture
+
+    /// The picture whole (never cropped: a screenshot is read top to bottom), then the words read from it, folded.
+    private var pictureBody: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            if StoredPreviewPath.loads(post.preview) {
+                StoredPreview(path: post.preview, contentMode: .fit) { CicadaTheme.bgSelected }
+                    .frame(maxWidth: .infinity, maxHeight: CicadaTheme.scaled(480))
+                    .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+                    .accessibilityLabel(Text(Copy.PostCard.savedPictureLabel))
+            }
+            if !post.text.isEmpty {
+                SectionLabel(Copy.PostCard.pictureWordsLabel)
+                words
+            }
         }
         .padding(CicadaTheme.spacingMD)
         .frame(maxWidth: .infinity, alignment: .leading)

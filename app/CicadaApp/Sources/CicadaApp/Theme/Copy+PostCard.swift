@@ -9,6 +9,10 @@ extension Copy {
         static let seeMore = "See more"
         static let seeLess = "See less"
         static let pictureLabel = "The post's picture"
+        /// A screenshot or photo saved from the phone (`saved_images` on the backend).
+        static let savedPicture = "Saved picture"
+        static let savedPictureLabel = "The saved picture"
+        static let pictureWordsLabel = "Text in the picture"
         /// The placeholder address a notch save holds until the site's saved list is read (ruling 77e).
         static let linkComing = "Link coming after your saved list is read"
         static let unsaved = "Unsaved"

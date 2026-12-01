@@ -19,6 +19,14 @@ final class PostCardTests: XCTestCase {
         XCTAssertFalse(web.walled)
     }
 
+    func testASavedPictureIsThePictureWithNoSiteAndNoLink() {
+        let picture = PostPlatform.of("picture")
+        XCTAssertTrue(picture.isPicture)
+        XCTAssertEqual(picture.headerTitle, Copy.PostCard.savedPicture)
+        XCTAssertFalse(PostPlatform.of("pinterest").isPicture)
+        XCTAssertNil(PostCardText.openURL(EpisodePost(platform: "picture", text: "words read from it")))
+    }
+
     func testAPlaceholderIsNeverOpened() {
         let held = EpisodePost(platform: "linkedin", url: nil, placeholder: true, text: "words")
         XCTAssertNil(PostCardText.openURL(held))

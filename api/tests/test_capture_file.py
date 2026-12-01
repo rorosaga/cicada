@@ -91,12 +91,13 @@ def test_a_photo_lands_outside_the_bank_and_the_bank_holds_only_its_episode(serv
     assert not any(JPEG[:64] in (memory / rel).read_bytes() for rel in _bank_files(memory))
 
     fm, text = _episode(memory, answer["episodeId"])
-    assert fm["origin"] == "phone" and fm["device"] == device["id"] and fm["processed"] is False
+    # 2026-12-01 (`saved_images`): a photo is a save; its caption is the person's note on it.
+    assert fm["origin"] == "saved-image" and fm["source"] == "phone" and fm["device"] == device["id"]
+    assert fm["processed"] is False and fm["via"] == "phone" and fm["has_note"] is True
     assert fm["file"] == {"kind": "image", "mime": "image/jpeg", "name": "whiteboard.jpg", "size": len(JPEG),
                           "sha256": sha}
-    assert "user: The plan for alpha-project, from the whiteboard.\n[image: whiteboard.jpg]" in text
-    assert fm["turn_extras"][0]["attachments"] == [{"kind": "image", "name": "whiteboard.jpg", "size": len(JPEG),
-                                                    "mime": "image/jpeg"}]
+    assert "**Picture:** [image: whiteboard.jpg]" in text
+    assert "## User note\nThe plan for alpha-project, from the whiteboard." in text
     assert str(home) not in text and "files/" not in str(fm["file"])          # never a path
     mine = client.get("/capture/mine", headers=_auth(token)).json()["captures"]
     assert [c["id"] for c in mine] == [answer["episodeId"]]
@@ -202,9 +203,12 @@ def test_a_demo_bank_is_409_and_nothing_is_kept_anywhere(server):
 def test_a_file_from_a_full_device_is_device_file_not_phone(server):
     client, master, memory, _ = server
     device, token = _phone(client, master, kind="full", name="laptop")
-    sent = _send(client, token, PNG, name="diagram.png", mime="image/png").json()
+    sent = _send(client, token, PDF, name="diagram.pdf", mime="application/pdf").json()
     fm, _ = _episode(memory, sent["episodeId"])
     assert fm["origin"] == "device-file" and fm["device"] == device["id"]
+    picture = _send(client, token, PNG, name="diagram.png", mime="image/png").json()
+    fm, _ = _episode(memory, picture["episodeId"])
+    assert fm["origin"] == "saved-image" and fm["source"] == "device-file" and "via" not in fm
     from api.services import source_overview
 
     assert source_overview.source_key({"origin": "device-file"}) == "device-files"

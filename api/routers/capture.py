@@ -13,11 +13,12 @@ and the G149 recall hooks' read,
 
 import asyncio
 import os
+import re
 import secrets as _secrets_mod
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from loguru import logger
 from pydantic import BaseModel, Field, model_validator
 
@@ -746,6 +747,10 @@ async def capture_file(
     caption: str | None = Form(None, max_length=16_000),
     title: str | None = Form(None, max_length=200),
     id: str | None = Form(None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$"),
+    why: str | None = Form(None, max_length=4_000),
+    text: str | None = Form(None, max_length=64_000),
+    text_by: str | None = Form(None, max_length=40),
+    preview: UploadFile | None = File(None),
     settings: Settings = Depends(get_settings),
 ):
     """A photo (JPEG, PNG, HEIC), a PDF or a plain-text file the person shared from another of their devices, with an
@@ -757,12 +762,18 @@ async def capture_file(
     Sleep). The type is read from the bytes, never the client's word (415 otherwise); past 25 MB is 413. Capture
     (Awake): no Sleep gate, no model reads the file. ``device`` stamped; ``origin: phone`` from a capture-only phone,
     ``device-file`` from any other token. Identity: ``id``, else the ``Idempotency-Key``, else the file's own bytes
-    (the same file twice is kept once); ``Idempotency-Key`` makes a resend the first answer."""
+    (the same file twice is kept once); ``Idempotency-Key`` makes a resend the first answer.
+
+    **A picture is a save** (owner 2026-12-01, ``saved_images``): its episode is a saved item's (``origin:
+    saved-image``), read by Sleep like every save. A picture may also carry ``why`` (JSON ``{reasons?, text?, at?}``,
+    the link save's reason), ``text`` (the words the phone read from it on the device; the picture's words, never the
+    person's), ``text_by`` (who read them, a short key) and ``preview`` (a JPEG the phone made, kept beside the bytes
+    outside every bank). A PDF or a text file is as before."""
     import hashlib
     from datetime import datetime, timezone
     from pathlib import Path
 
-    from api.services import capture_files, episode_staging, idempotency, when as when_mod
+    from api.services import capture_files, episode_staging, idempotency, saved_images, when as when_mod
 
     data = await file.read(capture_files.MAX_BYTES + 1)
     try:
@@ -770,6 +781,16 @@ async def capture_file(
     except capture_files.Refused as refused:
         raise HTTPException(status_code=refused.status, detail=str(refused)) from None
     name = capture_files.clean_name(file.filename, accepted)
+    picture = accepted.kind == "image"
+    reason = picture_words = preview_bytes = None
+    if picture:
+        try:
+            reason = saved_images.parse_why(Path(settings.memory_path), why)
+            preview_bytes = saved_images.accept_preview(
+                await preview.read(saved_images.PREVIEW_MAX_BYTES + 1) if preview is not None else None)
+        except saved_images.PictureRefused as refused:
+            raise HTTPException(status_code=refused.status, detail=str(refused)) from None
+        picture_words = saved_images.clean_text(text)
     device = getattr(request.state, "device", None)
     who = device.id if device is not None else "server"
     key = idempotency.clean_key(request.headers.get(idempotency.HEADER))
@@ -781,6 +802,8 @@ async def capture_file(
         now = datetime.now(timezone.utc)
         instant = when_mod.utc_z(now)
         origin = "phone" if device is not None and device.kind == "capture" else "device-file"
+        if picture:
+            return await _save_picture(origin, now, instant)
         texts = capture_files.turn_texts(accepted, name, caption)
         attachment = {"kind": accepted.kind, "name": name, "size": accepted.size, "mime": accepted.mime}
         turns = [episode_staging.Turn(text=texts[0], speaker="user", ts=instant, extras={"attachments": [attachment]})]
@@ -799,8 +822,65 @@ async def capture_file(
         return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id),
                      "file": {"kind": file_record["kind"], "size": accepted.size, "sha256": accepted.sha256}}
 
+    async def _save_picture(origin: str, now, instant: str):
+        from api.services import saved_why
+
+        via = saved_why.VIA_PHONE if origin == "phone" else None
+        day = now.date().isoformat()
+        heading = (title or "").strip() or saved_images.default_title(accepted)
+        draft = episode_staging.EpisodeDraft(
+            title=heading, source_id=f"file:{who}:{ident}", timestamp=instant, original_date=day,
+            source=origin, origin=saved_images.ORIGIN, writer=saved_images.WRITER, save_entry="waiting",
+            body=saved_images.body(title=heading, name=name, saved_day=day, why=reason, said_at=instant,
+                                   caption=caption, text=picture_words or ""),
+            extra=saved_images.frontmatter(accepted=accepted, name=name, saved_day=day, why=reason, said_at=instant,
+                                           via=via, caption=caption, text=picture_words or "",
+                                           text_by=saved_images.text_reader(text_by),
+                                           preview=preview_bytes is not None))
+
+        def write():
+            capture_files.keep(memory_path, data, accepted)   # the bytes first: an episode never names a missing file
+            if preview_bytes is not None:
+                saved_images.keep_preview(memory_path, accepted.sha256, preview_bytes)
+            return episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+
+        result = await asyncio.to_thread(write)
+        status = "created" if result.created else ("updated" if result.updated else "unchanged")
+        from api.services import image_index
+
+        image_index.start_refresh(memory_path, delay_s=image_index.SETTLE_S)   # found by meaning soon, never now
+        return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id),
+                     "file": {"kind": file_record["kind"], "size": accepted.size, "sha256": accepted.sha256},
+                     "message": "Saved for the next Sleep" if status != "unchanged" else "Already saved"}
+
     _, body, _ = await idempotency.run_once(idempotency.scope_of(request), "/capture/file", key, work)
     return body
+
+
+@router.get("/capture/pictures/{episode_id}")
+async def saved_picture(episode_id: str, full: bool = Query(False), settings: Settings = Depends(get_settings)):
+    """A saved picture for the app to draw (``saved_images``): its preview, else the picture as sent; ``full`` asks for
+    the picture as sent. Read from the episode's own record (a hash and a type, never a path a request names), served
+    from the store outside every bank. 404 when the episode is no saved picture or its bytes are not on this Mac."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+
+    from api.services import bank_index, saved_images
+
+    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such picture")
+    memory_path = Path(settings.memory_path)
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    fm = dict(entry.frontmatter or {}) if entry is not None else {}
+    if not saved_images.is_saved_image(fm):
+        raise HTTPException(status_code=404, detail="No such picture")
+    path = (None if full else saved_images.stored_preview(memory_path, fm)) or saved_images.stored_original(memory_path, fm)
+    if path is None:
+        raise HTTPException(status_code=404, detail="This picture is not on this Mac")
+    mime = "image/jpeg" if path.name.endswith(saved_images.PREVIEW_EXT) else str((fm.get("file") or {}).get("mime") or "")
+    return FileResponse(path, media_type=mime or "application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/capture/mine")

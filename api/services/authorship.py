@@ -40,7 +40,10 @@ SAVED_ORIGINS = frozenset({"bookmark", "saved-link", "media", "rss", "pdf", "ing
                            "source-check", "web-history", "safari-tab", "chrome-tab-group", "tab-group",
                            # G39/G233: a book's record in Apple Books or a Goodreads shelf — the book's words and the
                            # library's fields; the person's notes and review sit under ``## User note``.
-                           "apple-books", "goodreads"})
+                           "apple-books", "goodreads",
+                           # 2026-12-01: a picture the person saved from their phone (``saved_images``): the reason is
+                           # theirs, the text in the picture is the picture's.
+                           "saved-image"})
 SAVED_SUFFIXES = ("-bookmark", "-bookmarks", "-saved", "-history", "-likes", "-playlist", "-tab", "-tabs")
 
 

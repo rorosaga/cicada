@@ -187,6 +187,30 @@ final class FindServerTests: XCTestCase {
         XCTAssertEqual(conversation.mark, .origin("claude-code"), "a conversation keeps its harness's mark")
     }
 
+    func testASavedPictureIsOneRowWearingThePictureWhetherFoundByWordsOrByWhatItShows() {
+        let response = FakeFindSearch.decode(#"""
+        {"results": [
+          {"id": "saved:ep_2026-12-01_004", "name": "Screenshot", "type": "image", "status": "active", "confidence": 0,
+           "score": 0.12, "snippet": "", "kind": "image", "matchedField": "semantic", "episodeId": "ep_2026-12-01_004",
+           "thumbnail": "/capture/pictures/ep_2026-12-01_004", "imageSource": "saved", "timestamp": "2026-12-01"},
+          {"id": "ep_2026-12-01_004", "name": "Screenshot", "type": "episode", "status": "active", "confidence": 0,
+           "score": 2, "snippet": "the cafe on example street", "kind": "episode", "episodeId": "ep_2026-12-01_004",
+           "origin": "saved-image"},
+          {"id": "ep_2026-12-01_005", "name": "Photo", "type": "episode", "status": "active", "confidence": 0,
+           "score": 1, "snippet": "a receipt", "kind": "episode", "episodeId": "ep_2026-12-01_005",
+           "origin": "saved-image"}],
+         "totals": {"episode": 2}, "mode": "hybrid", "indexState": "ready"}
+        """#)
+        let rows = FindServerRows.rows(response, query: "cafe", context: context)
+        XCTAssertEqual(rows.map(\.key.id), ["ep_2026-12-01_004", "ep_2026-12-01_005"])
+        XCTAssertEqual(rows.map(\.mark), [.still(path: "/capture/pictures/ep_2026-12-01_004"),
+                                          .still(path: "/capture/pictures/ep_2026-12-01_005")])
+        XCTAssertEqual(rows[0].detail, Copy.findSavedPictureDetail)
+        XCTAssertEqual(rows[0].snippet, "the cafe on example street", "its words join the picture's row")
+        XCTAssertEqual(FindServerRows.speaker("page", origin: "saved-image"), "In the picture")
+        XCTAssertEqual(FindServerRows.speaker("page", origin: "chrome-bookmark"), "From page")
+    }
+
     func testABacklogHitLandsOnProjectsWithTheItemOpen() {
         let response = FakeFindSearch.decode(#"""
         {"results": [{"id": "RAP3", "name": "Swap the gripper camera for a global-shutter one", "type": "research",

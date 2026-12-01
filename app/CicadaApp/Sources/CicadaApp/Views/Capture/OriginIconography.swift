@@ -33,6 +33,8 @@ enum OriginIconography {
         "claude-export", "chatgpt-export", "gemini-export",
         "chrome-bookmark", "safari-bookmark", "safari-tab", "apple-notes",
         "telegram", "rss", "calendar", "share-sheet", "bookmark", "saved-link",
+        // 2026-12-01: a screenshot or photo saved from the phone's share sheet (`saved_images`).
+        "saved-image",
         "instagram-saved", "youtube-playlist", "pinterest", "reddit-saved", "reddit",
         "x-bookmarks", "x-likes", "x-reposts", "x", "linkedin-saved", "tiktok-saved", "tiktok-history", "unknown",
         // G71 (2026-10-16): YouTube watch history — one episode per day (`watch_history.ORIGINS`).
@@ -177,6 +179,7 @@ enum OriginIconography {
         // stamp. It had no case at all, so it read as "Saved-link" — a
         // `.capitalized` id, visibly not a product name.
         case "saved-link": "Saved link"
+        case "saved-image": "Saved picture"
         case SourceCatalog.filesOrigin: Copy.Catalog.filesAndLinks
         // A page saved before origins were stamped, or from an uploaded link list (`source: url`, no origin):
         // its own word, never `"url".capitalized` ("Url", owner 2026-10-05).
@@ -277,6 +280,7 @@ enum OriginIconography {
         case "tiktok-history": "clock.arrow.circlepath"
         case "bookmark": "bookmark.fill"
         case "saved-link": "link"
+        case "saved-image": "photo"
         // `gemini-cli` ALONE: `codex`, `cursor` and `claude-desktop` are
         // already matched by the first case above, so this case never answered
         // `terminal` for them. `gemini-cli` is the one id here that is not
@@ -337,6 +341,7 @@ enum OriginIconography {
         // that row's origin, and R-L4's whole point is that one source is one
         // picture wherever it is drawn.
         case "saved-link": Color(hex: 0x8896FF)
+        case "saved-image": Color(hex: 0x8896FF)
         // ROR-118 round 5 - a folder wears the system folder's blue, so the Waiting list never mixes a grey glyph with full-colour marks.
         case "folder", "hex": Color(hex: 0x3B9AF2)
         // `gemini-cli` alone — see the same narrowing in `symbol` above.
