@@ -145,7 +145,7 @@ def _weights(conn, stems: list[str], saved_docs: dict[int, str]) -> tuple[dict[s
     """Each word's rarity over the saved items, and the documents holding it (a media page's title, aliases or
     description; a tab group's passages)."""
     bits = search_index.ROW_BITS
-    n = max(1, int(conn.execute("SELECT count(*) FROM med").fetchone()[0]) + len(saved_docs))
+    n = max(1, search_index.row_count(conn, "med") + len(saved_docs))
     weights: dict[str, float] = {}
     rows: dict[str, set[int]] = {}
     for s in stems:
@@ -182,14 +182,31 @@ def find(memory_path: Path, text: str, *, k: int = 3, min_shared: int = 2,
         return []
 
 
+#: The saved tab groups with no page, per index file and generation (ruling 86 (a), 2026-12-01): a ``LIKE`` over every
+#: document's metadata took ~150 ms on a fresh connection to the owner-sized index, on every prompt.
+_SAVED_DOCS: dict[str, tuple[str | None, dict[int, str]]] = {}
+
+
+def _saved_no_page(conn) -> dict[int, str]:
+    generation = search_index.generation_of(conn)
+    try:
+        path = str(next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "") or "")
+    except Exception:  # noqa: BLE001
+        path = ""
+    hit = _SAVED_DOCS.get(path)
+    if path and generation is not None and hit is not None and hit[0] == generation:
+        return dict(hit[1])
+    docs = {int(doc_id): str(ref) for doc_id, ref, _meta in conn.execute(
+        """SELECT id, ref, meta FROM docs WHERE kind = 'episode' AND meta LIKE '%"saved_no_page": true%'""")}
+    if path and generation is not None:
+        _SAVED_DOCS[path] = (generation, docs)
+    return dict(docs)
+
+
 def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, exclude: frozenset[str],
           episodes: bool) -> list[Hit]:
     conn = reader.conn
-    saved_docs: dict[int, str] = {}
-    if episodes:
-        for doc_id, ref, meta in conn.execute(
-                """SELECT id, ref, meta FROM docs WHERE kind = 'episode' AND meta LIKE '%"saved_no_page": true%'"""):
-            saved_docs[int(doc_id)] = str(ref)
+    saved_docs: dict[int, str] = _saved_no_page(conn) if episodes else {}
     weights, rows = _weights(conn, stems, saved_docs)
     if len(weights) < min_shared:
         return []

@@ -1160,7 +1160,7 @@ def rare_word_conversations(memory_path: Path, query: str, k: int) -> list[tuple
         bits = search_index.ROW_BITS
         with search_index.Reader(memory_path) as reader:
             conn = reader.conn
-            n = int(conn.execute("SELECT count(*) FROM pas").fetchone()[0])
+            n = search_index.row_count(conn, "pas")
             weights: dict[str, float] = {}
             rows: dict[str, set[int]] = {}
             # One row past "common" is enough to know; a small bank has no common word (a share of 40 passages is 2).
@@ -1243,7 +1243,7 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
             if not unread:
                 return []
             conn = reader.conn
-            n = int(conn.execute("SELECT count(*) FROM pas").fetchone()[0])
+            n = search_index.row_count(conn, "pas")
             cap = min(RECALL_DF_CAP, int(max(UNREAD_COMMON_SHARE * n, RECALL_COMMON_FLOOR)) + 1)
             weights: dict[str, float] = {}
             docs_of: dict[str, set[int]] = {}

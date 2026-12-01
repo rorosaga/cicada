@@ -550,7 +550,7 @@ def _topic_weights(reader: "search_index.Reader", stems: list[str]) -> tuple[dic
     :data:`TOPIC_COMMON_SHARE` of the claims weighs nothing and finds nothing."""
     import math
 
-    n = int(reader.conn.execute("SELECT count(*) FROM clm").fetchone()[0])
+    n = search_index.row_count(reader.conn, "clm")
     weights: dict[str, float] = {}
     rows: dict[str, set[int]] = {}
     if not n:
@@ -1217,8 +1217,10 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
                                          events={"last_prompt_at": start, **workspace_event},
                                          deadline=_slice(deadline, REGISTRY_SLICE_S))
-    note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
-                          session_id=session_id)
+    # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
+    with search_index.serving_as_is():
+        note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
+                              session_id=session_id)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
 
