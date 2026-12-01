@@ -2752,7 +2752,11 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   **Related** list items are `RelatedCard`s (picture, the page's name, the words after the dash); the tab bar's
   scroll view fades what has scrolled under it over 16 pt (`fadedTopEdge`; nothing at rest, so a page's first line is whole). A page whose prose cites nothing yet draws its beliefs as one paragraph of sentences
   (`PageBeliefSentences`): an inference worded "It seems that …", an ended one "(until March 2025)"; past twelve, "N
-  more in Perspectives". **Gone from the page:** the beliefs list, *Where this came from*, the person's *How you know*
+  more in Perspectives". **Older facts (ruling 94 (d), §9 2026-12-01):** a fact that has faded closes the article in one
+  paragraph under an "Older" label before References (`PageOlderFacts`, the `.faded` paragraph style: body size, tertiary
+  ink), each sentence with its sources' marks; from the flagged `beliefs` of a page whose prose cites nothing, or from
+  `older` on a page whose prose cites. Never closed, hidden or folded. Its marks' popover ends with *Keep this fact*
+  (`KeepFactButton`), which re-reads the page so the fact leaves Older. **Gone from the page:** the beliefs list, *Where this came from*, the person's *How you know*
   and *What's happening*, the facts strip, *Details* and the empty *Looks* fold; *How it fades*, *Add a link* and *Add
   a look…* live in the header's "…" menu. **One request on open:** the card no longer reads `/sources`, `/provenance`
   or a person's fact claims when it opens — `/provenance` is read when History, Perspectives or Timeline opens — and
