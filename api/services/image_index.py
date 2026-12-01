@@ -13,6 +13,8 @@ cosine.
 * ``capture`` — the newest in-bank thumbnail of a saved site's captures (``site_captures``; a capture that showed the
   person's own account keeps its thumbnail outside the bank and is not indexed);
 * ``preview`` — a saved link's, video's or paper's stored preview (``media_preview``, outside every bank);
+* ``saved`` — a screenshot or photo the person saved from their phone (``saved_images``): the preview the phone made,
+  else the picture as sent, both outside every bank;
 * ``still`` — a YouTube video's stored still, for a saved video page or a watched day (``media_preview``'s
   ``watched/`` store, outside every bank). A still is YouTube's own picture for the id, never a frame: Cicada never
   downloads a video or derives a stream (G162). A watched day's still is indexed, never read by a model that writes
@@ -91,7 +93,7 @@ def recipe() -> str | None:
 class Picture:
     """One picture Cicada holds, and where it came from (all ids, never a path, on the wire)."""
     key: str                       # "<source>:<id>", the row's stable key
-    source: str                    # look | capture | preview | still | frame | photo
+    source: str                    # look | capture | preview | still | frame | photo | saved
     path: Path
     title: str = ""
     entity_id: str | None = None
@@ -216,12 +218,31 @@ def _watched(memory_path: Path, have: set[str]) -> list[Picture]:
     return list(best.values())
 
 
+def _saved(memory_path: Path) -> list[Picture]:
+    """Pictures the person saved from their phone, by their save's episode (``saved_images``)."""
+    from api.services import bank_index, saved_images
+
+    out = []
+    for f in bank_index.files(Path(memory_path), "episodes"):
+        fm = f.frontmatter or {}
+        if not saved_images.is_saved_image(fm) or fm.get("source_deleted_at"):
+            continue
+        path = saved_images.stored_preview(memory_path, fm) or saved_images.stored_original(memory_path, fm)
+        if path is None:
+            continue
+        out.append(Picture(f"saved:{f.stem}", "saved", path, title=str(fm.get("title") or "A saved picture"),
+                           episode_id=f.stem, day=str(fm.get("saved_at") or fm.get("timestamp") or "")[:10] or None,
+                           thumb=saved_images.picture_path(f.stem)))
+    return out
+
+
 def sources(memory_path) -> list[Picture]:
     """Every picture this bank's records point at that is on this Mac now, one per key."""
     memory_path = Path(memory_path)
     media, names = _media(memory_path)
     pictures = [*_looks(memory_path), *_captures(memory_path, names), *media]
     pictures += _watched(memory_path, {p.key for p in pictures})
+    pictures += _saved(memory_path)
     from api.services import media_files
 
     pictures += media_files.pictures(memory_path)   # frames kept from videos the person added (meaning index 2)

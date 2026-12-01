@@ -132,6 +132,8 @@ def _field(content: str, name: str) -> str | None:
 def author(episode: dict, content: str) -> str | None:
     """Who the item's words are: the save's channel (the post's author, a video's channel), else its site, else its
     link's host, else the door it came through (a tab group names no single site). ``None`` when the record names none."""
+    if str(episode.get("origin") or "") == "saved-image":
+        return "picture"   # a saved picture's text is the picture's: a chat's people, a post's author, a page's site
     for label in (_field(content, "Channel"), _field(content, "Site")):
         if label:
             return label
@@ -155,6 +157,8 @@ def note(episode: dict, content: str) -> str | None:
     never the item's (the model sees the chunk and these notes, never the frontmatter)."""
     if not applies(episode):
         return None
+    if str(episode.get("origin") or "") == "saved-image":
+        return _picture_note(content)
     who = author(episode, content)
     by = f", written by {who}" if who else ""
     own = ""
@@ -166,6 +170,20 @@ def note(episode: dict, content: str) -> str | None:
             f"\"the user\" in it is not the person.{own} Nothing more is known of why the person kept it. Take "
             "only what it is about and what it says about the things it names; say nothing about the person. "
             f"Name at most {MAX_ENTITIES} entities, and ask the person nothing.]\n\n")
+
+
+def _picture_note(content: str) -> str:
+    """The source note for a picture the person saved (``saved_images``): whose each part is."""
+    own = ""
+    if person_ranges(content):
+        own = (' The sections headed "## Why it was saved" and "## User note" are the person\'s own words about why they '
+               "kept it.")
+    return ("[Source: a picture the person saved (a screenshot or a photo). The section \"## Text in the picture\" is "
+            "the text read from the picture: it may be other people's messages in a chat, a post's author or a page, "
+            "and it is never the person's own words, even where it says \"I\", \"me\" or \"my\"; a name at the top of a "
+            f"chat is the other side of that chat, not the person.{own} Take only what the picture is about and what "
+            f"it says about the things it names; say nothing about the person beyond their own sections. Name at most "
+            f"{MAX_ENTITIES} entities, and ask the person nothing.]\n\n")
 
 
 def observer_for(item: dict, episode: dict, content: str, ranges: list[tuple[int, int]] | None = None) -> str | None:

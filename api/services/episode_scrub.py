@@ -41,6 +41,7 @@ WRITERS = frozenset({
     "video_queue",  # G162: a release reason an agent wrote for a video it could not do
     "note",  # G212: a note a paired device sent (`/capture/note`)
     "file",  # G91: a photo or file a paired device sent (`/capture/file`) — its caption and name, a text file's words
+    "saved-image",  # 2026-12-01: a picture saved from a phone: the reason, the caption, the text read from the picture
     "saved-why",  # G191: the person's answer to "what made you save this?"
     "folder-reason",  # G221: the person's reason for a whole folder of a site's saves
     "apple-mail",  # G155: a ticked Mail account's messages, every sender
@@ -342,7 +343,8 @@ def record(writer: str, count: int, *, bank: str | None = None) -> None:
 
 #: The writers whose words are a texted conversation — where a phone number is a person's contact detail, never content
 #: to keep (2026-10-28, #502 review B2: a WhatsApp group's @mention is the member's number). Every chat source.
-PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats"})
+#: A saved picture is often a screenshot of a chat, so its text is scrubbed like one (``saved_images``).
+PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats", "saved-image"})
 
 # What counts as a phone number, chosen to leave years, prices, dates, times, versions, ids and IP addresses alone:
 #  1. ``+`` then 7–15 digits with optional space, hyphen, dot or bracket separators — the international form (E.164 is

@@ -278,11 +278,11 @@ async def _write_saved_source(memory_path, item, prepared, request, why=None) ->
             logger.warning(f"Save reason commit failed: {type(e).__name__}: {e}")
 
     if result.status == "created":
-        message = "Saved — it joins the graph after the next Sleep cycle"
+        message = "Saved for the next Sleep"
     elif reason is not None:
-        message = "Already saved — your reason was kept"
+        message = "Already saved. Your reason was kept"
     else:
-        message = "Already saved — your note was kept" if note_episode_id else "Already saved"
+        message = "Already saved. Your note was kept" if note_episode_id else "Already saved"
     return SourceSaveResponse(
         saved_why=SavedWhyRecord.model_validate(reason["saved_why"]) if reason is not None else None,
         status=result.status,

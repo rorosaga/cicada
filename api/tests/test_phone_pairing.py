@@ -223,7 +223,7 @@ def test_a_link_saved_from_the_phone_carries_its_reason(server, monkeypatch):
     before = set(_episodes(memory))
     later = client.post("/sources/save", json={"url": body["url"], "why": {"text": "also for beta"}},
                         headers={**_auth(token), "Idempotency-Key": "phone-item-why-2"})
-    assert later.status_code == 200 and later.json()["message"] == "Already saved — your reason was kept"
+    assert later.status_code == 200 and later.json()["message"] == "Already saved. Your reason was kept"
     assert set(_episodes(memory)) == before
     assert len(markdown_parser.parse(episode).frontmatter["saved_why_earlier"]) == 1
     # A reason of taps alone leaves a note a note (the phone sends words past the reason's cap that way).

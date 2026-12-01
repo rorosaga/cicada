@@ -174,6 +174,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("device-notes", "Notes from your devices", "import", "note", ("note",), None),
     # G91 (ruling 38): a photo or file sent to `/capture/file` by a device that is not a capture-only phone (`phone`).
     SourceSpec("device-files", "Files from your devices", "import", "note", ("device-file",), None),
+    # 2026-12-01: a screenshot or photo saved from the phone's share sheet with a reason (`saved_images`).
+    SourceSpec("saved-images", "Saved pictures", "import", "phone", ("saved-image",), None),
 )
 #: Sources v3 (owner 2026-10-19): "where did my stuff come from" — the sources whose items the person saved on purpose
 #: (a bookmark, a saved post, a pin, a Watch later, a link they pasted) are `saved`; everything Cicada captures on its
@@ -182,7 +184,7 @@ CATALOG: tuple[SourceSpec, ...] = (
 SAVED_SOURCES = frozenset({
     "chrome-bookmarks", "safari-bookmarks", "brave-bookmarks", "vivaldi-bookmarks", "comet-bookmarks", "dia-bookmarks",
     "pinterest", "reddit", "x", "instagram", "youtube", "linkedin", "tiktok", "files", "spotify", "github",
-    "substack", "goodreads",
+    "substack", "goodreads", "saved-images",
 })
 INTENTS = ("saved", "captured")
 #: Folded into `/sources/overview`'s ETag: bump it when the body changes for the same bank files (v3: `intent`;
@@ -193,7 +195,7 @@ INTENTS = ("saved", "captured")
 #: v14: Substack's saves and reading days, G89; v15: Telegram chats labelled "Telegram", the bot feed
 #: "Telegram bot", 2026-11-04; v16: Apple Books, Goodreads and book scans, the Reading kind, G39/G233; v17: `kept`,
 #: ruling 62; v18: the publications followed, on their own row out of RSS's, G89; v19: a recorder's meeting folder
-#: carries the recorder's mark, 2026-11-23).
+#: carries the recorder's mark, 2026-11-23). A new catalog row whose items are new files needs no new shape (Saved pictures, 2026-12-01).
 #: Ruling 80 added `keptPerNight` and changed `kept` to the pile of older saves not read yet with no new shape: the name
 #: is another client's to read.
 SHAPE = "overview-v19"

@@ -105,10 +105,37 @@ def _author(platform: str | None, fields: dict[str, str], page: dict) -> str | N
     return author
 
 
+def _picture(memory_path: Path, episode_id: str, fm: dict, sections: dict[str, str], with_reason: bool) -> dict:
+    """A picture saved from the phone (``saved_images``) as a card: the picture, the person's reason, the text read
+    from it. ``platform`` is ``picture``; it has no link."""
+    from api.services import saved_images
+
+    reason = reason_at = None
+    if with_reason:
+        got = saved_why.reason_of(memory_path, [episode_id])
+        if got is not None and got.text:
+            reason, reason_at = got.text, (got.at or None)
+    shown = saved_images.stored_preview(memory_path, fm) or saved_images.stored_original(memory_path, fm)
+    return {
+        "platform": "picture", "url": None, "placeholder": False, "author": None, "context": [],
+        "posted": None, "title": None,
+        "text": sections.get(saved_images.TEXT_HEADING.removeprefix("## ").lower(), ""),
+        "reason": reason, "reason_at": reason_at, "reason_inherited": False,
+        "note": sections.get("user note") or None, "folder": None,
+        "saved": str(fm.get("saved_at") or "").strip() or None, "site": None,
+        "preview": saved_images.picture_path(episode_id) if shown is not None else None,
+        "media_entity_id": None,
+    }
+
+
 def of(memory_path: Path, episode_id: str, fm: dict, body: str, *, with_reason: bool = True) -> dict | None:
-    """The post card's parts for a save's episode, or None for anything that is not a saved link."""
+    """The post card's parts for a save's episode, or None for anything that is not a saved link or picture."""
+    from api.services import saved_images
+
     fm = fm or {}
     fields, sections = _parse(body)
+    if saved_images.is_saved_image(fm):
+        return _picture(memory_path, episode_id, fm, sections, with_reason)
     raw_url = str(fm.get("url") or fields.get("url") or "").strip()
     if not raw_url:
         return None

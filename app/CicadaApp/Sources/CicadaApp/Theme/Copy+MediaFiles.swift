@@ -38,6 +38,7 @@ extension Copy {
     /// A frame row's detail line in the find palette.
     static let findFrameDetail = "a frame of a video you added"
     static let findPhotoDetail = "a photo you added"
+    static let findSavedPictureDetail = "a picture you saved"
     // MARK: The viewer (ROR-117) — DR-59: a sentence at most, plain verbs.
     static let mediaFilesTitle = "Added files"
     static let mediaListEmpty = "Nothing added yet."

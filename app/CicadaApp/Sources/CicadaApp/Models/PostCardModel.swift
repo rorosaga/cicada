@@ -90,12 +90,18 @@ struct PostPlatform: Equatable {
         case "github": return .init(key: key, name: "GitHub", noun: "repository", openTitle: "Open on GitHub", walled: false)
         case "youtube": return .init(key: key, name: "YouTube", noun: "video", openTitle: "Watch on YouTube", walled: false)
         case "medium": return .init(key: key, name: "Medium", noun: "story", openTitle: "Read on Medium", walled: false)
+        // A screenshot or photo saved from the phone: no site, no link, the picture itself is the post.
+        case "picture": return .init(key: key, name: "", noun: "picture", openTitle: "", walled: false)
         default: return .init(key: raw ?? "", name: "", noun: "page", openTitle: "Open page", walled: false)
         }
     }
 
+    /// A picture saved from the phone: drawn as the picture with its reason, with no author, site or link.
+    var isPicture: Bool { key == "picture" }
+
     /// The Reader's header for a post: "LinkedIn post", "Pin on Pinterest", else "Saved page".
     var headerTitle: String {
+        if isPicture { return Copy.PostCard.savedPicture }
         guard !name.isEmpty else { return Copy.PostCard.savedPage }
         switch noun {
         case "pin": return "Pin on \(name)"

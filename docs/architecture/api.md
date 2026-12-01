@@ -291,8 +291,15 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   MAX_BYTES`; `request_limits` refuses a declared body past 26 MB before it is spooled), empty is 400. Images are kept
   exactly as sent, HEIC included: the server keeps no image library, a headless Linux host has no `sips`, and a
   re-encode would lose the person's original for nothing capture needs.
+  - **A picture is a save (2026-12-01, `saved_images`):** an image's episode is `origin: saved-image` with sections, not
+    a turn (`capture-and-sleep.md`, "A picture saved from the phone"). It also takes `why` (JSON `{reasons?, text?,
+    at?}`, the link save's reason; 422 when out of shape), `text` (the words the phone read from it, the picture's),
+    `text_by` and `preview` (a JPEG ≤ 1600 px a side and ≤ 600 KB, kept as `<sha256>.preview.jpg` beside the bytes; 422
+    otherwise), and answers `message`. `GET /capture/pictures/{episode}` serves the preview, else the picture
+    (`?full=true`: the picture as sent), read from the episode's record, never a path a request names; not a capture
+    route, so a capture-only phone token gets 403. A PDF or a text file is as below.
   - **Where the bytes live:** outside every bank and git repo, `$CICADA_HOME/files/<bank>/<sha256>.<ext>` (0700/0600,
-    content-addressed, written atomically before the episode), never served back. The rail is the one site captures
+    content-addressed, written atomically before the episode), never served back but a saved picture's (below). The rail is the one site captures
     and Messages photos keep: pixels the scrub cannot clean never enter the bank, so **no thumbnail in the bank either**
     (a site capture showing the person's account keeps even its thumbnail outside). A photo's EXIF stays with it.
   - **What the bank holds:** one episode through `episode_staging` (scrub, one id rule, queued for Sleep, `device`

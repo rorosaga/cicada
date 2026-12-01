@@ -51,6 +51,7 @@ enum FindServerRows {
         var rows: [FindRow] = []
         var conversationRow: [String: Int] = [:]
         var conversationHits: [String: Int] = [:]
+        var pictureRows: Set<String> = []
         for hit in response.results {
             switch hit.kind {
             case "entity":
@@ -96,6 +97,15 @@ enum FindServerRows {
                 // One row per conversation (the wire: "the palette does that
                 // grouping on conversationId"); its best passage is the first.
                 let key = hit.conversationId ?? hit.episodeId ?? hit.id
+                if let index = conversationRow[key], pictureRows.contains(key) {
+                    // A saved picture already found by what it shows: its words are the row's passage now.
+                    pictureRows.remove(key)
+                    if rows[index].snippet == nil, !hit.snippet.isEmpty {
+                        rows[index].snippet = hit.snippet
+                        rows[index].snippetRanges = hit.snippetOffsets
+                    }
+                    continue
+                }
                 conversationHits[key, default: 0] += 1
                 if let index = conversationRow[key] {
                     rows[index].detail = "\(UsageFormat.count(conversationHits[key] ?? 1)) matches"
@@ -109,7 +119,7 @@ enum FindServerRows {
                 rows.append(FindRow(key: FindRowKey(kind: .conversation, id: key), group: .conversations,
                                     title: hit.name, titleRanges: bold(hit.name),
                                     snippet: hit.snippet.isEmpty ? nil : hit.snippet, snippetRanges: hit.snippetOffsets,
-                                    mark: SavedLinkMarkModel.mark(hit).map(FindMark.savedLink)
+                                    mark: savedPictureMark(hit) ?? SavedLinkMarkModel.mark(hit).map(FindMark.savedLink)
                                         ?? .origin(hit.harness ?? hit.origin ?? "unknown"),
                                     trailing: date(hit.timestamp), speaker: speaker(hit.evidenceKind, origin: hit.origin), score: hit.score,
                                     destination: .conversation(target),
@@ -148,11 +158,33 @@ enum FindServerRows {
                                     mark: hit.thumbnail.map { .still(path: $0) } ?? .blank, score: hit.score,
                                     destination: .addedFile(id: fileId, at: hit.atSeconds),
                                     secondary: .revealAddedFile(id: fileId)))
+            case "image" where hit.imageSource == "saved":
+                // A picture saved from the phone, found by what it shows: its save's row, its own thumbnail as the
+                // mark. Found by its words too, it is the same one row (the conversation's key).
+                guard let episode = hit.episodeId else { continue }
+                if conversationRow[episode] != nil { continue }
+                conversationRow[episode] = rows.count
+                pictureRows.insert(episode)
+                let target = ConversationTarget(span: ReaderSpan(doc: episode, start: nil, end: nil, hash: nil, claimId: nil),
+                                                conversationId: nil, harness: nil, origin: "saved-image", title: hit.name)
+                rows.append(FindRow(key: FindRowKey(kind: .conversation, id: episode), group: .conversations,
+                                    title: hit.name, titleRanges: bold(hit.name), detail: Copy.findSavedPictureDetail,
+                                    mark: hit.thumbnail.map { .still(path: $0) } ?? .blank,
+                                    trailing: date(hit.timestamp), score: hit.score,
+                                    destination: .conversation(target)))
             default:
                 continue
             }
         }
         return rows
+    }
+
+    /// A saved picture's conversation row draws the picture itself (`/capture/pictures/<episode>`).
+    static func savedPictureMark(_ hit: MemorySearchHit) -> FindMark? {
+        guard hit.origin == "saved-image", let episode = hit.episodeId ?? Optional(hit.id), episode.hasPrefix("ep_") else {
+            return nil
+        }
+        return .still(path: "/capture/pictures/\(episode)")
     }
 
     /// R-SU15 — per group, what the header and "Show all" may claim.
@@ -191,7 +223,8 @@ enum FindServerRows {
         switch kind ?? "" {
         case "user": return "You said"
         case "assistant": return "Agent replied"
-        case "page": return "From page"
+        // A saved picture's words were read from the picture: never the person's, and no page of anyone's.
+        case "page": return origin == "saved-image" ? "In the picture" : "From page"
         case "reasoning": return "Inferred"
         default: return nil
         }

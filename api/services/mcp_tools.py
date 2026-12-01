@@ -3064,7 +3064,8 @@ def _is_bare_save(memory_path: Path, episode_id: str) -> bool:
 
 _PICTURE_FROM = {"look": "a look you saved", "capture": "a screenshot of the saved site",
                  "preview": "the saved link's own picture", "still": "the video's still",
-                 "frame": "a frame of a video you added", "photo": "a photo you added"}
+                 "frame": "a frame of a video you added", "photo": "a photo you added",
+                 "saved": "a picture saved from the phone"}
 
 
 def _picture_lines(memory_path: Path, query: str, more_call) -> list[str]:
@@ -3092,6 +3093,8 @@ def _picture_lines(memory_path: Path, query: str, more_call) -> list[str]:
             where += f", at {media_files.clock(meta['at'])}"
         elif meta.get("day"):
             where += f", {meta['day']}"
+        if meta.get("source") == "saved" and meta.get("episode_id"):
+            where += f", conversation `{meta['episode_id']}`"
         page = meta.get("entity_id")
         tail = f" — page `{page}`" + (f", {more_call(page)}" if more_call else "") if page else ""
         lines.append(f"- {str(meta.get('title') or 'A picture')[:RECALL_HOP_CHARS]} ({where}) · picture "
