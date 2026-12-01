@@ -129,7 +129,7 @@ final class PagesV2Tests: XCTestCase {
                        "9 conversations and 2 web pages in all")
         XCTAssertEqual(PageWords.closing(.init(total: 1, conversations: 1)), "1 conversation in all")
         XCTAssertEqual(PageWords.closingLine(.init(total: 2, conversations: 2)),
-                       "2 conversations in all · who wrote each change is in History")
+                       "2 conversations in all")
         XCTAssertNil(PageWords.closingLine(.init()))
     }
 

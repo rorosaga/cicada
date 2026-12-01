@@ -134,11 +134,12 @@ enum PageWords {
         return Copy.Pages.inAll(parts)
     }
 
-    /// References' closing line with its pointer to History: "9 conversations and 2 web pages in all · who wrote each
-    /// change is in History". Nil when the page cites nothing. Every count in it went through `UsageFormat` (R-S18).
+    /// References' closing line: "9 conversations and 2 web pages in all". Nil when the page cites nothing. Every count
+    /// in it went through `UsageFormat` (R-S18). Who wrote each change is the History link's own hover, above the cards,
+    /// and the History tab's: the line no longer says it a third time (say it once, 2026-12-01).
     static func closingLine(_ c: PageBlocks.Citations) -> String? {
         let counts = closing(c)
-        return counts.isEmpty ? nil : [counts, Copy.Pages.whoWroteIt].joined(separator: " · ")
+        return counts.isEmpty ? nil : counts
     }
 
     // MARK: Belief sentences (DR-80)
