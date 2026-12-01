@@ -182,14 +182,24 @@ async def resolve_and_prune(
 
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
 
-    # Ruling 85: the Writer's light tier, measured for the nights the person armed and otherwise absent. The run's own
-    # write above is never changed by it; what the light model writes is checked and thrown away (`writer_tier`).
-    shadow = writer_tier.Shadow.start(settings, existing_by_id, existing)
-    if shadow is not None:
-        shadow.note(resolved, _change_source_episodes)
+    # Ruling 85a: the Writer's light tier writes a page only saves touched on the light model, checked by code and
+    # redone on the main model when it fails (`writer_tier.Live`). With it off, a night the person armed measures it in
+    # shadow instead: the main model's write is the page's, the light one is checked and thrown away.
+    live = writer_tier.Live.start(settings, existing_by_id, existing)
+    shadow = None if live is not None else writer_tier.Shadow.start(settings, existing_by_id, existing)
+    for tiering in (live, shadow):
+        if tiering is not None:
+            tiering.note(resolved, _change_source_episodes)
 
     async def write(job: dict):
-        synthesized = await _decide_page(job, settings, cycle_day)
+        if live is not None:
+            synthesized = await live.write(
+                job, sources=_change_source_episodes(job["change"]),
+                write_main=lambda: _decide_page(job, settings, cycle_day),
+                write_light=lambda light: _decide_page(job, light, cycle_day, stage=writer_tier.STAGE),
+                compose=lambda result: _composed(job, result, existing_by_id))
+        else:
+            synthesized = await _decide_page(job, settings, cycle_day)
         if shadow is not None and not job.get("no_rewrite") and not (cancel_check is not None and cancel_check()):
             await shadow.compare(
                 job, synthesized, sources=_change_source_episodes(job["change"]),
@@ -200,8 +210,9 @@ async def resolve_and_prune(
         return synthesized
 
     decided = await _overlap_pages(jobs, write, concurrency=concurrency, cancel_check=cancel_check)
-    if shadow is not None:
-        shadow.close()
+    for tiering in (live, shadow):
+        if tiering is not None:
+            tiering.close()
     # The contradiction checks, `CONTRADICTION_BATCH` pages a call, the pages in their order (2026-10-20): each
     # page's check reads only its page as it was before the stage and its own update, never a write, so it waits
     # for no synthesis; a group is a function of the jobs' order alone, so every concurrency asks the same calls.

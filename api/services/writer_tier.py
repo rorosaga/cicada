@@ -10,7 +10,11 @@ A light rewrite is checked by code against the page before it (:func:`check`): e
 page held is still there, and the page was not cut below a set share of its length. One that fails is to be redone on
 the person's model.
 
-**Nothing here is on.** This module only runs in shadow, for the nights the person armed (:func:`arm`): every page is
+**On since ruling 85a (owner 2026-12-01, after the night of 2026-11-30 measured it):** :class:`Live` writes a page the
+rule makes light on the light model, checks it, and has the main model write it again when the check fails; the run's
+detail counts both (``sleep_runs.note_writer``). ``Settings.sleep_writer_light_tier`` is an operator's off switch.
+
+**The shadow** measured it first, for the nights the person armed (:func:`arm`; never while the tier is on): every page is
 still written by the person's model exactly as before, and for a page the rule would hand to the light model the same
 write is also made on the light model, composed the way Stage 5 composes it, checked, and thrown away. What is kept is
 one row per page **outside the bank** (``$CICADA_HOME/sleep/<bank>/writer-shadow.jsonl``): page ids, counts and enums,
@@ -314,8 +318,9 @@ def _run_id() -> str | None:
     return sleep_drain.drain_id_for(cycle_id) or cycle_id or None
 
 
-class Shadow:
-    """One Stage 3's shadow: built before the pages are written, asked once per page after its real write."""
+class _RunPages:
+    """What one Stage 3 batch knows to tier its pages: the light engine copy and its model, the owner's page and the
+    pages a conversation reached in the run so far (shared by the run's batches, ``_TOUCHED``)."""
 
     def __init__(self, settings, existing_by_id: dict, *, run_id: str, owner_id: str | None):
         self.settings = settings
@@ -326,7 +331,6 @@ class Shadow:
         self.memory_path = getattr(settings, "memory_path", None)
         self.main_model = model_of(settings, "merge")
         self.light_model, self.why_not = light_model(settings, self.light)
-        self.calls = _calls_made(self.memory_path, run_id)   # a night's cap spans its batches (each a Shadow)
         key = f"{memory_path_key(self.memory_path)}|{run_id}"
         with _LOCK:
             if key not in _TOUCHED:
@@ -335,6 +339,128 @@ class Shadow:
                 _TOUCHED[key] = set()
             self.touched = _TOUCHED[key]
         self.later: set[str] = set()
+
+    def _page(self, job: dict) -> tuple[dict, dict, str]:
+        change = job["change"]
+        page = self.existing.get(change["id"]) or {}
+        return change, page.get("frontmatter") or {}, page.get("body") or job.get("existing_body") or ""
+
+    def note(self, changes, sources_of) -> None:
+        """Before the batch's pages are written: every page a change of this batch reaches from anything but a save is
+        the person's model's for the rest of the run, whether or not this batch rewrites it."""
+        try:
+            for change in changes:
+                if sources_are_saves(sources_of(change), self.memory_path) != "saves_only":
+                    with _LOCK:
+                        self.later.add(change["id"])
+        except Exception as exc:  # noqa: BLE001
+            logger.info(f"Writer tier: the batch's pages were not noted ({type(exc).__name__})")
+
+    def tier_of(self, job: dict, sources: list[str]) -> tuple[str, str]:
+        change, fm, body = self._page(job)
+        with _LOCK:
+            touched = self.touched | self.later   # this batch's own conversations count too
+        return tier(entity_id=change["id"], entity_type=str(job.get("entity_type") or ""), frontmatter=fm, body=body,
+                    sources=sources, memory_path=self.memory_path, owner_id=self.owner_id, touched=touched)
+
+    def close(self) -> None:
+        """After the batch's pages: what this batch's conversations touched counts from the next batch on."""
+        with _LOCK:
+            self.touched.update(self.later)
+
+
+class Live(_RunPages):
+    """The Writer's light tier, on (ruling 85a, owner 2026-12-01): a page :func:`tier` makes light is written on the
+    engine's light model, in the run's own scope and spending line, composed as Stage 5 would and checked
+    (:func:`check`); an answer that is not a page, fails the check or meets an error is written again on the main model,
+    and that write is the page's. Every other page is the main model's, as before. What a batch did is counted onto
+    its run's record (``sleep_runs.note_writer``): ids nowhere, counts only."""
+
+    def __init__(self, settings, existing_by_id: dict, *, run_id: str, owner_id: str | None):
+        super().__init__(settings, existing_by_id, run_id=run_id, owner_id=owner_id)
+        self.counts = {"light": 0, "main": 0, "redone": 0, "redone_why": {}}
+
+    @classmethod
+    def start(cls, settings, existing_by_id: dict, existing: list | None = None) -> "Live | None":
+        """The batch's light tier, or ``None`` (every page the main model's): switched off, or no lighter model the
+        engine may use (:func:`light_model`). Anything that cannot be read is ``None`` too: the main model is the safe
+        side."""
+        try:
+            if not bool(getattr(settings, "sleep_writer_light_tier", True)):
+                return None
+            from api.services import owner_identity
+
+            memory_path = getattr(settings, "memory_path", None)
+            if memory_path is None:
+                return None
+            run_id = _run_id() or f"cycle-{os.getpid()}-{id(existing_by_id)}"
+            owner_id = owner_identity.owner_page_id(existing or list(existing_by_id.values()), Path(memory_path), settings)
+            live = cls(settings, existing_by_id, run_id=run_id, owner_id=owner_id)
+            if live.light_model is None:
+                logger.info(f"Writer tier: every page on the main model ({live.why_not})")
+                return None
+            return live
+        except Exception as exc:  # noqa: BLE001
+            logger.info(f"Writer tier: not started ({type(exc).__name__}); every page on the main model")
+            return None
+
+    def _count(self, key: str, why: str | None = None) -> None:
+        with _LOCK:
+            self.counts[key] += 1
+            if why:
+                self.counts["redone_why"][why] = self.counts["redone_why"].get(why, 0) + 1
+
+    async def write(self, job: dict, *, sources: list[str], write_main, write_light, compose):
+        """One page's write: ``write_main()`` and ``write_light(light_settings)`` make the call, ``compose(result)`` is
+        the body Stage 5 would write from a result. A page with no rewrite is left to ``write_main`` uncounted."""
+        if job.get("no_rewrite"):
+            return await write_main()
+        try:
+            which, _reason = self.tier_of(job, sources)
+        except Exception:  # noqa: BLE001 - a page that cannot be tiered is the main model's
+            which = MAIN
+        if which != LIGHT:
+            self._count("main")
+            return await write_main()
+        from api.services.claims import strip_claims_block
+
+        _change, _fm, body = self._page(job)
+        why = None
+        try:
+            light = await write_light(self.light)
+            if light is None:
+                why = "invalid"
+            elif not check(strip_claims_block(body or ""), compose(light))["ok"]:
+                why = "check"
+        except Exception as exc:  # noqa: BLE001 - the main model writes the page; a real limit stops it there too
+            logger.info(f"Writer tier: the light write failed ({type(exc).__name__}); the main model writes it")
+            why = "error"
+        if why:
+            self._count("redone", why)
+            return await write_main()
+        self._count("light")
+        return light
+
+    def close(self) -> None:
+        super().close()
+        with _LOCK:
+            counts = {**self.counts, "redone_why": dict(self.counts["redone_why"])}
+        if not (counts["light"] or counts["main"] or counts["redone"]):
+            return
+        try:
+            from api.services import sleep_runs
+
+            sleep_runs.note_writer(Path(self.memory_path), self.run_id, counts)
+        except Exception as exc:  # noqa: BLE001 - the record never fails a run
+            logger.info(f"Writer tier: the run's counts were not recorded ({type(exc).__name__})")
+
+
+class Shadow(_RunPages):
+    """One Stage 3's shadow: built before the pages are written, asked once per page after its real write."""
+
+    def __init__(self, settings, existing_by_id: dict, *, run_id: str, owner_id: str | None):
+        super().__init__(settings, existing_by_id, run_id=run_id, owner_id=owner_id)
+        self.calls = _calls_made(self.memory_path, run_id)   # a night's cap spans its batches (each a Shadow)
 
     @classmethod
     def start(cls, settings, existing_by_id: dict, existing: list | None = None) -> "Shadow | None":
@@ -354,34 +480,6 @@ class Shadow:
         except Exception as exc:  # noqa: BLE001
             logger.info(f"Writer shadow: not started ({type(exc).__name__})")
             return None
-
-    def _page(self, job: dict) -> tuple[dict, dict, str]:
-        change = job["change"]
-        page = self.existing.get(change["id"]) or {}
-        return change, page.get("frontmatter") or {}, page.get("body") or job.get("existing_body") or ""
-
-    def note(self, changes, sources_of) -> None:
-        """Before the batch's pages are written: every page a change of this batch reaches from anything but a save is
-        the person's model's for the rest of the run, whether or not this batch rewrites it."""
-        try:
-            for change in changes:
-                if sources_are_saves(sources_of(change), self.memory_path) != "saves_only":
-                    with _LOCK:
-                        self.later.add(change["id"])
-        except Exception as exc:  # noqa: BLE001
-            logger.info(f"Writer shadow: the batch's pages were not noted ({type(exc).__name__})")
-
-    def tier_of(self, job: dict, sources: list[str]) -> tuple[str, str]:
-        change, fm, body = self._page(job)
-        with _LOCK:
-            touched = self.touched | self.later   # this batch's own conversations count too
-        return tier(entity_id=change["id"], entity_type=str(job.get("entity_type") or ""), frontmatter=fm, body=body,
-                    sources=sources, memory_path=self.memory_path, owner_id=self.owner_id, touched=touched)
-
-    def close(self) -> None:
-        """After the batch's pages: what this batch's conversations touched counts from the next batch on."""
-        with _LOCK:
-            self.touched.update(self.later)
 
     async def compare(self, job: dict, written, *, sources: list[str], write_light, compose) -> None:
         """Record one page. ``written`` is the run's own result (already decided, untouched here); ``write_light`` makes

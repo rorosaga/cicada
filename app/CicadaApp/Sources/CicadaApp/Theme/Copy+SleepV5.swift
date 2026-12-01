@@ -494,6 +494,20 @@ extension Copy {
         static func pagesSummary(created: Int, ownerTouched: Bool?, _ locale: Locale = .autoupdatingCurrent) -> String {
             ownerTouched == true ? "\(newPages(created, locale)) and your own page." : "\(newPages(created, locale))."
         }
+        /// Ruling 85a — how the run's pages were written, or `nil` when none was. Pages only saves touched go to the
+        /// engine's lighter model; one that fails its check is written again by the main model, counted with it.
+        static func writerLine(light: Int, main: Int, redone: Int, _ locale: Locale = .autoupdatingCurrent) -> String? {
+            guard light + main + redone > 0 else { return nil }
+            let byMain = main + redone
+            var line = "Pages rewritten: \(count(light, locale)) by the lighter model, \(count(byMain, locale)) by the main model"
+            if redone > 0 {
+                line += " (\(count(redone, locale)) of them tried on the lighter model first and redone after its check)"
+            }
+            return line + "."
+        }
+        /// The writer line's help: what decides which model writes a page.
+        static let writerHelp = "Pages only saves touched are written by the lighter model and checked; a page that loses "
+            + "a fact, a link or a source on the way is written again by the main model. Every other page is the main model's."
         static let runLoading = "Loading the run…"
         static let runNotRecorded = "This run's detail was not recorded."
         /// A ledger stage in the page's own words; `nil` for one the page has no word for (never a guess).
@@ -501,7 +515,7 @@ extension Copy {
             switch stage {
             case "extraction": "Read"
             case "disambiguation", "dedup": "Sort"
-            case "conflict", "merge", "reconcile": "Decide"
+            case "conflict", "merge", "merge_light", "reconcile": "Decide"
             case "skills", "structural": "Notice"
             default: nil
             }

@@ -202,5 +202,6 @@
     ],
     "totalCostUsd": null,
     "totalEquivUsd": 0.15
-  }
+  },
+  "writer": null
 }

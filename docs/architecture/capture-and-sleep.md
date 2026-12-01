@@ -5348,7 +5348,7 @@ constraining the prose; git is the safety net, the claims and the dated timeline
     costs none. Offline (`page_quality --articles`, mechanical fake writer): article calls 5 → 9 over 3 batches, pages
     with an article 3 → 4 of 4, median words 219 → 238.5 (p90 258 → 293), no extracted fact lost; `page_articles`:
     18 → 19 calls (the 15-conversation page's create now written), the stub stays a stub.
-- **The Writer's light tier, measured before it is on (ruling 85, 2026-11-30; `writer_tier`).** Rewriting pages is
+- **The Writer's light tier, on since ruling 85a (owner 2026-12-01; measured first under ruling 85, 2026-11-30; `writer_tier`).** Rewriting pages is
   the largest part of a run's bill (53% of a week's key spend), and most pages a night of saves touches are pages
   nobody talked about. *The rule, by code* (`writer_tier.tier`): the person's model writes the owner's page, people,
   projects, a page holding words the person wrote or pinned (`has_human_prose`, a G198 correction), and any page whose
@@ -5356,8 +5356,16 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   new source of which is a save by its own shape (`history_index.shape`: `saved`, `list`; a save carrying the person's
   note is theirs) may go to the light model. Every doubt (no source, an unreadable one) is the person's model. *The
   check* (`writer_tier.check`): every `[[link]]`, address and listed record line the page held is still there, and a
-  page of 400 characters or more is not cut under 60% of its length. *Not on.* `api/scripts/writer_shadow.py arm --bank`
-  arms the next run (up to 7): every page is still written by the person's model exactly as before, and a page the rule
+  page of 400 characters or more is not cut under 60% of its length. *On* (`writer_tier.Live`, ruling 85a): a page the
+  rule makes light is written on the engine's light model (`in_short.small_tier`, stage `merge_light`) in the run's own
+  scope, so its calls count on the run's spending line and its throttles stop the run like any other; its answer is
+  composed as Stage 5 would and checked, and an answer that is not a page, fails the check or meets an error is written
+  again by the main model, whose write is the page's. No light model the engine may use (none lighter, one billed to
+  another key, one with no known price) means every page is the main model's, as before. Each batch adds its counts to
+  the run's record (`sleep_runs.note_writer`: `light`, `main`, `redone`, `redone_why`), shown on the run's detail
+  (`GET /sleep/runs/{id}` `writer`, one line in the app). `CICADA_SLEEP_WRITER_LIGHT_TIER=false` is an operator's off
+  switch, never a setting on screen. *The measurement that preceded it* (shadow; only while the tier is off):
+  `api/scripts/writer_shadow.py arm --bank` arms the next run (up to 7): every page is still written by the person's model exactly as before, and a page the rule
   makes light is also written on the engine's light model (`in_short.small_tier`; stage `merge_light`, a Writer stage
   no role choice routes), composed the way Stage 5 composes it (`_composed`), checked, and thrown away. The light call
   runs in a workload scope of its own (`writer-shadow:<run>`), so a throttle it meets trips no breaker of the run's, its
@@ -5367,7 +5375,7 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   id, type, tier and reason, both models, both checks, the article writer's own drops, and how much of the person's
   model's prose the light one shares (a number to read by, never a verdict); never a word of a page or an answer. A
   light write that fails or raises is a row naming the class, never the run's problem. `writer_shadow.py report`
-  prints the rows of the latest run and totals. Whether the light tier goes on is the owner's decision on that night.
+  prints the rows of the latest run and totals. *The night of 2026-11-30* (268 pages): 118 save-only; the light model never failed the check where the main model passed; two answers invalid; prose agreement 0.86; about $0.002 a page against about $0.034 on the main model.
 - **A hub's Related rolls up** (`entity_body.RELATED_MAX`, 60 linked pages; owner page 2026-10-14): `## Related` is a
   view of `graph_edges.yaml` rebuilt on every write, so on a page linking more pages than that, the block is **never
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker

@@ -1099,3 +1099,24 @@ final class SleepCatchUpRowTests: XCTestCase {
         XCTAssertNil(older.catchUpFor, "an older backend sends none")
     }
 }
+
+/// Ruling 85a — the run detail's `writer` block: which model wrote the run's pages.
+final class SleepV5WriterTests: XCTestCase {
+    func testWriterBlockDecodesAndReadsAsOneLine() throws {
+        let json = #"{"id":"sleep_x","writer":{"light":115,"main":150,"redone":3,"redoneWhy":{"check":2,"invalid":1}}}"#
+        let detail = try JSONDecoder().decode(SleepRunDetail.self, from: Data(json.utf8))
+        XCTAssertEqual(detail.writer, SleepRunDetail.Writer(light: 115, main: 150, redone: 3,
+                                                            redoneWhy: ["check": 2, "invalid": 1]))
+        let line = Copy.SleepV5.writerLine(light: 115, main: 150, redone: 3, Locale(identifier: "en_US"))
+        XCTAssertEqual(line, "Pages rewritten: 115 by the lighter model, 153 by the main model "
+                       + "(3 of them tried on the lighter model first and redone after its check).")
+    }
+
+    func testNoWriterBlockOrNoPagesSaysNothing() throws {
+        let detail = try JSONDecoder().decode(SleepRunDetail.self, from: Data(#"{"id":"sleep_x","writer":null}"#.utf8))
+        XCTAssertNil(detail.writer)
+        XCTAssertNil(Copy.SleepV5.writerLine(light: 0, main: 0, redone: 0))
+        XCTAssertEqual(Copy.SleepV5.writerLine(light: 0, main: 4, redone: 0, Locale(identifier: "en_US")),
+                       "Pages rewritten: 0 by the lighter model, 4 by the main model.")
+    }
+}

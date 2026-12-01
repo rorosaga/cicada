@@ -1,4 +1,4 @@
-"""The Writer's light tier: the rule, the check, and the shadow that measures it and changes nothing (ruling 85)."""
+"""The Writer's light tier: the rule, the check, the tier on (ruling 85a) and the shadow that measured it (ruling 85)."""
 from __future__ import annotations
 
 import asyncio
@@ -96,12 +96,12 @@ def test_the_light_tier_is_the_writers_and_no_choice_routes_it():
 
 # ------------------------------------------------------------------------------------------------- through Stage 3
 
-def _stage3(bank, monkeypatch, *, sources, page_type="tool", light_reply=None, arm=True, run_id="run-1"):
+def _stage3(bank, monkeypatch, *, sources, page_type="tool", light_reply=None, arm=True, run_id="run-1", live=False):
     """One update of one page through `resolve_and_prune` and `apply_changes`: the stages each call was made under,
     the page as written, and the shadow's rows."""
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
     settings = Settings(_env_file=None, page_articles_enabled=True, page_article_min_material=1,
-                        litellm_model="main-m", litellm_disambiguation_model="small-m")
+                        litellm_model="main-m", litellm_disambiguation_model="small-m", sleep_writer_light_tier=live)
     stages: list[str] = []
     real = providers.resolve_llm_fn
 
@@ -276,3 +276,89 @@ def test_the_call_cap_spans_the_runs_batches(bank, monkeypatch):
     shadow = writer_tier.Shadow(Settings(_env_file=None, memory_path=bank, llm_mode="agent"), {}, run_id="r",
                                 owner_id=None)
     assert shadow.calls == 2
+
+
+# ------------------------------------------------------------------------------------------- the tier on (ruling 85a)
+
+def _run_record(bank, run_id="run-1"):
+    from api.services import sleep_local, sleep_runs
+
+    sleep_local.write_json(sleep_runs._path(bank, create=True), {"runs": {run_id: {"id": run_id}}, "order": [run_id]})
+
+
+def _writer(bank, run_id="run-1"):
+    from api.services import sleep_runs
+
+    return sleep_runs.get(bank, run_id).get("writer")
+
+
+def test_on_a_save_only_page_is_written_by_the_light_model_alone(bank, monkeypatch):
+    _run_record(bank)
+
+    def other_words(text):
+        answer = _answer(text)
+        answer["summary"]["text"] = "alpha-project is a notes app whose first prototype was in January 2026."
+        return answer
+
+    stages, body, rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=other_words, arm=False, live=True)
+    assert stages == [writer_tier.STAGE], "one call, on the light model"
+    assert "notes app" in body, "the light model's page is the page"
+    assert rows == [], "no shadow while the tier is on"
+    assert _writer(bank) == {"light": 1, "main": 0, "redone": 0, "redone_why": {}}
+
+
+def test_on_the_main_model_writes_a_page_again_when_the_light_answer_is_invalid_or_fails(bank, monkeypatch):
+    _run_record(bank)
+
+    def invalid(_text):
+        return {"summary": {"text": "It is good now.", "from": []}}
+
+    stages, body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=invalid, arm=False, live=True)
+    assert stages == [writer_tier.STAGE, "merge"] and "first prototyped in January 2026" in body
+    stages, body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], light_reply=RuntimeError("boom"), arm=False,
+                                  live=True)
+    assert stages == [writer_tier.STAGE, "merge"] and "first prototyped in January 2026" in body
+    assert _writer(bank) == {"light": 0, "main": 0, "redone": 2, "redone_why": {"invalid": 2}}, "a failed call is no answer"
+
+
+def test_on_a_light_write_that_fails_the_check_is_redone_on_the_main_model(bank, monkeypatch):
+    _run_record(bank)
+    monkeypatch.setattr(writer_tier, "check", lambda before, after: {"ok": False, "why": ["lines_lost"]})
+    stages, body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], arm=False, live=True)
+    assert stages == [writer_tier.STAGE, "merge"]
+    assert _writer(bank)["redone_why"] == {"check": 1}
+
+
+def test_on_every_other_page_is_the_main_models_and_counted(bank, monkeypatch):
+    _run_record(bank)
+    stages, _body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare", "ep_chat"], arm=False, live=True)
+    assert stages == ["merge"]
+    stages, _body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], page_type="project", arm=False, live=True)
+    assert stages == ["merge"]
+    assert _writer(bank) == {"light": 0, "main": 2, "redone": 0, "redone_why": {}}
+
+
+def test_off_or_with_no_lighter_model_every_page_is_the_main_models(bank, monkeypatch):
+    stages, _body, _rows = _stage3(bank, monkeypatch, sources=["ep_bare"], arm=False, live=False)
+    assert stages == ["merge"]
+    settings = Settings(_env_file=None, memory_path=bank, litellm_model="main-m", litellm_disambiguation_model="")
+    assert writer_tier.Live.start(settings, {}) is None
+    assert Settings(_env_file=None).sleep_writer_light_tier is True, "on by default (ruling 85a)"
+
+
+def test_the_runs_writer_counts_add_up_over_batches_and_legs_and_reach_the_detail(bank):
+    from api.services import sleep_run_detail, sleep_runs
+
+    _run_record(bank)
+    sleep_runs.note_writer(bank, "run-1", {"light": 3, "main": 2, "redone": 1, "redone_why": {"check": 1}})
+    sleep_runs.note_writer(bank, "run-1", {"light": 1, "main": 0, "redone": 1, "redone_why": {"invalid": 1}})
+    sleep_runs.note_writer(bank, "no-such-run", {"light": 9})
+    assert _writer(bank) == {"light": 4, "main": 2, "redone": 2, "redone_why": {"check": 1, "invalid": 1}}
+    ds = SimpleNamespace(drain_id="run-1", owner_beliefs=None, started_by="schedule", frozen=1, filed=1, parked=[],
+                         skipped=0, committed_batches=1, batches=1, calls=1, elapsed_ms=lambda: 1, paused_ms=0,
+                         first_run=False)
+    sleep_runs.record_leg(bank, ds, state="finished")
+    assert _writer(bank)["light"] == 4, "a leg's summary keeps the counts"
+    detail = asyncio.run(sleep_run_detail.build(bank, "run-1"))
+    assert detail.writer.model_dump(by_alias=True) == {"light": 4, "main": 2, "redone": 2,
+                                                        "redoneWhy": {"check": 1, "invalid": 1}}
