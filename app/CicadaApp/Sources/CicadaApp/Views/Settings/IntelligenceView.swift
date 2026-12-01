@@ -238,9 +238,15 @@ struct OwnToolRow: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
             } else if tool.connected, canChoose {
                 TextButton(title: Copy.Intelligence.use, help: Copy.Intelligence.useHelp, inline: true, action: onUse)
+            } else if let command = Self.oneClickSignIn(tool) {
+                // Owner 2026-12-01 ("one click connect"): the tool's own sign-in, in a terminal, on one click — the
+                // tool signs the person in through its own page; Cicada never sees or holds the credential.
+                TextButton(title: Copy.Intelligence.signIn, inline: true) {
+                    TerminalLauncher.launch(command: command, cwd: nil)
+                }
             }
         } below: {
-            if let command = tool.stepCommand {
+            if let command = tool.stepCommand, Self.oneClickSignIn(tool) == nil {
                 CommandBox(command: command)
             }
         }
@@ -253,6 +259,14 @@ struct OwnToolRow: View {
         let pattern = #"\s*(?:—|-|,)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
         let cut = detail.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         return cut == detail ? detail : cut.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The sign-in line a click may run: only a signed-out, installed tool's own sign-in, and only a line the
+    /// launcher's gate passes (an install line, with its pipe, stays a line to paste).
+    static func oneClickSignIn(_ tool: SleepEngineCandidate) -> String? {
+        guard tool.available, !tool.connected, tool.nextCommand == nil, let command = tool.signIn,
+              TerminalLauncher.isSafeCommand(command) else { return nil }
+        return command
     }
 }
 

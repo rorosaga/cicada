@@ -27,8 +27,15 @@ Rails, each one a test in ``test_cli_engines.py``:
 5. **A plan limit is a pause.** Usage and rate-limit words map to ``EngineThrottled``, which trips the breaker and
    pauses the drain with the tool's own sentence.
 
-Antigravity is not here: Google's own FAQ says wrapping ``agy`` inside another application "is not supported under
-consumer plans", and Gemini CLI stopped serving personal Google sign-ins on 2026-06-18 (report, plan-engines).
+**Antigravity (ruling 91, 2026-12-01).** Google's Antigravity Additional Terms, clause 6 as rewritten on 2026-12-01,
+permit "running the unmodified Antigravity harness through its supported interfaces", naming "calling it as a tool or
+subagent from another harness" and "using the Antigravity CLI in headless mode"; its FAQ names ``agy -p``. They forbid
+using its credentials outside the official runtime, modifying or bypassing it, repurposing it "as a raw model proxy for
+an external agent loop or inference backend", and sharing or pooling entitlements. So Cicada runs the person's own
+``agy -p`` exactly as installed — every call a whole task with its instructions, never an endpoint and never another
+agent's turns relayed — configured only through ``--settings`` (a supported, never-saved session override): every tool
+denied, AI credits off, Google's own sign-in (never a Gemini key). Gemini CLI stays out: it stopped serving personal
+Google sign-ins on 2026-06-18.
 """
 from __future__ import annotations
 
@@ -107,7 +114,20 @@ GROK = EngineSpec(
                   "that key; if Grok reports a charged cost, Sleep stops."),
     flag_model="-m", explicit_model=True,
 )
-SPECS: dict[str, EngineSpec] = {s.mode: s for s in (CURSOR, OPENCODE, GROK)}
+#: Ruling 91 (2026-12-01): Google's Antigravity CLI on the person's own Google sign-in. Its quota is the Google AI plan
+#: they signed in with (or Antigravity's free quota); AI credits are paid overage, turned off for every call here.
+ANTIGRAVITY = EngineSpec(
+    mode="antigravity", label="antigravity-cli", connection="antigravity-plan", name="Antigravity",
+    plan_name="Antigravity plan",
+    binaries=("agy",),
+    install=("Install Antigravity's command line (curl -fsSL https://antigravity.google/cli/install.sh | bash), "
+             "then run `agy` once and sign in with Google."),
+    sign_in="agy",
+    install_command="curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    billing_note=("Runs on the Google plan you signed in to in Antigravity, within its own quota. Sleep turns AI "
+                  "credits off for its reads, so they never buy more."),
+)
+SPECS: dict[str, EngineSpec] = {s.mode: s for s in (CURSOR, OPENCODE, GROK, ANTIGRAVITY)}
 BY_LABEL: dict[str, EngineSpec] = {s.label: s for s in SPECS.values()}
 MODES: tuple[str, ...] = tuple(SPECS)
 
@@ -248,6 +268,18 @@ GROK_ENV = {
 }
 
 
+#: Ruling 91: Antigravity's per-call ``--settings`` (antigravity.google/docs/settings: "Settings for this session only,
+#: never saved"). Every tool action denied — deny beats ask and allow in every mode, so neither the person's own allow
+#: rules nor auto mode reach a file, a command, the web or an MCP tool; AI credits off (``useG1Credits``: overage past
+#: the plan's quota is paid); ``modelProvider`` empty, so a ``"gemini"`` the person set never sends the call to a
+#: Gemini API key; slash commands off, so a request that starts with ``/`` is never a command.
+ANTIGRAVITY_DENY = ("read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "command(*)", "mcp(*)")
+ANTIGRAVITY_SETTINGS = {
+    "useG1Credits": False, "modelProvider": "", "disableSlashCommands": True,
+    "permissions": {"allow": [], "ask": [], "deny": list(ANTIGRAVITY_DENY)},
+}
+
+
 def _opencode_config_dir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return Path(base) / "opencode"
@@ -324,6 +356,16 @@ def build_call(spec: EngineSpec, *, model: str, prompt: str, cwd: Path, binary: 
             argv += [spec.flag_model, model]
         argv += ["--file", str(prompt_path)]
         return argv, opencode_env(), None
+    if spec is ANTIGRAVITY:
+        if len(prompt.encode("utf-8")) > _ARG_LIMIT:
+            raise engine_errors.EngineFailed(
+                f"this request is too long for one Antigravity command line ({len(prompt)} characters)")
+        argv = [binary, "--output-format", "json", "--settings", json.dumps(ANTIGRAVITY_SETTINGS, separators=(",", ":")),
+                "--disable-slash-commands"]
+        if model:
+            argv += [spec.flag_model, model]
+        argv += ["-p", prompt]
+        return argv, {}, None
     # Grok
     prompt_path = cwd / "request.md"
     prompt_path.write_text(prompt, encoding="utf-8")
@@ -439,8 +481,30 @@ def parse_grok(stdout: str | None) -> ExecResult:
     return out
 
 
+def parse_antigravity(stdout: str | None) -> ExecResult:
+    """``agy -p --output-format json``: one envelope ``{"status", "response", "error"?, "usage": {"input_tokens",
+    "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"}}`` (antigravity.google/docs/cli/headless).
+    ``input_tokens`` includes the cache reads and ``output_tokens`` the thinking (the docs' totals add up only so). It
+    reports no model: the one asked for is what ran (``complete``), else none is said."""
+    out = ExecResult()
+    for obj in _json_objects(stdout):
+        if "status" not in obj:
+            continue
+        out.events += 1
+        usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
+        cached = int(usage.get("cache_read_tokens") or 0)
+        out.usage = {"input": max(0, int(usage.get("input_tokens") or 0) - cached),
+                     "output": int(usage.get("output_tokens") or 0), "cache_read": cached}
+        status_word = str(obj.get("status") or "")
+        if status_word == "SUCCESS" and isinstance(obj.get("response"), str):
+            out.text = obj["response"]
+        else:
+            out.failure = str(obj.get("error") or status_word or "failed")
+    return out
+
+
 PARSERS: dict[str, Callable[[str | None], ExecResult]] = {
-    "cursor": parse_cursor, "opencode": parse_opencode, "grok": parse_grok,
+    "cursor": parse_cursor, "opencode": parse_opencode, "grok": parse_grok, "antigravity": parse_antigravity,
 }
 
 
@@ -667,7 +731,7 @@ def probe_now(spec: EngineSpec, *, runner=None, timeout: float | None = None) ->
     """One status read: is the tool installed, signed in (on a plan), and which plan models it offers.
     Cursor: ``agent status`` and ``agent models``, side by side. OpenCode: ``opencode models`` — signed in to a plan
     when it lists a model on a plan provider. Grok: ``grok models`` (it refuses without a sign-in, with
-    ``XAI_API_KEY`` stripped), only xAI's built-in ``grok-…`` ids kept."""
+    ``XAI_API_KEY`` stripped), only xAI's built-in ``grok-…`` ids kept. Antigravity: ``agy models``."""
     timeout = PROBE_TIMEOUT_S if timeout is None else timeout
     run = runner or agent_engine._default_runner()
     binary = resolve_binary(spec)
@@ -696,6 +760,19 @@ def probe_now(spec: EngineSpec, *, runner=None, timeout: float | None = None) ->
         models = parse_model_lines(listing.stdout) if listing.rc == 0 else []
         return Status(True, True, "Signed in to Cursor.", models, time.time(),
                       drift=listing_drifted(listing.stdout, listing.rc, models))
+    if spec is ANTIGRAVITY:
+        # `agy models`: one `slug<TAB>label` line a model on stdout (its "Fetching…" line goes to stderr). Signed out,
+        # it lists nothing or refuses; either way the next step is Google's own sign-in, in `agy`.
+        listing = run([binary, "models"], stdin=None, timeout=timeout, cwd=None)
+        if listing.rc == 124:
+            return _hung(spec, timeout)
+        models = parse_model_lines(listing.stdout) if listing.rc == 0 else []
+        if listing_drifted(listing.stdout, listing.rc, models):
+            return Status(True, False, "Antigravity's model list changed shape, so Cicada couldn't read it.",
+                          as_of=time.time(), drift=True)
+        if listing.rc != 0 or not models or _signed_out(f"{listing.stdout}\n{listing.stderr}"):
+            return Status(True, False, f"Antigravity is signed out — run `{spec.sign_in}`.", as_of=time.time())
+        return Status(True, True, "Signed in to Antigravity.", models, time.time())
     listing = run([binary, "models"], stdin=None, timeout=timeout, cwd=None,
                   env_overrides=opencode_env() if spec is OPENCODE else dict(GROK_ENV))
     if listing.rc == 124:
@@ -829,7 +906,8 @@ def invalidate() -> None:
 
 
 #: Ruling 46: Auto's rungs past the two plans, in ladder order. Grok is never one (the acting owner's guard: not until
-#: a live sign-in shows what a subscription call reports).
+#: a live sign-in shows what a subscription call reports). Ruling 91 (owner, 2026-12-01): nor Antigravity, chosen only
+#: until the owner has run it for a week.
 AUTO_SPECS: tuple[EngineSpec, ...] = (CURSOR, OPENCODE)
 #: How long a cycle waits for a tool's status before Auto skips it for that run: one status command's own budget,
 #: plus a second for the thread to hand the answer back. The Sleep page never waits (``wait=0``).

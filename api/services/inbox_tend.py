@@ -2878,6 +2878,7 @@ _ENGINE_MODELS = {
     "cursor-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
     "opencode-cli": re.compile(r"[a-z0-9][a-z0-9._-]{0,40}/[a-z0-9][a-z0-9._:/-]{0,80}"),
     "grok-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
+    "antigravity-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
 }
 MAX_VETTED = 500
 _VETTED_ID = re.compile(r"inbox-[A-Za-z0-9_-]{1,96}")

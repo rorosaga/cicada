@@ -59,8 +59,9 @@ _ALSO_STRIPPED = ("CLAUDE_CODE_RETRY_WATCHDOG", "CODEX_HOME")
 #: G49/G50 — the plan engines that run the person's own Cursor, OpenCode and Grok sign-ins (``cli_engines``): a key in
 #: the environment would move Cursor off its login (cursor.com/docs/cli/reference/authentication), and an inline
 #: OpenCode config could loosen the deny-all permission Cicada sets for its own calls. (``XAI_API_KEY`` is already in
-#: ``MANAGED_KEY_ENV``.)
-CLI_ENGINE_OVERRIDE_ENV = ("CURSOR_API_KEY", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_PERMISSION")
+#: ``MANAGED_KEY_ENV``.) Ruling 91: a Google key never rides an Antigravity call either (``GEMINI_API_KEY`` is managed).
+CLI_ENGINE_OVERRIDE_ENV = ("CURSOR_API_KEY", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_PERMISSION",
+                           "GOOGLE_API_KEY")
 
 #: Ruling 47 tier 2 and G71: the tokens of the person's ingestion connectors (``api/services/connectors``). No engine
 #: child needs one, and a model with tools must never hold a key to the person's Notion, Readwise or Reddit; pinned to

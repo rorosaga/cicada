@@ -69,10 +69,12 @@ SLEEP_ENGINE_PREF_KEY = "sleep-engine"
 # same change that put it under ruling 4's guard (Task 4, SUBSCRIPTION_MODES).
 ENGINE_LABELS = {"agent": "claude-cli", "codex": "codex-cli", "local": "ollama", "byok": "litellm",
                  # G49/G50 — the person's own signed-in Cursor, OpenCode and Grok CLIs (`cli_engines`).
-                 "cursor": "cursor-cli", "opencode": "opencode-cli", "grok": "grok-cli"}
+                 "cursor": "cursor-cli", "opencode": "opencode-cli", "grok": "grok-cli",
+                 # Ruling 91 (2026-12-01): the person's own signed-in Antigravity CLI, `agy -p`.
+                 "antigravity": "antigravity-cli"}
 #: The modes that run the person's own signed-in agent CLI headless (`cli_engines`), beside Claude's and Codex's.
-CLI_ENGINE_MODES = ("cursor", "opencode", "grok")
-CLI_ENGINE_LABELS = ("cursor-cli", "opencode-cli", "grok-cli")
+CLI_ENGINE_MODES = ("cursor", "opencode", "grok", "antigravity")
+CLI_ENGINE_LABELS = ("cursor-cli", "opencode-cli", "grok-cli", "antigravity-cli")
 #: Every mode whose calls are a CLI subprocess on a plan (``providers``' CLI seam).
 CLI_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: The engine label of a resolved copy whose selection found nothing it may use (ruling 2026-10-19: Auto never falls
@@ -100,12 +102,14 @@ PLAN_ENGINES: dict[str, tuple[str, str]] = {
     "cursor-cli": ("cursor-plan", "subscription"),
     "opencode-cli": ("opencode-plan", "subscription"),
     "grok-cli": ("grok-plan", "subscription"),
+    "antigravity-cli": ("antigravity-plan", "subscription"),
 }
 #: The plans whose usage windows a run can watch (the reserve line): Claude reports its windows on every call, the
-#: ChatGPT plan through its read-only snapshot. The Cursor, OpenCode and Grok CLIs report none.
+#: ChatGPT plan through its read-only snapshot. The Cursor, OpenCode, Grok and Antigravity CLIs report none.
 RESERVE_ENGINES = ("claude-cli", "codex-cli")
 PLAN_NAMES: dict[str, str] = {"claude-cli": "Claude plan", "codex-cli": "ChatGPT plan",
-                              "cursor-cli": "Cursor plan", "opencode-cli": "OpenCode plan", "grok-cli": "Grok plan"}
+                              "cursor-cli": "Cursor plan", "opencode-cli": "OpenCode plan", "grok-cli": "Grok plan",
+                              "antigravity-cli": "Antigravity plan"}
 
 
 def engine_label(settings: Settings) -> str:
@@ -240,7 +244,10 @@ SUBSCRIPTION_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: (ruling 46, same day) reached by Auto's ladder. Grok is user-started only and never on Auto (review of #494) until
 #: a live sign-in shows what a subscription call reports: a key override on a built-in model cannot be told apart
 #: before the call.
-SCHEDULE_PLAN_MODES = ("agent", "codex", "cursor", "opencode")
+#: Ruling 91 (owner, 2026-12-01): Antigravity, when chosen, through the same switch — Google's terms name headless
+#: ``agy -p`` from another harness as permitted, and every call turns AI credits off, so a run never buys more. Never
+#: Auto's rung yet.
+SCHEDULE_PLAN_MODES = ("agent", "codex", "cursor", "opencode", "antigravity")
 #: Why a scheduled run has no engine: the chosen plan reads only when the person starts a read.
 SCHEDULE_USER_ONLY = "scheduled cycle — this Sleep engine reads only when you start a read"
 
@@ -290,6 +297,7 @@ def _prefs_mode(registry) -> str | None:
 #: Ruling 36 D1 (2026-10-22): the local rung is gone — a model on this machine runs only when the person picks it.
 #: Ruling 46 (owner, 2026-10-28): Cursor, then OpenCode, after the two plans — each only installed and signed in (for
 #: OpenCode, with a GitHub Copilot or OpenCode Go model). Grok is never a rung.
+#: Ruling 91 (owner, 2026-12-01): Antigravity is not a rung yet — chosen only, until the owner has run it for a week.
 _AUTO_LADDER = (CLAUDE_CONNECTION_ID, CODEX_CONNECTION_ID, "cursor-plan", "opencode-plan")
 
 

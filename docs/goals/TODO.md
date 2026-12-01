@@ -4432,6 +4432,34 @@ A whole row moves to DONE only after its remaining implementation and required a
    waiting proposals on 315 pages, 328 of them in one review item. **Revisit** if the person removes adopted links of one
    reason more than once in ten, or a removed link comes back.
 
+91. **Antigravity is a Sleep engine the person chooses; Google's terms now allow it (owner, 2026-12-01, via the coordinator:
+   "Dont mind antigravity tos, i read and it allows our stuff", then "go with recommended"; G49, G248; withdraws G49's
+   "Antigravity not shipped").** **The clause** (Google Antigravity Additional Terms of Service, clause 6, as rewritten on
+   2026-12-01, antigravity.google/terms; its FAQ, antigravity.google/docs/faq, says the same and names `agy -p`): "running
+   the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party UI (e.g., via
+   agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless
+   mode, or configuring it through supported customization and extension mechanisms (such as custom agents, MCP servers,
+   skills, rules, hooks, plugins, or supported prompt extensions)—is permitted." Still forbidden: "(a) using entitlements
+   or credentials (such as OAuth tokens) provided by the Antigravity service directly within third-party software, tools, or
+   services outside the official Antigravity runtime; (b) modifying or bypassing the Antigravity runtime, or repurposing the
+   Antigravity harness to act as a raw model proxy for an external agent loop or inference backend; or (c) sharing, pooling,
+   or reselling individual entitlements across multiple users." A violation now costs Antigravity access only ("no impact on
+   your broader Google account"), with an appeal. The widely shared summary's "commercial app powered by users' personal
+   plans, with conditions" is not in Google's text. **What holds** (`cli_engines.ANTIGRAVITY`): Sleep spawns the person's own
+   `agy -p` as installed, on their own Google sign-in (Cicada never reads, copies or holds its credential), each call a
+   whole task with its instructions, never an endpoint and never another agent's turns relayed; configured only through
+   `--settings`, Antigravity's supported never-saved session override: every tool action denied (`read_file`,
+   `write_file`, `read_url`, `execute_url`, `command`, `mcp`, all `*`; deny beats any allow the person set), AI credits off
+   (`useG1Credits: false`, so a run never buys more past the plan's quota), `modelProvider` empty and `GEMINI_API_KEY` /
+   `GOOGLE_API_KEY` stripped (never a Gemini key), slash commands off; capture and recall off, Cicada's MCP server silent.
+   **Chosen only:** never Auto's rung until the owner has run it for a week (the coordinator's recommendation, the owner's
+   "go with recommended"); chosen, a scheduled run uses it through ruling 4's switch like Cursor and OpenCode. `agy` reports
+   no plan usage a program can read (its `/usage` is an interactive panel), so a run on it carries no plan percentage, like
+   Cursor, OpenCode and Grok. **Verified 2026-12-01** on agy 1.5.20 and the owner's own sign-in, against a scratch bank:
+   two conversations read, two pages, `Cicada-Engine: antigravity-cli`, `Cicada-Author: gemini-4-hydrogen-low`, 8 calls;
+   with Cicada's Antigravity plugin installed, a further run's 7 calls were never captured. **Revisit** when Google's
+   clause 6 changes, or after the owner's week on it (then Auto's rung, after OpenCode).
+
 82. **Sleep looks at open questions again and closes the ones the record answers (owner, 2026-11-24; G98, G113; amends rulings 29 and 74 for two people pages: who someone is is no longer only the person's own words when the record shows it twice over; rulings 73 and 27/44/54 stand).**
    The owner, on a card asking whether two people pages were one person ("<Short>" and "<Full Name>", when the full-name page's
    first sentence says "<Full Name>, called <Short>", the short-name page says a chat names him by that name, and both work at

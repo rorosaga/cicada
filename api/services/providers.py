@@ -662,7 +662,7 @@ def resolve_llm_fn(
                 used = resp["model"]
                 equiv = agent_engine.equiv_cost_from_envelope(envelope)
                 refs = _claude_refs(envelope, seen.get("stream"))
-            elif mode in ("cursor", "opencode", "grok"):
+            elif mode in ("cursor", "opencode", "grok", "antigravity"):
                 from api.services import cli_engines
 
                 # G49/G50: one headless call on the person's own signed-in tool, through the same breaker scope,

@@ -517,7 +517,8 @@ def test_the_codex_label_and_the_plan_maps():
                                           # G49/G50: the person's own signed-in Cursor, OpenCode and Grok.
                                           "cursor-cli": ("cursor-plan", "subscription"),
                                           "opencode-cli": ("opencode-plan", "subscription"),
-                                          "grok-cli": ("grok-plan", "subscription")}
+                                          "grok-cli": ("grok-plan", "subscription"),
+                                          "antigravity-cli": ("antigravity-plan", "subscription")}
     assert engine_select.PLAN_NAMES["codex-cli"] == "ChatGPT plan"
 
 
@@ -548,7 +549,7 @@ def test_a_plan_cycles_claim_is_authored_by_the_plans_model_and_byok_is_unchange
 # --------------------------------------------------------------------------- #
 
 def test_ruling_4_names_every_plan_in_one_tuple():
-    assert engine_select.SUBSCRIPTION_MODES == ("agent", "codex", "cursor", "opencode", "grok")
+    assert engine_select.SUBSCRIPTION_MODES == ("agent", "codex", "cursor", "opencode", "grok", "antigravity")
 
 
 @pytest.mark.parametrize("mode", ["agent", "codex"])

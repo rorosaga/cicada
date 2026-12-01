@@ -245,10 +245,10 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   a metered key nobody chose; a key (OpenRouter included) reads only when chosen.
   **Ruling 36 D1 (2026-10-22):** with nothing chosen, Auto uses a signed-in plan (Claude Code, then Codex) and
   says in words what runs; a key secured properly is an equal option; a local model runs only when chosen, never as Auto's rung.
-  **The person's own Cursor, OpenCode or Grok (G49/G50)** are plans under ruling 4's switch (Grok user-started
+  **The person's own Cursor, OpenCode, Grok or Antigravity (G49/G50, ruling 91)** are plans under ruling 4's switch (Grok user-started
   only), headless with no tools or MCP context, on their own sign-in; a key-billed path is refused or stops the run (`cli_engines`).
   **Ruling 46 (2026-10-28):** Auto is Claude plan → ChatGPT plan → Cursor → OpenCode (subscription model only), each
-  read from cached status, an unknown or hung tool skipped in words, never a stall; Grok never on Auto (`capture-and-sleep.md`).
+  read from cached status, an unknown or hung tool skipped in words, never a stall; Grok and Antigravity never on Auto (`capture-and-sleep.md`).
   **Ruling 63:** a key whose provider has an official SDK row (`direct_engines`) is served by that
   SDK, every other key by LiteLLM; a key's limit is a pause that never says the person's plan (`capture-and-sleep.md`, "A Claude key").
   **Ruling 85:** a role's own model routes only its stages, at the one door (`engine_roles`, `api.md`); **85a:** a save-only page is written light, redone on the main model if it fails a code check (`writer_tier`).

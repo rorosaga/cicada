@@ -58,7 +58,7 @@ def test_get_default_shape(client):
     assert body["mode"] == "byok"
     assert body["source"] == "default"
     ids = {c["id"] for c in body["candidates"]}
-    assert ids == {"auto", "agent", "codex", "cursor", "opencode", "grok", "openrouter", "local", "byok"}
+    assert ids == {"auto", "agent", "codex", "cursor", "opencode", "grok", "antigravity", "openrouter", "local", "byok"}
     codex = next(c for c in body["candidates"] if c["id"] == "codex")
     # Track E Task 4: the ChatGPT plan is a live card now — the fixture's
     # `which` finds `codex`, and `codex login status` is rc 1 (signed out).
@@ -211,7 +211,7 @@ def test_openrouter_is_a_byok_card_that_needs_a_key(client):
     card = next(c for c in body["candidates"] if c["id"] == "openrouter")
     assert card["mode"] == "byok" and card["connected"] is False
     assert card["models"] == ["openrouter/openai/gpt-oss-120b"]
-    assert [c["id"] for c in body["candidates"]] == ["auto", "agent", "codex", "cursor", "opencode", "grok", "openrouter",
+    assert [c["id"] for c in body["candidates"]] == ["auto", "agent", "codex", "cursor", "opencode", "grok", "antigravity", "openrouter",
                                                      "local", "byok"]
     assert body["selected"] == body["mode"] == "byok"
 
@@ -241,7 +241,7 @@ def test_openrouter_is_never_a_mode(client):
     from api.services import engine_select
 
     assert client.put("/sleep/engine", json={"mode": "openrouter"}).status_code == 422
-    assert engine_select.SUBSCRIPTION_MODES == ("agent", "codex", "cursor", "opencode", "grok")
+    assert engine_select.SUBSCRIPTION_MODES == ("agent", "codex", "cursor", "opencode", "grok", "antigravity")
 
 
 def test_a_provider_pick_writes_its_default_and_its_own_judge(client):
