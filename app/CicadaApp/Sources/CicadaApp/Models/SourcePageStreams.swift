@@ -46,6 +46,7 @@ enum SourceHeadLine {
         case "fireflies": Copy.Honest.fireflies
         case "gmail": Copy.Honest.gmail
         case "google-calendar": Copy.Honest.googleCalendar
+        case "google-drive": Copy.Honest.googleDocs
         case "github": Copy.Honest.github
         case TelegramChats.channel: Copy.Honest.telegram
         default: nil

@@ -22,6 +22,7 @@ extension Copy {
         static let github = "Read-only: your repositories and stars. It can't change anything on GitHub."
         static let gmail = "Read-only: it can't send, delete or change anything in Gmail."
         static let googleCalendar = "Read-only: it can't add, move or delete anything in Google Calendar."
+        static let googleDocs = "Read-only: only Google Docs, as text. It can't edit, share or delete anything in Drive."
         static let telegram = "Reads only the one-to-one chats you tick, through your own Telegram sign-in."
     }
 }

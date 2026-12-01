@@ -123,6 +123,7 @@ final class SourceConnectTests: XCTestCase {
         XCTAssertEqual(try plan("fireflies"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("gmail"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("google-calendar"), .needsChoice(.signIn))
+        XCTAssertEqual(try plan("google-drive"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("notion"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("rss"), .needsChoice(.feedAddress))
         XCTAssertEqual(try plan(GoogleBooksKeyModel.id), .needsChoice(.key))

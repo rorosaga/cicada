@@ -151,6 +151,7 @@ enum SourceGrid {
         "fireflies": ["meetings", "transcripts", "calls", "notes"],
         "gmail": ["Google", "email", "mail", "inbox"],
         "google-calendar": ["Google", "events", "meetings", "schedule", "gcal"],
+        "google-drive": ["Google", "Drive", "documents", "docs", "writing"],
         "spotify": ["podcasts", "liked songs", "listening"],
         "tiktok": ["ByteDance", "favorites", "videos"],
         SourceCatalog.substackId: ["newsletters"],

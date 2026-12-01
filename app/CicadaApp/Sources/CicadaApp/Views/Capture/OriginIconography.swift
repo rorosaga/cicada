@@ -70,7 +70,7 @@ enum OriginIconography {
         // G155: a Gmail thread, its kept messages.
         "gmail-api",
         // G155: a Google Calendar event, one episode each.
-        "google-calendar",
+        "google-calendar", "google-drive",
         // G230: GitHub — a starred repository, a pasted one, one the person owns (`connectors/github.py`).
         "github", "github-starred", "github-added", "github-owned",
         // G32: Spotify's own download — its library (saved) and its plays (listening days).
@@ -145,6 +145,7 @@ enum OriginIconography {
         case "fireflies-api": "Fireflies"
         case "gmail-api": "Gmail"
         case "google-calendar": "Google Calendar"
+        case "google-drive": "Google Docs"
         case "github", "github-added", "github-owned": "GitHub"
         case "github-starred": "GitHub stars"
         case "imessage": "Messages"
@@ -250,6 +251,7 @@ enum OriginIconography {
         case "linear-api", "clickup-api": "checklist"
         case "gmail-api": "envelope"
         case "google-calendar": "calendar"
+        case "google-drive": "doc.text"
         case "readwise": "highlighter"
         case "github", "github-starred", "github-added", "github-owned": "chevron.left.forwardslash.chevron.right"
         case "imessage": "message.fill"

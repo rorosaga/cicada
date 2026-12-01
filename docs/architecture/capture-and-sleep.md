@@ -651,6 +651,12 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   with `calendar-local`). A past event is dated its start (read on time), one ahead the day it was learned. A cancelled event or a
   declined invitation is tombstoned. The same event in Apple Calendar is never a second episode (`calendar_twins`: iCalUID + start; Google
   wins, the Mac's copy is not staged and an existing one is tombstoned). Scheduled and Sleep rules are Gmail's.
+  **Google Docs (G155, `connectors/google_drive.py`, ruling 47 tier 2).** The Google Docs the person owns or edited in the last 90
+  days, as text, on the same Google sign-in (`network.md`, the Google Docs row). One episode per document, `google-drive:<fileId>`
+  (origin `google-drive`), rewritten in place when it changes and read as a revision of itself; trashed or removed documents are
+  tombstoned. **Never the person's words:** the document is one `assistant:` turn when the signed-in account made the last change (the
+  person or an agent working under their account, which the export cannot tell apart), `speaker:<label>` when someone else did; the rule
+  Linear and ClickUp use, applied to the whole document. Docs only; a file's bytes are never downloaded.
   **GitHub (G230, `connectors/github.py` + `github_repos`).** Every sync reads both lists whole (no cursor; GitHub's
   numeric repository id is the key, so a rename or a transfer keeps its page). *A repository the person owns* is
   `github:owned:<id>` (origin `github-owned`): its name, description, language, topics and visibility, staged and

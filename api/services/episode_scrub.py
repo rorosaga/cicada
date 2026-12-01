@@ -54,6 +54,7 @@ WRITERS = frozenset({
     "clickup",  # 2026-12-01: a ClickUp task and its comments, every author's words
     "fireflies",  # 2026-12-01: a Fireflies meeting's transcript (every speaker's words) and its summary
     "gmail",  # G155: a Gmail thread's kept messages, every sender's words
+    "google-drive",  # G155: a Google Doc's exported text, whoever last changed it
     "notion",  # G219: a Notion export's pages and database rows
     "agent-memory",  # ruling 43: an agent's own memory notes, posted by the harness's hook
     "readwise",  # ruling 47 tier 2: Readwise highlights, their notes and their documents

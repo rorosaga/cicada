@@ -156,6 +156,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("gmail-api", "Gmail", "import", "gmail-api", ("gmail-api",), "gmail-api"),
     # G155: the events on the person's Google calendars, through the same Google sign-in as Gmail.
     SourceSpec("google-calendar", "Google Calendar", "import", "google-calendar", ("google-calendar",), "google-calendar"),
+    # G155: the Google Docs the person owns or edited lately, through the same Google sign-in.
+    SourceSpec("google-drive", "Google Docs", "import", "google-drive", ("google-drive",), "google-drive"),
     # G230: the person's GitHub — the repositories they starred (saves, each a page) and the ones they own (offered).
     SourceSpec("github", "GitHub", "social", "github", ("github-starred", "github-owned", "github-added"), "github"),
     SourceSpec("files", "Files & links", "import", "bookmark", ("saved-link",), "files"),
