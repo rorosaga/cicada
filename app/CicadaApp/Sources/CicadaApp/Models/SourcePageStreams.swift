@@ -43,6 +43,7 @@ enum SourceHeadLine {
         case "notion": Copy.Honest.notion
         case "linear": Copy.Honest.linear
         case "clickup": Copy.Honest.clickup
+        case "fireflies": Copy.Honest.fireflies
         case "gmail": Copy.Honest.gmail
         case "google-calendar": Copy.Honest.googleCalendar
         case "github": Copy.Honest.github

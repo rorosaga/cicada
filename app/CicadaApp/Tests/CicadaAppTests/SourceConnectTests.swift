@@ -120,6 +120,7 @@ final class SourceConnectTests: XCTestCase {
         XCTAssertEqual(try plan("meeting-folders"), .needsChoice(.folder))
         XCTAssertEqual(try plan("linear"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("clickup"), .needsChoice(.signIn))
+        XCTAssertEqual(try plan("fireflies"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("gmail"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("google-calendar"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("notion"), .needsChoice(.signIn))

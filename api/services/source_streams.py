@@ -162,7 +162,7 @@ _CLICK_SITES = (("x", "X"), ("instagram", "Instagram"), ("github", "GitHub"), ("
                 ("linkedin", "LinkedIn"))
 
 #: Where the sources sit on the page's wire, as the app's catalogue lists them; one a table adds later follows.
-_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "gmail", "google-calendar", "spotify", "tiktok",
+_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "fireflies", "gmail", "google-calendar", "spotify", "tiktok",
                  "substack", "browser:chrome", "browser:safari", "browser:brave", "browser:vivaldi", "browser:comet",
                  "browser:dia", "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage",
                  "whatsapp", "telegram-chats", "traces", "notes", "voice-memos", "folders", "hex", "meeting-folders",
@@ -170,7 +170,7 @@ _SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest",
                  "telegram")
 
 _SOURCE_LABELS = {
-    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "clickup": "ClickUp", "gmail": "Gmail", "google-calendar": "Google Calendar", "notion": "Notion",
+    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "clickup": "ClickUp", "fireflies": "Fireflies", "gmail": "Gmail", "google-calendar": "Google Calendar", "notion": "Notion",
     "calendar-local": "Calendar", "contacts-local": "Contacts", "reminders-local": "Reminders", "apple-mail": "Mail",
     "imessage": "Messages",
     "whatsapp": "WhatsApp", "telegram-chats": "Telegram", "telegram": "Telegram bot", "traces": "Activity traces",
@@ -303,6 +303,9 @@ def _static_specs() -> dict[str, list[Spec]]:
         "clickup": [s("clickup.tasks", "clickup", "Tasks", "tasks", "account", control="setup", channel="clickup-api",
                       counts="origin", origins=("clickup-api",), channel_rows=("clickup-api",), connector="clickup-api",
                       depth="read")],
+        "fireflies": [s("fireflies.meetings", "fireflies", "Meetings", "events", "account", control="setup",
+                        channel="fireflies-api", counts="origin", origins=("fireflies-api",),
+                        channel_rows=("fireflies-api",), connector="fireflies-api", depth="read")],
         "gmail": [s("gmail.threads", "gmail", "Mail", "chats", "account", control="setup", channel="gmail-api",
                     counts="origin", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",
                     depth="read")],

@@ -127,7 +127,7 @@ enum SourceConnect {
         case MessagesWatcher.channel, WhatsAppWatcher.channel, TelegramChats.channel: .chats
         case RemindersReader.channel, MailReader.channel: .lists
         case "folders", SourceCatalog.hexId, SourceCatalog.meetingFoldersId: .folder
-        case "github", "linear", "clickup", "gmail", "google-calendar", "notion", "telegram": .signIn
+        case "github", "linear", "clickup", "fireflies", "gmail", "google-calendar", "notion", "telegram": .signIn
         case "rss", "calendar": .feedAddress
         case GoogleBooksKeyModel.id: .key
         case SourceCatalog.tracesId: .consentSheet

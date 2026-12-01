@@ -224,6 +224,19 @@
       "umbrella": "Discord"
     },
     {
+      "file": "fireflies.png",
+      "id": "fireflies",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Fireflies.ai Corp.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/fireflies.png",
+      "sha256": "9dd466204d9628523c14b08edb6c6f3008c6503c6f63781928c76edce1993ab9",
+      "sourceTier": "official site",
+      "sourceUrl": "https://fireflies.ai/icon.png",
+      "svgSha256": "ae4bf3e2208a6e3eebf4b33e469f0eb8fdfb0393a4873cffeb70aa1b1f5bee9d",
+      "umbrella": "Fireflies.ai"
+    },
+    {
       "file": "firefox.png",
       "id": "firefox",
       "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",

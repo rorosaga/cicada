@@ -169,6 +169,8 @@ _ORIGIN_CHANNELS = {
     "linear-api": ("linear-api",),
     # 2026-12-01: a ClickUp task and its comments.
     "clickup-api": ("clickup-api",),
+    # 2026-12-01: a Fireflies meeting (transcript and summary).
+    "fireflies-api": ("fireflies-api",),
     # G155: a Gmail thread, its kept messages.
     "gmail-api": ("gmail-api",),
     # G155: a Google Calendar event, one episode each (the event's own link rides it).

@@ -16,7 +16,8 @@ def _decide(msg, **kw):
 
 
 def test_his_own_mail_and_a_thread_he_answered_are_kept_whatever_else_it_is():
-    assert _decide(Message(sender="Me <me@example.com>", labels=frozenset({"CATEGORY_PROMOTIONS"}))) == (True, "sent")
+    assert _decide(Message(sender="Me <me@example.com>", labels=frozenset({"CATEGORY_PROMOTIONS"}), sent=True)) == (
+        True, "sent")
     reply = Message(sender="news@shop.example.com", to=["me@example.com"], thread_has_his_reply=True,
                     headers={"list-id": "x"})
     assert _decide(reply) == (True, "replied-thread")
@@ -62,3 +63,11 @@ def test_addresses_reads_every_form_a_header_takes():
     assert mi.addresses(["A <a@x.example>, b@y.example", "C <C@Z.example>"]) == ["a@x.example", "b@y.example",
                                                                                 "c@z.example"]
     assert mi.address("no address here") == ""
+
+
+def test_a_from_of_his_own_address_in_the_inbox_is_received_mail_not_his():
+    """Mail "from yourself" is a common forgery: only the mailbox saying he sent it makes it his."""
+    forged = Message(sender="Me <me@example.com>", to=["me@example.com"], headers={"list-unsubscribe": "<x>"})
+    assert _decide(forged) == (False, "list-or-robot-header")
+    plain = Message(sender="me@example.com", to=["me@example.com"])
+    assert _decide(plain) == (False, "no-sign-it-matters")
