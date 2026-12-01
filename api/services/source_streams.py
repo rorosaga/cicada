@@ -162,7 +162,7 @@ _CLICK_SITES = (("x", "X"), ("instagram", "Instagram"), ("github", "GitHub"), ("
                 ("linkedin", "LinkedIn"))
 
 #: Where the sources sit on the page's wire, as the app's catalogue lists them; one a table adds later follows.
-_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "fireflies", "gmail", "google-calendar", "google-drive", "spotify", "tiktok",
+_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "fireflies", "granola", "gmail", "google-calendar", "google-drive", "spotify", "tiktok",
                  "substack", "browser:chrome", "browser:safari", "browser:brave", "browser:vivaldi", "browser:comet",
                  "browser:dia", "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage",
                  "whatsapp", "telegram-chats", "traces", "notes", "voice-memos", "folders", "hex", "meeting-folders",
@@ -170,7 +170,7 @@ _SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest",
                  "telegram")
 
 _SOURCE_LABELS = {
-    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "clickup": "ClickUp", "fireflies": "Fireflies", "gmail": "Gmail", "google-calendar": "Google Calendar", "google-drive": "Google Docs", "notion": "Notion",
+    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "clickup": "ClickUp", "fireflies": "Fireflies", "granola": "Granola", "gmail": "Gmail", "google-calendar": "Google Calendar", "google-drive": "Google Docs", "notion": "Notion",
     "calendar-local": "Calendar", "contacts-local": "Contacts", "reminders-local": "Reminders", "apple-mail": "Mail",
     "imessage": "Messages",
     "whatsapp": "WhatsApp", "telegram-chats": "Telegram", "telegram": "Telegram bot", "traces": "Activity traces",
@@ -306,6 +306,9 @@ def _static_specs() -> dict[str, list[Spec]]:
         "fireflies": [s("fireflies.meetings", "fireflies", "Meetings", "events", "account", control="setup",
                         channel="fireflies-api", counts="episodes", origins=("fireflies-api",),
                         channel_rows=("fireflies-api",), connector="fireflies-api", depth="read")],
+        "granola": [s("granola.meetings", "granola", "Meetings", "events", "account", control="setup",
+                        channel="granola-api", counts="episodes", origins=("granola-api",),
+                        channel_rows=("granola-api",), connector="granola-api", depth="read")],
         "gmail": [s("gmail.threads", "gmail", "Mail", "chats", "account", control="setup", channel="gmail-api",
                     counts="episodes", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",
                     depth="read")],

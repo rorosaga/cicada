@@ -119,7 +119,7 @@ def _streams(bank, source, **kw) -> dict[str, dict]:
 #: `SourceCatalog.fixed`'s ids (app/CicadaApp/Sources/CicadaApp/Models/SourceCatalog.swift), copied: a source id this
 #: module emits is one of these, a browser (`browser:<id>`), or an agent (`overview:<id>`) — what the app matches by.
 CATALOGUE_IDS = {
-    "x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "fireflies", "gmail", "google-calendar", "google-drive", "spotify", "tiktok", "substack",
+    "x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "fireflies", "granola", "gmail", "google-calendar", "google-drive", "spotify", "tiktok", "substack",
     "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage", "whatsapp", "traces", "notes", "voice-memos",
     "folders", "apple-books", "google-books", "goodreads", "book-scan", "files", "notion", "chat-exports", "rss",
     "calendar", "telegram", "telegram-chats", "hex", "meeting-folders",

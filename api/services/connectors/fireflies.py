@@ -35,9 +35,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import episode_ids, episode_staging, evidence, meeting_transcripts as mt
-from api.services.connectors import base, fireflies_mcp, tier2
-from api.services.id_utils import sanitize_id
+from api.services import episode_staging, meeting_transcripts as mt
+from api.services.connectors import base, fireflies_mcp, hosted_meetings as hm, tier2
 
 CHANNEL_ID = "fireflies-api"
 LABEL = "Fireflies"
@@ -48,6 +47,7 @@ ORIGIN = "fireflies-api"
 SOURCE_PREFIX = "fireflies:"
 SCRUB_WRITER = "fireflies"
 RECORDER = "fireflies"
+FORMAT = "fireflies-api"
 TOKEN_ENV = fireflies_mcp.TOKEN_ENV
 #: No field: Fireflies is connected by signing in, never by a pasted key (owner 2026-11-05).
 FIELDS: tuple[dict, ...] = ()
@@ -243,42 +243,12 @@ def summary_of(data: dict) -> str:
 
 
 def draft_for(row: dict, lines: list[mt.Line], summary: str) -> episode_staging.EpisodeDraft | None:
-    """One meeting as one episode (G95): the summary as an ``assistant`` turn, every line as its speaker's."""
-    raw_id = row_id(row)
-    key = sanitize_id(raw_id) if raw_id else ""
-    if not key or not lines:
+    """One meeting as one episode (G95, ``hosted_meetings.draft``): the summary as an ``assistant`` turn, every line as
+    its speaker's. A meeting with no transcript yet is ``None`` (seen again inside the re-read window)."""
+    if not lines:
         return None
-    start = row_when(row)
-    turns: list[episode_staging.Turn] = []
-    if summary:
-        turns.append(episode_staging.Turn(evidence.quote_markers(_clip(mt.summary_text(summary, LABEL), TURN_CAP)),
-                                          "assistant"))
-    labels: list[str] = []
-    for line in lines[:MAX_TURNS]:
-        if line.label and line.label not in labels and len(labels) < mt.MAX_LABELS:
-            labels.append(line.label)
-        ts = (episode_ids.to_utc_iso(start + timedelta(seconds=line.offset))
-              if start is not None and line.offset is not None else None)
-        turns.append(episode_staging.Turn(evidence.quote_markers(_clip(line.text, TURN_CAP)), mt.marker(line.label), ts))
-    meeting: dict = {"recorder": RECORDER, "format": "fireflies-api", "speakers": labels}
-    own = [label for label in labels if mt.is_own(label)]
-    if own:
-        meeting["own_labels"] = own         # ruling 52a: only the recorder's own `You` / `Me`
-    if summary:
-        meeting["summary_writer"] = LABEL
-    people = _attendees(row)
-    if people:
-        meeting["attendees"] = people
-    title = " ".join(str(row.get("title") or "").split())
-    draft = episode_staging.EpisodeDraft(
-        title=_clip(title or "Meeting", TITLE_CAP), source_id=SOURCE_PREFIX + key,
-        source_updated_at=start.isoformat() if start else None,
-        timestamp=episode_staging.normalise_timestamp(start.isoformat()) if start else None,
-        original_date=episode_ids.id_day(start) if start else None,
-        source=ORIGIN, origin=ORIGIN, turns=turns, writer=SCRUB_WRITER,
-        extra={"source": ORIGIN, "fireflies_meeting": key, "meeting": meeting})
-    draft.redate = False
-    return draft
+    return hm.draft(_self(), hm.Meeting(id=row_id(row), title=str(row.get("title") or ""), start=row_when(row),
+                                        attendees=_attendees(row), lines=lines, summary=summary))
 
 
 # --- the walk ------------------------------------------------------------------------------------------------------

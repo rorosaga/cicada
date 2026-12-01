@@ -242,6 +242,7 @@ APP_SYNC_ROUTED = {
     "clickup-api",
     # 2026-12-01: Fireflies' meetings, a sign-in connector like ClickUp.
     "fireflies-api",
+    "granola-api",
     # G155 (2026-12-01): Apple Mail's row, synced by the app's own `MailReader` like Notes.
     "apple-mail",
     # G155: Gmail's threads, a sign-in connector in `ChannelActions.connectorChannels` like Linear's.
