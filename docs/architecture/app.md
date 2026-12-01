@@ -135,13 +135,19 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   write; a removal is optimistic with rollback.
 - **Status words** (fix round; words ruling 39, 2026-10-24): a dot and one word from one vocabulary — *Connected*,
   *Not connected*, *Off* (the person turned it off), *Needs sign-in* — across onboarding, the Agents page, Sources and
-  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: an agent or a paired device is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected* (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Intelligence nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
+  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: a paired device is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before (an agent on the Agents page needs current evidence, below) — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected* (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Intelligence nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
   Connect for me, Open in Cursor, the copied prompt) for the product picked among its umbrella's.
 - **Sleep:** the study room's preview first, the hours, then the scenery's source (the weather sentence in one line) and
   the mascot.
-- **Agents page** (`AgentsSidebarPage`): one row per umbrella from `/providers` — `LogoTile` · name · where it was seen
-  (never where it could connect: a row nothing has seen has no line) · last seen · conversations · a dot and one word (`/agents/live`, polled every 3 s while shown; conversations summed from
-  `sourcesOverview` by harness). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
+- **Agents page** (`AgentsSidebarPage`): one row per umbrella from `/providers`, in two groups each named once —
+  *Connected*, then *Not connected* (`AgentSummary.groups`, table order, an empty group not drawn; no row repeats a status
+  word) — `LogoTile` · name · where it was seen (never where it could connect: a row nothing has seen has no line) · last
+  seen · conversations (`/agents/live`, polled every 3 s while shown; conversations summed from `sourcesOverview` by
+  harness). **2026-12-01: an agent is Connected only on current evidence** (`AgentSummary.presence`, the Agents page
+  alone — devices keep `Copy.Presence`): seen in the last minutes, its own config naming Cicada (`/agents/live`'s
+  additive `configured`), or a sighting or captured conversation within 30 days; *Another agent* counts only a tool
+  call, since a bare `initialize` from an unnamed client lit it on every Claude Desktop launch. Each way's
+  `agent_catalog` note says only what its vendor's current docs allow (Instinct: its Messages chats, no connect path). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
   automatically* for a harness with hooks. *Add an agent token* (DR-75) makes a G213 token and shows its paragraph once;
   active tokens list with Revoke; *Browser for agents* (G250, ROR-162; `AgentBrowserCard`) sits above the command-line

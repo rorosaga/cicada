@@ -177,7 +177,11 @@ def row(agent_id: str, *, config: str | None, mcp_ts: str | None, remote_ts: str
     connected = config == "on" or bool(sightings)
     via = max(sightings)[1] if sightings else ("config" if config == "on" else None)
     last_seen = max((ts for ts in (mcp_ts, remote_ts) if ts), default=None)
-    return {"id": agent_id, "connected": connected, "last_seen_at": last_seen, "via": via}
+    # ``configured``: the agent's own config names Cicada now — the one signal a stale sighting cannot fake. The Agents
+    # page reads it to say Connected only on current evidence (2026-12-01: an old or unnamed sighting is not a
+    # connection).
+    return {"id": agent_id, "connected": connected, "last_seen_at": last_seen, "via": via,
+            "configured": config == "on"}
 
 
 def _registry_seen() -> tuple[dict[str, str], dict[str, str]]:

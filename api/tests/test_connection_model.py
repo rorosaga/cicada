@@ -69,7 +69,9 @@ def test_one_umbrella_per_provider_and_one_mark_each():
     assert [w.id for w in by_id["openai"].ways] == ["codex", "chatgpt", "dots"]
     assert {i.connection for i in by_id["openai"].intelligence} == {"chatgpt-plan", "byok-openai"}
     assert [w.id for w in by_id["xai"].ways] == ["grok-build", "grok", "grok-bot"]
-    assert by_id["instinct"].ways[0].connects == ("messages", "rest")
+    # 2026-12-01: Instinct offers no MCP or API, so Messages is its one way in — never a token path.
+    assert by_id["instinct"].ways[0].connects == ("messages",)
+    assert "token" not in (by_id["instinct"].ways[0].note or "")
 
 
 def test_only_products_that_can_reach_cicada_are_named():
