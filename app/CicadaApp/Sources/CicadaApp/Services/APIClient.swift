@@ -3455,6 +3455,26 @@ actor APIClient {
 
     /// 2026-11-03 — pin or unpin a chat on its source's page: the source's own settings route (`whatsapp`, `telegram`,
     /// `messages`), one `user` commit of its settings file; nothing else about the chat changes.
+    /// G253 — `GET /chats`: the person's chats from every provider (`role` nil = both), newest first, pinned first.
+    func chats(role: String? = nil, archived: Bool = false) async throws -> ChatsResponse {
+        var query = ["limit=400"]
+        if let role { query.append("role=\(role)") }
+        if archived { query.append("archived=true") }
+        return try await get("/chats?" + query.joined(separator: "&"))
+    }
+
+    /// G253 — `POST /chats/{id}`: the person's own marks on one chat. An empty `title` or `role` clears that mark.
+    func markChat(id: String, pinned: Bool? = nil, archived: Bool? = nil, title: String? = nil,
+                  role: String? = nil) async throws -> ChatMarkAnswer {
+        var body: [String: Any] = [:]
+        if let pinned { body["pinned"] = pinned }
+        if let archived { body["archived"] = archived }
+        if let title { body["title"] = title }
+        if let role { body["role"] = role }
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        return try await post("/chats/\(safe)", body: body)
+    }
+
     func setChatPinned(source: String, id: String, pinned: Bool) async throws {
         guard ["whatsapp", "telegram", "messages"].contains(source) else { throw APIError.serverUnreachable }
         let _: ChatPinAnswer = try await put("/sources/\(source)/settings",

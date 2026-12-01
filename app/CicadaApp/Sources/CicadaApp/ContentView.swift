@@ -657,6 +657,8 @@ struct ContentView: View {
             }
         case .inbox:
             InboxPage()
+        case .chats:
+            ChatsPage()
         case .sources:
             // An entity chip on a source page's conversation row navigates the
             // same way an Ask citation does (G123): land on the node, then

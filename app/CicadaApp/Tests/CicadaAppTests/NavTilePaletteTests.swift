@@ -153,7 +153,7 @@ final class NavTilePaletteTests: XCTestCase {
         XCTAssertFalse(text.contains(".shadow("), "DR-10")
         // The palette's own file owns the nine values.
         let palette = try String(contentsOf: try source("Theme/NavTilePalette.swift"), encoding: .utf8)
-        XCTAssertEqual(palette.components(separatedBy: "Pair(dark: 0x").count - 1, 9, "nine tokens")
+        XCTAssertEqual(palette.components(separatedBy: "Pair(dark: 0x").count - 1, 10, "ten tokens (G253: Chats)")
     }
 
     func testTheTileAndItsGlyphScaleWithTheTextSize() {

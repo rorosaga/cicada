@@ -341,6 +341,8 @@ ROUTES: dict[str, str] = {
     # G253: an agent's decision asked or closed changes the memory's inbox: the home's.
     "POST /decisions": FORWARD,
     "POST /decisions/{item_id}/close": FORWARD,
+    # G253: the person's marks on a chat live in the memory.
+    "POST /chats/{chat_id}": FORWARD,
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
     "POST /sources/chat-follow/{key}/stop": FORWARD,

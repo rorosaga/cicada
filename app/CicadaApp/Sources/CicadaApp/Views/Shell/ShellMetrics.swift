@@ -30,7 +30,7 @@ enum ShellMetrics {
     /// memory (Skills, Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
     /// shorter; a group left empty draws no gap.
     static func navGroups(_ shown: [AppTab]) -> [[AppTab]] {
-        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.skills, .sleep, .sources], [.projects, .agents, .traces]]
+        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.skills, .sleep, .sources], [.projects, .agents, .traces, .chats]]
         return groups.map { group in shown.filter { group.contains($0) } }.filter { !$0.isEmpty }
     }
 }

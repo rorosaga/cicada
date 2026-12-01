@@ -42,6 +42,10 @@ enum AppTab: String, CaseIterable {
     /// Appended, the tenth page, so no shortcut moves (DR-22) and it has no ⌘ digit (`RailItem.keyDigit`). Shown only
     /// while traces are on or were ever on (`TracesPageVisibility`); otherwise Sources keeps the switch.
     case traces = "Traces"
+    /// G253 (owner 2026-12-01, ruling 92) — the person's chats from every provider in one list, their own first and
+    /// agents' folded, with the decisions waiting on them on top. Appended so no shortcut moves (DR-22); no ⌘ digit.
+    /// The second way in: agents raise what waits on the person in conversation first.
+    case chats = "Chats"
 
     /// Decodes a persisted selection, mapping every retired tab to whichever
     /// page inherited its content. Anything unrecognised falls back to Home.
@@ -71,6 +75,7 @@ enum AppTab: String, CaseIterable {
         case .skills: "puzzlepiece.extension"
         case .agents: "powerplug"   // looks pass 2026-10-23: `cable.connector` is a solid glyph among outlines (DR-53)
         case .traces: "timeline.selection"
+        case .chats: "bubble.left.and.bubble.right"
         }
     }
 

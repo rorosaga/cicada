@@ -57,6 +57,7 @@ enum NavTilePalette {
     static let projects = Pair(dark: 0x13877F, light: 0x0E7871)   // teal
     static let agents = Pair(dark: 0x8744BC, light: 0x742FA6)     // purple
     static let traces = Pair(dark: 0x6E88A8, light: 0x5C7594)     // slate
+    static let chats = Pair(dark: 0xE0772E, light: 0xC8641E)      // orange (G253)
 
     static func pair(for tab: AppTab) -> Pair {
         switch tab {
@@ -69,6 +70,7 @@ enum NavTilePalette {
         case .projects: projects
         case .agents: agents
         case .traces: traces
+        case .chats: chats
         }
     }
 

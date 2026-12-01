@@ -221,7 +221,9 @@ TAIL_TURNS = 8
 #: G110: the capture metadata this writer owns, kept out of `content_hash` and
 #: always before `turns` (which stays the last key, R-PB4), so the continuity
 #: index reads them from an episode's head.
-META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns")
+META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns",
+             # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
+             "prompt_sources", "prompt_marks", "sent_marks")
 
 
 def capture_meta(conv: Conversation, body: str) -> dict:
@@ -261,6 +263,12 @@ def capture_meta(conv: Conversation, body: str) -> dict:
             entry["at"] = _utc(conv.turns[i].ts)
         tail.append(entry)
     meta["tail_turns"] = tail
+    if conv.prompt_sources:
+        meta["prompt_sources"] = dict(sorted(conv.prompt_sources.items()))
+    if conv.prompt_marks:
+        meta["prompt_marks"] = list(conv.prompt_marks)
+    if conv.sent_marks:
+        meta["sent_marks"] = list(conv.sent_marks)
     return meta
 
 
@@ -431,6 +439,16 @@ def _place_turns(fm: dict, sidecar: list[dict]) -> None:
     fm.pop("turns", None)
     if sidecar:
         fm["turns"] = sidecar
+
+
+def with_meta(fm: dict, meta: dict) -> dict:
+    """A copy of ``fm`` with ``meta``'s keys set and the turn sidecar kept the last key (R-PB4): for a writer that adds
+    capture metadata to an episode already written (`chat_marks.backfill`)."""
+    out = {k: v for k, v in fm.items() if k != "turns"}
+    out.update(meta)
+    if "turns" in fm:
+        out["turns"] = fm["turns"]
+    return out
 
 
 def _last_offset(conv: Conversation, body: str) -> int | None:
@@ -648,6 +666,9 @@ def capture_transcript(
     # what an episode already stores is a stale snapshot (a flush or Stop that
     # stalled while a newer one committed) and must not replace it.
     read_bytes = 0
+    from api.services import chat_marks
+
+    chat_marks._salt()   # G253: this install's salt, made before the extraction that marks who is talking
     with path.open("rb") as fh:
         def lines():
             nonlocal read_bytes

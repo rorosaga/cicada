@@ -180,7 +180,7 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
 - **Capture never depends on a model calling a tool where a hook exists (G105; ruling 57 for the apps with none).** Claude Code, Codex and Antigravity sessions are captured by the
   harness's own Stop hook; the backend reads a transcript only when it resolves under the harness root and
   names its session id. Only the person's turns and the agent's final reply are kept, plus each agent
-  turn's model and effort, capped after scrubbing (G110 A2).
+  turn's model and effort, hashed marks of who typed (ruling 92), capped after scrubbing (G110 A2).
   Cursor and Gemini CLI hooks post the turn's own words to `/capture/turn` (no transcript read). **One episode per session** (G104). Cicada's own `claude -p` / `codex exec` spawns run with
   `CICADA_CAPTURE=off` and `CICADA_RECALL=off` (separate switches, `mcp.md`). Stop is the trigger; PreCompact and SessionEnd run the same hook as an idempotent
   flush (G110 gate A). Over the session cap the head and the latest turns are kept (gate B2). Recall is the same move (G149): the
@@ -423,9 +423,9 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   ledger; the hook's injection, Sleep and Cicada's own spawns never count. A fact said
   long ago scores lower (age from when it was said, never `last_referenced`; merges and name questions never fade, but what came up lately lifts); the owner's page never dilutes its facts; at most one question of a type in a row; every queue uses this one order, never the stored priority (a gate test)
   (`features.md`, "The order is the expected change in what gets read"; `storage.md`, "Page-read counter").
-- **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words;
-  an answer only with the person's words as evidence, never guessed; the whole inbox on request (`mcp.md`).
-  **Ruling 92:** agents' decisions (G253) lead and expire; only they badge; any door answers.
+- **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words; an
+  answer only with the person's words, never guessed; the whole inbox on request.
+  **Ruling 92:** agents' decisions lead and expire; only they badge; any door answers.
 - **The CLI (G180, ruling 21)** is a second door onto the same bodies: in-process from one bootstrap that reads no
   `.env` (`--bank` asserts, never selects), names from one
   tested CLI↔MCP table (`cli_map`), one JSON envelope (`mcp.md`). **Ruling 21a (owner,

@@ -4425,6 +4425,14 @@ A whole row moves to DONE only after its remaining implementation and required a
    bench bridge outside the repo). **The 739 (measured 2026-12-01: 203 fading-page checks, 236 conflicts, 201 "same as?",
    69 clarifications; ~20 in a day, ~10 settled by Sleep, ~0 by him):** no cap and no expiry for Sleep's questions (ruling
    86), the badge counts only decisions, and the fix is ruling 86 (a), making the prompt note arrive, built next.
+   (h) **The Chats page and who is talking** (approved with the design, built 2026-12-01): one list of the person's
+   chats with AI from every provider, theirs by day and agents' folded; a chat is an agent's when at least 30 % of its
+   typed turns' marks are another captured session's sent marks, or it has only headless or peer turns. This amends the
+   G105 capture rail ("only the person's turns and the agent's final reply are kept"): a Claude Code capture also keeps
+   counts of where its person turns came from and salted hashes (per install) of its typed turns and of the long texts
+   its agent passed to a tool; the tool call's words are read to be hashed and never kept. The person's own mark on a
+   chat wins (`chat_shelf`). Measured on the owner's last 7 days: 23 agents' chats, 27 his; a worker started from a
+   templated brief stays his until he moves it.
    **Revisit when:** decisions pile up past a handful at once, or an agent asks one the person calls noise.
 
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;

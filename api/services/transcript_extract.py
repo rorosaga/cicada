@@ -200,6 +200,10 @@ class Conversation:
     last_seen_at: str | None = None
     # G110 gate B2: the dropped middle, when the session cap was hit.
     gap: Gap | None = None
+    # G253 (ruling 92, `chat_marks`): who is talking, as counts and salted hashes, never words.
+    prompt_sources: dict = field(default_factory=dict)
+    prompt_marks: list = field(default_factory=list)
+    sent_marks: list = field(default_factory=list)
 
 
 # --- cleaning ----------------------------------------------------------------
@@ -270,6 +274,14 @@ class _Builder:
         # (counted, never removed here — the person's words are kept).
         self.note_like_turns = 0
         self.gap: Gap | None = None
+        # G253 (`chat_marks`): each kept person turn's origin, a mark of each typed one, and a mark of each long text
+        # the agent passed to a tool. Hashed as read; the words are never held.
+        from api.services import chat_marks
+
+        self.salt = chat_marks._salt(create=False)   # made by the capture that writes (`transcript_capture`)
+        self.prompt_sources: Counter = Counter()
+        self.prompt_marks: list[str] = []
+        self.sent_marks: dict[str, None] = {}
 
     # -- counting -------------------------------------------------------------
     def count_block(self, kind: str, n: int = 1) -> None:
@@ -279,9 +291,30 @@ class _Builder:
         self.dropped_messages[kind] += n
 
     # -- turns ------------------------------------------------------------------
-    def user(self, text: str, ts: str | None) -> None:
+    def user(self, text: str, ts: str | None, origin: str | None = None) -> None:
         self.boundary()
+        kept_before = len(self.turns)
         self._add("user", text, ts)
+        if origin and len(self.turns) > kept_before:
+            from api.services import chat_marks
+
+            self.prompt_sources[origin] += 1
+            if origin == "typed" and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
+                if (m := chat_marks.mark(text, self.salt)) is not None:
+                    self.prompt_marks.append(m)
+
+    def sent(self, tool: str, payload) -> None:
+        """G253: the agent passed ``payload`` to ``tool``: keep only the marks of its long texts, newest last."""
+        from api.services import chat_marks
+
+        if self.salt is None:
+            return
+        for text in chat_marks.sent_texts(tool, payload):
+            if (m := chat_marks.mark(text, self.salt)) is not None:
+                self.sent_marks.pop(m, None)
+                self.sent_marks[m] = None
+        while len(self.sent_marks) > chat_marks.SENT_CAP:
+            self.sent_marks.pop(next(iter(self.sent_marks)))
 
     def assistant_text(self, text: str, ts: str | None, model=None, effort=None) -> None:
         if text and text.strip():
@@ -399,6 +432,9 @@ class _Builder:
             turns=self.turns,
             last_seen_at=self.last_seen_at,
             gap=self.gap,
+            prompt_sources=dict(self.prompt_sources),
+            prompt_marks=list(self.prompt_marks),
+            sent_marks=list(self.sent_marks),
             summary={
                 "kept": {"user": self.kept["user"], "assistant": self.kept["assistant"]},
                 "dropped_blocks": dict(self.dropped_blocks),
@@ -498,7 +534,9 @@ def extract_claude_code(
             if not kept:
                 b.count_msg("harness_tag" if tagged else "empty")
                 continue
-            b.user("\n".join(kept), ts)
+            from api.services import chat_marks
+
+            b.user("\n".join(kept), ts, origin=chat_marks.origin_of(obj))
         else:
             if obj.get("isApiErrorMessage"):
                 b.count_msg("api_error")
@@ -516,6 +554,8 @@ def extract_claude_code(
                     b.assistant_text(str(bk.get("text") or ""), ts, model, effort)
                 elif k == "tool_use":
                     b.count_block("tool_use")
+                    # G253 (ruling 92): what the agent passed on, hashed at once (`chat_marks`); never kept as words.
+                    b.sent(str(bk.get("name") or ""), bk.get("input"))
                     b.assistant_tool_call()
                 elif k in ("thinking", "redacted_thinking"):
                     b.count_block("thinking")
