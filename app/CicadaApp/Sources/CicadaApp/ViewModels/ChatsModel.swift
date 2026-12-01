@@ -9,7 +9,7 @@ import Observation
 final class ChatsModel {
     private(set) var chats: [ChatRow] = []
     private(set) var archived: [ChatRow] = []
-    private(set) var counts = ChatsResponse.Counts(person: 0, agent: 0, archived: 0)
+    private(set) var counts = ChatsResponse.Counts(person: 0, agent: 0, people: nil, archived: 0)
     private(set) var loaded = false
     private(set) var failed = false
     var toast: String?
@@ -20,7 +20,9 @@ final class ChatsModel {
         self.api = api
     }
 
-    var mine: [ChatRow] { chats.filter { !$0.isAgents } }
+    var mine: [ChatRow] { chats.filter { !$0.isAgents && (!$0.isPeople || $0.pinned) } }
+    /// G253 slice 3: chats with people, newest first (pinned ones sit with the person's own above).
+    var people: [ChatRow] { ChatsModel.ordered(chats.filter { $0.isPeople && !$0.pinned }) }
     var agents: [ChatRow] { chats.filter(\.isAgents) }
 
     func load() async {

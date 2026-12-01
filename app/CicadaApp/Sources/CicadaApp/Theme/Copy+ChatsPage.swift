@@ -6,6 +6,9 @@ extension Copy {
         static let title = "Chats"
         static let waiting = "Waiting on you"
         static let agentChats = "Agent chats"
+        static let people = "People"
+        static func showAll(_ n: Int) -> String { "Show all \(n)" }
+        static let showFewer = "Show fewer"
         static let archived = "Archived"
         static let emptyTitle = "No chats yet"
         static let empty = "Your conversations with AI agents show here once Cicada captures them."

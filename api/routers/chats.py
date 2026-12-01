@@ -48,13 +48,16 @@ def _busy() -> HTTPException:
 @router.get("/chats")
 async def list_chats(days: int | None = Query(None, ge=1, le=3650), role: str | None = Query(None),
                      archived: bool = False, limit: int = Query(200, ge=1, le=1000),
-                     settings: Settings = Depends(get_settings)) -> dict:
+                     kind: str | None = Query(None), settings: Settings = Depends(get_settings)) -> dict:
     if role not in (None, *chat_shelf.ROLES):
         raise HTTPException(422, f"role is one of {', '.join(chat_shelf.ROLES)}")
+    if kind not in (None, "ai", "people"):
+        raise HTTPException(422, "kind is ai or people")
 
     def read() -> dict:
         _backfill_once(settings.memory_path)
-        return {"chats": chat_list.rows(settings.memory_path, days=days, role=role, archived=archived, limit=limit),
+        return {"chats": chat_list.rows(settings.memory_path, days=days, role=role, archived=archived, limit=limit,
+                                        kind=kind),
                 "counts": chat_list.counts(settings.memory_path)}
 
     return await run_in_threadpool(read)
