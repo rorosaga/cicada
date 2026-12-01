@@ -171,6 +171,10 @@ _ORIGIN_CHANNELS = {
     "clickup-api": ("clickup-api",),
     # 2026-12-01: a Fireflies meeting (transcript and summary).
     "fireflies-api": ("fireflies-api",),
+    "otter-api": ("otter-api",),
+    "read-ai-api": ("read-ai-api",),
+    "wispr-flow-api": ("wispr-flow-api",),
+    "circleback-api": ("circleback-api",),
     "granola-api": ("granola-api",),
     # G155: a Gmail thread, its kept messages.
     "gmail-api": ("gmail-api",),

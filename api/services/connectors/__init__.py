@@ -69,7 +69,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from api.services.connectors import clickup, fireflies, github, gmail, google_calendar, google_drive, granola, linear, notion, pinterest, reddit, x
+from api.services.connectors import circleback, clickup, fireflies, github, gmail, google_calendar, google_drive, granola, linear, notion, otter, pinterest, read_ai, reddit, wispr_flow, x
 
 ADAPTERS: dict[str, ModuleType] = {
     pinterest.CHANNEL_ID: pinterest,
@@ -87,6 +87,14 @@ ADAPTERS: dict[str, ModuleType] = {
     fireflies.CHANNEL_ID: fireflies,
     # 2026-12-01: the person's own meetings in Granola, through its hosted MCP sign-in (G95).
     granola.CHANNEL_ID: granola,
+    # 2026-12-01: the person's own meetings in Circleback, through its hosted MCP sign-in (G95).
+    circleback.CHANNEL_ID: circleback,
+    # 2026-12-01: the person's own meetings in Wispr Flow, through its hosted MCP sign-in (G95).
+    wispr_flow.CHANNEL_ID: wispr_flow,
+    # 2026-12-01: the person's own meetings in Read AI, through its hosted MCP sign-in (G95).
+    read_ai.CHANNEL_ID: read_ai,
+    # 2026-12-01: the person's own meetings in Otter, through its hosted MCP sign-in (G95).
+    otter.CHANNEL_ID: otter,
     # G155: the mail worth remembering, through a Google sign-in on the person's own OAuth client (read-only).
     gmail.CHANNEL_ID: gmail,
     # G155: the events on the person's calendars, on the same Google sign-in (one more consent, read-only).

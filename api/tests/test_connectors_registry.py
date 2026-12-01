@@ -71,7 +71,7 @@ def test_every_connector_module_is_registered_in_adapters():
     # hosted_mcp: the sign-in and read-only session every vendor-hosted MCP connector shares; clickup_mcp: ClickUp's; google_auth: the sign-in on the person's own Google OAuth client (G155).
     # hosted_meetings: the one meeting shape every hosted recorder (Fireflies, Granola …) hands Sleep (G95).
     non_adapter_modules = {"base", "tier2", "github_auth", "notion_mcp", "linear_mcp", "scope", "hosted_mcp",
-                           "clickup_mcp", "fireflies_mcp", "granola_mcp", "google_auth", "hosted_meetings"}
+                           "clickup_mcp", "fireflies_mcp", "otter_mcp", "read_ai_mcp", "wispr_flow_mcp", "circleback_mcp", "granola_mcp", "google_auth", "hosted_meetings"}
     expected_adapter_modules = module_names - non_adapter_modules
 
     registered_modules = {
