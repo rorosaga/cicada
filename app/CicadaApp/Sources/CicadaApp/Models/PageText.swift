@@ -18,6 +18,8 @@ struct PageTextParagraph: Equatable {
         case heading(level: Int)
         case item(marker: String, indent: Int)
         case quote
+        /// Ruling 94 (d): a fact that has faded, in the body's size and the tertiary ink.
+        case faded
     }
 
     /// The row's id (`WikiRow.id`); a belief paragraph's is its own.
@@ -150,7 +152,11 @@ enum PageText {
     }
 
     static func ink(_ style: PageTextParagraph.Style) -> NSColor {
-        style == .quote ? NSColor(CicadaTheme.textSecondary) : NSColor(CicadaTheme.textPrimary)
+        switch style {
+        case .quote: NSColor(CicadaTheme.textSecondary)
+        case .faded: NSColor(CicadaTheme.textTertiary)
+        default: NSColor(CicadaTheme.textPrimary)
+        }
     }
 
     static func paragraphStyle(_ paragraph: PageTextParagraph) -> NSParagraphStyle {

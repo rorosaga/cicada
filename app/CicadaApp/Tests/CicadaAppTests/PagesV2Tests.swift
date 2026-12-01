@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import CicadaApp
 
 /// Ruling 48 (2026-10-28) — the entity page, part A: the article carries the beliefs (DR-80), Where to check is one box
@@ -140,6 +141,33 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.sentence(guess), "It seems that the studio seems busy on weekends.")
         let named = PageBlocks.Citations.Belief(claimId: "n", text: "Bob prefers mornings.", inferred: true)
         XCTAssertEqual(PageWords.sentence(named), "It seems that Bob prefers mornings.", "a name keeps its capital")
+    }
+
+    // MARK: Older facts (ruling 94 (d))
+
+    func testAFadedFactMovesToTheOlderPartAndIsNeverDropped() throws {
+        let now = PageBlocks.Citations.Belief(claimId: "a", text: "Alpha Place is in Beta City.")
+        let faded = PageBlocks.Citations.Belief(claimId: "b", text: "Alpha Place hosted a fair.", faded: true)
+        let onProsePage = PageBlocks.Citations.Belief(claimId: "c", text: "Alpha Place sold tea.", faded: true)
+        let cites = PageBlocks.Citations(beliefs: [faded, now], beliefsTotal: 2, older: [onProsePage], olderTotal: 1)
+        XCTAssertEqual(cites.currentBeliefs.map(\.claimId), ["a"])
+        XCTAssertEqual(cites.olderFacts.map(\.claimId), ["b", "c"], "flagged beliefs first, then the prose page's")
+        let wire = #"{"beliefs":[{"claimId":"x","text":"t","faded":true}],"older":[{"claimId":"y","text":"u"}]}"#
+        let decoded = try JSONDecoder().decode(PageBlocks.Citations.self, from: Data(wire.utf8))
+        XCTAssertTrue(decoded.beliefs[0].faded)
+        XCTAssertFalse(decoded.older[0].faded, "an older server that sends no flag draws nothing dimmed")
+        let old = try JSONDecoder().decode(PageBlocks.Citations.self, from: Data(#"{"beliefs":[]}"#.utf8))
+        XCTAssertTrue(old.older.isEmpty && old.olderFacts.isEmpty)
+    }
+
+    func testAFadedFactsSourcesOfferKeepAndItsWordsAreDimmed() {
+        let faded = PageBlocks.Citations.Belief(claimId: "b", text: "Alpha Place hosted a fair.", refs: [1], faded: true)
+        let now = PageBlocks.Citations.Belief(claimId: "a", text: "Alpha Place is in Beta City.", refs: [2])
+        let keys = [faded, now].map { b in b.refs.map { CiteKey(n: $0, claim: b.claimId, faded: b.faded) } }
+        XCTAssertEqual(keys[0].first?.faded, true, "its popover ends with Keep this fact")
+        XCTAssertEqual(keys[1].first?.faded, false)
+        XCTAssertEqual(PageText.ink(.faded), NSColor(CicadaTheme.textTertiary))
+        XCTAssertEqual(PageText.ink(.body), NSColor(CicadaTheme.textPrimary))
     }
 
     // MARK: In short, Ongoing, the brand block

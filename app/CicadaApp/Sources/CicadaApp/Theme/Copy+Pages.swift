@@ -45,6 +45,12 @@ extension Copy {
         static let opensInBrowser = "Opens in your browser"
         static let readingSource = "Reading where this came from…"
         static let sourceUnavailable = "Couldn't read this source."
+        /// Ruling 94: the older part of a page, facts not mentioned lately and still on the record.
+        static let olderFacts = "Older"
+        /// Ruling 94 (c): the person's word that one fact stays, whatever its page does.
+        static let keepFact = "Keep this fact"
+        static let factKept = "Kept"
+        static let keepFailed = "Couldn't keep it. Try again."
         static let sourceMoved = "This line changed since the page was drawn. Its sources are being read again."
         static let fromConversation = "From this conversation"
         static let lookedUp = "Looked up"

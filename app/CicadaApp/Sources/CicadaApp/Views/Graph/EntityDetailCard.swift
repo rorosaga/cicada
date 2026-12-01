@@ -332,9 +332,17 @@ struct EntityDetailCard: View {
                 if let marks = blocks.marks { PageMarks(marks: marks, entityId: entity.id) }
             }
             if !pageBlockIsEmpty { pageBlock }
-            if !isStub, !showRawMarkdown, let cites = blocks?.citations, !cites.beliefs.isEmpty {
-                PageBeliefSentences(entityId: entity.id, beliefs: cites.beliefs, citations: cites, total: cites.beliefsTotal,
+            if !isStub, !showRawMarkdown, let cites = blocks?.citations {
+                // Ruling 94 (d): a faded fact dims and closes the article under Older, never a fold and never hidden.
+                // The link to Perspectives sits under the last paragraph drawn and counts what neither draws.
+                let more = !cites.beliefs.isEmpty
+                    ? PageWords.moreBeliefs(shown: cites.beliefs.count, total: cites.beliefsTotal)
+                    : (cites.older.isEmpty ? nil : PageWords.moreBeliefs(shown: cites.older.count, total: cites.olderTotal))
+                PageBeliefSentences(entityId: entity.id, beliefs: cites.currentBeliefs, citations: cites,
+                                    more: cites.olderFacts.isEmpty ? more : nil,
                                     onMore: { selectedTab = .perspectives })
+                PageOlderFacts(entityId: entity.id, facts: cites.olderFacts, citations: cites, more: more,
+                               onMore: { selectedTab = .perspectives })
             }
             if !isStub, !showRawMarkdown, !(blocks?.looks.isEmpty ?? true), !brandLeads { looksSection }
             if !isStub, !showRawMarkdown, let cites = blocks?.citations {

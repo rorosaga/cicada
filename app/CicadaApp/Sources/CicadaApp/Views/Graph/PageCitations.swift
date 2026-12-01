@@ -18,14 +18,17 @@ struct CiteKey: Hashable, Identifiable {
     var at: Int? = nil
     var claim: String? = nil
     var inferred = false
+    /// Ruling 94: the belief has faded, so its popover offers *Keep this fact*.
+    var faded = false
 
     var id: String { "\(n)|\(at ?? -1)|\(claim ?? "")" }
 
-    init(n: Int, at: Int? = nil, claim: String? = nil, inferred: Bool = false) {
+    init(n: Int, at: Int? = nil, claim: String? = nil, inferred: Bool = false, faded: Bool = false) {
         self.n = n
         self.at = at
         self.claim = claim
         self.inferred = inferred
+        self.faded = faded
     }
 }
 
@@ -179,6 +182,9 @@ struct CitationsPopover: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
                 ForEach(keys) { key in CitationSourceRow(entityId: entityId, key: key) }
+                if let fact = keys.first(where: \.faded)?.claim {
+                    KeepFactButton(entityId: entityId, claimId: fact)
+                }
             }
             .padding(CicadaTheme.spacingMD)
             .padding(.bottom, scrolls ? Self.fade : 0)   // the last row clears the fade when scrolled to the end
@@ -196,6 +202,41 @@ struct CitationsPopover: View {
             }
         }
         .background(CicadaTheme.bgMenu)
+    }
+}
+
+/// Ruling 94 (c): the person's word that a faded fact stays. One quiet control under the fact's sources; the page is read
+/// again once it is kept, so the fact moves back up out of Older.
+struct KeepFactButton: View {
+    let entityId: String
+    let claimId: String
+    @Environment(GraphViewModel.self) private var graph: GraphViewModel?
+    @State private var state: KeepState = .idle
+
+    enum KeepState { case idle, keeping, kept, failed }
+
+    var body: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            TextButton(title: state == .kept ? Copy.Pages.factKept : Copy.Pages.keepFact, inline: true,
+                       flushLeading: true) {
+                guard state == .idle || state == .failed else { return }
+                state = .keeping
+                Task {
+                    do {
+                        try await APIClient.shared.keepFact(entityId: entityId, claimId: claimId, keep: true)
+                        state = .kept
+                        await graph?.reloadEntity(id: entityId)
+                    } catch {
+                        state = .failed
+                    }
+                }
+            }
+            .disabled(state == .keeping || state == .kept)
+            .fixedSize()
+            if state == .failed {
+                Text(Copy.Pages.keepFailed).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            }
+        }
     }
 }
 

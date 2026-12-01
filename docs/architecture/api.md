@@ -103,7 +103,9 @@ passage's cluster of marks never needs a References line; the card's ETag moves 
 is unchanged: `EntityCardCache` decodes the block, an older backend's missing keys decode empty), the counts behind References' closing line (`total`,
 `conversations`, `web`, `pages`), and — only when the prose cites nothing — up to twelve `beliefs` as sentences
 (`claimId`, `text`, `refs`, `until`, `inferred`, `verbatim`; `beliefsTotal` null when part of them is in the claims
-ledger, which the card never reads). Nothing is matched by similarity: which line a source backs was decided when the
+ledger, which the card never reads). **Ruling 94 (d):** each belief row also says `faded`, and a page whose prose
+cites carries its faded facts (at most five, newest said first, same row shape) in `older` with `olderTotal`; `for_caller`
+drops `older`, so an agent reads the facts through the claims as before. Nothing is matched by similarity: which line a source backs was decided when the
 page was written; the numbering is derived on read and cached per page by its file, ledger and `episodes` stamps (cold
 p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/spans`** (ROR-16, `source_spans.for_source`, `storage.md`): every span pointing into one source,
 grouped by page, each page's spans in document order and the pages by where they first point. Offsets and ids, no words

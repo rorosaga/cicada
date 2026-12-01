@@ -350,15 +350,20 @@ struct PageBeliefSentences: View {
     let beliefs: [PageBlocks.Citations.Belief]
     /// The page's citations: each belief's sources wear their marks (`blocks-7`).
     var citations: PageBlocks.Citations? = nil
-    /// Nil: more than these, uncounted (the page's ledger holds the rest).
-    let total: Int?
+    /// The link past the sentences ("3 more in Perspectives"), or nil: decided by the card, which counts the older facts
+    /// too (`PageWords.moreBeliefs`).
+    var more: String? = nil
+    /// Ruling 94 (d): these are the facts that have faded, drawn in the tertiary ink.
+    var faded = false
     var onMore: () -> Void = {}
 
     /// One flow of sentences, each ending in its own cluster of source marks (DR-80, amended 2026-11-23).
     static func pieces(_ beliefs: [PageBlocks.Citations.Belief], citations: PageBlocks.Citations?) -> [PageInlinePiece] {
         var pieces: [PageInlinePiece] = []
         for belief in beliefs {
-            let keys = belief.refs.map { CiteKey(n: $0, claim: belief.claimId, inferred: belief.inferred) }
+            let keys = belief.refs.map {
+                CiteKey(n: $0, claim: belief.claimId, inferred: belief.inferred, faded: belief.faded)
+            }
             let more = PageInline.pieces(of: AttributedString(PageWords.sentence(belief)), resolve: { _ in nil },
                                          cluster: CitationMarks.cluster(keys, in: citations))
             let offset = pieces.count
@@ -370,12 +375,36 @@ struct PageBeliefSentences: View {
     var body: some View {
         if !beliefs.isEmpty {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                PageTextRunView(paragraphs: [PageTextParagraph(id: 0, style: .body,
+                PageTextRunView(paragraphs: [PageTextParagraph(id: 0, style: faded ? .faded : .body,
                                                                pieces: Self.pieces(beliefs, citations: citations))],
                                 look: "\(CicadaTheme.mode)|\(CicadaTheme.uiScale)", entityId: entityId, watched: [])
-                if let more = PageWords.moreBeliefs(shown: beliefs.count, total: total) {
+                if let more {
                     TextButton(title: more, inline: true, flushLeading: true, action: onMore)
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: Older (ruling 94 (d))
+
+/// The facts that have faded close the article: one paragraph under "Older", in the tertiary ink, each with its sources'
+/// marks, at most five. Not a fold and not a list (DR-80, DR-81): nothing is hidden, a fact only moves down and dims. Its
+/// marks open the sources popover, which carries *Keep this fact*. Ask, recall and agents read these facts as before.
+struct PageOlderFacts: View {
+    let entityId: String
+    let facts: [PageBlocks.Citations.Belief]
+    var citations: PageBlocks.Citations? = nil
+    var more: String? = nil
+    var onMore: () -> Void = {}
+
+    var body: some View {
+        if !facts.isEmpty {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                SectionLabel(Copy.Pages.olderFacts)
+                PageBeliefSentences(entityId: entityId, beliefs: facts, citations: citations, more: more, faded: true,
+                                    onMore: onMore)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
