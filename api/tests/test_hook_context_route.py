@@ -112,6 +112,8 @@ def test_the_route_needs_the_bearer_token(bank, monkeypatch, tmp_path):  # noqa:
 def test_the_demo_is_never_read_and_its_real_twin_is(tmp_path, monkeypatch):
     from test_demo_capture import _client, _demo, _open_demo_without_stamps, _root
 
+    # What is read is under test, not the 300 ms budget: a loaded CI shard ran past it once and answered null.
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 10.0)
     root = _root(tmp_path)
     bank_registry.create_bank(root, "work")
     work = bank_registry.bank_dir(root, "work")
@@ -123,7 +125,8 @@ def test_the_demo_is_never_read_and_its_real_twin_is(tmp_path, monkeypatch):
     bank_registry.activate_bank(root, "work")
     bank_registry.activate_bank(root, "demo")
     data = _client(root, monkeypatch).post(URL, json=_body()).json()
-    assert "The real one." in data["additionalContext"] and "Made-up" not in data["additionalContext"]
+    assert "The real one." in (data["additionalContext"] or ""), data["reason"]
+    assert "Made-up" not in data["additionalContext"]
 
     other = tmp_path / "other"
     other.mkdir()
