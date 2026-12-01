@@ -101,7 +101,7 @@ enum LogoSet {
     static let sourceMarks: [String] = [
         "x", "instagram", "youtube", "linkedin", "reddit", "tiktok", "github", "scholar", "telegram", "whatsapp",
         "spotify", "pinterest", "chrome", "firefox", "arc", "brave", "rss", "gmail", "google-calendar", "wispr",
-        "notion", "linear", "clickup", "fireflies", "readwise", "raindrop", "tailscale",
+        "notion", "linear", "clickup", "fireflies", "granola", "circleback", "read-ai", "otter", "readwise", "raindrop", "tailscale",
     ]
     static var all: [String] { umbrellaMarks + sourceMarks }
 }

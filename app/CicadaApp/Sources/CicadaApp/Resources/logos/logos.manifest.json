@@ -66,6 +66,19 @@
       "umbrella": "Chrome"
     },
     {
+      "file": "circleback.png",
+      "id": "circleback",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Circleback, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/circleback.png",
+      "sha256": "3b8e1c9d6b5ddfb5eb44cbd31b3fe9af978d93aeaaf7cf64c7e22012962f7342",
+      "sourceTier": "official site",
+      "sourceUrl": "https://circleback.ai/apple-touch-icon.png",
+      "svgSha256": "debf4cc62986840c43c255e165fc9486e86926a61cdc2395fde544af48ce83c4",
+      "umbrella": "Circleback"
+    },
+    {
       "file": "claude.png",
       "id": "claude",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -355,6 +368,19 @@
       "umbrella": "Google Meet"
     },
     {
+      "file": "granola.png",
+      "id": "granola",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Granola, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/granola.png",
+      "sha256": "65dc0584d7cab12cf0f565acbb1aae534a3708588e16a480add15349388f2123",
+      "sourceTier": "official site",
+      "sourceUrl": "https://granola.ai/favicon/favicon.svg",
+      "svgSha256": "31a2b9c685db21978390ae7434789db1f6c9c3ffc33ef3fabc130edccd472365",
+      "umbrella": "Granola"
+    },
+    {
       "file": "grok.png",
       "id": "grok",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -640,6 +666,19 @@
       "umbrella": "OpenRouter"
     },
     {
+      "file": "otter.png",
+      "id": "otter",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Otter.ai, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/otter.png",
+      "sha256": "c3c1e1bd914136b91d541da523a65b0ae02bfe4602530356b5187f1139adacae",
+      "sourceTier": "official site",
+      "sourceUrl": "https://cdn.prod.website-files.com/618e9316785b3582a5178502/618e943a80919a98b5e9bf69_apple-icon.png",
+      "svgSha256": "c3c1e1bd914136b91d541da523a65b0ae02bfe4602530356b5187f1139adacae",
+      "umbrella": "Otter.ai"
+    },
+    {
       "file": "perplexity.png",
       "id": "perplexity",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -690,6 +729,19 @@
       "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/raindrop.svg",
       "svgSha256": "ed922ed9b8373e2c9522edad857f73e0fdabdc4b0398e215855670f53545c481",
       "umbrella": "Raindrop.io"
+    },
+    {
+      "file": "read-ai.png",
+      "id": "read-ai",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Read AI, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/read-ai.png",
+      "sha256": "12f4e478c92b472b7d0afcb1b9dd02f305e4f27d3b23b8a95b07cc15b1898010",
+      "sourceTier": "official site",
+      "sourceUrl": "https://cdn.prod.website-files.com/614e5e239ea0f25fe5b6a797/615f71de842b191ea061fda6_ReadLogomark_256x256.png",
+      "svgSha256": "12f4e478c92b472b7d0afcb1b9dd02f305e4f27d3b23b8a95b07cc15b1898010",
+      "umbrella": "Read AI"
     },
     {
       "file": "readwise.png",

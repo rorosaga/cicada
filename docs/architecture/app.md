@@ -1137,7 +1137,12 @@ for what is on screen and held in memory by the view (`NumberTokens`). A token i
 rather than a block of `GET /entities/{id}`, because blocks reach other clients and must never carry a digit. Number claims
 stay out of the belief tabs. Ask's answers and search snippets still show the token.
 
-**Meeting recorders (G95, ruling 52, 2026-11-03).** Sources gains a **Meeting recorders** group after This Mac
+**Meeting recorders (G95, ruling 52, 2026-11-03; one Meetings tab 2026-12-01).** Every meeting recorder sits on one
+**Meetings** tab of Sources (`SourceShelf.meetings`, after Conversations: category `.meetings` maps there, Voice Memos
+stays with Media). The recorders read through a sign-in come first, one Connect each, read-only, on the vendor's hosted
+MCP server (`network.md`): **Granola**, **Fireflies**, **Circleback**, **Wispr Flow** (the Notetaker's meetings, entry
+`wispr-notetaker`, channel `wispr-flow-api`; never dictation, and not the local reader below), **Read AI** and **Otter**,
+each with its own mark from the logo set. Sources gains a **Meeting recorders** group after This Mac
 (`SourceCatalogGroup.meetings`): **Hex** (`SourceCatalog.hexId`, shown once Hex is on this Mac — `LocalSourceWatcher.
 hexInstalled`, a LaunchServices lookup made on each reload, never per body — or a Hex folder exists; its mark is the
 installed app's icon, `anomaly.hex`), **Wispr Flow** (moved here from This Mac, its row unchanged; off the offer since 2026-11-04, below) and **Transcripts**

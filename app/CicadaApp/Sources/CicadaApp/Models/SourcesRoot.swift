@@ -195,7 +195,13 @@ enum SourcesRoot {
         let read = ([row.lastSync] + streams.map(\.stream.lastReadAt)).compactMap { $0 }.max()
         // A source not connected lists what it can read, names only, whatever the streams say: counts and "on" belong to
         // a source that is read, and the catalogue (one truth) says it is not.
-        let second = group == .notConnected ? readable(streams) : line(streams)
+        var second = group == .notConnected ? readable(streams) : line(streams)
+        // A label says a thing once (2026-12-01): a source not connected whose one stream is named as its own tab
+        // ("Meetings" under Granola on the Meetings tab) has nothing to add to its name.
+        if let names = second, names.ink == .available, names.parts.count == 1,
+           names.parts[0].label.caseInsensitiveCompare(row.entry.shelf.title) == .orderedSame {
+            second = nil
+        }
         return Card(row: row, group: group, streams: streams, line: second, lastRead: read)
     }
 

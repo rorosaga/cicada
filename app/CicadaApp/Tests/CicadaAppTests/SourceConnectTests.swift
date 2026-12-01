@@ -121,6 +121,9 @@ final class SourceConnectTests: XCTestCase {
         XCTAssertEqual(try plan("linear"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("clickup"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("fireflies"), .needsChoice(.signIn))
+        for id in ["granola", "circleback", "wispr-notetaker", "read-ai", "otter"] {
+            XCTAssertEqual(try plan(id), .needsChoice(.signIn), id)
+        }
         XCTAssertEqual(try plan("gmail"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("google-calendar"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("google-drive"), .needsChoice(.signIn))

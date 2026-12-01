@@ -17,8 +17,9 @@ final class SourceCatalogTests: XCTestCase {
         XCTAssertEqual(sections, SourceShelf.allCases.map(SourceGridSection.shelf), "six kinds, never vendors")
     }
 
-    /// G95 (2026-11-03) — Meeting recorders: Hex once it is here (or has a folder), Wispr Flow moved in from This Mac, a
-    /// folder of transcripts always; a meeting folder's channel never counts for Folders, nor Hex's for the other.
+    /// G95 (2026-11-03) — Meeting recorders: the ones read through a sign-in always (2026-12-01), then Hex once it is
+    /// here (or has a folder), Wispr Flow's local reader moved in from This Mac, a folder of transcripts always; a meeting
+    /// folder's channel never counts for Folders, nor Hex's for the other.
     func testMeetingRecordersHoldHexWisprAndAFolderOfTranscripts() {
         let hex = FolderRegistration(id: "hex-meetings-1", label: "Hex Meetings", path: "/h", kind: "meetings",
                                      recorder: "hex")
@@ -26,12 +27,14 @@ final class SourceCatalogTests: XCTestCase {
         let notes = FolderRegistration(id: "notes-3", label: "Notes", path: "/n")
         XCTAssertEqual(hex.channelId, "meetings:hex-meetings-1")
         XCTAssertEqual(notes.channelId, "folder:notes-3")
+        let hosted = ["granola", "fireflies", "circleback", "wispr-notetaker", "read-ai", "otter"]
         let none = SourceCatalog.entries(browsers: [], wisprPresent: false, overview: [])
-        XCTAssertEqual(none.filter { $0.group == .meetings }.map(\.id), [SourceCatalog.meetingFoldersId])
+        XCTAssertEqual(none.filter { $0.group == .meetings }.map(\.id), hosted + [SourceCatalog.meetingFoldersId])
         let entries = SourceCatalog.entries(browsers: [], wisprPresent: true, hexPresent: false,
                                             meetingFolders: [hex, calls, notes], overview: [])
-        let meetings = entries.filter { $0.group == .meetings }
+        let meetings = entries.filter { $0.group == .meetings && !hosted.contains($0.id) }
         XCTAssertEqual(meetings.map(\.id), [SourceCatalog.hexId, SourceCatalog.wisprChannel, SourceCatalog.meetingFoldersId])
+        XCTAssertTrue(entries.filter { hosted.contains($0.id) }.allSatisfy { $0.category == .meetings && $0.shelf == .meetings })
         XCTAssertEqual(meetings[0].channels, ["meetings:hex-meetings-1"])
         XCTAssertEqual(meetings[2].channels, ["meetings:calls-2"])
         XCTAssertFalse(entries.contains { $0.id == SourceCatalog.wisprChannel && $0.group == .thisMac })

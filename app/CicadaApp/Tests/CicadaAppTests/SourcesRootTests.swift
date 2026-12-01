@@ -155,6 +155,24 @@ final class SourcesRootTests: XCTestCase {
         XCTAssertEqual(card.line?.text(), "Saved posts", "names only: no count, no unavailable stream")
     }
 
+    /// A label says a thing once (2026-12-01): "Meetings" under Granola on the Meetings tab repeats the tab, so a source
+    /// not connected whose one stream is named as its own tab shows its name alone; once connected, its count is news.
+    func testASourceNotConnectedWhoseOneStreamIsItsTabsNameShowsItsNameAlone() throws {
+        let said = SourceStreamsResponse(sources: [SourceStreamsSource(id: "granola", streams: [
+            SourceStream(id: "granola.meetings", label: "Meetings", state: .off)])])
+        let resolved = SourceStreamOverlay.resolve(said, app: StreamAppState(), entries: [], now: now)
+        let off = try XCTUnwrap(SourcesRoot.cards(rows: rows(), streams: resolved).first { $0.id == "granola" })
+        XCTAssertEqual(off.group, .notConnected)
+        XCTAssertNil(off.line)
+        let on = SourceStreamsResponse(sources: [SourceStreamsSource(id: "granola", streams: [
+            SourceStream(id: "granola.meetings", label: "Meetings", state: .on, count: 12)])])
+        let connected = rows(channels: [channel("granola-api", lastSync: "2026-11-30T10:00:00Z", count: 12)])
+        let card = try XCTUnwrap(SourcesRoot.cards(rows: connected, streams: SourceStreamOverlay.resolve(
+            on, app: StreamAppState(), entries: [], now: now)).first { $0.id == "granola" })
+        XCTAssertEqual(card.group, .connected)
+        XCTAssertEqual(card.line?.text(locale: Locale(identifier: "en_US")), "Meetings 12")
+    }
+
     func testAnUnavailableStreamIsNeverPromised() throws {
         let resolved = try streams()
         let messages = try XCTUnwrap(SourcesRoot.cards(rows: rows(), streams: resolved).first { $0.id == "imessage" })
