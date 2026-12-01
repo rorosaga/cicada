@@ -41,6 +41,20 @@ def _is_chat_episode(fm: dict) -> bool:
     return str(fm.get("source") or "") in EXPORT_SOURCES and bool(fm.get("source_id"))
 
 
+def _is_people_episode(fm: dict) -> bool:
+    """A sitting of a chat with people the person ticked or follows (Messages, WhatsApp, Telegram; G179, G251)."""
+    return bool(fm.get("service")) and bool(fm.get("conversation"))
+
+
+def _people_title(fm: dict) -> str:
+    for holder in ("correspondent", "group"):
+        value = fm.get(holder)
+        if isinstance(value, dict) and str(value.get("name") or "").strip():
+            return str(value["name"]).strip()
+    title = str(fm.get("title") or "")
+    return title.split(" · ")[1] if title.count(" · ") >= 2 else (title or "A chat")
+
+
 def _provider(fm: dict) -> str:
     relay = fm.get("relay") if isinstance(fm.get("relay"), dict) else {}
     if relay.get("app"):
@@ -61,6 +75,12 @@ def _build(entries) -> dict:
     notes_only: dict[str, list] = {}
     for e in entries:
         fm = e.frontmatter
+        if _is_people_episode(fm):
+            # G253 slice 3: a chat with people, one row per conversation (its hash), every sitting under it.
+            key = f"{fm.get('source') or 'chat'}:{fm['conversation']}"
+            chat = chats.setdefault(key, {"id": key, "kind": "people", "episodes": [], "sources": {}, "marks": []})
+            chat["episodes"].append((str(fm.get("timestamp") or ""), e.stem, fm, e.path))
+            continue
         key = str(fm.get("session_id") or "").strip() or (
             str(fm.get("source_id") or "").strip() if str(fm.get("source") or "") in EXPORT_SOURCES else "")
         if not key:
@@ -71,7 +91,7 @@ def _build(entries) -> dict:
         if not _is_chat_episode(fm):
             notes_only.setdefault(key, []).append(e)
             continue
-        chat = chats.setdefault(key, {"id": key, "episodes": [], "sources": {}, "marks": []})
+        chat = chats.setdefault(key, {"id": key, "kind": "ai", "episodes": [], "sources": {}, "marks": []})
         chat["episodes"].append((str(fm.get("timestamp") or ""), e.stem, fm, e.path))
         for k, v in (fm.get("prompt_sources") or {}).items() if isinstance(fm.get("prompt_sources"), dict) else ():
             chat["sources"][k] = chat["sources"].get(k, 0) + int(v or 0)
@@ -81,8 +101,18 @@ def _build(entries) -> dict:
         for e in notes_only.get(key, ()):
             chat["episodes"].append((str(e.frontmatter.get("timestamp") or ""), e.stem, e.frontmatter, e.path))
         chat["episodes"].sort(key=lambda row: (row[0], row[1]))
-        first_fm = next(fm for _t, _s, fm, _p in chat["episodes"] if _is_chat_episode(fm))
-        newest = max((row for row in chat["episodes"] if _is_chat_episode(row[2])), key=lambda row: _when(row[2]))
+        people = chat["kind"] == "people"
+        counted = (lambda f: True) if people else _is_chat_episode
+        first_fm = next(fm for _t, _s, fm, _p in chat["episodes"] if counted(fm))
+        newest = max((row for row in chat["episodes"] if counted(row[2])),
+                     key=lambda row: str(row[2].get("sitting_last_at") or "") if people else _when(row[2]))
+        if people:
+            chat["title"] = _people_title(newest[2])
+            chat["provider"] = str(first_fm.get("source") or "messages")
+            chat["first_at"] = str(first_fm.get("sitting_first_at") or first_fm.get("timestamp") or "")
+            chat["last_at"] = str(newest[2].get("sitting_last_at") or newest[2].get("timestamp") or "")
+            chat["newest"] = newest
+            continue
         chat["title"] = str(first_fm.get("title") or "") or "Untitled"
         chat["provider"] = _provider(first_fm)
         chat["first_at"] = str(first_fm.get("timestamp") or "")
@@ -97,8 +127,23 @@ def index(memory_path: Path) -> dict:
     return bank_index.derived(Path(memory_path), "episodes", "chat_list", _build)
 
 
+def _last_line(text: str) -> str | None:
+    """A chat sitting's last message, its words without the speaker's label (`user:`, `speaker:<name>:`, `assistant:`)."""
+    for raw in reversed(text.rstrip().split("\n")):
+        line = raw.strip()
+        if not line or line == "---":
+            continue
+        for prefix in ("user: ", "assistant: "):
+            if line.startswith(prefix):
+                return line[len(prefix):].strip()
+        if line.startswith("speaker:") and ": " in line[len("speaker:"):]:
+            return line[len("speaker:"):].split(": ", 1)[1].strip()
+        return None
+    return None
+
+
 def _preview(path: Path, fm: dict) -> str | None:
-    """The first line of the latest reply, from the body (cached by file and mtime)."""
+    """The first line of the latest reply, or a chat with people's last message (cached by file and mtime)."""
     try:
         stamp = path.stat().st_mtime_ns
     except OSError:
@@ -110,9 +155,13 @@ def _preview(path: Path, fm: dict) -> str | None:
     line = None
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
-        at = text.rfind("\nassistant: ")
-        if at >= 0:
-            line = text[at + len("\nassistant: "):].split("\n", 1)[0].strip()
+        if _is_people_episode(fm):
+            line = _last_line(text)
+        else:
+            at = text.rfind("\nassistant: ")
+            if at >= 0:
+                line = text[at + len("\nassistant: "):].split("\n", 1)[0].strip()
+        if line:
             line = (line[:PREVIEW_CHARS - 1] + "…") if len(line) > PREVIEW_CHARS else line
     except OSError:
         line = None
@@ -127,20 +176,22 @@ def _row(chat: dict, sent: dict, shelf: dict) -> dict:
     others = {m for m in chat["marks"] if sent.get(m, set()) - {chat["id"]}}
     by_marks = chat_marks.role(chat["sources"], chat["marks"], others)
     own = shelf.get(chat["id"]) or {}
-    role = own.get("role") or by_marks or "person"
+    people = chat.get("kind") == "people"
+    role = "person" if people else (own.get("role") or by_marks or "person")
     _ts, _stem, fm, path = chat["newest"]
     target = episode_copy.open_target(fm)
-    return {"id": chat["id"], "provider": chat["provider"], "title": own.get("title") or chat["title"],
+    return {"id": chat["id"], "kind": chat.get("kind", "ai"), "provider": chat["provider"],
+            "title": own.get("title") or chat["title"],
             "firstAt": chat["first_at"], "lastAt": chat["last_at"], "role": role,
-            "roleBy": "person" if own.get("role") else ("marks" if by_marks else "default"),
+            "roleBy": "person" if own.get("role") and not people else ("marks" if by_marks else "default"),
             "pinned": bool(own.get("pinned")), "archived": bool(own.get("archived")),
             "episodes": [stem for _t, stem, _fm, _p in chat["episodes"]][-20:],
-            "open": {"kind": target[0], "value": target[1]} if target else None,
+            "open": {"kind": target[0], "value": target[1]} if target and not people else None,
             "_path": path, "_fm": fm}
 
 
 def rows(memory_path: Path, *, days: int | None = None, role: str | None = None, archived: bool = False,
-         limit: int = 200, now: datetime | None = None) -> list[dict]:
+         limit: int = 200, now: datetime | None = None, kind: str | None = None) -> list[dict]:
     """The chats, pinned first then newest first. ``days``: only those active in the last N days. ``role``: ``person``
     or ``agent``. Archived ones only with ``archived``. Each with its preview."""
     memory_path = Path(memory_path)
@@ -150,7 +201,7 @@ def rows(memory_path: Path, *, days: int | None = None, role: str | None = None,
     out = []
     for chat in built["chats"].values():
         row = _row(chat, built["sent"], shelf)
-        if row["archived"] != archived or (role and row["role"] != role):
+        if row["archived"] != archived or (role and row["role"] != role) or (kind and row["kind"] != kind):
             continue
         if since and not row["pinned"] and (at := _parse(row["lastAt"])) is not None and at < since:
             continue
@@ -164,13 +215,14 @@ def rows(memory_path: Path, *, days: int | None = None, role: str | None = None,
 
 
 def counts(memory_path: Path) -> dict:
-    """``{person, agent, archived}`` over every chat, for the page's folded line."""
+    """``{person, agent, people, archived}`` over every chat, for the page's folded lines (``person`` and ``agent`` count
+    AI chats; ``people``, chats with people)."""
     built = index(Path(memory_path))
     shelf = chat_shelf.load(Path(memory_path))
-    out = {"person": 0, "agent": 0, "archived": 0}
+    out = {"person": 0, "agent": 0, "people": 0, "archived": 0}
     for chat in built["chats"].values():
         row = _row(chat, built["sent"], shelf)
-        out["archived" if row["archived"] else row["role"]] += 1
+        out["archived" if row["archived"] else ("people" if row["kind"] == "people" else row["role"])] += 1
     return out
 
 

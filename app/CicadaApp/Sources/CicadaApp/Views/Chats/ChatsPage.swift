@@ -12,6 +12,8 @@ struct ChatsPage: View {
     @State private var model = ChatsModel()
     @State private var showAgents = false
     @State private var showArchived = false
+    @State private var showAllPeople = false
+    static let peopleShown = 6
     @State private var renaming: ChatRow?
     @State private var newTitle = ""
     @Environment(AppRouter.self) private var router: AppRouter?
@@ -42,6 +44,19 @@ struct ChatsPage: View {
                 ForEach(ChatsModel.grouped(model.mine), id: \.0) { day, rows in
                     section(Copy.ChatList.day(day)) { list(rows) }
                 }
+                // G253 slice 3: the chats with people Cicada reads (ticked or followed), the newest few, the rest a
+                // click away.
+                if !model.people.isEmpty {
+                    section(Copy.ChatList.people) {
+                        list(showAllPeople ? model.people : Array(model.people.prefix(ChatsPage.peopleShown)))
+                        if model.people.count > ChatsPage.peopleShown {
+                            TextButton(title: showAllPeople ? Copy.ChatList.showFewer
+                                                            : Copy.ChatList.showAll(model.people.count)) {
+                                showAllPeople.toggle()
+                            }
+                        }
+                    }
+                }
                 if !model.agents.isEmpty {
                     VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                         DisclosureHeader(title: Copy.ChatList.agentChats, summary: "\(model.agents.count)",
@@ -69,6 +84,7 @@ struct ChatsPage: View {
             router?.popToRoot(reduceMotion: reduceMotion) {
                 showAgents = false
                 showArchived = false
+                showAllPeople = false
                 renaming = nil
             }
         }
@@ -110,7 +126,9 @@ struct ChatsPage: View {
         Divider()
         Button(row.pinned ? Copy.ChatList.unpin : Copy.ChatList.pin) { model.setPinned(row, !row.pinned) }
         Button(Copy.ChatList.rename) { newTitle = row.title; renaming = row }
-        Button(row.isAgents ? Copy.ChatList.markMine : Copy.ChatList.markAgents) { model.setRole(row, agents: !row.isAgents) }
+        if !row.isPeople {
+            Button(row.isAgents ? Copy.ChatList.markMine : Copy.ChatList.markAgents) { model.setRole(row, agents: !row.isAgents) }
+        }
         Button(row.archived ? Copy.ChatList.unarchive : Copy.ChatList.archive) { model.setArchived(row, !row.archived) }
     }
 }

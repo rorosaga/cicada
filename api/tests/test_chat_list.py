@@ -103,7 +103,7 @@ def test_the_list_splits_the_persons_chats_from_the_agents(bank):
     assert by["Plan the alpha launch"]["preview"] == "Here is the launch plan."
     assert by["Plan the alpha launch"]["open"] == {"kind": "session", "value": "11111111-1111-4111-8111-111111111111"}
     assert [r["title"] for r in rows] == [BRIEF, "Plan the alpha launch"]        # newest first
-    assert chat_list.counts(bank) == {"person": 1, "agent": 1, "archived": 0}
+    assert chat_list.counts(bank) == {"person": 1, "agent": 1, "people": 0, "archived": 0}
 
 
 def test_the_persons_marks_win(bank):
@@ -129,7 +129,7 @@ def test_the_routes(bank, monkeypatch):
     assert client.post("/chats/nope", json={"pinned": True}).status_code == 404
     ok = client.post("/chats/22222222-2222-4222-8222-222222222222", json={"role": "person"})
     assert ok.status_code == 200 and ok.json()["changed"] is True
-    assert client.get("/chats").json()["counts"] == {"person": 2, "agent": 0, "archived": 0}
+    assert client.get("/chats").json()["counts"] == {"person": 2, "agent": 0, "people": 0, "archived": 0}
     config.get_settings.cache_clear()
 
 
@@ -147,3 +147,27 @@ def test_the_backfill_marks_older_sessions_once(bank, tmp_path, monkeypatch):
     fm = markdown_parser.parse(bank / "episodes" / "ep_2026-11-30_001.md").frontmatter
     assert fm["prompt_sources"] == {"typed": 1} and fm["prompt_marks"] == [chat_marks.mark(BRIEF, SALT)]
     assert chat_marks.backfill(bank, transcript_root=root, commit=False)["skipped"] == "done"
+
+
+def _sitting(memory, eid, *, conversation, name, first, last, body, source="whatsapp"):
+    fm = {"id": eid, "timestamp": first, "source": source, "origin": source, "service": "WhatsApp",
+          "conversation": conversation, "source_id": f"{source}:{conversation}:{first}", "sitting_first_at": first,
+          "sitting_last_at": last, "correspondent": {"kind": "person", "name": name, "decided_by": "rule"},
+          "title": f"WhatsApp · {name} · {first[:10]}", "processed": True}
+    markdown_parser.write(memory / "episodes" / f"{eid}.md", fm, body)
+
+
+def test_chats_with_people_are_one_row_per_conversation(bank):
+    """G253 slice 3: every sitting of one ticked chat is one row, titled by the person, its last message the preview."""
+    _two_sessions(bank)
+    _sitting(bank, "ep_2026-11-30_011", conversation="c0ffee", name="Bob Example", first="2026-11-30T18:00:00Z",
+             last="2026-11-30T18:20:00Z", body="speaker:Bob Example: Are we still on for Friday?\n\nuser: Yes!\n")
+    _sitting(bank, "ep_2026-12-01_012", conversation="c0ffee", name="Bob Example", first="2026-12-01T08:00:00Z",
+             last="2026-12-01T08:05:00Z", body="user: Running late\n\nspeaker:Bob Example: No worries, see you soon\n")
+    people = chat_list.rows(bank, kind="people")
+    assert [(r["title"], r["provider"], r["kind"], r["role"]) for r in people] == [
+        ("Bob Example", "whatsapp", "people", "person")]
+    assert people[0]["preview"] == "No worries, see you soon" and people[0]["lastAt"] == "2026-12-01T08:05:00Z"
+    assert people[0]["open"] is None and len(people[0]["episodes"]) == 2
+    assert chat_list.counts(bank) == {"person": 1, "agent": 1, "people": 1, "archived": 0}
+    assert {r["kind"] for r in chat_list.rows(bank, kind="ai")} == {"ai"}

@@ -9,6 +9,8 @@ struct ChatRow: Codable, Identifiable, Equatable {
         let value: String
     }
     let id: String
+    /// `ai` (a conversation with an AI) or `people` (a Messages, WhatsApp or Telegram chat the person ticked or follows).
+    let kind: String?
     let provider: String
     var title: String
     let firstAt: String?
@@ -20,7 +22,8 @@ struct ChatRow: Codable, Identifiable, Equatable {
     let preview: String?
     let open: Open?
 
-    var isAgents: Bool { role == "agent" }
+    var isAgents: Bool { role == "agent" && !isPeople }
+    var isPeople: Bool { kind == "people" }
     var lastDate: Date? { ChatRow.date(lastAt) }
 
     static func date(_ raw: String?) -> Date? {
@@ -36,6 +39,7 @@ struct ChatsResponse: Codable {
     struct Counts: Codable, Equatable {
         let person: Int
         let agent: Int
+        var people: Int?
         let archived: Int
     }
     let chats: [ChatRow]
