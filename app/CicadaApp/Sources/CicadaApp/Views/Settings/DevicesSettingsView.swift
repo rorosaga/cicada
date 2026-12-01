@@ -117,7 +117,7 @@ struct MemoryHomeSetting: View {
 /// Name, never "this Mac" (owner, 2026-10-22) — with a dot and one word, how it connects (this machine, Tailscale,
 /// SSH, local network), when it was last seen and how many of its conversations wait for Sleep, and Revoke. *Pair a
 /// device* shows a one-time code as a QR drawn here (`PairDeviceSheet`). Where the memory lives (This Mac or a server)
-/// and the remote connector (*Apps outside this machine*, folded, DR-39) close the page. `GET /devices/status` is not a
+/// and Claude and ChatGPT (`RemoteAccessView`, the remote connector) close the page. `GET /devices/status` is not a
 /// Store domain (it changes by the minute): read on appear and every 30 s while the page is open, kept in memory.
 struct DevicesSettingsView: View {
     @State private var model = DevicesPageModel(api: APIClient.shared, connection: APIClient.shared.connection,
@@ -127,7 +127,6 @@ struct DevicesSettingsView: View {
     @State private var pendingRevoke: DeviceStatusRow?
     /// The device the pairing sheet just paired, so an older row of the same name can be offered for revoking.
     @State private var justPaired: String?
-    @State private var appsOpen = false
     /// The two G132 cards' models, read with the page (on appear and every 30 s), so a card shows once its read lands.
     @State private var copyModel = MemoryCopyModel()
     @State private var relayModel = RelayModel()
@@ -199,18 +198,9 @@ struct DevicesSettingsView: View {
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
-            // Hyrum audit B1 / D6: the remote connector, unchanged, folded (DR-39) under the old page's anchor.
-            SettingsGroupCard {
-                DisclosureGroup(isExpanded: $appsOpen) {
-                    RemoteAccessView().padding(.top, CicadaTheme.spacingSM)
-                } label: {
-                    Text(Copy.DevicesPage.apps)
-                        .font(CicadaTheme.rowFont)
-                        .foregroundStyle(CicadaTheme.textPrimary)
-                }
-                .padding(CicadaTheme.spacingMD)
-            }
-            .settingsRow(.fromAnywhere)
+            // Owner 2026-12-01: connecting claude.ai and ChatGPT is one card in plain sight, under the old page's anchor.
+            RemoteAccessView()
+                .settingsRow(.fromAnywhere)
         }
         .task {
             await refresh()

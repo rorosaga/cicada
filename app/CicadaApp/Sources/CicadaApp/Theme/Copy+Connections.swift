@@ -113,7 +113,7 @@ extension Copy {
         static let expired = "This code expired."
         /// While the QR carries no address (the backend could not tell this machine's tailnet name).
         static let noAddress = "On the device, type the address you reach this Mac at, e.g. its Tailscale name."
-        static let apps = "Apps outside this machine"
+        static let apps = "Claude and ChatGPT"
         static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
         static let captureOnly = "Capture only"
@@ -262,5 +262,65 @@ extension Copy {
             default: nil
             }
         }
+    }
+}
+
+extension Copy {
+    /// Connect claude.ai and ChatGPT (owner 2026-12-01): three steps, a few words each. Pinned by RemoteConnectFlowTests.
+    /// Tailscale is named because it is the person's own tool and the thing they install (provider-neutral copy names a
+    /// tool only where it is the person's own choice or step).
+    enum RemoteConnect {
+        static let title = "Claude and ChatGPT"
+        static let subtitle = "Use your memory in claude.ai and ChatGPT, on the web and on your phone, while this Mac is on."
+        static let ready = "Ready"
+        static let notSetUp = "Not set up"
+
+        static let tailscale = "Tailscale"
+        static let address = "Public address"
+        static let apps = "Add it to Claude or ChatGPT"
+
+        static let checking = "Checking…"
+        static let install = "Free. It gives this Mac an address only Cicada answers on."
+        static let open = "Installed, but not running."
+        static let signIn = "Not signed in on this Mac."
+        static let update = "This version is too old for this."
+        static let noAnswer = "Tailscale didn't answer."
+        static let signedIn = "Signed in"
+        static let certificate = "This puts the Mac's name and your tailnet's name on a public certificate log, and that can't be undone. Rename the Mac first if it names you."
+        static let askOnce = "Tailscale asks you once to allow it. " + certificate
+        static let approve = "Approve it on Tailscale's page. Cicada finishes as soon as you do."
+        static let notYet = "Set, not answering yet. The first time can take up to 10 minutes."
+        static func ownSilent(_ url: String) -> String { "\(url) didn't answer. Check that your tunnel points at Cicada." }
+        static let appsHow = "Paste the address as a custom connector there. Its sign-in then shows a code to type here."
+        static func connected(_ names: [String]) -> String {
+            names.count == 1 ? "\(names[0]) is connected." : "\(names.dropLast().joined(separator: ", ")) and \(names.last!) are connected."
+        }
+
+        static let getTailscale = "Get Tailscale"
+        static let openTailscale = "Open Tailscale"
+        static let updateTailscale = "Update Tailscale"
+        static let checkAgain = "Check again"
+        static let turnOn = "Turn on"
+        static let approveButton = "Open Tailscale's page"
+        static let openClaude = "Open claude.ai"
+        static let openChatGPT = "Open ChatGPT"
+        static let copy = "Copy"
+        static let copied = "Copied"
+        static let turnOff = "Turn off"
+        static let turnOffTitle = "Turn off access from outside this Mac?"
+        static let turnOffMessage = "Claude and ChatGPT stop reaching your memory, and the public address closes. What they saved stays."
+        static let ownAddress = "Use my own address"
+        static let codeTitle = "Type the code from the sign-in page"
+        static let denyAll = "Deny all"
+        static let anApp = "An app"
+        static let anotherApp = "another app"
+        static func stepLabel(_ title: String, done: Bool) -> String { done ? "\(title), done" : title }
+        static let connectedHeader = "Connected apps"
+        static let newLink = "Connect with a link"
+        static func past(_ n: Int) -> String { n == 1 ? "1 past connection" : "\(n) past connections" }
+
+        static let tailscaleStore = URL(string: "https://apps.apple.com/app/tailscale/id1475387142")!
+        static let claudeConnectors = URL(string: "https://claude.ai/customize/connectors")!
+        static let chatGPTPlugins = URL(string: "https://chatgpt.com/plugins")!
     }
 }

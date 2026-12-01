@@ -1,15 +1,15 @@
+import AppKit
 import SwiftUI
 
-/// Settings → Devices → "From anywhere" (G135, R-R7; its own page until the Hyrum audit's B1, 2026-10-22).
+/// Settings → Devices → Claude and ChatGPT (G135, R-R7; owner 2026-12-01: "the simplest UI for the user to do it").
 ///
-/// Three cards, in the order a person sets this up: the master switch (off by
-/// default — nothing listens until it is on), how apps reach this Mac (Cicada
-/// detects Tailscale or ngrok and shows the one command; it opens a tunnel only
-/// on the person's click on that command, ruling 59), and the connectors. A token is shown once, in
-/// the New connector sheet or after a Rotate; nothing on this page can show it
-/// again. Not a sync domain (R-R33): it fetches on appear, after every change,
-/// and every 30 s while the switch is on — sign-ins waiting for a yes every 3 s,
-/// since an app's sign-in page is waiting on them (ruling 32).
+/// One card, three steps, one thing to press at a time (`RemoteConnectFlow`): Tailscale on this Mac, a public address
+/// (*Turn on* runs exactly the command the backend shows, ruling 59; a tailnet that has not allowed Funnel yet answers
+/// with Tailscale's own approve page, and the page finishes that click once Tailscale says it is allowed), then the
+/// address to paste into Claude or ChatGPT and the code their sign-in shows (ruling 32: typed, never clicked). The apps
+/// that signed in, and any link connector, are listed below it. A token is shown once, in the New connector sheet or
+/// after a Rotate. Not a sync domain (R-R33): it fetches on appear, after every change, and every 30 s while on —
+/// sign-ins waiting for a code every 3 s, since an app's sign-in page is waiting on them.
 struct RemoteAccessView: View {
     @State private var status: RemoteStatus?
     @State private var connectors: [RemoteConnector] = []
@@ -17,20 +17,27 @@ struct RemoteAccessView: View {
     @State private var problem: String?
     @State private var switching = false
     @State private var customURL = ""
-    @State private var showCustomURL = false
+    @State private var showOwnAddress = false
     @State private var showNewConnector = false
     @State private var rotated: RemoteConnectorCreated?
     @State private var pendingRevoke: RemoteConnector?
-    /// Ruling 59: nil for an older backend without the route, and the page is what it was.
+    /// Ruling 59: nil for an older backend without the route.
     @State private var funnel: RemoteFunnel?
     @State private var funnelRunning = false
     @State private var funnelFailure: String?
     @State private var funnelFix: URL?
     @State private var confirmFunnelOff = false
-    /// What became of the public address when the switch turned the connector off.
+    @State private var confirmTurnOff = false
+    /// Tailscale's approve page, as the last *Turn on* got it back; cleared once Tailscale says Funnel is allowed. Held
+    /// outside the view, so leaving Settings → Devices while the person is on Tailscale's page doesn't forget the click.
+    @State private var pending = RemoteConnectPending.shared
+    private var approveURL: URL? {
+        get { pending.approveURL }
+        nonmutating set { pending.approveURL = newValue }
+    }
+    @State private var copied = false
+    /// What became of the public address when the connector was turned off.
     @State private var switchNote: String?
-    /// Only right after this click: a check from this machine can pass before the address is known outside.
-    @State private var justOpened = false
     /// Hyrum audit B1 review: the group is the last one on Devices & access, so the public-address check (up to 3 s, a
     /// request to the person's own tunnel) waits until the group is on screen, instead of running on every visit.
     @Environment(\.settingsViewportHeight) private var viewportHeight
@@ -40,22 +47,15 @@ struct RemoteAccessView: View {
     /// Drawn inside Settings → Devices's one scroll view (Hyrum audit B1), so it has none of its own.
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            switchCard
-            switchNoteLine
-            if status?.enabled == true {
-                if !signIns.isEmpty { signInCard }
-                reachCard
-                connectorsCard
-            } else if funnel?.needsSightWhileOff == true {
-                // The switch closes the connector's own door. What outlives it stays in sight, with its off.
-                openWhileOffCard
-            }
-            if let problem {
-                Text(problem)
+            connectCard
+            if needsExposureCard { exposureCard }
+            ForEach([switchNote, problem].compactMap { $0 }, id: \.self) { note in
+                Text(note)
                     .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.danger)
+                    .foregroundStyle(note == problem ? CicadaTheme.danger : CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !connectors.isEmpty { connectorsCard }
         }
         .task { await refresh(probe: false); await probeIfShown() }
         .onGeometryChange(for: Bool.self) { proxy in
@@ -66,6 +66,7 @@ struct RemoteAccessView: View {
             Task { await probeIfShown() }
         }
         .task(id: status?.enabled ?? false) { await pollWhileOn() }
+        .task(id: approveURL) { await finishWhenAllowed() }
         .sheet(isPresented: $showNewConnector) {
             NewConnectorSheet {
                 showNewConnector = false
@@ -82,6 +83,11 @@ struct RemoteAccessView: View {
         } message: {
             Text(Copy.remoteFunnelWillRun(funnel?.stopCommand ?? ""))
         }
+        .confirmationDialog(Copy.RemoteConnect.turnOffTitle, isPresented: $confirmTurnOff, titleVisibility: .visible) {
+            Button(Copy.RemoteConnect.turnOff, role: .destructive) { Task { await setEnabled(false) } }
+        } message: {
+            Text(Copy.RemoteConnect.turnOffMessage)
+        }
         .confirmationDialog(
             "Revoke \(pendingRevoke?.label ?? "this connector")?",
             isPresented: Binding(get: { pendingRevoke != nil }, set: { if !$0 { pendingRevoke = nil } }),
@@ -97,93 +103,234 @@ struct RemoteAccessView: View {
         }
     }
 
-    // MARK: Cards
+    // MARK: The card
 
-    private var switchCard: some View {
-        HStack(alignment: .top, spacing: CicadaTheme.spacingMD) {
-            Image(systemName: "globe")
-                .font(CicadaTheme.font(size: 18))
-                .foregroundStyle(CicadaTheme.accent)
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                Text(Copy.remoteSwitchTitle)
-                    .font(CicadaTheme.headingFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                Text(Copy.remoteSwitchDetail)
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var steps: [RemoteConnectFlow.Step] {
+        RemoteConnectFlow.steps(status: status, funnel: funnel, approveURL: approveURL,
+                                connected: RemoteConnectFlow.connectedApps(connectors))
+    }
+
+    private var serverURL: String? { RemoteConnectFlow.serverURL(status: status, funnel: funnel) }
+
+    /// Owner 2026-12-01: one card, three steps, one thing to press at a time.
+    private var connectCard: some View {
+        let ready = RemoteConnectFlow.ready(status: status, funnel: funnel)
+        let shown = steps
+        return SettingsGroupCard {
+            HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
+                HStack(spacing: CicadaTheme.scaled(4)) {
+                    RemoteAppMark(app: .claude, size: CicadaTheme.scaled(22))
+                    RemoteAppMark(app: .chatgpt, size: CicadaTheme.scaled(22))
+                }
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(Copy.RemoteConnect.title)
+                        .font(CicadaTheme.font(size: 15, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                    Text(Copy.RemoteConnect.subtitle)
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: CicadaTheme.spacingMD)
+                StatusDot(word: RemoteConnectFlow.statusWord(status: status, funnel: funnel,
+                                                             connected: RemoteConnectFlow.connectedApps(connectors)),
+                          on: ready)
             }
-            Spacer(minLength: 0)
-            Toggle("", isOn: Binding(get: { status?.enabled ?? false },
-                                     set: { on in Task { await setEnabled(on) } }))
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .disabled(status == nil || switching)
-                .accessibilityLabel(Copy.remoteSwitchTitle)
+            .padding(CicadaTheme.spacingMD)
+            ForEach(shown) { step in
+                SettingsDivider()
+                stepRow(step)
+            }
+            SettingsDivider()
+            footer
         }
-        .padding(CicadaTheme.spacingLG)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+    }
+
+    private func stepRow(_ step: RemoteConnectFlow.Step) -> some View {
+        HStack(alignment: .top, spacing: CicadaTheme.spacingMD) {
+            stepGlyph(step)
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                    Text(step.title)
+                    .font(CicadaTheme.rowFont)
+                        .foregroundStyle(step.phase == .later ? CicadaTheme.textTertiary : CicadaTheme.textPrimary)
+                    stepDetail(step)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Copy.RemoteConnect.stepLabel(step.title, done: step.phase == .done))
+                if step.id == 2, step.phase == .current { funnelOutcome }
+                if step.id == 3, step.phase != .later { appsBlock(step) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            stepTrailing(step)
+        }
+        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.horizontal, CicadaTheme.spacingMD)
+    }
+
+    private func stepGlyph(_ step: RemoteConnectFlow.Step) -> some View {
+        let (symbol, tint): (String, Color) = switch (step.phase, step.tone) {
+        case (.done, _): ("checkmark.circle.fill", CicadaTheme.success)
+        case (.current, .warning): ("exclamationmark.circle.fill", CicadaTheme.warning)
+        case (.current, .normal): ("\(step.id).circle", CicadaTheme.textPrimary)
+        case (.later, _): ("\(step.id).circle", CicadaTheme.textTertiary)
+        }
+        return Image(systemName: symbol)
+            .font(CicadaTheme.font(size: 15))
+            .foregroundStyle(tint)
+            .frame(width: CicadaTheme.scaled(18))
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private var switchNoteLine: some View {
-        if let switchNote {
-            Text(switchNote)
-                .font(CicadaTheme.captionFont)
+    private func stepDetail(_ step: RemoteConnectFlow.Step) -> some View {
+        if step.id == 2, step.phase == .done, let url = serverURL {
+            Text(url)
+                .font(CicadaTheme.monoFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
+                .textSelection(.enabled)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        } else if let detail = step.detail, !detail.isEmpty {
+            Text(detail)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(step.tone == .warning ? CicadaTheme.warning : CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 
-    private var reachCard: some View {
+    @ViewBuilder
+    private func stepTrailing(_ step: RemoteConnectFlow.Step) -> some View {
+        if step.busy || (funnelRunning && step.id == 2) {
+            ProgressView().controlSize(.small)
+        } else if step.id == 2, step.phase == .done, let url = serverURL {
+            NeutralButton(title: copied ? Copy.RemoteConnect.copied : Copy.RemoteConnect.copy, size: .compact) {
+                copy(url)
+            }
+            .accessibilityIdentifier("remote.connect.copy")
+        } else if step.phase == .current, let action = step.action {
+            switch action {
+            case .getTailscale:
+                PrimaryActionButton(title: Copy.RemoteConnect.getTailscale) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.tailscaleStore)
+                }
+            case .openTailscale:
+                PrimaryActionButton(title: Copy.RemoteConnect.openTailscale) { openTailscale() }
+            case .updateTailscale:
+                PrimaryActionButton(title: Copy.RemoteConnect.updateTailscale) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.tailscaleStore)
+                }
+            case .checkAgain:
+                TextButton(title: Copy.RemoteConnect.checkAgain, inline: true) { Task { await refresh(probe: true) } }
+            case .turnOn(let command):
+                PrimaryActionButton(title: Copy.RemoteConnect.turnOn) {
+                    Task { await runFunnel("on", shown: command) }
+                }
+                .accessibilityIdentifier("remote.funnel.on")
+            case .approve(let url):
+                PrimaryActionButton(title: Copy.RemoteConnect.approveButton) { NSWorkspace.shared.open(url) }
+                    .accessibilityIdentifier("remote.funnel.approve")
+            case .openApps:
+                EmptyView()
+            }
+        }
+    }
+
+    /// Step 3: where to paste the address, then the code its sign-in shows (ruling 32: typed here, never clicked).
+    @ViewBuilder
+    private func appsBlock(_ step: RemoteConnectFlow.Step) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            if step.phase == .done {
+                // Done: still one click to add the other app, but quiet.
+                TextButton(title: Copy.RemoteConnect.openClaude, inline: true) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.claudeConnectors)
+                }
+                TextButton(title: Copy.RemoteConnect.openChatGPT, inline: true) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.chatGPTPlugins)
+                }
+            } else {
+                NeutralButton(title: Copy.RemoteConnect.openClaude, size: .compact) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.claudeConnectors)
+                }
+                NeutralButton(title: Copy.RemoteConnect.openChatGPT, size: .compact) {
+                    NSWorkspace.shared.open(Copy.RemoteConnect.chatGPTPlugins)
+                }
+            }
+        }
+        .padding(.top, CicadaTheme.spacingXS)
+        if !signIns.isEmpty {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                HStack {
+                    Text(Copy.RemoteConnect.codeTitle)
+                        .font(CicadaTheme.rowFont)
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                    Spacer()
+                    TextButton(title: Copy.RemoteConnect.denyAll, inline: true) { Task { await denyAll() } }
+                }
+                RemoteSignInApproval { Task { await refreshConnectors() } }
+            }
+            .padding(CicadaTheme.spacingMD)
+            .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgSelected))
+            .padding(.top, CicadaTheme.spacingSM)
+        }
+    }
+
+    private var footer: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            Text("How apps reach this Mac")
-                .font(CicadaTheme.headingFont)
-                .foregroundStyle(CicadaTheme.textPrimary)
-            if let status { reachBody(RemoteReach.of(status, funnel: funnel), status: status) }
-            funnelOutcome
-            if funnel?.isOpen == true, funnel?.stopCommand != nil { funnelOffButton }
-            funnelOthers
-            Text(Copy.remoteNeverOpensTunnel)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-            DisclosureGroup(isExpanded: $showCustomURL) {
+            HStack(spacing: CicadaTheme.spacingMD) {
+                TextButton(title: Copy.RemoteConnect.ownAddress, inline: true) { showOwnAddress.toggle() }
+                    .accessibilityIdentifier("remote.ownAddress")
+                if serverURL != nil {
+                    TextButton(title: Copy.RemoteConnect.newLink, inline: true) { showNewConnector = true }
+                        .accessibilityIdentifier("remote.newConnector")
+                }
+                Spacer()
+                if status?.enabled == true {
+                    TextButton(title: Copy.RemoteConnect.turnOff, inline: true) { confirmTurnOff = true }
+                        .disabled(switching)
+                        .accessibilityIdentifier("remote.turnOff")
+                }
+            }
+            if showOwnAddress {
                 HStack(spacing: CicadaTheme.spacingSM) {
                     TextField("https://…", text: $customURL)
                         .textFieldStyle(.roundedBorder)
                         .font(CicadaTheme.monoFont)
-                    Button("Save") { Task { await saveCustomURL(customURL) } }
+                    NeutralButton(title: "Save", size: .compact) { Task { await saveCustomURL(customURL) } }
                         .disabled(customURL.trimmingCharacters(in: .whitespaces).isEmpty)
                     if status?.publicBaseUrl != nil {
-                        Button("Clear") { Task { await saveCustomURL("") } }
+                        TextButton(title: "Clear", inline: true) { Task { await saveCustomURL("") } }
                     }
                 }
-                .padding(.top, CicadaTheme.spacingXS)
-            } label: {
-                Text("I have my own HTTPS address")
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
             }
         }
-        .padding(CicadaTheme.spacingLG)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .padding(.vertical, CicadaTheme.spacingSM)
     }
 
-    private var openWhileOffCard: some View {
+    /// What outlives the connector, or answers on its address while it is down: in sight with its off (review of #607).
+    private var exposureCard: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            if funnel?.isOpen == true || funnel?.step == "terminal" {
+            if funnel?.otherProgram == true || status?.enabled != true,
+               funnel?.isOpen == true || funnel?.step == "terminal" {
                 line(funnel?.message ?? Copy.remoteFunnelLine, symbol: "exclamationmark.circle.fill",
                      tint: funnel?.otherProgram == true ? CicadaTheme.danger : CicadaTheme.warning)
+                if funnel?.stopCommand != nil { funnelOffButton }
             }
-            funnelOutcome
-            if funnel?.stopCommand != nil { funnelOffButton }
+            if status?.enabled != true { funnelOutcome }
             funnelOthers
         }
-        .padding(CicadaTheme.spacingLG)
+        .padding(CicadaTheme.spacingMD)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .settingsCardSurface()
+    }
+
+    private var needsExposureCard: Bool {
+        guard let funnel else { return false }
+        let ownOpen = (funnel.isOpen || funnel.step == "terminal")
+            && (funnel.otherProgram == true || status?.enabled != true)
+        return ownOpen || !(funnel.others ?? []).isEmpty
     }
 
     /// Every other public mapping on this machine: what it reaches, and the off to copy. Cicada can't prove it made one, so
@@ -221,89 +368,6 @@ struct RemoteAccessView: View {
         }
     }
 
-    /// The address offered to apps: for a public address opened here, only one that just answered.
-    private var shownBase: String? {
-        if funnel?.isOpen == true, status?.publicBaseUrl == nil { return funnel?.url }
-        return status?.effectiveUrl
-    }
-
-    @ViewBuilder
-    private func reachBody(_ reach: RemoteReach, status: RemoteStatus) -> some View {
-        switch reach {
-        case .off:
-            EmptyView()
-        case .funnelReady(let command):
-            Text(Copy.remoteFunnelLine)
-                .font(CicadaTheme.bodyFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            CommandBox(command: command)
-            Text(Copy.remoteMachineNameWarning)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.warning)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: CicadaTheme.spacingSM) {
-                NeutralButton(title: Copy.remoteFunnelOn, size: .compact) {
-                    Task { await runFunnel("on", shown: command) }
-                }
-                .disabled(funnelRunning)
-                .accessibilityIdentifier("remote.funnel.on")
-                if funnelRunning { ProgressView().controlSize(.small) }
-            }
-        case .funnelOpen(let url):
-            line("Reachable at \(url)", symbol: "checkmark.circle.fill", tint: CicadaTheme.success)
-            if justOpened {
-                Text(Copy.remoteFunnelFirstTime)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-            }
-        case .funnelChecking:
-            line(Copy.remoteFunnelChecking, symbol: "clock", tint: CicadaTheme.textTertiary)
-        case .funnelWaiting(let message):
-            line(message, symbol: "exclamationmark.circle.fill", tint: CicadaTheme.warning)
-            checkAgain
-        case .funnelBlocked(let message):
-            line(message, symbol: "exclamationmark.circle.fill", tint: CicadaTheme.warning)
-            checkAgain
-        case .funnelExposed(let message):
-            line(message, symbol: "exclamationmark.triangle.fill", tint: CicadaTheme.danger)
-            checkAgain
-        case .problem(let text):
-            line(text, symbol: "exclamationmark.triangle.fill", tint: CicadaTheme.danger)
-        case .reachable(let url):
-            line("Reachable at \(url)", symbol: "checkmark.circle.fill", tint: CicadaTheme.success)
-        case .checking(let url):
-            line("Checking \(url)…", symbol: "clock", tint: CicadaTheme.textTertiary)
-        case .unreachable(let url):
-            line("\(url) didn't answer. Check that the tunnel points at port \(status.port) and this Mac is online.",
-                 symbol: "exclamationmark.circle.fill", tint: CicadaTheme.warning)
-            checkAgain
-        case .setUp(let message, let command):
-            Text(message)
-                .font(CicadaTheme.bodyFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let command { CommandBox(command: command) }
-            if status.tailscale != "missing" {
-                Text(Copy.remoteMachineNameWarning)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if command == nil, let download = URL(string: "https://tailscale.com/download") {
-                Link("Get Tailscale", destination: download)
-                    .font(CicadaTheme.bodyFont)
-            }
-            checkAgain
-        }
-    }
-
-    private var checkAgain: some View {
-        Button("Check again") { Task { await refresh(probe: true) } }
-            .buttonStyle(.cicadaPlain)
-            .font(CicadaTheme.bodyFont)
-            .foregroundStyle(CicadaTheme.accent)
-    }
-
     private func line(_ text: String, symbol: String, tint: Color) -> some View {
         HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
             Image(systemName: symbol).foregroundStyle(tint)
@@ -315,95 +379,33 @@ struct RemoteAccessView: View {
         }
     }
 
+    /// The apps that signed in, and any link connector. Only drawn with one to show.
     private var connectorsCard: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-            HStack {
-                Text("Connectors")
-                    .font(CicadaTheme.headingFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                Spacer()
-                Button { showNewConnector = true } label: { Label("New connector", systemImage: "plus") }
-                    .buttonStyle(.cicadaGlass(cornerRadius: CicadaTheme.cornerRadiusSmall))
-                    .disabled(shownBase == nil)
-            }
-            if let base = shownBase {
-                // Ruling 32: the sign-in way first — no secret in a link, and the app renews its own access.
-                Text("Claude and ChatGPT, on the web and on the phone, can sign in instead: add \(base)/mcp as a custom connector there, then approve the sign-in here.")
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            } else {
-                Text("First give apps a way to reach this Mac, above.")
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-            }
-            let active = connectors.filter(\.isActive)
-            let past = connectors.filter { !$0.isActive }
-            if active.isEmpty {
-                Text("No connectors yet.")
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-            }
-            ForEach(active) { connector in
+        let active = connectors.filter(\.isActive)
+        let past = connectors.filter { !$0.isActive }
+        return SettingsGroupCard(header: Copy.RemoteConnect.connectedHeader) {
+            ForEach(Array(active.enumerated()), id: \.element.id) { index, connector in
+                if index > 0 { SettingsDivider() }
                 RemoteConnectorRow(connector: connector,
-                                   canRotate: shownBase != nil,
+                                   canRotate: serverURL != nil,
                                    // A signed-in app renews its own access: there is no link to rotate.
                                    onRotate: connector.signedIn ? nil : { Task { await rotate(connector) } },
                                    onRevoke: { pendingRevoke = connector })
+                    .padding(.horizontal, CicadaTheme.spacingMD)
+                    .padding(.vertical, CicadaTheme.spacingSM)
             }
             if !past.isEmpty {
-                DisclosureGroup("Past connectors (\(UsageFormat.count(past.count)))") {
+                if !active.isEmpty { SettingsDivider() }
+                DisclosureGroup(Copy.RemoteConnect.past(past.count)) {
                     ForEach(past) { connector in RemoteConnectorRow(connector: connector) }
                 }
-                .font(CicadaTheme.bodyFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-            }
-            Text(RemoteScope.summary(RemoteScope.defaults))
                 .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .padding(CicadaTheme.spacingMD)
+            }
         }
-        .padding(CicadaTheme.spacingLG)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
     }
 
-    /// Ruling 32: the one place an app's sign-in is approved — by typing the code the person's own sign-in page
-    /// shows. The waiting requests are listed only as waiting, to deny (security review of #359).
-    private var signInCard: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-            HStack {
-                Text(signIns.count == 1 ? "A sign-in is waiting" : "\(UsageFormat.count(signIns.count)) sign-ins are waiting")
-                    .font(CicadaTheme.headingFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                Spacer()
-                if signIns.count > 1 {
-                    Button("Deny all", role: .destructive) { Task { await denyAll() } }
-                        .buttonStyle(.cicadaPlain)
-                        .foregroundStyle(CicadaTheme.danger)
-                }
-            }
-            RemoteSignInApproval { Task { await refreshConnectors() } }
-            DisclosureGroup("Waiting requests") {
-                ForEach(signIns) { request in
-                    HStack {
-                        Text("Started \(RemoteSignInText.ago(request.createdAt) ?? "recently")")
-                            .font(CicadaTheme.captionFont)
-                            .foregroundStyle(CicadaTheme.textSecondary)
-                        Spacer()
-                        Button("Deny", role: .destructive) { Task { await deny(request) } }
-                            .buttonStyle(.cicadaPlain)
-                            .foregroundStyle(CicadaTheme.danger)
-                    }
-                }
-            }
-            .font(CicadaTheme.captionFont)
-            .foregroundStyle(CicadaTheme.textSecondary)
-        }
-        .padding(CicadaTheme.spacingLG)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
-    }
 
     // MARK: Actions
 
@@ -445,8 +447,14 @@ struct RemoteAccessView: View {
         do {
             let answer = try await APIClient.shared.runRemoteFunnel(action: action, shown: shown)
             funnel = answer.funnel
-            justOpened = answer.ok && action == "on"
-            if !answer.ok {
+            if answer.ok {
+                approveURL = nil
+            } else if action == "on", answer.funnel.allowed == false, let link = RemoteFunnel.fixLink(answer.fixUrl) {
+                // Funnel not yet allowed on the tailnet: Tailscale's own approve page is the next step, and the page
+                // finishes this click once Tailscale says it is allowed (`finishWhenAllowed`).
+                approveURL = link
+            } else {
+                approveURL = nil
                 // A state the page already says in its own line is not said twice.
                 let message = answer.message ?? Copy.remoteFunnelFailed
                 funnelFailure = message == answer.funnel.message ? nil : message
@@ -456,6 +464,54 @@ struct RemoteAccessView: View {
         } catch {
             funnelFailure = RemoteFunnel.refusal(ConnectionModelText.detail(error)?.text,
                                                  stopCommand: action == "off" ? funnel?.stopCommand : nil)
+        }
+    }
+
+    /// After the approve page opened: Tailscale's own read every 3 s, for at most ten minutes. Once it says Funnel is
+    /// allowed, the click the person already made runs again, exactly the command shown now (ruling 59).
+    private func finishWhenAllowed() async {
+        guard approveURL != nil else { return }
+        let until = Date().addingTimeInterval(600)
+        while !Task.isCancelled, Date() < until {
+            try? await Task.sleep(for: .seconds(3))
+            if Task.isCancelled { return }
+            await refreshFunnel(check: false)
+            guard let now = funnel else { continue }
+            // Unstructured: clearing `approveURL` restarts this task, which must not cancel the request it starts.
+            if now.isOpen {
+                Task { approveURL = nil; await refresh(probe: true) }
+                return
+            }
+            if now.step == "off", now.allowed == true, let command = now.command {
+                Task { await runFunnel("on", shown: command) }
+                return
+            }
+        }
+    }
+
+    private func openTailscale() {
+        let ids = ["io.tailscale.ipn.macos", "io.tailscale.ipn.macsys"]
+        if let app = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(Copy.RemoteConnect.tailscaleStore)
+        }
+        Task {
+            // Signing in happens in Tailscale's window: look again a few times while the person is there.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .seconds(3))
+                await refreshFunnel(check: false)
+                if funnel?.step == "off" || funnel?.isOpen == true { return }
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        AppPasteboard.copy(text)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
         }
     }
 
@@ -517,7 +573,10 @@ struct RemoteAccessView: View {
 
     private func saveCustomURL(_ value: String) async {
         do {
-            status = try await APIClient.shared.updateRemoteSettings(publicBaseURL: value.trimmingCharacters(in: .whitespaces))
+            let own = value.trimmingCharacters(in: .whitespaces)
+            status = try await APIClient.shared.updateRemoteSettings(publicBaseURL: own)
+            // Saving their own address is the person's way in: the connector answers on it from now.
+            if !own.isEmpty, status?.enabled != true { status = try await APIClient.shared.updateRemoteSettings(enabled: true) }
             await refresh(probe: true)
         } catch {
             problem = "That address didn't work. Use the https:// address your tunnel gave you, with nothing after the host."
@@ -625,7 +684,7 @@ struct RemoteSignInApproval: View {
                     .font(CicadaTheme.monoFont)
                     .frame(maxWidth: CicadaTheme.scaled(160))
                     .onSubmit { Task { await find() } }
-                Button("Find") { Task { await find() } }
+                NeutralButton(title: "Find", size: .compact) { Task { await find() } }
                     .disabled(RemoteSignInText.normalizedCode(typed) == nil || busy)
             }
             if let match { details(match) }
@@ -673,10 +732,8 @@ struct RemoteSignInApproval: View {
             .labelsHidden()
             .frame(maxWidth: CicadaTheme.scaled(240))
             Spacer(minLength: 0)
-            Button("Cancel") { reset() }
-                .buttonStyle(.cicadaPlain)
-            Button("Approve") { Task { await approve() } }
-                .buttonStyle(.cicadaGlass(cornerRadius: CicadaTheme.cornerRadiusSmall))
+            TextButton(title: "Cancel", inline: true) { reset() }
+            PrimaryActionButton(title: "Approve") { Task { await approve() } }
                 .disabled(scopes.isEmpty || busy)
         }
         Text(RemoteScope.summary(scopes))
@@ -743,4 +800,12 @@ struct RemoteAppMark: View {
         .frame(width: size, height: size)
         .accessibilityLabel(app.name)
     }
+}
+
+/// The one click waiting on Tailscale's approve page, kept for the app's life (never stored): the page that resumes it
+/// may be a later visit to Settings → Devices.
+@MainActor @Observable
+final class RemoteConnectPending {
+    static let shared = RemoteConnectPending()
+    var approveURL: URL?
 }

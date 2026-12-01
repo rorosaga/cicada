@@ -265,8 +265,6 @@ extension Copy {
     /// Index titles for rows whose on-page words live inside another track's
     /// view (Track R's From anywhere, Track E's chooser) — the same words the
     /// page shows, so a result reads like the row it lands on.
-    static let remoteReachTitle = "How apps reach this Mac"
-    static let remoteNewConnectorTitle = "New connector"
     static let enginePreviewTitle = "What runs"
     /// A result's live value for a Plans & keys row — the state, never the
     /// account line (an email is not something to show beside a search hit).
