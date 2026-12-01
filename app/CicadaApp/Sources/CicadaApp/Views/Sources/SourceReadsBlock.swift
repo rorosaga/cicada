@@ -145,7 +145,9 @@ struct SourceReadsRow: View {
             if checking {
                 Text(Copy.Streams.checking).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
             }
-            if let text = trailing.text, !text.isEmpty {
+            // A lone stream that is Off says so in the head, with what it still holds ("Off · 1 thread kept"); a bare count
+            // beside an Off row read as if something were on.
+            if let text = trailing.text, !text.isEmpty, !(headSaysOff && resolved.word == .off) {
                 Text(text)
                     .font(CicadaTheme.metaFont)
                     .monospacedDigit()

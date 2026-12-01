@@ -298,6 +298,22 @@ def _without_day(title: str, day: str | None) -> str:
     return title
 
 
+#: The name a source writes at the head of its own episode titles ("Mail · Lab schedule · 2026-11-20"). On that source's
+#: own page every row would open with it, so the row drops it (a title says its source once, on the page's head).
+_OWN_NAME = {"apple-mail": "Mail"}
+
+
+def _without_own_name(title: str, origin) -> str:
+    """Polish (2026-12-01): "Mail · Lab schedule" is "Lab schedule" on Mail's own page, as Notion's and Linear's rows
+    are their pages' and issues' titles alone. Only the exact "<name> · " opener goes, and never the whole title."""
+    name = _OWN_NAME.get(str(origin or ""))
+    if name:
+        opener = f"{name} · "
+        if title.startswith(opener) and len(title) > len(opener):
+            return title[len(opener):].lstrip()
+    return title
+
+
 #: Rows already built, by what they were built from (source page speed, 2026-10-29): a title's scrub and a stamp's
 #: parse are most of a long list's time, and an unchanged header is the same object between reads (`bank_index`), so
 #: ``(key) -> (the inputs, held, the row)`` answers it by identity. The inputs are held, so an id is never reused while
@@ -331,7 +347,8 @@ def _build_episode_row(fm: dict, stem: str, *, when_key: str | None = None) -> d
     when = own or fm.get("original_date") or fm.get("timestamp")
     # An event's day is its own calendar day as written (`2026-10-01T09:00:00-05:00` is Oct 1), never shifted to UTC.
     day = _day(str(own)[:10]) if own and len(str(own)) >= 10 else _day(when)
-    row = _row("episode", str(fm.get("id") or stem), _without_day(_title(fm.get("title")), day), day,
+    row = _row("episode", str(fm.get("id") or stem),
+               _without_own_name(_without_day(_title(fm.get("title")), day), fm.get("origin")), day,
                _instant(when) or _instant(fm.get("timestamp")))
     return _with_received(row, episode_time.received_after(when, fm.get(episode_ids.RECEIVED_KEY)))
 

@@ -55,7 +55,7 @@ SECRET_NAMES: tuple[str, ...] = fireflies_mcp.SECRET_NAMES
 #: Only the MCP endpoint is ever a request's target (`tier2.Client` refuses any other URL).
 API_BASE = fireflies_mcp.MCP_URL
 TOKEN_HELP = None
-READS = "Read-only. Signs in as you: your meetings, their transcripts and summaries."
+READS = "Read-only: your meetings, with transcripts and summaries."
 REFUSED_WORDS = "Fireflies signed Cicada out. Connect Fireflies again in Sources → Fireflies."
 ACCOUNT_WORDS = ("Fireflies names each speaker; none of those lines is kept as your own words, and the summary is "
                  "Fireflies' own.")

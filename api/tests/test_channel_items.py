@@ -839,3 +839,16 @@ def test_a_feed_item_with_no_page_lists_by_its_episode_under_its_feed(feed_bank)
     assert got["items"][0]["kind"] == "episode" and got["items"][0]["title"] == "No page here"
     assert not list((feed_bank / "entities").glob("media-*.md"))
     assert channel_items.pageless_feed_episodes(feed_bank) == {"ep_2026-10-20_001": "rss"}
+
+
+def test_a_mail_row_drops_its_own_name_and_day_on_mails_page(bank):
+    """Polish 2026-12-01: on Mail's own page the row is the thread's subject, as Linear's and Notion's rows are theirs."""
+    _episode(bank, "ep_2026-11-20_001", title="Mail · Lab schedule · 2026-11-20", origin="apple-mail",
+             source="apple-mail", timestamp="2026-11-20T08:00:00+00:00")
+    bank_index.invalidate()
+    titles = [row["title"] for row in channel_items.items(bank, "apple-mail")["items"]]
+    assert titles == ["Lab schedule"]
+    # Only the exact opener goes, never the whole title, and never another source's.
+    assert channel_items._without_own_name("Mail · ", "apple-mail") == "Mail · "
+    assert channel_items._without_own_name("Mail · x", "claude-export") == "Mail · x"
+    assert channel_items._without_own_name("Mailing list", "apple-mail") == "Mailing list"

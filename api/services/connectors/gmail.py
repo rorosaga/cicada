@@ -68,7 +68,7 @@ FIELDS: tuple[dict, ...] = ()
 SECRET_NAMES: tuple[str, ...] = google_auth.SECRET_NAMES
 API_BASE = "https://gmail.googleapis.com"
 TOKEN_HELP = None
-READS = "Read-only. Signs in as you: the mail you sent, the threads you answered, and received mail that looks important."
+READS = "Read-only: mail you sent, answered or that looks important."
 REFUSED_WORDS = "Google signed Cicada out. Connect Gmail again in Sources → Gmail."
 #: A sync that finishes the sign-in reads at once; the person is looking at the row.
 SYNC_AFTER_CONNECT = True

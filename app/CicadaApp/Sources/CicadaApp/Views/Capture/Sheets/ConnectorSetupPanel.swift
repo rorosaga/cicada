@@ -32,9 +32,48 @@ enum ConnectorSetupState {
     /// The step a not-connected panel is on, or `nil` when the connector takes no file. `opened`: the person already
     /// pressed Open Google in this panel. `.signIn` is the ordinary sign-in action under Google's words.
     static func fileStep(_ status: ConnectorStatus, opened: Bool) -> FileStep? {
-        guard !status.connected, status.clientNeeded != nil, status.appSignIn == true else { return nil }
+        // The backend sends `clientNeeded: false` for every connector, so the page that makes the file is what says this one
+        // takes a file (Linear's, ClickUp's and Fireflies' sign-ins have none and read "Connect <name>").
+        guard !status.connected, status.clientNeeded != nil, status.setupUrl != nil, status.appSignIn == true else { return nil }
         if status.clientNeeded == true { return opened ? .choose : .open }
         return .signIn
+    }
+
+    /// How many steps a sign-in on the person's own client walks: open Google, use the file, sign in.
+    static let fileStepCount = 3
+
+    /// The 1-based step the quiet "1 of 3" indicator is on, or `nil` when there is nothing to count: a connector that
+    /// takes no file, or a lapsed sign-in whose file is already kept (that is one action, "Sign in again").
+    static func progress(_ status: ConnectorStatus, opened: Bool) -> Int? {
+        guard let step = fileStep(status, opened: opened) else { return nil }
+        switch step {
+        case .open: return 1
+        case .choose: return 2
+        case .signIn: return action(status) == .signInAgain ? nil : 3
+        }
+    }
+
+    /// The panel's one primary action, in words: the file step it is on, else the sign-in (or its second try).
+    static func primaryTitle(_ status: ConnectorStatus, opened: Bool) -> String? {
+        let action = action(status)
+        switch fileStep(status, opened: opened) {
+        case .open?: return Copy.Connect.openGoogle
+        case .choose?: return Copy.Connect.chooseFile
+        case .signIn?: return action == .signInAgain ? Copy.SourceLayout.reconnect : Copy.Connect.signInGoogle
+        case nil:
+            switch action {
+            case .none: return nil
+            case .signInAgain: return Copy.SourceLayout.reconnect
+            case .connect: return Copy.Connect.connect(status.label)
+            }
+        }
+    }
+
+    /// The failure the page behind the sheet does not already say: a lapsed sign-in is said by that page's status and by
+    /// the sheet's own "Sign in again", so its error line is not said a third time (DR-38).
+    static func shownLastError(_ status: ConnectorStatus) -> String? {
+        guard action(status) != .signInAgain else { return nil }
+        return status.lastError
     }
 
     /// The panel's first line: "Connected", or, with no sign-in to offer, where the source comes in instead.
@@ -109,89 +148,41 @@ struct ConnectorSetupPanel: View {
     private static let maxPollAttempts = 40
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
             if let status {
-                if let label = ConnectorSetupState.stepLabel(status) {
-                    Text(label)
-                        .font(CicadaTheme.font(size: 12, weight: .semibold))
-                        .foregroundStyle(CicadaTheme.textPrimary)
-                }
-
-                if let detail = status.detail ?? status.lastError {
-                    Text(detail)
-                        .font(CicadaTheme.captionFont)
-                        .foregroundStyle(status.lastError == nil
-                                         ? CicadaTheme.textSecondary : CicadaTheme.danger)
-                }
-
-                // Ruling 47 tier 2: what it reads is said in words before anything is connected, and stays said.
-                if let reads = ConnectorSetupState.readsLine(status) {
-                    Text(reads)
-                        .font(CicadaTheme.captionFont)
-                        .foregroundStyle(CicadaTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                // One calm column: what it reads, once; then the one thing to do. The connect sheets (Google's file
+                // steps, Linear, ClickUp, Fireflies) are one family: a line, then a row whose primary sits trailing.
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    if let label = ConnectorSetupState.stepLabel(status) {
+                        Text(label)
+                            .font(CicadaTheme.font(size: 13, weight: .semibold))
+                            .foregroundStyle(CicadaTheme.textPrimary)
+                    }
+                    if let detail = status.detail {
+                        Text(detail)
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                    }
+                    // Ruling 47 tier 2: what it reads is said in words before anything is connected, and stays said.
+                    if let reads = ConnectorSetupState.readsLine(status) {
+                        Text(reads)
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    if let failure = ConnectorSetupState.shownLastError(status) {
+                        Text(failure)
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if status.connected {
-                    // Right after the sign-in nothing is read until the person chooses (owner 2026-11-09); later the
-                    // choice is one line and a Change.
-                    if ConnectorScopeState.isPending(status) || choosing {
-                        ConnectorScopePicker(status: status,
-                                             onCancel: ConnectorScopeState.isPending(status) ? nil : { choosing = false }) {
-                            choosing = false
-                            await load()
-                            await syncNow()
-                        }
-                    } else if let line = ConnectorScopeState.summaryLine(status) {
-                        HStack(spacing: CicadaTheme.spacingSM) {
-                            Text(line)
-                                .font(CicadaTheme.captionFont)
-                                .foregroundStyle(CicadaTheme.textSecondary)
-                            TextButton(title: Copy.Connect.chooseChange, inline: true) { choosing = true }
-                                .accessibilityLabel("Change what \(status.label) is read for")
-                        }
-                    }
-                    HStack(spacing: CicadaTheme.spacingSM) {
-                        if !ConnectorScopeState.isPending(status) {
-                            Button("Refresh") { Task { await syncNow() } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(busy || choosing)
-                        }
-                        Button("Disconnect", role: .destructive) { Task { await disconnect() } }
-                            .buttonStyle(.bordered)
-                            .disabled(busy)
-                    }
+                    connectedControls(status)
                 } else {
-                    // The one action is the browser sign-in (DESIGN_RULES §9, 2026-10-29: one primary), and a quiet
-                    // "Check status" while the browser finishes. No field is drawn: nothing here takes a secret.
-                    let action = ConnectorSetupState.action(status)
-                    let step = ConnectorSetupState.fileStep(status, opened: openedSetup)
-                    if let step, step != .signIn {
-                        fileSteps(step: step)
-                            .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropClientFile(providers) }
-                    } else {
-                    if keptFile != nil {
-                        TextButton(title: Copy.Connect.moveToTrash, flushLeading: true) { trashKeptFile() }
-                            .disabled(busy)
-                    }
-                    HStack(spacing: CicadaTheme.spacingSM) {
-                        if awaitingAuthorization {
-                            TextButton(title: "Check status", flushLeading: true) { Task { await checkStatus() } }
-                                .disabled(busy)
-                                .accessibilityLabel("Check whether \(status.label) finished connecting")
-                        }
-                        Spacer(minLength: CicadaTheme.spacingSM)
-                        if action != .none {
-                            let title = action == .signInAgain ? Copy.SourceLayout.reconnect
-                                : step == .signIn ? Copy.Connect.signInGoogle : Copy.Connect.connect(status.label)
-                            // No return shortcut: this panel also sits inline on a source's detail, where it is the page's.
-                            PrimaryActionButton(title: title) { Task { await authorize() } }
-                                .disabled(busy)
-                                .accessibilityLabel(title)
-                        }
-                    }
-                    }
+                    signInControls(status)
                 }
             } else {
                 ProgressView().controlSize(.small)
@@ -207,11 +198,13 @@ struct ConnectorSetupPanel: View {
 
             if let message {
                 Text(message).font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.success)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
                 Text(error).font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .task { await load() }
@@ -223,37 +216,86 @@ struct ConnectorSetupPanel: View {
         }
     }
 
-    /// G155: the two steps before a sign-in on the person's own client, one button each; the current one is the primary
-    /// and a finished one wears a check. Nothing is typed: the client is a file the person chooses.
+    /// Connected: what is read (and Change), then the destructive one at the leading edge and the one primary trailing.
     @ViewBuilder
-    private func fileSteps(step: ConnectorSetupState.FileStep) -> some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            fileStepRow(Copy.Connect.openGoogle, current: step == .open, done: step == .choose) { openSetup() }
-            fileStepRow(Copy.Connect.chooseFile, current: step == .choose, done: false) { chooseFile() }
+    private func connectedControls(_ status: ConnectorStatus) -> some View {
+        // Right after the sign-in nothing is read until the person chooses (owner 2026-11-09); later the
+        // choice is one line and a Change.
+        if ConnectorScopeState.isPending(status) || choosing {
+            ConnectorScopePicker(status: status,
+                                 onCancel: ConnectorScopeState.isPending(status) ? nil : { choosing = false }) {
+                choosing = false
+                await load()
+                await syncNow()
+            }
+        } else if let line = ConnectorScopeState.summaryLine(status) {
+            HStack(spacing: CicadaTheme.spacingSM) {
+                Text(line)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                TextButton(title: Copy.Connect.chooseChange, inline: true) { choosing = true }
+                    .accessibilityLabel("Change what \(status.label) is read for")
+            }
+        }
+        HStack(spacing: CicadaTheme.spacingSM) {
+            Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(busy)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if !ConnectorScopeState.isPending(status) {
+                PrimaryActionButton(title: "Refresh", large: true) { Task { await syncNow() } }
+                    .disabled(busy || choosing)
+            }
         }
     }
 
+    /// Not connected. The one action is the browser sign-in (DESIGN_RULES §9, 2026-10-29: one primary), and a quiet
+    /// "Check status" while the browser finishes. No field is drawn: nothing here takes a secret. Google's file steps
+    /// show one primary at a time under a quiet "1 of 3" (DR-5, DR-38).
     @ViewBuilder
-    private func fileStepRow(_ title: String, current: Bool, done: Bool, enabled: Bool = true,
-                             action: @escaping () -> Void) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            if current {
-                PrimaryActionButton(title: title, action: action).disabled(busy)
-            } else {
-                Button(action: action) {
-                    Text(title)
+    private func signInControls(_ status: ConnectorStatus) -> some View {
+        let step = ConnectorSetupState.fileStep(status, opened: openedSetup)
+        let progress = ConnectorSetupState.progress(status, opened: openedSetup)
+        let title = ConnectorSetupState.primaryTitle(status, opened: openedSetup)
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            HStack(spacing: CicadaTheme.spacingMD) {
+                if let progress {
+                    ConnectStepDots(current: progress, total: ConnectorSetupState.fileStepCount)
+                } else if awaitingAuthorization {
+                    checkStatusButton(status)
                 }
-                .buttonStyle(.bordered)
-                .disabled(busy || !enabled)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                if progress != nil, awaitingAuthorization { checkStatusButton(status) }
+                if let title {
+                    // No return shortcut: this panel also sits inline on a source's detail, where it is the page's.
+                    PrimaryActionButton(title: title, large: true) { primaryAction(step: step) }
+                        .disabled(busy)
+                        .accessibilityLabel(title)
+                }
             }
-            if done {
-                Image(systemName: "checkmark")
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.success)
-                    .accessibilityHidden(true)
+            if step == .signIn, keptFile != nil {
+                TextButton(title: Copy.Connect.moveToTrash, flushLeading: true) { trashKeptFile() }
+                    .disabled(busy)
             }
         }
-        .accessibilityElement(children: .contain)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            step == .open || step == .choose ? dropClientFile(providers) : false
+        }
+    }
+
+    private func checkStatusButton(_ status: ConnectorStatus) -> some View {
+        TextButton(title: "Check status", flushLeading: true) { Task { await checkStatus() } }
+            .disabled(busy)
+            .accessibilityLabel("Check whether \(status.label) finished connecting")
+    }
+
+    private func primaryAction(step: ConnectorSetupState.FileStep?) {
+        switch step {
+        case .open?: openSetup()
+        case .choose?: chooseFile()
+        case .signIn?, nil: Task { await authorize() }
+        }
     }
 
     private func openSetup() {
@@ -420,5 +462,29 @@ struct ConnectorSetupPanel: View {
         } catch {
             self.error = AddSourceSheet.friendlyError(error)
         }
+    }
+}
+
+/// The quiet "1 of 3" of a guided sign-in: a small mark per step, a check where it is done, a filled one where the person
+/// is, a ring where it is still ahead. One accessible label says the same in words.
+struct ConnectStepDots: View {
+    let current: Int
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: CicadaTheme.scaled(6)) {
+            ForEach(1...max(total, 1), id: \.self) { step in
+                Image(systemName: symbol(step))
+                    .font(CicadaTheme.font(size: 11, weight: .semibold))
+                    .foregroundStyle(step < current ? CicadaTheme.success
+                                     : step == current ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(current) of \(total)")
+    }
+
+    private func symbol(_ step: Int) -> String {
+        step < current ? "checkmark.circle.fill" : step == current ? "circle.fill" : "circle"
     }
 }

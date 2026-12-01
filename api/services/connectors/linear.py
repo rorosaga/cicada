@@ -60,7 +60,7 @@ SECRET_NAMES: tuple[str, ...] = linear_mcp.SECRET_NAMES
 #: Only the read-only endpoint is ever a request's target (`tier2.Client` refuses any other URL).
 API_BASE = linear_mcp.MCP_URL
 TOKEN_HELP = None
-READS = "Read-only. Signs in as you: the issues you created or hold, and their comments."
+READS = "Read-only: issues you created or hold, and their comments."
 REFUSED_WORDS = "Linear signed Cicada out. Connect Linear again in Sources → Linear."
 #: Said on the Sources row when anything came in under the person's own account.
 ACCOUNT_WORDS = ("Linear does not say who typed a comment under your account, so those are kept as written under it, "
