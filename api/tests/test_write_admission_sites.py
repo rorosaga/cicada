@@ -448,6 +448,10 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /intake/sniff": (NONE, None),
     # Ruling 45: a Claude export's projects make or match pages, inside their own admission.
     "POST /intake/import": (PER_WRITE, "api.services.provider_projects.after_import"),
+    # G254: another AI app's memory staged as one episode (capture-shaped, held, never refused); the preview reads.
+    "POST /memory-import": (HELD, None),
+    "DELETE /memory-import/{episode_id}": (HELD, None),
+    "POST /memory-import/preview": (NONE, None),
     "PUT /agent-methods": (HELD, "api.services.skill_pages.ensure"),
     "POST /agent-methods/skills/{skill}/page": (HELD, "api.services.skill_pages.ensure"),
     "POST /sources/save": (ADMITTED, "api.routers.sources._save_source"),   # G212: wrapped by its Idempotency-Key

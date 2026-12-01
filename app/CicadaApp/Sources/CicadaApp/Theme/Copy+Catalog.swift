@@ -47,7 +47,8 @@ extension Copy {
 
         static let folders = "Folders"
         static let filesAndLinks = "Files and links"
-        static let chatExports = "Chat exports"
+        /// Owner 2026-12-01 — the entry leads with another AI app's memory; a full chat export is its Advanced fold.
+        static let chatExports = "AI apps"
         static let calendarFeeds = "Calendar feeds"
 
         /// G95 (2026-11-03) — meeting recorders: Hex's Markdown folder, Wispr Flow, any folder of transcripts.

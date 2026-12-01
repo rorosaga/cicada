@@ -162,6 +162,7 @@ enum OnboardingWords {
                  body: [Copy.agentsSubline, Copy.agentsFirstCall("Claude Desktop")]),
             Step(name: "permissions", title: Copy.MacPermissions.title, body: [Copy.MacPermissions.subline]),
             Step(name: "sources", title: Copy.importTitle, body: [Copy.sourcesSubline]),
+            Step(name: "memory", title: Copy.MemoryImport.title, body: [Copy.MemoryImport.onboardingSubline]),
             Step(name: "saved lists", title: Copy.savedListsTitle, body: [Copy.savedListsSubline]),
             Step(name: "meet your bookworm", title: Copy.MeetWorm.title,
                  body: [Copy.MeetWorm.sublineShown, Copy.MeetWorm.number, Copy.MeetWorm.goesDown]),

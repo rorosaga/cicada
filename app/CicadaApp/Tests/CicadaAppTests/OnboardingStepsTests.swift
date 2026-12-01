@@ -186,14 +186,13 @@ final class OnboardingStepsTests: XCTestCase {
     func testTheGridHoldsThePopularSourcesInOrder() {
         let imports = ImportCatalog.entries(ImportContext())
         let tiles = SourceTiles.tiles(imports: imports)
-        XCTAssertEqual(tiles.map(\.title), ["Calendar", Copy.contactsTitle, "Messages", "YouTube", "X", "Instagram",
-                                            Copy.sourcesChats])
+        XCTAssertEqual(tiles.map(\.title), ["Calendar", Copy.contactsTitle, "Messages", "YouTube", "X", "Instagram"],
+                       "chat history moved to Bring your memory's Advanced fold (owner 2026-12-01)")
         XCTAssertFalse(tiles.contains { $0.title == Copy.importNotes }, "Apple Notes stays on the Sources page")
         if case .tick(let entry) = tiles[0].kind {
             XCTAssertEqual(entry.id, .app(AppSourceDrivers.calendar))
         } else { XCTFail("Calendar ticks through the one turn-on") }
         if case .open(let entry) = tiles[2].kind { XCTAssertEqual(entry.id, "imessage") } else { XCTFail() }
-        XCTAssertEqual(tiles.last?.kind, .chats)
     }
 
     func testATileSaysOneWord() {
@@ -299,12 +298,16 @@ final class OnboardingStepsTests: XCTestCase {
         let intelligence = words(frame + [Copy.intelTitle, Copy.intelSubline,
                                           Copy.intelUsing("Claude plan"), Copy.intelRuns("Claude Code"),
                                           Copy.intelUseKey])
-        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline, Copy.sourcesHowToExport])
+        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline])
+        let memory = words(frame + [Copy.MemoryImport.title, Copy.MemoryImport.onboardingSubline,
+                                    Copy.MemoryImport.copy, Copy.MemoryImport.openStep("ChatGPT"),
+                                    Copy.MemoryImport.pasteStep("ChatGPT"), Copy.MemoryImport.advanced])
         let done = words([Copy.doneTitle, Copy.doneLead, Copy.doneReadNow, Copy.onboardingBack,
                           Copy.onboardingOpenCicada])
         let worm = words([Copy.MeetWorm.title, Copy.MeetWorm.subline, Copy.MeetWorm.number, Copy.MeetWorm.goesDown,
                           Copy.MeetWorm.example, Copy.onboardingBack, Copy.onboardingSkip, Copy.onboardingContinue])
-        for (name, n) in [("welcome", welcome), ("intelligence", intelligence), ("sources", sources), ("worm", worm),
+        for (name, n) in [("welcome", welcome), ("intelligence", intelligence), ("sources", sources), ("memory", memory),
+                          ("worm", worm),
                           ("done", done)] {
             XCTAssertLessThan(n, 40, "\(name): \(n) words")
         }

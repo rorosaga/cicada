@@ -86,6 +86,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     # conversations.py — the Gemini Takeout importer; its channel row counts
     # `gemini-export` (Track I).
     SourceSpec("chat-export:gemini", "Gemini export", "harness", "gemini-export", ("gemini-export",), "chat-export:gemini"),
+    # memory_import (owner 2026-12-01): a memory another AI app gave when the person prompted it, pasted in.
+    SourceSpec("ai-memory", "AI memory", "harness", "ai-memory", ("ai-memory",), None),
     SourceSpec("chrome-bookmarks", "Chrome bookmarks", "browser", "chrome-bookmark", ("chrome-bookmark",), "chrome-bookmarks"),
     SourceSpec("safari-bookmarks", "Safari bookmarks", "browser", "safari-bookmark", ("safari-bookmark",), "safari-bookmarks"),
     SourceSpec("safari-tabs", "Safari iCloud tabs", "browser", "safari-tab", ("safari-tab",), "safari-tabs"),

@@ -4752,6 +4752,8 @@ def _get_unprocessed_episodes(
             "group": bool(fm.get("group")),
             # G95 (2026-11-03): a meeting transcript's own record — its recorder and microphone label (`meeting_note`).
             **({"meeting": fm["meeting"]} if isinstance(fm.get("meeting"), dict) else {}),
+            # Owner 2026-12-01: which AI app gave a pasted memory (`memory_import`); its claims are that app's.
+            **({"memory_provider": str(fm["memory_provider"])} if fm.get("memory_provider") else {}),
             # Ruling 64: a book's own record, which makes it read for what its marks share (`book_marks`).
             **({"book": fm["book"]} if isinstance(fm.get("book"), dict) else {}),
             **({"signals": signals, turn_extras.EXTRAS_KEY: fm.get(turn_extras.EXTRAS_KEY)} if signals else {}),

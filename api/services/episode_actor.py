@@ -84,6 +84,12 @@ def actor(fm: dict | None, *, ids: bool = True) -> str | None:
         over = f", over {MESSAGE_SERVICES.get(service, service)}" if service else ""
         kind = str(corr.get("kind") or "")
         return f"{name} (an AI agent){over}" if kind == "agent" else f"{name}{over}"
+    if source == "memory_import":
+        from api.services import memory_import
+
+        app = memory_import.provider(str(fm.get(memory_import.PROVIDER_KEY) or ""))
+        name = app.name if app and app.id != "other" else "an AI app"
+        return f"{name}, from the memory it gave when asked"
     if origin in EXPORT_APPS:
         return f"{EXPORT_APPS[origin]}{EXPORT_SUFFIX}"
     if saved_note:

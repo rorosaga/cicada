@@ -211,8 +211,6 @@ enum SourceTileKind: Equatable {
     /// Messages and the accounts read through the person's browser: the Sources page's own detail for that entry,
     /// opened over onboarding (`SourceCatalogDetail`), so its consents and switches are the page's.
     case open(SourceCatalogEntry)
-    /// A chat export: the window's one drop target, or the file panel.
-    case chats
 }
 
 struct SourceTile: Identifiable, Equatable {
@@ -227,7 +225,7 @@ enum SourceTiles {
     static let openIds = ["imessage", "youtube", "x", "instagram"]
 
     /// The popular ones: Calendar, Contacts, each supported browser on this Mac, Messages, YouTube, X, Instagram,
-    /// and chat history. Apple Notes, tab groups and the rest stay one click away on the Sources page.
+    /// Apple Notes, tab groups and the rest stay one click away on the Sources page.
     static func tiles(imports: [ImportEntry]) -> [SourceTile] {
         var out: [SourceTile] = []
         let calendar = imports.first { $0.id == .app(AppSourceDrivers.calendar) }
@@ -242,7 +240,7 @@ enum SourceTiles {
             guard let entry = SourceCatalog.fixed.first(where: { $0.id == id }) else { continue }
             out.append(SourceTile(id: "open:" + id, title: entry.title, origin: entry.origin, kind: .open(entry)))
         }
-        out.append(SourceTile(id: "chats", title: Copy.sourcesChats, origin: "claude-export", kind: .chats))
+        // A chat export left the grid for *Bring your memory*'s Advanced fold (owner 2026-12-01, `MemoryStep`).
         return out
     }
 

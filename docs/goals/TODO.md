@@ -4435,6 +4435,20 @@ A whole row moves to DONE only after its remaining implementation and required a
    templated brief stays his until he moves it.
    **Revisit when:** decisions pile up past a handful at once, or an agent asks one the person calls noise.
 
+93. **A memory another AI app gives when prompted is that app's contribution, weighed like a memory export entry
+   (owner, 2026-12-01, via the coordinator; G254).** Asked whether a pasted provider memory (Claude, ChatGPT, Gemini…
+   answering Cicada's prompt) should outrank or match Sleep's own readings, he said yes to the recommendation and added:
+   "those words count as agent words — something we got from prompting ChatGPT should count as ChatGPT contributed this
+   knowledge, and we can leave the model blank since we won't be able to know." **Decided:** (a) the answer is one
+   episode (`source: memory_import`, `origin: ai-memory`), the provider's words throughout (`evidence_kind: assistant`),
+   never the person's; (b) a claim it carries is the provider's: observer `external:<provider>` (`external:chatgpt`), and
+   no model is recorded for the provider; (c) untimed like `claude_memory` (`episode_time.UNTIMED_SOURCES`): no mention,
+   no decay-clock move, a conversation's own statement wins; (d) a line the provider marks `[inferred]` is told to Sleep
+   as its guess (confidence below 0.5) and leaves the import when the person unticks *Include guesses*; (e) a fact an
+   earlier standing import already brought is skipped (folded text, never fuzzy); (f) Undo tombstones the import:
+   unread, it is never read; read, ruling 75 keeps what it taught, marked. **Revisit** if a provider's summary is
+   measured as reliable as the person's own words on a real bank.
+
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
    amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
    owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links
