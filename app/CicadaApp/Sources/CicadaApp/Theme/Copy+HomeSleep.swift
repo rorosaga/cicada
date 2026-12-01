@@ -200,9 +200,7 @@ extension Copy {
             }
         }
         /// The row's tooltip lead and VoiceOver hint: a click opens what Cicada stored (owner 2026-10-19).
-        static func openHint(_ kind: String?) -> String {
-            kind == "conversation" ? "Click to read the conversation in the Reader" : "Click to read what was saved in the Reader"
-        }
+        static func openHint(_ kind: String?) -> String { "Opens in the Reader" }
         /// DR-54: the machine id is reachable in `.help`, never on the row.
         static func episodeIdHelp(_ id: String) -> String { "Episode \(id)" }
         static let failedTitle = "Sleep cycle error"

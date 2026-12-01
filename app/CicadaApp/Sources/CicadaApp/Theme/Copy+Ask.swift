@@ -8,7 +8,7 @@ extension Copy {
         /// What the section means, for `.help` and VoiceOver: these are not pages, they are what was said.
         static let fromConversationsHelp = "Conversations this answer used that no page cites yet"
         static let untitledConversation = "A conversation"
-        static let openConversationHint = "Click to read the conversation in the Reader"
+        static let openConversationHint = "Opens in the Reader"
         static func openConversationLabel(_ title: String) -> String { "Open the conversation \(title)" }
         /// While an answer is being worked out — over the still skeleton, or above the last answer (DR-43, round 3).
         static let asking = "Asking your memory…"

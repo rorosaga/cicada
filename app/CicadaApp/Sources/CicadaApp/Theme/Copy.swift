@@ -62,7 +62,7 @@ enum Copy {
 
     /// The worm's accessibility hint (Track Z §11) — both clauses now that
     /// feeding shipped (Z9; Z-P16 held the second back until it was true).
-    static let wormHint = "Click to ask what it's doing. Drop a file to import it."
+    static let wormHint = "Asks what it's doing. Drop a file on it to import it."
     /// Z9 (I16) — the worm's named action and context-menu item: the intake's
     /// own picker, for anyone without a file to drag.
     static let feedAFile = "Feed a file…"

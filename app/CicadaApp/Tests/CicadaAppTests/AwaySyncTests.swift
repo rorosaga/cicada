@@ -206,7 +206,7 @@ final class AwaySyncTests: XCTestCase {
                        "doneAt": null, "readers": [{"channel": "imessage", "label": "Messages", "state": "reading",
                        "fix": null}], "arrived": 9, "new": 2}},
           {"id": "dev_a", "name": "laptop-example", "current": false, "connected": true, "queue": 0,
-           "catchUp": {"state": "done", "readers": [], "arrived": null, "new": 0}},
+           "catchUp": {"state": "done", "readers": [], "arrived": null, "new": 1}},
           {"id": "dev_b", "name": "phone-example", "connected": false, "queue": 0}]}
         """
         let rows = try JSONDecoder().decode(MachineStatusList.self, from: Data(wire.utf8)).devices
@@ -215,6 +215,11 @@ final class AwaySyncTests: XCTestCase {
         XCTAssertNil(rows[2].catchUp)
         let entries = AwaySyncWords.machines(own: nil, rows: rows)
         XCTAssertEqual(entries.map(\.name), [nil, "laptop-example"], "this machine unnamed, another by its name")
+        // A finished sync with nothing to say is no line: a bare "Synced." beside the check says it twice (2026-12-01).
+        let quiet = MachineAwaySync(state: "done", newCount: 0)
+        XCTAssertTrue(AwaySyncWords.saysNothing(quiet))
+        XCTAssertEqual(AwaySyncWords.machines(own: quiet, rows: []).count, 0)
+        XCTAssertFalse(AwaySyncWords.saysNothing(MachineAwaySync(state: "reading", newCount: 0)))
         let stale = MachineAwaySync(state: "reading", newCount: 1)
         XCTAssertEqual(AwaySyncWords.machines(own: stale, rows: rows).first?.catchUp, rows[0].catchUp,
                        "same state: the strip's poll has the fresher counts")

@@ -247,12 +247,12 @@ struct TodaySection: View {
 
     var body: some View {
         let figures = HomeFigures.today(store.sourcesOverview.value, today: today)
-        if empty && awaySync?.view == nil {
+        if empty && (awaySync?.view).map(AwaySyncWords.saysNothing) ?? true {
             HomeBlock(title: Copy.homeToday, emptyNote: Copy.homeTodayNothingYet) { EmptyView() }
         } else {
             HomePulse {
                 statLine(figures)
-                if let sync = awaySync?.view { syncing(sync) }
+                if let sync = awaySync?.view, !AwaySyncWords.saysNothing(sync) { syncing(sync) }
             }
         }
     }
@@ -629,12 +629,14 @@ struct LastReadSegment: View {
         let when = HomeFigures.when(entry.date) ?? String(entry.date.prefix(10))
         let shownWhen = joinsStatusLine ? HomeFigures.withoutToday(when) : when
         let line = HomeFigures.lastReadLine(entry)
+        // The figure shows the time, so the label and the hover say only what changed (not "Today 6:11 PM" twice).
+        let changes = line.hasPrefix(when + " · ") ? String(line.dropFirst(when.count + 3)) : line
         // The count says it in words, no pictures: "4 pages updated", its dot spaced and inked like the status line's others.
         let touched = chips.shown.count + chips.more
         return HStack(spacing: CicadaTheme.scaled(HomeLayout.statGap)) {
             lastReadLink(figure: shownWhen, lead: Copy.homeLastReadShort,
-                         label: Copy.homeLastReadShort + " " + when + ": " + line,
-                         help: Copy.homeLastReadHelp + " · " + line)
+                         label: Copy.homeLastReadShort + " " + when + ": " + changes,
+                         help: Copy.homeLastReadHelp + " · " + changes)
             if touched > 0 {
                 Text(Copy.Inbox.dot).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textTertiary)
                     .accessibilityHidden(true)

@@ -307,7 +307,7 @@ final class SearchFilesTests: XCTestCase {
         let row = SearchUnderstanding.images(Self.status(vision: vision))
         XCTAssertEqual(row?.detail, Copy.SearchFiles.imagesWaitsForMeaning)
         XCTAssertFalse(row?.enabled ?? true)
-        XCTAssertEqual(row?.help, Copy.SearchFiles.imagesWaitsHelp)
+        XCTAssertNil(row?.help, "the line above says why; the dimmed button does not say it again")
         XCTAssertEqual(row?.button, Copy.SearchFiles.turnOn, "dimmed at 45 %, label kept (DR-41)")
     }
 

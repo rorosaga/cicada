@@ -263,7 +263,7 @@ final class RoomFeedTests: XCTestCase {
     }
 
     func test_theHintIsTrueNowThatFeedingShipped() {
-        XCTAssertEqual(Copy.wormHint, "Click to ask what it's doing. Drop a file to import it.")
+        XCTAssertEqual(Copy.wormHint, "Asks what it's doing. Drop a file on it to import it.")
         XCTAssertEqual(Copy.feedAFile, "Feed a file…")
     }
 }

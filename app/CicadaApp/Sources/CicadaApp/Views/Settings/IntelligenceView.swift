@@ -227,7 +227,7 @@ struct OwnToolRow: View {
     var body: some View {
         ConnectionLine(logo: tool.mark, name: tool.label, systemFallback: "terminal",
                        detail: tool.connected ? (tool.modelNote ?? tool.billingNote)
-                                              : Self.detail(tool.detail, beside: tool.stepCommand),
+                                              : Self.detail(tool.detail, beside: tool.stepCommand, name: tool.label),
                        status: (tool.connected ? Copy.Status.connected
                                     : tool.available ? Copy.Status.notConnected
                                     : tool.notReady ? Copy.Intelligence.notReady : Copy.Intelligence.notInstalled,
@@ -254,11 +254,25 @@ struct OwnToolRow: View {
 
     /// The detail without the command the box under it already shows: "Cursor is signed out — run `agent login`."
     /// above an `agent login` box reads "Cursor is signed out." (say it once, 2026-12-01).
-    static func detail(_ detail: String?, beside command: String?) -> String? {
-        guard let detail, let command, !command.isEmpty else { return detail }
-        let pattern = #"\s*(?:\x{2014}|-|,)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
+    static func detail(_ detail: String?, beside command: String?, name: String? = nil) -> String? {
+        guard var detail else { return nil }
+        // The row's title is the tool's name, so the line never opens with it again ("Cursor is signed out.").
+        if let name, detail.hasPrefix("\(name) is signed out") {
+            detail = "Signed out" + detail.dropFirst("\(name) is signed out".count)
+        }
+        // "Not installed" is the row's status, so the line starts at what to do about it.
+        if let name, detail.hasPrefix("\(name) isn't installed. ") {
+            detail = String(detail.dropFirst("\(name) isn't installed. ".count))
+        }
+        if let name, detail.hasPrefix("\(name) is here, but its ") {
+            detail = "Its " + detail.dropFirst("\(name) is here, but its ".count)
+        }
+        guard let command, !command.isEmpty else { return detail }
+        let pattern = #"\s*(?:\x{2014}|-|,|\.)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
         let cut = detail.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
-        return cut == detail ? detail : cut.trimmingCharacters(in: .whitespaces)
+        guard cut != detail else { return detail }
+        let trimmed = cut.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasSuffix(".") || trimmed.isEmpty ? trimmed : trimmed + "."
     }
 
     /// The sign-in line a click may run: only a signed-out, installed tool's own sign-in, and only a line the

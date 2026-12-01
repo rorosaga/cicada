@@ -1,23 +1,36 @@
 import SwiftUI
 
-/// A status as a dot and one word (owner, 2026-10-22: "status as a dot + one word"): green when on, the tertiary ink
-/// when off — never the accent (DR-5) and never a capsule (DR-51). Used by every connection row: Intelligence, Devices,
-/// You's profiles and the Agents page.
+/// A dot and, when it adds something, one word. The dot says on or off by itself (owner 2026-12-01: "remove
+/// repetitive texts that repeat what is implied in icons/components"), so a plain on/off word ("Connected", "Not
+/// connected", "On", "Off", "Active") is the hover and the accessibility label, never printed beside it. A word that
+/// says more than the dot ("Paired", "Waiting", "Offline · seen 5 min ago") stays on screen.
 struct StatusDot: View {
     let word: String
     var on: Bool
+
+    /// The words the dot's colour already says.
+    static let saidByTheDot: Set<String> = [
+        Copy.Status.connected, Copy.Status.notConnected, Copy.Status.on, Copy.Status.off, Copy.Status.active,
+        Copy.gateOn, Copy.gateOff, Copy.bankActive,
+    ]
+
+    static func printsWord(_ word: String) -> Bool { !saidByTheDot.contains(word) }
 
     var body: some View {
         HStack(spacing: CicadaTheme.scaled(5)) {
             Circle()
                 .fill(on ? CicadaTheme.success : CicadaTheme.textTertiary.opacity(0.6))
                 .frame(width: CicadaTheme.scaled(7), height: CicadaTheme.scaled(7))
-            Text(word)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(on ? CicadaTheme.textSecondary : CicadaTheme.textTertiary)
-                .lineLimit(1)
+            if Self.printsWord(word) {
+                Text(word)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(on ? CicadaTheme.textSecondary : CicadaTheme.textTertiary)
+                    .lineLimit(1)
+            }
         }
         .fixedSize()
+        .contentShape(Rectangle())
+        .help(Self.printsWord(word) ? "" : word)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(word)
     }

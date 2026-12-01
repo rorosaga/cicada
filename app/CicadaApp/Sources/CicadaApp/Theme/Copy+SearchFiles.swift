@@ -124,7 +124,6 @@ extension Copy {
         }
         static let imagesTurnOnHelp = "Downloads image understanding once. It stays on this Mac; your screenshots never leave it."
         static let imagesWaitsForMeaning = "Find looks by what they show. Needs the sharper search above first."
-        static let imagesWaitsHelp = "Turn on the sharper search above first. Images build on it."
         static let imagesWaitsForDownload = "Waits for the download above."
         static let imagesWaitsForDownloadHelp = "One download at a time. This one starts when the one above finishes."
         static let imagesOn = "Looks are found by what they show."
@@ -151,7 +150,7 @@ extension Copy {
             meaningWordsOnly, downloading("Downloading: 312 of 585 MB"), gettingReady,
             rereading(done: 1, total: 3), rereading(done: 0, total: 0), waitsForSleep, switchesAtNextSleep, loadFailed,
             imagesOffer(bytes: 309_000_000), imagesOffer(bytes: 0), imagesTurnOnHelp, imagesWaitsForMeaning,
-            imagesWaitsHelp, imagesWaitsForDownload, imagesWaitsForDownloadHelp, imagesOn, imagesUnsupported,
+            imagesWaitsForDownload, imagesWaitsForDownloadHelp, imagesOn, imagesUnsupported,
             privacyLine, downloadRunningHelp, rereadFailed, integrationsLinkLead, folderNotSetUpHere,
         ]
     }
