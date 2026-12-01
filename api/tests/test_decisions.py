@@ -214,3 +214,15 @@ def test_ask_mode_leads_with_a_decision_whatever_the_topic(bank, monkeypatch):
     assert "A decision waits" not in str(mcp_tools.check_nudges(other, "the weather", mode="ask"))
     refusal = mcp_tools.check_nudges(other, "", mode="ask")
     assert "A decision waits" not in str(refusal)
+
+
+def test_recall_leads_with_a_decision_once_per_conversation(bank, monkeypatch):
+    """Ruling 86 (g): an app with no hook learns what waits on the person from recall, once per conversation."""
+    monkeypatch.setattr(mcp_tools.ToolContext, "sleep_running", lambda self: False)
+    mcp_tools._RECALL_DECISIONS.clear()
+    item = str(mcp_tools.ask_decision(_ctx(bank), "Merge the notch PR now?", ["Yes", "Wait"], "Yes")).split("`")[1]
+    other = _ctx(bank, "ses-other")
+    lead = mcp_tools._recall_decision_lead(other, bank)
+    assert lead and f"`{item}`" in lead and "Yes (option_key=a), recommended" in lead
+    assert mcp_tools._recall_decision_lead(other, bank) is None                 # shown once to this conversation
+    assert mcp_tools._recall_decision_lead(_ctx(bank, "ses-third"), bank) is not None

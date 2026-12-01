@@ -148,5 +148,7 @@ def test_the_turns_key_has_one_shape_owner_and_one_reader():
     # G115 (2026-11-24, #868): `inbox_context` names `"turns"` only as a key of its own excerpt payload (the turns shown on a
     # question card, `Excerpt.turns`); the sidecar itself still reaches it only through `bank_index.with_turns` and
     # `evidence.turn_stamps`, never by key.
+    # Ruling 86 (b): `nudge_card` reads the same excerpt payload's `"turns"` as `inbox_context` (who said each line).
     assert found == {"episode_staging.py", "evidence.py", "transcript_capture.py", "agent_turns.py",
-                     "markdown_parser.py", "bank_index.py", "meeting_transcripts.py", "inbox_context.py"}
+                     "markdown_parser.py", "bank_index.py", "meeting_transcripts.py", "inbox_context.py",
+                     "nudge_card.py"}

@@ -234,7 +234,8 @@ def test_relevant_inbox_carries_the_cause(server, tmp_path):
               source_episode="ep_2026-08-20_001")
     markdown_parser.write(memory / "inbox" / "inbox-001.md", fm, "ctx")
     [blurb] = server._relevant_inbox(memory, "where does Bob Example work these days")
-    assert 'Cause: “user: Bob Example moved to beta-corp last week.” — from "Jobs"' in blurb
+    # Ruling 86 (b): recall hands the question's card: when and where it came up, and the person's own words there.
+    assert 'in "Jobs": “the person: Bob Example moved to beta-corp last week.”' in blurb
 
 
 # --------------------------------------------------------------------------- #

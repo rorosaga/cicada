@@ -2826,6 +2826,10 @@ def _recall(ctx: ToolContext, query: str) -> str:
             + "\n".join(inbox_blurbs)
         )
 
+    # Ruling 92 + 86 (g): an app with no hook learns what waits on the person here, once per conversation.
+    if (lead := _recall_decision_lead(ctx, memory_path)) is not None:
+        output_parts.append(lead)
+
     # === Sources 1+2+3: semantic, lexical and claims, rank-fused (G140 Q-R1) ===
     # The lexical leg is search_service's (aliases, word by word, word-start
     # prefix); the claim leg maps a matching CURRENT claim to its subject
@@ -7124,8 +7128,18 @@ def _relevant_inbox(memory_path: Path, query: str, *, raw_excerpts: bool = True,
         full = {**fm, "aliases": named.get("aliases") or []}
         if not inbox_ask_gate.relevant(full, query, everyday=inbox_ask_gate.everyday(memory_path, full))[0]:
             continue
-        blurbs.append((filepath.stem, stored, _format_inbox_blurb(
-            fm, body_of(), cause=cause, recommended_key=rec, raw_excerpts=raw_excerpts, can_answer=can_answer)))
+        if fm.get("question") and not fm.get("same_title"):
+            # Ruling 86 (b, g): an app with no hook gets the same card the hook and `mode="ask"` hand (`nudge_card`).
+            from api.services import nudge_card
+
+            card = nudge_card.build(memory_path, filepath.stem, fm, cause, rec, today, verbatim_ok=raw_excerpts)
+            blurb = "- " + "\n".join(nudge_card.lines(card, with_record=can_answer,
+                                                         how="option_key" if remote else
+                                                         'option_key or answer, quote="<their exact words>"'))
+        else:
+            blurb = _format_inbox_blurb(fm, body_of(), cause=cause, recommended_key=rec, raw_excerpts=raw_excerpts,
+                                        can_answer=can_answer)
+        blurbs.append((filepath.stem, stored, blurb))
     if len(blurbs) > RECALL_INBOX_SHOWN:
         from api.services import question_order
 
@@ -7430,6 +7444,47 @@ def _hours_words(hours) -> str:
     return f"ends in {round(hours / 24)} days"
 
 
+#: Ruling 86 (f, g): per conversation, the decisions recall already led with (ids and a time; process-local, bounded).
+_RECALL_DECISIONS: "OrderedDict[str, dict[str, float]]" = __import__("collections").OrderedDict()
+RECALL_DECISION_TTL_S = 12 * 3600.0
+
+
+def _recall_decision_lead(ctx: ToolContext, memory_path: Path) -> str | None:
+    """One line on the soonest open decision this conversation has not been shown, or None."""
+    import time
+
+    from api.services import decisions
+
+    try:
+        skipped = getattr(ctx, "skipped_inbox_ids", None) or set()
+        rows = [r for r in decisions.open_decisions(memory_path) if r["id"] not in skipped]
+    except Exception:  # noqa: BLE001 — recall still answers
+        return None
+    key = getattr(ctx, "session_id", "") or ""
+    now = time.monotonic()
+    shown = {i: t for i, t in (_RECALL_DECISIONS.get(key) or {}).items() if now - t < RECALL_DECISION_TTL_S}
+    rows = [r for r in rows if r["id"] not in shown]
+    if not rows:
+        return None
+    r = rows[0]
+    if key:
+        shown[r["id"]] = now
+        _RECALL_DECISIONS[key] = shown
+        _RECALL_DECISIONS.move_to_end(key)
+        while len(_RECALL_DECISIONS) > 512:
+            _RECALL_DECISIONS.popitem(last=False)
+    who = r.get("askedBy", {})
+    asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+    opts = "; ".join(f"{o['label']} (option_key={o['key']})" + (", recommended" if o["key"] == r.get("recommended")
+                                                                else "") for o in r.get("options") or [])
+    available = getattr(ctx, "available", None)
+    record = (f' Record their answer with cicada_resolve_inbox(id="{r["id"]}", option_key or answer).'
+              if available is None or "cicada_resolve_inbox" in available else "")
+    return (f"**A decision waits on the person** (raise it once their request is handled, in your own words): "
+            f"`{r['id']}` from {asker}, {_hours_words(r.get('hoursLeft'))}: {r['question']}"
+            + (f" Answers: {opts}." if opts else "") + record)
+
+
 def _with_decision_lead(ctx: ToolContext, rest: "Reply | str") -> "Reply | str":
     """Owner 2026-12-01, "agent lead first": an agent's open decision is raised by whichever agent the person talks to,
     whatever the topic. ``mode="ask"`` leads with the one that ends soonest and this conversation has not let pass
@@ -7563,7 +7618,7 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
     possible answers in words, Cicada's current guess said once, and why it is open marked as context. No
     ``Cause:`` banner, no option letters to recite. The resolve line sits on its own line so a remote connection
     without the ``answer`` scope drops it (``runtime.strip_unavailable``)."""
-    from api.services import inbox_ask_gate, inbox_context, inbox_questions
+    from api.services import inbox_ask_gate
 
     topic = str(topic or "").strip()
     if not topic:
@@ -7605,27 +7660,12 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
     passed = question_order.spaced(passed, lambda row: row[5])
     blocks = []
     for _p, item_id, fm, cause, rec, _family in passed[:ASK_LIMIT]:
-        options = inbox_questions.normalize_options(fm.get("options"))
-        lines = [f"`{item_id}` · {fm.get('kind') or 'question'} · about {fm.get('entity_name') or fm.get('entity_id')}"
-                 f" (entity_id={fm.get('entity_id') or ''})",
-                 f"  Question: {str(fm.get('question') or fm.get('title') or '').strip()}"]
-        said = _spoken(memory_path, fm, today)
-        if said is not None:
-            lines.append(f"  Ask it like: {said.question}")
-            lines.append(f"  The reason, if you ask it: {said.reason}")
-        if asked := _asked_line(fm, today, str(fm.get("kind") or "")):
-            lines.append(asked.strip())
-        if options:
-            lines.append("  Possible answers: " + "; ".join(
-                f"{o.get('label')} (option_key={o.get('key')})" for o in options))
-        guess = next((o for o in options if str(o.get("key")) == rec), None)
-        if guess is not None:
-            lines.append(f"  Cicada's current guess: {guess.get('label')}")
-        if cause is not None:
-            if not ctx.raw_excerpts:
-                cause = {**cause, "excerpt": ""}
-            lines.append(f"  Why it is open (context for you, not to read out): "
-                         f"{inbox_context.cause_line(cause, today)}")
+        # Ruling 86 (b): one card says it on every door (`nudge_card`).
+        from api.services import nudge_card
+
+        card = nudge_card.build(memory_path, item_id, fm, cause, rec, today, verbatim_ok=ctx.raw_excerpts)
+        lines = nudge_card.lines(card, extra=[_asked_line(fm, today, str(fm.get("kind") or ""))], with_record=False,
+                                 stored_question=str(fm.get("question") or fm.get("title") or "").strip())
         # R12: a remote connection's resolve takes an option only (never the person's words, R-R22).
         how = "option_key" if ctx.is_remote else "option_key or answer, quote=\"<their exact words>\""
         blocks.append([("data", "\n".join(lines)),

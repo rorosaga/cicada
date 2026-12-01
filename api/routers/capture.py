@@ -542,6 +542,8 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
             start=arrived, workspace=req.workspace), timeout=budget)
         if req.event == "user_prompt_submit":
             hook_recall.RECENT.remember(req.session_id, result.injected)
+            # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
+            hook_recall.ASKED.remember(req.session_id, result.inbox_id)
     except TimeoutError:
         result = hook_recall.Injection.none("timeout")
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback

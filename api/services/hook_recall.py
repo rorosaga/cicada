@@ -29,6 +29,7 @@ Rails:
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from collections import OrderedDict, deque
@@ -84,6 +85,8 @@ REASONS = ("injected", "primer", "no_terms", "no_match", "recently_shown", "inde
            "timeout", "error", "reading", "topic", "saved", "unread")
 # The topic leg (2026-10-29): a message that names no page gets at most TOPIC_LINES current claims its words find.
 TOPIC_LINES = 3
+#: Ruling 86 (b): the longest the note's question card may be (the card clips its quote first).
+NOTE_QUESTION_CHARS = 700
 TOPIC_PER_PAGE = 2
 #: The message's own subject words read for the leg, from its end (the question closes a message).
 TOPIC_TERMS = 16
@@ -429,8 +432,12 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
     from api.services import bank_index, inbox_ask_gate
 
     names = {p.id: p.name for p in pages}
+    asked, may_ask = _ASKED_SKIP.get()
+    if not may_ask:
+        return None, None   # ruling 86 (f): this session had its share
     items = [d for d in reader.inbox_docs()
-             if mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)]
+             if d.ref not in asked
+             and mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)]
     if not items:
         return None, None
     # The same order the app and the agent's ask mode serve (`question_order`, ruling 70), never the stored priority. The
@@ -461,6 +468,14 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
         if not inbox_ask_gate.relevant(fm, prompt, names, everyday=inbox_ask_gate.everyday(memory_path, fm))[0]:
             continue
         entity_id = str(item.meta.get("entity_id") or "")
+        if memory_path is not None:
+            # Ruling 86 (b): the same card every door hands (`nudge_card`): the question as a person would ask it, when it
+            # came up and what was said there — built off the request path, read here when ready (`cached_note`).
+            from api.services import nudge_card
+
+            if (card := nudge_card.cached_note(memory_path, item.ref)) is not None:
+                return clip(card, NOTE_QUESTION_CHARS), item.ref
+            nudge_card.warm_note(memory_path, item.ref, names[entity_id], today)
         words = clip(str(item.meta.get("question") or ""), QUESTION_CHARS)
         return recall_text.question_line(names[entity_id], item.ref, entity_id, words), item.ref
     return None, None
@@ -958,6 +973,45 @@ class RecentPages:
 RECENT = RecentPages()
 
 
+class AskedQuestions:
+    """Ruling 86 (f), never nag: per session, the questions a note already carried. One rides a note at most once per
+    session within :data:`ASKED_TTL_S`, and a session gets at most :data:`ASKED_PER_SESSION` of them. Process-local,
+    bounded to ``MAX_SESSIONS`` (least recently used out), thread-safe; ids only."""
+
+    def __init__(self, sessions: int = MAX_SESSIONS):
+        self._sessions = sessions
+        self._lock = threading.Lock()
+        self._data: OrderedDict[str, dict[str, float]] = OrderedDict()
+
+    def state(self, session_id: str | None, now: float | None = None) -> tuple[frozenset[str], bool]:
+        """``(ids not to carry again, whether another may ride)`` for this session."""
+        if not session_id:
+            return frozenset(), True
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            seen = {k: t for k, t in (self._data.get(session_id) or {}).items() if now - t < ASKED_TTL_S}
+        return frozenset(seen), len(seen) < ASKED_PER_SESSION
+
+    def remember(self, session_id: str | None, item_id: str | None, now: float | None = None) -> None:
+        if not session_id or not item_id:
+            return
+        with self._lock:
+            entry = self._data.setdefault(session_id, {})
+            entry[item_id] = time.monotonic() if now is None else now
+            self._data.move_to_end(session_id)
+            while len(self._data) > self._sessions:
+                self._data.popitem(last=False)
+
+
+#: Ruling 86 (f): how long a question that rode a note stays out of that session's notes, and how many a session gets.
+ASKED_TTL_S = 12 * 3600.0
+ASKED_PER_SESSION = 3
+ASKED = AskedQuestions()
+#: The asking session's state for one note (`respond` sets it around `prompt_context`).
+_ASKED_SKIP: contextvars.ContextVar[tuple[frozenset[str], bool]] = contextvars.ContextVar(
+    "hook_asked_skip", default=(frozenset(), True))
+
+
 class _ReadingSeen:
     """Per-session memory of how many waiting links the hook last mentioned (G166).
 
@@ -1218,9 +1272,13 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
                                          events={"last_prompt_at": start, **workspace_event},
                                          deadline=_slice(deadline, REGISTRY_SLICE_S))
     # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
-    with search_index.serving_as_is():
-        note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
-                              session_id=session_id)
+    token = _ASKED_SKIP.set(ASKED.state(session_id))
+    try:
+        with search_index.serving_as_is():
+            note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
+                                  session_id=session_id)
+    finally:
+        _ASKED_SKIP.reset(token)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
 

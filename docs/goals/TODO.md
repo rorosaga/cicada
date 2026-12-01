@@ -4303,7 +4303,7 @@ A whole row moves to DONE only after its remaining implementation and required a
    guessed (ruling 29's rules for Sleep's own settling are unchanged); the whole inbox only on request; ruling 70's
    order is the one order; ruling 73 (no question loses a value). **(a) built 2026-12-01** (`mcp.md`, "The note
    arrives"): whole-table scans and the bank's stat-walk left the prompt path; on a copy of the owner's bank the first
-   prompt after a pause went from ~1.3 s to 25–110 ms. (b) to (g) not built. *Revisit when:* the dry run of (d) shows
+   prompt after a pause went from ~1.3 s to 25–110 ms. **(b), (f), (g) built 2026-12-01** (`mcp.md`, "One card for a question, on every door"): one card on every door, the note's built off the request path, once per session and three at most, recall leading with a decision. (c), (d), (e) not built. *Revisit when:* the dry run of (d) shows
    questions raised where they do not bear on what was said.
 83. **A mention that could be several known pages is asked the way a person would ask it, and so is everything else (owner, 2026-11-25; G227, G115; amends the "same as?" form of rulings 41, 65 and 74 for a name that could be several pages; the answers, rulings 29, 73 and 74 stand).**
    The owner, on two people who share a first name and, in different conversations, the same nickname, asked "Is <Full Name> the

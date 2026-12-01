@@ -150,6 +150,22 @@ def test_an_open_question_rides_the_note_only_when_the_message_is_about_it(bank)
     assert result.inbox_id == "inbox-001" and result.tokens <= hook_recall.MAX_TOKENS
 
 
+def test_the_next_note_carries_the_question_as_a_person_would_ask_it(bank):
+    """Ruling 86 (b): the first note carries the plain line and builds the card off the request path; once it is
+    built, the note hands the question as a person would ask it, when it came up, and how to record the answer."""
+    from api.services import nudge_card
+
+    prompt = "Is the Alpha Project beta still shipping in October?"
+    first = hook_recall.prompt_context(bank, prompt)
+    assert first.inbox_id == "inbox-001"
+    nudge_card._WORKER.submit(lambda: None).result(timeout=30)        # the one worker has finished the card
+    card = nudge_card.cached_note(bank, "inbox-001")
+    assert card is not None and "Ask it like:" in card
+    again = hook_recall.prompt_context(bank, prompt)
+    assert "Ask it like:" in again.text and "`inbox-001`" in again.text and "don't ask" in again.text
+    assert again.tokens <= hook_recall.MAX_TOKENS
+
+
 def test_a_deferred_question_is_never_pointed_at(bank):
     result = hook_recall.prompt_context(bank, "can you ask bob about it")
     assert result.injected == ("bob-example",) and "inbox-002" not in result.text and result.inbox_id is None
@@ -374,3 +390,19 @@ def test_pages_that_can_never_be_named_are_cut_before_the_limit(tmp_path):
         refs = {d.ref for d in reader.docs([d for d, _ in rows]).values()}
     assert refs == {"bob-example"}, "archived pages filtered in SQL, before the LIMIT"
     assert hook_recall.prompt_context(memory, f"Ask Bobby about {words}").injected == ("bob-example",)
+
+
+def test_a_question_rides_a_sessions_notes_once_and_three_at_most():
+    """Ruling 86 (f): never nag. A question carried by a note stays out of that session's notes for a while, and a
+    session gets at most three."""
+    asked = hook_recall.AskedQuestions()
+    assert asked.state("s1", now=0.0) == (frozenset(), True)
+    asked.remember("s1", "inbox-001", now=0.0)
+    assert asked.state("s1", now=10.0) == (frozenset({"inbox-001"}), True)
+    assert asked.state("s2", now=10.0) == (frozenset(), True)                     # another session is not this one
+    asked.remember("s1", "inbox-002", now=20.0)
+    asked.remember("s1", "inbox-003", now=30.0)
+    assert asked.state("s1", now=40.0)[1] is False                                 # its share is used
+    assert asked.state("s1", now=hook_recall.ASKED_TTL_S + 40.0) == (frozenset(), True)
+    asked.remember(None, "inbox-009")
+    assert asked.state(None) == (frozenset(), True)
