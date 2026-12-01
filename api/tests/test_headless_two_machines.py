@@ -265,7 +265,12 @@ def test_the_cli_on_a_client_uses_the_server_and_its_bank_identity(machines):
 
 
 def test_revoking_the_device_ends_it_at_once(machines):
+    # Its own session, captured here: the default run deselects the slow tests above, so nothing else wrote one.
     server, env = machines["server"], machines["client_env"]
+    sid = "55555555-6666-4777-8888-999999999999"
+    transcript = machines["projects"] / f"{sid}.jsonl"
+    transcript.write_text(_line("user", "before the revoke", sid=sid))
+    assert "http 200 created" in _hook(env, transcript, sid=sid)
     code, out = _cli(server.env, "device", "revoke", machines["device_id"])
     assert code == 0, out
     mcp = Mcp(env)
@@ -277,10 +282,10 @@ def test_revoking_the_device_ends_it_at_once(machines):
         mcp.close()
     code, out = _cli(env, "recall", "alpha-project")
     assert code == 1 and out["code"] == "unauthorized"
-    transcript = machines["projects"] / f"{SID}.jsonl"
-    transcript.write_text(transcript.read_text() + _line("user", "after the revoke", ts="2026-10-16T12:00:00Z"))
-    assert "spooled: http 401" in _hook(env, transcript)          # kept for a new token, never lost
-    assert "after the revoke" not in server.episodes(SID)[0].read_text()
+    transcript.write_text(transcript.read_text() + _line("user", "after the revoke", sid=sid, ts="2026-10-16T12:00:00Z"))
+    assert "spooled: http 401" in _hook(env, transcript, sid=sid)  # kept for a new token, never lost
+    (episode,) = server.episodes(sid)
+    assert "after the revoke" not in episode.read_text()
 
 
 def test_the_single_machine_path_is_unchanged(machines):
