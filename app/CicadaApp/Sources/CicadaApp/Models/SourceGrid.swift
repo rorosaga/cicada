@@ -148,6 +148,7 @@ enum SourceGrid {
         "github": ["Microsoft", "repositories", "stars", "code"],
         "linear": ["issues", "tickets", "comments", "projects"],
         "clickup": ["tasks", "comments", "lists", "spaces"],
+        "gmail": ["Google", "email", "mail", "inbox"],
         "spotify": ["podcasts", "liked songs", "listening"],
         "tiktok": ["ByteDance", "favorites", "videos"],
         SourceCatalog.substackId: ["newsletters"],

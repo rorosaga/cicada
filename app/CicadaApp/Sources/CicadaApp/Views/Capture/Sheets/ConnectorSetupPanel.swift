@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The pure copy decisions, hoisted so they are testable without SwiftUI.
 enum ConnectorSetupState {
@@ -13,6 +14,27 @@ enum ConnectorSetupState {
     static func action(_ status: ConnectorStatus) -> Action {
         guard !status.connected, status.appSignIn == true else { return .none }
         return status.reconnect == true || status.how == "reconnect" ? .signInAgain : .connect
+    }
+
+    /// G155: a sign-in on the person's own OAuth client takes a downloaded file first. The three steps, in order:
+    /// open the page that makes it, choose the file, sign in. Only the current one is the primary action.
+    /// Google names the download `client_secret_<id>.apps.googleusercontent.com.json` (a repeat gets ` (1)`): the only
+    /// files the open panel lets the person pick, judged by name alone, so no file's contents or dates are read.
+    static func isGoogleClientFile(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("client_secret") && lower.hasSuffix(".json")
+    }
+
+    enum FileStep: Equatable {
+        case open, choose, signIn
+    }
+
+    /// The step a not-connected panel is on, or `nil` when the connector takes no file. `opened`: the person already
+    /// pressed Open Google in this panel. `.signIn` is the ordinary sign-in action under Google's words.
+    static func fileStep(_ status: ConnectorStatus, opened: Bool) -> FileStep? {
+        guard !status.connected, status.clientNeeded != nil, status.appSignIn == true else { return nil }
+        if status.clientNeeded == true { return opened ? .choose : .open }
+        return .signIn
     }
 
     /// The panel's first line: "Connected", or, with no sign-in to offer, where the source comes in instead.
@@ -75,6 +97,10 @@ struct ConnectorSetupPanel: View {
     @State private var pollTask: Task<Void, Never>?
     /// "Change" opened the picker on a connection that already has a choice (a pending one opens it by itself).
     @State private var choosing = false
+    /// G155: Open Google was pressed (the file step is next).
+    @State private var openedSetup = false
+    /// The client file just kept, so the person can send it to the Trash in one click (their choice).
+    @State private var keptFile: URL?
 
     /// 3s between checks, for up to 2 minutes — long enough for a real
     /// browser round trip, bounded so a user who never finishes the OAuth
@@ -140,6 +166,15 @@ struct ConnectorSetupPanel: View {
                     // The one action is the browser sign-in (DESIGN_RULES §9, 2026-10-29: one primary), and a quiet
                     // "Check status" while the browser finishes. No field is drawn: nothing here takes a secret.
                     let action = ConnectorSetupState.action(status)
+                    let step = ConnectorSetupState.fileStep(status, opened: openedSetup)
+                    if let step, step != .signIn {
+                        fileSteps(step: step)
+                            .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropClientFile(providers) }
+                    } else {
+                    if keptFile != nil {
+                        TextButton(title: Copy.Connect.moveToTrash, flushLeading: true) { trashKeptFile() }
+                            .disabled(busy)
+                    }
                     HStack(spacing: CicadaTheme.spacingSM) {
                         if awaitingAuthorization {
                             TextButton(title: "Check status", flushLeading: true) { Task { await checkStatus() } }
@@ -149,12 +184,13 @@ struct ConnectorSetupPanel: View {
                         Spacer(minLength: CicadaTheme.spacingSM)
                         if action != .none {
                             let title = action == .signInAgain ? Copy.SourceLayout.reconnect
-                                                               : Copy.Connect.connect(status.label)
+                                : step == .signIn ? Copy.Connect.signInGoogle : Copy.Connect.connect(status.label)
                             // No return shortcut: this panel also sits inline on a source's detail, where it is the page's.
                             PrimaryActionButton(title: title) { Task { await authorize() } }
                                 .disabled(busy)
                                 .accessibilityLabel(title)
                         }
+                    }
                     }
                 }
             } else {
@@ -184,6 +220,102 @@ struct ConnectorSetupPanel: View {
             // write into this view's @State) once the panel is gone.
             pollTask?.cancel()
             pollTask = nil
+        }
+    }
+
+    /// G155: the two steps before a sign-in on the person's own client, one button each; the current one is the primary
+    /// and a finished one wears a check. Nothing is typed: the client is a file the person chooses.
+    @ViewBuilder
+    private func fileSteps(step: ConnectorSetupState.FileStep) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            fileStepRow(Copy.Connect.openGoogle, current: step == .open, done: step == .choose) { openSetup() }
+            fileStepRow(Copy.Connect.chooseFile, current: step == .choose, done: false) { chooseFile() }
+        }
+    }
+
+    @ViewBuilder
+    private func fileStepRow(_ title: String, current: Bool, done: Bool, enabled: Bool = true,
+                             action: @escaping () -> Void) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            if current {
+                PrimaryActionButton(title: title, action: action).disabled(busy)
+            } else {
+                Button(action: action) {
+                    Text(title)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || !enabled)
+            }
+            if done {
+                Image(systemName: "checkmark")
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.success)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func openSetup() {
+        if let raw = status?.setupUrl, let url = URL(string: raw) { NSWorkspace.shared.open(url) }
+        openedSetup = true
+    }
+
+    /// The panel only ever offers Google's own download name, opened at Downloads. A panel is the system's own, so it
+    /// needs no Downloads permission and no file is read until the person presses Use.
+    private final class ClientFilePanelDelegate: NSObject, NSOpenSavePanelDelegate {
+        func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+            url.hasDirectoryPath || ConnectorSetupState.isGoogleClientFile(url.lastPathComponent)
+        }
+    }
+
+    /// The file Google offered to download, its bytes posted to the backend, which checks and keeps it. The person
+    /// never types or pastes it.
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        let delegate = ClientFilePanelDelegate()
+        panel.delegate = delegate
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.prompt = Copy.Connect.chooseFilePrompt
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        keep(url)
+    }
+
+    /// A file dropped on the steps.
+    private func dropClientFile(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
+        else { return false }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url else { return }
+            Task { @MainActor in keep(url) }
+        }
+        return true
+    }
+
+    private func keep(_ url: URL) {
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                let data = try Data(contentsOf: url)
+                status = try await APIClient.shared.saveConnectorClientFile(connectorId, bytes: data)
+                keptFile = url
+                error = nil
+                await store.refresh([.channels])
+            } catch {
+                self.error = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    private func trashKeptFile() {
+        guard let url = keptFile else { return }
+        keptFile = nil
+        NSWorkspace.shared.recycle([url]) { _, error in
+            if error != nil { Task { @MainActor in self.error = "Could not move the file to the Trash." } }
         }
     }
 

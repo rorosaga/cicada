@@ -7,6 +7,12 @@ extension Copy {
         static let back = "Back"
         static let continueStep = "Continue"
         static let connect = "Connect"
+        /// G155: a sign-in on the person's own client, in the order they do it (one action each, no explanation).
+        static let openGoogle = "Open Google"
+        static let chooseFile = "Use the downloaded file"
+        static let signInGoogle = "Sign in with Google"
+        static let chooseFilePrompt = "Use"
+        static let moveToTrash = "Move the file to the Trash"
         static func connect(_ label: String) -> String { "Connect \(label)" }
         /// Where a source with no sign-in comes in instead (owner 2026-11-05: no token, key or password is asked for).
         static let noSignIn = "No sign-in here. Use your browser or a file."

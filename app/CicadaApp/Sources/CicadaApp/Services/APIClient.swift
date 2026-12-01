@@ -2594,6 +2594,12 @@ actor APIClient {
         return try decoder.decode(ConnectorStatus.self, from: data)
     }
 
+    /// G155: the file a sign-in on the person's own client needs, as the bytes the person chose. The backend checks
+    /// and keeps it; nothing about it comes back.
+    func saveConnectorClientFile(_ id: String, bytes: Data) async throws -> ConnectorStatus {
+        try await postData("/sources/connectors/\(id)/client", json: bytes)
+    }
+
     func authorizeConnector(_ id: String) async throws -> ConnectorAuthorizeResponse {
         try await post("/sources/connectors/\(id)/authorize")
     }

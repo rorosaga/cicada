@@ -42,6 +42,9 @@ struct ConnectorStatus: Codable, Identifiable, Hashable {
     var chooseNoun: String? = nil
     var chooseEverything: String? = nil
     var chooseChosen: String? = nil
+    /// G155: a sign-in on the person's own OAuth client. The downloaded file is not chosen yet, and the page that makes it.
+    var clientNeeded: Bool? = nil
+    var setupUrl: String? = nil
 
     var isTokenConnector: Bool { tier == 2 }
 

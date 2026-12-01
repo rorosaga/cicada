@@ -185,9 +185,9 @@ final class SourceGridTests: XCTestCase {
         let google = found("google")
         // Chat exports are not offered until they hold something (plan 3.1), so they are not among the cards found here.
         XCTAssertEqual(Set(google), Set(["youtube", SourceCatalog.browserPrefix + "chrome", "calendar",
-                                         GoogleBooksKeyModel.id]))
+                                         GoogleBooksKeyModel.id, "gmail"]))
         XCTAssertEqual(Set(SourceGrid.sections(rows()).flatMap(\.rows).filter { google.contains($0.id) }
-            .map(\.entry.category)).count, 4, "Google is four kinds of thing, which is why it is no group")
+            .map(\.entry.category)).count, 5, "Google is five kinds of thing, which is why it is no group")
         XCTAssertTrue(found("meta").contains("instagram"))
         XCTAssertTrue(found("meta").contains(WhatsAppWatcher.channel))
         XCTAssertTrue(found("apple").contains("notes"))
@@ -201,9 +201,9 @@ final class SourceGridTests: XCTestCase {
 
     func testACategoryOrASectionFindsItsWholeGroup() {
         // Owner 2026-11-05: the Telegram bot's tile (a token in a file) shows only for a bot already set up.
-        XCTAssertEqual(Set(found("messaging")), Set(["imessage", WhatsAppWatcher.channel, TelegramChats.channel, MailReader.channel]))
+        XCTAssertEqual(Set(found("messaging")), Set(["imessage", WhatsAppWatcher.channel, TelegramChats.channel, MailReader.channel, "gmail"]))
         XCTAssertEqual(Set(found("messaging", in: rows(channels: [channel("telegram")]))),
-                       Set(["imessage", WhatsAppWatcher.channel, "telegram", TelegramChats.channel, MailReader.channel]))
+                       Set(["imessage", WhatsAppWatcher.channel, "telegram", TelegramChats.channel, MailReader.channel, "gmail"]))
         XCTAssertTrue(found("conversations").contains("imessage"), "a kind is found by its own word")
     }
 

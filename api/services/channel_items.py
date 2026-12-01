@@ -169,6 +169,8 @@ _ORIGIN_CHANNELS = {
     "linear-api": ("linear-api",),
     # 2026-12-01: a ClickUp task and its comments.
     "clickup-api": ("clickup-api",),
+    # G155: a Gmail thread, its kept messages.
+    "gmail-api": ("gmail-api",),
     # G32: a Spotify download's listening days, one row each (index-only, opened in the Reader).
     "spotify-listening": ("spotify-history",),
 }

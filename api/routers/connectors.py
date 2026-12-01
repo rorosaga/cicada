@@ -34,7 +34,7 @@ import inspect
 import secrets as pysecrets
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from loguru import logger
 from pydantic import BaseModel
@@ -106,6 +106,8 @@ def _status(connector_id: str, memory_path) -> ConnectorStatus:
         choose_noun=getattr(adapter, "CHOOSE_NOUN", None) if chooses else None,
         choose_everything=getattr(adapter, "CHOOSE_EVERYTHING", None) if chooses else None,
         choose_chosen=getattr(adapter, "CHOOSE_CHOSEN", None) if chooses else None,
+        client_needed=bool(getattr(adapter, "needs_client", lambda: False)()),
+        setup_url=getattr(adapter, "setup_url", lambda: None)(),
     )
 
 
@@ -193,6 +195,25 @@ async def forget_credentials(connector_id: str, settings: Settings = Depends(get
     return _status(connector_id, settings.memory_path)
 
 
+@router.post("/{connector_id}/client", response_model=ConnectorStatus)
+async def set_client(connector_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """The file a sign-in on the person's own OAuth client needs (G155: the JSON Google offers to download; the app
+    posts its bytes, the person never pastes text). Checked and stored in ``secrets.env`` (0600); nothing about it is
+    returned or logged. A file that is not the right shape is a 422 in words."""
+    adapter = _adapter(connector_id)
+    save = getattr(adapter, "save_client", None)
+    if save is None:
+        raise HTTPException(status_code=400, detail=f"{connector_id} does not take a file")
+    raw = await request.body()
+    try:
+        save(raw)
+    except base.ConnectorError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    logger.info(f"{connector_id}: stored a client file")
+    sync_state.record_credentials_changed(settings.memory_path, connector_id)
+    return _status(connector_id, settings.memory_path)
+
+
 @router.post("/{connector_id}/authorize", response_model=ConnectorAuthorizeResponse)
 async def authorize(connector_id: str, settings: Settings = Depends(get_settings)):
     """Mint the vendor consent URL the app opens in the user's own browser."""
@@ -238,6 +259,20 @@ def _pop_valid_state(connector_id: str, state: str) -> None:
         raise HTTPException(status_code=400, detail="Invalid or expired sign-in state")
 
 
+#: A first read that started when a sign-in finished (strong references, so a task is never collected mid-run).
+_reads: set = set()
+
+
+def _read_now(adapter, memory_path) -> None:
+    """The person just signed in and is looking at the row: read at once instead of at the next scheduled sync. Their
+    own click, so never gated; a sync never raises."""
+    import asyncio
+
+    task = asyncio.get_running_loop().create_task(adapter.sync(memory_path, allow_fetch=True))
+    _reads.add(task)
+    task.add_done_callback(_reads.discard)
+
+
 @router.get("/{connector_id}/callback", response_class=HTMLResponse)
 async def connector_callback(
     connector_id: str,
@@ -276,6 +311,8 @@ async def connector_callback(
     # bump sync_state.json so "sources" (and the SSE version vector) reflects
     # the freshly-connected account instead of staying stale forever.
     sync_state.record_credentials_changed(settings.memory_path, connector_id)
+    if getattr(adapter, "SYNC_AFTER_CONNECT", False):
+        _read_now(adapter, settings.memory_path)
 
     # Devin round-1, finding 6: escape any interpolated value before it lands
     # in raw HTML — `adapter.LABEL` is our own hardcoded constant today

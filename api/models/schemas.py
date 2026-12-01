@@ -6873,6 +6873,10 @@ class ConnectorStatus(CamelModel):
     choose_noun: Optional[str] = None
     choose_everything: Optional[str] = None
     choose_chosen: Optional[str] = None
+    # G155: a sign-in on the person's own OAuth client (Google's Personal mode). ``client_needed`` — the downloaded
+    # file is not chosen yet; ``setup_url`` — the page that makes it. ``None``/false on every other connector.
+    client_needed: bool = False
+    setup_url: Optional[str] = None
 
 
 class ConnectorScopeItem(CamelModel):
