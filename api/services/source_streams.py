@@ -307,7 +307,7 @@ def _static_specs() -> dict[str, list[Spec]]:
                         channel="fireflies-api", counts="episodes", origins=("fireflies-api",),
                         channel_rows=("fireflies-api",), connector="fireflies-api", depth="read")],
         "granola": [s("granola.meetings", "granola", "Meetings", "events", "account", control="setup",
-                        channel="granola-api", counts="origin", origins=("granola-api",),
+                        channel="granola-api", counts="episodes", origins=("granola-api",),
                         channel_rows=("granola-api",), connector="granola-api", depth="read")],
         "gmail": [s("gmail.threads", "gmail", "Mail", "chats", "account", control="setup", channel="gmail-api",
                     counts="episodes", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",

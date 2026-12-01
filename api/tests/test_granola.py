@@ -405,3 +405,11 @@ def test_the_listing_reader_refuses_a_reply_that_is_no_listing():
     assert granola.listing({"text": "No idea what you mean."}) is None
     rows, cursor = granola.listing({"text": '<meetings_data count="0"></meetings_data>'})
     assert rows == [] and cursor is None
+
+
+def test_the_granola_row_counts_its_meetings_as_episodes():
+    """#1058: a connector that stages one episode per item counts its live episodes, never media pages."""
+    from api.services import source_streams
+
+    spec = source_streams._static_specs()["granola"][0]
+    assert spec.counts == "episodes" and spec.connector == "granola-api"
