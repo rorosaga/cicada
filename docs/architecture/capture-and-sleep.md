@@ -382,6 +382,17 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   discloses the count. The textual `is_injection` deletion and the hook-tag span/first-tag rules were removed for
   person text; G105 R5's tool-output rules — the `<system-reminder>` span strip and the first-tag skip for harness tags —
   are a different rail and stay.
+- **Who is talking (G253, ruling 92, `chat_marks`).** A Claude Code capture also keeps `prompt_sources` (how many kept
+  person turns came `typed`, `headless` — `promptSource: sdk`, a `claude -p` run — or `peer`, another session messaging
+  this one), `prompt_marks` (one mark per kept typed turn) and `sent_marks` (a mark of each long text this session's
+  agent passed to a tool, the newest 1,500). A mark is a hash, salted per install (`~/.cicada/chat-mark-salt`), of a
+  text's first 100 folded characters (a paste's wrapper removed; under 30 characters, none). The tool call's words are
+  read to be hashed and never kept, logged or sent. They are `META_KEYS`, outside `content_hash`. A prompt a terminal
+  multiplexer types for an agent is recorded like the person typing; the sending agent's own transcript is the only
+  wordless signal, so `chat_list` calls a chat an agent's when at least 30 % of its typed turns' marks are another
+  session's sent marks, or when it has only headless or peer turns. Sessions captured earlier are marked once per bank
+  from their transcripts (`chat_marks.backfill`, on the first `GET /chats`, committed as `cicada`); a session another
+  computer posts carries no marks.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
@@ -3855,7 +3866,7 @@ offered — a model the tool no longer lists stops the run in words, never swapp
 first plan model it lists (Grok's too). Usage and rate-limit words are `EngineThrottled` (the breaker, a pause); signed-out words name
 the exact sign-in command. The model a tool reports (Grok's `modelUsage`, OpenCode's `step_finish`) is what the
 `Cicada-Author` trailer and the ledger carry; none reported and none chosen is omitted, never guessed. The reserve line
-reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). **Antigravity (ruling 91, 2026-12-01)** is
+reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). **Antigravity (ruling 92, 2026-12-01)** is
 the fourth tool engine, chosen only (never Auto's rung yet), on schedules through ruling 4's switch: `agy --output-format
 json --settings <ANTIGRAVITY_SETTINGS> --disable-slash-commands [--model m] -p <request>` in an empty scratch folder, the
 settings denying every tool action, turning AI credits off and leaving `modelProvider` empty; `agy models` is its status

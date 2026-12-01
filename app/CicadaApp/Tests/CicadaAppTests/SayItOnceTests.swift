@@ -23,6 +23,7 @@ final class SayItOnceTests: XCTestCase {
             (.sleep, "Views/Sleep/SleepView.swift"), (.inbox, "Views/Inbox/InboxPage.swift"),
             (.sources, "Views/Sources/SourcesPageView.swift"), (.projects, "Views/Projects/ProjectsPage.swift"),
             (.agents, "Views/Agents/AgentsSidebarPage.swift"), (.traces, "Views/Traces/TracesPage.swift"),
+            (.chats, "Views/Chats/ChatsPage.swift"),
         ]
         XCTAssertEqual(Set(pages.map(\.0)), Set(AppTab.allCases), "every rail cell has a root to return to")
         for (tab, path) in pages {

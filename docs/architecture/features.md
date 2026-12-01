@@ -1010,6 +1010,18 @@ An agent's question to the person, waiting on them for a short time. It is an in
 - **Close.** An hourly job (`decisions.tend`) moves an expired one (`expired`, committed as `cicada`); the asker closes
   its own (`cicada_ask_decision(close, outcome)` by session, `POST /decisions/{id}/close` by `ref`: `went_ahead`,
   `withdrawn`, `answered_elsewhere`). Closed decisions keep their number (`next_inbox_num` reads `decided/`).
+### The Chats page (G253, ruling 92)
+
+The person's chats with AI from every provider in one list (`chat_list`, `GET /chats`): Claude Code, Codex, Cursor,
+Gemini CLI and Antigravity sessions, turns a hookless app relayed (claude.ai, ChatGPT, the Claude desktop app), and
+ChatGPT and Claude exports — one row per conversation, its provider's mark, title, time and the first line of its
+latest reply. Chats with people (Messages, WhatsApp, Telegram) are not in it. The page is the second way in (ruling 92):
+the decisions waiting on the person sit on top as cards; then their own chats by day (Pinned, Today, Yesterday, This
+week, Earlier); agents' chats under one folded line ("Agent chats · N", `chat_marks.role`); the archived under another.
+A row opens where the chat lives (`episode_copy.open_target`: a Claude Code session resumes in a terminal, an export
+opens at its provider; else the provider's app). Its menu: Pin, Rename…, Move to agent chats / my chats, Archive — the
+person's marks (`chat_shelf`, `_chats.yaml`, `POST /chats/{id}`, committed as theirs) win over everything derived.
+Not a Store domain: read when the page opens, kept in memory.
 
 ### 4. Manual Sleep trigger
 "Run Sleep cycle now" + next-scheduled indicator. A person's trigger **drains the queue** (see Sleep — Consolidate reads

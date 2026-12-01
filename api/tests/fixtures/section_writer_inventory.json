@@ -93,6 +93,14 @@
       "disposition": "fresh_frontmatter_untracked"
     }
   ],
+  "services/chat_marks.py": [
+    {
+      "function": "backfill",
+      "method": "write",
+      "frontmatter": "fm2",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/decisions.py": [
     {
       "function": "ask",

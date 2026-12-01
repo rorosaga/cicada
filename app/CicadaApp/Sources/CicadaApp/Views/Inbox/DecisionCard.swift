@@ -16,10 +16,15 @@ struct DecisionCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: CicadaTheme.scaled(12)) {
-            SourceLogoTile(origin: info?.askerOrigin ?? "other")
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
-                Text(Copy.Decisions.eyebrow(asker: info?.askerName, hoursLeft: info?.hoursLeft))
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                HStack(spacing: CicadaTheme.spacingXS) {
+                    // DR-52: the asker's own mark, bare, only when it has one (DR-48: never a stand-in glyph).
+                    if let origin = info?.askerOrigin, OriginMark.hasRealMark(origin) {
+                        OriginMark(origin: origin, size: 14)
+                    }
+                    Text(Copy.Decisions.eyebrow(asker: info?.askerName, hoursLeft: info?.hoursLeft))
+                        .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                }
                 Text(item.question ?? item.title)
                     .font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)

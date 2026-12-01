@@ -550,6 +550,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # Owner 2026-12-01: an open decision asked or closed from a local process, committed alone, 409 while Sleep reads.
     "POST /decisions": (ADMITTED, None),
     "POST /decisions/{item_id}/close": (ADMITTED, None),
+    # G253: the person's marks on a chat, one bank file, committed alone, 409 while Sleep reads.
+    "POST /chats/{chat_id}": (ADMITTED, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),

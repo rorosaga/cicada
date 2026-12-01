@@ -357,7 +357,11 @@ struct DecisionInfo: Codable, Equatable {
     var state: String?
 
     /// Who asked, in the card's words: the name the asker gave, else its app or harness.
-    var askerName: String? { askedBy?.title ?? askedBy?.app ?? askedBy?.harness ?? askedBy?.author }
+    var askerName: String? {
+        if let title = askedBy?.title, !title.isEmpty { return title }
+        // DR-54: an app or harness id reads as its name ("Claude Code"), never the raw id.
+        return (askedBy?.harness ?? askedBy?.app ?? askedBy?.author).map(OriginIconography.label(for:))
+    }
     /// The mark the card draws (an origin id `SourceLogoTile` knows).
     var askerOrigin: String { askedBy?.harness ?? askedBy?.app ?? "other" }
 }
