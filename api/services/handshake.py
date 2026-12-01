@@ -84,7 +84,8 @@ from api.services.auth import cicada_home
 # 24: ruling 57 — the desktop prelude asks for `cicada_capture_turns` where its client was offered it.
 # 25: ruling 56 — the contract names the three project tools in one sentence; both branches took 24, so one past both.
 # 26: G148 — a client that re-reads the tool list gets item 9 naming only the queue; its reply offers the rest (`tool_offer`).
-CONTRACT_VERSION = 26
+# 27: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
+CONTRACT_VERSION = 27
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -113,7 +114,8 @@ REMOTE_VARIANT = "remote"
 # 15: lean reads (2026-10-27) — a direct factual question goes straight to cicada_ask; cicada_sources reads a
 #     conversation an answer names, each only where the connection holds it.
 # 17: G110 slice 4 (owner 2026-12-01) — cicada_continue(query) among the reads, where the connection holds `sources`.
-REMOTE_CONTRACT_VERSION = 17
+# 18: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
+REMOTE_CONTRACT_VERSION = 18
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -533,7 +535,8 @@ def _holds_read_scope(tools: frozenset[str]) -> bool:
 
 
 def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str | None = None,
-               personal: bool = True, raw: bool = True, server: str | None = None) -> str:
+               personal: bool = True, raw: bool = True, server: str | None = None,
+               decisions_tool: bool = True) -> str:
     """``remote`` (G135 R-R15) drops what a caller off this Mac must not see
     or cannot act on: the `GET /state` hint (a loopback endpoint) and every
     repo path. Repo paths never leave the Mac. Stdio output is unchanged.
@@ -582,6 +585,14 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
         f"inbox: {inb.get('pending', 0)} pending · Sleep queue {slp.get('queue_depth', 0)} · "
         f"last Sleep {slp.get('last_at') or 'never'} · as of {state.get('generated_at')}",
     ]
+    # Owner 2026-12-01: agents' open decisions, counted live at this read (`load_or_build` puts the count in the state
+    # and the cache key), so an agent of any provider knows something waits on the person.
+    n = int(state.get("decisions_open") or 0)
+    if n:
+        listed = " (`cicada_check_nudges(mode=\"decisions\")`)" if decisions_tool else ""
+        lines.append(f"- {n} decision{'s' if n != 1 else ''} from agents wait{'s' if n == 1 else ''} on the "
+                     f"person{listed}: raise the soonest to end in this conversation, after their request, in your "
+                     "own words; record what they say.")
     standing: list[str] = []
     if state.get("owner_id"):
         one = state.get("owner_one_liner") if personal else None
@@ -841,7 +852,8 @@ def build_remote(state: dict | None, *, tools: frozenset[str], bank: str, tz: st
     raw = "cicada_sources" in tools
     return _fit(lambda st: "\n\n".join([
         _WHAT, _REMOTE_PRELUDE, _remote_contract(tools, reading),
-        _now_block(st, bank, remote=True, tz=tz, personal=personal, raw=raw),
+        _now_block(st, bank, remote=True, tz=tz, personal=personal, raw=raw,
+                   decisions_tool="cicada_check_nudges" in tools),
         _remote_capabilities(tools)]), state)
 
 
@@ -916,8 +928,16 @@ def load_or_build(
     # The engine is read now (the Settings choice, never a probe) and is part of the text, so part of the key: a
     # choice made since `_state.md` was written must never serve yesterday's engine.
     state = state_dictionary.with_live_engine(state_dictionary.read_state(memory_path))
+    if state is not None:
+        from api.services import decisions
+
+        try:
+            state = {**state, "decisions_open": len(decisions.open_decisions(memory_path))}
+        except Exception as exc:  # noqa: BLE001 — a count never costs the primer
+            logger.debug(f"decisions count skipped: {type(exc).__name__}")
     eng = (state or {}).get("engine") or {}
     reading_key += ":" + hashlib.sha256(f"{eng.get('engine')}\0{eng.get('model')}".encode("utf-8")).hexdigest()[:6]
+    reading_key += f":d{(state or {}).get('decisions_open') or 0}"
     if variant == REMOTE_VARIANT:
         if not tools:
             raise ValueError("the remote handshake needs the connection's tools")

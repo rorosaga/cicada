@@ -67,12 +67,24 @@ def next_inbox_num(inbox_dir: Path) -> int:
     """Next inbox number = max existing number + 1 (never count-based). A question a web lookup settled
     (``inbox/settled/``, owner ruling 2026-10-16) keeps its number, so its undo can put it back under it."""
     max_num = 0
-    for filepath in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md")]:
+    # A closed decision (`decisions`, ``inbox/decided/``) keeps its number too: its answer is read back by its id.
+    for filepath in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md"),
+                     *(inbox_dir / "decided").glob("inbox-*.md")]:
         try:
             max_num = max(max_num, int(filepath.stem.split("-")[-1]))
         except ValueError:
             continue
     return max_num + 1
+
+
+def _decision_wire(item_id: str, fm: dict) -> dict | None:
+    from api.services import decisions
+
+    try:
+        return decisions.wire(item_id, fm)
+    except Exception as exc:  # noqa: BLE001 — a derived field never costs the card
+        logger.warning(f"decision wire skipped for {item_id}: {type(exc).__name__}")
+        return None
 
 
 def _required_input_for(kind: str) -> str:
@@ -334,6 +346,7 @@ def _item_from_file(
         source_episode_timestamp=_opt_str(fm.get("source_episode_timestamp")),
         claim_id=_opt_str(fm.get("claim_id")),
         asked_by=question_origin.wire(fm, kind),
+        decision=_decision_wire(filepath.stem, fm) if kind == "decision" else None,
         scope_episodes=(which_one_file.scope_of(fm) or None) if kind == "merge_suggestion" else None,
         **extra,
     )
@@ -791,6 +804,8 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
         except Exception as exc:
             logger.warning(f"skipping unparseable inbox item {filepath.name}: {exc}")
             continue
+        if item.kind.value == "decision" and item.decision and item.decision.get("state") != "open":
+            continue    # past its expiry: the hourly `decisions.tend` moves it out
         if _hidden(
             memory_path, kind=_hiding_kind(item.kind.value, item.asks), entity_id=item.entity_id,
             remind_after=item.remind_after, today=today, include_deferred=include_deferred,
@@ -799,16 +814,21 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
         items.append(item)
     # Pending first, then the expected change in what gets read (`question_order`, ruling 70), then newest; a tie
     # keeps the file order (ids ascend), as the stable sort does.
+    # Owner 2026-12-01: an agent's open decision sits above every other question (an agent waits on it, and it ends),
+    # the soonest to end first.
     items.sort(
         key=lambda i: (
             0 if i.status == "pending" else 1,
+            (0, (i.decision or {}).get("expiresAt") or "") if i.kind.value == "decision" else (1, ""),
             -scores.get(i.id, i.priority),
             _neg_date_key(i.created_date),
         )
     )
     # Never a wall of one type (`question_order.spaced`); a resolved item keeps its place behind the open ones.
     open_count = sum(1 for i in items if i.status == "pending")
-    items[:open_count] = question_order.spaced(items[:open_count], lambda i: families.get(i.id, i.kind.value))
+    first = sum(1 for i in items[:open_count] if i.kind.value == "decision")
+    items[first:open_count] = question_order.spaced(items[first:open_count],
+                                                    lambda i: families.get(i.id, i.kind.value))
     try:
         _mark_chains(memory_path, items, context)
     except Exception as exc:  # noqa: BLE001 — a derived field never costs the inbox
@@ -979,6 +999,8 @@ def _action_label(kind: str, request: InboxResolveRequest, options: list[dict]) 
         return action or "answer"
     if kind == "chat_follow":
         return "skip" if action == "skip" else (key or action or "answer")
+    if kind == "decision":
+        return "skip" if action == "skip" else (f"pick:{key}" if key else "answer")
     if kind == "page_edit":
         # G198: the person applies an agent's proposed edit or leaves the page as it is.
         if action in ("skip", "dismiss"):
@@ -1225,6 +1247,10 @@ def recommended_key(kind: str, fm: dict, options: list[dict]) -> str | None:
     The name and date are irrelevant to the verdict table (only the KEYS are),
     so the cheap placeholder question is enough.
     """
+    if kind == "decision":
+        # Owner 2026-12-01: the asking agent's own recommendation, stored with the question (`decisions`).
+        rec = str(fm.get("recommended_key") or "")
+        return rec if any(str(o.get("key")) == rec for o in options) else None
     if kind in ("merge_suggestion", "clarification", "removal", "followup", "page_edit"):
         # G141 PJ-6: a follow-up proposes nothing — it asks how it went. G198: Cicada proposed no edit; an agent did.
         return None
@@ -1707,6 +1733,8 @@ async def _route_resolution(kind: str, path, parsed, request, settings, item_id:
         entity_id, skipped, committed = await _resolve_sensitive(path, parsed, request, settings, label, before)
     elif kind == "chat_follow":
         entity_id, skipped, committed = await _resolve_chat_follow(path, parsed, settings, label, before, request.answer)
+    elif kind == "decision":
+        entity_id, skipped, committed = await _resolve_decision(path, parsed, request, settings, label, before)
     else:
         raise HTTPException(400, f"Unknown kind {kind}")
     return entity_id, skipped, extra_lines, emit_extra, committed
@@ -3184,6 +3212,43 @@ async def _resolve_chat_follow(path, parsed, settings, label: str, before, answe
     await asyncio.to_thread(chat_follow.commit, settings.memory_path, message, paths, before=before)
     bank_index.invalidate(settings.memory_path)
     return entity_id, False, True
+
+
+async def _resolve_decision(path, parsed, request, settings, label: str, before) -> tuple[str, bool, bool]:
+    """Owner 2026-12-01: the person's answer to an agent's open decision (`decisions`), in the app or relayed by an
+    agent from their words. Kept in ``inbox/decided/`` for the asker, and as one episode Sleep reads (the person's turn
+    when they answered in the app, the relaying agent's when it carried it). Commits its own answer: the retired item,
+    the record, the answer's episode and the relay episode, as the person's (and the relaying agent's)."""
+    import asyncio
+
+    from api.services import decisions, git_service
+
+    if label == "skip":
+        return "", True, False
+    relayed = (request.via or "").strip().lower() == "agent" or bool(request.relayed_by)
+    by = (_relay_id(request.relayed_by) or "agent") if relayed else None
+    quote = (_ANSWER_QUOTE.get() or [{}])[0] if relayed else {}
+    # A relayed answer's words are the agent's account (review B1): the quote if it sent one, else its free text.
+    words = request.answer or (quote.get("quote") if relayed else None)
+    try:
+        paths, _episode = await asyncio.to_thread(
+            decisions.answer, settings.memory_path, path, dict(parsed.frontmatter), parsed.body,
+            option_key=request.option_key, words=words, relayed_by=by, relay_episode=quote.get("episode"),
+            session_id=_relay_id(request.session_id))
+    except decisions.DecisionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if quote.get("episode"):
+        paths.append(f"episodes/{quote['episode']}.md")
+    message = git_service.build_commit_message(
+        f"Inbox resolution (decision) {date.today().isoformat()}",
+        [f"{p}: {'removed' if p.startswith('inbox/inbox-') else 'created'} (trigger: inbox/decision/resolved:{label})"
+         for p in paths], authors=["user", *([by] if by else [])],
+        sessions=[s for s in [_relay_id(request.session_id)] if s] or None)
+    from api.services.chat_follow import commit
+
+    await asyncio.to_thread(commit, settings.memory_path, message, paths, before=before)
+    bank_index.invalidate(settings.memory_path)
+    return "", False, True
 
 
 # ---------- G198: an agent's proposed page edit ----------

@@ -202,7 +202,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "mode": {"type": "string", "enum": ["ask", "catchup", "list"]},
+                "mode": {"type": "string", "enum": ["ask", "catchup", "decisions", "list"]},
                 "topic": {"type": "string", "description": "ask: the person's own words this turn. list: an optional word filter."},
                 "entity_ids": {"type": "array", "items": {"type": "string"},
                                "description": "The `suggested_entities` from cicada_recall's hints; only their questions are returned."},
@@ -587,6 +587,15 @@ TOOLS = [
                 },
             },
         },
+    },
+    {
+        # Owner 2026-12-01: an agent's open decision (`decisions`); every door.
+        "name": "cicada_ask_decision",
+        "description": "Ask the person to decide: question, options, the one you recommend. It waits on every surface they use and expires (72 h, or fewer). Close yours with close=<id> once you went ahead or no longer need it.",
+        "inputSchema": {"type": "object", "properties": {
+            "question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+            "recommend": {"type": "string"}, "why": {"type": "string"}, "expires_in_hours": {"type": "number"},
+            "close": {"type": "string"}, "outcome": {"type": "string", "enum": ["went_ahead", "withdrawn"]}}},
     },
     {
         # G251: a conversation about an ongoing chat with someone. Local only; the person answers in the app.
@@ -1810,6 +1819,11 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
         return handle_video_claim(arguments.get("limit"), arguments.get("release"))
     elif name == "cicada_export_requests":
         return mcp_tools.export_requests(_ctx(), arguments.get("done"))
+    elif name == "cicada_ask_decision":
+        return mcp_tools.ask_decision(_ctx(), arguments.get("question"), arguments.get("options"),
+                                      arguments.get("recommend"), arguments.get("why"),
+                                      arguments.get("expires_in_hours"), arguments.get("close"),
+                                      arguments.get("outcome"))
     elif name == "cicada_follow_chat":
         return mcp_tools.follow_chat(_ctx(), arguments.get("person", ""), arguments.get("source", ""),
                                      arguments.get("reason", ""))

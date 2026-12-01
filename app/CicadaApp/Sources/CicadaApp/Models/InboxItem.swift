@@ -31,6 +31,9 @@ enum InboxKind: String, Codable {
     // the questions (`ChatFollowCard`), offered once in the notch (`ChatFollowOfferCenter`). The server's options
     // (`yes`, `not_now`, `never`) are the buttons.
     case chatFollow = "chat_follow"
+    // G253 (owner 2026-12-01): an agent's decision for the person, with options, its recommendation and an end. Drawn
+    // as a card above the questions (`DecisionCard`); any agent the person talks to may also record the answer.
+    case decision
     // Forward-compat fallback (matches `EntityType`/`Epistemic`/`SourceTrust`'s
     // existing pattern in this codebase). Before this, an unrecognized raw
     // value threw `DecodingError.dataCorrupted` out of `InboxItem.init(from:)`,
@@ -62,6 +65,7 @@ enum InboxKind: String, Codable {
         case .agentRequest: "Agent request"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Follow a chat"
+        case .decision: "Decision"
         case .unknown: "Update available"
         }
     }
@@ -81,6 +85,7 @@ enum InboxKind: String, Codable {
         case .agentRequest: "Agent requests"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Chats to follow"
+        case .decision: "Decisions"
         case .unknown: "Other questions"
         }
     }
@@ -100,6 +105,7 @@ enum InboxKind: String, Codable {
         case .agentRequest: "person.crop.circle.badge.questionmark"
         case .sensitive: "lock"
         case .chatFollow: "bubble.left.and.bubble.right"
+        case .decision: "signpost.right"
         case .unknown: "questionmark.circle"
         }
     }
@@ -336,6 +342,26 @@ struct InboxSubject: Codable, Equatable {
 /// words (`by`, "Sleep's duplicate check"), whether a model was called for it (`how`: rule, model, agent or check), and,
 /// for an agent's proposal, the harness the record names. Every field optional, so a newer server's extra step or an
 /// older cache still decodes; the card says nothing it does not know (`InboxAskedLine`).
+/// G253 — a `decision` item's own record (`decisions.wire`): who asked, why, when it ends, its state. nil elsewhere.
+struct DecisionInfo: Codable, Equatable {
+    struct Asker: Codable, Equatable {
+        var author: String?
+        var harness: String?
+        var app: String?
+        var title: String?
+    }
+    var why: String?
+    var expiresAt: String?
+    var hoursLeft: Int?
+    var askedBy: Asker?
+    var state: String?
+
+    /// Who asked, in the card's words: the name the asker gave, else its app or harness.
+    var askerName: String? { askedBy?.title ?? askedBy?.app ?? askedBy?.harness ?? askedBy?.author }
+    /// The mark the card draws (an origin id `SourceLogoTile` knows).
+    var askerOrigin: String { askedBy?.harness ?? askedBy?.app ?? "other" }
+}
+
 struct InboxAskedBy: Codable, Equatable {
     var step: String?
     var how: String?
@@ -601,6 +627,8 @@ struct InboxItem: Identifiable, Codable {
     var details: String? = nil
     /// The Yes button's own title: "Follow", or "Follow, they agreed" for Telegram, whose consent stays explicit in it.
     var yesLabel: String? = nil
+    /// G253 — a `decision` item's record. nil on every other kind and from an older server.
+    var decision: DecisionInfo? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, kind, requiredInput, status, priority
@@ -612,6 +640,7 @@ struct InboxItem: Identifiable, Codable {
         case subject, fold, request, rows, review, spokenQuestion, spokenReason, sensitiveRows, replaced
         case chain, chainQuestion, chainReason, chainPairs
         case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, otherSubject, askedBy, chatSource, details, yesLabel
+        case decision
     }
 
     init(from decoder: Decoder) throws {
@@ -687,12 +716,15 @@ struct InboxItem: Identifiable, Codable {
         chatSource = (try? c.decodeIfPresent(String.self, forKey: .chatSource)) ?? nil
         details = (try? c.decodeIfPresent(String.self, forKey: .details)) ?? nil
         yesLabel = (try? c.decodeIfPresent(String.self, forKey: .yesLabel)) ?? nil
+        decision = (try? c.decodeIfPresent(DecisionInfo.self, forKey: .decision)) ?? nil
     }
 
     /// G61 — the one grouped "Confirm N links" review, drawn as its own card above the questions.
     var isWhereToCheckReview: Bool { asks == "sources" && review && !(rows ?? []).isEmpty }
     /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review, G251's chat to follow).
-    var isTopCard: Bool { kind == .agentRequest || kind == .sensitive || kind == .chatFollow || isWhereToCheckReview }
+    var isTopCard: Bool {
+        kind == .agentRequest || kind == .sensitive || kind == .chatFollow || kind == .decision || isWhereToCheckReview
+    }
 
     /// Display name for the card header, falling back to the title when no
     /// entity name is attached (pure clarification with no entity yet).

@@ -223,6 +223,10 @@ struct HomeView: View {
             }
         case .needsYou:
             if mode == .blocks {
+                // G253: an agent waits on each decision, and each ends, so they come first on Home too.
+                ForEach(inboxVM.decisions) { item in
+                    DecisionCard(item: item, answer: { _ = inboxVM.answer($0, $1) })
+                }
                 NeedsYouSection(empty: empty.needsYouEmpty, selectedTab: $selectedTab,
                                 answerIsPrimary: !gettingStartedVisible,
                                 openPage: { open(.entity(id: $0)) },

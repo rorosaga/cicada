@@ -337,6 +337,9 @@ ROUTES: dict[str, str] = {
     "PUT /sources/telegram/settings": FORWARD,
     "PUT /sources/whatsapp/settings": FORWARD,
     # G251: the chats Cicada follows — the home holds the ticks and the follow state, like the ticks above.
+    # G253: an agent's decision asked or closed changes the memory's inbox: the home's.
+    "POST /decisions": FORWARD,
+    "POST /decisions/{item_id}/close": FORWARD,
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
     "POST /sources/chat-follow/{key}/stop": FORWARD,

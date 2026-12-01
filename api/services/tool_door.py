@@ -123,6 +123,9 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_video_queue": lambda c, a: mcp_tools.video_queue_list(c, a.get("limit")),
     "cicada_video_claim": lambda c, a: mcp_tools.video_claim(c, a.get("limit"), a.get("release")),
     "cicada_export_requests": lambda c, a: mcp_tools.export_requests(c, a.get("done")),
+    "cicada_ask_decision": lambda c, a: mcp_tools.ask_decision(
+        c, a.get("question"), a.get("options"), a.get("recommend"), a.get("why"), a.get("expires_in_hours"),
+        a.get("close"), a.get("outcome")),
     "cicada_follow_chat": lambda c, a: mcp_tools.follow_chat(c, _s(a, "person"), _s(a, "source"), _s(a, "reason")),
     "cicada_github": lambda c, a: mcp_tools.github(c, _s(a, "op"), _s(a, "repo"), _s(a, "path"), _s(a, "ref"),
                                                   a.get("number"), _s(a, "state", "open"), a.get("page"),

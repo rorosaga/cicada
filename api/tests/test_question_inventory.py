@@ -107,6 +107,8 @@ STORED: dict[tuple[str, str, str], dict] = {
     ("agent_request", "", ""): {"kind": "agent_request", "title": "Your agent needs you to sign in to a site"},
     ("sensitive", "", ""): {"kind": "sensitive", "title": "A conversation may hold something sensitive"},
     ("chat_follow", "", ""): {"kind": "chat_follow", "title": "Follow your chat with Zed Example?"},
+    # G253: an agent's own question, stored in its words with its options (`decisions.ask`).
+    ("decision", "", ""): {"kind": "decision", "title": "Ship the alpha-project notch this week?"},
 }
 
 _BARE = re.compile(r"^Who or what is [^,?]+\?$")

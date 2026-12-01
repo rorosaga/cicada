@@ -506,7 +506,7 @@ def test_the_remote_schema_does_not_offer_catch_up():
     from api.remote import tools as remote_tools
 
     tool = remote_tools.REMOTE_TOOLS["cicada_check_nudges"]
-    assert tool["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "list"]
+    assert tool["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "decisions", "list"]   # G253: no catch-up
 
 
 def test_a_bool_flag_is_spelled_bare_so_the_line_runs():

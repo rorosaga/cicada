@@ -36,6 +36,7 @@ extension Copy {
             case .agentRequest: "Things an agent needs you to do."
             case .sensitive: "Conversations that may hold a password, a card or an ID number."
             case .chatFollow: "Chats you were talking about, if Cicada may read them while they matter."
+            case .decision: "Agents waiting on your call. Each closes when you answer, here or with any agent, or when it ends."
             case .unknown: "Questions from a newer version of Cicada."
             }
         }
