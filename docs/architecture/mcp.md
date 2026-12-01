@@ -1338,6 +1338,15 @@ same way.
   the agent can act on naturally ("if the message already answers it, it is recorded … and not asked"), with a
   pointer to `cicada_check_nudges(mode="list")`. A follow-up never rides a note. The note is ≤ 400 tokens or
   nothing, produced within a hard 300 ms.
+- **The note arrives (ruling 86 (a), 2026-12-01).** On the owner's bank the 300 ms budget timed out on 200 of 203 prompts
+  that day (`~/.cicada/logs/recall.log`, reason `timeout`). Measured on a copy (22,000 indexed files): the first prompt
+  after half a minute's quiet took ~1.3 s, of which `count(*)` on the passage and claim tables (~210 ms each on a fresh
+  connection), the unread-conversation scan (~140 ms), the saved tab groups' `LIKE` scan (~150 ms) and the freshness
+  stat-walk (~90 ms). Now: a table's row count is reused (`search_index.row_count`, ten minutes, served whatever its
+  age inside a note: it only weighs rarity); the unread and saved scans are kept per index generation; a prompt's note
+  serves the index as it is (`search_index.serving_as_is`) and the background worker catches it up and re-warms those
+  reads (`warm_reads`), also at launch. Same copy: 25–110 ms after a pause, under 40 ms warm. A conversation captured a
+  moment ago can reach the note one message later.
 - **Lines about the message, or none (2026-10-27).** A trace showed a city named in a message about a job carrying
   a line about a stranger's company and, in another trace, an unrelated 2025 line; the note took a
   page's newest two claims whatever the message said. Now a claim rides only when it shares two subject words with

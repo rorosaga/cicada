@@ -97,6 +97,10 @@ PASSAGE_CHARS = 600
 # found by its name, aliases, tags and first 8,000 characters.
 BODY_CHARS = 8000
 STALENESS_TTL_S = 1.0
+#: Ruling 86 (a), 2026-12-01: set for one prompt's note (`serving_as_is`). A freshness check there never walks the bank
+#: inline (~90 ms of `stat` over 22,000 files on the owner-sized bank, against a 300 ms budget): the index is served as
+#: it is and the background worker catches it up for the next message.
+_AS_IS: contextvars.ContextVar[bool] = contextvars.ContextVar("search_index_as_is", default=False)
 INLINE_REFRESH_LIMIT = 64
 ROW_BITS = 16
 MAX_ROWS_PER_DOC = (1 << ROW_BITS) - 1
@@ -239,6 +243,13 @@ def reset(memory_path: Path | None = None) -> None:
     from api.services import file_words
 
     file_words.reset(memory_path)
+    # Ruling 86 (a)'s caches: keyed by the index file, so a memory's reset clears them all (tests only).
+    with _ROW_COUNTS_LOCK:
+        _ROW_COUNTS.clear()
+    _UNREAD.clear()
+    from api.services import saved_lookup
+
+    saved_lookup._SAVED_DOCS.clear()
     with _STATES_LOCK:
         if memory_path is None:
             _STATES.clear()
@@ -850,6 +861,9 @@ def ensure_fresh(
             return "ready"
         if time.monotonic() - state.checked_at < ttl:
             return "ready"
+        if _AS_IS.get() and not wait:
+            _spawn(memory_path, state)
+            return "stale"
         if _read_generation(db) != state.generation:
             # Another process wrote the index since these stamps were loaded: its rows, not this
             # process's memory of them, are what the diff must compare with (a row someone deleted
@@ -934,6 +948,22 @@ def refresh(memory_path: Path) -> str:
 
 def _background(memory_path: Path) -> None:
     ensure_fresh(memory_path, wait=True, max_age_s=0)
+    warm_reads(memory_path)
+
+
+def warm_reads(memory_path: Path) -> None:
+    """Fill what a prompt's note reads from whole-table scans (row counts, the unread conversations, the saved tab
+    groups) off the request path, after the index caught up (ruling 86 (a)). Never raises."""
+    try:
+        from api.services import saved_lookup
+
+        with Reader(memory_path) as reader:
+            for table in ("pas", "clm", "med"):
+                row_count(reader.conn, table, fresh=True)
+            reader.unread_episodes()
+            saved_lookup._saved_no_page(reader.conn)
+    except Exception as exc:  # noqa: BLE001 — a warm cache is a nicety
+        logger.debug(f"search_index: warm reads skipped ({type(exc).__name__})")
 
 
 def _spawn(memory_path: Path, state: _BankState) -> None:
@@ -945,6 +975,17 @@ def _spawn(memory_path: Path, state: _BankState) -> None:
         )
         state.worker = worker
     worker.start()
+
+
+@contextlib.contextmanager
+def serving_as_is():
+    """Within this block :func:`ensure_fresh` serves an index that exists as it is and leaves the catch-up to the
+    background worker (one prompt's note, ruling 86 (a)). A missing index still starts its build."""
+    token = _AS_IS.set(True)
+    try:
+        yield
+    finally:
+        _AS_IS.reset(token)
 
 
 def warm_in_background(memory_path: Path) -> None:
@@ -1253,6 +1294,51 @@ class Doc:
     stamp: tuple[int, int] | None = None
 
 
+#: How long a table's row count is reused (ruling 86 (a), 2026-12-01). ``count(*)`` walks a whole FTS5 table: about
+#: 210 ms on a fresh connection to the owner-sized index and still ~25 ms warm, while every prefix lookup is ~1 ms. The
+#: counts only feed a rarity weight, ``log(n / df)``, which a few new rows do not move, so the prompt path reads them
+#: once in a while instead of on every message (the note's 300 ms budget timed out on 200 of 203 prompts on
+#: 2026-12-01).
+ROW_COUNT_TTL_S = 600.0
+_ROW_COUNTS: dict[tuple[str, str], tuple[int, float]] = {}
+_ROW_COUNTS_LOCK = threading.Lock()
+
+
+def row_count(conn: sqlite3.Connection, table: str, *, clock=time.monotonic, fresh: bool = False) -> int:
+    """``SELECT count(*) FROM <table>`` for an index connection, reused for :data:`ROW_COUNT_TTL_S` per file, and served
+    whatever its age within a prompt's note (`serving_as_is`; the background worker renews it, `warm_reads`). For a
+    rarity weight only: never a membership or an exact total. ``fresh`` counts now."""
+    if table not in ("pas", "clm", "med", "ent", "cnv"):
+        raise ValueError(f"not an index table: {table}")
+    try:
+        path = str(next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "") or "")
+    except sqlite3.DatabaseError:
+        path = ""
+    key = (path, table)
+    now = clock()
+    with _ROW_COUNTS_LOCK:
+        hit = _ROW_COUNTS.get(key)
+    if path and hit is not None and not fresh and (now - hit[1] < ROW_COUNT_TTL_S or _AS_IS.get()):
+        return hit[0]
+    n = int(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    if path:
+        with _ROW_COUNTS_LOCK:
+            _ROW_COUNTS[key] = (n, now)
+    return n
+
+
+def generation_of(conn: sqlite3.Connection) -> str | None:
+    """The index's ``generation`` token through a reader's own connection: it changes with every write of the index, so
+    a cache keyed by it is never stale."""
+    try:
+        return _generation_in(conn)
+    except sqlite3.DatabaseError:
+        return None
+
+
+_UNREAD: dict[str, tuple[str, dict[int, str]]] = {}
+
+
 class Reader:
     """One read connection for one search. Every method returns plain rows;
     ranking, fusion and wire shapes live in ``search_service``."""
@@ -1261,6 +1347,7 @@ class Reader:
         # `mode=rw`: a reader must never CREATE the file (a plain connect
         # would leave an empty db behind if it vanished since ensure_fresh);
         # a missing file raises here and the caller falls back.
+        self.path = str(db_path(memory_path).resolve())
         uri = db_path(memory_path).resolve().as_uri() + "?mode=rw"
         self.conn = sqlite3.connect(uri, uri=True, timeout=2.0, check_same_thread=False)
         self.conn.execute("PRAGMA query_only=ON")
@@ -1357,9 +1444,19 @@ class Reader:
         return {int(i): Doc(int(i), k, r, json.loads(m or "{}"), (mt, sz)) for i, k, r, m, mt, sz in rows}
 
     def unread_episodes(self) -> dict[int, str]:
-        """``{doc id: episode id}`` of the conversations Sleep has not read (G207): the hook's leg reads only these."""
+        """``{doc id: episode id}`` of the conversations Sleep has not read (G207): the hook's leg reads only these.
+        Kept per index file and generation (ruling 86 (a)): the scan reads every document's metadata, ~140 ms on a fresh
+        connection to the owner-sized index, and its answer changes only when the index does."""
+        generation = generation_of(self.conn)
+        path = self.path
+        hit = _UNREAD.get(path)
+        if generation is not None and hit is not None and hit[0] == generation:
+            return dict(hit[1])
         rows = self.conn.execute("SELECT id, ref FROM docs WHERE kind = 'episode' AND instr(meta, '\"unread\"') > 0")
-        return {int(i): str(r) for i, r in rows}
+        found = {int(i): str(r) for i, r in rows}
+        if generation is not None:
+            _UNREAD[path] = (generation, found)
+        return dict(found)
 
     def name_candidates(self, terms: list[str], limit: int, *, statuses: frozenset[str] | None = None,
                         skip_types: frozenset[str] = frozenset(),
