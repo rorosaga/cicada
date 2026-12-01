@@ -30,23 +30,27 @@ struct SourceStatusLine: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: SourceRowText.refreshInterval)) { context in
             let today = ISODay.today(now: context.date)
-            HStack(spacing: CicadaTheme.spacingSM) {
-                if case .syncing = status { ProgressView().controlSize(.small) }
-                StatusWord(word: status.word, tone: status.tone)
-                if let detail = status.detail(today: today, now: context.date) {
-                    Text("· \(detail)")  // count-lint:ok — words (a day, an action, a reader's own progress line)
-                        .font(CicadaTheme.metaFont)
-                        .monospacedDigit()
-                        .foregroundStyle(status.tone == .attention ? CicadaTheme.warning : CicadaTheme.textTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(help.map { "\(detail). \($0)" } ?? detail)
+            // A dot with nothing printed beside it is no line: an Off source's own Connect already says it is off.
+            if StatusWord.printsWord(status.word) || status.detail(today: today, now: context.date) != nil {
+                HStack(spacing: CicadaTheme.spacingSM) {
+                    if case .syncing = status { ProgressView().controlSize(.small) }
+                    StatusWord(word: status.word, tone: status.tone)
+                    if let detail = status.detail(today: today, now: context.date) {
+                        // The separator only follows a printed word; a dot alone is followed by the detail itself.
+                        Text(StatusWord.printsWord(status.word) ? "· \(detail)" : detail)  // count-lint:ok — words (a day, an action, a reader's own progress line)
+                            .font(CicadaTheme.metaFont)
+                            .monospacedDigit()
+                            .foregroundStyle(status.tone == .attention ? CicadaTheme.warning : CicadaTheme.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(help.map { "\(detail). \($0)" } ?? detail)
+                    }
+                    Spacer(minLength: CicadaTheme.spacingSM)
                 }
-                Spacer(minLength: CicadaTheme.spacingSM)
+                .frame(minHeight: CicadaTheme.scaled(24))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(status.line(today: today, now: context.date))
             }
-            .frame(minHeight: CicadaTheme.scaled(24))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(status.line(today: today, now: context.date))
         }
     }
 }

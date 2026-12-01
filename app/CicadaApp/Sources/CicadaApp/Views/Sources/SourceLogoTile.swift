@@ -83,8 +83,13 @@ extension SourceLogoTile {
     }
 }
 
-/// Status as a dot and one word (ruling 36's connection model; design-refs pattern 4). The dot's colour is a data hue
-/// (DR-8): success, warning, or the tertiary ink for Off — never the accent (DR-5).
+/// Status as a dot and, when it adds something, one word (ruling 36's connection model; design-refs pattern 4). The
+/// dot's colour is a data hue (DR-8): success, warning, or the tertiary ink for Off, never the accent (DR-5).
+///
+/// Owner 2026-12-01 ("no text that repeats what an icon/component already says"), the rule `StatusDot` follows: a
+/// word that only says on or off ("Connected", "Off", a stream's "Read") is said by the dot's colour, so it is the
+/// hover and the accessibility label, never printed. A word that says more ("Syncing", "Needs you", "Signed out")
+/// stays on screen.
 struct StatusWord: View {
     /// `browser` (ROR-114): the info hue for a source the person's own agent reads in their browser, told apart from
     /// a green connection.
@@ -93,17 +98,29 @@ struct StatusWord: View {
     let word: String
     let tone: Tone
 
+    /// The words the dot's colour already says: `StatusDot`'s, plus a stream's plain Read.
+    static let saidByTheDot: Set<String> = StatusDot.saidByTheDot.union([
+        Copy.SourcePage.connected, Copy.SourcePage.off, Copy.Streams.read, Copy.Streams.off, Copy.Streams.notConnected,
+    ])
+
+    static func printsWord(_ word: String) -> Bool { !saidByTheDot.contains(word) }
+
     var body: some View {
         HStack(spacing: CicadaTheme.scaled(6)) {
             Circle()
                 .fill(color)
                 .frame(width: CicadaTheme.scaled(7), height: CicadaTheme.scaled(7))
-            Text(word)
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .lineLimit(1)
+            if Self.printsWord(word) {
+                Text(word)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(1)
+            }
         }
-        .accessibilityElement(children: .combine)
+        .contentShape(Rectangle())
+        .help(Self.printsWord(word) ? "" : word)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(word)
     }
 
     private var color: Color {
