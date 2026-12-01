@@ -428,11 +428,12 @@ def body_text(payload: dict) -> str:
     return text.strip()
 
 
-def attribute(sender: str, *, mine: set[str] | frozenset[str], text: str = "") -> tuple[str, str]:
-    """(turn marker, why) for one kept message. Only a message from his own address is ever a ``user`` turn, and an
-    agent's mark in its text demotes it to ``assistant``; everyone else is ``speaker:<label>``."""
+def attribute(sender: str, *, mine: set[str] | frozenset[str], text: str = "", sent: bool = True) -> tuple[str, str]:
+    """(turn marker, why) for one kept message. Only a message he sent (Gmail's ``SENT`` label) from his own address is
+    ever a ``user`` turn, and an agent's mark in its text demotes it to ``assistant``; everyone else, a forged ``From:``
+    of his address included, is ``speaker:<label>``."""
     addr = mail_importance.address(sender)
-    if addr and addr in mine:
+    if sent and addr and addr in mine:
         return ("assistant", "agent-mark") if _AGENT_MARK.search(text or "") else ("user", "own")
     return f"speaker:{speaker_label(sender)}", "other"
 
@@ -454,7 +455,8 @@ def draft_for(thread_id: str, kept: list[dict], subject_from: list[dict], mine) 
         text = strip_quoted(body_text(m.get("payload") or {}))
         if not text:
             continue
-        marker, _why = attribute(headers.get("from", ""), mine=mine, text=text)
+        sent = "SENT" in {str(x).upper() for x in m.get("labelIds") or []}
+        marker, _why = attribute(headers.get("from", ""), mine=mine, text=text, sent=sent)
         when = _when(m)
         turns.append(episode_staging.Turn(text=evidence.quote_markers(_clip(text, TURN_CAP)), speaker=marker,
                                           ts=when.isoformat() if when else None))
@@ -487,7 +489,8 @@ def judge(messages: list[dict], mine, correspondents, known) -> tuple[list[dict]
         headers = _headers(m)
         msg = mail_importance.Message(
             sender=_decode_words(headers.get("from", "")), to=[headers.get("to", "")], cc=[headers.get("cc", "")],
-            labels=frozenset(str(x) for x in m.get("labelIds") or []), headers=headers, thread_has_his_reply=his_reply)
+            labels=frozenset(str(x) for x in m.get("labelIds") or []), headers=headers, thread_has_his_reply=his_reply,
+            sent="SENT" in {str(x).upper() for x in m.get("labelIds") or []})
         keep, why = mail_importance.decide(msg, mine=mine, correspondents=correspondents, known=known)
         if keep:
             kept.append(m)
@@ -501,7 +504,7 @@ def learn_from(messages: list[dict], mine, correspondents: Correspondents) -> No
     for m in messages:
         labels = {str(x).upper() for x in m.get("labelIds") or []}
         h = _headers(m)
-        if "DRAFT" in labels or not ("SENT" in labels or mail_importance.address(h.get("from", "")) in mine):
+        if "DRAFT" in labels or "SENT" not in labels:
             continue
         for addr in mail_importance.addresses([h.get("to", ""), h.get("cc", ""), h.get("bcc", "")]):
             if addr not in mine:

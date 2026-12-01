@@ -367,7 +367,8 @@ def plan(memory_path: Path, payload: dict, *, persist: bool = True) -> Plan:
         group = thread["messages"]
         for m in group:
             m.thread = sid
-            m.mine = bool(m.sender and m.sender in mine)
+            # Only a Sent mailbox's message is his: a ``From:`` of his address in the Inbox is a common forgery.
+            m.mine = bool(m.kind == "sent" and m.sender and m.sender in mine)
         entry = thread["entry"]
         his = any(m.mine for m in group) or bool(entry and entry.fm.get("sent_by_me"))
         held = set(entry.fm.get("message_keys") or []) if entry else set()
@@ -378,7 +379,7 @@ def plan(memory_path: Path, payload: dict, *, persist: bool = True) -> Plan:
                 continue
             keep, why = mail_importance.decide(
                 mail_importance.Message(sender=m.sender, to=m.to, cc=m.cc, labels=m.labels, headers=m.headers,
-                                        thread_has_his_reply=his),
+                                        thread_has_his_reply=his, sent=m.kind == "sent"),
                 mine=mine, correspondents=correspondents)
             if keep:
                 result.keep.append(m)

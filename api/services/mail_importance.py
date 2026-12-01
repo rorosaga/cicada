@@ -6,7 +6,9 @@ each message's turn by its sender; this module only decides *whether* a message 
 
 **The rule** (:func:`decide`), in order:
 
-1. **His own.** A message from one of his addresses is kept (``sent``).
+1. **His own.** A message he sent (``sent``: Gmail's ``SENT`` label, a Sent mailbox) from one of his addresses is kept.
+   A ``From:`` of his own address alone proves nothing: mail "from yourself" is a common forgery, so an Inbox message
+   claiming his address is judged as received mail (2026-12-01).
 2. **A thread he answered.** Any message in a thread where he wrote is kept (``replied-thread``): the conversation he
    took part in, both sides.
 3. **Received mail** must pass every gate:
@@ -57,8 +59,10 @@ class Message:
     cc: list[str] = field(default_factory=list)
     labels: frozenset[str] = frozenset()
     headers: dict[str, str] = field(default_factory=dict)
-    #: True when another message of the same thread is from one of his addresses.
+    #: True when another message of the same thread is one he sent.
     thread_has_his_reply: bool = False
+    #: True only when the mailbox itself says he sent it (Gmail's SENT label, a Sent mailbox), never from ``From:``.
+    sent: bool = False
 
 
 def address(raw) -> str:
@@ -102,7 +106,7 @@ def decide(msg: Message, *, mine: set[str] | frozenset[str], correspondents: set
     """(read it, why) for one message. ``mine`` are his own addresses; ``correspondents`` the addresses he has written
     to; ``known`` the addresses of people Cicada already knows. Every set holds lower-cased bare addresses."""
     sender = address(msg.sender)
-    if sender and sender in mine:
+    if msg.sent and sender and sender in mine:
         return True, KEEP_SENT
     if msg.thread_has_his_reply:
         return True, KEEP_THREAD
