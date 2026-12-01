@@ -100,7 +100,7 @@ final class GraphChromeTests: XCTestCase {
         XCTAssertFalse(GraphChromeLayout.tabsInPanel(.compact, hasObserverTabs: false))
     }
 
-    /// R-DG3 — `groupMinWidth` is the widest group the page draws ("Legend · filtered" with three context hues,
+    /// R-DG3 — `groupMinWidth` is the widest group the page draws ("Legend · filtered",
     /// − + fit and pan) plus its inset on each side, at every zoom: under it the group hides rather than clip.
     @MainActor
     func testTheWidestGroupFitsItsFloor() throws {

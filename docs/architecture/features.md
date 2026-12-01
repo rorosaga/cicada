@@ -49,9 +49,11 @@ simulation, the pick or the draw, their links are drawn to it (one line a pair) 
 folder's page (a folder's `key` is its page id, `list_pages`), which ARE the bubble on this canvas and reveal it opened
 — and an earned page is joined to it by
 an "on list" line. A click opens it: the members are packed inside a circle round it (`d3.pack`, folders as rings with
-their names on plates, the pages in no folder as one unnamed ring, the list's own order), at places computed once and
-never simulated, so opening or closing reheats nothing (G109); the camera fits the circle (400 ms, none under Reduce
-Motion); everything else dims; a name sits inside its dot once the dot can hold it; a member opens its page like any
+their names on plates, the pages in no folder as one unnamed ring, the list's own order), each member sized as every
+other node is (`baseRadius`: its links and confidence; owner 2026-12-01, it was one size for all), at places computed
+once and never simulated, so opening or closing reheats nothing (G109); no ring is drawn round the open list, only a
+backdrop that fades out with no edge (owner 2026-12-01); the camera fits the circle (400 ms on a sine ease, none under
+Reduce Motion); everything else dims; a name sits inside its dot once the dot can hold it; a member opens its page like any
 node. A click outside the circle, zooming well out, the chip's × (`GraphBubbleChip`: mark, name, what it holds, ×; the
 name opens the list's page when it has one), or Esc closes it: Esc goes to the page, whose order closes find, the
 Legend, the Reader and the column first and the bubble last, never animated (`GraphDismiss`). A reveal (find, ⌘K, a
