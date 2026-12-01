@@ -98,6 +98,8 @@ enum SourceBlurb {
         "linear-api": "Your Linear issues and the discussion on them, kept current.",
         "clickup": "Your ClickUp tasks and the discussion on them, kept current.",
         "clickup-api": "Your ClickUp tasks and the discussion on them, kept current.",
+        "fireflies": "Your Fireflies meetings, with their transcripts and summaries, kept current.",
+        "fireflies-api": "Your Fireflies meetings, with their transcripts and summaries, kept current.",
         // G155.
         "gmail": "The mail you sent, the threads you answered, and the received mail that looks important.",
         "gmail-api": "The mail you sent, the threads you answered, and the received mail that looks important.",

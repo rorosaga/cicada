@@ -223,6 +223,9 @@ enum SourceCatalog {
         // 2026-12-01: the tasks assigned to the person in ClickUp and their comments, read after a browser sign-in.
         SourceCatalogEntry(id: "clickup", group: .accounts, category: .notes, title: "ClickUp", origin: "clickup-api",
                            channels: ["clickup-api"]),
+        // 2026-12-01: the person's own meetings (transcript and summary) in Fireflies, read after a browser sign-in (G95).
+        SourceCatalogEntry(id: "fireflies", group: .accounts, category: .meetings, title: "Fireflies",
+                           origin: "fireflies-api", channels: ["fireflies-api"]),
         // G155: the mail the person sent, the threads they answered and the received mail that looks important, read
         // after a Google sign-in on their own client (a downloaded file, then a browser sign-in).
         SourceCatalogEntry(id: "gmail", group: .accounts, category: .messaging, title: "Gmail", origin: "gmail-api",
@@ -417,7 +420,7 @@ enum SourceCatalog {
     /// on this Mac whose failure happens to say "not authorized" or "token" needs a permission or a retry, never an
     /// account (2026-10-23).
     static let signInChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
-                                               "clickup-api", "gmail-api"]
+                                               "clickup-api", "fireflies-api", "gmail-api"]
     /// G206 (#426): the sites whose saved list the person's own agent can keep current from their signed-in browser
     /// (`reading_settings.SAVED_LISTS`).
     static let savedListSites: Set<String> = ["x", "instagram", "linkedin", "reddit", "pinterest", "tiktok", "spotify", "goodreads"]

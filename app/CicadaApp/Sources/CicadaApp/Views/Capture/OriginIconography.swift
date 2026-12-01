@@ -65,6 +65,8 @@ enum OriginIconography {
         "linear-api",
         // 2026-12-01: a ClickUp task and its comments.
         "clickup-api",
+        // 2026-12-01: a Fireflies meeting, transcript and summary.
+        "fireflies-api",
         // G155: a Gmail thread, its kept messages.
         "gmail-api",
         // G230: GitHub — a starred repository, a pasted one, one the person owns (`connectors/github.py`).
@@ -138,6 +140,7 @@ enum OriginIconography {
         case "readwise": "Readwise"
         case "linear-api": "Linear"
         case "clickup-api": "ClickUp"
+        case "fireflies-api": "Fireflies"
         case "gmail-api": "Gmail"
         case "github", "github-added", "github-owned": "GitHub"
         case "github-starred": "GitHub stars"
@@ -371,6 +374,7 @@ enum OriginIconography {
         case "notion-export", "notion-api": "notion"
         case "linear-api": "linear"
         case "clickup-api": "clickup"
+        case "fireflies-api": "fireflies"
         case "gmail-api": "gmail"
         case "telegram", "telegram-chats": "telegram"
         case "whatsapp": "whatsapp"

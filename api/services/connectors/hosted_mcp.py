@@ -14,9 +14,15 @@ under and the sentences the person reads — and binds this module's functions w
 read from the provider module **at call time**, so a test that replaces ``linear_mcp.TRANSPORT`` or
 ``linear_mcp.MAX_CALLS_PER_SYNC`` changes what this module does, exactly as before the split.
 
-**Read-only is ours.** :class:`Session` speaks only ``initialize``, ``notifications/initialized`` and ``tools/call``,
-and calls only a tool in the provider's ``ALLOWED_TOOLS``; anything else is refused before a byte is sent
-(:class:`WriteToolRefused`). Every URL the sign-in touches must be ``https`` on the provider's own ``HOST``.
+**Read-only is ours.** :class:`Session` speaks only ``initialize``, ``notifications/initialized``, ``tools/list`` (a
+read of metadata) and ``tools/call``, and calls only a tool in the provider's ``ALLOWED_TOOLS``; anything else is
+refused before a byte is sent (:class:`WriteToolRefused`). Every URL the sign-in touches must be ``https`` on the
+provider's own ``HOST`` (or one of its ``AUTH_HOSTS``, for a vendor whose sign-in server is a second host of its own).
+
+**A vendor that changes its tools is never read wrongly (2026-12-01).** A provider written from the vendor's public
+documentation, with no sign-in available to test against, lists its ``REQUIRED_TOOLS`` (``{tool: (argument names it
+sends)}``); :meth:`Session.require_tools` asks the server for ``tools/list`` once, before a first read, and refuses in
+words (:class:`ProviderChanged`) when a tool is gone or no longer takes an argument the adapter sends.
 
 **Tokens.** Access and refresh tokens, the registered client id and the expiry live in ``secrets.env`` (0600) under the
 provider's ``SECRET_NAMES``; Disconnect revokes at the vendor (RFC 7009, best effort) and then forgets everything.
@@ -39,7 +45,8 @@ from api.services.connections import secrets
 from api.services.connectors import base, scope, tier2
 
 HOW_APP, HOW_RECONNECT = "app", "reconnect"
-RPC_METHODS = frozenset({"initialize", "notifications/initialized", "tools/call"})
+RPC_METHODS = frozenset({"initialize", "notifications/initialized", "tools/list", "tools/call"})
+MAX_TOOL_PAGES = 5
 REFRESH_MARGIN_S = 300
 STATE_TTL_S = 600
 DEFAULT_GRANT_TYPES = ("authorization_code", "refresh_token")
@@ -47,6 +54,14 @@ DEFAULT_GRANT_TYPES = ("authorization_code", "refresh_token")
 
 class RequestLimit(base.ConnectorError):
     """The sync's own budget, not a fault in what it was reading: stop and carry on next time, nothing is unreadable."""
+
+
+class ProviderChanged(tier2.Refused):
+    """The vendor's tools are not the ones this adapter was written for: said in words, nothing read."""
+
+    def __init__(self, label: str):
+        super().__init__(f"{label} changed how it answers, so Cicada can't read it safely until it is updated. "
+                         "Nothing was saved this time.", kind="other")
 
 
 class WriteToolRefused(base.ConnectorError):
@@ -73,7 +88,7 @@ class SignIn:
         """The only live path of the sign-in: the vendor's own host, no redirect, no cookie, 15 s (tests replace this)."""
         import httpx
 
-        if urlparse(url).hostname != self.m.HOST:
+        if urlparse(url).hostname not in self._hosts():
             raise base.ConnectorError(self.m.BAD_ENDPOINT)
         async with httpx.AsyncClient(follow_redirects=False, timeout=tier2.TIMEOUT_SECONDS) as client:
             resp = await client.request(method, url, data=data, json=json, headers={"Accept": "application/json"})
@@ -89,9 +104,12 @@ class SignIn:
             out = await out
         return out
 
+    def _hosts(self) -> tuple[str, ...]:
+        return (self.m.HOST, *getattr(self.m, "AUTH_HOSTS", ()))
+
     def _trusted(self, url) -> str:
         parsed = urlparse(str(url or ""))
-        if parsed.scheme != "https" or parsed.hostname != self.m.HOST:
+        if parsed.scheme != "https" or parsed.hostname not in self._hosts():
             raise base.ConnectorError(self.m.BAD_ENDPOINT)
         return str(url)
 
@@ -255,6 +273,7 @@ class Session:
         self._n = 0
         self.calls = 0
         self.started = False
+        self._tools: dict[str, dict] | None = None
 
     @property
     def m(self) -> ModuleType:
@@ -283,6 +302,44 @@ class Session:
                                        "clientInfo": {"name": self.m.CLIENT_NAME, "version": "1"}})
         await self._rpc("notifications/initialized", notify=True)
         self.started = True
+
+    async def list_tools(self) -> dict[str, dict]:
+        """``{tool name: its inputSchema}`` as the server advertises it now (``tools/list``, paged, once per session)."""
+        if self._tools is not None:
+            return self._tools
+        await self.start()
+        found: dict[str, dict] = {}
+        cursor = None
+        for _ in range(MAX_TOOL_PAGES):
+            rpc = await self._rpc("tools/list", {"cursor": cursor} if cursor else {})
+            result = rpc.get("result") if isinstance(rpc, dict) else None
+            if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+                raise ProviderChanged(self.m.LABEL)
+            for tool in result["tools"]:
+                if isinstance(tool, dict) and isinstance(tool.get("name"), str):
+                    schema = tool.get("inputSchema")
+                    found[tool["name"]] = schema if isinstance(schema, dict) else {}
+            cursor = result.get("nextCursor")
+            if not cursor:
+                break
+        self._tools = found
+        return found
+
+    async def require_tools(self, required: dict[str, tuple[str, ...]] | None = None) -> None:
+        """Refuse (:class:`ProviderChanged`) unless every tool in ``required`` (default: the provider's own
+        ``REQUIRED_TOOLS``) exists and lists each argument name the adapter sends in its ``inputSchema.properties``.
+        A schema that lists no properties is not trusted to accept an argument: the server must say it takes it."""
+        need = required if required is not None else getattr(self.m, "REQUIRED_TOOLS", {})
+        have = await self.list_tools()
+        for name, args in need.items():
+            if name not in self.m.ALLOWED_TOOLS:
+                raise WriteToolRefused(f"{self.m.LABEL} tool {name!r} is not on the read-only list")
+            schema = have.get(name)
+            if schema is None:
+                raise ProviderChanged(self.m.LABEL)
+            props = schema.get("properties")
+            if args and (not isinstance(props, dict) or any(a not in props for a in args)):
+                raise ProviderChanged(self.m.LABEL)
 
     async def call(self, name: str, arguments: dict) -> dict:
         m = self.m

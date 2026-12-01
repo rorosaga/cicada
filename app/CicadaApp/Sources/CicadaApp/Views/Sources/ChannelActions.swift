@@ -52,7 +52,7 @@ enum ChannelActions {
     static let browserFileChannels: Set<String> = Set(["safari-tabs"] + BrowserInventory.catalog.compactMap(\.bookmarksChannel))
     /// `api/services/connectors/__init__.py::ADAPTERS`.
     static let connectorChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
-                                                  "clickup-api", "gmail-api"]
+                                                  "clickup-api", "fireflies-api", "gmail-api"]
     static let folderPrefix = "folder:"
     /// Round-4 G142 (C6): the backend lists `calendar-local` with `sync`; the app is the only reader of EventKit.
     static let calendarLocalChannel = "calendar-local"

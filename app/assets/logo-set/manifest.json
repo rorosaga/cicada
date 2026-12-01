@@ -1,6 +1,6 @@
 {
  "generated": "2026-11-06",
- "count": 66,
+ "count": 67,
  "needs_a_mac": [
   "Calendar",
   "Contacts",
@@ -1372,6 +1372,25 @@
    "license": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
    "trademark": "Trademark of Mango Technologies, Inc. (ClickUp); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
    "note": null
+  },
+  {
+   "slug": "fireflies",
+   "group": "source",
+   "file": "fireflies.png",
+   "format": "png",
+   "pixels": 512,
+   "meets_bar": true,
+   "source_tier": "official site",
+   "source_url": "https://fireflies.ai/icon.png",
+   "fetched": "2026-12-01",
+   "sha256": "ae4bf3e2208a6e3eebf4b33e469f0eb8fdfb0393a4873cffeb70aa1b1f5bee9d",
+   "umbrella": "Fireflies.ai",
+   "sub_products": [],
+   "dark_variant": null,
+   "replaces_bundled": [],
+   "license": "Vendor’s own published asset; no licence beyond nominative use",
+   "trademark": "Trademark of Fireflies.ai Corp.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+   "note": "fireflies.ai serves no SVG and no svgl entry exists at the pinned commit; its 512 px site icon is the largest it serves."
   }
  ]
 }

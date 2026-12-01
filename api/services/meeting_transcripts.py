@@ -54,6 +54,9 @@ DEFAULT_INCLUDE = ("**/*.md", "**/*.markdown", "**/*.txt", "**/*.vtt", "**/*.srt
 RECORDER_EXCLUDE = {"hex": ("audio/**",)}
 #: The recorders a meeting folder can be set up for, as the app names them. ``None`` is a plain folder of transcripts.
 RECORDERS = {"hex": "Hex"}
+#: A recorder whose meetings arrive through the person's own sign-in (never a folder): named in the meeting note,
+#: never offered as a folder's recorder (`RECORDERS`).
+HOSTED_RECORDERS = {"fireflies": "Fireflies"}
 #: The labels a recorder gives the person's own lines (ruling 52a): Hex's ``You``, and ``Me`` — the same convention in
 #: other recorders' exports. Compared case-folded; nothing else, never a name, is ever read as the person.
 OWN_LABELS = frozenset({"you", "me"})

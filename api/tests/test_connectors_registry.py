@@ -70,7 +70,7 @@ def test_every_connector_module_is_registered_in_adapters():
     # linear_mcp: Linear's sign-in and read-only MCP session, the linear adapter's own (ROR-115).
     # hosted_mcp: the sign-in and read-only session every vendor-hosted MCP connector shares; clickup_mcp: ClickUp's; google_auth: the sign-in on the person's own Google OAuth client (G155).
     non_adapter_modules = {"base", "tier2", "github_auth", "notion_mcp", "linear_mcp", "scope", "hosted_mcp",
-                           "clickup_mcp", "google_auth"}
+                           "clickup_mcp", "fireflies_mcp", "google_auth"}
     expected_adapter_modules = module_names - non_adapter_modules
 
     registered_modules = {
