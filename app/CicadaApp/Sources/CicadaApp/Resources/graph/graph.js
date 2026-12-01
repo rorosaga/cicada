@@ -161,6 +161,7 @@ const ZOOM_HUBS_ONLY   = 0.45;
 const ZOOM_NODE_LABELS = 1.2;
 const ZOOM_EDGE_LABELS = 2.2;
 
+const VIEW_CULL_PAD_PT = 24;       // screen points past the view still drawn: a dot's rings and badges reach this far
 const LABEL_BUDGET = 200;           // max node labels rendered per frame
 
 const STATUS_ALPHA = { active: 0.92, decaying: 0.5, archived: 0.28, dropped: 0.0 };
@@ -347,7 +348,7 @@ function ensureVisible(id, animate) {
     const t = d3.zoomIdentity.translate(transform.x + dx, transform.y + dy).scale(transform.k);
     if (currentZoom) {
         const sel = d3.select(canvas);
-        if (animate) sel.transition().duration(250).call(currentZoom.transform, t);
+        if (animate) sel.transition().ease(CAMERA_EASE).duration(250).call(currentZoom.transform, t);
         else sel.call(currentZoom.transform, t);
     } else {
         transform = t;   // headless (no zoom behaviour attached): apply directly, as revealNode does
@@ -595,6 +596,7 @@ function init() {
     // attribute anymore — there is no DOM tree under the canvas to move.
     currentZoom = makeZoom();
     d3.select(canvas).call(currentZoom);
+    wireZoomInput();
 
     // Initial centering transform — put origin in the middle of the canvas
     // at a slightly-zoomed-out starting scale so the whole graph is visible.
@@ -638,19 +640,134 @@ function resizeCanvas() {
 
 // ---------- Zoom actions (called from Swift) ----------
 
+// ---------- Smooth zoom (2026-12-01, owner: "the zooming out and zooming in should be way smoother") ----------
+//
+// d3-zoom's own wheel handler applies every wheel event at once. A trackpad sends many small steps and reads smooth
+// that way; a mouse wheel's notch, though, is a 15 % jump in one frame, and the − and + buttons each started a fresh
+// 250 ms transition from wherever the last one was. So the canvas takes the wheel itself: a pinch and a small step
+// apply at once (the fingers stay on the content), a large step glides — the scale approaches its target
+// exponentially, the point under the pointer staying put — and the buttons add to the same glide, so quick clicks
+// compound smoothly. Safari's own pinch events (`gesture*`, which WebKit sends besides or instead of a ctrl-wheel)
+// drive the scale directly. Only the transform moves; nothing here touches the simulation (G109).
+// Every camera move (fit, a reveal, into and out of a list) eases in and out on a sine: d3's default cubic packed a
+// 3.7-octave move into a lurch of 0.45 octave in one frame; the sine's peak is 0.26 at the same 400 ms.
+const CAMERA_EASE = d3.easeSinInOut;
+const ZOOM_GLIDE_TAU_MS = 70;        // the glide's time constant: 95 % of a step lands in ~210 ms
+const ZOOM_DIRECT_STEP = 0.05;       // a wheel step (log2 of the scale) at or under this applies at once
+const ZOOM_BUTTON_STEP = 0.5;        // − and +: half an octave (×1.41) a click, the same both ways
+let zoomGlide = null;                // { target, p, event, last, raf }
+let safariPinch = null;              // { k } while a WebKit pinch gesture is down
+
+function wheelStep(e) {
+    // d3-zoom's own default (wheelDelta), so a trackpad and a wheel zoom as far per event as they always did
+    return -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002) * (e.ctrlKey ? 10 : 1);
+}
+
+// A camera move (fit, reveal, a bubble) runs as a d3 transition on the canvas; a glide never fights one.
+function cameraMoving() {
+    const sched = canvas && canvas.__transition;
+    if (!sched) return false;
+    for (const _ in sched) return true;
+    return false;
+}
+
+function stopZoomGlide() {
+    if (zoomGlide && zoomGlide.raf != null) cancelAnimationFrame(zoomGlide.raf);
+    zoomGlide = null;
+}
+
+function clampScale(k) {
+    const [lo, hi] = currentZoom.scaleExtent();
+    return Math.max(lo, Math.min(hi, k));
+}
+
+function glideZoom(step, p, event) {
+    if (!currentZoom) return;
+    if (reducedMotion()) {
+        stopZoomGlide();
+        d3.select(canvas).call(currentZoom.scaleTo, clampScale(transform.k * Math.pow(2, step)), p, event);
+        return;
+    }
+    const base = zoomGlide ? zoomGlide.target : transform.k;
+    const target = clampScale(base * Math.pow(2, step));
+    if (!zoomGlide) zoomGlide = { raf: requestAnimationFrame(glideFrame), last: performance.now() };
+    Object.assign(zoomGlide, { target, p, event });
+}
+
+function glideFrame(now) {
+    const g = zoomGlide;
+    if (!g) return;
+    g.raf = null;
+    if (!graphActive || cameraMoving()) { zoomGlide = null; return; }
+    const dt = Math.max(0, Math.min(64, now - g.last));
+    g.last = now;
+    const left = Math.log2(g.target / transform.k);
+    const sel = d3.select(canvas);
+    if (Math.abs(left) < 0.004) {
+        zoomGlide = null;
+        sel.call(currentZoom.scaleTo, g.target, g.p, g.event);
+        return;
+    }
+    sel.call(currentZoom.scaleBy, Math.pow(2, left * (1 - Math.exp(-dt / ZOOM_GLIDE_TAU_MS))), g.p, g.event);
+    if (zoomGlide === g) g.raf = requestAnimationFrame(glideFrame);
+}
+
+function onCanvasWheel(e) {
+    e.preventDefault();
+    if (!currentZoom) return;
+    if (safariPinch && e.ctrlKey) return;            // the pinch's own gesture events are driving the scale
+    const step = wheelStep(e);
+    if (!step) return;
+    const p = eventScreenXY(e);
+    d3.select(canvas).interrupt();                   // a wheel stops a camera move, as d3-zoom's own wheel did
+    if (!zoomGlide && (e.ctrlKey || Math.abs(step) <= ZOOM_DIRECT_STEP)) {
+        d3.select(canvas).call(currentZoom.scaleBy, Math.pow(2, step), p, e);
+        return;
+    }
+    glideZoom(step, p, e);
+}
+
+function gesturePoint(e) {
+    const p = eventScreenXY(e);
+    return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? p : [width / 2, height / 2];
+}
+
+// The canvas's zoom input in place of d3-zoom's wheel listener (init; the tests wire the same).
+function wireZoomInput() {
+    d3.select(canvas).on("wheel.zoom", null);
+    canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
+    canvas.addEventListener("pointerdown", stopZoomGlide, true);   // a press pans or drags; the glide gives way
+    canvas.addEventListener("gesturestart", (e) => {
+        e.preventDefault();
+        stopZoomGlide();
+        d3.select(canvas).interrupt();
+        safariPinch = { k: transform.k };
+    }, { passive: false });
+    canvas.addEventListener("gesturechange", (e) => {
+        e.preventDefault();
+        if (!safariPinch || !currentZoom || !(e.scale > 0)) return;
+        d3.select(canvas).call(currentZoom.scaleTo, clampScale(safariPinch.k * e.scale), gesturePoint(e), e);
+    }, { passive: false });
+    canvas.addEventListener("gestureend", (e) => { e.preventDefault(); safariPinch = null; }, { passive: false });
+}
+
 function zoomIn() {
-    d3.select(canvas).transition().duration(250).call(currentZoom.scaleBy, 1.4);
+    if (!currentZoom) return;
+    d3.select(canvas).interrupt();
+    glideZoom(ZOOM_BUTTON_STEP, [width / 2, height / 2], null);
 }
 
 function zoomOut() {
-    d3.select(canvas).transition().duration(250).call(currentZoom.scaleBy, 0.7);
+    if (!currentZoom) return;
+    d3.select(canvas).interrupt();
+    glideZoom(-ZOOM_BUTTON_STEP, [width / 2, height / 2], null);
 }
 
 // zoomReset re-centers at the default scale. fitGraph fits the whole graph to
 // the viewport — what the toolbar "Fit" button wants. zoomReset is kept for
 // the existing Swift zoomAction (.reset) call path.
 function zoomReset() {
-    d3.select(canvas).transition().duration(400).call(
+    d3.select(canvas).transition().ease(CAMERA_EASE).duration(400).call(
         currentZoom.transform,
         d3.zoomIdentity.translate(width / 2, height / 2).scale(0.6),
     );
@@ -665,7 +782,7 @@ function fitGraph(automatic = false) {
     // The first-load fit is remembered so a resize can follow it (`refitForResize`); a fit the person asked for is
     // theirs, and so is the view after it.
     autoFit = automatic ? t : null;
-    d3.select(canvas).transition().duration(400).call(currentZoom.transform, t);
+    d3.select(canvas).transition().ease(CAMERA_EASE).duration(400).call(currentZoom.transform, t);
 }
 
 // Build a zoom transform that fits the bbox of the given nodes into the
@@ -1191,7 +1308,6 @@ let openBubbleId = null;
 let openLayout = null;             // { id, cx, cy, r, leafR, fitK, members, folders, tree, before }
 const BUBBLE_MOVE_MS = 400;        // = CicadaMotion.maxDuration (DR-61's ceiling); never for a key or under Reduce Motion
 const BUBBLE_OPEN_DIM = 0.08;      // what the rest of the graph keeps while a bubble is open
-const BUBBLE_LEAF_PT = 2.4;        // a member's dot inside an open bubble, in layout units at size scale 1
 const BUBBLE_CLOSE_BELOW = 0.35;   // zooming out past this share of the open bubble's fit closes it
 const BUBBLE_LABEL_PX = 24;        // a member is named, inside its dot, once the dot's radius is this big on screen
 const BUBBLE_LABEL_BUDGET = 240;
@@ -1329,24 +1445,28 @@ function bubbleWorld(id) {
 // list's own order (newest first, so the newest sit near the middle).
 function layoutOpenBubble(b) {
     const row = b.row || {};
-    const leafR = Math.max(0.6, BUBBLE_LEAF_PT * sizeScale);
+    // Owner 2026-12-01 (amends 2026-11-25's one size for all): a member is sized as every other node is (`baseRadius`:
+    // its links and confidence), so the open list reads like the rest of the graph, not a uniform grid of dots.
+    const memberR = id => Math.max(0.6, sizeScale * baseRadius(foldedById.get(id)));
     const mine = id => foldedById.has(id) && memberBubble.get(id) === b.id && !b.listPages.has(id);
     const placed = new Set();
     const kids = [];
     for (const f of row.folders || []) {
         const ids = (f.members || []).filter(id => mine(id) && !placed.has(id));
         ids.forEach(id => placed.add(id));
-        if (ids.length) kids.push({ name: f.name, children: ids.map(id => ({ id })) });
+        if (ids.length) kids.push({ name: f.name, children: ids.map(id => ({ id, r: memberR(id) })) });
     }
     // Pages filed in no folder: on their own when the list has no folders, else one unnamed ring among the folders (a
     // few loose dots packed beside big folder rings land on the rim and swell the circle).
     const loose = [];
-    for (const id of row.members || []) if (mine(id) && !placed.has(id)) { placed.add(id); loose.push({ id }); }
+    for (const id of row.members || []) if (mine(id) && !placed.has(id)) { placed.add(id); loose.push({ id, r: memberR(id) }); }
     if (kids.length && loose.length) kids.unshift({ name: "", children: loose });
     else kids.push(...loose);
     if (!kids.length) return null;
+    let leafR = Infinity, maxR = 0;   // the smallest and largest member
+    for (const kid of kids) for (const c of kid.children || [kid]) { leafR = Math.min(leafR, c.r); maxR = Math.max(maxR, c.r); }
     const root = d3.hierarchy({ children: kids });
-    d3.pack().radius(() => leafR).padding(leafR * 0.6)(root);
+    d3.pack().radius(d => d.data.r).padding(leafR * 0.6)(root);
     const dx = b.x - root.x, dy = b.y - root.y;
     const members = [], folders = [];
     for (const d of root.descendants()) {
@@ -1354,14 +1474,14 @@ function layoutOpenBubble(b) {
         if (d.data.id) {
             const n = foldedById.get(d.data.id);
             n.x = d.x + dx; n.y = d.y + dy; n.vx = 0; n.vy = 0;
-            n._packed = true; n._packedR = leafR; n._packedIn = b.id;
+            n._packed = true; n._packedR = d.data.r; n._packedIn = b.id;
             members.push(n);
         } else {
             folders.push({ name: d.data.name, x: d.x + dx, y: d.y + dy, r: d.r });
         }
     }
     const r = Math.max(root.r + leafR * 2, nodeRadius(b));
-    return { id: b.id, cx: b.x, cy: b.y, r, leafR, members, folders,
+    return { id: b.id, cx: b.x, cy: b.y, r, leafR, maxR, members, folders,
              tree: d3.quadtree(members, n => n.x, n => n.y) };
 }
 
@@ -1374,7 +1494,7 @@ function transformForCircle(cx, cy, r, padPx) {
 function moveCamera(t, animate) {
     if (!currentZoom) { transform = t; return; }
     const sel = d3.select(canvas);
-    if (animate && !reducedMotion()) sel.transition().duration(BUBBLE_MOVE_MS).call(currentZoom.transform, t);
+    if (animate && !reducedMotion()) sel.transition().ease(CAMERA_EASE).duration(BUBBLE_MOVE_MS).call(currentZoom.transform, t);
     else sel.interrupt().call(currentZoom.transform, t);
 }
 
@@ -1441,8 +1561,9 @@ function pickInOpenBubble(wx, wy) {
     if (!openLayout) return { member: null, inside: false };
     const inside = Math.hypot(wx - openLayout.cx, wy - openLayout.cy) <= openLayout.r;
     if (!inside) return { member: null, inside: false };
-    const reach = Math.max(openLayout.leafR * 1.25, 4 / transform.k);
-    return { member: openLayout.tree.find(wx, wy, reach) || null, inside: true };
+    const near = openLayout.tree.find(wx, wy, Math.max(openLayout.maxR * 1.25, 4 / transform.k));
+    const hit = near && Math.hypot(wx - near.x, wy - near.y) <= Math.max(near._packedR * 1.25, 4 / transform.k);
+    return { member: hit ? near : null, inside: true };
 }
 
 // A closed bubble is a disc: it is hit anywhere on it, not only near its centre.
@@ -1481,19 +1602,33 @@ function drawBubbleDisc(n, r, alpha) {
     ctx.globalAlpha = alpha;
 }
 
+// A name cut to `maxPx` screen points with an ellipsis, from the cached label widths (the old cut measured the text
+// once per dropped letter, every frame of a zoom).
+function fitName(name, maxPx, fontPx) {
+    if (labelWidth(name, fontPx) <= maxPx) return name;
+    let lo = 3, hi = name.length;
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (labelWidth(name.slice(0, mid) + "…", fontPx) <= maxPx) lo = mid; else hi = mid - 1;
+    }
+    return name.slice(0, lo).replace(/\s+$/, "") + "…";
+}
+
 function drawOpenBubble() {
     const L = openLayout;
     if (!L) return;
     const k = transform.k;
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = PALETTE.plateStrong;
+    // Owner 2026-12-01: no ring round the open list. The members sit on a backdrop that fades out with no edge, so they
+    // read over the dimmed graph without a circle drawn round them.
+    const bg = ctx.createRadialGradient(L.cx, L.cy, L.r * 0.8, L.cx, L.cy, L.r * 1.15);
+    bg.addColorStop(0, PALETTE.plateStrong);
+    bg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.arc(L.cx, L.cy, L.r, 0, Math.PI * 2);
+    ctx.arc(L.cx, L.cy, L.r * 1.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 1 / k;
-    ctx.strokeStyle = typeColors.media;
-    ctx.globalAlpha = 0.7;
-    ctx.stroke();
     // Folders: a hairline ring and the folder's name over it, once the ring is big enough to carry it.
     ctx.strokeStyle = PALETTE.edge;
     ctx.globalAlpha = 1;
@@ -1505,7 +1640,8 @@ function drawOpenBubble() {
     const vx0 = -transform.x / k, vy0 = -transform.y / k, vx1 = (width - transform.x) / k, vy1 = (height - transform.y) / k;
     const inView = (x, y, pad) => x > vx0 - pad && x < vx1 + pad && y > vy0 - pad && y < vy1 + pad;
     for (const n of L.members) {
-        if (!inView(n.x, n.y, L.leafR)) continue;
+        const nr = n._packedR;
+        if (!inView(n.x, n.y, nr)) continue;
         const color = typeColors[n.type] || typeColors.unknown;
         const hovered = hoveredNode === n;
         let alpha = STATUS_ALPHA[n.status] ?? 0.92;
@@ -1513,7 +1649,7 @@ function drawOpenBubble() {
         ctx.globalAlpha = hovered ? 1 : alpha;
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(n.x, n.y, L.leafR, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y, nr, 0, Math.PI * 2);
         ctx.fill();
         const ring = (searchHighlight && searchHighlight.has(n.id)) || (selectedNodeId !== null && n.id === selectedNodeId);
         if (ring) {
@@ -1521,7 +1657,7 @@ function drawOpenBubble() {
             ctx.lineWidth = 2 / k;
             ctx.strokeStyle = PALETTE.nodeStroke;
             ctx.beginPath();
-            ctx.arc(n.x, n.y, L.leafR + 3 / k, 0, Math.PI * 2);
+            ctx.arc(n.x, n.y, nr + 3 / k, 0, Math.PI * 2);
             ctx.stroke();
         }
     }
@@ -1544,19 +1680,15 @@ function drawOpenBubble() {
     }
     // A packed grid has no room between dots for a name, so a name sits inside its own dot, once the dot can hold a
     // few words; the hover card gives the whole of it.
-    if (L.leafR * k >= BUBBLE_LABEL_PX) {
+    if (L.maxR * k >= BUBBLE_LABEL_PX) {
         ctx.font = `500 ${fontPx / k}px -apple-system, 'SF Pro Text', system-ui, sans-serif`;
         ctx.textBaseline = "middle";
         ctx.fillStyle = PALETTE.label;
-        const maxPx = L.leafR * k * 1.7;
         let drawn = 0;
         for (const n of L.members) {
             if (drawn >= BUBBLE_LABEL_BUDGET) break;
-            if (!inView(n.x, n.y, 0)) continue;
-            let text = n.name || "";
-            while (text.length > 3 && ctx.measureText(text + "…").width * k > maxPx) text = text.slice(0, -1);
-            if (text !== n.name) text = text.replace(/\s+$/, "") + "…";
-            ctx.fillText(text, n.x, n.y);
+            if (n._packedR * k < BUBBLE_LABEL_PX || !inView(n.x, n.y, 0)) continue;
+            ctx.fillText(fitName(n.name || "", n._packedR * k * 1.7, fontPx), n.x, n.y);
             drawn++;
         }
     }
@@ -2152,7 +2284,7 @@ const R_CONFIDENCE = 0.8;
 const R_PER_SQRT_NEIGHBOUR = 0.45;
 const R_NEIGHBOURS_CAP = 2500;
 function nodeRadius(d) {
-    if (d._packed) return d._packedR;   // a member inside an open bubble: one size for all (owner 2026-11-25)
+    if (d._packed) return d._packedR;   // a member inside an open bubble: its packed size (owner 2026-12-01)
     return sizeScale * baseRadius(d);
 }
 // A node's size relative to the others, in layout units at scale 1: bigger means more connected.
@@ -2312,7 +2444,7 @@ function animateZoomToFocus() {
     if (!focusSet) return;
     const focusNodes = visibleNodes.filter(n => focusSet.has(n.id));
     const t = transformForNodes(focusNodes, 80);
-    if (t) d3.select(canvas).transition().duration(400).call(currentZoom.transform, t);
+    if (t) d3.select(canvas).transition().ease(CAMERA_EASE).duration(400).call(currentZoom.transform, t);
 }
 
 // ---------- Search highlight + focus-on-node (no ego mode) ----------
@@ -2363,7 +2495,7 @@ function revealNode(id) {
         const seq = ++revealSeq;
         const release = () => { if (seq === revealSeq) revealing = false; };
         revealing = true;
-        d3.select(canvas).transition().duration(450).call(currentZoom.transform, t)
+        d3.select(canvas).transition().ease(CAMERA_EASE).duration(450).call(currentZoom.transform, t)
             .on("end", () => { release(); if (!revealing && selectedNodeId) ensureVisible(selectedNodeId, true); })
             .on("interrupt cancel", release);
     } else {
@@ -2385,13 +2517,13 @@ function revealPacked(id) {
     const n = packedNode(id);
     if (!n) return false;
     const k = Math.min(currentZoom ? currentZoom.scaleExtent()[1] : MAX_ZOOM,
-                       Math.max(openLayout.fitK, (BUBBLE_LABEL_PX * 1.2) / openLayout.leafR));
+                       Math.max(openLayout.fitK, (BUBBLE_LABEL_PX * 1.2) / n._packedR));
     const t = d3.zoomIdentity.translate(width / 2, height / 2).scale(k).translate(-n.x, -n.y);
     if (currentZoom) {
         const seq = ++revealSeq;
         const release = () => { if (seq === revealSeq) revealing = false; };
         revealing = true;
-        d3.select(canvas).transition().duration(reducedMotion() ? 0 : 450).call(currentZoom.transform, t)
+        d3.select(canvas).transition().ease(CAMERA_EASE).duration(reducedMotion() ? 0 : 450).call(currentZoom.transform, t)
             .on("end", release).on("interrupt cancel", release);
     } else {
         transform = t;
@@ -2407,7 +2539,7 @@ function focusOnNode(id) {
         .translate(width / 2, height / 2)
         .scale(Math.max(transform.k, 1.6))
         .translate(-n.x, -n.y);
-    d3.select(canvas).transition().duration(400).call(currentZoom.transform, t);
+    d3.select(canvas).transition().ease(CAMERA_EASE).duration(400).call(currentZoom.transform, t);
     scheduleRedraw();
 }
 
@@ -2512,11 +2644,16 @@ function draw() {
     // the structure (fans round a hub, threads between clusters), so the fit view no longer drops all but the hubs'
     // links. A coloured (context) link is fainter than a neutral one: its hue is bright. Its width follows the dots
     // (`linkStroke`, proportion pass): always well under the smallest dot; a lit link is LINK_LIT_PT.
+    // 2026-12-01 (graph zoom): only what can reach the screen is drawn. A link with both ends past the same edge of the
+    // view, or a dot wholly outside it, is skipped; at the fit zoom that is nothing, zoomed in it is most of the graph.
+    const view = viewWorld(VIEW_CULL_PAD_PT);
     const buckets = new Map();
     for (const l of drawLinks) {
         const src = l.source;
         const tgt = l.target;
         if (typeof src !== "object" || typeof tgt !== "object") continue;
+        if ((src.x < view.x0 && tgt.x < view.x0) || (src.x > view.x1 && tgt.x > view.x1) ||
+            (src.y < view.y0 && tgt.y < view.y0) || (src.y > view.y1 && tgt.y > view.y1)) continue;
 
         let alpha = l.context ? LINK_ALPHA_CONTEXT : LINK_ALPHA;
         let lit = false;
@@ -2557,6 +2694,7 @@ function draw() {
     // ---- Nodes ----
     for (const n of visibleNodes) {
         const r = nodeRadius(n);
+        if (n.x + r < view.x0 || n.x - r > view.x1 || n.y + r < view.y0 || n.y - r > view.y1) continue;
         const isFacet = nodeIsFacet(n);
         // §2c: facet sub-nodes fill with their context color instead of the
         // type color, so the engineering/family satellites read as contexts.
@@ -2782,6 +2920,70 @@ function reportHover() {
 // importance and greedily cull screen-space collisions so nothing overlaps.
 // The hovered node itself gets its prominent plate from drawHoverLabel; this
 // pass labels everything ELSE in scope.
+// ---- Per-frame helpers for the label passes (2026-12-01, graph zoom: every frame of a zoom runs them) ----
+
+const LABEL_FAMILY = "-apple-system, 'SF Pro Text', system-ui, sans-serif";
+function labelFont(px) { return `${px}px ${LABEL_FAMILY}`; }
+
+// A label's width at `px`, from one measurement per distinct text at a reference size (text width scales with the
+// font size). Only the label passes' overlap checks read it; the text itself is drawn by the canvas at its real size.
+const LABEL_MEASURE_PX = 100;
+const labelWidths = new Map();
+function labelWidth(text, px) {
+    let w = labelWidths.get(text);
+    if (w === undefined) {
+        const font = ctx.font;
+        ctx.font = labelFont(LABEL_MEASURE_PX);
+        w = ctx.measureText(text).width / LABEL_MEASURE_PX;
+        ctx.font = font;
+        if (labelWidths.size > 20000) labelWidths.clear();
+        labelWidths.set(text, w);
+    }
+    return w * px;
+}
+
+// The world rectangle on screen, grown by `padPx` screen points on every side.
+function viewWorld(padPx) {
+    const k = transform.k;
+    return { x0: (-padPx - transform.x) / k, y0: (-padPx - transform.y) / k,
+             x1: (width + padPx - transform.x) / k, y1: (height + padPx - transform.y) / k };
+}
+
+// Rectangles bucketed on a uniform grid, so "does this overlap anything placed?" reads a few cells, not every rect.
+class RectGrid {
+    constructor(cell) { this.cell = cell; this.cells = new Map(); }
+    _each(x0, y0, x1, y1, fn) {
+        const c = this.cell;
+        const i0 = Math.floor(x0 / c), i1 = Math.floor(x1 / c), j0 = Math.floor(y0 / c), j1 = Math.floor(y1 / c);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (fn(i * 73856093 ^ j * 19349663) === false) return false;
+        return true;
+    }
+    hits(x0, y0, x1, y1, skip) {
+        return !this._each(x0, y0, x1, y1, (key) => {
+            const list = this.cells.get(key);
+            if (!list) return true;
+            for (const r of list) {
+                if (r[4] !== undefined && r[4] === skip) continue;
+                if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false;
+            }
+            return true;
+        });
+    }
+    add(x0, y0, x1, y1, tag) {
+        const r = [x0, y0, x1, y1, tag];
+        this._each(x0, y0, x1, y1, (key) => {
+            const list = this.cells.get(key);
+            if (list) list.push(r); else this.cells.set(key, [r]);
+        });
+    }
+    // Add the rect when it overlaps nothing placed; false when it would.
+    place(x0, y0, x1, y1) {
+        if (this.hits(x0, y0, x1, y1)) return false;
+        this.add(x0, y0, x1, y1);
+        return true;
+    }
+}
+
 function drawNodeLabels(hoverActive, neighbors, focusActive) {
     const k = transform.k;
     // A hovered hub can have hundreds of neighbors; cap to the top handful so
@@ -2872,39 +3074,36 @@ function drawAmbientLabels() {
     if (!candidates.length) return;
     candidates.sort((a, b) => b[0] - a[0]);
     const fontSize = 11 / k;
-    ctx.font = `${fontSize}px -apple-system, 'SF Pro Text', system-ui, sans-serif`;
+    ctx.font = labelFont(fontSize);
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.shadowColor = PALETTE.labelShadow;
     ctx.shadowBlur = 3 / k;
     ctx.fillStyle = PALETTE.label;
-    const placed = [];
     // A name is never printed over another page's dot (the dots on screen, in screen px): the label would read as that
-    // page's. It waits for a zoom where the two have moved apart.
-    const dots = [];
+    // page's. It waits for a zoom where the two have moved apart. Dots and placed names sit on grids (2026-12-01): the
+    // old every-label-against-every-dot scan cost 6-13 ms a frame at the mid zooms.
+    const dots = new RectGrid(40);
     for (const m of visibleNodes) {
         if (m.x == null || nodeIsFacet(m)) continue;
         const dx = m.x * k + transform.x, dy = m.y * k + transform.y;
         if (dx < -100 || dx > width + 100 || dy < -20 || dy > height + 20) continue;
-        dots.push([m, dx, dy, nodeRadius(m) * k]);
+        const dr = nodeRadius(m) * k;
+        dots.add(dx - dr, dy - dr, dx + dr, dy + dr, m);
     }
+    const placed = new RectGrid(40);
     let drawn = 0;
     for (const [r, n] of candidates) {
         if (drawn >= LABEL_BUDGET) break;
-        const w = ctx.measureText(labelText(n)).width * k;
+        const text = labelText(n);
+        const w = labelWidth(text, 11);
         const sx = n.x * k + transform.x;
         const sy = (n.y + r) * k + transform.y + 3;
-        const rect = { x: sx - w / 2 - 2, y: sy - 1, w: w + 4, h: 15 };
-        let collides = dots.some(([m, dx, dy, dr]) => m !== n &&
-            dx + dr > rect.x && dx - dr < rect.x + rect.w && dy + dr > rect.y && dy - dr < rect.y + rect.h);
-        for (const p of placed) {
-            if (rect.x < p.x + p.w && rect.x + rect.w > p.x && rect.y < p.y + p.h && rect.y + rect.h > p.y) { collides = true; break; }
-        }
-        if (collides) continue;
-        placed.push(rect);
+        const x0 = sx - w / 2 - 2, y0 = sy - 1, x1 = x0 + w + 4, y1 = y0 + 15;
+        if (dots.hits(x0, y0, x1, y1, n) || !placed.place(x0, y0, x1, y1)) continue;
         drawn++;
         ctx.globalAlpha = 0.85 * labelFade(baseRadius(n) * k) * Math.min(1, (STATUS_ALPHA[n.status] ?? 0.92) + 0.2);
-        ctx.fillText(labelText(n), n.x, n.y + r + 3 / k);
+        ctx.fillText(text, n.x, n.y + r + 3 / k);
     }
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
@@ -2913,23 +3112,28 @@ function drawAmbientLabels() {
 // Edge labels at link midpoints with a small background plate (reuses the
 // hover-plate style). Default alpha is low; edges touching the hovered node
 // or inside the focus neighborhood get full strength.
+const EDGE_LABEL_BUDGET = 150;      // most edge labels one frame prints (2026-12-01: an unbounded pass was ~1 s a frame)
 function drawEdgeLabels(focusActive) {
     const k = transform.k;
     const fontSize = 9 / k;
-    ctx.font = `${fontSize}px -apple-system, 'SF Pro Text', system-ui, sans-serif`;
+    ctx.font = labelFont(fontSize);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     // Collect first, then draw greedily: the edges touching the hovered node win their place, then the focus
     // neighbourhood, then the rest; a label whose plate would overlap one already placed is left out, so two labels
     // never print over each other (parallel edges share a midpoint, a hub's edges crowd one). Hovering a node brings
-    // its own back.
+    // its own back. Only a midpoint on screen is a candidate (2026-12-01, graph zoom): the owner's bank has ~41k links,
+    // and measuring and sorting every one of them each frame was what made zooming in stutter.
+    const v = viewWorld(0);
     const cands = [];
     for (const l of visibleLinks) {
         const src = l.source;
         const tgt = l.target;
         if (typeof src !== "object" || typeof tgt !== "object") continue;
         if (!l.label) continue;
+        const mx = (src.x + tgt.x) / 2, my = (src.y + tgt.y) / 2;
+        if (mx < v.x0 || mx > v.x1 || my < v.y0 || my > v.y1) continue;
 
         const inFocus = focusActive && focusSet.has(src.id) && focusSet.has(tgt.id);
         if (focusActive && !inFocus) continue;     // focus mode: only label the scope
@@ -2937,23 +3141,24 @@ function drawEdgeLabels(focusActive) {
         const touchesHover = hoveredNode &&
             (src.id === hoveredNode.id || tgt.id === hoveredNode.id);
         const rank = touchesHover ? 0 : inFocus ? 1 : 2;
-        cands.push({ l, src, tgt, rank, alpha: (touchesHover || inFocus) ? 0.85 : 0.3 });
+        cands.push({ l, mx, my, rank, alpha: (touchesHover || inFocus) ? 0.85 : 0.3 });
     }
     cands.sort((a, b) => a.rank - b.rank);
 
-    const placed = [];
+    const placed = new RectGrid(24 / k);
     const gap = 2 / k;
     const padX = 3 / k;
     const padY = 2 / k;
     const boxH = fontSize + padY * 2;
+    let drawn = 0;
     for (const c of cands) {
-        const mx = (c.src.x + c.tgt.x) / 2;
-        const my = (c.src.y + c.tgt.y) / 2;
-        const boxW = ctx.measureText(c.l.label).width + padX * 2;
+        if (drawn >= EDGE_LABEL_BUDGET) break;
+        const { mx, my } = c;
+        const boxW = labelWidth(c.l.label, fontSize) + padX * 2;
         const x0 = mx - boxW / 2 - gap, x1 = mx + boxW / 2 + gap;
         const y0 = my - boxH / 2 - gap, y1 = my + boxH / 2 + gap;
-        if (placed.some(b => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1])) continue;
-        placed.push([x0, y0, x1, y1]);
+        if (!placed.place(x0, y0, x1, y1)) continue;
+        drawn++;
 
         ctx.globalAlpha = c.alpha * 0.7;
         ctx.fillStyle = PALETTE.plate;

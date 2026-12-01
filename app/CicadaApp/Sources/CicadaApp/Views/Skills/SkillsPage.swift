@@ -1,18 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// The Skills page (owner 2026-10-15, third take) — a rail page at ⌘4 (DR-22). One plain table: the skill (its name and
-/// one muted line), the agents that have it (one pull-down that ticks agents on and off), and one quiet word of status;
-/// details in a side column when a row is selected; an agent's request as one line above the table. The top row is
-/// every other page's (owner 2026-10-20): the tabs Installed · Discover · Drafts in the eyebrow row (DR-25, DR-45),
-/// then Check for updates and a labelled *Add a skill* (DR-75, ⌘N) that opens the Add sheet. No pictures on rows.
-/// Applies DR-22, DR-25, DR-37, DR-40, DR-41, DR-43 (never blank over good data), DR-44, DR-45, DR-47, DR-48, DR-59,
-/// DR-75. G201 slice (a) (TODO ruling 35, 2026-10-22): a Kind column (one word, a pull-down to correct it — DR-40's
-/// `TextButton`, as the Agents cell), Claude Code's plugins as their own read-only group under the table (DR-20/DR-47
-/// `SectionLabel`, DR-48 rows, DR-21 counts), and one weight line above it — DR-59's dated exception for an estimated
-/// token count, said as an estimate with its basis on hover.
+/// The Skills page — a rail page at ⌘4 (DR-22). Managing skills, the owner's fourth take (2026-12-01): "actual good
+/// design and easy management". One list: each skill's name and one muted line, the agents that have it as their
+/// overlapping marks (the Agents page's own, DR-52), and a status cell that speaks only when there is something to do
+/// (Update, Refresh, Updating…, Updated). The list is ordered by real use — the skills agents load most on top, the
+/// ones not loaded in a month under *Not used lately* — with no counter anywhere. A skill opens beside the list: which
+/// agents have it (a switch each), Update, Show in Finder, Archive, and its whole SKILL.md drawn by the app's one
+/// markdown renderer. Archive takes a skill out of every agent and keeps every copy; the Archived tab puts it back.
+/// Suggestions live in *Add a skill*; an agent's drafts sit on top of the list while they wait. Claude Code's plugins
+/// fold under the list, read-only.
+/// Applies DR-22, DR-25, DR-27, DR-28, DR-38, DR-40, DR-43, DR-45, DR-47, DR-48, DR-50, DR-52, DR-58, DR-60, DR-75.
 ///
-/// The app decides nothing: the backend reads the folders, checks upstream and writes every file
+/// The app decides nothing: the backend reads the folders, the usage record and upstream, and writes every file
 /// (`api/services/skill_store.py`); a click here is one route (`SkillsPageModel`).
 struct SkillsPage: View {
     @State private var model = SkillsPageModel()
@@ -58,10 +58,10 @@ struct SkillsPage: View {
     }
 }
 
-/// Installed is the page's own view (`nil`, DR-45's "All"); Discover and Drafts are the other two.
-enum SkillsTab: Hashable { case discover, drafts }
+/// Installed is the page's own view (`nil`, DR-45's "All"); Archived shows once something is archived.
+enum SkillsTab: Hashable { case archived }
 
-/// What the Add sheet opens with: the header field's text, or an agent's request to review.
+/// What the Add sheet opens with: empty, or an agent's request to review.
 struct SkillAddInput: Identifiable {
     let id = UUID()
     let source: String
@@ -69,12 +69,16 @@ struct SkillAddInput: Identifiable {
     let agents: [String]
 }
 
-/// The page, pure over the model's state. Round 2 of the consistency pass (2026-10-20): the table and a skill's details
-/// sit on the shared progressive columns (§5.3) like Sources and Projects — the table full width with nothing open; a
-/// skill opens the triage list (two-line rows) beside its detail, which takes the rest; the Reader, when something
-/// opens it, is the third column, and DR-27 hides the list before the detail or the Reader drop below their floors
-/// ("‹ N skills" brings it back). ↑/↓ move the open skill, ⏎ steps into it, Esc closes the rightmost (DR-28, DR-68).
-/// The top row is every other page's since 2026-10-20 (owner): the tabs in the eyebrow row, then the page's actions.
+/// The list split by use (owner 2026-12-01): the backend sends the order; the page only draws the break.
+enum SkillGroups {
+    static func split(_ skills: [InstalledSkill]) -> (inUse: [InstalledSkill], quiet: [InstalledSkill]) {
+        (skills.filter(\.usage.inUse), skills.filter { !$0.usage.inUse })
+    }
+}
+
+/// The page, pure over the model's state, on the shared progressive columns (§5.3) like Sources and Projects: the list
+/// full width with nothing open; a skill opens the triage list beside its detail; the Reader is the third column and
+/// DR-27 hides the list first ("‹ N skills"). ↑/↓ move the open skill, ⏎ steps in, Esc closes the rightmost.
 struct SkillsPageView: View {
     let model: SkillsPageModel
     @Binding var tab: SkillsTab?
@@ -88,6 +92,7 @@ struct SkillsPageView: View {
     @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: ListFocus?
+    @State private var pluginsOpen = false
 
     private var data: SkillsPageData? { model.data }
     private var selectedSkill: InstalledSkill? {
@@ -107,20 +112,16 @@ struct SkillsPageView: View {
                 .focused($focus, equals: .list)
         } detail: { plan in
             if let skill = open {
-                SkillDetailColumn(skill: skill, busy: model.busy.contains(skill.name),
+                SkillDetailColumn(skill: skill, model: model,
                                   backLabel: plan.listHidden ? Copy.Skills.skillsBack(data?.installed.count ?? 0) : nil,
                                   onShowList: { showList() },
                                   onClose: { close() },
-                                  onUpdate: { Task { await model.update(skill.name) } },
-                                  onRefresh: { Task { await model.refresh(skill.name) } },
-                                  onRemove: {
+                                  onArchive: {
                                       Instant.run { selected = nil }
-                                      Task { await model.remove(skill.name) }
+                                      Task { await model.archive(skill.name) }
                                   })
                     .id(skill.name)
                     .columnEdge()   // DR-11: the one permitted rule, from the theme
-                    // After ⏎ the detail holds the keys: ↑/↓ still swap the skill in place, Esc closes the rightmost
-                    // (DR-28, DR-68); ⏎ here steps nowhere further.
                     .listKeys(move: { move($0) }, enter: { false }, escape: { escape() })
                     .focused($focus, equals: .detail)
             }
@@ -129,18 +130,18 @@ struct SkillsPageView: View {
         }
     }
 
-    /// The top row (owner 2026-10-20: "align the top row with every other page"): the tabs in the eyebrow row, Check
-    /// for updates, and *Add a skill* (DR-75, ⌘N), which opens the Add sheet; then an agent's requests, a message and
-    /// running jobs.
+    /// The top row: Installed (and Archived once anything is), Check for updates, *Add a skill* (DR-75, ⌘N); then an
+    /// agent's requests and a message.
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             EyebrowRow(eyebrow: Copy.Skills.page) {
                 HStack(spacing: CicadaTheme.spacingSM) {
-                    TextTabs(tabs: [TextTab(id: nil, label: Copy.Skills.installed, count: data?.installed.count),
-                                    TextTab(id: .discover, label: Copy.Skills.discover, count: nil),
-                                    TextTab(id: .drafts, label: Copy.Skills.drafts,
-                                            count: (data?.drafts.count ?? 0) == 0 ? nil : data?.drafts.count)],
-                             selection: $tab)
+                    if !(data?.archived.isEmpty ?? true) || tab == .archived {
+                        TextTabs(tabs: [TextTab(id: nil, label: Copy.Skills.installed, count: data?.installed.count),
+                                        TextTab(id: .archived, label: Copy.Skills.archived,
+                                                count: data?.archived.count)],
+                                 selection: $tab)
+                    }
                     IconButton(systemName: "arrow.clockwise", help: Copy.Skills.checkHelp,
                                accessibilityLabel: Copy.Skills.check) { Task { await model.checkNow() } }
                         .disabled(model.checking)
@@ -162,7 +163,8 @@ struct SkillsPageView: View {
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                     .padding(.horizontal, CicadaTheme.spacingGutter).padding(.bottom, CicadaTheme.spacingSM)
             }
-            ForEach(model.jobs) { job in
+            // An install's progress; an update's shows on its own row.
+            ForEach(model.jobs.filter { $0.kind != "update" }) { job in
                 HStack(spacing: CicadaTheme.spacingSM) {
                     ProgressView().controlSize(.small)
                     Text(Copy.Skills.jobRunning(job.step ?? job.label))
@@ -175,8 +177,7 @@ struct SkillsPageView: View {
 
     // MARK: Paths (R-DL8, DR-28, DR-60)
 
-    /// A click from the table opens the columns on their curve; a swap, and every key, is instant (DR-60). A Reader
-    /// the old skill had open closes with it (DR-29).
+    /// A click from the list opens the columns on their curve; a swap, and every key, is instant (DR-60).
     private func select(_ name: String) {
         let change = {
             selected = selected == name ? nil : name
@@ -242,8 +243,7 @@ struct SkillsPageView: View {
                 Group {
                     switch tab {
                     case nil: installed(data, style: plan.listStyle)
-                    case .discover?: discover(data)
-                    case .drafts?: drafts(data)
+                    case .archived?: archived(data)
                     }
                 }
                 .padding(plan.listStyle == .wide ? EdgeInsets(top: 0, leading: CicadaTheme.spacingGutter,
@@ -254,165 +254,142 @@ struct SkillsPageView: View {
         }
     }
 
-    // MARK: Installed: the table, or the list beside a skill
+    // MARK: Installed
 
     @ViewBuilder
     private func installed(_ data: SkillsPageData, style: ColumnPlan.ListStyle) -> some View {
-        if data.installed.isEmpty && data.plugins.isEmpty {
-            // DR-50 — the one empty state, with the rail's glyph (2026-10-22), like Graph, Inbox and Projects.
+        let groups = SkillGroups.split(data.installed)
+        if data.installed.isEmpty && data.plugins.isEmpty && data.drafts.isEmpty {
+            // DR-50 — the one empty state, with the rail's glyph.
             EmptyStateView(systemImage: "puzzlepiece.extension", title: Copy.Skills.emptyInstalledTitle,
                            message: Copy.Skills.emptyInstalledMessage)
         } else if style == .wide {
             VStack(alignment: .leading, spacing: 0) {
-                if let line = SkillPluginWords.weight(data.weight) {
-                    Text(line).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                        .monospacedDigit().lineLimit(1).help(Copy.Skills.weightHelp)
+                if !data.drafts.isEmpty {
+                    SectionLabel(Copy.Skills.fromYourAgents)
                         .padding(.horizontal, CicadaTheme.spacingSM).padding(.bottom, CicadaTheme.spacingXS)
+                    ForEach(data.drafts) { draft in
+                        DraftSkillRow(draft: draft, busy: model.busy.contains(draft.name), onRead: { onRead(draft) },
+                                      onPublish: { onPublish(draft) },
+                                      onDiscard: { Task { await model.discard(draft.name) } })
+                    }
+                    Color.clear.frame(height: CicadaTheme.spacingLG)
                 }
-                SkillsTableHeader()
-                ForEach(data.installed) { skill in
-                    Divider().overlay(CicadaTheme.border)
-                    SkillTableRow(skill: skill, selected: skill.name == selected,
-                                  busy: model.busy.contains(skill.name),
-                                  onSelect: { select(skill.name) },
-                                  onToggle: { agent in Task { await model.toggle(skill, agent: agent) } },
-                                  onUpdate: { Task { await model.update(skill.name) } },
-                                  onRefresh: { Task { await model.refresh(skill.name) } },
-                                  onKind: { choice in Task { await model.setKind(skill.kind, to: choice) } })
+                ForEach(groups.inUse) { skill in tableRow(skill) }
+                if !groups.quiet.isEmpty {
+                    SectionLabel(Copy.Skills.notUsedLately)
+                        .padding(.horizontal, CicadaTheme.spacingSM)
+                        .padding(.top, groups.inUse.isEmpty ? 0 : CicadaTheme.spacingLG)
+                        .padding(.bottom, CicadaTheme.spacingXS)
+                    ForEach(groups.quiet) { skill in tableRow(skill) }
                 }
                 if !data.plugins.isEmpty {
-                    SkillPluginsGroup(plugins: data.plugins, busy: model.busy) { kind, choice in
-                        Task { await model.setKind(kind, to: choice) }
-                    }
-                    .padding(.top, CicadaTheme.spacingLG)
+                    SkillPluginsGroup(plugins: data.plugins, open: $pluginsOpen)
+                        .padding(.top, CicadaTheme.spacingLG)
                 }
             }
         } else {
-            // §5.3 STATE 1/2 — beside a skill the table narrows to the list pages' rows: the name and its one line
-            // (titles only beside the Reader), at the shared heights and fill (DR-34, DR-48).
+            // §5.3 — beside a skill the list narrows to the list pages' rows (DR-34, DR-48), the same break kept.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(data.installed) { skill in
-                    SkillListRow(skill: skill, style: style, selected: skill.name == selected) { select(skill.name) }
+                ForEach(groups.inUse) { skill in listRow(skill, style: style) }
+                if !groups.quiet.isEmpty {
+                    SectionLabel(Copy.Skills.notUsedLately)
+                        .padding(.horizontal, CicadaTheme.spacingSM)
+                        .padding(.top, groups.inUse.isEmpty ? 0 : CicadaTheme.spacingMD)
+                        .padding(.bottom, CicadaTheme.spacingXS)
+                    ForEach(groups.quiet) { skill in listRow(skill, style: style) }
                 }
             }
         }
     }
 
-    // MARK: Discover and Drafts
-
-    private func discover(_ data: SkillsPageData) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(data.suggested.enumerated()), id: \.element.id) { index, item in
-                if index > 0 { Divider().overlay(CicadaTheme.border) }
-                SuggestedSkillRow(skill: item, uv: data.uv, busy: model.busy.contains(item.id)) {
-                    Task { await model.installSuggested(item.id, agents: []) }
-                }
-            }
-        }
+    private func tableRow(_ skill: InstalledSkill) -> some View {
+        SkillTableRow(skill: skill, selected: skill.name == selected,
+                      busy: model.busy.contains(skill.name),
+                      updating: model.updating(skill.name),
+                      justUpdated: model.updated.contains(skill.name),
+                      onSelect: { select(skill.name) },
+                      onToggle: { agent in Task { await model.toggle(skill, agent: agent) } },
+                      onUpdate: { Task { await model.update(skill.name) } },
+                      onRefresh: { Task { await model.refresh(skill.name) } })
     }
+
+    private func listRow(_ skill: InstalledSkill, style: ColumnPlan.ListStyle) -> some View {
+        SkillListRow(skill: skill, style: style, selected: skill.name == selected) { select(skill.name) }
+    }
+
+    // MARK: Archived
 
     @ViewBuilder
-    private func drafts(_ data: SkillsPageData) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if data.drafts.isEmpty {
-                Text(Copy.Skills.madeEmpty).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                    .padding(.vertical, CicadaTheme.spacingSM)
-            }
-            ForEach(data.drafts) { draft in
-                DraftSkillRow(draft: draft, busy: model.busy.contains(draft.name), onRead: { onRead(draft) },
-                              onPublish: { onPublish(draft) },
-                              onDiscard: { Task { await model.discard(draft.name) } },
-                              onKind: { choice in Task { await model.setKind(draft.kind, to: choice) } })
-                Divider().overlay(CicadaTheme.border)
-            }
-            if !data.noticed.isEmpty {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    SectionLabel(Copy.Skills.noticedTitle)
-                    Text(Copy.Skills.noticedLine).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                    ForEach(data.noticed) { item in
-                        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                            Text(item.name).font(CicadaTheme.bodyFont)
-                            Text(item.description).font(CicadaTheme.metaFont)
-                                .foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
-                            Spacer(minLength: CicadaTheme.spacingSM)
-                            SkillKindMenu(kind: item.kind, busy: model.busy.contains(item.kind.key)) { choice in
-                                Task { await model.setKind(item.kind, to: choice) }
-                            }
-                            Tag(text: Copy.Skills.noticedState(item.state, item.conversations))
-                        }
+    private func archived(_ data: SkillsPageData) -> some View {
+        if data.archived.isEmpty {
+            Text(Copy.Skills.archivedEmpty).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                .padding(.horizontal, CicadaTheme.spacingSM).padding(.vertical, CicadaTheme.spacingSM)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(data.archived) { item in
+                    ArchivedSkillRow(item: item, busy: model.busy.contains(item.id)) {
+                        Task { await model.restore(item) }
                     }
                 }
-                .padding(.vertical, CicadaTheme.spacingMD)
             }
         }
     }
 }
 
-// MARK: - The table
+// MARK: - The list
 
 enum SkillsTableLayout {
-    static let agentsWidth: CGFloat = 220
-    static let kindWidth: CGFloat = 100
-    static let statusWidth: CGFloat = 120
+    static let agentsWidth: CGFloat = 132
+    static let statusWidth: CGFloat = 104
 }
 
-struct SkillsTableHeader: View {
-    var body: some View {
-        HStack(spacing: CicadaTheme.spacingMD) {
-            SectionLabel(Copy.Skills.skillColumn).frame(maxWidth: .infinity, alignment: .leading)
-            SectionLabel(Copy.Skills.agentsColumn)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.agentsWidth), alignment: .leading)
-            SectionLabel(Copy.Skills.kindColumn)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.kindWidth), alignment: .leading)
-            SectionLabel(Copy.Skills.statusColumn)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), alignment: .leading)
-        }
-        .padding(.vertical, CicadaTheme.spacingSM)
-        .padding(.horizontal, CicadaTheme.spacingSM)
-    }
-}
-
-/// One skill: its name and one muted line, the agents pull-down, one word of status. A click selects it (details in
-/// the detail column); DR-48: the shared row fill (`rowHover`), never a lift.
+/// One skill: its name and one muted line, the agents that have it as overlapping marks (a click lets the person
+/// give or take it away), and a status that speaks only when there is something to do. DR-48: the shared row fill.
 struct SkillTableRow: View {
     let skill: InstalledSkill
     let selected: Bool
     let busy: Bool
+    var updating = false
+    var justUpdated = false
     var onSelect: () -> Void = {}
     var onToggle: (SkillAgentState) -> Void = { _ in }
     var onUpdate: () -> Void = {}
     var onRefresh: () -> Void = {}
-    var onKind: (String) -> Void = { _ in }
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(skill.name).font(CicadaTheme.rowFont).lineLimit(1)
-                Text(skill.description).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(skill.name).font(CicadaTheme.rowFont).lineLimit(1)
+                        .foregroundStyle(skill.usage.inUse ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
+                    if !skill.description.isEmpty {
+                        Text(skill.description).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onSelect)
+            .buttonStyle(.cicadaPlain)
+            .accessibilityLabel(skill.name)
             SkillAgentsPullDown(agents: skill.agents, busy: busy, onToggle: onToggle)
                 .frame(width: CicadaTheme.scaled(SkillsTableLayout.agentsWidth), alignment: .leading)
-            SkillKindMenu(kind: skill.kind, busy: busy, onChoose: onKind)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.kindWidth), alignment: .leading)
-            SkillStatusCell(skill: skill, onUpdate: onUpdate, onRefresh: onRefresh)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), alignment: .leading)
+            SkillStatusCell(skill: skill, updating: updating, justUpdated: justUpdated, onUpdate: onUpdate,
+                            onRefresh: onRefresh)
+                .frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), alignment: .trailing)
         }
         .padding(.vertical, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingSM)
         .rowHover($hovering, selected: selected)
-        .opacity(busy ? NeutralButton.disabledOpacity : 1)
+        .opacity(busy && !updating ? NeutralButton.disabledOpacity : 1)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
-/// A skill in the narrowed list beside its detail (§5.3): its name, and its one line in the triage column (a titles-only
-/// column beside the Reader drops it). The list pages' row surface: one height per role, the shared fill (DR-34, DR-48).
+/// A skill in the narrowed list beside its detail (§5.3): its name, and its one line in the triage column.
 struct SkillListRow: View {
     let skill: InstalledSkill
     let style: ColumnPlan.ListStyle
@@ -424,7 +401,7 @@ struct SkillListRow: View {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(RowMetrics.twoLineGap)) {
                 Text(skill.name)
                     .font(CicadaTheme.rowFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .foregroundStyle(skill.usage.inUse ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
                     .lineLimit(1)
                 if style == .triage, !skill.description.isEmpty {
                     Text(skill.description)
@@ -441,8 +418,50 @@ struct SkillListRow: View {
     }
 }
 
-/// "Claude Code, Codex +1 ▾" — a pull-down of every agent installed on this Mac: tick to give it the skill, untick to
-/// take it away; an agent that reads another's folder shows a hollow tick and "through Claude Code".
+/// The agents that have a skill as their own marks, overlapping (owner 2026-12-01: "the agents should be logos"). An
+/// agent that reads it from another agent's folder is drawn too, fainter. Their names are the hover text, since the
+/// marks carry no label.
+struct AgentMarkStack: View {
+    let agents: [SkillAgentState]
+    var size: CGFloat = 18
+
+    var body: some View {
+        let shown = agents.filter { $0.state != "off" }
+        HStack(spacing: -CicadaTheme.scaled(size * 0.3)) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, agent in
+                SkillAgentMark(id: agent.id, label: agent.label, size: size)
+                    .padding(CicadaTheme.scaled(1.5))
+                    .background(CicadaTheme.shape(CicadaTheme.scaled(size * 0.3)).fill(CicadaTheme.bgBase))
+                    .opacity(agent.state == "through" ? 0.55 : 1)
+                    .zIndex(Double(shown.count - index))
+            }
+        }
+        .help(shown.map(\.label).joined(separator: ", "))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shown.map(\.label).joined(separator: ", "))
+    }
+}
+
+/// One agent's mark by its id, the Agents page's (`AgentMark`); an agent the catalog doesn't know gets its initial.
+struct SkillAgentMark: View {
+    let id: String
+    let label: String
+    var size: CGFloat = 18
+
+    var body: some View {
+        if let entry = AgentCatalog.entry(for: id) {
+            AgentMark(entry: entry, size: size)
+        } else {
+            Text(String(label.prefix(1)))
+                .font(CicadaTheme.font(size: size * 0.55, weight: .semibold))
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .frame(width: CicadaTheme.scaled(size), height: CicadaTheme.scaled(size))
+                .background(CicadaTheme.shape(CicadaTheme.scaled(size * 0.22)).fill(CicadaTheme.surface))
+        }
+    }
+}
+
+/// The marks, and a click on them opens the agents to tick: give the skill to one, or take it away.
 struct SkillAgentsPullDown: View {
     let agents: [SkillAgentState]
     let busy: Bool
@@ -450,42 +469,61 @@ struct SkillAgentsPullDown: View {
     @State private var open = false
 
     var body: some View {
-        TextButton(title: SkillAgentWords.summary(agents) + " ▾", inline: true) { open.toggle() }
-            .disabled(busy || agents.isEmpty)
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                    ForEach(agents) { agent in
-                        Button { if agent.canToggle { onToggle(agent) } } label: {
-                            HStack(spacing: CicadaTheme.spacingSM) {
-                                Image(systemName: SkillAgentWords.glyph(agent))
-                                    .font(CicadaTheme.icon(.inline))
-                                    .foregroundStyle(agent.state == "through" ? CicadaTheme.textTertiary
-                                                     : CicadaTheme.textPrimary)
-                                    .frame(width: CicadaTheme.scaled(16))
-                                Text(agent.label).font(CicadaTheme.bodyFont)
-                                if let through = SkillAgentWords.through(agent) {
-                                    Text(through).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                                }
-                                Spacer(minLength: CicadaTheme.spacingSM)
-                            }
-                            .padding(.horizontal, CicadaTheme.spacingSM)
-                            .frame(height: CicadaTheme.scaled(28))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.cicadaPlain)
-                        .disabled(!agent.canToggle)
-                        .help(agent.note ?? Copy.Skills.agentHelp(agent.label, on: agent.isOn))
-                    }
+        Button { open.toggle() } label: {
+            Group {
+                if agents.contains(where: { $0.state != "off" }) {
+                    AgentMarkStack(agents: agents)
+                } else {
+                    Text(Copy.Skills.noAgents).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                 }
-                .padding(CicadaTheme.spacingSM)
-                .frame(minWidth: CicadaTheme.scaled(240))
             }
+            .frame(height: CicadaTheme.scaled(24))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .disabled(busy || agents.isEmpty)
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            SkillAgentSwitches(agents: agents, busy: busy, onToggle: onToggle)
+                .padding(CicadaTheme.spacingSM)
+                .frame(width: CicadaTheme.scaled(260))
+        }
     }
 }
 
-/// The pull-down's words, pure.
+/// One line per agent on this Mac: its mark, its name, and a switch. An agent that already reads the skill from
+/// another agent's folder says so, and its switch rests on.
+struct SkillAgentSwitches: View {
+    let agents: [SkillAgentState]
+    let busy: Bool
+    var onToggle: (SkillAgentState) -> Void = { _ in }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+            ForEach(agents) { agent in
+                HStack(spacing: CicadaTheme.spacingSM) {
+                    SkillAgentMark(id: agent.id, label: agent.label, size: 18)
+                    Text(agent.label).font(CicadaTheme.bodyFont)
+                    if let through = SkillAgentWords.through(agent) {
+                        Text(through).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: CicadaTheme.spacingSM)
+                    Toggle("", isOn: Binding(get: { agent.isOn || agent.state == "through" },
+                                             set: { _ in if agent.canToggle { onToggle(agent) } }))
+                        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                        .disabled(busy || !agent.canToggle)
+                        .accessibilityLabel(agent.label)
+                }
+                .frame(height: CicadaTheme.scaled(30))
+                .help(agent.canToggle ? "" : (agent.note ?? ""))
+            }
+        }
+    }
+}
+
+/// The agents' words, pure.
 enum SkillAgentWords {
-    /// "Claude Code, Codex +1", "Claude Code", or "None".
+    /// "Claude Code, Codex +1", "Claude Code", or "None" (the accessibility summary; the row draws marks).
     static func summary(_ agents: [SkillAgentState]) -> String {
         let on = agents.filter(\.isOn).map(\.label)
         guard !on.isEmpty else { return Copy.Skills.noAgents }
@@ -493,156 +531,198 @@ enum SkillAgentWords {
         return on.count > 2 ? "\(head) +\(on.count - 2)" : head
     }
 
-    static func glyph(_ agent: SkillAgentState) -> String {
-        switch agent.state {
-        case "on": "checkmark.square"
-        case "through": "checkmark.square.dashed"
-        default: "square"
-        }
-    }
-
     /// "through Claude Code" for an agent that sees the skill in another agent's folder.
     static func through(_ agent: SkillAgentState) -> String? {
         guard agent.state == "through", let note = agent.note else { return nil }
-        // The backend's note reads "Has it through Claude Code's folder." — the pull-down keeps the agent's name.
+        // The backend's note reads "Has it through Claude Code's folder." — the switch keeps the agent's name.
         let name = note.replacingOccurrences(of: "Has it through ", with: "")
             .replacingOccurrences(of: "'s folder.", with: "").replacingOccurrences(of: ".", with: "")
-        return "through \(name)"
+        return Copy.Skills.through(name)
     }
 }
 
-/// One quiet word: "Up to date" with a dot, "Local", "⚠ Refresh", or an Update chip whose popover lists the changes
-/// and holds the one Update (the owner: never "Update available" and "What changed" spelled out on the row).
+/// The status says something only when there is something to do (owner 2026-12-01: "the status is shit"): an Update
+/// chip whose popover lists the changes, ⚠ Refresh, "Updating…" while it runs, "Updated" once it has. Up to date,
+/// local and not-yet-checked all say nothing.
 struct SkillStatusCell: View {
     let skill: InstalledSkill
+    var updating = false
+    var justUpdated = false
     var onUpdate: () -> Void = {}
     var onRefresh: () -> Void = {}
     @State private var showChanges = false
 
     var body: some View {
-        switch skill.status {
-        case "update":
-            NeutralButton(title: Copy.Skills.update, size: .compact) { showChanges = true }
-                .popover(isPresented: $showChanges, arrowEdge: .bottom) {
-                    SkillChangesPopover(update: skill.update) {
-                        showChanges = false
-                        onUpdate()
-                    }
-                    .frame(width: CicadaTheme.scaled(360))
-                }
-        case "refresh":
-            TextButton(title: "⚠ " + Copy.Skills.refresh, help: Copy.Skills.refreshHelp, inline: true,
-                       action: onRefresh)
-        case "current":
+        if updating {
             HStack(spacing: CicadaTheme.scaled(6)) {
-                Circle().fill(CicadaTheme.success).frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
-                Text(Copy.Skills.upToDate).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                ProgressView().controlSize(.mini)
+                Text(Copy.Skills.updating).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
             }
-        case "unchecked":
-            Text(Copy.Skills.notChecked).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-        default:
-            Text(Copy.Skills.local).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+        } else {
+            switch skill.status {
+            case "update":
+                NeutralButton(title: Copy.Skills.update, size: .compact) { showChanges = true }
+                    .popover(isPresented: $showChanges, arrowEdge: .bottom) {
+                        SkillChangesPopover(update: skill.update) {
+                            showChanges = false
+                            onUpdate()
+                        }
+                        .frame(width: CicadaTheme.scaled(360))
+                    }
+            case "refresh":
+                TextButton(title: "⚠ " + Copy.Skills.refresh, help: Copy.Skills.refreshHelp, inline: true,
+                           action: onRefresh)
+            default:
+                if justUpdated {
+                    Text(Copy.Skills.updated).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                }
+            }
         }
     }
 }
 
-// MARK: - The side column
+// MARK: - The detail
 
-/// A selected skill: where it comes from, its versions, the tool's state, the Mac permissions in words, the start of
-/// its instructions, and Remove.
+/// A selected skill, managed in place: where it comes from and when it was last used, its actions (Update, Show in
+/// Finder, Archive), which agents have it (a switch each), and its whole instructions drawn by the app's one markdown
+/// renderer.
 struct SkillDetailColumn: View {
     let skill: InstalledSkill
-    let busy: Bool
+    let model: SkillsPageModel
     /// "‹ N skills" when DR-27 hid the list.
     var backLabel: String? = nil
     var onShowList: () -> Void = {}
     var onClose: () -> Void = {}
-    var onUpdate: () -> Void = {}
-    var onRefresh: () -> Void = {}
-    var onRemove: () -> Void = {}
-    @State private var confirmRemove = false
+    var onArchive: () -> Void = {}
+    @State private var confirmArchive = false
+    @State private var showChanges = false
+
+    private var busy: Bool { model.busy.contains(skill.name) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                DetailHeader(title: skill.name, backLabel: backLabel, onShowList: onShowList,
-                             closeHelp: Copy.Skills.closeHelp, onClose: onClose)
-                source
-                if let tool = skill.tool, tool.text == "older" {
-                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                        Label(Copy.Skills.olderLine(tool: tool.version, text: tool.textVersion),
-                              systemImage: "exclamationmark.triangle")
-                            .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                        NeutralButton(title: Copy.Skills.refreshInstructions, size: .compact,
-                                      help: Copy.Skills.refreshHelp, action: onRefresh)
-                    }
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                    DetailHeader(title: skill.name, backLabel: backLabel, onShowList: onShowList,
+                                 closeHelp: Copy.Skills.closeHelp, onClose: onClose)
+                    meta
                 }
-                if skill.status == "update" {
-                    SkillChangesPopover(update: skill.update, onUpdate: onUpdate)
-                        .settingsCardSurface()
+                actions
+                if let tool = skill.tool, tool.text == "older" {
+                    Label(Copy.Skills.olderLine(tool: tool.version, text: tool.textVersion),
+                          systemImage: "exclamationmark.triangle")
+                        .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    if !skill.version.label.isEmpty { fact(Copy.Skills.versionLabel, skill.version.label) }
-                    if let tool = skill.tool, tool.installed {
-                        fact(Copy.Skills.toolLabel, Copy.Skills.toolLine(tool.version, from: tool.from))
+                    SectionLabel(Copy.Skills.agentsSection)
+                    SkillAgentSwitches(agents: skill.agents, busy: busy) { agent in
+                        Task { await model.toggle(skill, agent: agent) }
                     }
-                    if let line = skill.permissions?.line {
-                        fact(Copy.Skills.checkedForCicada, line)
+                }
+                if let line = skill.permissions?.line {
+                    VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                        Text(Copy.Skills.checkedForCicada + " · " + line).font(CicadaTheme.metaFont)
+                            .foregroundStyle(CicadaTheme.textSecondary).fixedSize(horizontal: false, vertical: true)
                         Text(Copy.Skills.otherAppsDiffer).font(CicadaTheme.captionFont)
                             .foregroundStyle(CicadaTheme.textTertiary).fixedSize(horizontal: false, vertical: true)
                     }
-                    // DR-58 — a day in the app's one day grammar ("Yesterday", "Oct 3"), never a raw ISO stamp.
-                    if let day = ISODay(skill.details.installedAt) {
-                        fact(Copy.Skills.installedLabel, RelativeDay.phrase(day, today: .today()))
-                    }
-                    if let licence = skill.details.licence { fact(Copy.Skills.licenceLabel, licence) }
-                    ForEach(skill.details.folders, id: \.path) { folder in
-                        fact(Copy.Skills.foldersLabel,
-                             folder.path + (folder.linked ? " · \(Copy.Skills.linkedFolder)" : ""))
-                    }
                 }
-                if let excerpt = skill.details.excerpt, !excerpt.isEmpty {
-                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                        SectionLabel(Copy.Skills.instructions)
-                        Text(excerpt).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    }
-                }
-                NeutralButton(title: Copy.Skills.removeEllipsis, size: .compact, isDisabled: busy,
-                              help: Copy.Skills.removeHelp) { confirmRemove = true }
-                    .confirmationDialog(Copy.Skills.removeTitle(skill.name), isPresented: $confirmRemove) {
-                        Button(Copy.Skills.remove, role: .destructive, action: onRemove)
-                    } message: {
-                        Text(Copy.Skills.removeHelp)
-                    }
+                Divider().overlay(CicadaTheme.border)
+                instructions
             }
             .padding(.horizontal, CicadaTheme.spacingXL)
             .padding(.bottom, CicadaTheme.spacingXL)
-            // DR-36 — the detail takes the columns' remainder; its text keeps the focus card's measure, as Sources'.
+            // DR-36 — the detail takes the columns' remainder; its text keeps the focus card's measure.
             .frame(maxWidth: CicadaTheme.scaled(ColumnLayout.questionMaxWidth + 64), alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task(id: skill.name) { await model.loadText(skill.name) }
+    }
+
+    /// One line: where it comes from (a link when it has one), its version, when it was last used.
+    private var meta: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            if let url = skill.source.url.flatMap(URL.init(string:)) {
+                Link(skill.source.label + " ↗", destination: url).font(CicadaTheme.metaFont)
+            } else {
+                Text(skill.source.kind == "cicada" ? Copy.Skills.madeByCicada
+                     : (skill.source.kind == "local" ? Copy.Skills.onThisMac : skill.source.label))
+                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            }
+            ForEach(SkillDetailWords.facts(skill), id: \.self) { fact in
+                Text("·").font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                Text(fact).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+            }
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            if model.updating(skill.name) {
+                ProgressView().controlSize(.small)
+                Text(Copy.Skills.updating).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+            } else if skill.status == "update" {
+                NeutralButton(title: Copy.Skills.update, size: .compact, isDisabled: busy) { showChanges = true }
+                    .popover(isPresented: $showChanges, arrowEdge: .bottom) {
+                        SkillChangesPopover(update: skill.update) {
+                            showChanges = false
+                            Task { await model.update(skill.name) }
+                        }
+                        .frame(width: CicadaTheme.scaled(360))
+                    }
+            } else if skill.status == "refresh" {
+                NeutralButton(title: Copy.Skills.refreshInstructions, size: .compact, isDisabled: busy,
+                              help: Copy.Skills.refreshHelp) { Task { await model.refresh(skill.name) } }
+            }
+            if let folder = SkillDetailWords.localFolder(skill) {
+                NeutralButton(title: Copy.Skills.showInFinder, size: .compact) {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                }
+            }
+            NeutralButton(title: Copy.Skills.archiveEllipsis, size: .compact, isDisabled: busy) {
+                confirmArchive = true
+            }
+            .confirmationDialog(Copy.Skills.archiveTitle(skill.name), isPresented: $confirmArchive) {
+                Button(Copy.Skills.archive, action: onArchive)
+            } message: {
+                Text(Copy.Skills.archiveMessage)
+            }
         }
     }
 
     @ViewBuilder
-    private var source: some View {
-        if let url = skill.source.url.flatMap(URL.init(string:)) {
-            Link(skill.source.label + " ↗", destination: url).font(CicadaTheme.metaFont)
-        } else {
-            Text(skill.source.kind == "cicada" ? Copy.Skills.madeByCicada
-                 : (skill.source.kind == "local" ? Copy.Skills.onThisMac : skill.source.label))
-                .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+    private var instructions: some View {
+        if let text = model.texts[skill.name] {
+            MarkdownBody(text: text)
+        } else if let excerpt = skill.details.excerpt, !excerpt.isEmpty {
+            Text(excerpt).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    private func fact(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-            Text(label).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                .frame(width: CicadaTheme.scaled(84), alignment: .leading)
-            Text(value).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+/// The detail's words, pure.
+enum SkillDetailWords {
+    /// "v0.1.15", "Last used yesterday" — what follows the source on the detail's one meta line.
+    static func facts(_ skill: InstalledSkill, today: ISODay = .today()) -> [String] {
+        var out: [String] = []
+        if !skill.version.label.isEmpty { out.append(skill.version.label) }
+        if let day = ISODay(skill.usage.lastUsedAt) {
+            out.append(Copy.Skills.lastUsed(RelativeDay.phrase(day, today: today)))
         }
+        return out
+    }
+
+    /// The skill's folder on this Mac, for Show in Finder: its own copy before a link; nil when none is here (a
+    /// backend on another computer).
+    static func localFolder(_ skill: InstalledSkill) -> URL? {
+        let folders = skill.details.folders.sorted { !$0.linked && $1.linked }
+        for folder in folders {
+            let path = (folder.path as NSString).expandingTildeInPath
+            if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        }
+        return nil
     }
 }
 
@@ -689,60 +769,6 @@ struct SkillChangesPopover: View {
     }
 }
 
-// MARK: - Other rows
-
-/// One catalog suggestion (Discover): what it lets an agent do, and its one way in. No picture.
-struct SuggestedSkillRow: View {
-    let skill: SuggestedSkill
-    let uv: UvInfo
-    let busy: Bool
-    var onInstall: () -> Void = {}
-    @State private var copied = false
-
-    var body: some View {
-        HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                    Text(skill.title).font(CicadaTheme.rowFont)
-                    if let url = skill.sourceUrl.flatMap(URL.init(string:)) {
-                        Link((skill.publisher ?? url.host() ?? "") + " ↗", destination: url).font(CicadaTheme.metaFont)
-                    }
-                }
-                Text(skill.summary).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(2)
-                if skill.method == "tool" && !uv.present {
-                    HStack(spacing: CicadaTheme.spacingSM) {
-                        Text(Copy.Skills.needsUv).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                        if let url = URL(string: uv.installUrl) {
-                            Link(Copy.Skills.getUv, destination: url).font(CicadaTheme.metaFont)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            action
-        }
-        .padding(.vertical, CicadaTheme.spacingSM)
-    }
-
-    @ViewBuilder
-    private var action: some View {
-        if skill.method == "manual" {
-            if let text = skill.manual.first?.text {
-                NeutralButton(title: copied ? Copy.Skills.copied : Copy.Skills.copyForAgent, size: .compact,
-                              help: Copy.Skills.setUpInAgent) {
-                    AppPasteboard.copy(text)
-                    copied = true
-                }
-            }
-        } else {
-            NeutralButton(title: busy ? Copy.Skills.installing : Copy.Skills.install, size: .compact,
-                          isDisabled: busy || (skill.method == "tool" && !uv.present),
-                          disabledHelp: skill.method == "tool" && !uv.present ? Copy.Skills.needsUv : nil,
-                          action: onInstall)
-        }
-    }
-}
-
 /// An agent's ask, one line above the table: "Claude Code wants to add pdf-forms · Review".
 struct SkillRequestLine: View {
     let request: SkillRequest
@@ -767,14 +793,45 @@ struct SkillRequestLine: View {
     }
 }
 
-/// A skill an agent drafted, held until the person publishes it.
+// MARK: - Other rows
+
+/// An archived skill: its name and line, the day it was archived, and Restore.
+struct ArchivedSkillRow: View {
+    let item: ArchivedSkill
+    let busy: Bool
+    var onRestore: () -> Void = {}
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(item.name).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
+                if !item.description.isEmpty {
+                    Text(item.description).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let day = ISODay(item.archivedAt) {
+                Text(Copy.Skills.archivedOn(RelativeDay.phrase(day, today: .today())))
+                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            }
+            NeutralButton(title: Copy.Skills.restore, size: .compact, isDisabled: busy, action: onRestore)
+        }
+        .padding(.vertical, CicadaTheme.spacingSM)
+        .padding(.horizontal, CicadaTheme.spacingSM)
+        .rowHover($hovering, selected: false)
+    }
+}
+
+/// A skill an agent drafted, waiting on top of the list until the person publishes or discards it.
 struct DraftSkillRow: View {
     let draft: SkillDraft
     let busy: Bool
     var onRead: () -> Void = {}
     var onPublish: () -> Void = {}
     var onDiscard: () -> Void = {}
-    var onKind: (String) -> Void = { _ in }
+    @State private var hovering = false
 
     var body: some View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
@@ -788,88 +845,46 @@ struct DraftSkillRow: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SkillKindMenu(kind: draft.kind, busy: busy, onChoose: onKind)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onRead)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: Copy.Skills.readIt, onRead)
             TextButton(title: Copy.Skills.discard, inline: true, action: onDiscard)
-            TextButton(title: Copy.Skills.readIt, inline: true, action: onRead)
             NeutralButton(title: Copy.Skills.publish, size: .compact, isDisabled: busy,
                           help: Copy.Skills.publishHelp, action: onPublish)
         }
         .padding(.vertical, CicadaTheme.spacingSM)
+        .padding(.horizontal, CicadaTheme.spacingSM)
+        .rowHover($hovering, selected: false)
     }
 }
 
+// MARK: - Plugins (G201 slice (a), read-only)
 
-// MARK: - Kinds and plugins (G201 slice (a), TODO ruling 35)
-
-/// A skill's kind as one quiet word — "About you", "Generic", "Not sure" — and a pull-down to correct it, the Agents
-/// cell's pattern (DR-40 `TextButton`, a popover of plain rows). "your choice" follows the word once the person chose.
-struct SkillKindMenu: View {
-    let kind: SkillKind
-    let busy: Bool
-    var onChoose: (String) -> Void = { _ in }
-    @State private var open = false
-
-    var body: some View {
-        TextButton(title: SkillPluginWords.kind(kind.kind) + " ▾", help: Copy.Skills.kindHelp, inline: true) {
-            open.toggle()
-        }
-        .disabled(busy || kind.key.isEmpty)
-        .accessibilityLabel("\(Copy.Skills.kindColumn): \(SkillPluginWords.kind(kind.kind))"
-                            + (kind.by == "person" ? ", \(Copy.Skills.kindYours)" : ""))
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                ForEach(SkillKind.choices, id: \.self) { choice in
-                    Button {
-                        open = false
-                        onChoose(choice)
-                    } label: {
-                        HStack(spacing: CicadaTheme.spacingSM) {
-                            Image(systemName: "checkmark")
-                                .font(CicadaTheme.icon(.inline)).frame(width: CicadaTheme.scaled(16))
-                                .opacity(choice == kind.kind ? 1 : 0)
-                            Text(SkillPluginWords.kind(choice)).font(CicadaTheme.bodyFont)
-                            if choice == kind.kind, kind.by == "person" {
-                                Text(Copy.Skills.kindYours).font(CicadaTheme.metaFont)
-                                    .foregroundStyle(CicadaTheme.textTertiary)
-                            }
-                            Spacer(minLength: CicadaTheme.spacingSM)
-                        }
-                        .padding(.horizontal, CicadaTheme.spacingSM)
-                        .frame(height: CicadaTheme.scaled(28))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.cicadaPlain)
-                }
-            }
-            .padding(CicadaTheme.spacingSM)
-            .frame(minWidth: CicadaTheme.scaled(200))
-        }
-    }
-}
-
-/// Claude Code's plugins, read-only, under the table on the same columns: the plugin (its name and "v1.2.0 ·
-/// marketplace"), the agent it belongs to, and On / Off / Per project; then each skill it brings, indented, with its
-/// kind. Nothing here toggles a plugin — the line under the label says where the person does (DR-38: said once).
+/// Claude Code's plugins, folded under the list: each plugin and the skills it brings, read-only — the line under the
+/// label says where the person turns one on or off (DR-38: said once).
 struct SkillPluginsGroup: View {
     let plugins: [SkillPlugin]
-    let busy: Set<String>
-    var onKind: (SkillKind, String) -> Void = { _, _ in }
+    @Binding var open: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            HStack(spacing: CicadaTheme.spacingXS) {
                 SectionLabel(Copy.Skills.pluginsTitle)
-                Text(Copy.Skills.pluginsLine).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
+                Text("\(plugins.count)").font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                    .monospacedDigit()
+                DisclosureButton(isOpen: open, help: Copy.Skills.pluginsLine) { open.toggle() }
+                Spacer()
             }
-            .padding(.horizontal, CicadaTheme.spacingSM).padding(.bottom, CicadaTheme.spacingSM)
-            ForEach(plugins) { plugin in
-                Divider().overlay(CicadaTheme.border)
-                SkillPluginRow(plugin: plugin)
-                ForEach(plugin.skills) { skill in
-                    SkillPluginSkillRow(skill: skill, busy: busy.contains(skill.kind.key)) { choice in
-                        onKind(skill.kind, choice)
-                    }
+            .padding(.horizontal, CicadaTheme.spacingSM)
+            .contentShape(Rectangle())
+            .onTapGesture { open.toggle() }
+            if open {
+                Text(Copy.Skills.pluginsLine).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                    .padding(.horizontal, CicadaTheme.spacingSM).padding(.bottom, CicadaTheme.spacingSM)
+                ForEach(plugins) { plugin in
+                    SkillPluginRow(plugin: plugin)
+                    ForEach(plugin.skills) { skill in SkillPluginSkillRow(skill: skill) }
                 }
             }
         }
@@ -889,41 +904,33 @@ struct SkillPluginRow: View {
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Copy.Skills.pluginsHarness).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.agentsWidth), alignment: .leading)
-            Color.clear.frame(width: CicadaTheme.scaled(SkillsTableLayout.kindWidth), height: 1)
             Text(SkillPluginWords.state(plugin)).font(CicadaTheme.metaFont)
                 .foregroundStyle(plugin.enabled == true ? CicadaTheme.textSecondary : CicadaTheme.textTertiary)
-                .help(plugin.note ?? Copy.Skills.pluginsLine)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), alignment: .leading)
+                .help(plugin.note ?? "")
+                .frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), alignment: .trailing)
         }
         .padding(.vertical, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingSM)
+        .opacity(plugin.enabled == false ? 0.6 : 1)
         .accessibilityElement(children: .combine)
     }
 }
 
 struct SkillPluginSkillRow: View {
     let skill: SkillPlugin.Skill
-    let busy: Bool
-    var onKind: (String) -> Void = { _ in }
 
     var body: some View {
-        HStack(spacing: CicadaTheme.spacingMD) {
-            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                Text(skill.name).font(CicadaTheme.bodyFont).lineLimit(1)
-                Text(skill.description).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+            Text(skill.name).font(CicadaTheme.bodyFont).lineLimit(1)
+            Text(skill.description).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                .lineLimit(1)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if skill.userOnly {
+                Text(Copy.Skills.userOnly).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                    .help(Copy.Skills.userOnlyHelp)
             }
-            .padding(.leading, CicadaTheme.spacingLG)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(skill.userOnly ? Copy.Skills.userOnly : "").font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textTertiary).help(skill.userOnly ? Copy.Skills.userOnlyHelp : "")
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.agentsWidth), alignment: .leading)
-            SkillKindMenu(kind: skill.kind, busy: busy, onChoose: onKind)
-                .frame(width: CicadaTheme.scaled(SkillsTableLayout.kindWidth), alignment: .leading)
-            Color.clear.frame(width: CicadaTheme.scaled(SkillsTableLayout.statusWidth), height: 1)
         }
+        .padding(.leading, CicadaTheme.spacingLG)
         .padding(.vertical, CicadaTheme.scaled(4))
         .padding(.horizontal, CicadaTheme.spacingSM)
     }

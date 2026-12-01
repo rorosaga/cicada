@@ -88,14 +88,16 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.state(source("changed"), today: today), "the page changed")
         XCTAssertEqual(PageWords.state(source("dead"), today: today), "not reachable")
         XCTAssertEqual(PageWords.state(source("unchecked"), today: today), "not checked yet")
+        // Ruling 90: nothing waits for a yes, so no row says "not confirmed yet"; a link with nothing to visit says nothing.
+        XCTAssertEqual(PageWords.state(source("unconfirmed"), today: today), "")
+        XCTAssertEqual(PageWords.state(source("listed"), today: today), "")
     }
 
-    func testProposalsAreOneReviewLineNeverRows() {
+    func testALinkCicadaHoldsUnusedIsNeverARow() {
         let sources = PageBlocks.Sources(total: 3, proposed: 1, tracked: 2,
                                          items: [source("checked"), source("proposed", ref: "https://example.com/x"),
                                                  source("stale", ref: "https://example.io/y")])
         XCTAssertEqual(PageWords.rows(sources).map(\.state), ["checked", "stale"])
-        XCTAssertEqual(PageWords.proposals(sources), 1)
     }
 
     func testAMentionShowsTheSiteAndTheLinksOwnWords() {
@@ -127,7 +129,7 @@ final class PagesV2Tests: XCTestCase {
                        "9 conversations and 2 web pages in all")
         XCTAssertEqual(PageWords.closing(.init(total: 1, conversations: 1)), "1 conversation in all")
         XCTAssertEqual(PageWords.closingLine(.init(total: 2, conversations: 2)),
-                       "2 conversations in all · who wrote each change is in History")
+                       "2 conversations in all")
         XCTAssertNil(PageWords.closingLine(.init()))
     }
 

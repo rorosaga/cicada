@@ -49,8 +49,8 @@ struct GraphObserverTabs: View {
     }
 }
 
-/// "Legend" / "Legend · filtered", with the context hues the edges wear (R-DG4). Open is `bgSelected`,
-/// never the accent (DR-5).
+/// "Legend" / "Legend · filtered" (R-DG4). Open is `bgSelected`, never the accent (DR-5). 2026-12-01 (owner's
+/// minimal rule): the context hues it wore are gone — the panel shows each hue with its name, once.
 struct GraphLegendButton: View {
     let isOpen: Bool
     let action: () -> Void
@@ -60,16 +60,6 @@ struct GraphLegendButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: CicadaTheme.scaled(6)) {
-                let dots = GraphChrome.legendDotContexts(graphVM.contextRoster)
-                if !dots.isEmpty {
-                    HStack(spacing: CicadaTheme.scaled(2)) {
-                        ForEach(dots, id: \.self) {
-                            Circle().fill(CicadaTheme.contextColor($0))
-                                .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
-                        }
-                    }
-                    .accessibilityHidden(true)
-                }
                 Text(GraphChrome.legendLabel(graphVM.filter))
                 DisclosureChevron(isOpen: isOpen, color: nil, opensUpward: true)
             }

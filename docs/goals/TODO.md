@@ -4406,6 +4406,32 @@ A whole row moves to DONE only after its remaining implementation and required a
    `secrets.env` refused, nothing returned). **Revisit** if a read returns anything outside a located quote, or a session
    reaches a host other than the model's API.
 
+90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
+   amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
+   owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links
+   should be reviewed or approved by me manually. this is what cicada should literally do. propose this sources that might
+   serve to update things during consolidation, retrieval or any other step." **What holds now** (`source_proposals`):
+   Sleep's tail and an agent's `cicada_add_source(inferred=true)` still find links only on the record (never guessed from a
+   name), and Cicada **adopts** one itself (`adopted: <reason>`, its evidence kept, trusted, drawn, re-checked under ruling 26)
+   only when the record ties it to the page beyond doubt: a person's account whose name is the page's name or alias
+   (`named_account`; a LinkedIn id suffix ignored, a bare short first name never enough); an ORCID or Scholar id the
+   person's own located line gives while naming that one page (`your_words`); on the owner's page, the GitHub account that
+   owns their synced repositories (`your_github`); a repository named as its project or tool (`repo_name`); a link the
+   person saved whose read is about the page (`saved_about`: listed, never re-visited — its read is already in the bank);
+   an agent's find whose located words name that one page and carry the link (`agent_found`). **Everything else is held
+   quietly** (`proposed: true`): never drawn, never trusted, never a question, taken by a later run once the record backs
+   it. A connection or follow matched by alias or name only (`match:`) and an organisation's site short of its homepage read
+   (ruling 40) stay held by their own rulings. **One account per kind** on a person's page — the best-backed is adopted, never
+   beside one the person or Cicada already uses (the owner's page held someone else's LinkedIn found in its own text: that is
+   the case this settles). **Undo is the row's Remove:** a tombstone no writer re-adds, and for that kind of link on that page
+   Cicada then wants both a named account and the person's own line. The grouped "Confirm N links" review and the one-row
+   link questions are retired by the next Sleep (one the person took a settle back on stays theirs). The page box shows only
+   the links in use; "not confirmed yet" and "suggested" are gone, and a link with nothing to visit shows no state word.
+   **Why this line and not a looser one:** the person's line alone never adopts a handle — "Bob told me to follow <Carol's
+   link>" names Bob and carries Carol's account (the review of #422). **Measured** on the owner's bank before the change: 383
+   waiting proposals on 315 pages, 328 of them in one review item. **Revisit** if the person removes adopted links of one
+   reason more than once in ten, or a removed link comes back.
+
 82. **Sleep looks at open questions again and closes the ones the record answers (owner, 2026-11-24; G98, G113; amends rulings 29 and 74 for two people pages: who someone is is no longer only the person's own words when the record shows it twice over; rulings 73 and 27/44/54 stand).**
    The owner, on a card asking whether two people pages were one person ("<Short>" and "<Full Name>", when the full-name page's
    first sentence says "<Full Name>, called <Short>", the short-name page says a chat names him by that name, and both work at

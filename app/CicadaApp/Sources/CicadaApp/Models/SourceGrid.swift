@@ -85,10 +85,11 @@ extension SourceCatalogRow {
         return browser?.state.tone ?? status.tone
     }
 
-    /// What the person sees on hover: the whole reason when there is one.
+    /// What the person sees on hover: the whole reason when there is one, else nothing — the card already says its name
+    /// (say it once, 2026-12-01).
     var help: String {
         if let waitingOn { return waitingOn }
-        return status == .waitingForAgent ? Copy.Catalog.waitingForAgentHelp : entry.title
+        return status == .waitingForAgent ? Copy.Catalog.waitingForAgentHelp : ""
     }
 }
 

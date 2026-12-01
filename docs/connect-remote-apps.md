@@ -54,7 +54,9 @@ Your server URL is your address plus `/mcp`, for example `https://<machine>.<tai
 The app opens a Cicada page showing an eight-character code. On your Mac, **From anywhere** says *A sign-in is
 waiting*: type that code and press **Find**. Cicada shows who it is (an app that only registered itself is shown as
 *Unverified app*, whatever it calls itself) and where it returns — check it is `claude.ai` or `chatgpt.com` — then
-choose what it may do (search, read and record are the defaults; *record* includes keeping each conversation) and when
+choose what it may do (search, read and record are the defaults; *record* includes keeping each conversation; add
+*read raw conversations* to let the app pick up a conversation you had with Claude Code, Codex or Antigravity, by
+asking "continue the conversation about …") and when
 it expires (7, 30 or 90 days), and **Approve**. The app's page moves on by itself. Only the code on your own page can
 approve a sign-in, so a request someone else started cannot be approved by mistake; if you see requests you didn't
 start, **Deny all**. Nothing is typed into the public page: no password exists there to steal.

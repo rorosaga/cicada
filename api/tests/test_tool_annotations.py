@@ -23,7 +23,7 @@ KNOWN_WRITES = frozenset({
     "cicada_add_backlog_note", "cicada_save_design", "cicada_create_skill", "cicada_propose_skill",
 })
 #: Stdio-only reads the live test needed unprompted (each body checked: it writes no bank, inbox or lease).
-STDIO_ONLY_READS = frozenset({"cicada_continue", "cicada_repo_context", "cicada_pending", "cicada_design_search"})
+STDIO_ONLY_READS = frozenset({"cicada_repo_context", "cicada_pending", "cicada_design_search"})
 
 
 def _stdio_tools() -> dict[str, dict]:

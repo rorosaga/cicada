@@ -162,7 +162,7 @@ struct SaveWhySwitchRow: View {
                             NeutralButton(title: Copy.SaveWhy.openFullDiskAccess, size: .compact) {
                                 NSWorkspace.shared.open(BrowserFileError.fullDiskAccessURL)
                             }
-                            TextButton(title: Copy.SaveWhy.checkAgain, help: Copy.SaveWhy.checkAgain) {
+                            TextButton(title: Copy.SaveWhy.checkAgain) {
                                 for channel in SaveWhySetup.channels(inventory: inventory)
                                 where watcher.state(for: channel) == .blocked { watcher.enable(channel) }
                             }
@@ -173,7 +173,7 @@ struct SaveWhySwitchRow: View {
                 if muted > 0 {
                     HStack(spacing: CicadaTheme.spacingSM) {
                         caption(Copy.SaveWhy.mutedLine(muted))
-                        TextButton(title: Copy.SaveWhy.unmuteAll, help: Copy.SaveWhy.unmuteAll) {
+                        TextButton(title: Copy.SaveWhy.unmuteAll) {
                             prefs.mutedHosts = []
                             muted = 0
                         }

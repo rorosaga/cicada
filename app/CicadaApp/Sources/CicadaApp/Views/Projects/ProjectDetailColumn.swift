@@ -644,7 +644,7 @@ struct ProjectDetailColumn: View {
                 .help(Copy.Projects.summaryHelp)
             } else if summary.next == nil {
                 Text("·").foregroundStyle(CicadaTheme.textTertiary)
-                TextButton(title: Copy.Projects.addMilestone, keyHint: "M", help: Copy.Projects.addMilestoneHelp,
+                TextButton(title: Copy.Projects.addMilestone,
                            inline: true) { requestAdd() }
                     .disabled(blocked)
             }

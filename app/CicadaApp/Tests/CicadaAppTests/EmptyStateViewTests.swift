@@ -52,7 +52,7 @@ final class EmptyStateViewTests: XCTestCase {
     func testEmptyStateWordsSayEachThingOnce() {
         XCTAssertFalse(Copy.emptyGraphMessage.hasPrefix("Nothing here yet"))
         XCTAssertFalse(Copy.Skills.emptyInstalledMessage.contains("below"), "nothing is below it on Installed")
-        XCTAssertTrue(Copy.Skills.emptyInstalledMessage.contains(Copy.Skills.discover))
+        XCTAssertTrue(Copy.Skills.emptyInstalledMessage.lowercased().contains(Copy.Skills.suggested.lowercased()))
         XCTAssertFalse(Copy.banksDetail.contains("Graph page"), "DR-24: banks switch in the search bar's menu")
     }
 }

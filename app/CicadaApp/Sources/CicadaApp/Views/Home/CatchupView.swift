@@ -266,7 +266,6 @@ struct CatchupView: View {
                 .focused($composing)
                 .disabled(session.finished || session.current == nil)
                 .onSubmit { Task { await session.send() } }
-            KeyHint("⏎")
         }
         .padding(.horizontal, CicadaTheme.spacingMD)
         .padding(.vertical, CicadaTheme.scaled(10))

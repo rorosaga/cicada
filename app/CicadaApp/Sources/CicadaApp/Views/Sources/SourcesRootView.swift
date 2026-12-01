@@ -127,8 +127,9 @@ struct SourceRootCard: View {
         if let fix = card.fix {
             NeutralButton(title: fix.title, size: .compact, isDisabled: busy, action: act)
         } else if card.connectable {
-            NeutralButton(title: Copy.Streams.connect, size: .compact, isDisabled: busy,
-                          help: Copy.Streams.connectHelp(card.row.entry.title), action: act)
+            // The card names the source beside it; only VoiceOver, which hears the button alone, needs the name.
+            NeutralButton(title: Copy.Streams.connect, size: .compact, isDisabled: busy, action: act)
+                .accessibilityLabel(Copy.Streams.connectHelp(card.row.entry.title))
         }
     }
 

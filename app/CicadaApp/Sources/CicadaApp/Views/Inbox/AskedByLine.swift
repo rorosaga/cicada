@@ -34,7 +34,7 @@ struct AskedByText: View {
             .lineLimit(wraps ? nil : 1)
             .truncationMode(.tail)
             .fixedSize(horizontal: false, vertical: wraps)
-            .help(help ?? text)
+            .help(help ?? (wraps ? "" : text))   // a wrapped line shows all of itself
             .accessibilityLabel(text)
     }
 }

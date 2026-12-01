@@ -58,7 +58,6 @@ struct VideoPickRow: View {
             }
             .toggleStyle(NeutralCheckToggleStyle())
             .accessibilityLabel(Copy.Videos.selectVideo + ": " + title)
-            .help(Copy.Videos.selectVideo)
             Button(action: toggle) {
                 HStack(spacing: CicadaTheme.scaled(10)) {
                     VideoThumb(preview: row.item.preview, durationS: row.item.durationS, width: 88, height: 50)

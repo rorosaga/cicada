@@ -25,7 +25,7 @@ A site is **trusted** (``verified`` with ``how`` and the sentence ``why``, :func
 one of those, the site's own homepage names the entity in its title or site name (``link_enrichment.fetch_identity`` —
 4 s, ≤ 512 KB, no cookies, ``net_guard``, a block never retried) — or, for the person's own located line whose link is
 the page's own name, on their words alone (the D5 settle rule's shape). Anything short of that is a **proposal**
-(``proposed: true``) that joins the one grouped "Confirm N links" review (``source_proposals``). A removal is
+(``proposed: true``) Cicada holds quietly — never drawn, never asked about (ruling 90) — until a later read confirms it. A removal is
 remembered (``sources_removed``) and never re-added; a page that already holds a trusted site is never looked up.
 
 Once trusted, the existing pipeline takes it from there: ``logo_service`` draws the page's mark from it and

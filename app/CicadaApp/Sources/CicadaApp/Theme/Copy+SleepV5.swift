@@ -234,31 +234,20 @@ extension Copy {
         // MARK: Reading options
 
         static let optionsTitle = "Reading options"
-        static func optionsIntro(waiting: Int, batchSize: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "Consolidate now reads all \(count(waiting, locale)) waiting \(waiting == 1 ? "conversation" : "conversations"), "
-                + "oldest first, and files them as it goes. It saves every \(count(batchSize, locale)), so a pause, "
-                + "a quit or a plan limit loses at most the part it was reading."
-        }
-        static let whatItReads = "What it reads"
-        static func conversationsAndNotes(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "Conversations and notes · \(count(n, locale))"
+        /// The sheet's one line of what will happen (2026-12-01: one line, no mechanics).
+        static func optionsIntro(waiting: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            waiting == 0 ? "Nothing is waiting." : "Reads \(conversations(waiting, locale)), oldest first."
         }
         static let saveProgressEvery = "Save progress every"
         static func everyN(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String { conversations(n, locale) }
-        static func savesFor(saves: Int, waiting: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "\(count(saves, locale)) \(saves == 1 ? "save" : "saves") for \(conversations(waiting, locale))."
-        }
         static let runsOn = "Runs on"
-        static let leaveRoom = "Leave room in my plan"
-        static let setInEngineMenu = "Set in the engine menu ›"
-        static let leaveRoomHelp = "Stops starting new reads before your plan window fills. Set it in the engine menu beside Consolidate now."
         static let continueAfterReset = "Continue by itself when my plan resets"
         static let continueAfterResetCaption =
-            "For the runs you start. At most twice, within 36 hours, and never past a weekly limit."
+            "At most twice in 36 hours, never past a weekly limit."
         /// A plan whose windows Cicada can't tell apart (ruling 15 arms only a 5-hour window): the switch is shown
         /// with this caption instead, so "on" never promises a continue that can't happen.
         static let continueAfterResetUnavailableCaption =
-            "The engine you chose for the runs you start doesn't say which limit it reached, so a run on it waits for you."
+            "This engine doesn't say which limit it reached, so a run waits for you."
         /// Why an automatic continue did not happen (`autoContinue.blocked`), in words — `nil` for a reason that
         /// never arms at all (a person's pause, a restart, an engine failure, a scheduled run).
         static func autoContinueBlocked(_ reason: String?) -> String? {
@@ -289,8 +278,11 @@ extension Copy {
             default: nil
             }
         }
-        static let optionsNote =
-            "Each conversation takes several calls to the engine you chose. The count is shown while it runs. You can pause any time."
+        /// Reading options' cost line (`ReadingOptionsCost`): said once, no figure (ruling 12).
+        static let chargedPerUse = "Charged per use, up to your spending limit."
+        static func scheduledOn(engine: String, charged: Bool) -> String {
+            "Scheduled runs use \(engine)" + (charged ? ", charged per use." : ".")
+        }
         static let cancel = "Cancel"
         static let optionsWriteFailed = "Couldn't save that — nothing changed."
 
@@ -544,8 +536,8 @@ extension Copy {
     /// DR-59 over the v5 labels (short, plain, sentence case, priceless) — read by `HomeSleepCopyTests`' rules.
     static let sleepV5Labels: [String] = [
         SleepV5.pause, SleepV5.pausing, SleepV5.continueRun, SleepV5.endRun, SleepV5.readingOptions, SleepV5.options, SleepV5.optionsShort,
-        SleepV5.seeYourPage, SleepV5.retry, SleepV5.optionsTitle, SleepV5.whatItReads, SleepV5.saveProgressEvery,
-        SleepV5.runsOn, SleepV5.leaveRoom, SleepV5.setInEngineMenu, SleepV5.continueAfterReset, SleepV5.cancel,
+        SleepV5.seeYourPage, SleepV5.retry, SleepV5.optionsTitle, SleepV5.saveProgressEvery,
+        SleepV5.runsOn, SleepV5.continueAfterReset, SleepV5.cancel,
         SleepV5.keepPlanFree, SleepV5.off, SleepV5.runLiveTitle, SleepV5.runDoneTitle, SleepV5.runStoppedTitle,
         SleepV5.ownerReadyTitle, SleepV5.parkedTitle, SleepV5.readingAll, SleepV5.batchesTitle,
         SleepV5.pagesItTouched, SleepV5.whatHappened, SleepV5.took, SleepV5.calls, SleepV5.window,
@@ -576,8 +568,9 @@ extension Copy {
         SleepV5.readingStoppedLead, SleepV5.readingStoppedTail,
         SleepV5.restartLead, SleepV5.restartTail(filed: 98, frozen: 287), SleepV5.bankSwitchedLead,
         SleepV5.bankSwitchedTail, SleepV5.filedLead(286), SleepV5.parkedLine(1),
-        SleepV5.pauseHelp, SleepV5.endRunHelp, SleepV5.optionsIntro(waiting: 287, batchSize: 25),
-        SleepV5.continueAfterResetCaption, SleepV5.optionsNote, SleepV5.leaveRoomHelp, SleepV5.reserveHelp,
+        SleepV5.pauseHelp, SleepV5.endRunHelp, SleepV5.optionsIntro(waiting: 287),
+        SleepV5.continueAfterResetCaption, SleepV5.chargedPerUse, SleepV5.scheduledOn(engine: "your key", charged: true),
+        SleepV5.reserveHelp,
         SleepV5.scheduledSpend("charged") ?? "", SleepV5.scheduledSpend("local") ?? "",
         SleepV5.scheduledSpendClause("charged") ?? "", SleepV5.scheduledSpendClause("local") ?? "",
         SleepV5.scheduledNeverSpendsPlans, SleepV5.continueAfterResetUnavailableCaption, SleepV5.pausingTail,

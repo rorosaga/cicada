@@ -720,7 +720,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     **{route: (OUTSIDE, None) for route in (
         "POST /skills/check", "POST /skills/preview", "POST /skills/install", "POST /skills/{name}/update",
         "POST /skills/update-all", "PUT /skills/{name}/agents/{agent}", "POST /skills/{name}/refresh",
-        "DELETE /skills/{name}", "POST /skills/drafts/{name}/publish", "DELETE /skills/drafts/{name}",
+        "DELETE /skills/{name}", "POST /skills/{name}/archive", "POST /skills/archived/restore",
+        "POST /skills/drafts/{name}/publish", "DELETE /skills/drafts/{name}",
         "POST /skills/requests/{request_id}/dismiss", "POST /skills/onboarding", "PUT /skills/kinds")},
 }
 

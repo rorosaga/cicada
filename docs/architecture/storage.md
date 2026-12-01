@@ -1364,32 +1364,37 @@ Round 4 (C2–C4):
   workspace, a secret-bearing link, a video, a paper, an AI app's page), never a search engine's results page. Never a URL from a name,
   never a handle off a saved post's path. Skipped when the ref (in any spelling of the same profile) is already a source
   or in `sources_removed` under any fact, or past a cap; ≤ 4 a page a run; pages dirty before the run are skipped; one
-  `cicada` commit `Where to check <date>` (trigger `sleep/where-to-check`), restored on a failed commit. **One grouped
-  review (owner 2026-10-22, review of #422 — the dry run would have added 36 questions to an inbox of 218):** every
-  waiting proposal, an agent's too, is a row of ONE item — `kind: clarification`, `asks: sources`, `review: true`,
-  title "Confirm N links", `rows: [{id, page, page_name, page_type, ref, predicate, link_kind, label, added_by,
-  evidence?}]` (`id` a stable hash of page + link), options `yes` / `no` (all rows), `required_input: choice`; the step
-  adds and removes rows every run and removes the item when none waits, so it is idempotent. **Row order (ROR-137,
-  `source_proposals.review_order`):** the rows that put a picture on a page lead — a site in the `website` role, then a
-  person's own GitHub/X/Instagram/LinkedIn account, then every other place to check — and within a tier the page named
-  in the most conversations first; derived at each sync, never stored. The one exception is a
-  link Sleep may settle (`source_proposals.strict_quote`, below): it waits in a one-row item of its own (no `review`,
-  `entity_id` its page), which Sleep's tend settles through the resolver — undoable like every settle; an undone one
-  (`sleep_settle: undone`) stays the person's one-row question and is never folded into the review. **The answer**
-  (`inbox_service._resolve_where_to_check`): `row: <id>` on resolve answers that row, none answers every row; `yes`
-  takes the row's proposal on its page, `no` (or a dismiss) removes it with a `user` tombstone, so nothing proposes it
-  again; the item keeps the rows not answered; `skip` writes nothing; committed as the person's answer (trigger
-  `inbox/clarification/resolved:yes|no`). `GET /inbox` serves `rows` (camelCase) and `review` on these items.
-  **Sleep settles only by ruling 29, strictly** (`inbox_tend` rule `named_account`, engine-free, `strict_quote`): the
-  evidence is a located line of the person's own turn; it carries that very link; it names exactly ONE page, this one
-  (no other page's name or alias is in it); and the link's account name (GitHub, X, Instagram, LinkedIn) is the page's
-  name or an alias, normalised — co-occurrence is never proof ("<page-a> told me to follow <someone else's link>" goes
-  to the person; so does an id-only profile such as Scholar or ORCID). Anything else is `person_only` (no engine, no
-  record read, no trace row may settle it). **Wire:** `GET /entities/{id}/sources` adds `proposed`, `evidence`, and — derived for the card's chip row —
+  `cicada` commit `Where to check <date>` (trigger `sleep/where-to-check`), restored on a failed commit. **Cicada adopts what
+  the record backs; nothing is asked (ruling 90, owner 2026-12-01, amends ruling 36 D5's review).** After proposing, the
+  step runs `source_proposals.adopt_on` over every waiting entry on the page, an agent's too, and takes one itself — drops
+  `proposed`, sets `adopted: <reason>`, keeps `evidence` — only when `adopt_reason` holds: a person's profile whose account
+  name is the page's name or an alias, squashed, a LinkedIn id suffix ignored, a name of one short word never enough
+  (`named_account`, `handle_is_named`); an ORCID or Scholar id the person's own located line gives while naming exactly
+  this one page (`your_words`; never a handle — "<page-a> told me to follow <someone else's link>" names one page and
+  carries another's account); on the owner's page, the GitHub login that owns most of their synced repositories
+  (`your_github`, `github_repos.owned`); a repository named as its project or tool (`repo_name`); a saved link about the page
+  (`saved_about`); an agent's entry whose located words name this one page and carry the link (`agent_found`). An entry
+  carrying `match:` (a connection or follow matched by alias or name) and a `website` short of its homepage read
+  (ruling 40) are never adopted here. **One account per kind** (GitHub, X, Instagram, LinkedIn, Scholar, ORCID) on a
+  person's page: the best-backed one (named, then your GitHub, then your words), never beside a trusted one of that kind;
+  the rest stay held. **`fact_sources.trusted`** counts `adopted` like `accepted` (`fact_sources.taken`), so an adopted
+  link is the person's own account for a picture and tracked for ruling 26 — except `saved_about`
+  (`source_proposals.UNVISITED`): a reference whose read is already in the bank, listed and never re-visited
+  (`source_refresh.tracked`). **Held** entries stay `proposed: true`: never drawn (the page block leaves them out and
+  counts them in `proposed`), never asked about, adopted by a later run once the record backs them. **The person's no is
+  the row's Remove** (`sources/change` `action: remove`): a `user` tombstone no writer re-adds, and on that page that kind
+  of link then needs both a named account and the person's own line (`_removed_by_person`); for a saved link, one saved
+  with their own reason. **Older items retire:** the step removes every pending `asks: sources` item (the grouped
+  "Confirm N links" review, `review: true`, and each one-row question) except one the person took Sleep's settle back on
+  (`sleep_settle: undone`, still answered by `inbox_service._resolve_where_to_check` and settled by nothing) and one dirty
+  before the run; a link such an item holds is never adopted (`held_refs`). The log line is counts only.
+  **Wire:** `GET /entities/{id}/sources` adds `proposed`, `adopted` (the reason, or null), `evidence`, and — derived for the card's chip row —
   `linkKind` (`github | x | instagram | linkedin | scholar | orcid | repo | contacts | website | app | path | note`,
   `source_proposals.link_kind`), `label` and `iconSite` (the site key `…/sources/icon/{site}` serves, null wherever that
   route 404s — always on a person's page, G159). A dry run (`scripts/where_to_check_dry_run.py --memory <bank>
-  [--summary]`) lists what the step would propose, reading files only.
+  [--summary]`) lists what the step would propose, reading files only. The page block's row `state` adds `listed`
+  (trusted, nothing to visit: a note, a path, an app, a saved link), which the app draws with no word, as it does
+  `unconfirmed` (ruling 90 retired "not confirmed yet").
 - `website` (G61 S3-b) — the official-site ROLE: a `sources:` entry with `predicate: website`, many allowed. Stage 1 may
   propose ONE for a `company`, `tool` or `project` (an optional `website` field on the extracted entity;
   `site_sources.sanitize_website` keeps only an https origin of a public host that is not a platform (`PLATFORM_HOSTS`:
@@ -1443,7 +1448,7 @@ Round 4 (C2–C4):
   too loose on a real bank copy); the person's own located line whose link is the
   page's own name stands alone when the site exists but blocks bots. **Anything less is a proposal** (`proposed: true`,
   `evidence: {lookup: wikidata, item, reason}` or the record's span, reason `ambiguous | country_conflict |
-  homepage_unconfirmed | content_unconfirmed | matched_by_alias | record_names_another_site`) that joins the one "Confirm N links" review —
+  homepage_unconfirmed | content_unconfirmed | matched_by_alias | record_names_another_site`) that Cicada holds quietly (ruling 90; it was the "Confirm N links" review) —
   the tail re-syncs the review after the commit — and `verify` never stamps a proposal behind the person. An ambiguous
   match proposes only sites whose label is the page's name; a namesake found only through an alias proposes nothing. Only
   an entry Sleep itself first proposed for the same site (`sleeps_own_site`) is upgraded in place (never duplicated;

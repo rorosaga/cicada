@@ -73,7 +73,7 @@ struct InboxFocusCard: View {
             hintRow
             checkRows
             if item.allowDefer, variant != .informational, variant != .legacyDecay {
-                TextButton(title: Copy.Inbox.notNowSevenDays, keyHint: "L", help: Copy.Inbox.notNowHelp) {
+                TextButton(title: Copy.Inbox.notNowSevenDays, help: Copy.Inbox.notNowHelp) {
                     onAnswer(QuestionResolution(action: "defer", remindDays: 7))
                 }
                 .padding(.top, CicadaTheme.scaled(20))
@@ -233,7 +233,7 @@ struct InboxFocusCard: View {
                             // Say it once (review of #363) — a draft keeps its question open on a rail re-click.
                             .onChange(of: otherText) { _, now in inboxVM?.noteDraft(item.id, now) }
                             .onDisappear { inboxVM?.noteDraft(item.id, "") }
-                        NeutralButton(title: Copy.Inbox.submit, keyHint: "⏎",
+                        NeutralButton(title: Copy.Inbox.submit,
                                       isDisabled: otherText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                       disabledHelp: Copy.Inbox.submitNeedsText, action: submitOther)
                     }
@@ -313,7 +313,7 @@ struct InboxFocusCard: View {
 }
 
 /// The Other… row (DR-42): `OptionRow`'s anatomy with a pencil where the radio sits, "Other…" in
-/// 14 medium `textSecondary` and `KeyHint("O")`. At rest `bgOption` + the resting ring; expanded or
+/// 14 medium `textSecondary` (O focuses it; the key is not printed, 2026-12-01). At rest `bgOption` + the resting ring; expanded or
 /// highlighted, the 1.5 pt accent ring (DR-5 use 3). A click opens the field.
 struct OtherRow: View {
     let expanded: Bool
@@ -337,7 +337,6 @@ struct OtherRow: View {
                     .font(CicadaTheme.font(size: 14, weight: .medium))
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                KeyHint("O")
             }
             .padding(.leading, CicadaTheme.scaled(14))
             .padding(.trailing, CicadaTheme.scaled(12))

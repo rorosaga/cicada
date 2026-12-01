@@ -22,8 +22,6 @@ struct NeutralButton: View {
     /// A disclosure glyph after the title — a button that opens a menu says so (R-HS10).
     var trailingSystemImage: String? = nil
     var size: Size = .regular
-    /// DR-49 — the key that acts, shown where it acts ("⏎" on Submit).
-    var keyHint: String? = nil
     var shortcut: KeyboardShortcut? = nil
     var isDisabled = false
     var help: String? = nil
@@ -49,8 +47,9 @@ struct NeutralButton: View {
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
     }
 
+    /// Say it once (2026-12-01): only what the title does not already say, never its key.
     private var helpText: String {
-        isDisabled ? (disabledHelp ?? help ?? title) : (help ?? title)
+        Tooltip.extra(isDisabled ? (disabledHelp ?? help) : help, label: title) ?? ""
     }
 
     private var label: some View {
@@ -61,7 +60,6 @@ struct NeutralButton: View {
             }
             // A fixed-height button never wraps: a long engine and model truncates instead.
             Text(title).lineLimit(1).truncationMode(.tail)
-            if let keyHint { KeyHint(keyHint) }
             if let trailingSystemImage {
                 Image(systemName: trailingSystemImage)
                     .font(CicadaTheme.icon(.inline))

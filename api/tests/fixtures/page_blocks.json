@@ -72,7 +72,7 @@
       }
     ],
     "sources": {
-      "total": 4,
+      "total": 3,
       "proposed": 1,
       "tracked": 3,
       "items": [
@@ -85,17 +85,6 @@
           "site": "example.org",
           "checkedAt": null,
           "addedBy": "user",
-          "iconSite": null
-        },
-        {
-          "ref": "https://example.com/alpha",
-          "kind": "url",
-          "label": "example.com",
-          "linkKind": "website",
-          "state": "proposed",
-          "site": "example.com",
-          "checkedAt": null,
-          "addedBy": "claude-code",
           "iconSite": null
         },
         {

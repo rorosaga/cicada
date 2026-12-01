@@ -172,6 +172,37 @@ async def remove(name: str) -> dict:
         raise _refuse(exc) from None
 
 
+@router.get("/skills/{name}/text")
+async def text(name: str) -> dict:
+    """A skill's whole instructions, for the detail to render (the page's list carries only an excerpt)."""
+    try:
+        return {"name": name, "markdown": await run_in_threadpool(skill_store.skill_body, name)}
+    except skill_store.StoreError as exc:
+        raise HTTPException(404, detail=str(exc)) from None
+
+
+@router.post("/skills/{name}/archive")
+async def archive(name: str) -> dict:
+    """Take a skill out of every agent, every copy kept under ``$CICADA_HOME/skills-archive`` (owner 2026-12-01)."""
+    try:
+        return await run_in_threadpool(skill_store.archive, name)
+    except skill_store.StoreError as exc:
+        raise _refuse(exc) from None
+
+
+class RestoreBody(CamelModel):
+    id: str
+
+
+@router.post("/skills/archived/restore")
+async def restore(body: RestoreBody) -> dict:
+    """Put an archived skill back where every copy was. The id carries a slash (``<day>/<name>-<id>``): a body."""
+    try:
+        return await run_in_threadpool(skill_store.restore, body.id)
+    except skill_store.StoreError as exc:
+        raise _refuse(exc) from None
+
+
 class PublishBody(CamelModel):
     agents: list[str] = Field(default_factory=list)
 

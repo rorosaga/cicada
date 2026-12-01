@@ -1620,9 +1620,9 @@ async def _rematch_contacts_safely(memory_path: Path) -> None:
 
 
 async def _where_to_check_safely(memory_path: Path) -> None:
-    """G61 "Where to check" (G208, ruling 36 D5) — propose the profile links and own repositories the record already
-    holds as sources, untrusted until the person takes them, and keep one question per page about them
-    (`source_proposals`). Engine-free, no fetch, idempotent; respects `sources_removed`. One path-scoped `cicada` commit
+    """G61 "Where to check" (G208, ruling 36 D5, ruling 90) — find the profile links, own repositories and saved links
+    the record already ties to a page, and ADOPT the ones it backs beyond doubt; the rest are held quietly, never asked
+    about, and the older where-to-check questions are retired (`source_proposals`). Engine-free, no fetch, idempotent; respects `sources_removed`. One path-scoped `cicada` commit
     (`Where to check <date>`, trigger `sleep/where-to-check`); pages dirty before it ran are skipped, a failed commit
     undoes what it wrote. Never raises."""
     from api.services import source_proposals
@@ -1648,8 +1648,7 @@ async def _where_to_check_safely(memory_path: Path) -> None:
             await git_service.commit_paths(
                 memory_path, source_proposals.commit_message(report, date.today()), report.paths)
         # counts only — never a ref, a name or a page
-        logger.info(f"Where to check: {report.proposed} proposed on {report.pages} page(s), "
-                    f"{report.questions} question(s) written or updated")
+        logger.info(f"Where to check: {report.adopted} adopted, {report.proposed} held on {report.pages} page(s)")
     except Exception as exc:
         logger.warning(f"Where to check commit failed — undoing: {type(exc).__name__}")
         await asyncio.to_thread(source_proposals.restore, memory_path, report)
@@ -1658,8 +1657,7 @@ async def _where_to_check_safely(memory_path: Path) -> None:
 async def _site_sources_safely(memory_path: Path) -> None:
     """G61 S3-b — propose an official site from what a page already says (its `website` claim, a `## Links` host that
     is its own name), find an organisation's own site from the record or one unambiguous Wikidata match (`org_sites`,
-    ruling 40 — trusted only when its homepage names it, otherwise proposed for the grouped review, which is re-synced
-    after the commit) and confirm proposed sites on Cicada's OWN rail (`link_enrichment.fetch_identity`): at most
+    ruling 40 — trusted only when its homepage names it, otherwise held quietly, ruling 90) and confirm proposed sites on Cicada's OWN rail (`link_enrichment.fetch_identity`): at most
     `site_sources.TAIL_BUDGET` fetches a night, one per site, never a walled or platform host. Behind
     `CICADA_ALLOW_CONNECTOR_FETCH` (the unattended-fetch gate; a skipped night writes nothing and asks nothing). One
     path-scoped `cicada` commit (`Site check <date>`, trigger `sleep/site-check`, no engine trailer); pages dirty

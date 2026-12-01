@@ -237,4 +237,5 @@ def test_the_gate_sees_a_constant_and_a_keyword_a_literal_grep_would_miss():
     found, _ = raised_values()
     # which_one.py writes `"detected": DETECTED`, a literal grep never saw it; person_duplicates passes it as a keyword.
     assert {"which_one", "person_duplicate", "alias_collision", "spelling", "same_name_doubt"} <= found["detected"]
-    assert {"still", "sources", "speaker", "name"} <= found["asks"]
+    # (`asks: sources` is no longer raised: ruling 90 retired the where-to-check questions.)
+    assert {"still", "speaker", "name"} <= found["asks"]

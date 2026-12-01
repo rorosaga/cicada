@@ -143,7 +143,7 @@ struct LiquidGlassGroup<Content: View>: View {
 struct PrimaryActionButton: View {
     let title: String
     var systemImage: String? = nil
-    /// Hover and, for a reader with no pointer, the accessibility help; the title says it when nil.
+    /// Hover and, for a reader with no pointer, the accessibility help; none when nil or when it only says the title.
     var help: String? = nil
     /// Onboarding's one filled action (ROR-118 round 3): the large control size and a minimum width, so the way
     /// forward is the heaviest thing on the screen. Left false, every other caller is unchanged.
@@ -165,7 +165,7 @@ struct PrimaryActionButton: View {
             .primaryActionInk()
         }
         .primaryActionStyle()
-        if let help { button.help(help) } else { button }
+        if let help = Tooltip.extra(help, label: title) { button.help(help) } else { button }
     }
 }
 

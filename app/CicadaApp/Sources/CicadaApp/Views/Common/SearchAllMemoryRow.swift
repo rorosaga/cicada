@@ -12,9 +12,8 @@ struct SearchAllMemoryRow: View {
         }
         .buttonStyle(.cicadaPlain)
         .foregroundStyle(CicadaTheme.accent)
-        .help("Search all of memory (⌘K)")
     }
 
     static func trimmed(_ query: String) -> String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    static func title(_ query: String) -> String { "Search all of memory for “\(trimmed(query))” (⌘K)" }
+    static func title(_ query: String) -> String { "Search all of memory for “\(trimmed(query))”" }
 }

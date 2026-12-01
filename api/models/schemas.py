@@ -1099,6 +1099,9 @@ class EntitySource(CamelModel):
     # always on a person's page, G159).
     proposed: bool = False
     evidence: Optional[dict] = None
+    # Ruling 90 (2026-12-01): Cicada took it itself because the record backs it — the reason in one word
+    # (`named_account` | `your_words` | `your_github` | `repo_name` | `saved_about` | `agent_found`), null otherwise.
+    adopted: Optional[str] = None
     link_kind: Optional[str] = None
     label: Optional[str] = None
     icon_site: Optional[str] = None

@@ -19,7 +19,14 @@ protocol SkillsAPI: Sendable {
     func skillJob(_ id: String) async throws -> SkillJob
     /// The person flips a skill's kind (TODO ruling 35 §5); `nil` hands it back to Cicada's rule.
     func setSkillKind(key: String, kind: String?) async throws
+    /// A skill's whole instructions (SKILL.md after its frontmatter), for the detail.
+    func skillText(_ name: String) async throws -> String
+    /// Take a skill out of every agent, every copy kept (owner 2026-12-01).
+    func archiveSkill(_ name: String) async throws
+    func restoreSkill(id: String) async throws
 }
+
+private struct SkillTextEnvelope: Decodable { var markdown: String }
 
 /// A job, when the answer carries one (`{"job": {...}}`).
 private struct JobEnvelope: Decodable { var job: SkillJob? }
@@ -105,6 +112,18 @@ extension APIClient: SkillsAPI {
 
     func setSkillKind(key: String, kind: String?) async throws {
         _ = try await skillsRequest("PUT", "/skills/kinds", body: ["key": key, "kind": kind ?? NSNull()])
+    }
+
+    func skillText(_ name: String) async throws -> String {
+        try decode(SkillTextEnvelope.self, try await skillsRequest("GET", Self.skillPath(name, "text"))).markdown
+    }
+
+    func archiveSkill(_ name: String) async throws {
+        _ = try await skillsRequest("POST", Self.skillPath(name, "archive"), body: [:])
+    }
+
+    func restoreSkill(id: String) async throws {
+        _ = try await skillsRequest("POST", "/skills/archived/restore", body: ["id": id])
     }
 }
 

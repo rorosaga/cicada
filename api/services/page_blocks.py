@@ -168,15 +168,16 @@ def icon_site(source: dict, page_type: str) -> str | None:
 
 
 #: A source's state in one word, the redesign proposal's words (2026-10-28 §0) plus the two it leaves implicit.
-SOURCE_STATES = ("proposed", "dead", "changed", "stale", "checked", "unchecked", "unconfirmed", "kept")
+SOURCE_STATES = ("proposed", "dead", "changed", "stale", "checked", "unchecked", "listed", "unconfirmed", "kept")
 
 
 def source_state(source: dict, today: date) -> str:
-    """One of :data:`SOURCE_STATES`: ``proposed`` (an agent's find waiting for the person), ``dead`` (two failed visits a
-    week apart), ``changed`` (Cicada saw the page change and could not read the fact), ``stale`` (a re-check is due:
-    its cadence passed, a retry, or the person asked), ``checked`` (re-checked within its cadence, or confirmed by
-    Cicada's own read), ``kept`` (G230: an official API keeps the record behind it — ``kept_by``, never visited),
-    ``unchecked`` (trusted, never re-checked — or nothing to visit), else ``unconfirmed``. Read from
+    """One of :data:`SOURCE_STATES`: ``proposed`` (a find Cicada holds quietly, never drawn — ruling 90), ``dead`` (two
+    failed visits a week apart), ``changed`` (Cicada saw the page change and could not read the fact), ``stale`` (a
+    re-check is due: its cadence passed, a retry, or the person asked), ``checked`` (re-checked within its cadence, or
+    confirmed by Cicada's own read), ``kept`` (G230: an official API keeps the record behind it — ``kept_by``, never
+    visited), ``unchecked`` (trusted and re-checked, but not yet), ``listed`` (trusted, nothing to visit: a note, a
+    path, an app, a saved link), else ``unconfirmed`` (another writer's entry nobody has vouched for). Read from
     ``source_refresh``'s own rules (ruling 26), never a second copy of them."""
     from api.services import fact_sources, source_refresh
 
@@ -195,7 +196,7 @@ def source_state(source: dict, today: date) -> str:
         return "stale"
     if source.get("verified") or source_refresh.state(source).get("at"):
         return "checked"
-    return "unchecked"
+    return "unchecked" if source_refresh.tracked(source) else "listed"
 
 
 def sources(fm: dict, page_type: str, today: date) -> dict | None:
@@ -203,7 +204,9 @@ def sources(fm: dict, page_type: str, today: date) -> dict | None:
     the day it was last checked or confirmed, and the icon route's site key — the stored icon, never a fetch."""
     from api.services import fact_sources, reading_hosts, source_proposals, source_refresh
 
-    rows = fact_sources.as_sources(fm.get("sources"))
+    every = fact_sources.as_sources(fm.get("sources"))
+    # Ruling 90: a held proposal is never drawn — the block is what Cicada and the person use.
+    rows = [s for s in every if not fact_sources.is_proposed(s)]
     if not rows:
         return None
     items = []
@@ -217,7 +220,7 @@ def sources(fm: dict, page_type: str, today: date) -> dict | None:
                       "site": reading_hosts.site_of(ref) or None if str(s.get("kind") or "") == "url" else None,
                       "checkedAt": max(str(x) for x in stamps)[:10] if stamps else None,
                       "addedBy": str(s.get("added_by") or "user"), "iconSite": icon_site(s, page_type)})
-    return {"total": len(rows), "proposed": sum(1 for s in rows if fact_sources.is_proposed(s)),
+    return {"total": len(rows), "proposed": sum(1 for s in every if fact_sources.is_proposed(s)),
             "tracked": sum(1 for s in rows if source_refresh.tracked(s)), "items": items}
 
 
@@ -462,7 +465,8 @@ def words(blocks: dict, kinds: tuple[str, ...], *, verbatim: bool = True) -> str
                          f"{', ' + s['writtenAt'] if s.get('writtenAt') else ''}): {s['text']}")
         elif kind == "sources":
             s = blocks["sources"]
-            lines.append(f"- sources: {s['total']} ({s.get('proposed', 0)} proposed, {s.get('tracked', 0)} tracked)")
+            lines.append(f"- sources: {s['total']} ({s.get('tracked', 0)} tracked, {s.get('proposed', 0)} more held "
+                         f"unused until the record backs them)")
             for row in s["items"]:
                 when = f", checked {row['checkedAt']}" if row.get("checkedAt") else ""
                 lines.append(f"  - {row['state']}: {row['ref']} ({row.get('linkKind') or row['kind']}, "

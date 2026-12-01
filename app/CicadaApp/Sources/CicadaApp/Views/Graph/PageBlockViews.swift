@@ -56,9 +56,10 @@ struct PageInShort: View {
 // MARK: Where to check (DR-79)
 
 /// One box of mention rows near the top of the page: the site in tertiary, the link's own words in primary ink, its
-/// state in words on the trailing edge. A person's rows draw the link's kind, never a site's icon (G159); proposals are
-/// one "N suggested links · Review" line (ruling 36 D5). At most five rows, then "All N". A click opens the link; a
-/// right-click removes it; *Add a link* adds one. The rows come with the page (`blocks.sources`) — opening a page reads
+/// state in words on the trailing edge. A person's rows draw the link's kind, never a site's icon (G159). Ruling 90
+/// (2026-12-01): Cicada picks these links itself — a link it holds unused is never drawn and nothing waits for a yes.
+/// At most five rows, then "All N". A click opens the link; a right-click removes it (remembered, never re-added);
+/// *Add a link* adds one. The rows come with the page (`blocks.sources`) — opening a page reads
 /// nothing more; the full entries are read only when the person changes one.
 struct WhereToCheckBox: View {
     let entityId: String
@@ -74,7 +75,6 @@ struct WhereToCheckBox: View {
     @Environment(Store.self) private var store
     @State private var draft = ""
     @State private var showsAll = false
-    @State private var reviewing = false
     @State private var entries: [EntitySource] = []
     @State private var writes = SourceWriteQueue()
 
@@ -82,7 +82,6 @@ struct WhereToCheckBox: View {
 
     var body: some View {
         let rows = PageWords.rows(sources)
-        let waiting = PageWords.proposals(sources)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                 SectionLabel(rows.isEmpty ? Copy.Pages.whereToCheck : "\(Copy.Pages.whereToCheck) · \(rows.count)")
@@ -90,22 +89,14 @@ struct WhereToCheckBox: View {
                 TextButton(title: Copy.Pages.addLink, inline: true) { adding = true }
                     .popover(isPresented: $adding, arrowEdge: .bottom) { addField }
             }
-            if !rows.isEmpty || waiting > 0 {
+            if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows.prefix(Self.maxRows), id: \.ref) { row($0) }
-                    if rows.count > Self.maxRows || waiting > 0 {
+                    if rows.count > Self.maxRows {
                         HStack(spacing: CicadaTheme.spacingSM) {
-                            if rows.count > Self.maxRows {
-                                TextButton(title: Copy.Pages.all(rows.count), inline: true) { showsAll = true }
-                                    .popover(isPresented: $showsAll, arrowEdge: .bottom) { allRows(rows) }
-                            }
+                            TextButton(title: Copy.Pages.all(rows.count), inline: true) { showsAll = true }
+                                .popover(isPresented: $showsAll, arrowEdge: .bottom) { allRows(rows) }
                             Spacer(minLength: 0)
-                            if waiting > 0 {
-                                Text(Copy.Pages.suggested(waiting))
-                                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                                TextButton(title: Copy.Pages.review, inline: true) { review() }
-                                    .popover(isPresented: $reviewing, arrowEdge: .bottom) { proposals }
-                            }
                         }
                         .padding(.horizontal, CicadaTheme.spacingMD)
                         .padding(.vertical, CicadaTheme.spacingXS)
@@ -136,10 +127,7 @@ struct WhereToCheckBox: View {
             ProfileLinkChip(url: url, name: PersonSiteLink.name(ref: source.ref, label: source.label, mark: mark),
                             entityId: entityId)
             Spacer(minLength: CicadaTheme.spacingSM)
-            Text(PageWords.state(source, today: today))
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .lineLimit(1)
+            stateWords(source)
         }
         .padding(.horizontal, CicadaTheme.spacingMD)
         .frame(minHeight: CicadaTheme.scaled(36))
@@ -166,10 +154,7 @@ struct WhereToCheckBox: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                Text(PageWords.state(source, today: today))
-                    .font(CicadaTheme.metaFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
+                stateWords(source)
             }
             .padding(.horizontal, CicadaTheme.spacingMD)
             .frame(minHeight: CicadaTheme.scaled(36))
@@ -204,25 +189,17 @@ struct WhereToCheckBox: View {
         .frame(maxHeight: CicadaTheme.scaled(420))
     }
 
-    private var proposals: some View {
-        let waiting = entries.filter { $0.proposed == true }
-        return VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            ForEach(waiting) { source in
-                HStack(spacing: CicadaTheme.spacingSM) {
-                    let words = LinkWords.of(ref: source.ref, label: source.label, linkKind: source.linkKind)
-                    Image(systemName: LinkKindGlyph.symbol(words.kind))
-                        .font(CicadaTheme.icon(.inline)).foregroundStyle(CicadaTheme.textTertiary)
-                    Text(words.label).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textPrimary)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: CicadaTheme.spacingSM)
-                    NeutralButton(title: Copy.Pages.useThis, size: .compact) { change(source.ref, .useThis) }
-                    TextButton(title: Copy.Pages.notThis, inline: true) { change(source.ref, .remove) }
-                }
-            }
-            if waiting.isEmpty { SectionLoading(text: Copy.Graph.readingSources) }
+    /// The row's state on its trailing edge — nothing when there is nothing to say (a link Cicada lists and never
+    /// visits, another writer's link nobody has vouched for).
+    @ViewBuilder
+    private func stateWords(_ source: PageBlocks.Source) -> some View {
+        let words = PageWords.state(source, today: today)
+        if !words.isEmpty {
+            Text(words)
+                .font(CicadaTheme.metaFont)
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .lineLimit(1)
         }
-        .padding(CicadaTheme.spacingMD)
-        .frame(width: CicadaTheme.scaled(440), alignment: .leading)
     }
 
     private var addField: some View {
@@ -242,11 +219,6 @@ struct WhereToCheckBox: View {
         }
         entries = fresh
         return true
-    }
-
-    private func review() {
-        reviewing = true
-        Task { _ = await loadEntries() }
     }
 
     private func change(_ ref: String, _ change: SourceChange) {
@@ -413,7 +385,7 @@ struct PageBeliefSentences: View {
 // MARK: References (DR-80)
 
 /// Always open, closing the page: its sources as cards leading with their marks, one line each, at most six, then the line that says how many in
-/// all and that who wrote each change is in History.
+/// all.
 struct PageReferences: View {
     let citations: PageBlocks.Citations
     let onHistory: () -> Void

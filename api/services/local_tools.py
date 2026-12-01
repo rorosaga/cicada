@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import continuity, continuity_sessions
+from api.services import continuity, continuity_sessions, conversation_find
 from api.services.mcp_tools import Reply
 
 
 def continue_text(memory_path: Path, *, root: Path, cwd: str | None, identity: tuple[str | None, str | None],
-                  session: str | None = None, before: str | None = None,
+                  session: str | None = None, before: str | None = None, query: str | None = None,
                   spelling: continuity.Spelling = continuity.MCP) -> Reply:
     """`cicada_continue` / `cicada continue` (G110 slice 1a): where the work in this folder stopped.
 
@@ -28,6 +28,10 @@ def continue_text(memory_path: Path, *, root: Path, cwd: str | None, identity: t
     it. Explicit episode reads keep their ordinary history/paging behaviour."""
     session = session.strip() if isinstance(session, str) and session.strip() else None
     before = before.strip() if isinstance(before, str) and before.strip() else None
+    if session is None and isinstance(query, str) and query.strip():
+        # By topic (the Claude desktop app, any client whose folder is not the conversation's): the listing.
+        return conversation_find.read_text(memory_path, root=root, session=None, before=None, query=query,
+                                           spelling=spelling)
     bank_paths = continuity_sessions.bank_paths_for(root)
     ctx = continuity.assemble(memory_path, bank_paths=bank_paths, harness=None, session_id=None, cwd=cwd,
                               session=session, deadline=None, allow_full_parse=continuity.TOOL_UNREADABLE_PARSES,

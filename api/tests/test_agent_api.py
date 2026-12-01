@@ -321,9 +321,8 @@ def test_v1_is_the_remote_tool_table_minus_its_exclusions():
     assert len(agent_api.OPS) == len(set(agent_api.OPS.values())), "one operation per tool"
     assert set(agent_api.EXCLUDED) <= set(REMOTE_TOOLS) and all(agent_api.EXCLUDED.values())
     assert set(agent_api.EXCLUDED) == {"cicada_handshake"}
-    # Local-only tools stay off `/v1` as they are off remote: the workspace continuation, page edits, the saved lists.
+    # Local-only tools stay off `/v1` as they are off remote: page edits, the saved lists.
     assert not set(agent_api.OPS.values()) & catalog.NEVER_REMOTE
-    assert "cicada_continue" not in agent_api.OPS.values()
 
 
 def test_the_eleven_shipped_operations_are_frozen_and_listed_first():
@@ -351,7 +350,9 @@ def test_new_operations_take_the_cli_command_spelled_with_underscores():
                         # Decision 10 (2026-10-28): pages tied by hand.
                         "projects_tie_page",
                         # G227 follow-up (coordinator 2026-10-29): a remote merge or split is a proposal.
-                        "page_merge", "page_split", "page_undo"}
+                        "page_merge", "page_split", "page_undo",
+                        # G110 slice 4 (owner 2026-12-01): a captured agent session, by id or topic.
+                        "continue"}
 
 
 def test_each_operation_needs_exactly_its_tool_s_scope():

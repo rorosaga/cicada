@@ -59,7 +59,7 @@ extension Copy {
         static let emptyInstalledTitle = "No skills yet"
         /// Nothing sits below this line on Installed, and the header field left on 2026-10-20 — *Add a skill* is the
         /// way in now (looks pass 2026-10-23: it still said "Paste one in the field above").
-        static let emptyInstalledMessage = "Skills teach your agents something new. Add one, or find one in Discover."
+        static let emptyInstalledMessage = "Skills teach your agents something new. Add one, or pick from the suggested."
 
         // A row
         static let updateAvailable = "Update available"
@@ -171,6 +171,29 @@ extension Copy {
         static let cancel = "Cancel"
         static let close = "Close"
         static let cutNote = "Shown in part; the whole file installs."
+
+        // Managing skills (owner 2026-12-01)
+        static let notUsedLately = "Not used lately"
+        static let archived = "Archived"
+        static let archive = "Archive"
+        static let archiveEllipsis = "Archive…"
+        static func archiveTitle(_ name: String) -> String { "Archive \(name)?" }
+        static let archiveMessage = "It stops loading in every agent. Restore puts every copy back where it was."
+        static let restore = "Restore"
+        static func archivedOn(_ day: String) -> String { "Archived \(midSentence(day))" }
+        static let archivedEmpty = "Nothing archived."
+        static let showInFinder = "Show in Finder"
+        static let agentsSection = "Agents"
+        static let updating = "Updating…"
+        static let updated = "Updated"
+        static let fromYourAgents = "From your agents"
+        static func lastUsed(_ day: String) -> String { "Last used \(midSentence(day))" }
+        /// "Today" and "Yesterday" go lower case mid-sentence; a weekday or "Oct 3" keeps its capital.
+        static func midSentence(_ day: String) -> String {
+            ["Today", "Yesterday"].contains(day) ? day.lowercased() : day
+        }
+        static func through(_ agent: String) -> String { "through \(agent)" }
+        static let cantLink = "Cicada can't copy this one."
 
         // Jobs
         static func jobRunning(_ label: String) -> String { "Installing \(label)…" }

@@ -21,7 +21,7 @@ struct InboxReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             EyebrowRow(eyebrow: eyebrow) {
-                TextButton(title: Copy.Inbox.Review.end, keyHint: "Esc", help: Copy.Inbox.Review.endHelp) { end() }
+                TextButton(title: Copy.Inbox.Review.end, help: Copy.Inbox.Review.endHelp) { end() }
             }
             ScrollView {
                 VStack(spacing: CicadaTheme.spacingMD) {
@@ -94,7 +94,7 @@ struct InboxReviewView: View {
         if let review = viewModel.review {
             HStack(spacing: CicadaTheme.spacingSM) {
                 if let id = review.currentId {
-                    TextButton(title: Copy.Inbox.Review.skip, keyHint: "S", help: Copy.Inbox.Review.skipHelp) { skip(id) }
+                    TextButton(title: Copy.Inbox.Review.skip, help: Copy.Inbox.Review.skipHelp) { skip(id) }
                         .padding(.leading, -CicadaTheme.scaled(10))
                 }
                 Text(Copy.Inbox.Review.progress(answered: review.answered, skipped: review.skipped, left: review.left))
@@ -128,7 +128,7 @@ struct InboxReviewView: View {
                 EmptyStateView(title: Copy.Inbox.Review.finished,
                                message: Copy.Inbox.Review.finishedDetail(answered: review.answered,
                                                                           skipped: review.skipped))
-                NeutralButton(title: Copy.Inbox.Review.backToInbox, keyHint: "Esc") { end() }
+                NeutralButton(title: Copy.Inbox.Review.backToInbox) { end() }
             }
             .padding(.top, CicadaTheme.scaled(48))
         }
@@ -277,7 +277,7 @@ struct ReviewCardView: View {
                            text: $text, isFocused: field.wrappedValue == .answer)
                 .focused(field, equals: .answer)
                 .onSubmit(onSubmitText)
-            NeutralButton(title: Copy.Inbox.submit, keyHint: field.wrappedValue == .answer ? "⏎" : "O",
+            NeutralButton(title: Copy.Inbox.submit,
                           isDisabled: isEmpty, disabledHelp: Copy.Inbox.answerNeedsText, action: onSubmitText)
         }
     }
