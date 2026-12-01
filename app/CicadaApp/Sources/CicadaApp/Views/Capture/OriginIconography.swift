@@ -56,6 +56,8 @@ enum OriginIconography {
         "whatsapp", "telegram-chats",
         // G219: a ticked Reminders list's reminder, and a Notion export's page or row.
         "reminders-local", "notion-export",
+        // G155: a ticked Mail account's thread (`mail_source.ORIGIN`).
+        "apple-mail",
         // Ruling 47 tier 2: the live Notion connection (`notion.py`). Readwise was removed as a source by owner
         // direction (2026-11-03); its mark stays so a bank's earlier Readwise episodes still draw it in the Reader.
         "readwise", "notion-api",
@@ -122,6 +124,7 @@ enum OriginIconography {
         case "calendar-local": "Calendar"
         case "contacts-local": "Contacts"
         case "reminders-local": "Reminders"
+        case "apple-mail": "Mail"
         // G39, G233 — books.
         case "apple-books": "Apple Books"
         case "voice-memos": "Voice Memos"
@@ -226,6 +229,7 @@ enum OriginIconography {
         case "calendar", "calendar-local": "calendar"
         case "contacts-local": "person.crop.circle"
         case "reminders-local": "checklist"
+        case "apple-mail": "envelope"
         case "apple-books", "goodreads", "book": "book.closed"
         case "voice-memos": "waveform"
         // ROR-107: what the phone's camera read off a book's barcode; two tiles never wore one book (Goodreads has its mark).
@@ -446,6 +450,8 @@ enum OriginIconography {
         case "contacts-local": "com.apple.AddressBook"
         // G219 — Cicada reads the Reminders app's own store, so the app is here; Apple's marks are never committed.
         case "reminders-local": "com.apple.reminders"
+        // G155 — Cicada reads Mail through its own AppleScript, so the app is here; Apple's marks are never committed.
+        case "apple-mail": "com.apple.mail"
         // G39 — Cicada reads Apple Books' own store, so the app is here; Apple's marks are never committed.
         case "apple-books": "com.apple.iBooksX"
         // G43 — Cicada reads Voice Memos' own store, so the app is here; Apple's marks are never committed.

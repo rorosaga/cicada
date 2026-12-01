@@ -140,6 +140,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     # so `import`, never a saving door (`inbox_tend.saved_origin` reads `browser`/`social`/`feed` as saved text).
     SourceSpec("reminders-local", "Apple Reminders", "import", "reminders-local", ("reminders-local",),
                "reminders-local"),
+    # G155: the threads of the Mail accounts the person ticked (the app reads Mail through AppleScript).
+    SourceSpec("apple-mail", "Mail", "messaging", "apple-mail", ("apple-mail",), "apple-mail"),
     SourceSpec("notion", "Notion", "import", "notion-export", ("notion-export",), "notion"),
     # Ruling 47 tier 2: the pages shared with the person's own Notion connection, live — its own row beside the
     # export's, so each says what came in its way.

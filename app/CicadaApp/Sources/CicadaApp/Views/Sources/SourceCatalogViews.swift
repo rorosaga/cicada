@@ -56,6 +56,7 @@ enum LocalReaders {
         if let traces { on[SourceCatalog.tracesId] = traces.isRecording }
         // G219: on only while connected with at least one list ticked — nothing arrives otherwise.
         if let reminders { on[RemindersReader.channel] = reminders.isOn }
+        on[MailReader.channel] = MailReader.shared.isOn
         if let calendar { on[CalendarRow.channelId] = calendarOn(calendar.status) }
         // 2026-11-04 — on means allowed AND turned on: a reader whose access was taken away reads Off, never Connected.
         if let contacts { on[ContactsReader.channel] = contactsOn(enabled: contacts.enabled, status: contacts.status) }
@@ -86,6 +87,9 @@ enum LocalReaders {
         }
         if let reminders, reminders.isEnabled, reminders.status == .denied {
             out[RemindersReader.channel] = Copy.sourceNeedsAccess
+        }
+        if MailReader.shared.isEnabled, MailReader.shared.status == .denied {
+            out[MailReader.channel] = Copy.sourceNeedsAccess
         }
         if let books, books.enabled, books.deniedByMac { out[AppleBooksReader.channel] = Copy.sourceNeedsAccess }
         if let voiceMemos, voiceMemos.enabled, voiceMemos.deniedByMac { out[VoiceMemosReader.channel] = Copy.sourceNeedsAccess }
@@ -608,6 +612,7 @@ struct SourceCatalogDetail: View {
             CalendarSlot(slot: .connect)
         case ContactsReader.channel: ContactsSlot(slot: .connect)
         case RemindersReader.channel: RemindersSlot(slot: .connect)
+        case MailReader.channel: MailSlot(slot: .connect)
         case AppleBooksReader.channel: AppleBooksSlot(slot: .connect, channel: mine.first)
         case GoogleBooksKeyModel.id: GoogleBooksKeySlot(slot: .connect)
         case VoiceMemosReader.channel: VoiceMemosSlot(slot: .connect)
@@ -796,6 +801,8 @@ struct SourceCatalogDetail: View {
                 RemindersRow(channel: mine.first, pickerOnly: true)
                     .environment(\.sourceDetailHeadShown, true)
             }
+        case MailReader.channel:
+            if MailReader.shared.isEnabled, MailReader.shared.status != .denied, !MailReader.shared.available.isEmpty { MailRow(channel: mine.first) }
         default:
             EmptyView()
         }
@@ -864,6 +871,7 @@ struct SourceCatalogDetail: View {
         case CalendarRow.channelId: CalendarSlot(slot: .footer)
         case ContactsReader.channel: ContactsSlot(slot: .footer)
         case RemindersReader.channel: RemindersSlot(slot: .footer)
+        case MailReader.channel: MailSlot(slot: .footer)
         case AppleBooksReader.channel: AppleBooksSlot(slot: .footer, channel: mine.first)
         case GoogleBooksKeyModel.id: GoogleBooksKeySlot(slot: .footer)
         case VoiceMemosReader.channel: VoiceMemosSlot(slot: .footer)

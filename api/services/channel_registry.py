@@ -39,6 +39,7 @@ from api.services import (
     contacts_local,
     feed_registry,
     folder_source,
+    mail_source,
     media_ingestor,
     messages_source,
     origin_stats,
@@ -86,8 +87,9 @@ CHANNEL_IDS = _NON_CONNECTOR_HEAD + tuple(ADAPTERS.keys()) + _NON_CONNECTOR_TAIL
 #: "g219" (2026-10-23): the always-listed Apple Reminders row and the Notion export row.
 #: "book-scan" (2026-11-04): the always-listed Book scans row (G233).
 #: "g89-publications" (2026-11-05): the followed Substack publications count on `substack-feeds`, out of `rss`.
+#: "mail" (2026-12-01): the always-listed Apple Mail row (G155).
 #: "sources-truth" (2026-11-06): `files` counts the links the person saved, not every indexed item.
-CHANNELS_SHAPE = "sources-truth-files"
+CHANNELS_SHAPE = "sources-truth-files-mail"
 
 
 # R-S5 — there is deliberately no `_plural` here any more. It baked
@@ -442,6 +444,9 @@ def build_channels(
     # G219: Apple Reminders — a standing connection the app reads and posts (the ticked lists). Always listed, so the
     # Sources page can offer Connect before the first sync.
     rows.append(_local_channel(reminders_local.CHANNEL_ID, reminders_local.LABEL, state, "reminder"))
+    # G155: Apple Mail — a standing connection the app reads and posts (the ticked accounts). Always listed, so the
+    # Sources page can offer Connect before the first sync; the Mac's own switch decides whether it is on (Reminders).
+    rows.append(_local_channel(mail_source.CHANNEL_ID, mail_source.LABEL, state, "thread"))
     # G219: a Notion export, imported through the one intake — connected once an import fed memory, like a chat export.
     rows.append(_origin_channel("notion", "Notion export", "notion-export", by_origin, "page"))
     # G233: a Goodreads export, imported by the person — connected once an import fed memory, like a Notion export.

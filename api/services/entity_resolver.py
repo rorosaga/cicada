@@ -3061,7 +3061,7 @@ HEARD_IN = {"claude-code": "you talked to Claude about", "claude-export": "you t
             # `reminders-local`, a Notion export `notion-export`, Wispr Flow `wispr-flow`.
             "apple-notes": "in your notes", "telegram": "in a note you sent yourself",
             "calendar-local": "in your calendar", "calendar": "in your calendar",
-            "reminders-local": "in your reminders", "notion-export": "in your Notion pages",
+            "reminders-local": "in your reminders", "apple-mail": "in your mail", "notion-export": "in your Notion pages",
             "wispr-flow": "in something you dictated"}
 
 

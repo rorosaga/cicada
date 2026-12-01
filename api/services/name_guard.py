@@ -72,7 +72,8 @@ from api.services import bank_index, people_directory, person_leads, text_fold
 NEUTRAL_SOURCES = frozenset({"web-check", "source-check", "source-refresh"})
 #: Conversations with other people, by source: where names are typed in lower case. A record with a correspondent, members or
 #: speaker labels counts too, whatever its source.
-CHAT_SOURCES = frozenset({"imessage", "messages", "whatsapp", "telegram", "telegram-chats", "email", "gmail"})
+CHAT_SOURCES = frozenset({"imessage", "messages", "whatsapp", "telegram", "telegram-chats", "email", "gmail",
+                          "apple-mail"})
 #: The contacts book's per-device ``book.json`` (``contacts_book``): the one thing here that reads it beyond its own routes.
 CONTACTS_BOOK_DIR = people_directory.CONTACTS_BOOK_DIR
 BOOK_FILE = "book.json"

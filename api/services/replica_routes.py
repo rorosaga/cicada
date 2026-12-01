@@ -175,6 +175,8 @@ ROUTES: dict[str, str] = {
     #                                       (a hook that still posts the path is answered first by replica_gateway, B3)
     "POST /sources/save": CAPTURE,
     "POST /sources/upload": CAPTURE,
+    "POST /sources/apple-mail/screen": LOCAL,    # G155: computes which messages are worth reading; stores nothing
+    "POST /sources/apple-mail/sync": CAPTURE,
     "POST /sources/calendar-local/sync": CAPTURE,
     "POST /sources/contacts-local/sync": CAPTURE,
     "POST /sources/folders/{folder_id}/sync": CAPTURE,

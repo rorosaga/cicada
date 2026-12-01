@@ -2523,6 +2523,18 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   until turned on, with the first-use sheet), the file way second; books the person's agent read wait in
   `GoodreadsWaitingList` (the same `BookChoiceList`, *Add all* / *Add N* / *Leave out*) above the file's own list. Spotify
   gets the same switch on its page.
+- **Mail (G155, 2026-12-01).** *This Mac* gains **Mail** after Reminders (`SourceCatalog.fixed`, id `apple-mail`,
+  the installed Mail app's icon `com.apple.mail`, SF `envelope` as the fallback, "Connect Mail"). The page is
+  `MailSlot` (Connect asks macOS's Automation prompt once; on, Refresh and Disconnect behind "Stop reading Mail?")
+  and `MailRow`, the account picker: one checkbox per account, every account ticked when Connect first sees it (one
+  click turns Mail on; an unticked one stays off), no account in Mail says so in one line with Open Internet Accounts. The
+  one line saying what is read is the source blurb ("Mail you sent, threads you answered, and received mail that
+  matters"); no paragraph. `MailReader` (`.shared`; `MailStore` the AppleScript seam, `AppleScriptMailStore` the real
+  one, tests inject a fake and never raise the prompt) keeps its switch and ticks in this Mac's defaults
+  (`cicada.mail.enabled`, `.accounts`, `.since.<account>`); Refresh on a card routes through
+  `ChannelActions.SyncRoute.mail` and never starts a first read; Disconnect bumps a generation every await re-checks.
+  `LocalReaders.on` reads `MailReader.shared.isOn`, so a Mail connected with nothing ticked reads **Off**. What is read,
+  stored and bounded: `capture-and-sleep.md`, "Apple Mail".
 - **Reminders and Notion (G219, ruling 38: one way in, never written back; 2026-10-23).** *This Mac* gains
   **Reminders** after Contacts (`SourceCatalog.fixed`, id `reminders-local`, the installed Reminders app's icon,
   `com.apple.reminders`). Its detail is `RemindersRow`: `CalendarRow`'s line and buttons (Connect · Refresh ·

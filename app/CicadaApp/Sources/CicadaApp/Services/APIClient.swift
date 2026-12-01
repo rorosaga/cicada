@@ -3097,6 +3097,18 @@ actor APIClient {
         try await postData("/sources/reminders-local/sync", json: try JSONEncoder().encode(payload))
     }
 
+    /// G155: `POST /sources/apple-mail/screen` — the headers of the messages the app read from Mail; the answer names the
+    /// ones worth remembering (`mail_importance`, no model). Computes only; nothing is stored.
+    func screenMail(_ request: MailRequest) async throws -> MailScreenResult {
+        try await postData("/sources/apple-mail/screen", json: try JSONEncoder().encode(request))
+    }
+
+    /// G155: `POST /sources/apple-mail/sync` — the kept messages with their words; the backend strips the quoted text and
+    /// stages one episode per thread.
+    func syncMail(_ request: MailRequest) async throws -> MailSyncResult {
+        try await postData("/sources/apple-mail/sync", json: try JSONEncoder().encode(request))
+    }
+
     // MARK: Books (G39, G233)
 
     /// `PUT /sources/apple-books/settings` — the person's switch; off, a sync is refused.

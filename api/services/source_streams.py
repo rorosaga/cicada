@@ -164,14 +164,15 @@ _CLICK_SITES = (("x", "X"), ("instagram", "Instagram"), ("github", "GitHub"), ("
 #: Where the sources sit on the page's wire, as the app's catalogue lists them; one a table adds later follows.
 _SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "spotify", "tiktok",
                  "substack", "browser:chrome", "browser:safari", "browser:brave", "browser:vivaldi", "browser:comet",
-                 "browser:dia", "calendar-local", "contacts-local", "reminders-local", "imessage", "whatsapp",
-                 "telegram-chats", "traces", "notes", "voice-memos", "folders", "hex", "meeting-folders",
+                 "browser:dia", "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage",
+                 "whatsapp", "telegram-chats", "traces", "notes", "voice-memos", "folders", "hex", "meeting-folders",
                  "apple-books", "goodreads", "book-scan", "files", "notion", "chat-exports", "rss", "calendar",
                  "telegram")
 
 _SOURCE_LABELS = {
     "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "notion": "Notion",
-    "calendar-local": "Calendar", "contacts-local": "Contacts", "reminders-local": "Reminders", "imessage": "Messages",
+    "calendar-local": "Calendar", "contacts-local": "Contacts", "reminders-local": "Reminders", "apple-mail": "Mail",
+    "imessage": "Messages",
     "whatsapp": "WhatsApp", "telegram-chats": "Telegram", "telegram": "Telegram bot", "traces": "Activity traces",
     "notes": "Apple Notes", "voice-memos": "Voice Memos", "folders": "Folders", "hex": "Hex",
     "meeting-folders": "Meeting folders", "apple-books": "Apple Books", "book-scan": "Book scans",
@@ -309,6 +310,8 @@ def _static_specs() -> dict[str, list[Spec]]:
         "reminders-local": [s("reminders-local.reminders", "reminders-local", "Reminders", "tasks", "app", "app",
                               "setup", channel="reminders-local", counts="channel",
                               channel_rows=("reminders-local",))],
+        "apple-mail": [s("apple-mail.accounts", "apple-mail", "Accounts you chose", "chats", "app", "app", "setup",
+                         channel="apple-mail", counts="channel", channel_rows=("apple-mail",))],
         "contacts-local": [s("contacts-local.contacts", "contacts-local", "Contacts", "connections", "app", "app",
                              "setup", channel="contacts-local", counts="channel", channel_rows=("contacts-local",),
                              depth="read")],

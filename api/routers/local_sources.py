@@ -51,6 +51,9 @@ from api.models.schemas import (
     LinkedInConnectionsList,
     LinkedInConnectionsPreview,
     LinkedInConnectionsStatus,
+    MailRequest,
+    MailScreenResponse,
+    MailSyncResponse,
     MessagesConversationsRequest,
     MessagesConversationsResponse,
     MessagesPhotosRequest,
@@ -84,6 +87,7 @@ from api.services import (
     linkedin_people,
     local_refs,
     messages_photos,
+    mail_source,
     messages_source,
     paper_metadata,
     phone_numbers,
@@ -379,6 +383,41 @@ async def sync_reminders_local(req: RemindersLocalSyncRequest, settings: Setting
     await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Reminders sync",
                                          trigger="capture/reminders", channel=reminders_local.CHANNEL_ID)
     return RemindersLocalSyncResponse(**out, bank=memory_path.name)
+
+
+@router.post("/sources/apple-mail/screen", response_model=MailScreenResponse, dependencies=_DEMO_GATE)
+async def screen_apple_mail(req: MailRequest, settings: Settings = Depends(get_settings)):
+    """G155: the headers pass of an Apple Mail read — which messages are worth remembering (`mail_importance`, no model).
+    The app then fetches the words of the kept ones only. Computes only, stores nothing (the addresses the person
+    has written to are learned by the sync, salted and hashed). 413 above ``MAX_MESSAGES_PER_REQUEST``."""
+    memory_path = settings.memory_path
+    if len(req.messages) > mail_source.MAX_MESSAGES_PER_REQUEST:
+        raise HTTPException(413, f"at most {mail_source.MAX_MESSAGES_PER_REQUEST} messages per request")
+    try:
+        out = await run_in_threadpool(mail_source.screen, memory_path, req.model_dump(by_alias=False))
+    except mail_source.PayloadError as exc:
+        raise HTTPException(422, str(exc))
+    return MailScreenResponse(**out)
+
+
+@router.post("/sources/apple-mail/sync", response_model=MailSyncResponse, dependencies=_DEMO_GATE)
+async def sync_apple_mail(req: MailRequest, settings: Settings = Depends(get_settings)):
+    """G155: stage the kept messages of the ticked accounts, one episode per thread. The backend decides again, so an app
+    cannot widen what is stored. 413 above ``MAX_MESSAGES_PER_REQUEST``, 422 for a payload it cannot trust. One ``user``
+    commit per sync (trigger ``capture/apple-mail``), scoped to the threads it wrote; episodes only."""
+    memory_path = settings.memory_path
+    if len(req.messages) > mail_source.MAX_MESSAGES_PER_REQUEST:
+        raise HTTPException(413, f"at most {mail_source.MAX_MESSAGES_PER_REQUEST} messages per request")
+    try:
+        out = await run_in_threadpool(mail_source.stage, memory_path, req.model_dump(by_alias=False),
+                                      bank=memory_path.name)
+    except mail_source.PayloadError as exc:
+        raise HTTPException(422, str(exc))
+    sync_state.record_sync(memory_path, mail_source.CHANNEL_ID, count=mail_source.live_count(memory_path))
+    paths = out.pop("paths") + [f"sources/{mail_source.SETTINGS_FILENAME}"]
+    await folder_source.commit_paths_for(memory_path, paths, subject="Mail sync", trigger="capture/apple-mail",
+                                         channel=mail_source.CHANNEL_ID)
+    return MailSyncResponse(**out, bank=memory_path.name)
 
 
 @router.post("/sources/tab-groups/sync", response_model=TabGroupsSyncResponse, dependencies=_DEMO_GATE)

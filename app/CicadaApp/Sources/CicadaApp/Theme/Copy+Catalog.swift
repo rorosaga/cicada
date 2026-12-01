@@ -33,6 +33,7 @@ extension Copy {
         static let connectCalendar = "Connect the calendar"
         static let connectContacts = "Connect Contacts"
         static let connectReminders = "Connect Reminders"
+        static let connectMail = "Connect Mail"
         static let connectNotes = "Connect Notes"
         static let chooseChats = "Choose chats"
         static let addFolder = "Add a folder"
