@@ -53,6 +53,16 @@ extension EnvironmentValues {
     }
 }
 
+/// *Check now* (the Reads block) and *Refresh* (the footer) read the same source the same way, so a page that shows Check
+/// now says it once: its footer leaves Refresh out and keeps the quiet Disconnect (`SourceCatalogDetail` sets this).
+private struct SourceChecksFromReadsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var sourceChecksFromReads: Bool {
+        get { self[SourceChecksFromReadsKey.self] }
+        set { self[SourceChecksFromReadsKey.self] = newValue }
+    }
+}
+
 /// What the area hands up: equal while the words, glyph and enabled state are, so the head redraws only on a change.
 struct SourceHeadPrimary: Equatable {
     var title: String
@@ -396,10 +406,20 @@ struct SourceSection<Rows: View>: View {
 /// the same size and edge as a list's "All N"; a destructive one asks
 /// first in a confirmation whose button carries the danger role. `note` is what the last action said, one line.
 struct SourcePageFooter: View {
-    var actions: [SourceFooterAction]
+    var allActions: [SourceFooterAction]
     var note: String? = nil
 
     @State private var confirming: SourceFooterAction.ID?
+    @Environment(\.sourceChecksFromReads) private var checksFromReads
+
+    init(actions: [SourceFooterAction], note: String? = nil) {
+        self.allActions = actions
+        self.note = note
+    }
+
+    private var actions: [SourceFooterAction] {
+        checksFromReads ? allActions.filter { $0.id != "refresh" } : allActions
+    }
 
     var body: some View {
         if !actions.isEmpty || note != nil {

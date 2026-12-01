@@ -449,6 +449,7 @@ struct SourceCatalogDetail: View {
         } footer: {
             if drill == nil && !compact { footerSlot }
         }
+        .environment(\.sourceChecksFromReads, checkNowShown)
         .sheet(item: $flowTile) { tile in
             AddSourceSheet(initialTile: tile, onClose: { flowTile = nil }, flowOnly: true)
         }
@@ -564,6 +565,12 @@ struct SourceCatalogDetail: View {
     /// connect step below the Reads block, never a second button beside the section label (DR-5).
     static func showsCheckNow(compact: Bool, hasCheck: Bool, status: SourceCatalogStatus) -> Bool {
         !compact && hasCheck && status != .off
+    }
+
+    /// The Reads block draws its *Check now* (so the footer's Refresh would be the same action twice).
+    private var checkNowShown: Bool {
+        Self.showsCheckNow(compact: compact, hasCheck: onCheckNow != nil, status: row.status)
+            && !pageStreams.filter { !$0.stream.isDerived }.isEmpty
     }
 
     /// A stream's switch (plan 3.2, section 7): the one connect plan decides — turn off is one call; turn on needs agent
