@@ -213,10 +213,12 @@ def test_the_cause_line_never_quotes_the_person_without_sources(runtime, memory,
     monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **k: [])
     monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [])
     plain, status = runtime.call(_connector(scopes=scopes), tool, args)
-    assert status == "ok" and 'Cause: from "Private notes"' in plain
+    # Ruling 86 (b): recall hands the same card as `mode="ask"` ("it came up … in "<title>": “the person: …”").
+    assert status == "ok" and ('Cause: from "Private notes"' in plain or 'in "Private notes"' in plain)
     assert "VERBATIM-SECRET-PHRASE" not in plain and "my private words" not in plain
     raw, _ = runtime.call(_connector(scopes=scopes | {"sources"}), tool, args)
-    assert "VERBATIM-SECRET-PHRASE" in raw and 'Cause: “user: my private words' in raw
+    assert "VERBATIM-SECRET-PHRASE" in raw and ('Cause: “user: my private words' in raw
+                                                or '“the person: my private words' in raw)
 
 
 def test_without_answer_a_reply_never_names_the_resolve_tool(runtime):

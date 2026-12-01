@@ -1353,6 +1353,17 @@ same way.
   serves the index as it is (`search_index.serving_as_is`) and the background worker catches it up and re-warms those
   reads (`warm_reads`), also at launch. Same copy: 25–110 ms after a pause, under 40 ms warm. A conversation captured a
   moment ago can reach the note one message later.
+- **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
+  hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
+  February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not
+  quote the person, R-R22), the answers with their keys and Cicada's guess; the id only in the record call.
+  `cicada_check_nudges(mode="ask")` and `cicada_recall`'s inbox block (the same thing for apps with no hook) render it
+  whole. The prompt note carries its one-line form, read from a card built off the request path (one background worker,
+  keyed by the question file's stamp: serving a question with its cause took 0.1–14 s cold on the owner-sized bank); the
+  first time a question qualifies the note carries the plain line and the card is ready for the next. **Never nag (f):** a
+  question rides a session's notes at most once in 12 hours and a session gets at most three (`hook_recall.ASKED`,
+  recorded only when the note reached the session in budget). **Recall leads with a decision (g):** the soonest open
+  agent's decision this conversation has not been shown, once per conversation.
 - **Lines about the message, or none (2026-10-27).** A trace showed a city named in a message about a job carrying
   a line about a stranger's company and, in another trace, an unrelated 2025 line; the note took a
   page's newest two claims whatever the message said. Now a claim rides only when it shares two subject words with
