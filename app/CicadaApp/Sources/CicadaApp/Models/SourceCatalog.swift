@@ -317,7 +317,9 @@ enum SourceCatalog {
                            channels: ["notion", "notion-api"], verb: .connect(Copy.Catalog.connect)),
         SourceCatalogEntry(id: "chat-exports", group: .exports, category: .agents, title: Copy.Catalog.chatExports,
                            origin: chatExportsOrigin,
-                           channels: ["chat-export:claude", "chat-export:chatgpt", "chat-export:gemini"],
+                           // `ai-memory` (owner 2026-12-01): another AI app's memory, pasted in — the same entry, never
+                           // a row of its own.
+                           channels: ["chat-export:claude", "chat-export:chatgpt", "chat-export:gemini", "ai-memory"],
                            verb: .importFile),
         SourceCatalogEntry(id: "rss", group: .feeds, category: .reading, title: "RSS", origin: "rss", channels: ["rss"],
                            tile: .rssFeed, verb: .connect(Copy.Catalog.addFeed)),
@@ -493,7 +495,8 @@ enum SourceCatalog {
         if entry.channels.contains(where: { localReaders[$0] == true }) { return (.connected, false) }
         if mine.contains(where: { $0.connected && localReaders[$0.id] != false }) { return (.connected, false) }
         if entry.overviewId != nil, overviewRow(for: entry, in: overview) != nil { return (.connected, false) }
-        if entry.id == "chat-exports", mine.contains(where: { $0.count > 0 }) { return (.connected, false) }
+        if entry.id == "chat-exports", mine.contains(where: { $0.count > 0 })
+            || overviewRow(for: entry, in: overview) != nil { return (.connected, false) }
         // ROR-114 (owner: "why cant i turn on instagram, tiktok or reddit"): a saved list the person turned on is read
         // through their browser, whatever else came in — an import no longer paints it as a connection. Only a real
         // connection or a reader on this Mac (above) outranks it.

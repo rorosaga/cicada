@@ -590,10 +590,11 @@ final class OnboardingV3ExitTests: XCTestCase {
     }
 
     /// Hyrum: no step id or stored name moved, so a saved step resumes where it did. *Saved lists* (2026-10-26) and
-    /// *Permissions* (2026-11-03) add new names; every earlier one is unchanged.
+    /// *Permissions* (2026-11-03) and *Bring your memory* (2026-12-01) add new names; every earlier one is unchanged.
     func testSavedProgressStillResumes() {
         XCTAssertEqual(OnboardingPage.allCases.map(\.storedName),
-                       ["welcome", "intelligence", "agents", "permissions", "sources", "savedLists", "menuBar", "done"])
+                       ["welcome", "intelligence", "agents", "permissions", "sources", "memory", "savedLists", "menuBar",
+                        "done"])
         for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .menuBar), ("done", .done),
                                ("import", .sources), ("whoReads", .intelligence), ("ready", .done)] {
             XCTAssertEqual(OnboardingPage(stored: stored), page, stored)
@@ -630,7 +631,8 @@ final class OnboardingV3WordsTests: XCTestCase {
     func testSecondaryRowsFold() {
         let tiles = SourceTiles.tiles(imports: ImportCatalog.entries(ImportContext()))
         let groups = SourceTileGroups.split(tiles)
-        XCTAssertEqual(groups.lead.map(\.title), ["Calendar", Copy.contactsTitle, Copy.sourcesChats])
+        // Chat history left the grid for Bring your memory's Advanced fold (owner 2026-12-01).
+        XCTAssertEqual(groups.lead.map(\.title), ["Calendar", Copy.contactsTitle])
         XCTAssertEqual(groups.more.map(\.title), ["Messages", "YouTube", "X", "Instagram"])
         XCTAssertFalse(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: false))
         XCTAssertTrue(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: true), "what is on is never hidden")

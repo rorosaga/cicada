@@ -4830,6 +4830,34 @@ actor APIClient {
         _ = try await delete("/agent-api/tokens/\(encodedID(id))")
     }
 
+    // MARK: - Memory import (owner 2026-12-01)
+
+    /// `GET /memory-import/providers` — each AI app's prompt and where to open it.
+    func fetchMemoryProviders() async throws -> [MemoryProvider] {
+        try await get("/memory-import/providers")
+    }
+
+    /// `POST /memory-import/preview` — what a pasted answer holds and what is new; writes nothing.
+    func previewMemoryImport(provider: String, answer: String) async throws -> MemoryImportPreview {
+        try await post("/memory-import/preview", body: ["provider": provider, "answer": answer])
+    }
+
+    /// `POST /memory-import` — the answer's new facts as one episode in the provider's words.
+    func addMemoryImport(provider: String, answer: String, includeInferred: Bool) async throws -> MemoryImportAdded {
+        try await post("/memory-import", body: ["provider": provider, "answer": answer,
+                                                "include_inferred": includeInferred])
+    }
+
+    /// `DELETE /memory-import/{episode_id}` — take an import back.
+    func undoMemoryImport(episodeId: String) async throws -> MemoryImportUndone {
+        let data = try await delete("/memory-import/\(encodedID(episodeId))")
+        do {
+            return try decoder.decode(MemoryImportUndone.self, from: data)
+        } catch {
+            throw APIError.decodingError("\(error)")
+        }
+    }
+
     // MARK: - Generic Helpers
 
     /// `timeout` overrides Foundation's 60 s default for this one request.

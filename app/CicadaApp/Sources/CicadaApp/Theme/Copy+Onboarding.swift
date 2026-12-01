@@ -162,7 +162,6 @@ extension Copy {
 
     /// Sources.
     static let sourcesSubline = "Tick what I may read. I read nothing before you tick."
-    static let sourcesChats = "Chat history"
     static let sourcesDropFile = "Drop a file"
     static let sourcesHowToExport = "How to get an export"
     static let sourcesOn = "On"
@@ -240,7 +239,7 @@ extension Copy {
          onboardingOpenCicada, onboardingStepOf(6), onboardingComingIn(4), welcomeTryTheDemo, readyTitle, onboardingSkip, intelTitle,
          intelSubline, intelUsing("Claude plan"), intelRuns("Claude Code"), intelUseKey, intelUsePlan, intelMoreKeys, intelMoreKeysWhere, intelNothing, agentsTitle, agentsSubline,
          agentsConnect, agentsRun, agentsShowCommands, agentsDone, agentsNoneFound, agentsAnother, agentsPersonal,
-         agentsPersonalNames, sourcesSubline, sourcesChats, sourcesDropFile, sourcesHowToExport, sourcesOn,
+         agentsPersonalNames, sourcesSubline, sourcesDropFile, sourcesHowToExport, sourcesOn,
          sourcesComingIn, sourcesNeedsYou, sourcesOff, sourcesNeedsAccess, doneLead, doneScheduled("tonight at 3:00"), doneImportsNow,
          doneReadNow, gsCoveredInSetup(1), gsCoveredInSetup(4), agentsOther, agentsTryLead,
          agentsTryPrompt, agentsTryAsk("Claude Code"), agentsTryAsk(nil), agentsTryCopyHelp,

@@ -52,6 +52,7 @@ from api.routers import (
     local_sources,
     maintenance,
     memory,
+    memory_import,
     nudges,
     origins,
     page_joins,
@@ -516,6 +517,7 @@ app.include_router(origins.router, tags=["origins"])
 app.include_router(sleep.router, tags=["sleep"])
 app.include_router(conversations.router, tags=["conversations"])
 app.include_router(intake.router, tags=["intake"])
+app.include_router(memory_import.router, tags=["memory-import"])
 app.include_router(agents.router, tags=["agents"])
 app.include_router(agent_methods.router, tags=["agent-methods"])
 app.include_router(sources.router, tags=["sources"])

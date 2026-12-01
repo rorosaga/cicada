@@ -260,6 +260,9 @@ ROUTES: dict[str, str] = {
     "POST /inbox/{item_id}/resolve": FORWARD,
     "POST /sensitive/remove": FORWARD,
     "POST /intake/import": FORWARD,
+    "POST /memory-import": FORWARD,                     # G254: another AI app's memory, one episode at the home
+    "DELETE /memory-import/{episode_id}": FORWARD,
+    "POST /memory-import/preview": LOCAL,               # G254: a read computed here, writes nothing
     "POST /nudges/{nudge_id}/resolve": FORWARD,
     "POST /projects": FORWARD,
     "POST /projects/{project_id}/accept": FORWARD,

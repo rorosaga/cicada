@@ -536,6 +536,10 @@ def _agent_name(episode: dict) -> str | None:
     ``None`` for a message conversation (its correspondent says who), a relayed one (``evidence_kind``: stored as
     relayed, its own rail) and anything else. An agent's saved note (ruling 50) is the harness or app that saved it,
     named by its own record, so a claim resting on it is that agent's (``external:<harness>``)."""
+    if episode.get("source") == "memory_import":
+        # Owner 2026-12-01: a memory another app gave when prompted is that app's contribution, never the person's
+        # words; no model is named, since none can be known (`memory_import`).
+        return str(episode.get("memory_provider") or "").strip().lower() or None
     if isinstance(episode.get("correspondent"), dict) or episode.get("evidence_kind"):
         return None
     from api.services.episode_title import assistant_of
@@ -558,6 +562,23 @@ def agent_save_note(episode: dict) -> str | None:
     return (f"[Source: a note {who} saved to the person's memory. All of it is the agent's account, never the "
             "person's own words: \"I\" or \"we\" in it is the agent (a \"speaker:\" line is that speaker). "
             "Keep what it records about the person as the agent's statement.]\n\n")
+
+
+def memory_import_note(episode: dict) -> str | None:
+    """The note for a memory another AI app gave when the person prompted it (`memory_import`): all of it is that
+    app's account, a summary dated when it was given, and its ``[inferred]`` lines are the app's guesses. ``None`` for
+    every other episode."""
+    if episode.get("source") != "memory_import":
+        return None
+    from api.services import memory_import
+
+    p = memory_import.provider(str(episode.get("memory_provider") or "")) or memory_import.PROVIDERS["other"]
+    who = p.name if p.id != "other" else "another AI app"
+    return (f"[Source: {who}'s own summary of what it remembers about the person, which the person asked it for and "
+            f"pasted in. All of it is {who}'s account, never the person's own words. A \"[stated]\" line reports what "
+            f"the person told {who}; an \"[inferred]\" line is {who}'s guess (confidence below 0.5); an "
+            "\"[unmarked]\" line is either. A date in parentheses is when that fact was learned or true, never today. "
+            "It may be outdated and is lower trust: a conversation's own statement wins.]\n\n")
 
 
 def agent_session_note(episode: dict) -> str | None:
@@ -1290,7 +1311,8 @@ async def extract(
             date_note = source_dates.date_note(ep_day, today)
         # G179: a message conversation says who its other side is, before every chunk.
         # A harness session says whose its assistant lines are, and that their acts are not the person's.
-        source_note = (correspondent_note(episode.get("correspondent")) or agent_session_note(episode)
+        source_note = (correspondent_note(episode.get("correspondent")) or memory_import_note(episode)
+                       or agent_session_note(episode)
                        or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
                        or linear_note(episode) or clickup_note(episode) or gmail_note(episode)
                        or google_drive_note(episode)

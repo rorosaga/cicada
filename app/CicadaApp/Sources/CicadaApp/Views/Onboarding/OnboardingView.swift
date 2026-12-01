@@ -63,6 +63,8 @@ struct OnboardingView: View {
     /// Agent reading is already allowed (a rerun): only then do the ticks describe lists that are on.
     @State private var readingConsented = false
     @State private var savedFailure: String?
+    /// *Bring your memory* (owner 2026-12-01): held here so Back and Continue keep where the person was.
+    @State private var memoryModel = MemoryImportModel()
     @FocusState private var rootFocused: Bool
 
     private var apps: [String: AppSourceDriver] {
@@ -258,10 +260,12 @@ struct OnboardingView: View {
             }
         case .sources:
             SourcesStep(imports: entries, snapshots: Dictionary(uniqueKeysWithValues: s.map { ($0.id, $0) }),
-                        dropTargeted: dropTargeted,
                         needsAccess: Set(inventory.items.filter { $0.readiness == .needsPermission }.map(\.id)),
                         denied: deniedByMacOS, localAgent: live.connectedLocally,
-                        onTick: tick, onSeeHow: { seeHow = $0 })
+                        onTick: tick)
+        case .memory:
+            MemoryStep(model: memoryModel, droppedPhases: droppedPhases(s), dropTargeted: dropTargeted,
+                       onSeeHow: { seeHow = $0 })
         case .savedLists: SavedListsStep(ticked: $savedTicks, failure: savedFailure,
                                          agentConnected: live.connectedLocally)
         case .welcome, .menuBar, .done: EmptyView()
@@ -283,8 +287,21 @@ struct OnboardingView: View {
                 OnboardingLink(title: SavedListsStepModel.skipTitle(onSavedLists: page == .savedLists,
                                                                     consented: readingConsented)) { skip() }
             }
-            PrimaryActionButton(title: page == .savedLists ? SavedListsStepModel.primaryTitle(savedTicks)
-                                                           : Copy.onboardingContinue, large: true) { advance(.pointer) }
+            if page == .memory, memoryModel.holdsPrimary {
+                // Owner 2026-12-01: one primary per screen — the memory flow's own step button holds it meanwhile.
+                OnboardingLink(title: Copy.onboardingContinue) { advance(.pointer) }
+            } else {
+                PrimaryActionButton(title: page == .savedLists ? SavedListsStepModel.primaryTitle(savedTicks)
+                                                               : Copy.onboardingContinue, large: true) { advance(.pointer) }
+            }
+        }
+    }
+
+    /// Every dropped export's phase, for *Bring your memory*'s Advanced fold.
+    private func droppedPhases(_ snapshots: [SetupRowSnapshot]) -> [SetupRowPhase] {
+        snapshots.compactMap { snapshot in
+            if case .dropped = snapshot.id { return snapshot.phase }
+            return nil
         }
     }
 

@@ -13,7 +13,7 @@ import SwiftUI
 /// It replaced the seven-step flow (Import, Agents, Skills, Who reads, Keep it running); `init(stored:)` maps every
 /// name either flow could have stored, so a person who quit mid-way on any build resumes on the nearest step.
 enum OnboardingPage: Int, CaseIterable, Comparable {
-    case welcome, intelligence, agents, permissions, sources, savedLists, menuBar, done
+    case welcome, intelligence, agents, permissions, sources, memory, savedLists, menuBar, done
 
     static let stepCount = allCases.count
     static func < (a: OnboardingPage, b: OnboardingPage) -> Bool { a.rawValue < b.rawValue }
@@ -37,6 +37,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
         case .agents: "agents"
         case .permissions: "permissions"
         case .sources: "sources"
+        case .memory: "memory"
         case .savedLists: "savedLists"
         case .menuBar: "menuBar"
         case .done: "done"
@@ -53,6 +54,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
         case "agents": self = .agents
         case "permissions": self = .permissions
         case "sources", "import", "skills": self = .sources
+        case "memory": self = .memory
         case "savedLists": self = .savedLists
         case "menuBar": self = .menuBar
         case "done", "ready", "keepRunning": self = .done
@@ -65,7 +67,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
     var roomMood: BookwormState {
         switch self {
         case .welcome: .awake
-        case .intelligence, .permissions, .sources, .savedLists: .reading
+        case .intelligence, .permissions, .sources, .memory, .savedLists: .reading
         case .agents, .done: .happy
         // No room on this step — the menu-bar worm itself is the picture; its mood is the illustration's.
         case .menuBar: .happy

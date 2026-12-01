@@ -10,7 +10,8 @@ final class OnboardingSourceTests: XCTestCase {
 
     /// Ruling 58 — a new memory still starts from an export, and nothing in the app asks for another one or looks for it.
     func testANewMemoryIsOfferedAnImportAndExportsAreOneTime() throws {
-        let step = try source("Views/Onboarding/SourcesStep.swift")
+        // Owner 2026-12-01: a chat export is Bring your memory's Advanced fold.
+        let step = try source("Views/Onboarding/MemoryStep.swift")
         XCTAssertTrue(step.contains("Copy.sourcesHowToExport"), "How to get an export")
         XCTAssertTrue(step.contains("onSeeHow(.claude)"))
         for file in try ThemeTokenTests.swiftSources() {

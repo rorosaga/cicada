@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// start through the one turn-on (`SetupRunner` → `FoundTurnOn`, R-OB2) and an untick stops them keeping up (R-OB8);
 /// Messages and the accounts read through the person's browser (YouTube, X, Instagram) open the Sources page's own
 /// detail over onboarding (`SourceCatalogDetail`), so its consents, chat picker and per-site switch are the page's
-/// own words; chat history takes a dropped export (the window's one drop target) or the file panel, and *How to get
-/// an export* opens the drawn walkthrough. Nothing is pre-ticked and nothing is read before a tick (R-OB6, R-IB12).
+/// own words. Chat history left this grid for *Bring your memory*'s Advanced fold (owner 2026-12-01, `MemoryStep`).
+/// Nothing is pre-ticked and nothing is read before a tick (R-OB6, R-IB12).
 /// Each consent macOS asks for is named by the tile's own help line, never raised by the step. Onboarding v3
 /// (2026-10-24): the tiles this Mac has data for lead and the rest fold under *More sources* (DR-39, remembered per
 /// viewer, open by itself when something inside is on); a browser macOS hides opens the Full Disk Access drag helper
@@ -17,7 +17,6 @@ import UniformTypeIdentifiers
 struct SourcesStep: View {
     let imports: [ImportEntry]
     let snapshots: [FoundItemID: SetupRowSnapshot]
-    let dropTargeted: Bool
     /// The browsers macOS hides until Full Disk Access is granted (`LocalInventory`, R-OB7).
     var needsAccess: Set<FoundItemID> = []
     /// Calendar or Contacts refused in macOS's own prompt: the tile opens the exact list (`SourceTileGroups`).
@@ -25,7 +24,6 @@ struct SourcesStep: View {
     /// An agent on this Mac is connected (`AgentLiveProbe.connectedLocally`): a list read in the browser is On only then.
     var localAgent = false
     let onTick: (ImportEntry, Bool) -> Void
-    let onSeeHow: (ChatVendor) -> Void
 
     @Environment(Store.self) private var store
     @Environment(IntakeRouter.self) private var intake
@@ -50,11 +48,6 @@ struct SourcesStep: View {
                     if open { grid(groups.more).disclosureReveal() }
                 }
             }
-            if let error = intake.welcomeDropError {
-                Text(error).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            TextButton(title: Copy.sourcesHowToExport, inline: true, flushLeading: true) { onSeeHow(.claude) }
         }
         .task { await reading.loadSettings() }
         .sheet(item: $opened) { entry in
@@ -80,12 +73,7 @@ struct SourcesStep: View {
         return Button { press(tile) } label: {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 HStack(alignment: .top) {
-                    if tile.kind == .chats {
-                        // Any vendor's export lands here: a neutral glyph, never one vendor's mark (looks pass).
-                        LogoTile(logo: nil, systemFallback: "bubble.left.and.bubble.right")
-                    } else {
-                        SourceLogoTile(origin: tile.origin)
-                    }
+                    SourceLogoTile(origin: tile.origin)
                     Spacer(minLength: 0)
                     Image(systemName: state.ticked ? "checkmark.circle.fill" : "circle")
                         .font(CicadaTheme.font(size: 15))
@@ -105,7 +93,7 @@ struct SourcesStep: View {
                     // The ring already says Off (DR-38): the word shows only when it says more, and keeps its
                     // line either way so every tile in a row stays one height.
                     StatusWord(word: state.word, tone: state.tone)
-                        .opacity(state.tone != .off || tile.kind == .chats ? 1 : 0)
+                        .opacity(state.tone != .off ? 1 : 0)
                         .accessibilityHidden(true)
                 }
             }
@@ -137,10 +125,6 @@ struct SourcesStep: View {
         case .open(let entry):
             let status = SourceTiles.status(catalog: catalogRow(entry).status)
             return TileState(ticked: status.tone == .on, word: status.word, tone: status.tone)
-        case .chats:
-            // Lit while a file hovers the window (its one drop target), like the old drop zone.
-            let status = SourceTiles.chatsStatus(phases: droppedPhases)
-            return TileState(ticked: status.tone == .on || dropTargeted, word: status.word, tone: status.tone)
         }
     }
 
@@ -150,14 +134,6 @@ struct SourcesStep: View {
         switch tile.kind {
         case .tick(let entry): entry.idleLine ?? entry.meta ?? tile.title
         case .open: tile.title
-        case .chats: Copy.importDropDetail
-        }
-    }
-
-    private var droppedPhases: [SetupRowPhase] {
-        snapshots.values.compactMap { snapshot in
-            if case .dropped = snapshot.id { return snapshot.phase }
-            return nil
         }
     }
 
@@ -176,8 +152,6 @@ struct SourcesStep: View {
             }
         case .open(let entry):
             opened = entry
-        case .chats:
-            Self.chooseFile(intake)
         }
     }
 

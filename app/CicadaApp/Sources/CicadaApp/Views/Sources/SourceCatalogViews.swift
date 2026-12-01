@@ -261,6 +261,9 @@ struct SourceCatalogDetail: View {
     /// G245 — the first-use acknowledgement a switch asked for, by the contract's own words (`ReadingConsent`): one
     /// state for every list (a site's saved list, YouTube's, Substack's, a new one), mounted on this page.
     @State private var consent: ReadingConsent?
+    /// *AI apps* (owner 2026-12-01): bring another app's memory, the same flow onboarding runs.
+    @State private var memoryModel = MemoryImportModel()
+    @AppStorage("cicada.sources.fullHistory") private var fullHistoryOpen = false
     /// A stream's switch flipped and not yet answered: drawn as flipped, rolled back when the write is refused.
     @State private var pendingSwitch: [String: Bool] = [:]
     /// Whether Accessibility is granted to this app (preflight only — ruling 77: the app never prompts for it).
@@ -640,10 +643,23 @@ struct SourceCatalogDetail: View {
             // drop, ⇧⌘I, the palette, Home and the Agents page are how a file arrives — no way row on this page).
             EmptyView()
         case "chat-exports":
-            // A chat export is the chat vendors' own file: their marks are the right ones here. Each app's "request
-            // your export" is a way in (its export page; its steps on hover); the file itself arrives by the window's
-            // drop (ruling 58: exports are one-time).
-            SourceConnectArea(ways: ChatVendor.allCases.map(ChatExportWay.of))
+            // Owner 2026-12-01 — another AI app's memory first (`MemoryImportFlow`, the flow onboarding runs); a full
+            // chat export is the Advanced fold. A chat export is the chat vendors' own file: their marks are the right
+            // ones there. Each app's "request your export" is a way in (its export page; its steps on hover); the file
+            // itself arrives by the window's drop (ruling 58: exports are one-time).
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
+                Text(Copy.MemoryImport.sourcesLine).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                MemoryImportFlow(model: memoryModel)
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    let open = fullHistoryOpen || mine.contains { $0.count > 0 }
+                    DisclosureHeader(title: Copy.MemoryImport.advanced, summary: Copy.MemoryImport.advancedSummary,
+                                     isOpen: open) { fullHistoryOpen = !open }
+                    if open {
+                        SourceConnectArea(ways: ChatVendor.allCases.map(ChatExportWay.of)).disclosureReveal()
+                    }
+                }
+            }
         case "notion":
             // Notion is its live connection (ruling 47 tier 2); no export way on its page.
             if let api = channels.first(where: { $0.id == "notion-api" }) {

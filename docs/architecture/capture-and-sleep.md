@@ -2388,6 +2388,42 @@ naming that title applied it, dated as said, under the door's own commit. *Not r
   (`goodreads:<Book Id>`) whichever door, so the file imported later edits it in place. Not built: reading a shelf's
   pages past what one read shows (the agent reads a few screens), and a book unshelved on Goodreads stays here.
 
+#### Memory from another AI app (G254, ruling 93, owner 2026-12-01)
+
+The person brings what another AI app remembers about them in three steps, one button each: **copy** a prompt tuned to
+that app (`memory_import.PROVIDERS`), **open** the app (its new-chat page in their own browser), **paste** its answer.
+`POST /memory-import/preview` reads the answer with no model (`memory_import.parse`) and shows what is new ("6 facts ·
+1 person · 1 project", guesses marked, facts an earlier import brought skipped, a person or project whose exact name a
+page holds marked "Has a page"); `POST /memory-import` stages the new facts as **one episode** (`source: memory_import`,
+`origin: ai-memory`, `memory_provider`, the facts' keys in `memory_items`) through `episode_staging`; `DELETE
+/memory-import/{episode_id}` takes it back (tombstoned: unread, never read; read, ruling 75 keeps what it taught,
+marked). The app runs one flow, `MemoryImportFlow`, on onboarding's *Bring your memory* step and the Sources page's
+*AI apps* entry; a full chat export is the fold under it, *Advanced: import full chat history* (ruling 58: one-time).
+
+- **The prompts** all ask for one parseable answer (`memory_import.FORMAT`): one code block, `## <kind>: <title>`
+  sections (profile, preferences, instructions, person, project, topic), one fact per `- [stated|inferred] text
+  (date)` line, nothing invented, and `## more: not finished` when the app had to stop. Claude's asks for every memory
+  file as its own section, word for word, plus the project's memory; ChatGPT's for every saved memory word for word, then
+  what its summary and past chats add, then the custom instructions; Gemini's for saved info and its instructions; every
+  other app gets the generic one. The parser is lenient: only the code blocks are read when there are any, a bullet with
+  no mark is `unmarked`, a plain line is a fact, a kind it does not know is a topic.
+- **Whose words (ruling 93):** the provider's, never the person's (`evidence_kind: assistant`); Stage 1 is told so
+  (`entity_extractor.memory_import_note`: `[stated]` reports what the person told the app, `[inferred]` is its guess,
+  confidence below 0.5) and a claim resting on it is `external:<provider>` (`_agent_name`). No model is recorded for the
+  provider. Untimed like a memory export entry (`episode_time.UNTIMED_SOURCES`): no mention, no decay-clock move.
+- **What each app keeps, and how it gets out** (researched 2026-12-01; entries marked *unverified* were not confirmed
+  on an official page):
+
+| App | What it keeps | The person sees | In its data export | By asking in chat |
+|---|---|---|---|---|
+| Claude | Memory topics built from chats, per-project memory, a profile; a legacy daily summary for some accounts ([memory](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)) | Settings → memory: topics to read, edit, delete | "Saved memory is included" ([import/export](https://support.claude.com/en/articles/12123587-importing-and-exporting-your-memory)); Cicada already reads its `memories.json` | Yes; Anthropic's own help suggests asking for memories verbatim |
+| ChatGPT | Saved memories, chat-history reference, a memory summary ("not … every detail"), custom instructions ([FAQ](https://help.openai.com/en/articles/8590148-memory-faq)) | Settings → Personalization → Memory | Not stated for memories ([export](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data)) | Yes ("ask ChatGPT what it remembers") |
+| Gemini | Saved info / personal context, past-chat reference ([saved info](https://support.google.com/gemini/answer/16413516)) | gemini.google.com/saved-info, item by item | Takeout names chats and Gems, not saved info ([download](https://support.google.com/gemini/answer/16920332)) | Not stated; Gemini's own *Import memory* asks other apps this way ([import](https://support.google.com/gemini/answer/16868299)) |
+| Perplexity | Memories from questions and preferences ([memory](https://intercom.help/perplexity-ai/en/articles/10968016-memory)) | Settings, item by item | Not found | *Unverified* |
+| Grok | Memories from conversations (press only, [TechCrunch](https://techcrunch.com/2025/04/16/xai-adds-a-memory-feature-to-grok)) | A Data Controls switch; per-memory delete reported | Not found | *Unverified* |
+| Copilot | Saved memories: role, tasks, preferences ([manage](https://support.microsoft.com/topic/b3231eae-9e60-4b3c-ac58-81fddbe56279)) | Settings → Personalization → Manage saved memories | Not mentioned | *Unverified* |
+| Meta AI | Remembered details, shared across one Accounts Center ([help](https://www.meta.com/help/artificial-intelligence/1152856459900216/)) | Profile → Memory in the app | An export exists ([export](https://www.meta.com/help/artificial-intelligence/1314808549771571/)); contents unverified | *Unverified* |
+
 ### Sleep — 5-stage nightly batch
 1. **Entity & relationship extraction** — LLM over episode chunks, structured output.
 2. **Entity resolution & dedup** — exact name, fuzzy match, embedding similarity, LLM disambiguation
