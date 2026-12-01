@@ -4161,6 +4161,16 @@ class SleepRunCorrections(CamelModel):
     by: dict[str, str] = Field(default_factory=dict)
 
 
+class SleepRunWriter(CamelModel):
+    """Ruling 85a: how the run's pages were written — ``light`` kept from the engine's light model, ``main`` by the main
+    model from the start, ``redone`` tried light and written again by the main model (``redone_why``: ``invalid``,
+    ``check``, ``error``, counted). ``None`` on the run when no page was written with the tier on."""
+    light: int = 0
+    main: int = 0
+    redone: int = 0
+    redone_why: dict[str, int] = Field(default_factory=dict)
+
+
 class SleepRunDetail(CamelModel):
     """``GET /sleep/runs/{id}`` — one whole run, engine-free (ids, counts and enums; never a
     title or a line of text). Unknown is ``null``, never zero. Plan windows are per batch:
@@ -4186,6 +4196,7 @@ class SleepRunDetail(CamelModel):
     models: list["CycleUsageModel"] = Field(default_factory=list)
     usage: Optional["CycleUsage"] = None
     pages: Optional[SleepRunPages] = None
+    writer: Optional[SleepRunWriter] = None
     corrections: Optional[SleepRunCorrections] = None
 
 

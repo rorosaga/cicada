@@ -193,6 +193,9 @@ class Settings(BaseSettings):
     # ``sleep-engine`` pref, for the mode that wrote it; empty (the default) routes nothing, so every stage reads the
     # model it read before roles. The Reader's and the Judge's choices are the engine's own main and light model fields.
     role_models: dict[str, str] = {}              # CICADA_ROLE_MODELS (JSON), an operator's pin
+    # Ruling 85a (owner 2026-12-01, ``writer_tier.Live``): a page only saves touched is written on the engine's light
+    # model, checked by code and redone on the main model when the check fails. On by default; an operator's off switch.
+    sleep_writer_light_tier: bool = True          # CICADA_SLEEP_WRITER_LIGHT_TIER
 
     # Server
     host: str = "127.0.0.1"

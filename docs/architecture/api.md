@@ -1052,8 +1052,10 @@ pre-flight checks it like the main model (`cli_engines.preflight`). The CLI: `ci
 --researcher MODEL` (`reader` goes back). `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
 tokens, `costUsd`, `equivCostUsd`, `basis` (`mixed` when a role's calls ran on two bills), its `models` (most calls
 first) and `stages`; a role nothing called is absent, and a call with no role is in no row, so the rows can sum to less
-than the run's total. The run detail's shape tag is `roles-1`. A stage a call site names that the table does not know
-fails `test_engine_roles`.
+than the run's total. `GET /sleep/runs/{id}` also carries `writer` (ruling 85a, `writer_tier.Live`): the run's pages
+by how they were written, `light`, `main`, `redone` (tried light, written again by the main model) and `redoneWhy`
+(`invalid`, `check`, `error`), or `null` when no page was written with the light tier on. The run detail's shape tag is
+`writer-1`. A stage a call site names that the table does not know fails `test_engine_roles`.
 
 **`GET/PUT /sleep/engine` and the person's own tools (G49/G50, 2026-10-28).** `mode` accepts `cursor`, `opencode` and
 `grok` beside `auto|agent|codex|byok|local`; their model ids pass the CLI id charset, and an OpenCode model off a

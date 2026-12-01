@@ -22,14 +22,15 @@ from api.models.schemas import (
     SleepRunDetail,
     SleepRunPages,
     SleepRunPause,
+    SleepRunWriter,
 )
 from api.services import cycle_usage, sleep_runs, telemetry
 
 #: Folded into ``GET /sleep/runs/{id}``'s ETag: bump it when the body's shape changes, so a client holding the
 #: old shape is not answered 304 (``corrections-1``: ``corrections``, G104 slice 3 T4; ``plan-share-1``:
 #: ``usage.planShare``, owner 2026-10-16; ``lighter-1``: ``batches[].model`` and ``batches[].lighter``, ruling 80;
-#: ``roles-1``: ``usage.roles``, the run's cost by role, owner 2026-11-30).
-SHAPE = "roles-1"
+#: ``roles-1``: ``usage.roles``, the run's cost by role, owner 2026-11-30; ``writer-1``: ``writer``, ruling 85a).
+SHAPE = "writer-1"
 MAX_FIRST_PAGES = 8
 
 
@@ -38,6 +39,19 @@ def _ledger_start(summary: dict | None) -> date:
         return datetime.fromisoformat(str((summary or {}).get("started_at"))).date() - timedelta(days=1)
     except (TypeError, ValueError):
         return date.today() - timedelta(days=35)
+
+
+def _writer(summary: dict) -> SleepRunWriter | None:
+    """Ruling 85a: the run's pages by how they were written (`sleep_runs.note_writer`), or ``None`` when none was."""
+    w = summary.get("writer")
+    if not isinstance(w, dict):
+        return None
+    try:
+        return SleepRunWriter(light=int(w.get("light") or 0), main=int(w.get("main") or 0),
+                              redone=int(w.get("redone") or 0),
+                              redone_why={str(k): int(v) for k, v in (w.get("redone_why") or {}).items()})
+    except (TypeError, ValueError):
+        return None
 
 
 def _corrections(memory_path: Path, summary: dict) -> SleepRunCorrections | None:
@@ -138,5 +152,6 @@ async def build(memory_path: Path, drain_id: str) -> SleepRunDetail | None:
         if isinstance(owner, dict) and owner.get("beliefs") is not None else None,
         batches=batches, models=list(usage.models) if usage else [], usage=usage,
         pages=SleepRunPages(created=created, owner_touched=owner_touched, first=first) if rows else None,
+        writer=_writer(summary),
         corrections=_corrections(memory_path, summary),
     )

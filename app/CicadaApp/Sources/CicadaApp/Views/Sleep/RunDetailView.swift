@@ -189,6 +189,15 @@ struct RunDetailBlock: View {
                 .font(CicadaTheme.metaFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
         }
+        // Ruling 85a: which model wrote the run's pages, the lighter one only for pages saves alone touched.
+        if let w = detail.writer, let line = Copy.SleepV5.writerLine(light: w.light, main: w.main, redone: w.redone) {
+            Text(line)
+                .font(CicadaTheme.metaFont)
+                .monospacedDigit()
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(Copy.SleepV5.writerHelp)
+        }
     }
 
     @ViewBuilder

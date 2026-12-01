@@ -126,6 +126,8 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
         # they used in the tail, in counts (`note_question_steps`). Absent on a run that never did.
         **({"questions_room": True} if getattr(ds, "questions_run", False) or prev.get("questions_room") else {}),
         **({"question_steps": prev["question_steps"]} if isinstance(prev.get("question_steps"), dict) else {}),
+        # Ruling 85a: how the run's pages were written, light or main (`note_writer`). Absent before any page was.
+        **({"writer": prev["writer"]} if isinstance(prev.get("writer"), dict) else {}),
     }
     data["runs"][ds.drain_id] = summary
     if ds.drain_id in data["order"]:
@@ -145,6 +147,24 @@ def note_question_steps(memory_path: Path, run_id: str, *, calls: int, settled: 
     prev = run.get("question_steps") if isinstance(run.get("question_steps"), dict) else {}
     run["question_steps"] = {"calls": int(prev.get("calls") or 0) + int(calls),
                              "settled": int(prev.get("settled") or 0) + int(settled)}
+    _save(memory_path, data)
+
+
+def note_writer(memory_path: Path, run_id: str, counts: dict) -> None:
+    """Ruling 85a (`writer_tier.Live`): one batch's pages by how they were written, summed over the run's batches and
+    legs: ``light`` kept from the light model, ``main`` written by the main model from the start, ``redone`` tried on
+    the light model and written again by the main one, with ``redone_why`` (``invalid``, ``check``, ``error``) counted.
+    Never raises past the caller's guard."""
+    data = load(memory_path)
+    run = data["runs"].get(run_id)
+    if not run:
+        return
+    prev = run.get("writer") if isinstance(run.get("writer"), dict) else {}
+    why = dict(prev.get("redone_why") or {})
+    for k, v in (counts.get("redone_why") or {}).items():
+        why[str(k)] = int(why.get(str(k)) or 0) + int(v)
+    run["writer"] = {**{k: int(prev.get(k) or 0) + int(counts.get(k) or 0) for k in ("light", "main", "redone")},
+                     "redone_why": why}
     _save(memory_path, data)
 
 

@@ -522,6 +522,28 @@ struct SleepRunDetail: Codable, Equatable {
         enum CodingKeys: String, CodingKey { case created, ownerTouched, first }
     }
 
+    /// Ruling 85a — how the run's pages were written (`GET /sleep/runs/{id}`'s `writer`): `light` kept from the engine's
+    /// lighter model, `main` by the main model from the start, `redone` tried on the lighter model and written again by
+    /// the main one (`redoneWhy`: `invalid`, `check`, `error`). `nil` on a run that wrote no page with the tier on.
+    struct Writer: Codable, Equatable {
+        var light: Int
+        var main: Int
+        var redone: Int
+        var redoneWhy: [String: Int]
+
+        init(light: Int = 0, main: Int = 0, redone: Int = 0, redoneWhy: [String: Int] = [:]) {
+            self.light = light; self.main = main; self.redone = redone; self.redoneWhy = redoneWhy
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func int(_ key: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0 }
+            light = int(.light); main = int(.main); redone = int(.redone)
+            redoneWhy = ((try? c.decodeIfPresent([String: Int].self, forKey: .redoneWhy)) ?? nil) ?? [:]
+        }
+        enum CodingKeys: String, CodingKey { case light, main, redone, redoneWhy }
+    }
+
     /// G104 slice 3 (T4) — what the run's corrections reached (`GET /sleep/runs/{id}`'s `corrections`): ids, counts and
     /// enums only. `nil` on a run that revised no conversation — never a record of zeros.
     struct Corrections: Codable, Equatable {
@@ -669,6 +691,7 @@ struct SleepRunDetail: Codable, Equatable {
     var models: [CycleUsageModel]
     var usage: CycleUsage?
     var pages: Pages?
+    var writer: Writer?
     var corrections: Corrections?
 
     init(from decoder: Decoder) throws {
@@ -690,11 +713,12 @@ struct SleepRunDetail: Codable, Equatable {
         models = ((try? c.decodeIfPresent([CycleUsageModel].self, forKey: .models)) ?? nil) ?? []
         usage = (try? c.decodeIfPresent(CycleUsage.self, forKey: .usage)) ?? nil
         pages = (try? c.decodeIfPresent(Pages.self, forKey: .pages)) ?? nil
+        writer = (try? c.decodeIfPresent(Writer.self, forKey: .writer)) ?? nil
         corrections = (try? c.decodeIfPresent(Corrections.self, forKey: .corrections)) ?? nil
     }
 
     enum CodingKeys: String, CodingKey {
         case id, startedBy, startedAt, finishedAt, state, filed, frozen, parked, skipped, calls, readMs, pausedMs
-        case pauses, questionsRaised, replaced, owner, batches, models, usage, pages, corrections
+        case pauses, questionsRaised, replaced, owner, batches, models, usage, pages, writer, corrections
     }
 }
