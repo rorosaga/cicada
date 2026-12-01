@@ -118,8 +118,7 @@ struct PostCard: View {
         }
         .padding(CicadaTheme.spacingMD)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-        .overlay(CicadaTheme.shape(CicadaTheme.cornerRadius).strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1))
+        .softCard(shape: .block, inset: .none)
     }
 
     private var head: some View {
