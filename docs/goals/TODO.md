@@ -4408,7 +4408,7 @@ A whole row moves to DONE only after its remaining implementation and required a
    `secrets.env` refused, nothing returned). **Revisit** if a read returns anything outside a located quote, or a session
    reaches a host other than the model's API.
 
-91. **Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge (owner, 2026-12-01, via the coordinator; G253, G113; amends ruling 70's "one order" and the 2026-10-14 "questions come up naturally" rule for this kind, and R-R22 for its answer; ruling 86 and 73 stand).**
+92. **Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge (owner, 2026-12-01, via the coordinator; G253, G113; amends ruling 70's "one order" and the 2026-10-14 "questions come up naturally" rule for this kind, and R-R22 for its answer; ruling 86 and 73 stand).**
    The owner's ask: "a queue of questions that maybe I can answer with an agent of another provider [...] I should see
    that's an open issue, and when I talk to ChatGPT about cicada, it can see that this is open. This shouldn't be open
    for life tho." Asked through the coordinator (design and a screen sketch), he said yes to the design and added: "the
