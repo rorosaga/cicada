@@ -19,6 +19,8 @@ transcript_exists = session_stats.default_transcript_exists
 # The binary name is a FIXED LITERAL. Never read from settings, env, or a
 # request body: it is the head of an argv list the app executes.
 CLAUDE_BINARY = "claude"
+#: G253: Codex resumes a session by id the same way (`codex resume <SESSION_ID>`). A fixed literal too.
+CODEX_BINARY = "codex"
 
 # Conservative cwd charset. A path that fails this is dropped rather than
 # sanitised, because it is about to be interpolated into AppleScript source
@@ -190,6 +192,10 @@ async def resume_conversation(
     ):
         cwd = project_dir
 
+    if str(convo.get("harness") or "") == "codex":
+        # G253: a Codex session resumes with its own CLI, in the folder it ran in.
+        return ResumeDescriptor(mode="terminal", argv=[CODEX_BINARY, "resume", conversation_id], cwd=cwd,
+                                display_command=f"{CODEX_BINARY} resume {conversation_id}")
     return ResumeDescriptor(
         mode="terminal",
         argv=[CLAUDE_BINARY, "--resume", conversation_id],

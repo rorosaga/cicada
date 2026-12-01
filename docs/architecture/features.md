@@ -1018,7 +1018,7 @@ ChatGPT and Claude exports — one row per conversation, its provider's mark, ti
 latest reply. Chats with people (Messages, WhatsApp, Telegram) are not in it. The page is the second way in (ruling 92):
 the decisions waiting on the person sit on top as cards; then their own chats by day (Pinned, Today, Yesterday, This
 week, Earlier); agents' chats under one folded line ("Agent chats · N", `chat_marks.role`); the archived under another.
-A row opens where the chat lives (`episode_copy.open_target`: a Claude Code session resumes in a terminal, an export
+A row opens where the chat lives (`episode_copy.open_target`: a Claude Code or Codex session resumes in a terminal — `claude --resume`, `codex resume`, found by `session_stats.default_transcript_exists` from file names only — an export
 opens at its provider; else the provider's app). Its menu: Pin, Rename…, Move to agent chats / my chats, Archive — the
 person's marks (`chat_shelf`, `_chats.yaml`, `POST /chats/{id}`, committed as theirs) win over everything derived.
 Not a Store domain: read when the page opens, kept in memory.
