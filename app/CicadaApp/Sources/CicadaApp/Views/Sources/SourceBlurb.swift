@@ -103,6 +103,7 @@ enum SourceBlurb {
         // G155.
         "gmail": "The mail you sent, the threads you answered, and the received mail that looks important.",
         "gmail-api": "The mail you sent, the threads you answered, and the received mail that looks important.",
+        "google-calendar": "The events on the Google calendars you own or edit, kept current.",
         // G230.
         "github": "Repositories you starred or added, each with a preview of its README, and the ones you own.",
         // G32.

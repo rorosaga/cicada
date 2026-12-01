@@ -994,7 +994,7 @@ saved_origin = authorship.saved_origin
 
 
 #: Calendar entries: an event's title is the calendar's words (``entity_resolver.CARD_REFUSED_SOURCES``' rule).
-_CALENDAR_ORIGINS = frozenset({"calendar", "calendar-local"})
+_CALENDAR_ORIGINS = frozenset({"calendar", "calendar-local", "google-calendar"})
 #: G219: a reminder is the person's own words but a list entry, not a conversation an agent can pick up or a skill's
 #: grounding — a record like a calendar entry.
 _RECORD_ORIGINS = _CALENDAR_ORIGINS | {"reminders-local"}

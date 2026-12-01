@@ -95,7 +95,7 @@ CARD = "card"
 NOTE_ORIGINS = frozenset({"apple-notes", "notion-export"})
 CREATED_KEY = "created_at"
 #: A filing label is never anyone's words (`entity_resolver.CARD_REFUSED_SOURCES`).
-NOT_WORDS = frozenset({"tab-group", "calendar", "calendar-local"})
+NOT_WORDS = frozenset({"tab-group", "calendar", "calendar-local", "google-calendar"})
 
 REPORT_FILE = "arrival-join-report.json"
 VETO_FILE = "arrival-join-veto.json"

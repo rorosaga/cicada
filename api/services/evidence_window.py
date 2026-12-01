@@ -52,7 +52,7 @@ _ABBREVIATIONS = frozenset({
 })
 _CONVERSATION_MARKERS = frozenset({"user", "human", "assistant", "ai"})
 #: A conversation by origin is never a feed item or a calendar entry (``ReaderChat.isChat``).
-_NOT_CHATS = frozenset({"rss", "calendar", "calendar-local"})
+_NOT_CHATS = frozenset({"rss", "calendar", "calendar-local", "google-calendar"})
 
 
 @dataclass

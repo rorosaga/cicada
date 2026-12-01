@@ -82,7 +82,7 @@ CONNECTOR_SECRET_ENV = ("PINTEREST_APP_ID", "PINTEREST_APP_SECRET", "PINTEREST_A
                         "CICADA_FIREFLIES_CLIENT_ID", "CICADA_FIREFLIES_AUTH",
                         "CICADA_GOOGLE_CLIENT_ID", "CICADA_GOOGLE_CLIENT_SECRET", "CICADA_GOOGLE_TOKEN",
                         "CICADA_GOOGLE_REFRESH_TOKEN", "CICADA_GOOGLE_TOKEN_EXPIRES", "CICADA_GOOGLE_SCOPES",
-                        "CICADA_GOOGLE_EMAIL", "CICADA_GOOGLE_AUTH",
+                        "CICADA_GOOGLE_EMAIL", "CICADA_GOOGLE_AUTH", "CICADA_GOOGLE_SERVICES",
                         "CICADA_GOOGLE_BOOKS_KEY")
 
 #: Cicada's own credentials: the backend's master API token (``auth``) and the Telegram bot's token and webhook

@@ -1837,7 +1837,7 @@ def _person_page_keys(existing: list[dict]) -> set[str]:
 #: Episodes whose text is a title or an item list, never a turn the person typed — a tab group's tab titles, a
 #: calendar's event titles. A body with no turn markers is never a person's turn here anyway (`_said_in_person_turn`);
 #: these are refused by name too, so a marker-shaped title can never pass.
-CARD_REFUSED_SOURCES = frozenset({"tab-group", "calendar", "calendar-local"})
+CARD_REFUSED_SOURCES = frozenset({"tab-group", "calendar", "calendar-local", "google-calendar"})
 
 
 def _said_in_person_turn(memory_path: Path | None, episode_id: str, card: dict | None, *,
@@ -3060,7 +3060,7 @@ HEARD_IN = {"claude-code": "you talked to Claude about", "claude-export": "you t
             # notes `telegram`, Calendar on this Mac `calendar-local` and a subscribed one `calendar`, Reminders
             # `reminders-local`, a Notion export `notion-export`, Wispr Flow `wispr-flow`.
             "apple-notes": "in your notes", "telegram": "in a note you sent yourself",
-            "calendar-local": "in your calendar", "calendar": "in your calendar",
+            "calendar-local": "in your calendar", "calendar": "in your calendar", "google-calendar": "in your calendar",
             "reminders-local": "in your reminders", "apple-mail": "in your mail", "notion-export": "in your Notion pages",
             "wispr-flow": "in something you dictated"}
 

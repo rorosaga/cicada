@@ -173,6 +173,8 @@ _ORIGIN_CHANNELS = {
     "fireflies-api": ("fireflies-api",),
     # G155: a Gmail thread, its kept messages.
     "gmail-api": ("gmail-api",),
+    # G155: a Google Calendar event, one episode each (the event's own link rides it).
+    "google-calendar": ("google-calendar",),
     # G32: a Spotify download's listening days, one row each (index-only, opened in the Reader).
     "spotify-listening": ("spotify-history",),
 }
