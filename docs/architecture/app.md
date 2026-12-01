@@ -147,7 +147,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   seen · conversations (`/agents/live`, polled every 3 s while shown; conversations summed from `sourcesOverview` by
   harness). **2026-12-01: an agent is Connected only on current evidence** (`AgentSummary.presence`, the Agents page
   alone — devices keep `Copy.Presence`): seen in the last minutes, its own config naming Cicada (`/agents/live`'s
-  additive `configured`), or a sighting or captured conversation within 30 days; *Another agent* counts only a tool
+  additive `configured`; Antigravity's is its installed Cicada plugin carrying the MCP server, `agent_live._antigravity_config`), or a sighting or captured conversation within 30 days; *Another agent* counts only a tool
   call, since a bare `initialize` from an unnamed client lit it on every Claude Desktop launch. Each way's
   `agent_catalog` note says only what its vendor's current docs allow (Instinct: its Messages chats, no connect path). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
