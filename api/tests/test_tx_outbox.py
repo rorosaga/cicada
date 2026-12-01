@@ -114,6 +114,9 @@ SAME_BY_CONTENT = {
     "POST /capture/telegram", "POST /capture/turn", "POST /sources/upload", "POST /sources/calendar-local/sync",
     "POST /sources/contacts-local/sync", "POST /sources/folders/{folder_id}/sync", "POST /sources/messages/sync",
     "POST /sources/reminders-local/sync", "POST /sources/sync-bookmarks", "POST /sources/sync-notes",
+    # G155: a thread is staged under the hash of its root message id and a message already in it is skipped by its own
+    # id hash (`mail_source.stage`) — a resend days later is the same write, whatever the key.
+    "POST /sources/apple-mail/sync",
     # G39: one episode per book, staged by its asset id — a resend is the same edit in place.
     "POST /sources/apple-books/sync",
     # Ruling 61: a cover is stored by its bytes' hash under its asset id — a resend answers `unchanged`.
