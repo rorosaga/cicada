@@ -665,6 +665,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "DELETE /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "POST /sources/connectors/{connector_id}/authorize": (OUTSIDE, None),
+    "POST /sources/connectors/{connector_id}/client": (OUTSIDE, None),
     "PUT /sources/connectors/{connector_id}/scope": (OUTSIDE, None),
     "POST /sources/connectors/{connector_id}/sync": (INTAKE, None),
     # G245: the check's own writes are a list's check stamp (outside every bank) and, for a sign-in the person gave,
