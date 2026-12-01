@@ -150,6 +150,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("linear-api", "Linear", "import", "linear-api", ("linear-api",), "linear-api"),
     # 2026-12-01: the tasks assigned to the person in ClickUp and their comments, live through a sign-in.
     SourceSpec("clickup-api", "ClickUp", "import", "clickup-api", ("clickup-api",), "clickup-api"),
+    # 2026-12-01: the person's Fireflies meetings, live through a sign-in.
+    SourceSpec("fireflies-api", "Fireflies", "import", "fireflies-api", ("fireflies-api",), "fireflies-api"),
     # G155: the mail he sent, the threads he answered and the received mail that looked important, through a sign-in.
     SourceSpec("gmail-api", "Gmail", "import", "gmail-api", ("gmail-api",), "gmail-api"),
     # G230: the person's GitHub — the repositories they starred (saves, each a page) and the ones they own (offered).

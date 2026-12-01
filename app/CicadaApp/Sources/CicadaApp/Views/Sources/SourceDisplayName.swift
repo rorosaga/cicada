@@ -83,6 +83,8 @@ enum SourceDisplayName {
         "linear-api": "Linear",
         "clickup": "ClickUp",
         "clickup-api": "ClickUp",
+        "fireflies": "Fireflies",
+        "fireflies-api": "Fireflies",
         "gmail": "Gmail",
         "gmail-api": "Gmail",
         // G230.

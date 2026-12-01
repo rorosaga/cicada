@@ -591,7 +591,9 @@ def meeting_note(episode: dict, named: list | None = None) -> str | None:
     from api.services import meeting_transcripts
 
     recorder = meeting_transcripts.RECORDERS.get(str(meeting.get("recorder") or ""), "")
-    by = f", written by {recorder} on the person's computer" if recorder else ", kept in the person's meeting folder"
+    hosted = meeting_transcripts.HOSTED_RECORDERS.get(str(meeting.get("recorder") or ""), "")
+    by = (f", recorded by {hosted} and read from the person's {hosted} account" if hosted else
+          f", written by {recorder} on the person's computer" if recorder else ", kept in the person's meeting folder")
     own = [str(x) for x in meeting.get("own_labels") or [] if str(x).strip()]
     own_line = (f' Lines starting "user:" are the person\'s own words (the recorder labelled them '
                 f'"{own[0]}").' if own else " None of its lines is marked as the person's own words.")
