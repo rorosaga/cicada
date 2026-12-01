@@ -102,9 +102,10 @@ final class AgentQuickSetupTests: XCTestCase {
         XCTAssertEqual(AgentQuickSetup.actions(catalogId: "cursor", setup: nil, wiring: nil), [.openCursor])
         XCTAssertEqual(AgentQuickSetup.actions(catalogId: "claude-desktop", setup: nil, wiring: nil), [.setUpClaude])
         XCTAssertEqual(AgentQuickSetup.actions(catalogId: "hermes", setup: prompt, wiring: nil), [.copyPrompt("Hi")])
+        // The same set the backend's `GET /agents/setup` answers for (`agent_catalog.py`); Antigravity joined in #983.
         XCTAssertEqual(AgentCatalog.setupHarnesses,
-                       ["claude-code", "codex", "gemini-cli", "cursor", "claude-desktop", "opencode", "hermes", "openclaw",
-                        "claude", "chatgpt", "grok", "other"])
+                       ["claude-code", "codex", "gemini-cli", "antigravity", "cursor", "claude-desktop", "opencode", "hermes",
+                        "openclaw", "claude", "chatgpt", "grok", "other"])
         XCTAssertEqual(AgentQuickSetup.actions(catalogId: "other", setup: prompt, wiring: nil), [.copyPrompt("Hi")])
     }
 
