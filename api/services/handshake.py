@@ -112,7 +112,8 @@ REMOTE_VARIANT = "remote"
 # 14: G61 "Where to check" (ruling 36 D5) — the sources item defines it and names `inferred` / `evidence`.
 # 15: lean reads (2026-10-27) — a direct factual question goes straight to cicada_ask; cicada_sources reads a
 #     conversation an answer names, each only where the connection holds it.
-REMOTE_CONTRACT_VERSION = 16
+# 17: G110 slice 4 (owner 2026-12-01) — cicada_continue(query) among the reads, where the connection holds `sources`.
+REMOTE_CONTRACT_VERSION = 17
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -163,6 +164,7 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
         ("cicada_recall", "`cicada_recall(query)` at the start of a topic"),
         ("cicada_recall_detail", "`cicada_recall_detail(entity_id)` for a page"),
         ("cicada_sources", "`cicada_sources(entity_id)` for an `ep_…` conversation"),
+        ("cicada_continue", "`cicada_continue(query)` to pick up a conversation from a coding agent"),
         ("cicada_timeline", "`cicada_timeline(since)` for what changed recently"),
         ("cicada_project", "`cicada_project(project)` for where a project stands"),
         ("cicada_backlog", "`cicada_backlog(project)` for a project's backlog"),

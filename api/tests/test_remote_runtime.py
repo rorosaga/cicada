@@ -471,6 +471,8 @@ _AIMED = {
     "cicada_resolve_inbox": {"id": "x", "skip": True},
     # The one tool whose whole job is the person's words: it needs the scope this caller does not hold.
     "cicada_sources": {"entity_id": "the-book"},
+    # G110 slice 4: a captured session's words, by topic; under the same scope.
+    "cicada_continue": {"query": "lanterns"},
 }
 
 
@@ -526,3 +528,28 @@ def test_a_caller_without_sources_reads_none_of_their_words_through_any_remote_t
     text, _ = runtime.call(holder, "cicada_split_page", {"page": "the-book", "preview": True,
                                                         "conversation": _handle(runtime, holder)})
     assert "lanterns were lit" in text and "slow walk back" in text
+
+
+def test_a_remote_app_picks_up_a_captured_session_by_topic_then_by_id(runtime, memory, monkeypatch, tmp_path):
+    """G110 slice 4 (owner 2026-12-01): claude.ai lists a Claude Code session by topic and reads its latest turns,
+    only holding `sources`; the handshake names the tool only then."""
+    from _continuity_fixtures import write_session
+    from api.services import continuity, mcp_tools
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    continuity.reset()
+    write_session(memory, 1, [("user", "should I do a master's first?"), ("assistant", "Let's weigh it."),
+                              ("user", "draft the note about the contract"), ("assistant", "Here it is.")])
+    monkeypatch.setattr(mcp_tools, "unread_matches", lambda _m, _q, _k: ["ep_2026-09-03_001"])
+    holder = _connector(scopes=catalog.DEFAULT_SCOPES | {"sources"}, cid="c0nt1nue")
+    primer, _ = runtime.call(holder, "cicada_handshake", {})
+    assert "cicada_continue(query)" in primer
+    handle = _handle(runtime, holder)
+    listed, status = runtime.call(holder, "cicada_continue", {"query": "masters", "conversation": handle})
+    assert status == "ok" and 'cicada_continue(session="ep_2026-09-03_001")' in listed
+    read, status = runtime.call(holder, "cicada_continue", {"session": "ep_2026-09-03_001", "conversation": handle})
+    assert status == "ok" and "draft the note about the contract" in read
+    without = _connector(cid="n0s0urce")
+    assert "cicada_continue" not in runtime.call(without, "cicada_handshake", {})[0]
+    _text, status = runtime.call(without, "cicada_continue", {"query": "masters", "conversation": _handle(runtime, without)})
+    assert status == "denied"

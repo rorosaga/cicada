@@ -187,6 +187,16 @@ def _ask_top_k(raw) -> int:
     return max(1, min(value, ASK_TOP_K_MAX))
 
 
+def _continue(ctx: mcp_tools.ToolContext, args: dict):
+    """G110 slice 4 (owner 2026-12-01): a captured agent session, by id or by topic, with no folder to match."""
+    from api.config import get_settings
+    from api.services import conversation_find
+
+    return conversation_find.read_text(ctx.memory_path(), root=Path(get_settings().memory_root),
+                                       session=args.get("session"), before=args.get("before"),
+                                       query=args.get("query"))
+
+
 _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_recall": lambda c, a: mcp_tools.recall(c, str(a.get("query") or "")),
     "cicada_open_hub": lambda c, a: mcp_tools.open_hub(c, str(a.get("hub") or "")),
@@ -197,6 +207,7 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, str(a.get("subject") or ""), a.get("observer"), a.get("context"), bool(a.get("history", False))),
     "cicada_check_nudges": lambda c, a: mcp_tools.check_nudges(c, a.get("topic"), a.get("entity_ids"), a.get("mode")),
     "cicada_sources": lambda c, a: mcp_tools.sources(c, str(a.get("entity_id") or "")),
+    "cicada_continue": lambda c, a: _continue(c, a),
     "cicada_timeline": lambda c, a: mcp_tools.timeline(c, a.get("since")),
     "cicada_project": lambda c, a: mcp_tools.project(c, str(a.get("project") or ""), a.get("since"), a.get("tz")),
     "cicada_save_episode": lambda c, a: mcp_tools.save_episode(c, str(a.get("content") or ""), a.get("title")),
