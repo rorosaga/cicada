@@ -1595,6 +1595,12 @@
   ],
   "services/source_proposals.py": [
     {
+      "function": "adopt_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "_write_item",
       "method": "write",
       "frontmatter": "item",
