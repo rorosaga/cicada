@@ -27,6 +27,30 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/fact_class_pass.py": [
+    {
+      "function": "apply",
+      "method": "write",
+      "frontmatter": "dict(parsed.frontmatter or {})",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/fact_clock_reset.py": [
+    {
+      "function": "apply",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/fact_keep.py": [
+    {
+      "function": "set_keep",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/org_sites.py": [
     {
       "function": "_write_page_locked",
