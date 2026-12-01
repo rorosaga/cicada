@@ -57,7 +57,7 @@ enum EvidenceSpeaker {
     static func sourceSpeaker(_ origin: String?) -> String? {
         switch origin ?? "" {
         case "rss": return Copy.Provenance.fromTheFeed
-        case "calendar", "calendar-local": return Copy.Provenance.onYourCalendar
+        case "calendar", "calendar-local", "google-calendar": return Copy.Provenance.onYourCalendar
         default: return nil
         }
     }

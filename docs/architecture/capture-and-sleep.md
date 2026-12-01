@@ -643,6 +643,14 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `notion_last_edited`, not the created day. Favourites and the Private/Shared split are not read. *The `<ancestor-path>`
   tag shape is the one the stripper already names; it is covered by a fixture, not yet seen against live Notion.*
   **Gmail (G155, `connectors/gmail.py` + `google_auth.py` + `mail_importance`, ruling 47 tier 2).** The mail worth remembering, read through the person's own Google sign-in (`network.md`, the Gmail row). One episode per thread, `gmail:<threadId>` (origin `gmail-api`, scrub writer `gmail`), holding only the messages `mail_importance.decide` keeps (his own, the threads he answered, and received mail addressed to him that is no list or robot and shows a sign it matters); the rest is counted by reason on the row and never stored, a thread with no kept message is never read in full. A message from one of his addresses (the account and its send-as aliases) is a `user:` turn, `assistant:` when it carries an agent's mark; every other sender is `speaker:<label>`; a quoted reply is cut so a line is stored once, under whoever wrote it. No model runs at capture; a scheduled sync is behind `CICADA_ALLOW_CONNECTOR_FETCH` and yields to Sleep like every tier-2 sync, and finishing the sign-in starts one read at once.
+  **Google Calendar (G155, `connectors/google_calendar.py` + `calendar_twins`, ruling 47 tier 2).** The events on the calendars the person
+  owns or edits, on the Google sign-in Gmail made (one more consent; `network.md`, the Google Calendar row). One episode per event,
+  `google-calendar:<calendarId>:<eventId>` (origin `google-calendar`), a recurring series as its instances, the event's `htmlLink` its
+  citable source. Body only, no turns: the title, times, place, organizer and attendees by name and the scrubbed, capped description
+  are the calendar's record, never the person's words (`entity_resolver.CARD_REFUSED_SOURCES`, `inbox_tend._CALENDAR_ORIGINS` list it
+  with `calendar-local`). A past event is dated its start (read on time), one ahead the day it was learned. A cancelled event or a
+  declined invitation is tombstoned. The same event in Apple Calendar is never a second episode (`calendar_twins`: iCalUID + start; Google
+  wins, the Mac's copy is not staged and an existing one is tombstoned). Scheduled and Sleep rules are Gmail's.
   **GitHub (G230, `connectors/github.py` + `github_repos`).** Every sync reads both lists whole (no cursor; GitHub's
   numeric repository id is the key, so a rename or a transfer keeps its page). *A repository the person owns* is
   `github:owned:<id>` (origin `github-owned`): its name, description, language, topics and visibility, staged and

@@ -227,6 +227,9 @@ enum SourceCatalog {
         // after a Google sign-in on their own client (a downloaded file, then a browser sign-in).
         SourceCatalogEntry(id: "gmail", group: .accounts, category: .messaging, title: "Gmail", origin: "gmail-api",
                            channels: ["gmail-api"]),
+        // G155: the events on the person's Google calendars, on the same Google sign-in as Gmail (one more consent).
+        SourceCatalogEntry(id: "google-calendar", group: .accounts, category: .calendars, title: "Google Calendar",
+                           origin: "google-calendar", channels: ["google-calendar"]),
         // G32: Spotify is export-only (its terms bar an API connector): the library and the listening, from the
         // person's own download.
         SourceCatalogEntry(id: "spotify", group: .accounts, category: .media, title: "Spotify", origin: "spotify-saved",
@@ -417,7 +420,7 @@ enum SourceCatalog {
     /// on this Mac whose failure happens to say "not authorized" or "token" needs a permission or a retry, never an
     /// account (2026-10-23).
     static let signInChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
-                                               "clickup-api", "gmail-api"]
+                                               "clickup-api", "gmail-api", "google-calendar"]
     /// G206 (#426): the sites whose saved list the person's own agent can keep current from their signed-in browser
     /// (`reading_settings.SAVED_LISTS`).
     static let savedListSites: Set<String> = ["x", "instagram", "linkedin", "reddit", "pinterest", "tiktok", "spotify", "goodreads"]

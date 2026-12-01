@@ -54,7 +54,7 @@ final class SourceShelfTests: XCTestCase {
     }
 
     func testOnlyASourceThatReadsThroughAnAccountOrKeyCarriesAnHonestLineAndItIsReadOnly() {
-        for id in ["notion", "linear", "clickup", "gmail", "github", TelegramChats.channel] {
+        for id in ["notion", "linear", "clickup", "gmail", "google-calendar", "github", TelegramChats.channel] {
             XCTAssertNotNil(SourceHeadLine.honestLine(id), id)
         }
         for id in ["notes", "files", "folders", "spotify", "imessage", "x"] {

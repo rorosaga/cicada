@@ -20,6 +20,7 @@ extension Copy {
         static let clickup = "Read-only: the tasks assigned to you and their comments. It can't change anything in ClickUp."
         static let github = "Read-only: your repositories and stars. It can't change anything on GitHub."
         static let gmail = "Read-only: it can't send, delete or change anything in Gmail."
+        static let googleCalendar = "Read-only: it can't add, move or delete anything in Google Calendar."
         static let telegram = "Reads only the one-to-one chats you tick, through your own Telegram sign-in."
     }
 }

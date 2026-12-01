@@ -67,6 +67,8 @@ enum OriginIconography {
         "clickup-api",
         // G155: a Gmail thread, its kept messages.
         "gmail-api",
+        // G155: a Google Calendar event, one episode each.
+        "google-calendar",
         // G230: GitHub — a starred repository, a pasted one, one the person owns (`connectors/github.py`).
         "github", "github-starred", "github-added", "github-owned",
         // G32: Spotify's own download — its library (saved) and its plays (listening days).
@@ -139,6 +141,7 @@ enum OriginIconography {
         case "linear-api": "Linear"
         case "clickup-api": "ClickUp"
         case "gmail-api": "Gmail"
+        case "google-calendar": "Google Calendar"
         case "github", "github-added", "github-owned": "GitHub"
         case "github-starred": "GitHub stars"
         case "imessage": "Messages"
@@ -243,6 +246,7 @@ enum OriginIconography {
         case "notion-export", "notion-api": "doc.text"
         case "linear-api", "clickup-api": "checklist"
         case "gmail-api": "envelope"
+        case "google-calendar": "calendar"
         case "readwise": "highlighter"
         case "github", "github-starred", "github-added", "github-owned": "chevron.left.forwardslash.chevron.right"
         case "imessage": "message.fill"
@@ -304,6 +308,7 @@ enum OriginIconography {
         case "whatsapp": Color(hex: 0x25D366)
         case "rss": Color(hex: 0xEE802F)
         case "calendar", "calendar-local": Color(hex: 0xFF3B30)
+        case "google-calendar": Color(hex: 0x4285F4)
         case "apple-notes": Color(hex: 0xFFCC00)
         case "share-sheet": Color(hex: 0x8896FF)
         case "instagram-saved": Color(hex: 0xE1306C)
@@ -372,6 +377,7 @@ enum OriginIconography {
         case "linear-api": "linear"
         case "clickup-api": "clickup"
         case "gmail-api": "gmail"
+        case "google-calendar": "google-calendar"
         case "telegram", "telegram-chats": "telegram"
         case "whatsapp": "whatsapp"
         // 2026-11-04 (owner: "whisperflow in the sources page doesn't have the logo of Whisperflow") — the vendor's own
