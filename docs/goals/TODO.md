@@ -4449,6 +4449,47 @@ A whole row moves to DONE only after its remaining implementation and required a
    unread, it is never read; read, ruling 75 keeps what it taught, marked. **Revisit** if a provider's summary is
    measured as reliable as the person's own words on a real bank.
 
+94. **A fact has its own relevance, apart from its page (owner, 2026-11-06; ROR-129, G66; numbered 74 in the November PRs #677/#680/#744, renumbered when it landed on 2026-12-01 because 74 had gone to the same-name joins).** The owner accepted the
+    rule from the dry run, then rejected its word lists: "sleep consolidation should be able to say if something is
+    evergreen. Like, there should be flexibility on this." (a) A page's relevance and a fact's are separate. An
+    evergreen page never fades, asks or archives; its facts fade by their own class, **except on a media page**, where
+    they are artifacts. (b) **The class comes from the extraction model, per fact, in any language** (`fact_class` on a
+    relationship or a value: any of `evergreen|durable|active|volatile`); no word list decides it. This **amends "Stage 1
+    never proposes evergreen" for facts only** (a page keeps the rail), and the person can undo it. A fact with no class
+    uses its page's, and an evergreen page that is not media lends `active` (`decay_policy.fact_class`). (c) **"Keep this
+    fact"** is the person's word (`class_by: user`, `POST /entities/{id}/claims/{claim}/keep`): evergreen, at least 0.6,
+    undoable, never replaced by a model, and it does not hold its page up. (d) **Fading dims a fact and moves it to an
+    older part of the page** (`faded` on the claim wire, "Older, faded" in `cicada_get_perspective`); it is never closed
+    or hidden, and Ask, recall and agents read it as before ("Confidence does not rank recall" stands; the dry run's
+    stronger step lost 2 real answers in 10). (e) **Questions:** a page that never fades raises no "No recent mentions"
+    item, so Archive can never be offered about the owner's own page; a fact the model judged long-term (`durable`) and a
+    year unsaid asks about itself, "Is this still true: …", in the existing "still?" family (`still_questions`,
+    `long_term`), with Catch me up's budget and dedup. (f) **Ages count from when it was said:** the live path no longer
+    stamps the read day on a fact that never fades (its clock stays at when it was said), and a one-time reset charges
+    existing facts their real age (`api/scripts/reset_fact_clocks.py`; dry run by default; **written, not applied**).
+    **(h) Amended 2026-11-07 (owner: "build a one-time model class pass so identity facts don't fade"):** every fact already
+    in a memory has no class, so on the owner's page 10 of 24 identity-shaped facts fell under 0.2 at the first charge
+    (measured on a clone). `api/scripts/read_fact_classes.py` (`fact_class_pass`) asks the model, with Stage 1's own class
+    rule, for the class of each classless open fact on an evergreen, non-media page: person-started, dry run by default
+    with the estimated cost, 60 facts a call, ONE commit under the model's name, never a fact with a class or the person's
+    word (`class_by: user`); **run before the reset**. Proved on a clone with a sample: 10 → 0 identity facts under 0.2,
+    about $0.017 per 1,000 facts at list. **Not run on any real bank; the owner reviews per item first.**
+    (g) **Git size, measured** on a synthetic 8,747-line ledger over 90 days: fading worked out on read writes nothing
+    (0.5 MB packed, the base) but every reader would need the formula and the stored value would drift; a nightly pass
+    9.8 MB packed (43.8 loose); a weekly pass 1.5 MB (6.3 loose). **Weekly won** for facts on a page that never fades
+    (`FACT_CHARGE_MIN_DAYS`): ruling 1 caps live silence at a week a pass, so the total charged is the same. Proven
+    silence is charged at once. **Trigger to revisit:** a measured wrong "evergreen" from the model on a real bank, or a
+    page that needs the weekly rule too (same measurement, other pages). *The dry run's report holds real text and
+    stays outside the repo.*
+    **(i) Ported 2026-12-01 (owner: "only if they are actually good, maybe review and improve").** One change from the
+    November PRs: **a fact nobody has read for a class (`class_by` unset) on an evergreen page keeps not fading**, as before
+    this ruling, until the extraction model or the class read has looked at it. Stage 1 now stamps `class_by: model` on
+    every fact it writes, with or without a class (no class is its "active, the default"), and a restatement marks an
+    unread fact read. So merging changes nothing on a bank by itself; the class read, then the reset, is what starts
+    fading on the owner's page, and both are run only on the owner's go. Measured on a copy of the owner's bank: one page
+    is eligible (the owner's), 9,429 open facts, 158 calls to read them; if every one were read `active`, the reset
+    lowers 8,458 and 5,452 fall under 0.2 (the upper bound; the class read moves the identity facts out of it).
+
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
    amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
    owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links
