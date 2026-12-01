@@ -819,9 +819,9 @@ TOOLS = [
                 "subject": {"type": "string"},
                 "ref": {"type": "string", "maxLength": 2048, "description": "A link, app, file path or words saying where to look."},
                 "predicate": {"type": "string", "description": "Which fact it checks (e.g. 'works-at'); omit for the page as a whole."},
-                "access": {"type": "string", "enum": ["public", "signed_in", "local", "unknown"], "description": "signed_in needs the person's login; local is a file or repo on this Mac. Inferred if omitted."},
-                "kind": {"type": "string", "enum": ["url", "path", "note", "app", "repo"], "description": "Inferred as url, path or note if omitted; say app or repo yourself."},
-                "entity": {"type": "string", "description": "An existing page that knows more about this source; never creates one."},
+                "access": {"type": "string", "enum": ["public", "signed_in", "local", "unknown"], "description": "Inferred if omitted."},
+                "kind": {"type": "string", "enum": ["url", "path", "note", "app", "repo"], "description": "Say app or repo yourself; else inferred."},
+                "entity": {"type": "string", "description": "An existing page that knows more about it."},
                 "inferred": {"type": "boolean", "description": "You found it; the person did not name it."},
                 "evidence": {"type": "array", "maxItems": 3, "description": "With `inferred`: exact words from a saved episode.",
                              "items": {"type": "object", "required": ["episode", "quote"], "properties": {
@@ -833,7 +833,7 @@ TOOLS = [
     },
     {
         "name": "cicada_change_source",
-        "description": "Correct or remove a source you added (with cicada_add_source or cicada_write_claim's sources). Name it by `ref` and its current `predicate`. 'update' changes `access` or `entity` in place, or replaces it with `new_ref` / `new_predicate`; 'remove' needs a `reason`, keeps the change in history, and Cicada won't suggest it again. Only a source you added; the person's own can't be changed here.",
+        "description": "Correct or remove a source YOU added, named by `ref` and its current `predicate`. 'update' changes `access`/`entity` or replaces it (`new_ref`, `new_predicate`); 'remove' needs a `reason` and is never re-added.",
         "inputSchema": {
             "type": "object",
             "properties": {
