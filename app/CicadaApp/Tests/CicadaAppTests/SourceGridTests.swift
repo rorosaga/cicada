@@ -185,9 +185,9 @@ final class SourceGridTests: XCTestCase {
         let google = found("google")
         // Chat exports are not offered until they hold something (plan 3.1), so they are not among the cards found here.
         XCTAssertEqual(Set(google), Set(["youtube", SourceCatalog.browserPrefix + "chrome", "calendar",
-                                         GoogleBooksKeyModel.id, "gmail", "google-calendar"]))
+                                         GoogleBooksKeyModel.id, "gmail", "google-calendar", "google-drive"]))
         XCTAssertEqual(Set(SourceGrid.sections(rows()).flatMap(\.rows).filter { google.contains($0.id) }
-            .map(\.entry.category)).count, 5, "Google is five kinds of thing, which is why it is no group")
+            .map(\.entry.category)).count, 6, "Google is six kinds of thing, which is why it is no group")
         XCTAssertTrue(found("meta").contains("instagram"))
         XCTAssertTrue(found("meta").contains(WhatsAppWatcher.channel))
         XCTAssertTrue(found("apple").contains("notes"))

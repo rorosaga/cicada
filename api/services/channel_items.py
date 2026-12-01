@@ -175,6 +175,8 @@ _ORIGIN_CHANNELS = {
     "gmail-api": ("gmail-api",),
     # G155: a Google Calendar event, one episode each (the event's own link rides it).
     "google-calendar": ("google-calendar",),
+    # G155: a Google Doc, one episode each.
+    "google-drive": ("google-drive",),
     # G32: a Spotify download's listening days, one row each (index-only, opened in the Reader).
     "spotify-listening": ("spotify-history",),
 }

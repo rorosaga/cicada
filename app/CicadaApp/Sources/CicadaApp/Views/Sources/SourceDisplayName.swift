@@ -88,6 +88,7 @@ enum SourceDisplayName {
         "gmail": "Gmail",
         "gmail-api": "Gmail",
         "google-calendar": "Google Calendar",
+        "google-drive": "Google Docs",
         // G230.
         "github": "GitHub",
         // G32 (`source_overview.CATALOG`'s rows).

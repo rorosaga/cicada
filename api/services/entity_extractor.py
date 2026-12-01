@@ -663,6 +663,17 @@ def clickup_note(episode: dict) -> str | None:
             'say which, so they are not marked as the person\'s own words: treat what they state as the account\'s '
             'statement, and a plan or decision there as recorded, not as something the person said. Lines starting '
             '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
+def google_drive_note(episode: dict) -> str | None:
+    """G155: a Google Doc (``origin: google-drive``). The text is one document; it is never a ``user:`` turn, because a
+    document has several editors and an agent also writes documents under the person's account."""
+    if str(episode.get("origin") or "").strip().lower() != "google-drive":
+        return None
+    return ('[Source: a Google Doc from the person\'s Drive (one they own or edited lately), exported as text. The text '
+            'is the document as it now stands, not something the person said in conversation: lines starting '
+            '"assistant:" were written under the person\'s account (the person, or an agent working for them: say '
+            'which only if the text does), and lines starting "speaker:<label>:" were last changed by someone else. '
+            'What the document says someone will do is that author\'s statement; treat a plan or decision there as '
+            'recorded in the document, not as something the person said.]\n\n')
 def gmail_note(episode: dict) -> str | None:
     """G155: a Gmail thread (``origin: gmail-api``), only the messages worth keeping. ``user:`` lines are mail the
     person sent; ``speaker:<label>:`` lines are other people writing in the thread, never the person; ``assistant:``
@@ -1279,6 +1290,7 @@ async def extract(
         source_note = (correspondent_note(episode.get("correspondent")) or agent_session_note(episode)
                        or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
                        or linear_note(episode) or clickup_note(episode) or gmail_note(episode)
+                       or google_drive_note(episode)
                        or book_marks.note(episode, themes=book_themes() if book else (),
                                           shown=(book_plan[1], book_plan[2]) if book_plan else None))
         # Ruling 45 addendum: the provider's project grouping, or the relaying app's word on it, as context.

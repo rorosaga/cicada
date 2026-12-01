@@ -40,7 +40,9 @@ CHAT_EXPORTS = {"chatgpt-export": "chatgpt", "claude-export": "claude", "gemini-
                 # ROR-115: a Linear thread's `assistant:` lines are text written under an account, never the person's own.
                 "linear-api": "linear", "clickup-api": "clickup", "fireflies-api": "fireflies",
                 # G155: a Gmail thread's `assistant:` lines are mail an agent sent through the person's account.
-                "gmail-api": "gmail"}
+                "gmail-api": "gmail",
+                # G155: a Google Doc's `assistant:` text is written under an account, never provably the person's own.
+                "google-drive": "google-drive"}
 
 
 def assistant_of(origin: str | None) -> str | None:
