@@ -345,7 +345,7 @@ def validate_image(data: bytes) -> str:
     if not data:
         raise ValueError("That image is empty.")
     if len(data) > MAX_IMAGE_BYTES:
-        raise ValueError("That screenshot is too large — Cicada keeps screenshots under 4 MB. "
+        raise ValueError("That screenshot is too large. Cicada keeps screenshots under 4 MB. "
                          "The app shrinks one first; an agent can send a smaller PNG or JPEG.")
     ext = entity_picture.sniff(data)
     if ext is None:
@@ -430,7 +430,7 @@ def _body(ref: Reference) -> str:
     explored = ref.extra.get("explored") if isinstance(ref.extra.get("explored"), dict) else None
     if explored:
         parts += [f"Kept while exploring {explored.get('site') or 'the site'} on "
-                  f"{str(explored.get('captured_at') or '')[:10]} — the {explored.get('page_kind') or 'home'} page, "
+                  f"{str(explored.get('captured_at') or '')[:10]} (the {explored.get('page_kind') or 'home'} page), "
                   f"capture {explored.get('capture')}.", ""]
     parts += [note_heading(ref), "", _HEADING.sub(lambda m: "#" * 4, ref.note) if ref.note else NO_NOTE, ""]
     if ref.snippets:
@@ -561,7 +561,7 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
     width, height = entity_picture.dimensions(image) or (0, 0)
     url_kept = clean_url(url)
     if url and url_kept is None:
-        return _error("That link isn't one Cicada keeps — an http or https address without a password.")
+        return _error("That link isn't one Cicada keeps: an http or https address without a password.")
     site = site_of(url_kept)
     title_kept = _clean_line(_scrub(title or "", bank), TITLE_CHARS)
     note_kept = _scrub(str(note or ""), bank).strip()[:NOTE_CHARS]
@@ -654,7 +654,7 @@ def update_ref(memory_path, ref_id: str, *, title=_UNSET, url=_UNSET, note=_UNSE
         raw = str(url or "").strip()
         kept_url = clean_url(raw) if raw else None
         if raw and kept_url is None:
-            return _error("That link isn't one Cicada keeps — an http or https address without a password.")
+            return _error("That link isn't one Cicada keeps: an http or https address without a password.")
         changed |= kept_url != ref.url
         ref.url, ref.site = kept_url, site_of(kept_url)
     if note is not _UNSET:

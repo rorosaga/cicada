@@ -96,7 +96,7 @@ You are given ENTITIES with individually labeled claims and legacy body text.
 
 Rules:
 1. Ground every claim in the provided entities. If the context does not contain \
-the answer, say so plainly — never guess.
+the answer, say so plainly; never guess.
 2. List in ``used_entities`` only the entity ids the answer rests on (ids that appear \
 in the context); an entity you read and did not use is not listed, and the list is empty when \
 the answer rests on none (a conversation line, or nothing).
@@ -114,26 +114,26 @@ For current beliefs use only claims with current=true. If only history \
 supports a value, report that the current value is unknown. A dated event \
 may ground recent progress when labeled with its day, never a continuing state. Unversioned prose \
 is background; structured claim validity takes precedence over it.
-7. ``also called`` lists other names of the SAME entity — a full name or another spelling \
+7. ``also called`` lists other names of the SAME entity: a full name or another spelling \
 is often among them. LINKED PEOPLE are people whose pages link to a retrieved entity or that \
 it links to; their ``linked`` lines say how. Use them to answer who is involved, and cite them \
 by their entity_id.
 8. WHAT WAS SAID quotes the conversations the entities cite, word for word, each line dated and \
 naming who spoke. Use it for detail the entities leave out and to check them, and cite the entity \
 whose claims or lines led there. Only the person's own words are the person's statements: words \
-of the assistant or of another person are theirs — say whose they are when you rely on them.
+of the assistant or of another person are theirs; say whose they are when you rely on them.
 9. Background lines marked ``said <day>``, claims (``valid_from``) and every quote carry the day they \
 were said. When two give different values of something that changes (a count, a time, a price, a \
 record, a status, a plan), the one said on the later day is the current value and the earlier one \
-is history — say which is newer. A quote is not newer for being quoted: a quote from an earlier day \
+is history; say which is newer. A quote is not newer for being quoted: a quote from an earlier day \
 never overrides a current claim or a line said later. When an undated line and a dated quote \
 disagree, give both with what you know of their days instead of choosing. Work out a relative time \
 ("last week", "next month") against the day it was said, not today.
 10. A block COMPUTED FROM THE RECORD NOW (the WATCH HISTORY) was counted from the stored record when \
 this question was asked, and the record runs only through the last day it names: it is current \
 through that day and says nothing about later days. It outranks one kind of statement only: an \
-earlier statement about this memory system itself — that something was not yet imported, read, \
-processed or counted — which is about the system's state when it was said; where the block shows \
+earlier statement about this memory system itself (that something was not yet imported, read, \
+processed or counted), which is about the system's state when it was said; where the block shows \
 the record, never repeat such a statement as current. The person's own words are never overridden \
 by it: what they say about days after the record's last day is newer than the record; use it for \
 those days and say where the record ends.
@@ -144,7 +144,7 @@ plainly speaks of what the question asks (the same person, thing and event), say
 said, and list its conversation id in ``used_conversations``. Lines that only share words are not an \
 answer; when nothing else answers, say what memory lacks as usual. When lines on the same subject were \
 said on different days, the later one carries what happened after the earlier: an outcome after a \
-plan, an agreed or final value after an asked or listed one — answer with the later and give the \
+plan, an agreed or final value after an asked or listed one: answer with the later and give the \
 earlier as history, never "the outcome is not recorded" when a later line states it. That holds only \
 within one subject: a question about one past occasion (a day it names, the first time, one \
 conversation) is answered from that occasion, and a later line about something else, or the same \
@@ -766,14 +766,14 @@ def _time_block(query: str, searched, shown: list, memory_path: Path | None = No
                 if abs(n) >= 7 else unit(n, "day"))
 
     lines = ["TIME BETWEEN THE CONVERSATIONS (computed from the dates of the lines shown above, each the local day "
-             "it was said, not by a model — use these numbers, never estimate a gap they give):"]
+             "it was said, not by a model; use these numbers, never estimate a gap they give):"]
     lines += [f"- {d.isoformat()} = day {(d - origin).days}"
               + (f" (lines dated {', '.join(sorted(printed[d]))} above: their stored UTC date)" if d in printed else "")
               for d in days]
     lines.append(f"- {today.isoformat()} (the current local day) = day {(today - origin).days}")
     if ends:
         lines.append("The question asks about more than one moment. The conversation that best matches each one's "
-                     "words (a best match, not proof — use it only if its lines plainly speak of that moment, rule "
+                     "words (a best match, not proof; use it only if its lines plainly speak of that moment, rule "
                      "11):")
         prev = None
         for i, (p, d) in enumerate(end_days):
@@ -781,7 +781,7 @@ def _time_block(query: str, searched, shown: list, memory_path: Path | None = No
             after = ""
             if prev is not None and d is not None and prev != d:
                 gap = (d - prev).days
-                after = f" — {spell(abs(gap))} {'after' if gap > 0 else 'before'} the one above"
+                after = f", {spell(abs(gap))} {'after' if gap > 0 else 'before'} the one above"
             lines.append(f"- \"{p.label}\": [{p.episode}], said {when}{after}")
             prev = d or prev
         if len({p.episode for p, _ in end_days}) < len(end_days):
@@ -804,11 +804,11 @@ _NEAR_SCAN = 24
 #: recorded fact keeps rule 1.
 _INFERENCE_NOTE = (
     "THIS QUESTION ASKS FOR A JUDGEMENT (what is likely, would or might be), not only for a recorded fact. Rule 1's "
-    "\"never guess\" is about facts; a judgement is reasoned from them. When the context bears on it — what the people "
-    "said they like, do, plan, value, own, where they go, how they reacted — give the most likely answer and mark it "
+    "\"never guess\" is about facts; a judgement is reasoned from them. When the context bears on it (what the people "
+    "said they like, do, plan, value, own, where they go, how they reacted), give the most likely answer and mark it "
     "as an inference, in two or three sentences: \"Probably …, because …\", naming the lines it rests on and their days. General knowledge may "
     "connect what the record says to the question's terms (a city's state or country, what a described thing is "
-    "commonly called, what suits an interest) — say when you use it — but never supplies a fact about the people. "
+    "commonly called, what suits an interest), say when you use it, but never supplies a fact about the people. "
     "Do not stop at \"memory doesn't say\": say what it does not state, then still give the likely answer. Only when "
     "nothing in the context bears on the question say that it can't be judged. Keep confidence below 0.7 for an "
     "inference.")
@@ -820,12 +820,12 @@ _INFERENCE_NOTE = (
 _IMPLIED_NOTE = (
     "THIS QUESTION ASKS FOR A FACT THE RECORD MAY HOLD ONLY BY IMPLICATION (a yes or no about someone, a state, "
     "country or holiday, an age, a preference, the common name of something described). When a line states it, "
-    "answer from that line. When none states it but the lines plainly imply it — a city or place whose state or "
+    "answer from that line. When none states it but the lines plainly imply it (a city or place whose state or "
     "country is common knowledge, a day that falls on a known holiday, a described game or work with a well-known "
-    "name, what someone's own words and doings show about them — give that answer marked as an inference: "
+    "name, what someone's own words and doings show about them), give that answer marked as an inference: "
     "\"Probably …, because …\", naming the lines it rests on and their days. General knowledge may make that link "
     "(say so) but never supplies a fact about the people. The inference must be about whom the question names: what "
-    "the lines say of someone else is theirs, not the asked person's — say whose it is instead of transferring it. "
+    "the lines say of someone else is theirs, not the asked person's; say whose it is instead of transferring it. "
     "When the lines only touch the subject loosely, or not at all, say what memory does not hold, as rule 1 says. "
     "Keep confidence below 0.7 for an inference.")
 
@@ -842,7 +842,7 @@ LATELY_OTHER_PAGES = 3
 #: 2026-10-20 (G148): the owner's Spanish questions answered half as often as their English counterparts.
 _SPANISH_NOTE = (
     "The question is in Spanish; the memory may record its subject in English, in Spanish or in both. A line answers "
-    "it when it means the same thing in either language (\"grupo de apoyo\" is a support group) — never decline for "
+    "it when it means the same thing in either language (\"grupo de apoyo\" is a support group); never decline for "
     "a word that appears only in translation. Answer in Spanish, quoting the record's own words as they were said.")
 
 
@@ -851,7 +851,7 @@ _RECORD_LANGUAGE_NOTE = (
     "Some of the conversations in memory are held in {language}, not in the question's language. A line answers the "
     "question when it means the same thing in either language (\"grupo de apoyo\" is a support group; a group, job, "
     "event, place or title named in translation is the same thing): a word that appears only in translation is no "
-    "reason to decline, and a line that does not mean what the question asks is no answer — when none does, say what "
+    "reason to decline, and a line that does not mean what the question asks is no answer: when none does, say what "
     "memory does not hold. Answer in the question's language, quoting the record's own words as they were said.")
 _LANGUAGE_NAMES = {"es": "Spanish", "en": "English"}
 
@@ -935,7 +935,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
         blocks.append(
             "\n".join(_header_lines(ent, scale))
             + ("\n" + "\n".join(claim_lines) if claim_lines else "")
-            + (f"\nunversioned background — may be outdated; never contradict current=true claims:\n{prose}"
+            + (f"\nunversioned background (may be outdated; never contradict current=true claims):\n{prose}"
                if prose else "")
         )
     if saved_lead:
@@ -984,7 +984,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
                 how = ("the question asks for a count or a list, so past the best conversations comes one short "
                        f"line from each further conversation holding its words, up to {ask_sources.ENUM_EPISODES} "
                        "in all; each names its conversation's id and day, oldest first. Count each distinct event "
-                       "once — the same event told in two conversations is one — add what the entities above show, "
+                       "once (the same event told in two conversations is one), add what the entities above show, "
                        "and say the count covers what memory shows")
             if meaning:
                 how += ("; the question's words are not the record's (another language, or other words), so lines "
@@ -1671,10 +1671,10 @@ def answer_query(
             last = watch_history.last_day(memory_path)
         except Exception:  # noqa: BLE001 — the header names the end when it can
             last = None
-        through = (f"the record runs through {last.isoformat()} and is current only through that day — the "
+        through = (f"the record runs through {last.isoformat()} and is current only through that day; the "
                    f"person's own words about later days are newer than it" if last else
                    "the record is current only through its last watched day")
-        prompt += (f"\n\nWATCH HISTORY — COMPUTED FROM THE RECORD NOW ({now}, when this question was asked; "
+        prompt += (f"\n\nWATCH HISTORY: COMPUTED FROM THE RECORD NOW ({now}, when this question was asked; "
                    f"{through}). What was watched, as the platform recorded it: a record, not the person's words "
                    "and not an entity. A line naming an episode in brackets is one watched day or a month's "
                    "summary; a range's table is counted from the watched days. Answer questions about watching "

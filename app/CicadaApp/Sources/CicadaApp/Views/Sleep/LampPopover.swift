@@ -69,7 +69,7 @@ struct LampPopover: View {
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 // R-A14 — "Next run —" is a value with a reason.
-                .help(page.nextRunText.hasSuffix("—") ? Copy.nextRunUnknownReason : "")
+                .help(page.nextRunText == Copy.nextRunUnknown ? Copy.nextRunUnknownReason : "")
             if let line = lampEngineLine(preview: SleepEnginePreviewSource.current(chooser: engineVM.response,
                                                                                    page: sleepVM.enginePreview),
                                              lampLit: page.lampLit) {

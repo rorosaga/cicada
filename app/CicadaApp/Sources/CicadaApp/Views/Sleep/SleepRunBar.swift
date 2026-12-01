@@ -106,7 +106,7 @@ struct RunBarSchedule: View {
         whisperLine(scheduleText: page.scheduleText, nextRunText: page.nextRunText, lampLit: page.lampLit)
     }
 
-    private var help: String { page.nextRunText.hasSuffix("—") && page.lampLit ? Copy.nextRunUnknownReason : sentence }
+    private var help: String { page.nextRunText == Copy.nextRunUnknown && page.lampLit ? Copy.nextRunUnknownReason : sentence }
 
     var body: some View {
         HStack(spacing: CicadaTheme.spacingXS) {

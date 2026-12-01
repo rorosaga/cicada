@@ -346,7 +346,7 @@ async def write(result: Survey, settings, jobs: list[Job] | None = None) -> Surv
                                                    concurrency=concurrency)
         except _Stop as stop:
             result.stopped = stop.sentence
-            logger.warning(f"page articles: stopped early — {stop.sentence}")
+            logger.warning(f"page articles: stopped early, {stop.sentence}")
     result.not_attempted = sum(1 for job in result._jobs if not job.attempted)
     return result
 
@@ -443,9 +443,9 @@ def run(memory_path, settings, *, mode: str, sleep_running: Callable[[], bool] =
             problem = backend_problem()
         except Exception:  # noqa: BLE001 — a reason that cannot be read is the old sentence
             problem = None
-        return f"{problem}; the batches before it are committed — run again to continue" if problem else sleeping
+        return f"{problem}; the batches before it are committed; run again to continue" if problem else sleeping
 
-    stopped_by_sleep = "Sleep started; the batches before it are committed — run again after it ends"
+    stopped_by_sleep = "Sleep started; the batches before it are committed. Run again after it ends"
     result = survey(memory_path, settings, entity_ids=entity_ids, limit=limit, rewrite=rewrite,
                     batch_size=batch_size)
     try:
@@ -459,7 +459,7 @@ def run(memory_path, settings, *, mode: str, sleep_running: Callable[[], bool] =
         return result
     if mode == "apply" and sleep_running():
         problem = backend_problem()
-        raise SleepRunning(f"{problem}; nothing was written — run again once it answers" if problem
+        raise SleepRunning(f"{problem}; nothing was written; run again once it answers" if problem
                            else "a Sleep run is in progress; rebuild after it ends")   # before spending a call
     if mode == "preview":
         asyncio.run(write(result, settings))

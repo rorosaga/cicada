@@ -1676,7 +1676,7 @@ def is_feed_document(xml: str) -> bool:
 #: Export files that hold other people, never saves — refused by name even when
 #: dropped alone, where the generic URL-list parser would otherwise read them.
 _NOT_SAVES = {
-    "connections.csv": ("Connections.csv lists the people you are connected to, not things you saved — add it from "
+    "connections.csv": ("Connections.csv lists the people you are connected to, not things you saved. Add it from "
                         "LinkedIn → Connections instead."),
 }
 
@@ -2018,7 +2018,7 @@ def describe_items(items: list[RawItem], label: str, warnings: list[str] | None 
     total = sum(counts.values())
     if total == 0 and not history_videos and not history_excluded:
         warnings.append(
-            f"Read this as {label} but found no saved links in it — if you dropped "
+            f"Read this as {label} but found no saved links in it. If you dropped "
             "an archive, unzip it and drop the individual export file instead."
         )
     # M3 (final review): mirror the SAME check `POST /sources/upload`'s
@@ -2031,7 +2031,7 @@ def describe_items(items: list[RawItem], label: str, warnings: list[str] | None 
     # Below the cap a large upload is imported `MAX_BATCH` at a time.
     if len(items) + len(history) > MAX_UPLOAD_ITEMS:
         warnings.append(
-            f"{len(items) + len(history):,} items exceeds the {MAX_UPLOAD_ITEMS:,}-item import cap — "
+            f"{len(items) + len(history):,} items exceeds the {MAX_UPLOAD_ITEMS:,}-item import cap. "
             "Confirm will reject this import; split the export into smaller "
             "files first."
         )
@@ -2164,10 +2164,15 @@ def _episode_body(
     return "\n".join(lines)
 
 
-def _entity_body(meta: MediaMeta, note: str | None, origin: str | None = None) -> str:
+def _entity_body(meta: MediaMeta, note: str | None, origin: str | None = None, url: str = "") -> str:
     # ROR-138: a feed item (RSS/Atom) was published to the person, never saved by them, so its page never says "Saved".
-    verb = "From a feed" if (origin or "").strip().lower() in episode_time.FEED_ORIGINS else f"Saved {meta.media_type}"
-    summary = f"{verb} — {meta.title}."
+    # The line says where it came from, never the title again (the heading has it) and never the store's word for its
+    # kind (owner 2026-12-01: no "Saved url — <title>").
+    host = (urlparse(url).hostname or "").removeprefix("www.") if url else ""
+    if (origin or "").strip().lower() in episode_time.FEED_ORIGINS:
+        summary = f"From a feed on {host}." if host else "From a feed."
+    else:
+        summary = f"Saved from {host}." if host else "Saved."
     lines = ["## Summary", summary]
     if meta.description:
         lines += ["", "## Description", meta.description]
@@ -2505,7 +2510,7 @@ def write_media_entity(
         # G166: the wall the save-time request hit, in the backfill's own keys.
         frontmatter["fetch_status"] = meta.fetch_status
         frontmatter["fetch_attempted_at"] = today.strftime("%Y-%m-%d")
-    body = _entity_body(meta, item.note, item.origin)
+    body = _entity_body(meta, item.note, item.origin, item.url)
     markdown_parser.write(entities_dir / f"{entity_id}.md", frontmatter, body)
 
 

@@ -69,7 +69,7 @@ FACT_PREDICATES = (
     ("has_phone", "phone"),
     ("has_birthday", "birthday"),
 )
-SLEEP_REFUSAL = "Cicada is tidying up your memory right now — Contacts will sync again in a minute."
+SLEEP_REFUSAL = "Cicada is tidying up your memory right now. Contacts will sync again in a minute."
 
 
 class Disconnected(ValueError):

@@ -132,7 +132,7 @@ struct EngineQuickMenuModel: Equatable {
                        logo: EngineOption.logoName(for: candidate), symbol: EngineOption.symbol(for: candidate.id),
                        isSelected: candidate.id == current, isSelectable: selectable,
                        help: response.isPinnedByEnvironment ? Copy.EngineMenu.pinnedByEnvironment(response.mode)
-                           : selectable ? "\(candidate.label) — \(usage?.help ?? caption)" : Copy.EngineMenu.signInFirst(candidate.label))
+                           : selectable ? "\(candidate.label): \(usage?.help ?? caption)" : Copy.EngineMenu.signInFirst(candidate.label))
         }
         let chosen = response.candidates.first { $0.id == current }
         // R-HS10 — a model list only where the engine has one to pick from; Auto and the API key say

@@ -632,7 +632,7 @@ PREDICATE_PHRASES: dict[str, str] = {
     "hosts": "{name} hosts {obj}",
     "provides": "{name} provides {obj}",
     "prefers": "{name} prefers {obj}",
-    "description": "{name} — {obj}",
+    "description": "{name}: {obj}",
 }
 
 
@@ -647,4 +647,4 @@ def predicate_phrase(predicate: str, name: str, obj: str) -> str:
     template = PREDICATE_PHRASES.get(key)
     if template:
         return template.format(name=name, obj=obj)
-    return f"{name} — {predicate.replace('-', ' ').replace('_', ' ')}: {obj}"
+    return f"{name} ({predicate.replace('-', ' ').replace('_', ' ')}): {obj}"

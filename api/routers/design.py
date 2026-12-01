@@ -40,7 +40,7 @@ from api.services.sleep_refusal import SleepWriting
 router = APIRouter()
 
 TRIGGER = "user/companion_app"
-BUSY = "Sleep is writing memory right now — try again in a moment."
+BUSY = "Sleep is writing memory right now. Try again in a moment."
 _write_lock = write_admission.TransactionLock()
 
 

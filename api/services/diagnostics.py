@@ -84,7 +84,7 @@ _AFTER_NAME = re.compile(re.escape(NAME) + r"\s*\([^)\n]*\)")
 _SLUG = re.compile(r"(?<![\w./@-])(?=[a-z0-9-]*[a-z])[a-z0-9]+(?:-[a-z0-9]+)+(?![\w/@-])")
 _LEVEL = re.compile(r"\|\s*(WARNING|ERROR|CRITICAL)\s*\||^(?:WARNING|ERROR|CRITICAL):|Traceback \(most recent call last\)")
 # The structure a withheld line keeps.
-_LOGURU = re.compile(r"^(\S+\s*\|\s*\w+\s*\|\s*[\w.]+\s*(?:—|-)\s*)")
+_LOGURU = re.compile(r"^(\S+\s*\|\s*\w+\s*\|\s*[\w.]+\s*(?:\u2014|-|:)\s*)")
 _UVICORN = re.compile(r"^((?:INFO|WARNING|ERROR|CRITICAL|DEBUG):\s+)")
 _EXCEPTION = re.compile(r"^(\s*[A-Za-z_][\w.]*(?:Error|Exception|Warning|Exit|Interrupt)\b:?\s*)")
 _FRAME = re.compile(r'^(\s*File "[^"]*", line \d+(?:, in \w+)?)')

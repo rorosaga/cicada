@@ -58,7 +58,7 @@ struct BookwormView: View {
             .background { if snapshotDate == nil { WindowVisibilityReader { windowVisible = $0 } } }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isImage)
-            .accessibilityLabel("\(state.title) — \(state.detail)")
+            .accessibilityLabel("\(state.title): \(state.detail)")
             if let caption {
                 Text(caption).font(captionFont).foregroundStyle(captionColor)
             }

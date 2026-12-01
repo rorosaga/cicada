@@ -126,7 +126,7 @@ def _hub_body(name: str, blurb: str, members: list[dict], cap: int, generated: s
     lines = [f"## {name}", "", blurb, ""]
     for m in shown:
         summary = m["summary"]
-        suffix = f" — {summary}" if summary else ""
+        suffix = f": {summary}" if summary else ""
         lines.append(f"- [[{m['name']}]] ({m['type']}, {m['confidence']:.2f}){suffix}")
     lines.append("")
     overflow = len(members) - len(shown)
@@ -134,7 +134,7 @@ def _hub_body(name: str, blurb: str, members: list[dict], cap: int, generated: s
         lines.append(
             f"> {len(shown)} of {len(members)} members shown "
             f"(highest-confidence first); {overflow} more lower-confidence "
-            f"members exist — query `cicada_recall` to find them. "
+            f"members exist: query `cicada_recall` to find them. "
             f"Generated {generated} by sleep cycle."
         )
     else:
@@ -242,7 +242,7 @@ def _write_index(
         "pending_inbox_count": pending_inbox_count,
     }
     lines = [
-        "# Cicada Memory — Map of Content",
+        "# Cicada Memory: Map of Content",
         "",
         "This is a personal knowledge graph. To find something:",
         "1. Skim the hubs below and pick the most relevant topic.",
@@ -255,14 +255,14 @@ def _write_index(
     ]
     for h in type_hubs:
         lines.append(
-            f"- [[{h['name']}]] — `hubs/{h['stem']}.md` ({h['member_count']} members)"
+            f"- [[{h['name']}]]: `hubs/{h['stem']}.md` ({h['member_count']} members)"
         )
     if tag_hubs:
         lines.append("")
         lines.append("## Topic hubs (cross-cutting)")
         for h in tag_hubs:
             lines.append(
-                f"- [[{h['name']}]] — `hubs/{h['stem']}.md` ({h['member_count']} members)"
+                f"- [[{h['name']}]]: `hubs/{h['stem']}.md` ({h['member_count']} members)"
             )
     lines += [
         "",

@@ -117,7 +117,7 @@
         "limit": null,
         "reason": "engine",
         "resetsAt": null,
-        "sentence": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)"
+        "sentence": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)"
       },
       "waiting": null
     },
@@ -129,7 +129,7 @@
     "episodesQueued": 9,
     "episodesRequeued": 0,
     "episodesTotal": 3,
-    "error": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "error": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "inboxSettled": 0,
     "inboxTidy": false,
     "indexWarning": null,
@@ -159,10 +159,10 @@
       "resetsAt": null,
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
-      "sentence": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+      "sentence": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
       "startedBy": "user"
     },
-    "progress": "Failed: Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -328,7 +328,7 @@
       "sentence": "Your plan's 5-hour window is full.",
       "startedBy": "user"
     },
-    "progress": "Stopped after batch 1 of 3 \u2014 Your plan's 5-hour window is full.",
+    "progress": "Stopped after batch 1 of 3. Your plan's 5-hour window is full.",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -508,7 +508,7 @@
       "sentence": "Paused to leave room in your plan.",
       "startedBy": "user"
     },
-    "progress": "Stopped after batch 2 of 3 \u2014 Paused to leave room in your plan.",
+    "progress": "Stopped after batch 2 of 3. Paused to leave room in your plan.",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -550,7 +550,7 @@
     "episodesQueued": 9,
     "episodesRequeued": 0,
     "episodesTotal": 3,
-    "error": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "error": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "inboxSettled": 0,
     "inboxTidy": false,
     "indexWarning": null,
@@ -578,7 +578,7 @@
       "sentence": null,
       "startedBy": "user"
     },
-    "progress": "Failed: Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -739,7 +739,7 @@
       "sentence": null,
       "startedBy": "user"
     },
-    "progress": "Cancelled \u2014 3 of 9 filed; the rest stay queued for the next Consolidate",
+    "progress": "Cancelled: 3 of 9 filed; the rest stay queued for the next Consolidate",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {

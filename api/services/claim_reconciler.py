@@ -456,7 +456,7 @@ def _divergence_nudge(existing: Claim, new: Claim) -> dict:
         "options": [
             f"Keep my statement ({existing.object})",
             f"Update to {new.object}",
-            "Both true — different context",
+            "Both true: different context",
         ],
         "source_episode": (new.source_episodes or [""])[0],
         "trigger": "sleep/conflict_resolution",
@@ -478,7 +478,7 @@ def _normalization_audit_nudge(raw_label: str, canonical: str, claim: Claim,
             f"Predicate '{raw_label}' was auto-folded to canonical '{canonical}'. "
             f"Confirm this fold is correct."
         ),
-        "options": ["Correct fold", "Wrong fold — keep separate"],
+        "options": ["Correct fold", "Wrong fold: keep separate"],
         "source_episode": (claim.source_episodes or [""])[0],
         "trigger": "sleep/conflict_resolution",
         "claim_id": claim.id,
@@ -811,7 +811,7 @@ def _reconcile_milestone(new, slot, settings, *, today, nudges, audit) -> None:
                                             + f"; I'm now reading {new.status}"
                                             + (f" for {new.target}" if new.target else "") + ". Keep your statement?"),
                        "options": [f"Keep my statement ({head.status})", f"Update to {new.status}",
-                                   "Both true — different context"]})
+                                   "Both true: different context"]})
         return
     newer = _date_key(new.valid_from) > _date_key(head.valid_from)
     same_day = _date_key(new.valid_from) == _date_key(head.valid_from)

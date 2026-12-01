@@ -368,7 +368,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
         conv_memory = entry.get("conversations_memory", "")
         if conv_memory.strip():
             episodes.append({
-                "title": "Claude Memory — Conversation Context",
+                "title": "Claude Memory: Conversation Context",
                 "source": "claude_memory",
                 "messages": [{"role": "system", "text": conv_memory, "timestamp": entry_ts}],
                 "timestamp": entry_ts,
@@ -381,7 +381,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
             for project_id, memory_text in project_memories.items():
                 if memory_text and memory_text.strip():
                     episodes.append({
-                        "title": f"Claude Memory — Project {project_id[:8]}",
+                        "title": f"Claude Memory: Project {project_id[:8]}",
                         "source": "claude_memory",
                         "messages": [{"role": "system", "text": memory_text, "timestamp": entry_ts}],
                         "timestamp": entry_ts,
@@ -398,7 +398,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
                 continue
             file_ts = _export_entry_timestamp(memory_file) or entry_ts
             episodes.append({
-                "title": f"Claude Memory — {path}",
+                "title": f"Claude Memory: {path}",
                 "source": "claude_memory",
                 "source_id": f"claude-memory:{account}:{path}",
                 "source_updated_at": memory_file.get("updated_at"),
@@ -497,7 +497,7 @@ def parse_anthropic_projects(data: list) -> list[dict]:
         content = "\n\n".join(content_parts)
 
         episode = {
-            "title": f"Claude Project — {name}",
+            "title": f"Claude Project: {name}",
             "source": "claude_project",
             "messages": [{"role": "system", "text": content, "timestamp": project.get("created_at")}],
             "timestamp": project.get("created_at"),

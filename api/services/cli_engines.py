@@ -82,7 +82,7 @@ class EngineSpec:
 
 #: Cursor's billing in words (ruling 46): shown on its card, and wherever Auto names Cursor as the engine that ran.
 CURSOR_USAGE_NOTE = ("Past its included usage Cursor stops, unless you turned on usage-based pricing in your Cursor "
-                     "account — then it bills there.")
+                     "account; then it bills there.")
 CURSOR = EngineSpec(
     mode="cursor", label="cursor-cli", connection="cursor-plan", name="Cursor", plan_name="Cursor plan",
     binaries=("cursor-agent", "agent"),
@@ -101,7 +101,7 @@ OPENCODE = EngineSpec(
     sign_in="opencode auth login",
     app="OpenCode.app", install_command="curl -fsSL https://opencode.ai/install | bash",
     billing_note=("Only a subscription you signed in to through OpenCode (GitHub Copilot or OpenCode Go). "
-                  "A model on an API key is never used here — choose an API key as the engine for that."),
+                  "A model on an API key is never used here. Choose an API key as the engine for that."),
     flag_model="-m", explicit_model=True,
 )
 GROK = EngineSpec(
@@ -226,12 +226,12 @@ def plan_model(spec: EngineSpec, model: str) -> bool:
 def metered_refusal(spec: EngineSpec, model: str) -> str | None:
     """Why a model is refused before any call because it would bill an API key (rail 2), else ``None``."""
     if spec is OPENCODE and model and not opencode_is_plan_model(model):
-        return (f"OpenCode would run {model} on an API key or paid credit, not a subscription — Sleep runs OpenCode "
+        return (f"OpenCode would run {model} on an API key or paid credit, not a subscription, Sleep runs OpenCode "
                 f"only on GitHub Copilot or OpenCode Go. Choose one of those models, or choose an API key as "
                 f"Sleep's engine in Settings → Intelligence. Nothing was read.")
     if spec is GROK and model and not grok_is_builtin(model):
         return (f"{model} isn't one of xAI's own Grok models, so Grok would run it through a key or another "
-                f"provider set in its own settings, not your subscription — Sleep runs Grok only on its grok-… "
+                f"provider set in its own settings, not your subscription, Sleep runs Grok only on its grok-… "
                 f"models. Choose one of those. Nothing was read.")
     return None
 
@@ -327,7 +327,7 @@ def full_prompt(messages: list[dict], *, want_json: bool) -> str:
 def _check_model(model: str) -> None:
     if model and not agent_engine.is_valid_model_id(model):
         raise engine_errors.EngineModelNotFound(
-            f"invalid model id: {model!r} — expected alphanumerics, '.', '-', '/', ':' only")
+            f"invalid model id: {model!r}; expected alphanumerics, '.', '-', '/', ':' only")
 
 
 def build_call(spec: EngineSpec, *, model: str, prompt: str, cwd: Path, binary: str) -> tuple[list[str], dict, str | None]:
@@ -515,7 +515,7 @@ def check(spec: EngineSpec, result: CliResult, parsed: ExecResult) -> None:
     if parsed.cost_usd is not None:
         # Rail 2: a charged cost is API-key traffic, not the plan. The answer is kept; nothing after it runs.
         raise engine_errors.EngineOverage(
-            f"{spec.name} reported a charged cost for that read, so it ran on an API key, not your plan — Sleep "
+            f"{spec.name} reported a charged cost for that read, so it ran on an API key, not your plan, Sleep "
             f"stopped. Remove the key from {spec.name}'s own settings, or choose an API key as Sleep's engine.")
     ok = result.rc == 0 and parsed.failure is None and bool((parsed.text or "").strip())
     if ok:
@@ -524,10 +524,10 @@ def check(spec: EngineSpec, result: CliResult, parsed: ExecResult) -> None:
     blob = f"{reason} {result.stderr or ''} {result.stdout if parsed.events == 0 else ''}".lower()
     logger.warning(f"{spec.label} engine failure (rc {result.rc}): {reason[:300] or (result.stderr or '')[:300]}")
     if any(m in blob for m in _LIMIT) or _STATUS_429.search(blob):
-        raise engine_errors.EngineThrottled(f"Your {spec.plan_name} hit its usage limit — Sleep paused. "
+        raise engine_errors.EngineThrottled(f"Your {spec.plan_name} hit its usage limit, Sleep paused. "
                                             f"({(reason or result.stderr or '').strip()[:160]})")
     if any(m in blob for m in _SIGNED_OUT) or _STATUS_401.search(blob):
-        raise engine_errors.EngineUnavailable(f"{spec.name} is signed out — run `{sign_in_command(spec)}`, then Sleep again.")
+        raise engine_errors.EngineUnavailable(f"{spec.name} is signed out; run `{sign_in_command(spec)}`, then Sleep again.")
     if any(m in blob for m in _NOT_FOUND):
         raise engine_errors.EngineModelNotFound(f"{spec.name} rejected the model: {reason[:200] or blob.strip()[:200]}")
     transport = f"{reason} {result.stderr or ''}"
@@ -597,7 +597,7 @@ def complete(spec: EngineSpec, *, messages: list[dict], model: str, stage: str |
         model = next(iter(status(spec).models), "")
         if not model:
             exc = engine_errors.EngineUnavailable(
-                f"{spec.name} lists no model Sleep may read with on your plan — choose one in Settings → "
+                f"{spec.name} lists no model Sleep may read with on your plan; choose one in Settings → "
                 f"Intelligence. Nothing was read.")
             exc.spawned = False
             raise exc
@@ -756,7 +756,7 @@ def probe_now(spec: EngineSpec, *, runner=None, timeout: float | None = None) ->
             return _hung(spec, timeout)
         text = f"{status_r.stdout}\n{status_r.stderr}"
         if status_r.rc != 0 or _signed_out(text):
-            return Status(True, False, f"Cursor is signed out — run `{spec.sign_in}`.", as_of=time.time())
+            return Status(True, False, f"Cursor is signed out. Run `{spec.sign_in}`.", as_of=time.time())
         models = parse_model_lines(listing.stdout) if listing.rc == 0 else []
         return Status(True, True, "Signed in to Cursor.", models, time.time(),
                       drift=listing_drifted(listing.stdout, listing.rc, models))
@@ -771,7 +771,7 @@ def probe_now(spec: EngineSpec, *, runner=None, timeout: float | None = None) ->
             return Status(True, False, "Antigravity's model list changed shape, so Cicada couldn't read it.",
                           as_of=time.time(), drift=True)
         if listing.rc != 0 or not models or _signed_out(f"{listing.stdout}\n{listing.stderr}"):
-            return Status(True, False, f"Antigravity is signed out — run `{spec.sign_in}`.", as_of=time.time())
+            return Status(True, False, f"Antigravity is signed out. Run `{spec.sign_in}`.", as_of=time.time())
         return Status(True, True, "Signed in to Antigravity.", models, time.time())
     listing = run([binary, "models"], stdin=None, timeout=timeout, cwd=None,
                   env_overrides=opencode_env() if spec is OPENCODE else dict(GROK_ENV))
@@ -786,18 +786,18 @@ def probe_now(spec: EngineSpec, *, runner=None, timeout: float | None = None) ->
                           as_of=time.time(), drift=True)
         if not plan:
             command = sign_in_command(spec)
-            return Status(True, False, f"OpenCode has no subscription signed in — run `{command}` and "
+            return Status(True, False, f"OpenCode has no subscription signed in. Run `{command}` and "
                                        "choose GitHub Copilot or OpenCode Go.", as_of=time.time(), sign_in=command)
         return Status(True, True, "Signed in to a subscription in OpenCode.", plan, time.time())
     if listing.rc != 0 or _signed_out(text):
-        return Status(True, False, f"Grok is signed out — run `{spec.sign_in}`.", as_of=time.time())
+        return Status(True, False, f"Grok is signed out. Run `{spec.sign_in}`.", as_of=time.time())
     listed = parse_model_lines(listing.stdout)
     builtin = [m for m in listed if grok_is_builtin(m)]
     if listing_drifted(listing.stdout, listing.rc, listed):
         return Status(True, False, "Grok's model list changed shape, so Cicada couldn't read it.", as_of=time.time(),
                       drift=True)
     if not builtin:
-        return Status(True, False, "Grok lists none of xAI's own grok-… models — run `grok login` with your Grok "
+        return Status(True, False, "Grok lists none of xAI's own grok-… models; run `grok login` with your Grok "
                                    "subscription.", as_of=time.time())
     return Status(True, True, "Signed in to Grok.", builtin, time.time())
 

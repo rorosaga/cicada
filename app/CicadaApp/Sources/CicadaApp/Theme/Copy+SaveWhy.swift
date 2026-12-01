@@ -53,14 +53,14 @@ extension Copy {
         static let switchTitle = "Ask why when I bookmark something"
         static let switchDetail = "When you bookmark a page, a small question grows out of the top of the screen: what made you save it? Pick any reasons and add a few words; they are kept with the bookmark and the time you saved it. Saving a page again asks again. Never after an import or a reorganised bookmark bar."
         /// G191 v3 — what Cicada watches to ask at once, in plain words: window positions only, no permission.
-        static let bubbleLine = "To ask at once, Cicada notices when Chrome shows its bookmark bubble right after you click the star — it looks only at where Chrome’s windows are, never at what they show, and needs no permission."
+        static let bubbleLine = "To ask at once, Cicada notices when Chrome shows its bookmark bubble right after you click the star. It looks only at where Chrome’s windows are, never at what they show, and needs no permission."
         /// Before the switch is on: what turning it on also does (consent, named).
         static func willWatch(_ names: [String]) -> String {
             "Turning this on also watches your bookmarks in \(list(names))."
         }
         /// On, and watching: the seed sentence, so the person knows the next bookmark is the first one asked about.
         static func watching(_ names: [String]) -> String {
-            "Watching \(list(names)). Your next bookmark will ask — the ones you already have never do."
+            "Watching \(list(names)). Your next bookmark will ask. The ones you already have never do."
         }
         static func needsFullDiskAccess(_ name: String) -> String {
             "\(name) keeps its bookmarks in a folder macOS protects. Allow Cicada under Privacy & Security → Full Disk Access, then check again."
@@ -138,7 +138,7 @@ extension Copy {
         static let editFailed = "Your change wasn't saved."
         /// 2026-11-23 — an answer the backend cannot take yet (Sleep is writing, or the backend is away): kept on this
         /// Mac and sent on its own.
-        static let held = "Kept — it saves as soon as Sleep finishes"
+        static let held = "Kept, it saves as soon as Sleep finishes"
         static let heldLine = "Waiting for Sleep to finish · saves on its own"
         /// The card's word for a held answer, and for a wording an edit replaced (2026-11-23).
         static let heldNote = "Waiting for Sleep"

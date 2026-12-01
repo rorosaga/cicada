@@ -226,7 +226,7 @@ struct MergeBody: View {
             }
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingXS) {
-                    PageLineText(side.name.isEmpty ? "—" : names.display(side.name))
+                    PageLineText(side.name.isEmpty ? "Unnamed" : names.display(side.name))
                         .font(CicadaTheme.font(size: 14, weight: .medium))
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)
@@ -304,7 +304,7 @@ struct MergeBody: View {
             HStack(spacing: CicadaTheme.spacingMD) {
                 RadioMark(on: on)
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(1)) {
-                    Text(name.isEmpty ? "—" : name)
+                    Text(name.isEmpty ? "Unnamed" : name)
                         .font(CicadaTheme.font(size: 14, weight: .medium))
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)

@@ -364,7 +364,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
             return [
                 .init(text: "Open claude.ai → Settings → Connectors → Add custom connector."),
                 .init(text: "Name it Cicada, paste this link and leave sign-in off.", snippet: link),
-                .init(text: "That's it — it shows up in the Claude app on your phone too."),
+                .init(text: "That's it. It shows up in the Claude app on your phone too."),
             ]
         case .chatgpt:
             return [
@@ -407,7 +407,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
             return [
                 .init(text: "Add this to .vscode/mcp.json:",
                       snippet: "{\n  \"servers\": {\n    \"cicada-remote\": {\n      \"type\": \"http\",\n      \"url\": \"\(mcpURL)\",\n      \"headers\": { \"Authorization\": \"Bearer ${input:cicada-token}\" }\n    }\n  },\n  \"inputs\": [\n    { \"type\": \"promptString\", \"id\": \"cicada-token\", \"description\": \"Cicada token\", \"password\": true }\n  ]\n}"),
-                .init(text: "VS Code asks for the token the first time — paste this:", snippet: token),
+                .init(text: "VS Code asks for the token the first time. Paste this:", snippet: token),
             ]
         case .geminiCLI:
             return [

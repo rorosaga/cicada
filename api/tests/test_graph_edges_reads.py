@@ -55,10 +55,10 @@ def _related(bank: Path, eid: str) -> str:
 
 # The blocks the per-entity reads built before the change (captured from dev ef4d571c).
 GOLDEN = {
-    "alpha-project": "- [[Beta Tool]] — uses\n- [[Gamma Person]] — works on\n- [[Alpha Project]] — self\n- [[Delta Concept]]",
-    "beta-tool": "- [[Alpha Project]] — uses\n- [[Delta Concept]] — implements",
-    "gamma-person": "- [[Alpha Project]] — works on",
-    "delta-concept": "- [[Beta Tool]] — implements",
+    "alpha-project": "- [[Beta Tool]]: uses\n- [[Gamma Person]]: works on\n- [[Alpha Project]]: self\n- [[Delta Concept]]",
+    "beta-tool": "- [[Alpha Project]]: uses\n- [[Delta Concept]]: implements",
+    "gamma-person": "- [[Alpha Project]]: works on",
+    "delta-concept": "- [[Beta Tool]]: implements",
 }
 
 

@@ -52,7 +52,7 @@ def repair_paper_claim_text(memory_path) -> dict:
                     logger.warning(f"Paper claim-text repair commit skipped: {e}")
                     return report
     except Exception as e:
-        logger.error(f"Paper claim-text repair FAILED — will retry on next start: {e}")
+        logger.error(f"Paper claim-text repair FAILED: will retry on next start: {e}")
         return dict(_NOTHING)
     if not failed:
         (memory_path / _MARKER).write_text("v1", encoding="utf-8")

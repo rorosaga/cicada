@@ -50,7 +50,7 @@ final class IntegrationsViewTests: XCTestCase {
     /// gives `chat-export:claude` BOTH `kind = "harness"` AND a channel id, so
     /// the page rendered "Claude export" as an informational harness row and
     /// "Claude chat export" as a real channel row — and the harness copy said
-    /// "Captured automatically — no setup needed", which is false for a
+    /// "Captured automatically, no setup needed", which is false for a
     /// one-shot file drop.
     func testHarnessRowsDropAnythingThatIsAlsoAChannel() {
         let overview = [

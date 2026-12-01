@@ -720,7 +720,7 @@ def _git_sync(memory_path: Path, *args: str) -> str:
         stderr = proc.stderr.decode(errors="replace")
         if delay is None or not _index_lock_busy(stderr):
             raise GitError(f"git {_describe(args)} failed: {stderr}")
-        logger.info(f"git {args[0]}: another git process holds this bank's index — retrying in {delay}s")
+        logger.info(f"git {args[0]}: another git process holds this bank's index, retrying in {delay}s")
         _sleep(delay)
     raise GitError(f"git {_describe(args)} failed")  # unreachable: the last try has no delay
 
@@ -1620,7 +1620,7 @@ def _build_description(subject: str, body: str, entity_id: str) -> str:
     # Look for entity-specific line in body
     for line in body.splitlines():
         if entity_id in line.lower():
-            return f"{line.strip()} — {reason}" if reason else line.strip()
+            return f"{line.strip()}: {reason}" if reason else line.strip()
     return subject
 
 

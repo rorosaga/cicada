@@ -313,6 +313,6 @@ def summary_lines(smap: dict | None, limit: int = 12) -> list[str]:
              f"last {str(smap.get('last_seen') or '')[:10]} (read the whole map with cicada_site_map)."]
     for p in visited[:limit]:
         lines.append(f"   {p.get('kind')}: {p['url']} (last opened {str(p.get('last_visited') or '')[:10]}"
-                     + (f", {p['outcome'].replace('_', ' ')} — never open it again" if p.get("outcome") in _WALLS
+                     + (f", {p['outcome'].replace('_', ' ')}; never open it again" if p.get("outcome") in _WALLS
                         else "") + ")")
     return lines

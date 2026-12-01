@@ -101,7 +101,7 @@ enum AgentSetupCatalog {
                 name: "Claude Code",
                 monogram: "CC",
                 brand: Color(hex: 0xD97757),
-                blurb: "Anthropic's terminal agent — Cicada's primary deployment target. One command, available in every project.",
+                blurb: "Anthropic's terminal agent, Cicada's primary deployment target. One command, available in every project.",
                 steps: [
                     .init(
                         label: "Register the MCP server (user scope = all projects)",
@@ -133,12 +133,12 @@ enum AgentSetupCatalog {
                 name: "OpenClaw",
                 monogram: "OC",
                 brand: Color(hex: 0xE0623D),
-                blurb: "The open-source personal agent. Native MCP support with hot-reload — no restart needed.",
+                blurb: "The open-source personal agent. Native MCP support with hot-reload, no restart needed.",
                 steps: [
                     .init(
                         label: "Register with the CLI (changes hot-apply)",
                         command: "openclaw mcp add cicada --command \"\(SnippetEscape.shellDoubleQuoted(python))\"\(openclawArgs) --env CICADA_MEMORY_PATH=\"\(SnippetEscape.shellDoubleQuoted(memory))\"",
-                        note: "Verify with `openclaw mcp doctor cicada --probe`. Don't add an explicit transport field in openclaw.json — stdio is inferred from `command`."
+                        note: "Verify with `openclaw mcp doctor cicada --probe`. Don't add an explicit transport field in openclaw.json: stdio is inferred from `command`."
                     ),
                 ]
             ),
@@ -170,7 +170,7 @@ enum AgentSetupCatalog {
                 name: "Claude Desktop",
                 monogram: "C",
                 brand: Color(hex: 0xC96442),
-                blurb: "The Claude macOS app — covers everyday chat, not just coding.",
+                blurb: "The Claude macOS app, covers everyday chat, not just coding.",
                 steps: [
                     .init(
                         label: "Merge this into ~/Library/Application Support/Claude/claude_desktop_config.json",
@@ -196,7 +196,7 @@ enum AgentSetupCatalog {
                             env:
                               CICADA_MEMORY_PATH: "\(SnippetEscape.yaml(memory))"
                         """,
-                        note: "Hermes sanitizes subprocess environments — the env var must live in this config; a shell export won't reach the server."
+                        note: "Hermes sanitizes subprocess environments: the env var must live in this config; a shell export won't reach the server."
                     ),
                 ]
             ),

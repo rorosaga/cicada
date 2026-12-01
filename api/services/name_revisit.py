@@ -180,7 +180,7 @@ PLURALS = frozenset("are were both all together these those son ambos ambas todo
 #: With no words between them, the two names are one thing only inside a bracket or after an equals sign.
 OPENERS = frozenset("(=")
 #: Punctuation that may stand between them; a full stop, a semicolon, a slash, an ampersand, a plus or a line break may not.
-LINK_PUNCT = frozenset(",()\"'“”‘’—–-=:*_`[]<>")
+LINK_PUNCT = frozenset(",()\"'“”‘’\u2014\u2013-=:*_`[]<>")
 _CLOSERS = frozenset(".!)\"”'’…")
 #: What may stand between two names that a sentence could be PRESENTING as one thing (`_presented_as_one`, the close's block): the
 #: phrases of identity of :data:`PHRASES` and the looser ones a person says in passing. Only these withhold a close; any other
@@ -626,7 +626,7 @@ def name_case(memory_path: Path, path: Path, fm: dict, *, today: str | None = No
             return None, "target_faded_undated"
         if not said:
             return None, "target_faded"
-    asked_type = str(line.type if line is not None else fm.get("suggested_classification") or "").split(" ")[0].lower()
+    asked_type = str(line.type if line is not None else fm.get("suggested_classification") or "").split(" ")[0].rstrip(":").lower()
     target_type = inbox_tend._type_of(tfm)
     person = "person" in (asked_type, target_type)
     if person and not (asked_type == "person" and target_type == "person"):

@@ -34,7 +34,7 @@ extension Copy {
                 + "Use cicada_split_page with preview to show me which sentences are about the other thing, and split it "
                 + "only after I say yes."
         }
-        static let separateCopied = "Copied — paste it to your agent"
+        static let separateCopied = "Copied. Paste it to your agent"
         static let loading = "Reading the page…"
         static let failed = "The page could not be read."
         static let cancel = "Cancel"

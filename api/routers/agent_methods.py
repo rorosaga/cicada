@@ -29,7 +29,7 @@ from api.services.sleep_refusal import SleepWriting
 router = APIRouter()
 
 SHAPE = "agent-methods-1"
-SLEEP_BUSY = "Sleep is updating your memory — try adding it to your graph again in a moment."
+SLEEP_BUSY = "Sleep is updating your memory. Try adding it to your graph again in a moment."
 
 
 class MethodChoice(BaseModel):

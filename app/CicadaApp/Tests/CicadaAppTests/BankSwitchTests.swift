@@ -13,7 +13,7 @@ final class BankSwitchTests: XCTestCase {
       "options":[{"key":"a","label":"Tool Example A"},{"key":"b","label":"Tool Example B"}]},
      {"id":"inbox-002","kind":"merge_suggestion","requiredInput":"merge","title":"Same as tool-example-a?"}]
     """
-    private static let refusal = "Cicada is reading — stop it first, or wait for it to finish, then switch."
+    private static let refusal = "Cicada is reading. Stop it first, or wait for it to finish, then switch."
 
     /// Bank A on screen and on the server, with two inbox questions; every inbox reconcile answers 304.
     private func makeStore() async throws -> (Store, FakeSyncAPI) {
@@ -265,7 +265,7 @@ final class BankSwitchTests: XCTestCase {
     }
 
     /// Re-review finding 1: a picture upload admitted in A and still in flight when the switch to B completes is
-    /// refused by the server (`bank_mismatch`), rolled back, and says "Memory switched — try that again".
+    /// refused by the server (`bank_mismatch`), rolled back, and says "Memory switched. Try that again".
     func testAPictureUploadPausedAcrossASwitchIsRefusedAndRolledBack() async throws {
         let (store, api) = try await makeStore()
         let pictures = PictureStore(root: FileManager.default.temporaryDirectory

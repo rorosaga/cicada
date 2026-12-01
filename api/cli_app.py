@@ -990,7 +990,7 @@ def cmd_feed_poll(boot, args) -> Result:
 def _repo_line(r: dict) -> str:
     project = r.get("project") or {}
     linked = r.get("projects") or []
-    tail = f" — {r['entityId']}" if r.get("entityId") else " — no page"
+    tail = f": {r['entityId']}" if r.get("entityId") else ": no page"
     if linked:
         tail += " · in " + ", ".join(f"{p.get('name')} ({p.get('project')})" for p in linked)
     elif project.get("how") in ("name", "origin"):
@@ -1010,7 +1010,7 @@ def cmd_github_repos(boot, args) -> Result:
     if owned:
         lines += ["Yours:", *(f"  {_repo_line(r)}" for r in owned)]
     if pages:
-        lines += ["Starred:", *(f"  {r.get('fullName')} — {r.get('entityId')}" for r in pages)]
+        lines += ["Starred:", *(f"  {r.get('fullName')}: {r.get('entityId')}" for r in pages)]
     return Result(text="\n".join(lines) or "No repositories yet.", data=data, warnings=_warn(boot))
 
 
@@ -1018,7 +1018,7 @@ def _jobs_text(kinds: dict) -> str:
     lines = []
     for name, k in (kinds or {}).items():
         state = "on" if k.get("on") else "off"
-        lines.append(f"{name}: {state} — {k.get('jobsToday')}/{k.get('maxJobs')} jobs and {k.get('minutesToday')}/"
+        lines.append(f"{name}: {state}, {k.get('jobsToday')}/{k.get('maxJobs')} jobs and {k.get('minutesToday')}/"
                      f"{k.get('maxMinutes')} minutes in the last 24 hours, {k.get('jobMinutes')} minutes a job"
                      + (f", {k.get('running')} running" if k.get("running") else ""))
     return "\n".join(lines) or "No kinds of job."
@@ -1079,7 +1079,7 @@ def cmd_github_connect(boot, args) -> Result:
     text = "GitHub is connected."
     if status.get("installed") is False and status.get("installUrl"):
         text += (" Your stars are coming in now. To bring in your own repositories too, install Cicada on your "
-                 f"account: {status['installUrl']} — then `cicada connector sync github`.")
+                 f"account: {status['installUrl']}, then `cicada connector sync github`.")
     else:
         text += " Your repositories and stars are coming in now; it syncs again every few hours."
     return Result(text=text, data={"connected": True, "installed": status.get("installed")}, warnings=_warn(boot))
@@ -1107,7 +1107,7 @@ def _connector_line(c: dict) -> str:
     tail = f", last sync {c['lastSync']}" if c.get("lastSync") else ""
     error = f"\n    {c['lastError']}" if c.get("lastError") else ""
     reads = f"\n    {c['reads']}" if c.get("reads") else ""
-    return f"{c.get('id')}: {c.get('label')} — {state}{tail}{error}{reads}"
+    return f"{c.get('id')}: {c.get('label')}, {state}{tail}{error}{reads}"
 
 
 def cmd_connector_list(boot, args) -> Result:
@@ -1671,7 +1671,7 @@ def cmd_skills_check(boot, args) -> Result:
     require_person("Checking skills for updates")
     data = call(boot, "POST", "/skills/check", body={}, timeout=120)
     results = data.get("results") or {}
-    lines = [f"{name}: update available ({r.get('latest')})" + (f" — {r['link']}" if r.get("link") else "")
+    lines = [f"{name}: update available ({r.get('latest')})" + (f": {r['link']}" if r.get("link") else "")
              for name, r in sorted(results.items()) if isinstance(r, dict) and r.get("state") == "available"]
     return Result(text="\n".join(lines) or "Every skill Cicada can check is up to date.", data=data,
                   warnings=_warn(boot))
@@ -1685,7 +1685,7 @@ def cmd_skills_add(boot, args) -> Result:
         return Result(text=f"That repository holds several skills; pick one with --choose: {names}", data=shown,
                       warnings=_warn(boot))
     repo = shown.get("repo") or {}
-    lines = [f"{shown.get('name')} — {shown.get('description')}",
+    lines = [f"{shown.get('name')}: {shown.get('description')}",
              f"From {repo.get('repo')} at {str(repo.get('commit') or '')[:7]}"
              + (f" ({repo.get('licence')})" if repo.get("licence") else ""),
              f"{len(shown.get('files') or [])} file(s)" + (f"; scripts: {', '.join(shown['scripts'])}"
@@ -1775,7 +1775,7 @@ def cmd_device_add(boot, args) -> Result:
     answer = call(boot, "POST", "/devices", body={"name": args.device_name}, bank_header=False)
     device, token = answer.get("device") or {}, answer.get("token") or ""
     text = "\n".join([
-        f"Device '{device.get('name')}' ({device.get('id')}). Its token, shown once — Cicada keeps only its hash:",
+        f"Device '{device.get('name')}' ({device.get('id')}). Its token, shown once. Cicada keeps only its hash:",
         token,
         "On that device: put the token in ~/.cicada/device_token (mode 0600) or CICADA_API_TOKEN, and set "
         "CICADA_API_BASE to the address your own overlay gives this server. Revoke it with "
@@ -1824,10 +1824,10 @@ def cmd_home_status(boot, args) -> Result:
         return Result(text=_NOT_SHARED_TEXT, data=body, warnings=_warn(boot))
     home = body.get("home") or {}
     sleep = (home.get("sleep") or {}).get("status") or "unknown"
-    lines = [f"Home (runs Sleep): {home.get('name')}" + (" — this computer" if home.get("me") else "")
+    lines = [f"Home (runs Sleep): {home.get('name')}" + (" (this computer)" if home.get("me") else "")
              + f", Sleep {sleep}" + ("" if home.get("online") else ", not answering")]
     for d in body.get("devices") or []:
-        lines.append(f"  {d.get('name')} ({d.get('id')})" + (" — this computer" if d.get("me") else "")
+        lines.append(f"  {d.get('name')} ({d.get('id')})" + (" (this computer)" if d.get("me") else "")
                      + f": {'online' if d.get('online') else 'offline'}, {_behind_text(d)}")
     for key in ("moving", "takeOver", "setAside", "note"):
         part = body.get(key)
@@ -1929,7 +1929,7 @@ def cmd_agent_add(boot, args) -> Result:
     agent = answer.get("agent") or {}
     text = "\n".join([
         f"Agent '{agent.get('name')}' ({agent.get('id')}), {', '.join(agent.get('scopes') or [])}, until "
-        f"{agent.get('expiresAt')}. Give it this, once — Cicada keeps only the token's hash:",
+        f"{agent.get('expiresAt')}. Give it this, once. Cicada keeps only the token's hash:",
         "",
         answer.get("prompt") or "",
         "",

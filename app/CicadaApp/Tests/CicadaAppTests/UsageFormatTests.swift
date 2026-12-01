@@ -20,13 +20,13 @@ final class UsageFormatTests: XCTestCase {
     }
 
     func testPercent() {
-        XCTAssertEqual(UsageFormat.percent(nil), "—")
+        XCTAssertEqual(UsageFormat.percent(nil), "Unknown")
         XCTAssertEqual(UsageFormat.percent(0), "0%")
         XCTAssertEqual(UsageFormat.percent(43.7), "44%")
     }
 
     func testDuration() {
-        XCTAssertEqual(UsageFormat.duration(ms: nil), "—")
+        XCTAssertEqual(UsageFormat.duration(ms: nil), "None")
         XCTAssertEqual(UsageFormat.duration(ms: 20_000), "<1m")
         XCTAssertEqual(UsageFormat.duration(ms: 754_000), "13m")
         XCTAssertEqual(UsageFormat.duration(ms: 5_400_000), "1h 30m")
@@ -37,8 +37,8 @@ final class UsageFormatTests: XCTestCase {
     /// alone rendered "1284" and "—" inconsistently across the panel.
     func testHarnessValue() {
         let en = Locale(identifier: "en_US")
-        XCTAssertEqual(UsageFormat.harnessValue(nil), "—")
-        XCTAssertEqual(UsageFormat.harnessValue(.null), "—")
+        XCTAssertEqual(UsageFormat.harnessValue(nil), "Unknown")
+        XCTAssertEqual(UsageFormat.harnessValue(.null), "Unknown")
         // Compared against `count`'s own output rather than a literal: the
         // point of this case is that `harnessValue` ROUTES through `count`,
         // and since R-S17 that answer is the reader's locale, not "en_US".

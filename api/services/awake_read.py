@@ -199,7 +199,7 @@ def after_import(memory_path: Path, episode_ids: list[str], *, settings=None) ->
     ids = [e for e in dict.fromkeys(episode_ids or []) if e]
     small = len(ids) <= IMPORT_READ_MAX
     if not small:
-        logger.info(f"awake_read: an import of {len(ids)} conversations — indexed now, read by Sleep")
+        logger.info(f"awake_read: an import of {len(ids)} conversations: indexed now, read by Sleep")
     if small:
         for ep in ids:
             after_capture(memory_path, ep, status="created", settings=settings, ended=True)
@@ -503,7 +503,7 @@ def provisional_lines(memory_path: Path, query: str, subject_ids: list[str], *, 
     lines = []
     for rec, c in chosen[:max_claims]:
         subject = names.get(c.get("subject")) or c.get("subject")
-        lines.append(f"- [[{subject}]] {c.get('text') or ''} — `{c.get('id')}`, from {rec.get('episode')}")
+        lines.append(f"- [[{subject}]] {c.get('text') or ''} (`{c.get('id')}`, from {rec.get('episode')})")
     held = []
     for rec in recs:
         for h in rec.get("held") or []:

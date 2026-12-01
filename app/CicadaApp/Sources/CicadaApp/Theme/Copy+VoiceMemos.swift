@@ -16,6 +16,6 @@ extension Copy {
     static let voiceMemosMissing = "No recordings here yet. Record one in Voice Memos, then Refresh."
     static let voiceMemosUnreadable = "Couldn't read your Voice Memos."
     static let voiceMemosSyncFailed = "Couldn't read Voice Memos. Cicada will try again."
-    static let voiceMemosNeedsUpdate = "This version of Cicada's background service can't read recordings yet — update "
+    static let voiceMemosNeedsUpdate = "This version of Cicada's background service can't read recordings yet. Update "
         + "Cicada, then Refresh."
 }

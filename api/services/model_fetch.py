@@ -46,11 +46,11 @@ TRIES = 3
 
 Progress = Callable[[str, int, int], None]   # (phase, done bytes, total bytes)
 
-NOTICE = """EmbeddingGemma 2 — text encoder (and, when asked for, its image encoder), Core ML export for Apple silicon.
+NOTICE = """EmbeddingGemma 2: text encoder (and, when asked for, its image encoder), Core ML export for Apple silicon.
 
 Source: https://huggingface.co/{repo} at revision {revision}
 Base model: https://huggingface.co/{base_model} (Google DeepMind)
-License: Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 Use of this model must follow the Gemma Prohibited Use Policy:
 https://ai.google.dev/gemma/prohibited_use_policy
 

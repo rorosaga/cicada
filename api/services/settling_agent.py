@@ -201,7 +201,7 @@ def _read_recall(memory_path: Path, query: str) -> str:
 
     hits = search_service.search(memory_path, query, mode="prefix", per_kind=6, vectors=False).results
     return "\n".join(f"{getattr(h, 'kind', '')} {getattr(h, 'episode_id', '') or getattr(h, 'id', '')}: "
-                     f"{getattr(h, 'title', '')} — {getattr(h, 'snippet', '')}" for h in hits) or "Nothing found."
+                     f"{getattr(h, 'title', '')}: {getattr(h, 'snippet', '')}" for h in hits) or "Nothing found."
 
 
 def _read_page(memory_path: Path, page_id: str) -> str:

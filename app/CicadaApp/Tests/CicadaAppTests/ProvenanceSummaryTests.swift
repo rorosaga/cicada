@@ -124,7 +124,7 @@ final class ProvenanceSummaryTests: XCTestCase {
             {"author":"claude-code","kind":"harness","claims":3,"models":[{"model":"claude-opus-5-5","effort":"high","beliefs":2},{"model":"claude-sonnet-5","beliefs":1}]}
             """#.utf8))
         XCTAssertEqual(ProvenanceSummary.modelsLine(c), "Opus 5.5 · high effort, Sonnet 5")
-        XCTAssertEqual(ProvenanceSummary.modelsHelp(c), ["Opus 5.5 · high effort — 2 beliefs", "Sonnet 5 — 1 belief"])
+        XCTAssertEqual(ProvenanceSummary.modelsHelp(c), ["Opus 5.5 · high effort: 2 beliefs", "Sonnet 5: 1 belief"])
 
         let three = ProvenanceContributor(author: "codex", kind: "harness", claims: 6, models: [
             ContributorModel(model: "gpt-5.5-codex", beliefs: 1),

@@ -33,7 +33,7 @@ final class CycleUsageTextTests: XCTestCase {
     func testPercentFromAFractionAndItsDash() {
         XCTAssertEqual(UsageFormat.percent(fraction: 0.18), "18%")
         XCTAssertEqual(UsageFormat.percent(fraction: 0.125), "13%")
-        XCTAssertEqual(UsageFormat.percent(fraction: nil), "—")
+        XCTAssertEqual(UsageFormat.percent(fraction: nil), "Unknown")
     }
 
     // MARK: Lenient decoding

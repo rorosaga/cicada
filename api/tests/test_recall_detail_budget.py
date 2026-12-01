@@ -61,7 +61,7 @@ def _read_all(ctx, budget):
         out = str(mcp_tools.recall_detail(ctx, "owner-example", start=start))
         calls += 1
         assert len(out) <= budget + 400, len(out)
-        body, sep, footer = out.rpartition("\n— lines ")
+        body, sep, footer = out.rpartition("\n(lines ")
         assert sep, out[-300:]
         parts.append(body)
         match = _NEXT.search(footer)

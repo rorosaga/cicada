@@ -233,7 +233,7 @@ def test_one_episode_per_day_a_reread_writes_nothing_and_a_rewatch_adds_its_time
     assert day.frontmatter["processed_by"] == "index"
     assert day.frontmatter["id"].startswith("ep_2026-10-14_")
     assert day.frontmatter["videos"] == 1 and watch_history.stored_rows(memory, day.frontmatter)[0]["times"] == ["2026-10-14T09:14:03+00:00"]
-    assert "- 09:14 · Bridge design, part one — alice-example · https://www.youtube.com/watch?v=" in day.body
+    assert "- 09:14 · Bridge design, part one: alice-example · https://www.youtube.com/watch?v=" in day.body
     again = watch_history.record(memory, [_w(VID_A, at="2026-10-14T09:14:03Z")])
     assert (again.days_unchanged, again.added, again.paths) == (1, 0, [])
     rewatch = watch_history.record(memory, [_w(VID_A, at="2026-10-14T21:00Z")])

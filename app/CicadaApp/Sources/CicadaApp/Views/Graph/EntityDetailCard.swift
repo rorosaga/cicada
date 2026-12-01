@@ -455,7 +455,7 @@ struct EntityDetailCard: View {
             Menu("\(Copy.Pages.fades): \(fadesLabel)") {
                 ForEach(DecayClass.allCases) { option in
                     Button { setDecay(option) } label: {
-                        Label("\(DetailsWords.fades(option)) — \(option.blurb)",
+                        Label("\(DetailsWords.fades(option)): \(option.blurb)",
                               systemImage: option == shownDecayClass ? "checkmark" : option.icon)
                     }
                 }

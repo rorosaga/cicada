@@ -537,7 +537,7 @@ def test_the_agent_doors_say_the_same(tmp_path):
     assert said.question == "Which is right for Alpha Project's team size: 6 or 10?"
     seen, _cause, _rec = mcp_tools._agent_question(memory, fm, TODAY)
     listing = mcp_tools.render_question(seen, "", TODAY)
-    assert "a) 6 — 8 months ago" in listing and "b) 10 — 8 weeks ago" in listing
+    assert "a) 6, 8 months ago" in listing and "b) 10, 8 weeks ago" in listing
     assert "yesterday" not in listing
     # the catch-up door gets options that were presented already, and says the same words
     again = inbox_catchup.spoken_for(memory, inbox_catchup.Entry(ids=[], rank=0.0, use=0.0, fm=seen, created=""),

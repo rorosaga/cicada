@@ -49,7 +49,7 @@ final class MutationTests: XCTestCase {
 
         XCTAssertFalse(ok)
         XCTAssertEqual(store.visibleInbox.map(\.id), ["a", "b", "c"], "rollback restores it at its index")
-        XCTAssertEqual(store.toast, "Couldn't resolve that item — reverted")
+        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
         XCTAssertEqual(api.writes, ["resolveInbox:b:archive:nil:nil"])
     }
 
@@ -76,7 +76,7 @@ final class MutationTests: XCTestCase {
         api.replies[.inbox] = .notModified
         api.writeError = APIError.httpError(409, #"{"detail":"claims block on alpha-project will not parse"}"#)
         _ = await store.perform(InboxResolve(id: "a", action: "archive"))
-        XCTAssertEqual(store.toast, "Couldn't resolve that item — reverted")
+        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
     }
 
     /// G177 review finding 3 — the stable code decides; an older backend's refusal is known by its exact opening words
@@ -100,7 +100,7 @@ final class MutationTests: XCTestCase {
 
     /// The entity card's Fades chip: a refusal while Sleep writes says so; anything else says the change did not land.
     func testDecayChangeFailureWords() {
-        XCTAssertEqual(DecayChangeFailure.message(APIError.httpError(409, #"{"detail":"Sleep is updating your memory — try again in a moment."}"#)),
+        XCTAssertEqual(DecayChangeFailure.message(APIError.httpError(409, #"{"detail":"Sleep is updating your memory. Try again in a moment."}"#)),
                        Copy.sleepIsRunning)
         XCTAssertEqual(DecayChangeFailure.message(APIError.httpError(404, #"{"detail":"Entity alpha-project not found"}"#)),
                        Copy.Graph.fadesNotChanged)
@@ -188,7 +188,7 @@ final class MutationTests: XCTestCase {
         XCTAssertFalse(ok)
         XCTAssertEqual(store.connections.value?.first?.tier, "5x")
         XCTAssertNil(store.connections.value?.first?.priceUsdMonth)
-        XCTAssertEqual(store.toast, "Couldn't change the plan tier — reverted")
+        XCTAssertEqual(store.toast, "Couldn't change the plan tier (reverted)")
     }
 
     func testLogoutFlipsConnectedAndRollsBack() async throws {
@@ -221,7 +221,7 @@ final class MutationTests: XCTestCase {
         let ok = await store.perform(SubscribeFeed(url: "https://b.example/rss"))
         XCTAssertFalse(ok)
         XCTAssertEqual(store.feeds.value?.map(\.url), ["https://a.example/rss"])
-        XCTAssertEqual(store.toast, "Couldn't subscribe to that feed — reverted")
+        XCTAssertEqual(store.toast, "Couldn't subscribe to that feed (reverted)")
     }
 
     func testUnsubscribeCalendarReinsertsAtTheSameIndex() async throws {
@@ -274,7 +274,7 @@ final class MutationTests: XCTestCase {
     /// A refused switch (409 while Sleep reads) changes nothing at all and says the server's own sentence.
     func testActivateBankRefusedLeavesTheStoreUntouched() async throws {
         let (store, api) = try await twoBankStore()
-        let sentence = "Cicada is reading — stop it first, or wait for it to finish, then switch."
+        let sentence = "Cicada is reading. Stop it first, or wait for it to finish, then switch."
         api.writeError = APIError.httpError(409, #"{"detail":"\#(sentence)"}"#)
         api.gateWrites = true
         let inFlight = Task { await store.activateBank("B") }
@@ -299,7 +299,7 @@ final class MutationTests: XCTestCase {
         let ok = await store.activateBank("B")
         XCTAssertFalse(ok)
         XCTAssertEqual(store.bank, "A")
-        XCTAssertEqual(store.toast, "Couldn't switch project — reverted")
+        XCTAssertEqual(store.toast, "Couldn't switch project (reverted)")
     }
 
     /// Bank A active with one cached inbox item, bank B cached with two; every reconcile answers 304 for the inbox so
@@ -329,7 +329,7 @@ final class MutationTests: XCTestCase {
     func testActivateBankRefusedWhileReadingToastsTheServersSentence() async throws {
         let api = FakeSyncAPI()
         let store = Store(cache: tempCache(), api: api)
-        let sentence = "Cicada is reading — stop it first, or wait for it to finish, then switch."
+        let sentence = "Cicada is reading. Stop it first, or wait for it to finish, then switch."
         api.writeError = APIError.httpError(409, #"{"detail":"\#(sentence)"}"#)
         let ok = await store.activateBank("B")
         XCTAssertFalse(ok)
@@ -553,7 +553,7 @@ final class MutationTests: XCTestCase {
         XCTAssertFalse(ok)
         XCTAssertEqual(api.writes, ["syncBookmarks:1"])
         XCTAssertNil(mutation.result, "a failed sync leaves no result to show")
-        XCTAssertEqual(store.toast, "Couldn't finish syncing those bookmarks — Sleep › Saved shows what landed")
+        XCTAssertEqual(store.toast, "Couldn't finish syncing those bookmarks (Sleep › Saved shows what landed)")
     }
 
     /// Round 4 phase A final review, finding 2 — a 409 means an earlier bookmark sync of this bank is still saving

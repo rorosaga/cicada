@@ -344,9 +344,9 @@ def test_spotifys_playlists_become_saved_items_dated_the_day_each_was_added():
     result = saved_exports.parse_archive(_zip({"Spotify Account Data/Playlist1.json": json.dumps(playlist).encode()}))
     got = [(i.url, i.title, i.folder, i.added, i.origin) for i in result.items]
     assert got == [
-        ("https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaaa", "Track A — Artist A", "Morning run", "2024-03-05",
+        ("https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaaa", "Track A by Artist A", "Morning run", "2024-03-05",
          "spotify-saved"),
-        ("https://open.spotify.com/episode/bbbbbbbbbbbbbbbbbbbbbb", "Episode B — Show B", "Morning run", "2024-03-06",
+        ("https://open.spotify.com/episode/bbbbbbbbbbbbbbbbbbbbbb", "Episode B by Show B", "Morning run", "2024-03-06",
          "spotify-saved")]
     assert "never read" not in json.dumps([i.__dict__ for i in result.items])
 

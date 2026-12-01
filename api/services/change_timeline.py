@@ -242,7 +242,7 @@ def render(days: list[Day], since: date, until: date) -> str:
     span = f"{since.isoformat()} → {until.isoformat()}"
     if not days:
         return f"Nothing changed in memory between {span}."
-    lines = [f"What changed in memory, {span} (newest day first; ids and counts only — "
+    lines = [f"What changed in memory, {span} (newest day first; ids and counts only; "
              "open a page with cicada_recall_detail):"]
     for d in days:
         lines += ["", f"## {d.day.isoformat()}"]

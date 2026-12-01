@@ -1172,7 +1172,7 @@ def _normalize_decay_request(kind: str, request: InboxResolveRequest) -> InboxRe
         if (request.answer or "").strip():
             raise HTTPException(
                 400,
-                "A decay item takes no free-text answer (allow_other is false) — "
+                "A decay item takes no free-text answer (allow_other is false): "
                 f"send optionKey one of {sorted(inbox_questions.DECAY_OPTION_KEYS)}, "
                 "or action 'defer'.",
             )
@@ -1180,7 +1180,7 @@ def _normalize_decay_request(kind: str, request: InboxResolveRequest) -> InboxRe
     if key not in _DECAY_KEY_TO_ACTION:
         raise HTTPException(
             400,
-            f"Unknown optionKey {key!r} for a decay item — expected one of "
+            f"Unknown optionKey {key!r} for a decay item. Expected one of "
             f"{sorted(inbox_questions.DECAY_OPTION_KEYS)}.",
         )
     return request.model_copy(update={"action": _DECAY_KEY_TO_ACTION[key]})
@@ -1467,7 +1467,7 @@ def _emit_resolution(
 
 #: G177/G183(a) — the answer every resolve door (``/inbox``, and the deprecated
 #: ``/nudges`` and ``/clarifications``) gives while Sleep holds the pages.
-SLEEP_BUSY = "Sleep is updating your memory — try answering again in a moment."
+SLEEP_BUSY = "Sleep is updating your memory. Try answering again in a moment."
 
 #: An inbox id is a file's own name in ``inbox/`` (G198 review B1: "INBOX-003" opened ``inbox-003.md`` on a
 #: case-insensitive disk, and a percent-encoded id named it too, past every guard keyed on the canonical id). Every
@@ -1956,7 +1956,7 @@ async def _resolve_removal(path, parsed, request: InboxResolveRequest, settings)
     if not verb:
         raise HTTPException(
             400,
-            f"A removal item takes optionKey 'keep' or 'remove' — got {key or action!r}.",
+            f"A removal item takes optionKey 'keep' or 'remove'; got {key or action!r}.",
         )
     if verb == "remove" and entity_path.exists():
         entity = markdown_parser.parse(entity_path)
@@ -1999,8 +1999,8 @@ _FOLLOWUP_ANSWER = re.compile(
     r"^\s*(?:(?P<done>done|finished|completed)|(?P<missed>missed)|(?P<dropped>dropped|stopped|cancell?ed)"
     r"|(?P<still>still)|(?P<move>moved?(?:\s+it)?\s+to))\b[\s,.:;!-]*(?P<rest>.*)$", re.I | re.S)
 FOLLOWUP_MILESTONE_GRAMMAR = "Say done, missed, dropped, or 'move it to <date>'"
-FOLLOWUP_THREAD_MOVE = "A thread has no date to move — say done, still going or stopped"
-FOLLOWUP_BAD_DATE = "That date can't be read — try '<date>' or 'last Friday'"
+FOLLOWUP_THREAD_MOVE = "A thread has no date to move. Say done, still going or stopped"
+FOLLOWUP_BAD_DATE = "That date can't be read; try '<date>' or 'last Friday'"
 FOLLOWUP_TWO_DAYS = "Say one day, or pick it with the date chip"
 FOLLOWUP_NOT_HAPPENED = "The person said this did not happen"
 
@@ -2096,7 +2096,7 @@ async def _resolve_followup(path, parsed, request, settings, item_id: str,
     if key:
         allowed = _FOLLOWUP_KEYS.get(predicate, ())
         if key not in allowed:
-            raise HTTPException(400, f"Unknown optionKey {key!r} for {path.stem} — expected one of "
+            raise HTTPException(400, f"Unknown optionKey {key!r} for {path.stem}. Expected one of "
                                      f"{sorted((*allowed, 'remind_later'))}.")
         verb, day, basis = key, today, "person"
         if sleep_words:
@@ -2230,7 +2230,7 @@ def _page_claims_or_409(entity, path, entity_id: str, entity_path) -> list:
     try:
         return parse_claims(entity.body, strict=True)
     except MalformedClaimsBlockError as exc:
-        logger.error(f"inbox resolve aborted — unparseable claims in {entity_path.name}: {exc}")
+        logger.error(f"inbox resolve aborted, unparseable claims in {entity_path.name}: {exc}")
         raise HTTPException(
             409,
             f"Cannot resolve {path.stem}: the ```claims block in "
@@ -2499,7 +2499,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
     if option_key and option_key not in known_keys:
         raise HTTPException(
             400,
-            f"Unknown optionKey {option_key!r} for {path.stem} — expected one of "
+            f"Unknown optionKey {option_key!r} for {path.stem}. Expected one of "
             f"{sorted(known_keys)}, or free text in `answer`.",
         )
     if not option_key and not answer:
@@ -3170,7 +3170,7 @@ async def _resolve_sensitive(path, parsed, request, settings, label: str, before
     if label == "skip":
         return "", True, False
     if label not in (sensitive_flags.REMOVE, sensitive_flags.KEEP):
-        raise HTTPException(400, f"This takes optionKey 'remove' or 'keep' — got {label!r}.")
+        raise HTTPException(400, f"This takes optionKey 'remove' or 'keep'; got {label!r}.")
     rows = [r for r in parsed.frontmatter.get("rows") or [] if isinstance(r, dict)]
     wanted = (request.row or "").strip()
     target = [r for r in rows if r.get("id") == wanted] if wanted else rows
@@ -3268,7 +3268,7 @@ async def _resolve_page_edit(path, parsed, settings, label: str, before) -> tupl
     if label == "skip":
         return entity_id, True, False
     if label not in ("apply", "dismiss"):
-        raise HTTPException(400, f"A proposed edit takes optionKey 'apply' or 'dismiss' — got {label!r}.")
+        raise HTTPException(400, f"A proposed edit takes optionKey 'apply' or 'dismiss'; got {label!r}.")
     await asyncio.to_thread(_answer_page_edit, path, dict(parsed.frontmatter), settings.memory_path, label, before)
     return entity_id, False, True
 

@@ -220,7 +220,7 @@ def _body(memory_path: Path, pick: _Candidate, page_name: str) -> str:
         logger.warning(f"follow-up body: claim unreadable ({type(exc).__name__})")
     if not text:
         return BODY
-    return f"{page_name}: “{text}” — {pick.why or 'a follow-up'}."
+    return f"{page_name}: “{text}”: {pick.why or 'a follow-up'}."
 
 
 def commit_message(report: Report, today: date) -> str:

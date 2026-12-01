@@ -475,7 +475,7 @@ class InboxContext:
                 return Cause()
             browser = _opt(fm.get("browser")) or _opt(fm.get("channel")) or "a browser"
             url = _opt(fm.get("url"))
-            excerpt = f"Removed from {browser}" + (f" — {url}" if url else "")
+            excerpt = f"Removed from {browser}" + (f": {url}" if url else "")
             return Cause(tier="item", timestamp=at, origin=_opt(fm.get("channel")), excerpt=excerpt)
         entity_id = str(fm.get("entity_id", "") or "")
         name = str(fm.get("entity_name", "") or "")
@@ -601,4 +601,4 @@ def cause_line(cause: Cause | dict | None, today: str) -> str:
     age = inbox_questions.humanize_age(c.get("timestamp"), today)
     if age != "unknown":
         where.append(age)
-    return (f"“{excerpt}” — " if excerpt else "") + " · ".join(where)
+    return (f"“{excerpt}”: " if excerpt else "") + " · ".join(where)

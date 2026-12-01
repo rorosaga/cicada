@@ -219,7 +219,7 @@ final class SearchFilesTests: XCTestCase {
     func testTheReReadAndThePendingSwitchSayThatSearchKeepsWorking() {
         let running = EmbeddingReindexState(state: "running", model: Self.sharper, done: 1, total: 3)
         let row = SearchUnderstanding.meaning(Self.status(next: Self.sharper, sharperAvailable: true, reindex: running), sleeping: false)
-        XCTAssertEqual(row?.detail, "Re-reading your memory for sharper matches — step 1 of 3. Search keeps working meanwhile.")
+        XCTAssertEqual(row?.detail, "Re-reading your memory for sharper matches, step 1 of 3. Search keeps working meanwhile.")
         let waiting = EmbeddingReindexState(state: "waiting", model: Self.sharper)
         XCTAssertEqual(SearchUnderstanding.meaning(Self.status(next: Self.sharper, sharperAvailable: true, reindex: waiting), sleeping: true)?.detail,
                        Copy.SearchFiles.waitsForSleep)

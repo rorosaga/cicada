@@ -171,7 +171,7 @@ final class SearchModelTests: XCTestCase {
         XCTAssertEqual(SearchModelLogic.detail(status(install: .init(state: "installing", step: "Preparing"))), "Preparing…")
         XCTAssertEqual(SearchModelLogic.detail(status(install: .init(state: "installing"))), "Getting it ready…")
         XCTAssertEqual(SearchModelLogic.detail(status(largeAvailable: true, install: .init(state: "done"))),
-                       "Larger is on this Mac — pick it to switch.")
+                       "Larger is on this Mac. Pick it to switch.")
         XCTAssertEqual(SearchModelLogic.detail(status(model: Self.large, largeAvailable: true, install: .init(state: "done"))),
                        "Searching with Larger. Finds looser matches.", "once chosen, done is quiet")
         XCTAssertEqual(SearchModelLogic.detail(status(install: .init(state: "installing", step: "x", part: "vision"))),
@@ -330,12 +330,12 @@ final class NeuralEngineSearchModelTests: XCTestCase {
 
     func testTheDetailLineSaysWhereSearchIsAndThatItKeepsWorking() {
         XCTAssertEqual(SearchModelLogic.detail(status()),
-                       "Searching with Small. Neural Engine runs on this Mac too and finds looser matches — pick it to see its download size.")
+                       "Searching with Small. Neural Engine runs on this Mac too and finds looser matches. Pick it to see its download size.")
         XCTAssertEqual(SearchModelLogic.detail(status(neuralAvailable: true, recommended: nil)),
                        "Searching with Small. Built in.", "nothing to recommend once it's here")
         let running = EmbeddingReindexState(state: "running", model: Self.neural, done: 1, total: 3)
         XCTAssertEqual(SearchModelLogic.detail(status(next: Self.neural, neuralAvailable: true, recommended: nil, reindex: running)),
-                       "Re-reading your memory for Neural Engine — step 1 of 3. Search keeps working meanwhile.")
+                       "Re-reading your memory for Neural Engine, step 1 of 3. Search keeps working meanwhile.")
         let waiting = EmbeddingReindexState(state: "waiting", model: Self.neural)
         XCTAssertEqual(SearchModelLogic.detail(status(next: Self.neural, neuralAvailable: true, recommended: nil, reindex: waiting)),
                        "Switching to Neural Engine waits for Sleep to finish. Search keeps working.")

@@ -59,7 +59,7 @@ ANSWER_QUIET_DAYS = {"role": 180, "interest": 120}
 MAX_OPEN = 4
 PRIORITY = {"role": 0.7, "interest": 0.45}
 NOT_ANYMORE = {"key": "neither", "label": "Not anymore",
-               "description": "Close it — say what's true now if you like", "claim_id": None}
+               "description": "Close it, say what's true now if you like", "claim_id": None}
 
 
 def family(predicate: str) -> str | None:
@@ -125,7 +125,7 @@ ENDED = {
 def ended_sentence(predicate: str, name: str, label: str, today: str) -> str:
     """The answer's sentence for "Not anymore": it names only the value that ended, so the page's prose rewrite can
     never read it as every value of the predicate ending (a multi-valued interest or role beside it stays)."""
-    template = ENDED.get(str(predicate or "").strip().lower(), "{name} — {obj} no longer holds")
+    template = ENDED.get(str(predicate or "").strip().lower(), "{name}: {obj} no longer holds")
     return f"{template.format(name=name, obj=label or 'it')} (said on {today})."
 
 

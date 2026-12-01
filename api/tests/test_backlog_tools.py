@@ -43,10 +43,10 @@ def test_an_agent_files_an_item_notes_it_and_reads_it_back(bank):
     assert "backlog/alpha-project/AP1.md: created (source: n/a, trigger: mcp/claude-code)" in log
     assert _git(bank, "show", "--name-only", "--format=", "HEAD").split() == ["backlog/alpha-project/AP1.md"]
     assert mcp_tools.add_backlog_note(ctx, "AP1", "Found the slow path.", "doing") == \
-        "Noted on AP1 (Cache the timeline) — now doing."
+        "Noted on AP1 (Cache the timeline), now doing."
     listed = mcp_tools.backlog(ctx, "Alpha Project")
-    assert listed.splitlines()[0] == "Alpha Project backlog — 0 open · 1 doing · 0 done · 0 dropped"
-    assert "- AP1 · Cache the timeline — doing · apply · last note" in listed and "by Claude Code" in listed
+    assert listed.splitlines()[0] == "Alpha Project backlog: 0 open · 1 doing · 0 done · 0 dropped"
+    assert "- AP1 · Cache the timeline: doing · apply · last note" in listed and "by Claude Code" in listed
     full = mcp_tools.backlog(ctx, "alpha-project", item="AP1")
     assert "Description:\nOpening a big project is slow." in full
     assert "· Claude Code: Found the slow path.\n\nMoved from open to doing." in full
@@ -57,7 +57,7 @@ def test_one_row_per_idea_the_second_filing_points_at_the_first(bank):
     mcp_tools.add_backlog_item(ctx, "alpha-project", "Cache the timeline", "Slow.")
     head = _git(bank, "rev-parse", "HEAD")
     reply = mcp_tools.add_backlog_item(ctx, "alpha-project", "cache the  timeline", "Still slow.")
-    assert reply.startswith("NOT added — AP1 already holds this idea") and "cicada_add_backlog_note" in reply
+    assert reply.startswith("NOT added: AP1 already holds this idea") and "cicada_add_backlog_note" in reply
     assert _git(bank, "rev-parse", "HEAD") == head
 
 
@@ -139,8 +139,8 @@ def test_cicada_project_lists_the_open_items_and_names_the_tool_only_when_held(t
     monkeypatch.setattr(handshake, "local_timezone", lambda: "UTC")
     monkeypatch.setattr(mcp_tools, "_today_in", lambda tz: T)
     local = mcp_tools.ToolContext(memory_path=lambda: b, session_id="ses_test", harness="claude-code")
-    assert ("Backlog: 3 open — RAP5 Pick a wrist servo [decide] (doing); RAP3 Swap the gripper camera for a "
-            "global-shutter one [research]; RAP4 Add a soft stop when the arm leaves the tray [apply] — "
+    assert ("Backlog: 3 open: RAP5 Pick a wrist servo [decide] (doing); RAP3 Swap the gripper camera for a "
+            "global-shutter one [research]; RAP4 Add a soft stop when the arm leaves the tray [apply]; "
             "cicada_backlog(project) lists them all") in mcp_tools.project(local, "rover-arm-project")
     narrow = mcp_tools.ToolContext(memory_path=lambda: b, session_id="rc_x", harness="claude-web",
                                    connector_id="abcd1234", available=frozenset({"cicada_project"}),

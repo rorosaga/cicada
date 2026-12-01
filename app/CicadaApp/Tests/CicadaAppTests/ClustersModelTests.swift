@@ -31,6 +31,14 @@ final class ClustersModelTests: XCTestCase {
         XCTAssertNil(ClustersModel.tileLine(again))
         let plain = e("m3", "Lab Cluster Onboarding Guide", .media, summary: "## Summary\nA PDF that walks through connecting.")
         XCTAssertEqual(ClustersModel.tileLine(plain), "A PDF that walks through connecting.")
+        // 2026-12-01: a save's generated line says only where it came from, which the tile's mark already shows.
+        for lead in ["Saved from example.com.", "From a feed on example.org.", "Saved.", "From a feed."] {
+            let fresh = e("m4", "A post", .media, summary: "## Summary\n" + lead)
+            XCTAssertNil(ClustersModel.tileLine(fresh), lead)
+            XCTAssertNil(ClustersModel.line(fresh), lead)
+        }
+        let more = e("m5", "A post", .media, summary: "## Summary\nSaved from example.com because of its charts.")
+        XCTAssertNotNil(ClustersModel.tileLine(more), "a line that adds something stays")
         var saved = plain
         XCTAssertNil(MediaLeadingSlot.markOrigin(saved), "no origin, no mark")
         saved.origin = "chrome-bookmark"

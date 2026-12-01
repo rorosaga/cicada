@@ -10,8 +10,8 @@ extension Copy {
         static let useInitials = "Use initials instead"
         static let removePicture = "Remove picture"
         static let pickPrompt = "Use picture"
-        static let saveFailed = "Couldn't save the picture — try again."
-        static let sleepBusy = "Sleep is updating your memory — try the picture again in a moment."
+        static let saveFailed = "Couldn't save the picture. Try again."
+        static let sleepBusy = "Sleep is updating your memory. Try the picture again in a moment."
         static let backendDown = "Cicada's engine isn't running, so the picture wasn't saved."
 
         // Clusters (F-11, F-12)
@@ -100,7 +100,7 @@ extension Copy {
             }
         }
 
-        static func changeHelp(_ name: String) -> String { "Change the picture for \(name) — or drop one here" }
+        static func changeHelp(_ name: String) -> String { "Change the picture for \(name), or drop one here" }
         /// The picture's hover: where it came from first (owner 2026-10-29: never a caption under the name), then how to
         /// change it.
         static func changeHelp(_ name: String, source: PictureSource?) -> String {
@@ -124,7 +124,7 @@ extension Copy {
         static func sourceLine(_ source: PictureSource?) -> String {
             switch source {
             case .upload: "Picture you added"
-            case .initials: "Initials — your choice"
+            case .initials: "Initials, your choice"
             case .contacts: "Photo from your Contacts"
             case .logo: "Logo from its website"
             case .thumbnail: "Preview from the saved page"

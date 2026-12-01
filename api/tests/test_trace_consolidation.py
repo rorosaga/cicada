@@ -267,7 +267,7 @@ def test_the_preview_is_exactly_the_digest_sleep_reads(client):
     assert counts["projects"][0]["id"] == "alpha-project" and counts["projects"][0]["seconds"] == 3000
     assert counts["calls"]["count"] == 1 and counts["reading"]["pages"] == 1
     assert counts["else"]["apps"] == ["Mail"]
-    assert "Alpha Project — 50 min (Editor)" in preview["text"]
+    assert "Alpha Project: 50 min (Editor)" in preview["text"]
     # Turned on, the digest written is the preview, word for word.
     c.put("/sources/traces/settings", json={"learn_from_day": True})
     c.post("/sources/traces/sync", json={"spans": []})

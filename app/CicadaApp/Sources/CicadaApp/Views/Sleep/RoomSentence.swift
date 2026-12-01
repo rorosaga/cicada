@@ -98,9 +98,9 @@ func sentenceRuns(_ line: SentenceLine) -> [SentenceRun] {
 }
 
 /// Z-P8 — "a tail action renders its last words as a link", defined: the text
-/// after the tail's last " — ", else the whole tail.
+/// after the tail's last ": " (an em dash before 2026-12-01), else the whole tail.
 func tailLink(_ tail: String) -> String {
-    guard let range = tail.range(of: " — ", options: .backwards) else { return tail }
+    guard let range = tail.range(of: ": ", options: .backwards) else { return tail }
     return String(tail[range.upperBound...])
 }
 
@@ -113,7 +113,7 @@ func sentenceClause(_ text: String?, limit: Int = SentenceLine.maxTail) -> Strin
     guard first.count > limit else { return first }
     let cut = first.prefix(limit - 1)
     let onWord = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
-    return onWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:—-")) + "…"
+    return onWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:\u{2014}-")) + "…"
 }
 
 /// A backend sentence shown as the page's own (Z-P26): first letter up, a
@@ -257,7 +257,7 @@ private func sentenceLead(_ ctx: RoomContext) -> SentenceLine {
             }
             // Said plainly (owner 2026-10-16): the word carries "overdue", in the lead's own colour — DR-7 keeps
             // `warning` for the gear's dot and a failed source, never body text. The worm and the pile show it too.
-            return SentenceLine(lead: "\(numeral) to read — overdue.", numeral: numeral, qualifier: "overdue")
+            return SentenceLine(lead: "\(numeral) to read, overdue.", numeral: numeral, qualifier: "overdue")
         }
         if case .hungry = ctx.mood { return SentenceLine(lead: "Nothing new to read.") }        // L9
         return SentenceLine(lead: "Something new just arrived.")                                // L8b, Z-P6
@@ -307,10 +307,10 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         if let drain = ctx.drain {                                                               // T4b (G163)
             // A cancel in batch 1 filed nothing, and the batch that was reading is dropped: not "nothing was lost".
             let text = drain.filed > 0 ? drainCancelledClause(drain, locale: ctx.locale)
-                : "Stopped — nothing filed; the batch being read is read again."
+                : "Stopped: nothing filed; the batch being read is read again."
             return SentenceTail(text: text, action: .openDetails(.lastCycle))
         }
-        return SentenceTail(text: "Stopped early — nothing was lost.", action: .openDetails(.lastCycle))
+        return SentenceTail(text: "Stopped early: nothing was lost.", action: .openDetails(.lastCycle))
     }
     if let drain = ctx.drain, !drain.active, drain.stop?.reason == "plan_limit", !ctx.planPauseLapsed {  // T4c (G163)
         // The vendor's own sentence carries the reset time, so it is never clipped: one too long for the tail
@@ -321,15 +321,15 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         let keyLimit = drain.stop?.limit == "key_limit"
         let text = vendor.flatMap { !$0.isEmpty && $0.count <= SentenceLine.maxTail ? $0 : nil }
             ?? (keyLimit ? Copy.SleepV5.keyLimitTail
-                : vendor == nil ? "Stopped at your plan's limit — the rest wait."
-                              : "Stopped at your plan's limit — the reset time is in Past sleeps.")
+                : vendor == nil ? "Stopped at your plan's limit: the rest wait."
+                              : "Stopped at your plan's limit: the reset time is in Past sleeps.")
         return SentenceTail(text: text, tone: .warning, action: .openDetails(.lastCycle))
     }
     if ctx.capped {                                                                              // T5
         return SentenceTail(text: "The rest wait for the next cycle.", action: .openDetails(.lastCycle))
     }
     if let warning = ctx.indexWarning, !warning.isEmpty {                                        // T6
-        return SentenceTail(text: "Finished with a warning — it's in Past sleeps.", tone: .warning,
+        return SentenceTail(text: "Finished with a warning: it's in Past sleeps.", tone: .warning,
                             action: .openDetails(.lastCycle))
     }
     if ctx.recentCycleCommit != nil {                                                             // T7
@@ -468,7 +468,7 @@ private func pausedTail(_ paused: SleepPausedRun, _ ctx: RoomContext) -> Sentenc
 /// "nothing was lost".
 func drainCancelledClause(_ drain: SleepDrainInfo, locale: Locale) -> String {
     let filed = UsageFormat.count(drain.filed, locale: locale)
-    return "Stopped — \(filed) filed stay filed; the rest wait."
+    return "Stopped: \(filed) filed stay filed; the rest wait."
 }
 
 /// The lamp's twin in words (§7.2), and the page's one schedule sentence (owner 2026-10-16): the schedule, then when
@@ -727,7 +727,7 @@ func statusParts(_ line: SentenceLine) -> StatusParts {
     // "21 to read — ." / "Reading 14 of 25." : the chip ends on its last word. An ellipsis is a word ("Filing…").
     while let last = runs.last, last.kind == .plain {
         var text = last.text
-        while let end = text.last, end == "." || end == "—" || end == " " { text.removeLast() }
+        while let end = text.last, end == "." || end == "," || end == " " { text.removeLast() }
         if text.isEmpty { runs.removeLast(); continue }
         runs[runs.count - 1] = SentenceRun(text: text, kind: .plain)
         break

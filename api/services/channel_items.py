@@ -292,7 +292,7 @@ def _without_day(title: str, day: str | None) -> str:
     """Sources v4 (owner 2026-10-19: "avoid repetition") — a title that ends with the row's own day (a Messages
     sitting's "… · 2026-10-19", a watched day's) drops it: the row already shows that day, once, on its right."""
     if day:
-        for sep in (" · ", " - ", " — "):
+        for sep in (" · ", " - ", " \u2014 "):
             if title.endswith(sep + day) and len(title) > len(sep + day):
                 return title[: -len(sep + day)].rstrip()
     return title

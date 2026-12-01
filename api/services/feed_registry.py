@@ -100,7 +100,7 @@ def _read_registry(memory_path: Path) -> dict:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:
         # A corrupt registry must never break the caller — degrade to empty.
-        logger.warning(f"Corrupt {FEEDS_FILENAME} at {path} — treating as empty")
+        logger.warning(f"Corrupt {FEEDS_FILENAME} at {path}, treating as empty")
         return {}
     return data if isinstance(data, dict) else {}
 

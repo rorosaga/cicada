@@ -243,7 +243,7 @@ extension Copy {
         // MARK: Failures
         static func loadFailed(_ error: any Error) -> String {
             if let api = error as? APIError, case .serverUnreachable = api {
-                return "Cicada's backend isn't answering. It restarts on its own — try again in a moment."
+                return "Cicada's backend isn't answering. It restarts on its own. Try again in a moment."
             }
             return "Something went wrong reading your videos. Try again in a moment."
         }
@@ -258,7 +258,7 @@ extension Copy {
                 case .httpError(422, let body):
                     if let sentence = detailSentence(body) { return sentence }
                 case .serverUnreachable:
-                    return "Cicada's backend isn't answering. It restarts on its own — try again in a moment."
+                    return "Cicada's backend isn't answering. It restarts on its own. Try again in a moment."
                 default: break
                 }
             }

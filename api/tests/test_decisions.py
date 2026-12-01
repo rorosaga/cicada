@@ -209,7 +209,7 @@ def test_ask_mode_leads_with_a_decision_whatever_the_topic(bank, monkeypatch):
     other = _ctx(bank, "ses-other")
     said = str(mcp_tools.check_nudges(other, "the weather in alpha-town", mode="ask"))
     assert said.startswith("A decision waits on the person") and f"`{item}`" in said and "Yes (option_key=a), recommended" in said
-    assert "ask nothing" in said    # no question about the weather itself
+    assert "Ask nothing" in said    # no question about the weather itself
     assert str(mcp_tools.resolve_inbox(other, item, None, None, False, None, skip=True)).startswith("Skipped")
     assert "A decision waits" not in str(mcp_tools.check_nudges(other, "the weather", mode="ask"))
     refusal = mcp_tools.check_nudges(other, "", mode="ask")

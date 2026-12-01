@@ -164,21 +164,21 @@ final class AwaySyncTests: XCTestCase {
             .init(channel: "notes", label: "Notes", state: "reading"),
             .init(channel: "calendar-local", label: "Calendar", state: "done")], arrived: 9, newCount: 14)
         XCTAssertEqual(AwaySyncWords.line(reading, locale: en),
-                       "Syncing Messages and Notes — 14 new conversations so far. "
+                       "Syncing Messages and Notes: 14 new conversations so far. "
                        + "9 conversations came in while you were away.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "reading"), locale: en), "Syncing…",
                        "before any reader has started")
         let done = MachineAwaySync(state: "done", readers: [
             .init(channel: "imessage", label: "Messages", state: "done")], arrived: 1, newCount: 1)
         XCTAssertEqual(AwaySyncWords.line(done, locale: en),
-                       "Synced Messages — 1 new conversation. 1 conversation came in while you were away.")
+                       "Synced Messages: 1 new conversation. 1 conversation came in while you were away.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "done", readers: done.readers), locale: en),
-                       "Synced Messages — nothing new.")
+                       "Synced Messages: nothing new.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "done", arrived: 0), locale: en), "Synced.")
         XCTAssertEqual(AwaySyncWords.line(reading, machine: "studio-example", locale: en).prefix(36),
                        "studio-example is syncing Messages a")
         XCTAssertEqual(AwaySyncWords.line(done, machine: "studio-example", locale: en),
-                       "studio-example synced Messages — 1 new conversation. "
+                       "studio-example synced Messages: 1 new conversation. "
                        + "1 conversation came in while its app was closed.",
                        "another machine's app was closed, not the person away")
     }

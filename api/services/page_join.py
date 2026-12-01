@@ -452,9 +452,9 @@ def _new_body(moved: list[tuple[str, str]]) -> str:
 TAGS_SECTION = "tags"
 
 
-_DASHES = "—–-"
-_EDGE_LEAD = re.compile(r"^(?:[;,:]|[—–-](?=\s))\s*")
-_EDGE_TRAIL = re.compile(r"\s*(?:[;,:]|(?<=\s)[—–-])$")
+_DASHES = "\u2014–-"
+_EDGE_LEAD = re.compile(r"^(?:[;,:]|[\u2014–-](?=\s))\s*")
+_EDGE_TRAIL = re.compile(r"\s*(?:[;,:]|(?<=\s)[\u2014–-])$")
 
 
 def _tidy_cut(content: str, original: str, at_start: bool) -> str:

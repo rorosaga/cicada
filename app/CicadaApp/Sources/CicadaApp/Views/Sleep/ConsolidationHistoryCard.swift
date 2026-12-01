@@ -14,7 +14,7 @@ enum SleepHistoryPresentation {
     /// under-report a cycle that ran 61.7 minutes as "1 h 1 m" instead of
     /// "1 h 2 m".
     static func durationText(ms: Int?) -> String {
-        guard let ms, ms >= 0 else { return "—" }
+        guard let ms, ms >= 0 else { return "Unknown" }
         let totalSeconds = ms / 1000
         if totalSeconds < 60 {
             return "\(totalSeconds) s"
@@ -135,10 +135,10 @@ enum SleepHistoryPresentation {
         return f.string(from: date)
     }
 
-    /// `—`, never a fabricated midnight, for a value that carries no time
+    /// Empty, never a fabricated midnight, for a value that carries no time
     /// (R-A14): a legacy `--date=short` row genuinely does not know the hour.
     static func timeText(_ iso: String, timeZone: TimeZone = .current) -> String {
-        guard iso.contains("T"), let date = parsed(iso) else { return "—" }
+        guard iso.contains("T"), let date = parsed(iso) else { return "" }
         let f = DateFormatter()
         f.dateFormat = "h:mm a"
         f.timeZone = timeZone
@@ -270,7 +270,7 @@ struct ConsolidationHistoryCard: View {
     static func rowAccessibilityLabel(_ entry: SleepHistoryEntry) -> String {
         var parts = [SleepHistoryPresentation.dateText(entry.date)]
         let time = SleepHistoryPresentation.timeText(entry.date)
-        if time != "—" { parts.append(time) }
+        if !time.isEmpty { parts.append(time) }
         parts.append(SleepHistoryPresentation.summaryLine(entry))
         if let pill = SleepHistoryPresentation.enginePill(entry) { parts.append(pill) }
         return parts.joined(separator: ", ")

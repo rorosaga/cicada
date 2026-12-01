@@ -143,9 +143,9 @@ def test_a_watched_day_and_its_month_land_read_by_the_index(tmp_path):
     body = sept.body
     assert body.startswith("# Watched on YouTube · September 2026")
     assert "3 videos watched on YouTube over 2 days in September 2026 (2 different)" in body
-    assert "## Channels watched most\n- alice-example — 2 videos on 2 days\n- bob-example — 1 video on 1 day" in body
-    assert "## Came back to across weeks\n- alice-example — in 2 different weeks" in body
-    assert "## Watched on more than one day\n- Bridges, part one — alice-example · 2 days: 2026-09-01, 2026-09-09" in body
+    assert "## Channels watched most\n- alice-example: 2 videos on 2 days\n- bob-example: 1 video on 1 day" in body
+    assert "## Came back to across weeks\n- alice-example: in 2 different weeks" in body
+    assert "## Watched on more than one day\n- Bridges, part one: alice-example · 2 days: 2026-09-01, 2026-09-09" in body
     assert "- 2026-09-01 Tuesday · 2 videos" in body
     # Each day's rows ride beside it in their own file (`sources/watched/`), never in its cached header.
     assert sorted(result.paths) == sorted({f"episodes/{p.name}" for p in (memory / "episodes").glob("ep_2026-*")
@@ -344,11 +344,11 @@ def test_a_question_about_watching_is_looked_up_without_a_model(tmp_path):
         _w(VID[0], at="2026-10-03T07:00:00Z", title="Bridge design, part one"),
     ])
     lines = watch_history.lookup(memory, "When did I watch the bridge design video?")
-    assert len(lines) == 2 and lines[0].startswith("2026-09-01 09:14 · Bridge design, part one — alice-example")
+    assert len(lines) == 2 and lines[0].startswith("2026-09-01 09:14 · Bridge design, part one: alice-example")
     assert lines[1].startswith("2026-10-03 07:00 ·") and lines[0].endswith("]")
     month = watch_history.lookup(memory, "What was I watching in September 2026?")
     assert month[0].startswith("[ep_2026-09-20_") and "# Watched on YouTube · September 2026" in month[0]
-    assert any("bob-example — 1 video on 1 day" in ln for ln in month)
+    assert any("bob-example: 1 video on 1 day" in ln for ln in month)
     assert watch_history.lookup(memory, "What was I watching in March 2025?") == []
     assert watch_history.lookup(memory, "what did i watch") == []          # nothing to match on
     assert watch_history.is_about_watching("which channels did I watch") is True
@@ -370,7 +370,7 @@ def test_ask_answers_from_the_watch_history_when_no_page_does(tmp_path):
     out = ask_service.answer_query(memory, "When did I watch bridge design?", retrieve_fn=lambda q, k: [],
                                    llm_fn=llm, no_engine=False)
     assert out["answer"] == "On 2026-09-01." and out["citations"] == []
-    assert "WATCH HISTORY" in prompts[0] and "Bridge design, part one — alice-example" in prompts[0]
+    assert "WATCH HISTORY" in prompts[0] and "Bridge design, part one: alice-example" in prompts[0]
     # A caller that may not see the record's own text, or a question that is not about watching: a plain gap.
     gap = ask_service.answer_query(memory, "When did I watch bridge design?", retrieve_fn=lambda q, k: [],
                                    llm_fn=llm, no_engine=False, source_words=False)

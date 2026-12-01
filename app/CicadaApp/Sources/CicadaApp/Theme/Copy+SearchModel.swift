@@ -21,11 +21,11 @@ extension Copy {
             "Switches to \(label) at the next Sleep, which re-reads your memory once."
         }
         static func usesNowBetterHere(_ label: String, better: String) -> String {
-            "Searching with \(label). \(better) runs on this Mac too and finds looser matches — pick it to see its download size."
+            "Searching with \(label). \(better) runs on this Mac too and finds looser matches. Pick it to see its download size."
         }
         static func moving(_ label: String, done: Int, total: Int) -> String {
             total > 0
-                ? "Re-reading your memory for \(label) — step \(done) of \(total). Search keeps working meanwhile."
+                ? "Re-reading your memory for \(label), step \(done) of \(total). Search keeps working meanwhile."
                 : "Re-reading your memory for \(label). Search keeps working meanwhile."
         }
         static func movingAfterSleep(_ label: String) -> String {
@@ -39,6 +39,6 @@ extension Copy {
                 : "\(label) isn't on this Mac yet: a one-time download that stays on this Mac. Then search switches to it."
         }
         static func installing(_ step: String) -> String { "\(step)…" }
-        static func installedChoose(_ label: String) -> String { "\(label) is on this Mac — pick it to switch." }
+        static func installedChoose(_ label: String) -> String { "\(label) is on this Mac. Pick it to switch." }
     }
 }

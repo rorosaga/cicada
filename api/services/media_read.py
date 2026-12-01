@@ -596,7 +596,7 @@ async def read_now(memory_path: Path, settings, file_id: str, *, llm_fn: Callabl
     from api.services.sleep_refusal import SleepWriting
 
     memory_path = Path(memory_path)
-    busy = "Sleep is updating your memory — try again in a moment."
+    busy = "Sleep is updating your memory. Try again in a moment."
     if demo_guard.is_demo(memory_path):
         raise Refused(409, demo_guard.REFUSAL)
     if write_admission.holding():

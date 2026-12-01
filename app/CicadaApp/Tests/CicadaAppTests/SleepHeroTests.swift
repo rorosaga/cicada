@@ -34,13 +34,13 @@ final class SleepHeroTests: XCTestCase {
         XCTAssertEqual(sleepDebtBracketText(.curious(count: 47), debt: nil), "[ 47 conversations behind ]")
         XCTAssertEqual(sleepDebtBracketText(.curious(count: 1), debt: nil), "[ 1 conversation behind ]")
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debtView(unprocessedCount: 30)),
-                       "[ 30 conversations behind — overdue ]")
+                       "[ 30 conversations behind, overdue ]")
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debtView(unprocessedCount: 1)),
-                       "[ 1 conversation behind — overdue ]")
+                       "[ 1 conversation behind, overdue ]")
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debtView(unprocessedCount: 0)),
-                       "[ overdue — hasn't consolidated in a while ]")
+                       "[ overdue, hasn't consolidated in a while ]")
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: nil),
-                       "[ overdue — hasn't consolidated in a while ]")
+                       "[ overdue, hasn't consolidated in a while ]")
         XCTAssertEqual(sleepDebtBracketText(.error, debt: nil), "[ last cycle failed ]")
         XCTAssertEqual(sleepDebtBracketText(.reading, debt: debtView(unprocessedCount: 12)), "[ 12 to read ]")
         XCTAssertEqual(sleepDebtBracketText(.reading, debt: nil), "[ 0 to read ]")
@@ -209,12 +209,12 @@ final class SleepHeroTests: XCTestCase {
 
     func test_theRestedMeterIsASentence() {
         XCTAssertEqual(HeroMeter.rested(pct: 100).sentence(unprocessed: 0, mood: .happy),
-                       "Fully rested — nothing is waiting.")
+                       "Fully rested. Nothing is waiting.")
         // Looks pass 2: the hero already says "overdue"; the readout never says it again.
         XCTAssertEqual(HeroMeter.rested(pct: 0).sentence(unprocessed: 40, mood: .hungry),
-                       "Rested 0% — based on how much is waiting, and for how long.")
+                       "Rested 0%, based on how much is waiting, and for how long.")
         XCTAssertEqual(HeroMeter.rested(pct: 40).sentence(unprocessed: 3, mood: .reading),
-                       "Rested 40% — based on how much is waiting, and for how long.")
+                       "Rested 40%, based on how much is waiting, and for how long.")
         XCTAssertEqual(HeroMeter.reading(read: 2, total: 3).sentence(unprocessed: 3, mood: .sleeping(stage: 1)),
                        "Read 2 of 3 so far.")
         for meter in [HeroMeter.rested(pct: 12), .rested(pct: 100), .reading(read: 1, total: 9)] {

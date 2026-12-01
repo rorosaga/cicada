@@ -857,7 +857,7 @@ def _body(fm: dict) -> str:
         parts += ["## Pages opened on this visit", ""]
         for page in fm["pages"]:
             name = page.get("title") or page.get("url")
-            parts.append(f"- **{page.get('kind')}** — [{name}](<{page.get('url')}>) · {page.get('outcome')}")
+            parts.append(f"- **{page.get('kind')}**: [{name}](<{page.get('url')}>) · {page.get('outcome')}")
             rel = (page.get("thumb") or {}).get("file")
             if rel:
                 parts.append(f"  ![{page.get('kind')}](../../{rel})")
@@ -866,7 +866,7 @@ def _body(fm: dict) -> str:
         plan = fm["plan"]
         why = "; ".join(f"{b.get('from')}: {b.get('signal')}" + (f" ({', '.join(b['words'])})" if b.get("words")
                                                                     else "") for b in plan.get("because") or [])
-        parts += ["## Why this deep", "", f"Depth {plan.get('depth')}, up to {plan.get('max_pages')} page(s) — "
+        parts += ["## Why this deep", "", f"Depth {plan.get('depth')}, up to {plan.get('max_pages')} page(s), "
                   + (why or "the default"), ""]
     return "\n".join(parts).rstrip() + "\n"
 

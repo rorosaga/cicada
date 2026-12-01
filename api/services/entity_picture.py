@@ -343,7 +343,7 @@ def validate_upload(data: bytes) -> str:
     if not data:
         raise InvalidPicture("That file is empty.")
     if len(data) > MAX_UPLOAD_BYTES:
-        raise InvalidPicture("That picture is too large — Cicada keeps pictures under 512 KB.", status=413)
+        raise InvalidPicture("That picture is too large. Cicada keeps pictures under 512 KB.", status=413)
     if logo_service.looks_like_svg(data):
         raise InvalidPicture("Cicada keeps PNG or JPEG pictures, not SVG drawings.")
     ext = sniff(data)
@@ -355,7 +355,7 @@ def validate_upload(data: bytes) -> str:
     if min(size) < MIN_SIDE:
         raise InvalidPicture("That picture is too small to show.")
     if max(size) > MAX_SIDE:
-        raise InvalidPicture("That picture is bigger than Cicada keeps — the app shrinks pictures first, so try again from the app.")
+        raise InvalidPicture("That picture is bigger than Cicada keeps: the app shrinks pictures first, so try again from the app.")
     return ext
 
 

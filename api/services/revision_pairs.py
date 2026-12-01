@@ -378,7 +378,7 @@ def _fact(c: Claim, rev: er.Revision) -> str:
     dates = [f"{label} {d}" for label, d in (("from", _day(c.valid_from)), ("until", _day(c.expected_end))) if d]
     words = _words(c, rev)
     return (c.text or f"{c.subject} {c.predicate} {c.object}") + (f" ({'; '.join(dates)})" if dates else "") + \
-        (f' — recorded from: "{words}"' if words else "")
+        (f', recorded from: "{words}"' if words else "")
 
 
 def prompt(rev: er.Revision, pairs: list[Pair]) -> str:

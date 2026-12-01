@@ -34,7 +34,7 @@ async def get_owner(settings: Settings = Depends(get_settings)) -> OwnerSettings
 
 @router.put("/owner", response_model=OwnerSettingsResponse)
 # The owner's page is one Stage 5 rewrites: admitted like every page writer (G183 round 1), held through its commit.
-@write_admission.route(refuse=lambda: SleepWriting("Sleep is updating your memory — try again in a moment."))
+@write_admission.route(refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
 async def put_owner(
     req: OwnerUpdateRequest, settings: Settings = Depends(get_settings)
 ) -> OwnerSettingsResponse:

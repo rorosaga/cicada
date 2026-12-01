@@ -45,7 +45,7 @@ CLAUDE_HELP_TTL_S = 24 * 3600.0
 HELP_TIMEOUT_S = 8.0
 NEW_DAYS = 14
 FILE_NAME = "model_catalogue.json"
-DRIFT_SENTENCE = ("This tool's model list changed shape, so Cicada couldn't read it — showing the last list it gave. "
+DRIFT_SENTENCE = ("This tool's model list changed shape, so Cicada couldn't read it, showing the last list it gave. "
                   "A Cicada update reads the new shape.")
 
 _LOCK = threading.Lock()

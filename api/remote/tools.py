@@ -89,18 +89,18 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
                                       "`blocks` for all of them."}},
           ("entity_id",), read_only=True),
     _tool("cicada_get_perspective",
-          "Return the facts currently believed about one subject — optionally only one observer's view "
+          "Return the facts currently believed about one subject, optionally only one observer's view "
           "('agent', 'owner' or 'external:<name>') or one context (for example 'work'). Each fact says who "
           "holds it and how sure Cicada is.",
           {"subject": {"type": "string", "description": "The subject's id or name."},
            "observer": {"type": "string", "description": "Optional: only this observer's view."},
            "context": {"type": "string", "description": "Optional: only this context."},
-           "history": {"type": "boolean", "description": "Optional: also list earlier facts — replaced, withdrawn or ended — newest first."}},
+           "history": {"type": "boolean", "description": "Optional: also list earlier facts (replaced, withdrawn or ended), newest first."}},
           ("subject",), read_only=True),
     _tool("cicada_check_nudges",
-          "The questions Cicada has for the person — two facts that disagree, a name that could be two people. "
+          "The questions Cicada has for the person: two facts that disagree, a name that could be two people. "
           "mode=\"ask\" with `topic` (the person's own words this turn) returns only questions about what they "
-          "are talking about now — ask one only if it fits, in your own words; mode=\"list\" (default) lists "
+          "are talking about now; ask one only if it fits, in your own words; mode=\"list\" (default) lists "
           "everything, for when the person asks what is in their inbox.",
           {"mode": {"type": "string", "enum": ["ask", "decisions", "list"],
                     "description": "\"ask\": only questions about what the person is talking about now. "
@@ -112,7 +112,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
                           "description": "Optional page ids; only questions about them are listed."}},
           read_only=True),
     _tool("cicada_save_episode",
-          "Save a note from this conversation — a decision, a plan, a fact worth keeping — for Cicada's "
+          "Save a note from this conversation (a decision, a plan, a fact worth keeping) for Cicada's "
           "nightly consolidation. Returns the episode id to cite as evidence.",
           {"content": {"type": "string", "description": "What to keep, in plain words."},
            "title": {"type": "string", "description": "A short title."}},
@@ -186,8 +186,8 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
                         }}}},
           ("subject", "claim_id", "reason"), read_only=False, idempotent=True),
     _tool("cicada_add_source",
-          "Where to check: a link where the current state of this thing can be checked — a profile, a personal site, a publication list, a repository or any page; Cicada re-checks it on a schedule and agents check it before answering about the thing. Record one — a web page or an app the person named, or plain "
-          "words saying where to look — when there is no new fact to write. Directly only for a source the person "
+          "Where to check: a link where the current state of this thing can be checked (a profile, a personal site, a publication list, a repository or any page); Cicada re-checks it on a schedule and agents check it before answering about the thing. Record one, a web page or an app the person named, or plain "
+          "words saying where to look when there is no new fact to write. Directly only for a source the person "
           "gave you or one you opened for them; one you found yourself goes in with `inferred: true` and waits for "
           "the person's yes. Never a link guessed from a name. Cicada fetches nothing when you "
           "add one. Files and folders on the person's computer can only be added in the Cicada app.",
@@ -235,7 +235,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
                                      "empty removes the link."}},
           ("subject", "ref", "action"), read_only=False, idempotent=False),
     _tool("cicada_save_url",
-          "Save a link — an article, a video, a paper — to the person's memory, with an optional note on why. "
+          "Save a link (an article, a video, a paper) to the person's memory, with an optional note on why. "
           "Cicada reads the page's title only when the page is on the public internet.",
           {"url": {"type": "string", "description": "The http(s) link."},
            "note": {"type": "string", "description": "Optional: why it matters."}},
@@ -266,11 +266,11 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
                         "items": {"type": "object", "required": ["t", "title"], "properties": {
                             "t": {"type": ["string", "number"]}, "title": {"type": "string"}}}},
            "basis": {"type": "string",
-                     "description": "Optional: what you actually used to read it — transcript, frames or both (another "
+                     "description": "Optional: what you actually used to read it (transcript, frames or both; another "
                                     "value is not kept, and the reply says so). Omitted reads as method not given."},
            "engine": {"type": "string",
-                      "description": "Optional: which route you took — captions, video_link, local_frames, "
-                                     "speech_to_text, browser or other (another value is not kept, and the reply "
+                      "description": "Optional: which route you took (captions, video_link, local_frames, "
+                                     "speech_to_text, browser or other; another value is not kept, and the reply "
                                      "says so)."},
            "duration": {"type": ["string", "number"],
                         "description": "Optional: the video's length (m:ss, h:mm:ss or seconds); kept only if the page has none."},
@@ -372,7 +372,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           ("item_id", "source", "outcome"), read_only=False, idempotent=True, open_world=True),
     _tool("cicada_sources",
           "Return the conversation excerpts a page was built from, word for word (at most three, each cut at "
-          "1,000 characters) — or, given a conversation id Cicada printed (ep_<date>_<n>), the start of that "
+          "1,000 characters), or, given a conversation id Cicada printed (ep_<date>_<n>), the start of that "
           "conversation and who the person was talking to.",
           {"entity_id": {"type": "string", "description": "The page id, or an episode id such as "
                                                           "'ep_2026-10-21_004'."}}, ("entity_id",), read_only=True),
@@ -390,7 +390,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
     _tool("cicada_timeline",
           "What changed in the person's memory recently, day by day: what was captured, the pages Cicada "
           "created or updated overnight, pages that faded, facts that reached their stated end, and what "
-          "agents wrote. Ids and counts only — open a page with cicada_recall_detail.",
+          "agents wrote. Ids and counts only; open a page with cicada_recall_detail.",
           {"since": {**tool_contract.SINCE_SCHEMA, "description": "Optional: a date (YYYY-MM-DD) or a number of days "
                                                       "back. Default 7, at most 90."}},
           read_only=True),
@@ -407,7 +407,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
     # this app (never the person), so the schema carries no observer at all.
     _tool("cicada_note_progress",
           "Record something that happened in one of the person's projects, something under way, or a milestone "
-          "they planned — dated, with who and what took part. Quote the person's words in evidence. For a "
+          "they planned: dated, with who and what took part. Quote the person's words in evidence. For a "
           "standing fact (a spec, who works where) use cicada_write_claim instead.",
           {"project": {"type": "string", "description": "The project page (id or name). Use the person's own "
                                                         "page for something outside any project."},
@@ -434,7 +434,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
     # connection may hold only that (G75 R12); the two writes are `record`.
     _tool("cicada_backlog",
           "A project's backlog: the tasks and ideas the person keeps for later, each with its id, status (open, "
-          "doing, done, dropped), triage and latest note. Pass `item` to read one in full — its description and "
+          "doing, done, dropped), triage and latest note. Pass `item` to read one in full: its description and "
           "every note, signed by who wrote it.",
           {"project": {"type": "string", "description": "A project's id or name."},
            "status": {"type": "string", "enum": ["open", "doing", "done", "dropped", "all"],
@@ -443,7 +443,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           ("project",), read_only=True),
     _tool("cicada_add_backlog_item",
           "Put something on one of the person's project backlogs when they ask ('put it in the backlog', 'keep this "
-          "for later'). The title is the brief task in one line; the description is the reasoning — the problem, "
+          "for later'). The title is the brief task in one line; the description is the reasoning: the problem, "
           "the evidence, what a fix must respect. One item per idea: if it is already there, add a note to it with "
           "cicada_add_backlog_note instead.",
           {"project": {"type": "string", "description": "The project page (id or name)."},
@@ -455,7 +455,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
            "paid": {"type": "boolean", "description": "Optional: true when doing it needs paid AI usage."}},
           ("project", "title", "description"), read_only=False),
     _tool("cicada_add_backlog_note",
-          "Add what you learned to an existing backlog item — a finding, a measurement, a decision — and optionally "
+          "Add what you learned to an existing backlog item (a finding, a measurement, a decision) and optionally "
           "move it (doing, done, dropped). Notes are appended and signed with this app; nothing is overwritten.",
           {"item": {"type": "string", "description": "The item's id (e.g. 'RAP3'), or '<project>/<id>'."},
            "note": {"type": "string", "description": "What you found, in a few sentences."},
@@ -497,8 +497,8 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
            "reason": {"type": "string", "maxLength": 300, "description": "Why, in one sentence."}},
           ("project", "entity", "reason"), read_only=False, idempotent=True),
     _tool("cicada_add_influence",
-          "Record something that fed one of the person's projects — a film, a book, a paper, a tool, a person, a "
-          "link — when they say it did. `url` for a link, else `what` (a name; plain text when no page matches). "
+          "Record something that fed one of the person's projects (a film, a book, a paper, a tool, a person, a "
+          "link) when they say it did. `url` for a link, else `what` (a name; plain text when no page matches). "
           "Recorded as this app's, never as the person's own words.",
           {"project": {"type": "string", "description": "The project page (id or name)."},
            "what": {"type": "string", "maxLength": 200, "description": "The thing, by name."},
@@ -519,7 +519,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           ("page", "into", "reason"), read_only=False),
     _tool("cicada_split_page",
           "Propose splitting off what a page says about a DIFFERENT thing with the same name. First `preview: true` "
-          "(numbered sentences, beliefs by id, conversations — only on a connection that may read memory); then name "
+          "(numbered sentences, beliefs by id, conversations; only on a connection that may read memory); then name "
           "what belongs to the other thing. It waits in "
           "the person's inbox for one tap; nothing changes until they apply it.",
           {"page": {"type": "string", "description": "The page (id or name)."},

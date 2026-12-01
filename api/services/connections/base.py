@@ -245,7 +245,7 @@ def override_note(kind: str) -> str | None:
     them = "it" if len(names) == 1 else "them"
     return (
         f"This Mac's environment sets {', '.join(names)}, which would take {tool} off "
-        f"your {plan} — Cicada removes {them} for its own calls, so Sleep stays on your plan."
+        f"your {plan}. Cicada removes {them} for its own calls, so Sleep stays on your plan."
     )
 
 

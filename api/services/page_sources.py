@@ -53,7 +53,7 @@ SHAPE = "page-sources-2"
 
 # A titled link (`[T](url "bookmark")`, `link_views`) keeps its title; a bare URL is group 3.
 _LINK = re.compile(r"\[([^\]]*)\]" + link_views.LINK_TAIL + r"|(https?://[^\s<>\")\]]+)")
-_NOTE_LEAD = re.compile(r"^[\s\-–—:·|]+")
+_NOTE_LEAD = re.compile(r"^[\s\-–\u2014:·|]+")
 
 
 def _opt(value) -> str | None:

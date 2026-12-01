@@ -216,7 +216,7 @@ async def redeem_pairing(req: PairRequest, request: Request):
     there is no token yet) makes the token **key-bound** from birth. A proof that is there but does not pass is a 400
     that spends nothing — the code still waits — so a phone with a wrong clock can be told so and try again."""
     if not _wrong_codes().take():
-        raise HTTPException(status_code=429, detail="Too many codes — wait a minute.", headers={"Retry-After": "60"})
+        raise HTTPException(status_code=429, detail="Too many codes. Wait a minute.", headers={"Retry-After": "60"})
     from api.services import device_proof
 
     jkt = None
@@ -236,7 +236,7 @@ async def redeem_pairing(req: PairRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except KeyError:
-        raise HTTPException(status_code=404, detail="No pairing waits with that code — it was used, cancelled or "
+        raise HTTPException(status_code=404, detail="No pairing waits with that code. It was used, cancelled or "
                                                     "expired. Ask for a new one.") from None
     # Ruling 51f: a paired device is a memory shared — the home-network door opens for it (a phone's captures).
     from api.config import get_settings

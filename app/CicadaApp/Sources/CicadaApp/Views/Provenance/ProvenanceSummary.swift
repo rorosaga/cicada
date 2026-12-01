@@ -130,7 +130,7 @@ enum ProvenanceSummary {
     static func modelsHelp(_ c: ProvenanceContributor) -> [String] {
         guard c.kind == "harness" else { return [] }
         return sortedModels(c).compactMap { m in
-            ModelNames.line(model: m.model, effort: m.effort).map { "\($0) — \(Copy.Provenance.beliefs(m.beliefs))" }
+            ModelNames.line(model: m.model, effort: m.effort).map { "\($0): \(Copy.Provenance.beliefs(m.beliefs))" }
         }
     }
 

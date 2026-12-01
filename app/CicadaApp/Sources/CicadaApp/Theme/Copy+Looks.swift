@@ -135,7 +135,7 @@ extension Copy {
         static let closeEnlarged = "Close (Esc)"
 
         static let saveLook = "Save its look"
-        static let saveLookHelp = "Asks your agent to capture this page's look — a screenshot, its type and colours — "
+        static let saveLookHelp = "Asks your agent to capture this page's look (a screenshot, its type and colours) "
             + "and keep it with the page"
         static let saveLookQueued = "Queued for your agent. The prompt to hand it is copied."
         static let saveLookFailed = "Couldn't queue that look."

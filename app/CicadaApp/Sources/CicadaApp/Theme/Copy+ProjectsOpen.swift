@@ -70,7 +70,7 @@ extension Copy {
                 return "\(UsageFormat.count(n)) \(words)"
             }.joined(separator: " · ")
         }
-        static let pagesHelp = "A page is part of a project when something you said ties them, or when you add it here — never because a name happens to come up."
+        static let pagesHelp = "A page is part of a project when something you said ties them, or when you add it here, never because a name happens to come up."
         static let addPageTitle = "Add a page to this project"
     }
 }

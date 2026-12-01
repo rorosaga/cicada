@@ -161,7 +161,7 @@ def _cap_claim_text(text: str) -> str:
     space = cut.rfind(" ")
     if space > DESCRIBES_CLAIM_LIMIT // 2:
         cut = cut[:space]
-    return cut.rstrip(" ,;:-–—") + "…"
+    return cut.rstrip(" ,;:-\u2013\u2014") + "…"
 
 
 def _claim_id(prefix: str, *parts: str) -> str:
@@ -1294,7 +1294,7 @@ async def backfill(
                 # ``selected`` is decremented because this page was not
                 # processed.
                 report.engine_aborted = type(e).__name__
-                logger.warning(f"link summarize engine failure — leaving pages unmarked: {type(e).__name__}: {e}")
+                logger.warning(f"link summarize engine failure: leaving pages unmarked: {type(e).__name__}: {e}")
                 report.selected -= 1
                 break
             # A page-level failure (malformed response, parse error) still

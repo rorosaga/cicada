@@ -487,7 +487,7 @@ async def resolve(
                 "entity_name": name,
                 "source_episode": asker.get("source_episode", ""),
                 "uncertainty_type": _infer_uncertainty_type(asker),
-                "suggested_classification": f"{asker.get('type', 'concept')} — {_effective_summary(asker)[:120]}",
+                "suggested_classification": f"{asker.get('type', 'concept')}: {_effective_summary(asker)[:120]}",
                 "suggested_confidence": float(asker.get("confidence", 0.3) or 0.3),
                 "source_context": _effective_summary(asker),
                 "source_episode_timestamp": asker.get("source_episode_timestamp"),
@@ -1016,7 +1016,7 @@ async def resolve(
                 logger.debug(f"Pending index rebuild failed: {e}")
     elif pending_actions:
         logger.info(
-            f"Stage 2 cancelled — discarding {len(pending_actions)} deferred "
+            f"Stage 2 cancelled, discarding {len(pending_actions)} deferred "
             f"clarifier/index write(s) instead of applying them; nothing was "
             f"written to disk"
         )
@@ -3038,7 +3038,7 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
             "entity_name": name,
             "source_episode": entity.get("source_episode", ""),
             "uncertainty_type": f"Possible duplicate of {page_name}",
-            "suggested_classification": f"person — could refer to the same person as {page_name}",
+            "suggested_classification": f"person: could refer to the same person as {page_name}",
             # Cicada's guess about the pair, never the mention's extraction confidence (`pair_evidence`).
             "suggested_confidence": pair_evidence.BASE_GUESS[
                 "cross_source" if heard_in is not None else "given_name" if by_given else "held_alias"],
@@ -3220,9 +3220,9 @@ def _create_lead_clarification(clarifier: ClarificationManager, lead: "person_le
             entity_name=person_leads.page_name(page) if page is not None else str(entity.get("name") or lead.key),
             source_episode=entity.get("source_episode", ""),
             uncertainty_type=f"Possible duplicate of {holder_name}",
-            suggested_classification=(f"person — could refer to the same person as {holder_name}"
+            suggested_classification=(f"person: could refer to the same person as {holder_name}"
                                       if index.types == person_leads.PERSON_TYPES else
-                                      f"{_lead_type(page, holder)} — could refer to the same thing as {holder_name}"),
+                                      f"{_lead_type(page, holder)}: could refer to the same thing as {holder_name}"),
             suggested_confidence=pair_evidence.BASE_GUESS[
                 "profile" if lead.kind.startswith("profile:") else "named_handle" if lead.kind == "named_handle"
                 else "alias"],
@@ -3674,7 +3674,7 @@ def _create_duplicate_clarification(
             source_episode=entity.get("source_episode", ""),
             uncertainty_type=f"Possible duplicate of {candidate_name}",
             suggested_classification=(
-                f"{entity.get('type', 'concept')} — "
+                f"{entity.get('type', 'concept')}: "
                 f"could refer to the same entity as {candidate_name}"
             ),
             suggested_confidence=pair_evidence.BASE_GUESS["judge"],   # the judge could not tell

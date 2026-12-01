@@ -87,7 +87,7 @@ final class BookwormRendererTests: XCTestCase {
     func testMenuBarAccessibilityAndRestPolicy() throws {
         for state in BookwormSpriteTests.states {
             let label = MenuBarManager.accessibilityLabel(for: state)
-            XCTAssertEqual(label, "Cicada — \(state.title), \(state.detail)")
+            XCTAssertEqual(label, "Cicada: \(state.title), \(state.detail)")
             XCTAssertEqual(BookwormRenderer.smallImage(state: state, frameStep: 0, pointSize: 18).accessibilityDescription, label)
         }
         XCTAssertFalse(MenuBarManager.animationRuns(isVisible: false, displaysAsleep: false, reduceMotion: false))

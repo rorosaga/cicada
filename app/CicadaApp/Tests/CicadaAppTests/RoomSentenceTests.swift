@@ -73,7 +73,7 @@ final class RoomSentenceTests: XCTestCase {
         XCTAssertEqual(reading.numeral, "47")
         XCTAssertNil(reading.qualifier)
         let hungry = roomSentence(ctx(.hungry, debt: debt(1234, rested: 10)))
-        XCTAssertEqual(hungry.lead, "1,234 to read — overdue.")
+        XCTAssertEqual(hungry.lead, "1,234 to read, overdue.")
         XCTAssertEqual(hungry.numeral, "1,234")
         XCTAssertEqual(hungry.qualifier, "overdue")
         XCTAssertEqual(hungry.tone, .plain, "said plainly, never in warning orange (owner 2026-10-16; DR-7)")
@@ -102,12 +102,12 @@ final class RoomSentenceTests: XCTestCase {
 
     func test_T4_T5_T6_theNewsTails() {
         let cancelled = roomSentence(ctx(.happy, debt: debt(0)) { $0.cancelled = true })
-        XCTAssertEqual(cancelled.tail, "Stopped early — nothing was lost.")
+        XCTAssertEqual(cancelled.tail, "Stopped early: nothing was lost.")
         XCTAssertEqual(cancelled.action, .openDetails(.lastCycle))
         let capped = roomSentence(ctx(.reading, debt: debt(40)) { $0.capped = true })
         XCTAssertEqual(capped.tail, "The rest wait for the next cycle.")
         let warned = roomSentence(ctx(.happy, debt: debt(0)) { $0.indexWarning = "index rebuild failed" })
-        XCTAssertEqual(warned.tail, "Finished with a warning — it's in Past sleeps.")
+        XCTAssertEqual(warned.tail, "Finished with a warning: it's in Past sleeps.")
         XCTAssertEqual(warned.tailTone, .warning)
     }
 
@@ -117,7 +117,7 @@ final class RoomSentenceTests: XCTestCase {
         let runningAndCancelled = roomSentence(ctx(.sleeping(stage: 2)) { $0.activeStage = 2; $0.cancelled = true })
         XCTAssertEqual(runningAndCancelled.tail, SleepStages.all[1].detail, "T2 before T4")
         let cancelledFirstNight = roomSentence(ctx(.reading, debt: debt(3, hasRunBefore: false)) { $0.cancelled = true })
-        XCTAssertEqual(cancelledFirstNight.tail, "Stopped early — nothing was lost.", "T4 before T8")
+        XCTAssertEqual(cancelledFirstNight.tail, "Stopped early: nothing was lost.", "T4 before T8")
     }
 
     /// T7 — below the news (T3–T6), above the first-night and state tails.
@@ -126,7 +126,7 @@ final class RoomSentenceTests: XCTestCase {
         XCTAssertEqual(line.tail, "See what changed ›")
         XCTAssertEqual(line.action, .whatChanged)
         let warned = roomSentence(ctx(.happy, debt: debt(0)) { $0.recentCycleCommit = "c0ffee"; $0.indexWarning = "w" })
-        XCTAssertEqual(warned.tail, "Finished with a warning — it's in Past sleeps.", "T6 before T7")
+        XCTAssertEqual(warned.tail, "Finished with a warning: it's in Past sleeps.", "T6 before T7")
         let firstNight = roomSentence(ctx(.happy, debt: debt(0, hasRunBefore: false)) { $0.recentCycleCommit = "c0ffee" })
         XCTAssertEqual(firstNight.tail, "See what changed ›", "T7 before T9")
     }
@@ -233,9 +233,9 @@ final class RoomSentenceTests: XCTestCase {
     // MARK: Rendering helpers
 
     func test_sentenceRuns_splitTheLeadIntoWhatTheViewDrawsDifferently() {
-        let line = SentenceLine(lead: "47 to read — overdue.", numeral: "47", qualifier: "overdue", tone: .warning)
+        let line = SentenceLine(lead: "47 to read, overdue.", numeral: "47", qualifier: "overdue", tone: .warning)
         XCTAssertEqual(sentenceRuns(line), [SentenceRun(text: "47", kind: .numeral),
-                                            SentenceRun(text: " to read — ", kind: .plain),
+                                            SentenceRun(text: " to read, ", kind: .plain),
                                             SentenceRun(text: "overdue", kind: .qualifier),
                                             SentenceRun(text: ".", kind: .plain)])
         XCTAssertEqual(sentenceRuns(line).map(\.text).joined(), line.lead)
@@ -244,7 +244,7 @@ final class RoomSentenceTests: XCTestCase {
 
     /// Z-P8 — the link is the words after the tail's last " — ", else the whole tail.
     func test_tailLink_isTheLastWords() {
-        XCTAssertEqual(tailLink("Stopped early — nothing was lost."), "nothing was lost.")
+        XCTAssertEqual(tailLink("Stopped early: nothing was lost."), "nothing was lost.")
         XCTAssertEqual(tailLink("See what changed ›"), "See what changed ›")
     }
 
@@ -270,7 +270,7 @@ final class RoomSentenceTests: XCTestCase {
                        "Every day at 03:00 · Next run Sep 24, 3:00 AM")
         // The page's one lamp-off sentence (owner 2026-10-16): said here, not again above the controls.
         XCTAssertEqual(whisperLine(scheduleText: Copy.nextRunManual, nextRunText: Copy.nextRunManual, lampLit: false),
-                       "The lamp is off — I read when you ask.")
+                       "The lamp is off. I read when you ask.")
     }
 
     /// R-Z5 — the bubble is retired from the page.

@@ -50,7 +50,7 @@ extension Copy {
         static func settledMeta(_ host: String, _ when: String, _ who: String) -> String {
             "\(settledFrom(host, when)) · \(who)"
         }
-        static func settledAnswer(_ name: String, _ answer: String) -> String { "\(name) — \(answer)" }
+        static func settledAnswer(_ name: String, _ answer: String) -> String { "\(name): \(answer)" }
         static func settledQuote(_ quote: String) -> String { "\u{201C}\(quote)\u{201D}" }
         static let settledByAgent = "your agent looked it up"
         static let settledBySleep = "looked up while reading your memory"
@@ -68,7 +68,7 @@ extension Copy {
             reason.isEmpty ? when : "\(reason) · \(when)"
         }
         static let settledSleepUndoHelp = "Put the question back and take back what Sleep changed for it"
-        static let settledSleepUndoFailed = "That couldn't be undone — the page changed since. Answer the question there instead."
+        static let settledSleepUndoFailed = "That couldn't be undone. The page changed since. Answer the question there instead."
         static let settledTrackFailed = "That page couldn't be added as a source."
 
         // The Undo row (R-DI5)
@@ -104,7 +104,7 @@ extension Copy {
         static let answerNeedsText = "Type an answer first"
         static let mergeNeedsTarget = "Name the existing entity first"
         static func pressKey(_ n: Int) -> String { "Press \(n)" }
-        static let notNowSevenDays = "Not now — ask again in 7 days"
+        static let notNowSevenDays = "Not now, ask again in 7 days"
         static let notNowHelp = "Ask again in 7 days (L)"
         static let close = "Close (Esc)"
         static let showConversationHelp = "Open the conversation beside this question"
@@ -161,7 +161,7 @@ extension Copy {
         static let dot = "·"
         /// VoiceOver hears the kind, the question, and whether it is the one open beside the list.
         static func rowAccessibility(kind: String, question: String, open: Bool) -> String {
-            (open ? "Open: " : "") + kind + " — " + question
+            (open ? "Open: " : "") + kind + ": " + question
         }
         static let checking = "Checking what needs you…"
         static let loadFailed = "Couldn't load the inbox"
@@ -184,7 +184,7 @@ extension Copy.Inbox {
         /// The page the person typed under "Something else" — what Merge will now use (review of #481).
         static let typedPage = "Page you named"
         static let noSuchPage = "No page by this name. Merge needs an existing page."
-        static let noPageYet = "No page yet — only mentioned in a conversation."
+        static let noPageYet = "No page yet. Only mentioned in a conversation."
         static let noSummary = "No summary yet."
         static func mergeNames(_ mention: String, _ existing: String) -> String {
             "Merge files \u{201C}\(mention)\u{201D} under \(existing) as another name for it."
@@ -228,7 +228,7 @@ extension Copy.Inbox {
         static let end = "End review"
         static let endHelp = "Back to all questions (Esc). Skipped questions stay there."
         static let openInInbox = "Open in Inbox"
-        static let openInInboxHelp = "Answer this one in its full card — another answer, not now, the conversation"
+        static let openInInboxHelp = "Answer this one in its full card: another answer, not now, the conversation"
         static let skip = "Skip"
         static let skipHelp = "Leave it with your questions and go to the next one (S)"
         static let undo = "Undo"
@@ -236,7 +236,7 @@ extension Copy.Inbox {
 
         // Decay
         static let keep = "Keep"
-        static let keepDetail = "Still relevant — it stays active"
+        static let keepDetail = "Still relevant, it stays active"
         static let letFade = "Let fade"
         static let letFadeDetail = "Archived; it comes back the next time it's mentioned"
         static func lastSaid(day: String?, age: String?) -> String {
@@ -288,7 +288,7 @@ extension Copy.Inbox {
         static func finishedDetail(answered: Int, skipped: Int) -> String {
             let a = "\(UsageFormat.count(answered)) answered"
             guard skipped > 0 else { return "\(a)." }
-            return "\(a), \(UsageFormat.count(skipped)) skipped — skipped questions stay with the rest."
+            return "\(a), \(UsageFormat.count(skipped)) skipped. Skipped questions stay with the rest."
         }
         static let backToInbox = "Back to the Inbox"
     }

@@ -45,7 +45,7 @@ def _refuse_switch_during_drain() -> None:
 
     state = sleep_cycle.get_sleep_state()
     if state.status == "running" and state.drain_run:
-        raise HTTPException(409, "Cicada is reading — stop it first, or wait for it to finish, then switch.")
+        raise HTTPException(409, "Cicada is reading. Stop it first, or wait for it to finish, then switch.")
 
 
 #: Bumped when a `/banks` row gains a field (G139: `legacy`). The ETag's inputs
@@ -236,7 +236,7 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     from api.services import sleep_cycle
 
     if sleep_cycle.get_sleep_state().status == "running":
-        raise HTTPException(409, "A Sleep cycle is running — delete when it finishes.")
+        raise HTTPException(409, "A Sleep cycle is running. Delete when it finishes.")
     root = settings.memory_root
     # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
     # bank, ruling 70) is named by it.
@@ -247,7 +247,7 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
     except bank_registry.BankInUse:
-        raise HTTPException(409, "Switch to another bank first — the one you're using can't be moved.")
+        raise HTTPException(409, "Switch to another bank first. The one you're using can't be moved.")
     except bank_registry.LegacyBankInPlace:
         raise HTTPException(409, "This bank is your memory folder itself, so it can't be moved to the trash from here.")
     except ValueError as exc:
@@ -288,7 +288,7 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
     from api.services.auth import cicada_home
 
     if sleep_cycle.get_sleep_state().status == "running":
-        raise HTTPException(409, "A Sleep cycle is running — export when it finishes.")
+        raise HTTPException(409, "A Sleep cycle is running. Export when it finishes.")
     try:
         path = await run_in_threadpool(
             bank_registry.export_zip, settings.memory_root, name, cicada_home() / "exports"
@@ -333,7 +333,7 @@ async def create_demo_bank(request: Request, settings: Settings = Depends(get_se
         return await _activated(root, "demo", request, settings)
     try:
         slug = bank_registry.create_bank(
-            root, "demo", "Synthetic demo bank — try Cicada risk-free.", seed_owner=False)
+            root, "demo", "Synthetic demo bank. Try Cicada risk-free.", seed_owner=False)
     except ValueError as e:
         raise HTTPException(409, str(e))
     # Deferred: `demo_bank` pulls in `agentic_write` (fuzzy matching, claim

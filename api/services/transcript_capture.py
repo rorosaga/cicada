@@ -914,7 +914,7 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
     if read_bytes is not None and (source_path is not None or source_size is not None) \
             and _superseded(fm, read_bytes, source_path, source_size):
         _record(harness, session_id, "superseded", conv, bank, event=hook_event)
-        logger.info(f"capture: {episode_id} already holds a later read of this {harness} session — kept")
+        logger.info(f"capture: {episode_id} already holds a later read of this {harness} session; kept")
         return CaptureResult("superseded", episode_id, kept["user"], kept["assistant"], conv.summary)
     if fm.get("content_hash") == content_hash:
         moved = _apply_meta(fm, meta, continues, registry_workspace)

@@ -95,7 +95,7 @@ class ClarificationManager:
 
             if merge_rejections.is_rejected(self.memory_path, sanitize_id(entity_name), second):
                 logger.info(
-                    "clarification: merge pair (%s, %s) was rejected by the user — not re-proposing",
+                    "clarification: merge pair (%s, %s) was rejected by the user, not re-proposing",
                     entity_name, second,
                 )
                 return None
@@ -110,7 +110,7 @@ class ClarificationManager:
 
             if (not str(suggested_classification or "").lower().startswith("person")
                     and entity_relations.known(self.memory_path, sanitize_id(entity_name), second)):
-                logger.info("clarification: merge pair already related on the record — not proposing")
+                logger.info("clarification: merge pair already related on the record, not proposing")
                 return None
             # Owner 2026-11-04 (`pair_evidence`): the owner's page is never paired with another person without the
             # person's own words naming themselves so; two people are asked about only on a conversation that names
@@ -120,7 +120,7 @@ class ClarificationManager:
             person = (str(suggested_classification or "").lower().startswith("person")
                       or pair_evidence._is_person_page(self.memory_path, second))
             if person and pair_evidence.answered_by_check(self.memory_path, sanitize_id(entity_name), second):
-                logger.info("clarification: a check already answered who this handle is — not proposing")
+                logger.info("clarification: a check already answered who this handle is, not proposing")
                 return None
             verdict = pair_evidence.judge(
                 self.memory_path, a_id=sanitize_id(entity_name), a_name=entity_name, b_id=second,

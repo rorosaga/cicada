@@ -51,7 +51,7 @@ def backfill_export_origins(memory_path) -> int:
     try:
         written = _rewrite(episodes_dir)
     except Exception as e:
-        logger.error(f"Export-origin backfill FAILED — leaving episodes/ untouched: {e}")
+        logger.error(f"Export-origin backfill FAILED, leaving episodes/ untouched: {e}")
         return 0
     if written:
         try:

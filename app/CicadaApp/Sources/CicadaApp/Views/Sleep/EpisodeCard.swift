@@ -50,7 +50,7 @@ enum EpisodeRowText {
     /// "Nov 3, 2026 14:02" — the year kept (a queue can span years after a bulk import); "—" for an
     /// empty stamp; the raw start of anything that does not parse, rather than a blank.
     static func time(_ raw: String) -> String {
-        guard !raw.isEmpty else { return "—" }
+        guard !raw.isEmpty else { return "" }
         guard let date = parse(raw) else { return String(raw.prefix(16)) }
         return display.string(from: date)
     }

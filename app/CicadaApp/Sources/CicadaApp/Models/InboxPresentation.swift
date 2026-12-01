@@ -154,7 +154,7 @@ enum InboxRowAge {
         guard item.hasCause, let cause = item.cause,
               let then = cause.timestamp.flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
                 ?? cause.episodeId.flatMap({ ReaderTime.episodeDate($0, timeZone: timeZone) }) else {
-            return ("—", Copy.Inbox.noSourceAge)
+            return ("", Copy.Inbox.noSourceAge)
         }
         let days = max(0, Int(now.timeIntervalSince(then) / 86_400))
         let day = ReaderTime.day(timestamp: cause.timestamp, episode: cause.episodeId ?? "",

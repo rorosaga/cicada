@@ -54,7 +54,7 @@ def _held_names(bank: Path) -> dict[str, str]:
 def render(report: dict, names: dict[str, str] | None = None) -> str:
     if not report:
         return "No report yet: the arrival join has not run for this bank."
-    lines = [f"arrival join, ran {report.get('ran_on')} — pages: {'LIVE' if report.get('live') else 'reporting only (writes nothing)'};"
+    lines = [f"arrival join, ran {report.get('ran_on')}, pages: {'LIVE' if report.get('live') else 'reporting only (writes nothing)'};"
              f" held first names: {'LIVE' if report.get('birth_live') else 'reporting only (writes nothing)'}",
              f"first-name pages with a namesake in a directory: {report.get('holders_with_namesake')}"
              f" (of {report.get('first_name_pages')} one-word person pages); held first names with a namesake:"

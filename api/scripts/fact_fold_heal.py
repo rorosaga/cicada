@@ -225,7 +225,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan", help="the dry run: census, then (--judge) the folds per page; writes nothing to the bank")
-    p.add_argument("--bank", required=True, type=Path, help="the bank (read only) — a copy is fine")
+    p.add_argument("--bank", required=True, type=Path, help="the bank (read only; a copy is fine)")
     p.add_argument("--out", required=True, type=Path, help="a directory outside the repo and the bank")
     p.add_argument("--judge", action="store_true", help="ask Sleep's small judge (the Claude plan)")
     p.add_argument("--model", default="haiku")

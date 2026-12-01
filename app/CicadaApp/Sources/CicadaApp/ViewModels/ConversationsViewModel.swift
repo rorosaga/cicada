@@ -15,7 +15,7 @@ extension ResumeOutcome {
         switch self {
         case .launched(let app): "Reopening in \(app)…"
         case .copied(let command): "Copied “\(command)”"
-        case .gone: "That conversation's transcript is gone — nothing to resume"
+        case .gone: "That conversation's transcript is gone, nothing to resume"
         case .failed(let message): message
         }
     }

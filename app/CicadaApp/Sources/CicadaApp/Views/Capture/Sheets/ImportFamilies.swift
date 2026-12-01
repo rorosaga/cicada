@@ -30,7 +30,7 @@ enum ImportFamily: String, CaseIterable, Identifiable {
         case .browsers: "Bookmarks, Reading List, and the tabs open on your iPhone."
         case .websites: "Everything you saved on TikTok, Instagram, YouTube, LinkedIn, Reddit, Pinterest and X."
         case .chatExports: "Claude, ChatGPT and Gemini, each chat with its date."
-        case .feedsAndCalendars: "Blogs, newsletters, calendars — and a Telegram bot for the road."
+        case .feedsAndCalendars: "Blogs, newsletters, calendars, and a Telegram bot for the road."
         case .files: "A bookmarks file, a pasted link, or Apple Notes."
         }
     }

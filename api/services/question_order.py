@@ -460,7 +460,7 @@ class Tables:
         parts.same_as = True
         # Stored as "person - could refer to the same person as X" (`entity_resolver`): the type is the first word, as
         # `inbox_service` reads it when it makes the page.
-        stored = entity_types.in_set(str(fm.get("suggested_classification") or "concept").split(" ")[0])
+        stored = entity_types.in_set(str(fm.get("suggested_classification") or "concept").split(" ")[0].rstrip(":"))
         kinds = {self.type_of(eid) or stored, self.type_of(target)}
         if kinds == {"person"}:
             parts.stake = 1.5

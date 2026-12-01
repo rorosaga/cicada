@@ -34,7 +34,7 @@ extension Copy {
         /// chats-ux-v2 (owner 2026-10-29: a bare "Couldn't send the chat to Cicada." over his self-chat) — what failed
         /// and what to do, never a bare "couldn't": the backend's own sentence when it gave one, else these.
         static let syncFailed = "Cicada couldn't save this chat's messages. Refresh to try again; if it fails again, "
-            + "update Cicada — this version may not read something in the chat."
+            + "update Cicada: this version may not read something in the chat."
         static func saveFailed(_ status: Int) -> String {
             "Cicada's backend refused this chat's messages (error \(status)). Refresh to try again; if it fails "
                 + "again, update Cicada."
@@ -88,10 +88,10 @@ extension Copy {
         /// agreement); the backend's own session sentence follows it word for word.
         static let telegramFacts = "Only the one-to-one chats you tick are read, each with the other person's agreement."
         static let disconnect = "Disconnect"
-        static let disconnectHelp = "End Cicada's Telegram session now — it is logged out at Telegram"
+        static let disconnectHelp = "End Cicada's Telegram session now (it is logged out at Telegram)"
         static let notConnected = "Not connected"
         static let connected = "Connected"
-        static let sessionEnded = "Session ended — connect again to keep reading"
+        static let sessionEnded = "Session ended. Connect again to keep reading"
         // The per-chat consent (ruling 47a amendment, owner 2026-10-28).
         static let consentTitle = "Did they agree?"
         static let consentYes = "They agreed"

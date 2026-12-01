@@ -75,7 +75,7 @@ extension Copy {
         static let disconnectDetail = "Cicada forgets its access; your repository pages stay. To remove the approval "
             + "on GitHub too, open your GitHub applications."
         static let installTitle = "One more step: install Cicada on your GitHub account"
-        static let installWhy = "It lets Cicada read your own repositories — all of them, or the ones you pick — "
+        static let installWhy = "It lets Cicada read your own repositories (all of them, or the ones you pick) "
             + "read-only. Your stars already come in."
         static let install = "Install on GitHub"
         static let installedCheck = "I installed it"
@@ -104,8 +104,8 @@ extension Copy {
         static let projectsTitle = "Projects"
         static let linkToProject = "Link to a project"
         static let linkToProjectHelp = "Say which of your projects this repository is part of."
-        static func suggested(_ name: String) -> String { "\(name) — has its name" }
-        static func sameCheckout(_ name: String) -> String { "\(name) — its checkout" }
+        static func suggested(_ name: String) -> String { "\(name), has its name" }
+        static func sameCheckout(_ name: String) -> String { "\(name), its checkout" }
         static let newProject = "New project from this repository"
         static let unlink = "Unlink"
         static func linked(_ name: String) -> String { "Linked to \(name)." }

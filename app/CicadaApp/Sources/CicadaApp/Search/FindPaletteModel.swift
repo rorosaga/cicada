@@ -279,7 +279,7 @@ final class FindPaletteModel {
         case .unreachable: return "Conversations and beliefs need the Cicada backend. It isn't answering."
         case .failed: return Copy.Reach.searchFailed
         case .done where indexState == "building" || indexState == "unavailable":
-            return "Cicada is still reading your conversations — try again in a moment."
+            return "Cicada is still reading your conversations. Try again in a moment."
         default: return nil
         }
     }

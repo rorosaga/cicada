@@ -121,7 +121,7 @@ def draft_for(row: dict, *, now: datetime) -> EpisodeDraft | None:
                             or None), "pages": int(pages) if pages.isdigit() else None,
               "has_note": bool(review or notes)}
     return EpisodeDraft(
-        title=f"{title} — Goodreads", source_id=f"goodreads:{book_id}", timestamp=f"{when}T12:00:00Z",
+        title=f"{title} (Goodreads)", source_id=f"goodreads:{book_id}", timestamp=f"{when}T12:00:00Z",
         original_date=when, source=books.GOODREADS_ORIGIN, origin=books.GOODREADS_ORIGIN, body=body,
         extra={books.EPISODE_KEY: record}, queue_for_sleep=bool(review or notes), processed_by="index",
         writer="goodreads")

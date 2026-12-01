@@ -333,7 +333,7 @@ def _claim_one(bank):
                         started_by={"kind": "person"})
     reply = mcp_tools.explore_claim(_ctx(bank))
     line = next(l for l in reply.splitlines() if l.startswith("1. "))
-    url = line[3:].split(" — ")[0]
+    url = line[3:].split(": ")[0]
     token = reply.split("lease_token ")[1].split(" ")[0]
     plan = json.loads(next(l for l in reply.splitlines() if l.strip().startswith("plan: ")).strip()[6:])
     return reply, url, token, plan

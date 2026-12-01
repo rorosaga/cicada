@@ -141,9 +141,9 @@ enum RelativeDay {
         }
     }
 
-    /// DR-58 — a row's compact age: "today" · "9d" · "4w" · "4mo"; "—" with no day (its reason is the row's `.help`).
+    /// DR-58 — a row's compact age: "today" · "9d" · "4w" · "4mo"; empty with no day (its reason is the row's `.help`).
     static func compactAge(_ day: ISODay?, today: ISODay) -> String {
-        guard let day else { return "—" }
+        guard let day else { return "" }
         let n = today - day
         if n <= 0 { return "today" }
         if n < 14 { return "\(UsageFormat.count(n))d" }

@@ -5503,7 +5503,7 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker
   facts (the latest) — facts take at most 40, and strong facts past that go on one `facts` line, never dropped —
   then its latest people in the room left; every other link is one line per **family of meaning** (`- asked or
-  learned about: 1,203 pages — latest [[A]], [[B]] … and 1,195 more`), the people who did not fit on a `people`
+  learned about: 1,203 pages, latest [[A]], [[B]] … and 1,195 more`), the people who did not fit on a `people`
   line. Labels are free-form — the real owner page had hundreds of verbs, the commonest three times each, so
   grouping by exact verb left 1,676 of 2,024 lines (2026-10-14). `entity_body.relation_family` reads a label in this
   order: activity when it **starts** with an activity or intent verb ("considered studying at", "planned to move

@@ -91,7 +91,7 @@ SPOKEN: dict[tuple[str, str, str], Case] = {
     ("divergence", "", ""): ({"kind": "divergence", "entity_id": "zed", "entity_name": "Zed Example",
                               "title": "I'm reading something different about Zed Example",
                               "options": ["Keep my statement (Acme Example)", "Update to Initech Example",
-                                          "Both true — different context"]},
+                                          "Both true: different context"]},
                              {"page_fm": PAGE}, "Which is right about Zed Example?",
                              "I'm reading something different about Zed Example"),
     ("normalization", "", ""): ({"kind": "normalization", "entity_id": "zed", "entity_name": "Zed Example",

@@ -158,7 +158,7 @@ struct SleepRoomColumn: View {
         .roomLinkCursor()
         // R-A14 — "Next run —" is a value with a reason; an empty help
         // string renders no tooltip, so a real time carries none.
-        .help(page.nextRunText.hasSuffix("—") ? Copy.nextRunUnknownReason : "")
+        .help(page.nextRunText == Copy.nextRunUnknown ? Copy.nextRunUnknownReason : "")
         .accessibilityHint(Copy.lampHint)
         .popover(isPresented: Binding(get: { room.lampPopover == .whisper },
                                       set: { if !$0 { room.lampPopover = nil } }),

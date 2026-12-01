@@ -166,7 +166,7 @@ def lines(card: Card, *, extra: list[str] | None = None, how: str = 'option_key 
     if (why := why_line(card)) is not None:
         out.append(why)
     if with_record:
-        out.append(f"  Their words already answer it? {_record_call(card, how)} — no need to ask.")
+        out.append(f"  Their words already answer it? {_record_call(card, how)}: no need to ask.")
     return out
 
 

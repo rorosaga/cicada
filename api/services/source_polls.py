@@ -115,7 +115,7 @@ async def scheduled_poll(memory_path: Path | None = None) -> dict[str, Any]:
         if demo_guard.is_demo(memory_path):
             return {"skipped": "the demo memory is open"}
         if write_admission.probe():
-            logger.info("Source polls: Sleep is reading — they wait for the next time")
+            logger.info("Source polls: Sleep is reading: they wait for the next time")
             return {"skipped": "sleep is reading"}
         out[CONNECTORS] = await _poll_connectors(memory_path)
         out[FEEDS] = await _poll_feeds(memory_path)

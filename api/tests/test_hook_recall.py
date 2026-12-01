@@ -274,7 +274,7 @@ def test_the_session_primer_fits_both_harness_caps(bank):
         result = hook_recall.session_primer(bank, harness)
         assert result.reason == "primer" and result.injected == ()
         assert result.text.startswith(recall_text.PRIMER_HEADER)
-        assert "# Cicada — personal memory for this person" in result.text
+        assert "# Cicada: personal memory for this person" in result.text
         assert len(result.text) <= 9_500, "Claude Code caps a hook string at 10,000 chars; Codex at 2,500 tokens"
     assert recall_text.is_injection(hook_recall.session_primer(bank, "codex").text)
 

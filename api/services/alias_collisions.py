@@ -637,7 +637,7 @@ def ask_sync(memory_path: Path, pair: Pair, today: str) -> str | None:
         "entity_id": asked, "entity_name": names[asked], "merge_target_hint": target, "fold_page": True,
         "detected": DETECTED, "title": f"Are {names[asked]} and {names[target]} one thing under two names?",
         "uncertainty_type": f"Possible duplicate of {names[target]}", "suggested_confidence": 0.6,
-        "suggested_classification": f"{(fa.frontmatter or {}).get('type') or 'concept'} — could be the same thing as {names[target]}",
+        "suggested_classification": f"{(fa.frontmatter or {}).get('type') or 'concept'}: could be the same thing as {names[target]}",
     }
     body = ("Why this is asked: each page goes by the other's name, and everything both pages say fits one thing under two "
             "names. Asked, never joined: only your answer joins them.")

@@ -40,7 +40,7 @@ def test_claude_how_names_the_cli_the_mac_and_the_account(monkeypatch):
     assert status.connected
     assert status.how == (
         "Signed in to Claude Code on this machine as `r@example.com`. When Sleep or Ask runs on "
-        "your Claude plan it goes through the `claude` CLI — Cicada never sees your token."
+        "your Claude plan it goes through the `claude` CLI; Cicada never sees your token."
     )
 
 
@@ -64,7 +64,7 @@ def test_codex_how_says_whose_sign_in_and_when_it_runs(monkeypatch):
     status = run(codex_cli.CodexPlanAdapter(runner=fake, snapshot=snap).status())
     assert status.connected
     assert status.how == (
-        "Signed in to ChatGPT with Cicada's own Codex sign-in on this Mac — separate from Codex "
+        "Signed in to ChatGPT with Cicada's own Codex sign-in on this Mac, separate from Codex "
         "in your terminal. When Sleep or Ask runs on your ChatGPT plan it goes through "
         "`codex exec`; Cicada never sees your token."
     )
@@ -89,7 +89,7 @@ def test_ollama_how_names_the_local_endpoint():
     adapter = ollama.OllamaAdapter(settings, fetch_tags=tags)
     status = run(adapter.status())
     assert status.connected
-    assert status.how == f"Local models at `{settings.ollama_base_url}` — free."
+    assert status.how == f"Local models at `{settings.ollama_base_url}` (free)."
 
 
 def test_every_adapter_defines_how_when_connected(monkeypatch, tmp_path):

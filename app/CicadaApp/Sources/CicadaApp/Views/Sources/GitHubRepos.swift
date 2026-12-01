@@ -581,7 +581,7 @@ struct GitHubRepoRow: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help(repo.description.map { "\(repo.fullName) — \($0)" } ?? repo.fullName)
+        .help(repo.description.map { "\(repo.fullName): \($0)" } ?? repo.fullName)
         .contextMenu {
             Button(Copy.GitHub.openOnGitHub) {
                 if let url = URL(string: repo.url), url.host?.lowercased() == "github.com" { NSWorkspace.shared.open(url) }

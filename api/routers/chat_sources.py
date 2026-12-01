@@ -436,7 +436,7 @@ async def put_telegram_settings(req: ChatSettingsUpdate, background: BackgroundT
     if (c.ticked is True or c.history) and not await telegram_account.ACCOUNT.one_to_one(c.id):
         # Decided from Telegram's own peer, never the client's flag (#504 review B4): only a one-to-one chat with a
         # user that Telegram lists to this account can be ticked or read.
-        raise HTTPException(422, "Only a one-to-one Telegram chat with a person can be read — Telegram doesn't list "
+        raise HTTPException(422, "Only a one-to-one Telegram chat with a person can be read. Telegram doesn't list "
                                  "this one as that (connect first if Telegram isn't connected).")
     # Ruling 47a amendment (2026-10-29): Saved Messages — the person's chat with themselves — has no other participant,
     # so their tick is the whole consent; decided from Telegram's own dialog, never the client's word.

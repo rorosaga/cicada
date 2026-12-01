@@ -136,12 +136,12 @@ async def capture_telegram(
             if provisioned:
                 logger.info(
                     f"Auto-provisioned {TELEGRAM_WEBHOOK_SECRET_ENV} and registered it with "
-                    "Telegram's setWebhook — every request from here on is verified."
+                    "Telegram's setWebhook: every request from here on is verified."
                 )
             else:
                 logger.warning(
                     f"POST /capture/telegram has no {TELEGRAM_WEBHOOK_SECRET_ENV} configured, "
-                    f"and auto-provisioning it failed ({detail}) — any caller who can reach "
+                    f"and auto-provisioning it failed ({detail}): any caller who can reach "
                     "this URL can write to memory until a secret_token is registered."
                 )
 
@@ -210,7 +210,7 @@ def _after_write(memory_path, target, req, settings):
     for one that answered ``accepted``: name a demo redirect in the log and queue the awake read."""
     def landed(result) -> None:
         if target is not None and target.redirected_from:
-            logger.info(f"capture: the demo bank is open — saved the {req.harness} session into '{target.name}'")
+            logger.info(f"capture: the demo bank is open: saved the {req.harness} session into '{target.name}'")
         awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                                  hook_event=req.hook_event)
         awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
@@ -478,7 +478,7 @@ async def capture_turn_endpoint(req: TurnCaptureRequest, request: Request,
             raise HTTPException(status_code=409, detail=demo_guard.HOOK_REFUSAL)
         raise HTTPException(status_code=400, detail=result.reason)
     if target.redirected_from:
-        logger.info(f"capture: the demo bank is open — saved the {req.harness} turn into '{target.name}'")
+        logger.info(f"capture: the demo bank is open: saved the {req.harness} turn into '{target.name}'")
     awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                              hook_event=req.hook_event)
     awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251

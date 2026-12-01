@@ -83,7 +83,7 @@ LISTS: dict[str, SubstackList] = {
     # Substack shows a reader the posts they liked in the Likes section of their own profile (not in the inbox).
     "liked": SubstackList(
         "liked", "Liked", "https://substack.com/profile",
-        " — open your profile, then its Likes section (the posts you liked)",
+        " (open your profile, then its Likes section for the posts you liked)",
         "each liked post's link, its title, its author and its publication as the list shows them",
         "{url, title, author, publication}", timedelta(hours=20)),
     "history": SubstackList(
@@ -93,7 +93,7 @@ LISTS: dict[str, SubstackList] = {
     # A list that changes rarely: read once a week.
     "subscriptions": SubstackList(
         "subscriptions", "Subscriptions", "https://substack.com/home",
-        " — open the account menu (top right), then Subscriptions",
+        " (open the account menu at the top right, then Subscriptions)",
         "each publication's name and the link to its home page",
         "{url, name}", timedelta(days=7)),
 }
@@ -300,7 +300,7 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
     if not names:
         return []
     spec = LISTS[names[0]]
-    lines = [f"- The person's Substack {spec.label}: {spec.url}{spec.how} — read {spec.reads}."]
+    lines = [f"- The person's Substack {spec.label}: {spec.url}{spec.how}: read {spec.reads}."]
     tail = (f"Record it with `cicada_record_substack_list(list, outcome, items=[{spec.shape}], via)` (list "
             f"`{spec.key}`)." + (" Add `reached_end=true` when the rows you send are the whole list."
                                  if spec.key in ("saved", "liked") else "")

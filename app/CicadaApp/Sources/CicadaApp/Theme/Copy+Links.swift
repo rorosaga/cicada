@@ -17,7 +17,7 @@ extension Copy {
         static let showAs = "Show as"
         static let saving = "Saving…"
         static let couldNotSave = "Couldn't change how this link shows."
-        static let busy = "Sleep is updating your memory — try again in a moment."
+        static let busy = "Sleep is updating your memory. Try again in a moment."
         static let enlarge = "Enlarge"
 
         static func howItLooked(_ n: Int) -> String { n == 1 ? "How it looked · 1 capture" : "How it looked · \(n) captures" }

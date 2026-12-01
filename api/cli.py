@@ -340,7 +340,7 @@ def _waiting_lines(captures: dict, *, client: bool) -> list[str]:
         lines.append(f"Waiting to be sent to this server: {n} capture{'s' if n != 1 else ''}")
     for host, n in sorted((captures.get("elsewhere") or {}).items()):
         where = f"another server ({host})" if host else "a server this machine no longer names"
-        lines.append(f"Waiting for {where}: {n} capture{'s' if n != 1 else ''} — kept, sent only there")
+        lines.append(f"Waiting for {where}: {n} capture{'s' if n != 1 else ''} (kept, sent only there)")
     return lines
 
 

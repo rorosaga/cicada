@@ -46,9 +46,9 @@ enum FadeWords {
         case ..<1:
             return pace.word
         case 1:
-            return "\(pace.word) — mentioned in a single week"
+            return "\(pace.word): mentioned in a single week"
         default:
-            return "\(pace.word) — mentioned across \(UsageFormat.count(decay.mentionWeeks, locale: locale)) weeks"
+            return "\(pace.word): mentioned across \(UsageFormat.count(decay.mentionWeeks, locale: locale)) weeks"
         }
     }
 

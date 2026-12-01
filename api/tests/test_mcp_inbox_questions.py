@@ -47,8 +47,8 @@ QUESTION_FM = {
 def test_render_question_lists_keyed_options_with_ages(server):
     out = server.render_question(QUESTION_FM, "Conflicting beliefs.", today="2026-08-30")
     assert "Where does Rodrigo work now?" in out
-    assert "a) MongoDB — 6 months ago" in out
-    assert "b) Supahost — 5 days ago" in out
+    assert "a) MongoDB, 6 months ago" in out
+    assert "b) Supahost, 5 days ago" in out
     assert "both) Both are true (different contexts)" in out
     assert "Other / Later" in out
     assert "linkedin.example" in out
@@ -174,9 +174,9 @@ def test_render_question_v2_header_cause_and_recommended(server):
     lines = out.splitlines()
     assert lines[0] == "Where does Rodrigo work now?"
     assert lines[1].strip() == "entity_id=rodrigo · predicate=works-at"
-    assert lines[2].strip().startswith('Cause: “user: Bob Example moved to beta-corp last week.” — from "Parser planning" · claude-code · ')
-    assert "a) MongoDB — 6 months ago" in out and "(Recommended)" not in lines[3 + 0]
-    assert "b) Supahost — 5 days ago (Recommended)" in out
+    assert lines[2].strip().startswith('Cause: “user: Bob Example moved to beta-corp last week.”: from "Parser planning" · claude-code · ')
+    assert "a) MongoDB, 6 months ago" in out and "(Recommended)" not in lines[3 + 0]
+    assert "b) Supahost, 5 days ago (Recommended)" in out
     assert "skip=true" in out
 
 
@@ -213,7 +213,7 @@ def test_check_nudges_renders_decay_as_a_question_with_cause(server, tmp_path, m
     out = server.handle_check_nudges(None)
     assert "Still tracking Alpha Project?" in out
     assert "archive) No, archive it" in out and "(Recommended)" in out and "keep) Yes, keep it" in out
-    assert 'Cause: “user: alpha-project is mostly the parser.” — from "Parser planning"' in out
+    assert 'Cause: “user: alpha-project is mostly the parser.”: from "Parser planning"' in out
     assert 'cicada_resolve_inbox(id="inbox-003", option_key=…)' in out
 
 
@@ -261,14 +261,14 @@ def test_decay_card_never_invites_free_text(server):
     fm = dict(q, kind="decay", entity_id="alpha-project", entity_name="Alpha Project")
     out = server.render_question(fm, "body", today="2026-08-30")
     assert "reply with any other answer" not in out
-    assert "Other / Later — ask to be reminded later; skip=true if unanswered" in out
+    assert "Other / Later: ask to be reminded later; skip=true if unanswered" in out
 
 
 def test_conflict_card_still_prints_both_halves(server):
     """The conflict sentence is byte-identical to v2's — only the gating changed."""
     out = server.render_question(QUESTION_FM, "ctx", today="2026-08-30")
     assert (
-        "Other / Later — reply with any other answer, or ask to be reminded later; "
+        "Other / Later: reply with any other answer, or ask to be reminded later; "
         "skip=true if unanswered"
     ) in out
 
@@ -368,7 +368,7 @@ def test_resolve_inbox_says_sleep_is_busy_on_a_409_not_that_the_backend_is_down(
     import urllib.error
 
     def busy(path: str, payload: dict) -> dict:
-        body = io.BytesIO(json.dumps({"detail": "Sleep is updating your memory — try answering again in a moment."})
+        body = io.BytesIO(json.dumps({"detail": "Sleep is updating your memory. Try answering again in a moment."})
                           .encode())
         raise urllib.error.HTTPError("http://127.0.0.1/inbox", 409, "Conflict", {}, body)
 

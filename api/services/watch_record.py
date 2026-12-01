@@ -273,7 +273,7 @@ def record(
     # the `describes` claim (whose object is the summary) holds a secret.
     summary, scrubbed = episode_scrub.scrub(_one_line(summary))
     if not summary:
-        return {"error": "a summary is required — say what the video covers; nothing was recorded"}
+        return {"error": "a summary is required: say what the video covers; nothing was recorded"}
     clipped = len(summary) > MAX_SUMMARY_CHARS
     summary = summary[:MAX_SUMMARY_CHARS].rstrip()
     kept, dropped = _excerpts(excerpts)

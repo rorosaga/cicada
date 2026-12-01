@@ -413,7 +413,7 @@ enum MachinesStrip {
                 add(Copy.Machines.neverHeard)
             }
         }
-        return [displayName(machine), facts.joined(separator: " · ")].joined(separator: " — ")
+        return [displayName(machine), facts.joined(separator: " · ")].joined(separator: ": ")
     }
 
     // MARK: The detail a click opens

@@ -147,7 +147,7 @@ async def _reapply_authorship(memory_path, folder: dict) -> list[str]:
 # in a minute is the honest answer; asked under the bank's write admission, held through the commit (G183).
 @router.post("/sources/folders", response_model=FolderRecord, dependencies=_DEMO_GATE)
 @write_admission.route(refuse=lambda: SleepWriting(
-    "Cicada is tidying up your memory right now — add the folder again in a minute."))
+    "Cicada is tidying up your memory right now. Add the folder again in a minute."))
 async def register_folder(req: FolderRegisterRequest, settings: Settings = Depends(get_settings)):
     memory_path = settings.memory_path
     device = local_refs.current_device_id()
@@ -234,7 +234,7 @@ async def sync_folder(
     if len(req.files) > folder_source.MAX_BATCH_FILES:
         raise HTTPException(413, f"at most {folder_source.MAX_BATCH_FILES} files per request")
     if sum(len(f.content_b64) for f in req.files) * 3 // 4 > folder_source.MAX_BATCH_BYTES:
-        raise HTTPException(413, "batch too large — send fewer files per request")
+        raise HTTPException(413, "batch too large. Send fewer files per request")
     files = [folder_source.IncomingFile(f.relpath, f.mtime, f.sha256, f.content_b64) for f in req.files]
     out = await run_in_threadpool(folder_source.sync, memory_path, folder, files, req.deleted, preview=preview,
                                   tz_name=req.tz_name)
@@ -319,9 +319,9 @@ async def capture_wispr_flow(req: WisprFlowPayload, settings: Settings = Depends
     memory_path = settings.memory_path
     current = wispr_flow.load_settings(memory_path)
     if not current["enabled"]:
-        raise HTTPException(409, "Wispr Flow is turned off for this memory — switch it on from the Sources page.")
+        raise HTTPException(409, "Wispr Flow is turned off for this memory. Switch it on from the Sources page.")
     if len(req.meetings) > wispr_flow.MAX_MEETINGS or len(req.history or []) > wispr_flow.MAX_HISTORY:
-        raise HTTPException(413, "too many rows in one request — send them in smaller batches")
+        raise HTTPException(413, "too many rows in one request. Send them in smaller batches")
     # `by_alias=False` is load-bearing: `CamelModel` sets `serialize_by_alias=True`, so a bare
     # `model_dump()` returns `deletedMeetingIds`/`deletedNoteIds` and `ingest` (which reads the
     # snake_case keys) would silently never tombstone anything. `test_the_routes` pins it.
@@ -346,7 +346,7 @@ async def sync_calendar_local(req: CalendarLocalSyncRequest, settings: Settings 
     no-change re-read commits nothing."""
     memory_path = settings.memory_path
     if len(req.events) > calendar_local.MAX_EVENTS:
-        raise HTTPException(413, f"at most {calendar_local.MAX_EVENTS} events per sync — send a shorter window")
+        raise HTTPException(413, f"at most {calendar_local.MAX_EVENTS} events per sync. Send a shorter window")
     try:
         out = await run_in_threadpool(calendar_local.sync, memory_path, req.model_dump(by_alias=False),
                                       bank=memory_path.name)
@@ -450,7 +450,7 @@ async def sync_watch_history(req: WatchHistorySyncRequest, settings: Settings = 
     nothing."""
     memory_path = settings.memory_path
     if len(req.visits) > watch_history.MAX_VISITS:
-        raise HTTPException(413, f"at most {watch_history.MAX_VISITS} visits per sync — send them in batches")
+        raise HTTPException(413, f"at most {watch_history.MAX_VISITS} visits per sync. Send them in batches")
     try:
         out = await run_in_threadpool(watch_history.sync_browser, memory_path, req.model_dump(by_alias=False),
                                       bank=memory_path.name)

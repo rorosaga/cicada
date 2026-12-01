@@ -35,10 +35,10 @@ extension Copy {
             }
         }
         static let groupTag = "Group"
-        static let groupHelp = "Everyone's messages are kept as theirs — only yours are your own words."
+        static let groupHelp = "Everyone's messages are kept as theirs, only yours are your own words."
         static let unreadable = "Cicada couldn't read Messages on this Mac."
         static let syncFailed = "Couldn't send the conversation to Cicada."
-        static let tickFirst = "Tick a conversation first — nothing is read until you do."
+        static let tickFirst = "Tick a conversation first. Nothing is read until you do."
         static let reading = "Reading Messages…"
         static func sending(_ n: Int) -> String { n == 1 ? "Sending 1 message…" : "Sending \(n) messages…" }
         static func synced(_ n: Int) -> String { n == 1 ? "Synced 1 message" : "Synced \(n) messages" }
@@ -65,7 +65,7 @@ extension Copy {
         static let markPerson = "This is a person"
         static let markClear = "Let Cicada suggest"
         static let suggestAgents = "Suggest which conversations are AI agents"
-        static let suggestAgentsHelp = "From the conversation's name and how much each side writes — never its words. "
+        static let suggestAgentsHelp = "From the conversation's name and how much each side writes, never its words. "
             + "A suggestion only labels; it never ticks a conversation."
 
         // The bubbles

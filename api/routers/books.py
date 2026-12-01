@@ -276,7 +276,7 @@ async def not_this_book(entity_id: str, settings: Settings = Depends(get_setting
         return out
 
     out = await write_admission.run_admitted(
-        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory — try again in a moment."))
+        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
     if not out["undone"]:
         raise HTTPException(404, "no title match on this page")
     return {"undone": True}
@@ -297,7 +297,7 @@ async def undo_book_status(entity_id: str, req: BookStatusUndo, settings: Settin
         return out
 
     out = await write_admission.run_admitted(
-        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory — try again in a moment."))
+        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
     if out.get("action") != "retracted":
         raise HTTPException(404, "no such status on this page")
     telemetry.record(telemetry.UsageEvent(

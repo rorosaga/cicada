@@ -73,7 +73,7 @@ def status_of(cell: str) -> tuple[str, str | None]:
         _pos, state, mark = hits[0]
         return state, _HINTS.get(mark)
     low = text.strip().lower()
-    if low in ("—", "–", "-") or "merged" in low or "closed" in low:
+    if low in ("\u2014", "–", "-") or "merged" in low or "closed" in low:
         return "dropped", None
     return "open", None
 
@@ -119,7 +119,7 @@ def _section_row(iid: str, heading_rest: str, body: list[str], triage: str | Non
             status_cell = m.group("s")
         else:
             kept.append(line)
-    title = _plain(heading_rest.replace(PAID, "").strip().lstrip("—–:·- ").strip())
+    title = _plain(heading_rest.replace(PAID, "").strip().lstrip("\u2014–:·- ").strip())
     date = _DATE.search(heading_rest)
     return Row(id=iid, title=title, description="\n".join(kept).strip(), status_cell=status_cell.strip(),
                triage=triage, paid=PAID in heading_rest, created=date.group(1) if date else heading_date)
@@ -172,7 +172,7 @@ def parse(text: str, prefix: str = "G") -> list[Row]:
 def _cut(title: str) -> str:
     if len(title) <= backlog.TITLE_CHARS:
         return title
-    cut = title[: backlog.TITLE_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:—–-")
+    cut = title[: backlog.TITLE_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:\u2014–-")
     return f"{cut}…"
 
 
@@ -228,7 +228,7 @@ def _default_backend() -> str:
 
     return runtime_layout.local_backend_url()
 SLEEP_REFUSAL = ("a Sleep cycle is running, and its commit would take these files under its own author; "
-                 "nothing was imported — run it again once the cycle ends")
+                 "nothing was imported; run it again once the cycle ends")
 DEMO_REFUSAL = "that bank is the demo, which holds only made-up examples; nothing was imported"
 
 

@@ -617,7 +617,7 @@ def test_the_list_tool_reports_without_fetching(home, tmp_path, gh):
     skill(home / ".claude/skills", "notes-helper", description="Keeps notes tidy.")
     out = mcp_tools.skills(_ctx(tmp_path, "codex"))
     assert out.startswith(mcp_tools.REFERENCE_HEADER)
-    assert "- notes-helper — Keeps notes tidy." in out and "in Claude Code" in out
+    assert "- notes-helper: Keeps notes tidy." in out and "in Claude Code" in out
     assert gh.seen == []
 
 

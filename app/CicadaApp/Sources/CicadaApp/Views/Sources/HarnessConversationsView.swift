@@ -182,9 +182,9 @@ struct HarnessConversationsView: View {
     private func act(_ outcome: ResumeOutcome) async {
         switch outcome {
         case .launched(let app): store.toast = "Reopening in \(app)…"
-        case .copied(let command): store.toast = "Copied “\(command)” — paste it into any terminal"
+        case .copied(let command): store.toast = "Copied “\(command)”. Paste it into any terminal"
         case .gone:
-            store.toast = "That conversation's transcript is gone — nothing to resume"
+            store.toast = "That conversation's transcript is gone, so there's nothing to resume"
             await load()
         case .failed(let message): store.toast = message
         }

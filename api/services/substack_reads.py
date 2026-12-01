@@ -153,15 +153,15 @@ def render(day: date, rows: list[dict]) -> str:
     undated = sum(1 for r in rows if not r.get("dated"))
     lines = [f"# Read on {PLATFORM_NAME} · {day.strftime('%A')} {day.isoformat()}", "",
              f"{n} post{'s' if n != 1 else ''} from the person's {PLATFORM_NAME} history, recorded by their own agent "
-             "with no model — what was read, not something said or saved."]
+             "with no model: what was read, not something said or saved."]
     if undated:
         lines.append(f"{undated} of them first appeared in the history this day: {PLATFORM_NAME} shows no time for a "
                      "read, so each was read on or before it.")
     lines.append("")
     for r in rows:
         title = r.get("title") or r["url"]
-        by = " — ".join(x for x in (r.get("author"), r.get("publication")) if x)
-        lines.append(f"- {title}{f' — {by}' if by else ''} · {r['url']}")
+        by = ", ".join(x for x in (r.get("author"), r.get("publication")) if x)
+        lines.append(f"- {title}{f': {by}' if by else ''} · {r['url']}")
     return "\n".join(lines)
 
 

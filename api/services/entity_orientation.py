@@ -12,7 +12,7 @@ from datetime import date
 
 from api.services import claims, entity_body, fact_policy, summary_policy
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3  # 3: no em dash (owner 2026-12-01)
 MAX_CONTEXT_CHARS = 24000
 
 
@@ -59,7 +59,8 @@ def prompt(data: dict, *, repair: bool = False) -> str:
 Return JSON {"summary": "..."}. Write one paragraph, 1-3 complete sentences,
 at most 600 characters. Describe the entity and its evidenced role for the owner;
 if its present role is unknown, say so. No source narration, markdown or relative
-time words (currently, now, recently, soon). Use only the supplied evidence.
+time words (currently, now, recently, soon), and no em dash (a comma, colon,
+period or parentheses instead). Use only the supplied evidence.
 Existing prose is unverified background, not proof of a current belief.
 Only current_claims are structurally current; even an open claim about a plan or
 state of mind is dated. Material said more than 90 days before today names its

@@ -28,7 +28,7 @@ enum UsageFormat {
 
     /// Percent for the Codex rate-limit windows.
     static func percent(_ value: Double?) -> String {
-        guard let value else { return "—" }
+        guard let value else { return "Unknown" }
         return "\(Int(value.rounded()))%"
     }
 
@@ -68,7 +68,7 @@ enum UsageFormat {
 
     /// Wall-clock duration from milliseconds — the longest-sleep-run tile.
     static func duration(ms: Double?) -> String {
-        guard let ms else { return "—" }
+        guard let ms else { return "None" }
         let minutes = Int((ms / 60_000).rounded())
         if minutes < 1 { return "<1m" }
         if minutes < 60 { return "\(minutes)m" }
@@ -87,7 +87,7 @@ enum UsageFormat {
     /// number through one door. A formatter that swallows the parameter its
     /// callee accepts is exactly the second door B1 was.
     static func harnessValue(_ value: LooseValue?, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let value else { return "—" }
+        guard let value else { return "Unknown" }
         if let n = value.number {
             return n == n.rounded() ? count(Int(n), locale: locale) : trim(n, digits: 2)
         }

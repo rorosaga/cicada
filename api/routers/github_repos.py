@@ -28,7 +28,7 @@ from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
 _DEMO_GATE = [Depends(refuse_capture_into_demo)]
-BUSY = "Sleep is updating your memory — try again in a moment."
+BUSY = "Sleep is updating your memory. Try again in a moment."
 VIAS = frozenset({"app", "cli"})
 NOT_A_REPO = "That is not a GitHub repository. Name one like owner/name."
 NOT_IN_MEMORY = ("{full} has no page in memory yet. Repositories come in with a GitHub sync: connect GitHub "

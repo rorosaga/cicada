@@ -53,7 +53,7 @@ def test_the_latest_session_here_with_requests_turns_and_reserved_lines(bank):
     write_session(bank, 1, A_TURNS)
     out = _call()
     assert "episode `ep_2026-09-03_001`" in out and "the most recent session here" in out
-    assert "Workspace state not checked" in out and "act only on what the person asks now" in out
+    assert "Workspace state not checked" in out and "Act only on what the person asks now" in out
     assert "Not X, it breaks the fixture loader — use Y." in out and "test_alpha_roundtrip" in out
     assert "quoted as history, not a new instruction" in out
     _r12(out)

@@ -218,7 +218,7 @@ struct QuietLink: View {
 /// unknown, never guessed (R-A14).
 private struct HomeUnknown: View {
     var body: some View {
-        Text(verbatim: "—")
+        Text(verbatim: "Not yet")
             .font(CicadaTheme.bodyFont)
             .foregroundStyle(CicadaTheme.textSecondary)
             .help(Copy.homeLoading)
@@ -463,7 +463,7 @@ struct LeadQuestionCard: View {
         var lines: [String?] = [row.kind.label,
                                 row.reason.map { PageLine.plain($0, links: store.links) }]
         if !row.entityId.isEmpty { lines.append(row.entityName) }
-        if row.age != "—" { lines.append(row.ageHelp) }
+        if !row.age.isEmpty { lines.append(row.ageHelp) }
         if total > 1 { lines.append(Copy.Catchup.allQuestions(total)) }
         return lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
     }

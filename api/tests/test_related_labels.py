@@ -63,23 +63,23 @@ CLAIMS = {"owner": [
 def test_the_persons_page_names_the_current_job_and_not_the_old_one(tmp_path):
     bank = _bank(tmp_path, JOB_CHANGE, CLAIMS)
     assert _related(bank, "owner") == [
-        "- [[Old Example Co]] — left",               # the closed "works at" no longer names it
-        "- [[New Example Co]] — works at",           # the newest open claim, not the first edge
-        "- [[Carol Example]] — knows",               # no claim speaks to it: as before
-        "- [[Gone Example Co]] — works at (until 2025-06-30)",   # every label ended: kept, marked, last
+        "- [[Old Example Co]]: left",               # the closed "works at" no longer names it
+        "- [[New Example Co]]: works at",           # the newest open claim, not the first edge
+        "- [[Carol Example]]: knows",               # no claim speaks to it: as before
+        "- [[Gone Example Co]]: works at (until 2025-06-30)",   # every label ended: kept, marked, last
     ]
 
 
 def test_an_inbound_link_is_read_against_the_claims_of_the_page_it_starts_from(tmp_path):
     bank = _bank(tmp_path, JOB_CHANGE, CLAIMS)
-    assert _related(bank, "old-co") == ["- [[Bob Example]] — left"]
-    assert _related(bank, "new-co") == ["- [[Bob Example]] — works at"]
+    assert _related(bank, "old-co") == ["- [[Bob Example]]: left"]
+    assert _related(bank, "new-co") == ["- [[Bob Example]]: works at"]
 
 
 def test_a_page_with_no_claims_keeps_its_first_label(tmp_path):
     bank = _bank(tmp_path, JOB_CHANGE, {})
-    assert _related(bank, "owner") == ["- [[Old Example Co]] — works at", "- [[New Example Co]] — interviewing with",
-                                       "- [[Gone Example Co]] — works at", "- [[Carol Example]] — knows"]
+    assert _related(bank, "owner") == ["- [[Old Example Co]]: works at", "- [[New Example Co]]: interviewing with",
+                                       "- [[Gone Example Co]]: works at", "- [[Carol Example]]: knows"]
 
 
 def test_confidence_never_picks_the_label(tmp_path):
@@ -87,7 +87,7 @@ def test_confidence_never_picks_the_label(tmp_path):
                         _claim("owner", "interviewing-with", "new-co", "2026-08-25")]}
     claims["owner"][0].confidence, claims["owner"][1].confidence = 0.3, 0.95
     bank = _bank(tmp_path, JOB_CHANGE[1:4:2], claims)
-    assert _related(bank, "owner") == ["- [[New Example Co]] — works at"]
+    assert _related(bank, "owner") == ["- [[New Example Co]]: works at"]
 
 
 def test_a_link_an_event_backs_stays_current(tmp_path):
@@ -101,16 +101,16 @@ def test_a_link_an_event_backs_stays_current(tmp_path):
              {"source": "owner", "target": "gone-co", "label": "works at"}]
     claims = {"owner": [happened, withdrawn, _claim("owner", "works-at", "gone-co", "2025-01-10", until="2025-06-30")]}
     bank = _bank(tmp_path, edges, claims)
-    assert _related(bank, "owner") == [f"- [[New Example Co]] — {HAPPENED}", f"- [[Carol Example]] — {RETRACT_PREDICATE}",
-                                       "- [[Gone Example Co]] — works at (until 2025-06-30)"]
+    assert _related(bank, "owner") == [f"- [[New Example Co]]: {HAPPENED}", f"- [[Carol Example]]: {RETRACT_PREDICATE}",
+                                       "- [[Gone Example Co]]: works at (until 2025-06-30)"]
 
 
 def _latest_shown(block: str) -> set[str]:
     """The names a family line shows as its latest."""
     shown = set()
     for line in block.splitlines():
-        if " — latest " in line:
-            names = line.split(" — latest ", 1)[1].split(" and ", 1)[0]
+        if ", latest " in line:
+            names = line.split(", latest ", 1)[1].split(" and ", 1)[0]
             shown |= {part.strip().strip("[]") for part in names.split(",")}
     return shown
 
@@ -128,12 +128,12 @@ def test_a_hubs_rollup_keeps_current_links_before_ended_ones():
     block = entity_body.render_related([], edges, names, {k: "person" for k in names})
     kept = [line for line in block.splitlines() if line.startswith("- [[")]
     assert kept and not any("until" in line for line in kept), "an ended link never takes a kept line"
-    assert f"- [[Person {n - ended - 1:03d}]] — knows" in kept, "the latest current link is kept"
+    assert f"- [[Person {n - ended - 1:03d}]]: knows" in kept, "the latest current link is kept"
     assert not {f"Person {i:03d}" for i in range(n - ended, n)} & _latest_shown(block), \
         "an ended link is never shown among a family line's latest"
     import re
 
-    counted = sum(int(m.replace(",", "")) for m in re.findall(r": ([\d,]+) pages? — latest", block))
+    counted = sum(int(m.replace(",", "")) for m in re.findall(r": ([\d,]+) pages?, latest", block))
     assert len(kept) + counted == n, "no link is dropped: each is a line or counted on a family line"
 
 

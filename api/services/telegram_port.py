@@ -310,7 +310,7 @@ class TelethonPort:  # pragma: no cover — the real network adapter; every call
         except errors.SessionPasswordNeededError as exc:
             raise PasswordNeeded("This account has two-step verification: enter its password.") from exc
         except (errors.PhoneCodeInvalidError, errors.PhoneCodeExpiredError) as exc:
-            raise CodeInvalid("That code didn't work — ask Telegram for a new one.") from exc
+            raise CodeInvalid("That code didn't work. Ask Telegram for a new one.") from exc
 
     async def sign_in_password(self, password: str) -> None:
         from telethon import errors

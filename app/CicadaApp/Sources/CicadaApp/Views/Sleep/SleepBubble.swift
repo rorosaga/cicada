@@ -50,6 +50,6 @@ func sleepBubbleText(_ state: BookwormState, _ ctx: BubbleContext) -> String {
             return "It's been \(Int(h / 24)) days. I'm behind."
         }
         return pick(["Overdue. Wake me when you can.", "\(n) to read and no night off in sight."])
-    case .error: return "Last night didn't go well — see below."
+    case .error: return "Last night didn't go well. See below."
     }
 }

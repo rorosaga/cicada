@@ -177,7 +177,7 @@ struct WikiArticle: Sendable, Equatable {
         let refs = LinkGrammar.links(in: text)
         guard refs.count == 1, let ref = refs.first, ref.block, LinkGrammar.drawn(ref).isBlock else { return nil }
         let rest = (text as NSString).substring(from: ref.range.location + ref.range.length)
-        let note = rest.drop { " \t—–-".contains($0) }.trimmingCharacters(in: .whitespaces)
+        let note = rest.drop { " \t\u{2014}–-".contains($0) }.trimmingCharacters(in: .whitespaces)
         return (ref, note.isEmpty ? nil : note)
     }
 

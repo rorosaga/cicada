@@ -190,7 +190,7 @@ def connect_agents(found: Found, ui: Ui, run: Callable) -> list[str]:
         # a Codex wired before the AGENTS.md block gets only that step (the backend lists only what is missing).
         if not agent.get("installed") or not steps:
             continue
-        ui.say(f"\n[bold]{agent.get('id')}[/bold] — these commands connect it to Cicada:")
+        ui.say(f"\n[bold]{agent.get('id')}[/bold]: these commands connect it to Cicada:")
         for step in steps:
             ui.say(f"  $ {step.get('display') or shlex.join(step.get('argv') or [])}")
         if not ui.interactive or not ui.confirm(f"Run them for {agent.get('id')}?"):

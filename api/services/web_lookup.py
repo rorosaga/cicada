@@ -81,7 +81,7 @@ SYSTEM_PROMPT = (
     "points to a different thing: a paper, book, film, series, song, quote, method, standard, product, event or "
     "organisation that the results name outright is a sure answer, even when the notes say little.\n"
     "Answer {\"sure\": false} when the results are about different things that share the name and the notes do not "
-    "say which one the person meant (usual for a small local place — a restaurant, a shop, a clinic — searched by its "
+    "say which one the person meant (usual for a small local place (a restaurant, a shop, a clinic) searched by its "
     "name alone), when the results do not answer the question, or when the subject could be a private person or "
     "someone's own file or project.\n"
     "Reply with one JSON object and nothing else: {\"sure\": true, \"option_key\": <the key of the option that is "
@@ -1090,7 +1090,7 @@ async def sweep(memory_path: Path, settings, *, dry_run: bool = True, limit: int
         logger.info(f"Web sweep{' (dry run)' if dry_run else ''}: {out.get('looked_up', 0)} looked up, "
                     f"{out.get('settled', 0) or out.get('would_settle', 0)} "
                     f"{'would settle' if dry_run else 'settled'}"
-                    + (f" — stopped ({out['stopped']})" if out.get("stopped") else ""))
+                    + (f"; stopped ({out['stopped']})" if out.get("stopped") else ""))
 
 
 async def _refresh_state_admitted(memory_path: Path, settings) -> None:

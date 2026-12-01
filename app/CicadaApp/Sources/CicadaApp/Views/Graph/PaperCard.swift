@@ -50,7 +50,7 @@ enum PaperCardText {
         return "Context (from \(from), as of \(asOf))"
     }
 
-    static let agentOnly = "Found by an agent's research sweep — not cited in your own notes."
+    static let agentOnly = "Found by an agent's research sweep, not cited in your own notes."
     static let noWhy = "Nothing you wrote cites this paper right now."
 
     /// The empty context line, true in every case (L final review, finding 6).

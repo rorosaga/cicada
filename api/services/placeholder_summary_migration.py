@@ -34,7 +34,7 @@ from loguru import logger
 from api.services import entity_body, git_service, markdown_parser
 from api.services.claims import MalformedClaimsBlockError, parse_claims, strip_claims_block, write_claims
 
-PLACEHOLDER_RE = re.compile(r"^.+ — created via agentic write\.$")
+PLACEHOLDER_RE = re.compile(r"^.+ \u2014 created via agentic write\.$")
 _MARKER = ".placeholder_summaries_v1"
 TRIGGER = "maintenance/placeholder_summary"
 
@@ -53,7 +53,7 @@ def rewrite_placeholder_summaries(memory_path) -> int:
                 if _rewrite_one(path):
                     written.append(path)
             except Exception as e:
-                logger.error(f"Placeholder summary for {path.name} FAILED — will retry on next start: {e}")
+                logger.error(f"Placeholder summary for {path.name} FAILED, will retry on next start: {e}")
                 failed = True
         if written:
             try:
@@ -69,7 +69,7 @@ def rewrite_placeholder_summaries(memory_path) -> int:
         return len(written)
     except Exception as e:
         # Never raises (the bank_migrations contract): no marker, next start retries.
-        logger.error(f"Placeholder-summary rewrite FAILED — will retry on next start: {e}")
+        logger.error(f"Placeholder-summary rewrite FAILED, will retry on next start: {e}")
         return 0
 
 

@@ -156,7 +156,7 @@ _SOURCED_REF = "https://example.com/dana-example/team"
 # fixed, small set of literal templates over a fixed entity rotation is what
 # keeps this deterministic (R7) without hand-typing 40 unique paragraphs.
 _EPISODE_SENTENCES = [
-    "Spent the afternoon pairing on {a} with {b} — {c} kept coming up as the thing to fix next.",
+    "Spent the afternoon pairing on {a} with {b}: {c} kept coming up as the thing to fix next.",
     "Quick sync about {a}: {b} is blocking progress, so we talked through using {c} instead.",
     "{a} and {b} were the whole conversation today, with {c} left as the open question.",
     "Caught up on {a}. {b} is going well; still deciding whether {c} is worth adopting.",
@@ -767,7 +767,7 @@ _SCENARIO_PAGES = (
 # (key, offset, origin, session, hour UTC, user line, assistant line, turns sidecar?, processed?)
 _SCENARIO_EPISODES = (
     ("S1", -70, "claude-code", "ses_demo_rover_01", 9,
-     "Started the Rover Arm Project today: a small arm that picks parts off a tray.", "Noted — a new project.", True, True),
+     "Started the Rover Arm Project today: a small arm that picks parts off a tray.", "Noted: a new project.", True, True),
     ("S2", -63, "claude-code", "ses_demo_rover_01", 10,
      "Plan for the Rover Arm Project: arm assembled by {m42}, first grasp by {m14}, the Pick And Place Demo "
      "by {p12} and the lab showcase by {p40}.", "Four dates noted.", True, True),

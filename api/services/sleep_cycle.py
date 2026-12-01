@@ -403,11 +403,11 @@ def _cycle_cancelled() -> "_StageOutcome":
     _state.cancelled_at_monotonic = time.monotonic()
     _state.cancel_requested = False
     _state.progress = (
-        f"Cancelled — stopped cleanly before any writes; "
+        f"Cancelled: stopped cleanly before any writes; "
         f"{_state.episodes_queued} episode(s) remain queued for the next cycle"
     )
     logger.info(
-        f"Sleep cycle {_state.cycle_id} cancelled before Stage 5 — "
+        f"Sleep cycle {_state.cycle_id} cancelled before Stage 5, "
         f"nothing written, queue untouched"
     )
     return _StageOutcome()
@@ -587,7 +587,7 @@ def _link_summarizer():
 
     if network_allowed():
         return default_summarize
-    logger.info("Stage 5.57: page read skipped — CICADA_ALLOW_CONNECTOR_FETCH is off (reuse still runs)")
+    logger.info("Stage 5.57: page read skipped, CICADA_ALLOW_CONNECTOR_FETCH is off (reuse still runs)")
     return None
 
 
@@ -652,7 +652,7 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
         fetch_ok = needs_llm and network_allowed()
         if needs_llm and not fetch_ok:
             logger.info(
-                "Link backfill: page fetch skipped — CICADA_ALLOW_CONNECTOR_FETCH is off "
+                "Link backfill: page fetch skipped, CICADA_ALLOW_CONNECTOR_FETCH is off "
                 "(reuse + recon still run)"
             )
         # Final review H1: the tail runs after the cycle's own `sleep:<id>`
@@ -948,7 +948,7 @@ def _requeue_note(requeued: int, breaker: str | None) -> str:
     but hid the one fact that mattered (wait for the reset)."""
     if not requeued:
         return ""
-    return f" — {requeued} episode(s) requeued ({breaker or 're-run to continue'})"
+    return f", {requeued} episode(s) requeued ({breaker or 're-run to continue'})"
 
 
 def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
@@ -979,16 +979,16 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
         plan = engine_select.PLAN_NAMES.get(engine)
         if plan is None:
             return f"Stopped cleanly, {n} episode(s) left queued. {breaker}"
-        return f"{plan} throttled — stopped cleanly, {n} episode(s) left queued. ({breaker})"
+        return f"{plan} throttled: stopped cleanly, {n} episode(s) left queued. ({breaker})"
     if engine == "claude-cli":
         return (
-            "Stage 1 extracted nothing — every episode failed on the Claude Code engine. "
+            "Stage 1 extracted nothing: every episode failed on the Claude Code engine. "
             "Run `claude auth status` to check the plan is signed in. "
             "The queue is intact; trigger Sleep again once it is."
         )
     if engine == "codex-cli":
         return (
-            "Stage 1 extracted nothing — every episode failed on the ChatGPT plan engine. "
+            "Stage 1 extracted nothing: every episode failed on the ChatGPT plan engine. "
             "Check ChatGPT is still signed in on Settings → Intelligence → Plans & keys. "
             "The queue is intact; trigger Sleep again once it is."
         )
@@ -997,13 +997,13 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
 
         spec = cli_engines.BY_LABEL[engine]
         return (
-            f"Stage 1 extracted nothing — every episode failed on {spec.name}. "
+            f"Stage 1 extracted nothing: every episode failed on {spec.name}. "
             f"Check it is still signed in (`{spec.sign_in}`). "
             "The queue is intact; trigger Sleep again once it is."
         )
     if engine == "ollama":
         return (
-            "Stage 1 extracted nothing — every episode failed on the local Ollama engine. "
+            "Stage 1 extracted nothing: every episode failed on the local Ollama engine. "
             "Check the Ollama server is running and the model is pulled. "
             "The queue is intact for retry."
         )
@@ -1032,9 +1032,9 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
             msg += " Or pick another engine in Settings → Intelligence."
         return msg
     if nothing_chosen:
-        return "Stage 1 extracted nothing — no engine chosen — pick one in Settings → Intelligence."
+        return "Stage 1 extracted nothing: no engine chosen. Pick one in Settings → Intelligence."
     return (
-        "Stage 1 extracted nothing — every episode failed on the API engine "
+        "Stage 1 extracted nothing: every episode failed on the API engine "
         "(check the model id, and that the key still has credit). "
         "Queue left intact for retry."
     )
@@ -1139,14 +1139,14 @@ async def _expire_claims_safely(memory_path: Path) -> None:
     if not report.paths:
         return
     if not (memory_path / ".git").exists():
-        logger.info(f"Claim expiry: {len(report.claims)} fact(s) closed (no git — not committed)")
+        logger.info(f"Claim expiry: {len(report.claims)} fact(s) closed (no git, not committed)")
         return
     try:
         async with _lock:
             await git_service.commit_paths(memory_path, claim_expiry.commit_message(report, today), report.paths)
         logger.info(f"Claim expiry: {len(report.claims)} fact(s) reached their stated end")
     except Exception as exc:
-        logger.warning(f"Claim expiry commit failed — restoring {len(report.paths)} page(s): "
+        logger.warning(f"Claim expiry commit failed, restoring {len(report.paths)} page(s): "
                        f"{type(exc).__name__}: {exc}")
         await asyncio.to_thread(claim_expiry.restore, memory_path, report.paths)
 
@@ -1180,7 +1180,7 @@ async def _propose_followups_safely(memory_path: Path) -> None:
             await git_service.commit_paths(memory_path, followups.commit_message(report, today), paths)
         logger.info(f"Follow-ups: {len(report.written)} asked, {len(report.removed)} cleared")
     except Exception as exc:
-        logger.warning(f"Follow-ups commit failed — undoing: {type(exc).__name__}: {exc}")
+        logger.warning(f"Follow-ups commit failed, undoing: {type(exc).__name__}: {exc}")
         await asyncio.to_thread(followups.restore, memory_path, report)
 
 
@@ -1393,7 +1393,7 @@ async def _arrival_join_safely(memory_path: Path, settings: Settings, *, user_tr
                             memory_path, arrival_birth.commit_message(born.page, born.paths, decision, date.today()), born.paths)
                     joined += 1
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning(f"Arrival birth commit failed — undoing: {type(exc).__name__}")
+                    logger.warning(f"Arrival birth commit failed, undoing: {type(exc).__name__}")
                     await asyncio.to_thread(arrival_birth.restore, memory_path, born.paths)
                 continue
             applied = await asyncio.to_thread(arrival_join_write.apply_join, memory_path, decision, skip=skip)
@@ -1405,7 +1405,7 @@ async def _arrival_join_safely(memory_path: Path, settings: Settings, *, user_tr
                         memory_path, arrival_join_write.commit_message(applied.page, decision, date.today()), [applied.path])
                 joined += 1
             except Exception as exc:  # noqa: BLE001
-                logger.warning(f"Arrival join commit failed — undoing: {type(exc).__name__}")
+                logger.warning(f"Arrival join commit failed, undoing: {type(exc).__name__}")
                 await asyncio.to_thread(arrival_join_write.restore, memory_path, applied.path)
     if report.looked or report.skipped:
         logger.info(f"Arrival join: {report.looked} first-name page(s) or held name(s) with a namesake, {report.candidates} to the "
@@ -1484,7 +1484,7 @@ async def _catchup_questions_safely(memory_path: Path) -> None:
                 await git_service.commit_paths(memory_path, message(report), report.written)
             logger.info(f"Catch-up questions: {len(report.written)} asked")
         except Exception as exc:
-            logger.warning(f"Catch-up questions commit failed — undoing: {type(exc).__name__}: {exc}")
+            logger.warning(f"Catch-up questions commit failed, undoing: {type(exc).__name__}: {exc}")
             await asyncio.to_thread(undo, memory_path, report)
 
 
@@ -1514,7 +1514,7 @@ async def _link_sources_safely(memory_path: Path) -> None:
                 memory_path, source_links.commit_message(report, date.today()), report.paths)
         logger.info(f"Source links: {report.linked} source(s) linked to their own page")
     except Exception as exc:
-        logger.warning(f"Source links commit failed — undoing: {type(exc).__name__}: {exc}")
+        logger.warning(f"Source links commit failed, undoing: {type(exc).__name__}: {exc}")
         await asyncio.to_thread(source_links.restore, memory_path, report)
 
 
@@ -1547,7 +1547,7 @@ async def _rematch_linkedin_safely(memory_path: Path) -> None:
                                            report.paths)
         logger.info(f"LinkedIn rematch: {len(report.paths)} page(s) enriched")   # counts only — never a name
     except Exception as exc:
-        logger.warning(f"LinkedIn rematch commit failed — undoing: {type(exc).__name__}")
+        logger.warning(f"LinkedIn rematch commit failed, undoing: {type(exc).__name__}")
         await asyncio.to_thread(linkedin_people.restore, memory_path, report)
 
 
@@ -1581,7 +1581,7 @@ async def _rematch_follows_safely(memory_path: Path) -> None:
                                            report.paths)
         logger.info(f"Follows rematch: {len(report.paths)} page(s) enriched")   # counts only — never a name
     except Exception as exc:
-        logger.warning(f"Follows rematch commit failed — undoing: {type(exc).__name__}")
+        logger.warning(f"Follows rematch commit failed, undoing: {type(exc).__name__}")
         await asyncio.to_thread(follows_people.restore, memory_path, report)
 
 
@@ -1615,7 +1615,7 @@ async def _rematch_contacts_safely(memory_path: Path) -> None:
                                            report.paths)
         logger.info(f"Contacts rematch: {len(report.paths)} page(s) enriched")   # counts only — never a name
     except Exception as exc:
-        logger.warning(f"Contacts rematch commit failed — undoing: {type(exc).__name__}")
+        logger.warning(f"Contacts rematch commit failed, undoing: {type(exc).__name__}")
         await asyncio.to_thread(contacts_local.restore, memory_path, report)
 
 
@@ -1638,7 +1638,7 @@ async def _where_to_check_safely(memory_path: Path) -> None:
     try:
         await asyncio.to_thread(source_proposals.propose, memory_path, skip, report)
     except Exception as exc:
-        logger.warning(f"Where to check failed — undoing {len(report.paths)} file(s): {type(exc).__name__}")
+        logger.warning(f"Where to check failed, undoing {len(report.paths)} file(s): {type(exc).__name__}")
         await asyncio.to_thread(source_proposals.restore, memory_path, report)
         return
     if not report.paths or not (memory_path / ".git").exists():
@@ -1650,7 +1650,7 @@ async def _where_to_check_safely(memory_path: Path) -> None:
         # counts only — never a ref, a name or a page
         logger.info(f"Where to check: {report.adopted} adopted, {report.proposed} held on {report.pages} page(s)")
     except Exception as exc:
-        logger.warning(f"Where to check commit failed — undoing: {type(exc).__name__}")
+        logger.warning(f"Where to check commit failed, undoing: {type(exc).__name__}")
         await asyncio.to_thread(source_proposals.restore, memory_path, report)
 
 
@@ -1686,7 +1686,7 @@ async def _site_sources_safely(memory_path: Path) -> None:
         await site_sources.verify(memory_path, budget=site_sources.TAIL_BUDGET, skip=skip, report=report)
     except Exception as exc:
         # A page written before the failure must not ride the next `git add -A` writer's commit (the G85 smear).
-        logger.warning(f"Site check failed — undoing {len(report.paths)} page(s): {type(exc).__name__}: {exc}")
+        logger.warning(f"Site check failed, undoing {len(report.paths)} page(s): {type(exc).__name__}: {exc}")
         await asyncio.to_thread(site_sources.restore, memory_path, report)
         return
     logger.info(f"Site check: {report.counts}")   # counts only — never a host, a page or a reason
@@ -1697,7 +1697,7 @@ async def _site_sources_safely(memory_path: Path) -> None:
             await git_service.commit_paths(
                 memory_path, site_sources.commit_message(report, date.today()), report.paths)
     except Exception as exc:
-        logger.warning(f"Site check commit failed — undoing: {type(exc).__name__}: {exc}")
+        logger.warning(f"Site check commit failed, undoing: {type(exc).__name__}: {exc}")
         await asyncio.to_thread(site_sources.restore, memory_path, report)
         return
     if report.counts.get("org_proposal"):
@@ -1729,7 +1729,7 @@ async def _source_refresh_safely(memory_path: Path) -> None:
     try:
         await source_refresh.run_tail(memory_path, skip=skip, report=report)
     except Exception as exc:
-        logger.warning(f"Source refresh failed — undoing {len(report.paths)} file(s): {type(exc).__name__}: {exc}")
+        logger.warning(f"Source refresh failed, undoing {len(report.paths)} file(s): {type(exc).__name__}: {exc}")
         await asyncio.to_thread(source_refresh.restore, memory_path, report)
         return
     logger.info(f"Source refresh: {report.counts}")   # counts only — never a host, a page or a value
@@ -1740,7 +1740,7 @@ async def _source_refresh_safely(memory_path: Path) -> None:
             await git_service.commit_paths(
                 memory_path, source_refresh.commit_message(report, date.today()), report.paths)
     except Exception as exc:
-        logger.warning(f"Source refresh commit failed — undoing: {type(exc).__name__}: {exc}")
+        logger.warning(f"Source refresh commit failed, undoing: {type(exc).__name__}: {exc}")
         await asyncio.to_thread(source_refresh.restore, memory_path, report)
 
 
@@ -1772,7 +1772,7 @@ async def _web_check_safely(memory_path: Path, settings: Settings, *, user_trigg
         with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
             await web_lookup.run_tail(memory_path, settings, user_triggered=user_triggered, skip=skip, report=report)
     except Exception as exc:
-        logger.warning(f"Web check failed — undoing {report.settled} settle(s): {type(exc).__name__}: {exc}")
+        logger.warning(f"Web check failed, undoing {report.settled} settle(s): {type(exc).__name__}: {exc}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
         return
     finally:
@@ -1792,7 +1792,7 @@ async def _web_check_safely(memory_path: Path, settings: Settings, *, user_trigg
             await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
     except Exception as exc:
         # Never left dangling for a later `git add -A` to commit under the wrong author (the G85 smear): undone.
-        logger.warning(f"Web check commit failed — undoing {report.settled} settle(s): {type(exc).__name__}")
+        logger.warning(f"Web check commit failed, undoing {report.settled} settle(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
@@ -1821,7 +1821,7 @@ async def _web_context_safely(memory_path: Path, settings: Settings, *, user_tri
         with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
             await web_context.run_tail(memory_path, settings, user_triggered=user_triggered, skip=skip, report=report)
     except Exception as exc:
-        logger.warning(f"Web context failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"Web context failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
         return
     finally:
@@ -1830,7 +1830,7 @@ async def _web_context_safely(memory_path: Path, settings: Settings, *, user_tri
     # Counts and enums only — never a name, a query, a link or a fact.
     logger.info(f"Web context: {report.looked_up} looked up, {report.written} page(s) written, "
                 f"{report.wikidata} public-test request(s), skipped {report.skipped}"
-                + (f" — {report.words or report.reason}" if report.reason else ""))
+                + (f", {report.words or report.reason}" if report.reason else ""))
     if not report.paths or not (memory_path / ".git").exists():
         return
     message = web_settle.commit_message("Web context", report.lines,
@@ -1839,7 +1839,7 @@ async def _web_context_safely(memory_path: Path, settings: Settings, *, user_tri
         async with _lock:
             await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
     except Exception as exc:
-        logger.warning(f"Web context commit failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"Web context commit failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
@@ -1867,7 +1867,7 @@ async def _in_short_safely(memory_path: Path, settings: Settings, *, user_trigge
         with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
             await in_short.run_tail(memory_path, settings, user_triggered=user_triggered, skip=skip, report=report)
     except Exception as exc:
-        logger.warning(f"In short failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"In short failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
         return
     finally:
@@ -1884,7 +1884,7 @@ async def _in_short_safely(memory_path: Path, settings: Settings, *, user_trigge
         async with _lock:
             await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
     except Exception as exc:
-        logger.warning(f"In short commit failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"In short commit failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
@@ -1913,7 +1913,7 @@ async def _media_read_safely(memory_path: Path, settings: Settings, *, user_trig
         with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
             await media_read.run_tail(memory_path, settings, user_triggered=user_triggered, skip=skip, report=report)
     except Exception as exc:
-        logger.warning(f"Recording notes failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"Recording notes failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
         return
     finally:
@@ -1930,7 +1930,7 @@ async def _media_read_safely(memory_path: Path, settings: Settings, *, user_trig
         async with _lock:
             await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
     except Exception as exc:
-        logger.warning(f"Recording notes commit failed — undoing {report.written} page(s): {type(exc).__name__}")
+        logger.warning(f"Recording notes commit failed, undoing {report.written} page(s): {type(exc).__name__}")
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
@@ -1949,7 +1949,7 @@ async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: li
     _state.inbox_settled = report.settled
     if report.settled or report.read or report.judged:
         logger.info(f"Inbox tending: {report.settled} settled, {report.read} read in conversations, "
-                    f"{report.judged} duplicate pair(s) judged" + (f" — stopped ({report.stopped})"
+                    f"{report.judged} duplicate pair(s) judged" + (f", stopped ({report.stopped})"
                                                                    if report.stopped else ""))
 
 
@@ -2290,7 +2290,7 @@ async def _index_without_model_safely(memory_path: Path, *, tail_only: bool = Fa
                     chunk)
         except Exception as exc:
             rest = [p for c in chunks[n - 1:] for p in c]
-            logger.warning(f"Indexing commit failed — restoring {len(rest)} file(s): {type(exc).__name__}: {exc}")
+            logger.warning(f"Indexing commit failed, restoring {len(rest)} file(s): {type(exc).__name__}: {exc}")
             await asyncio.to_thread(history_index.restore, memory_path, rest)
             return
 
@@ -2326,7 +2326,7 @@ async def _return_unread_saves_safely(memory_path: Path, ids: list[str]) -> None
                     memory_path, history_index.commit_message(chunk, today, part=n, parts=len(chunks)), chunk)
         except Exception as exc:  # noqa: BLE001
             rest = [p for c in chunks[n - 1:] for p in c]
-            logger.warning(f"Returning saves to the pile failed to commit — restoring {len(rest)} file(s): {type(exc).__name__}")
+            logger.warning(f"Returning saves to the pile failed to commit, restoring {len(rest)} file(s): {type(exc).__name__}")
             await asyncio.to_thread(history_index.restore, memory_path, rest)
             return
 
@@ -2354,7 +2354,7 @@ async def _heal_connector_text_safely(memory_path: Path, skip: frozenset[str], h
                     memory_path, connector_text.commit_message(chunk, today, part=n, parts=len(chunks)), chunk)
         except Exception as exc:  # noqa: BLE001
             rest = [p for c in chunks[n - 1:] for p in c]
-            logger.warning(f"Connector text commit failed — restoring {len(rest)} file(s): {type(exc).__name__}")
+            logger.warning(f"Connector text commit failed, restoring {len(rest)} file(s): {type(exc).__name__}")
             await asyncio.to_thread(history_index.restore, memory_path, rest)
             return
 
@@ -2486,7 +2486,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
         if _state.cycle_id == cycle_id and _state.status == "running":
             _state.status = "idle"
             _state.writing = False
-        logger.info("Sleep: not started — this computer's memory is moving to another computer")
+        logger.info("Sleep: not started, this computer's memory is moving to another computer")
         return
 
     # Sleep control (Devin PR #27 round 1, finding 2): if `reserve_cycle`
@@ -2510,7 +2510,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
         # what it sees running and waits out admission, so a run must never start behind it: let go at once.
         _state.status = "idle"
         _state.writing = False
-        logger.info("Sleep: not started — this computer's memory is moving to another computer")
+        logger.info("Sleep: not started, this computer's memory is moving to another computer")
         return
     _state.started_at = datetime.now().isoformat()
     _state.started_monotonic = time.monotonic()
@@ -2796,7 +2796,7 @@ def _apply_drain_stop(ds: "sleep_drain.DrainState", stop: "sleep_drain.DrainStop
     carry the diagnostic error of a failed cycle."""
     ds.stop = stop
     ds.finished = False
-    where = (f"Stopped after batch {ds.committed_batches} of {ds.batches} — "
+    where = (f"Stopped after batch {ds.committed_batches} of {ds.batches}. "
              if ds.committed_batches else "")
     if stop.reason in ("plan_limit", "reserve") or stop.transient:
         _state.error = None
@@ -2809,7 +2809,7 @@ def _apply_drain_stop(ds: "sleep_drain.DrainState", stop: "sleep_drain.DrainStop
         _state.cancelled_at_monotonic = time.monotonic()
         _state.cancel_requested = False
         _state.progress = (
-            f"Cancelled — {ds.filed} of {ds.frozen} filed; the rest stay queued for the next Consolidate"
+            f"Cancelled: {ds.filed} of {ds.frozen} filed; the rest stay queued for the next Consolidate"
         )
     else:
         message = stop.sentence or "Sleep stopped"
@@ -2922,7 +2922,7 @@ async def _drain(
     if not remaining:
         if continue_from:
             _drop_paused_record(memory_path)   # a Continue with nothing left ends the run
-        logger.info("No unprocessed episodes found — skipping")
+        logger.info("No unprocessed episodes found, skipping")
         _state.progress = "No unprocessed episodes"
         return _StageOutcome()
 
@@ -3097,7 +3097,7 @@ async def _drain(
         if getattr(settings, "memory_path", pinned) != pinned:
             stop = sleep_drain.DrainStop(
                 "bank_switched",
-                f"The memory bank changed — stopped after batch {ds.committed_batches} of {ds.batches}; "
+                f"The memory bank changed, stopped after batch {ds.committed_batches} of {ds.batches}; "
                 "what was already filed stays filed.")
             break
         waiting_map = await asyncio.to_thread(sleep_progress.unprocessed_ids, memory_path)
@@ -3291,10 +3291,10 @@ async def _drain(
         requeue_note = _requeue_note(ds.requeued, None)
         warn = f" (with warnings: {_state.index_warning})" if _state.index_warning else ""
         _state.progress = (
-            f"Completed — {ds.filed} episode(s) filed in {ds.committed_batches} batch(es)"
+            f"Completed: {ds.filed} episode(s) filed in {ds.committed_batches} batch(es)"
             f"{requeue_note}{warn}"
         )
-        logger.success(f"Drain {ds.drain_id} completed — {ds.filed} episodes filed in {ds.committed_batches} batch(es)")
+        logger.success(f"Drain {ds.drain_id} completed, {ds.filed} episodes filed in {ds.committed_batches} batch(es)")
     ds.active = False
     ds.ended_mono = time.monotonic()
     _settle_run_record(ds, memory_path, stop, engine_lbl, settings)
@@ -3703,7 +3703,7 @@ async def _run_stages(
     # version Sleep read (git's), read where it changed, its spans moved and what only the removed text said closed.
     revisions = await asyncio.to_thread(episode_revision.attach, memory_path, episodes) if episodes else {}
     if not episodes and not decay_only:
-        logger.info("No unprocessed episodes found — skipping")
+        logger.info("No unprocessed episodes found, skipping")
         _state.progress = "No unprocessed episodes"
         return _StageOutcome()
 
@@ -3727,7 +3727,7 @@ async def _run_stages(
             episodes = episodes[:cap]
             logger.warning(
                 f"Episode cap reached: processing {cap} of {total_unprocessed} "
-                f"queued episodes this cycle — the remaining "
+                f"queued episodes this cycle, the remaining "
                 f"{total_unprocessed - cap} stay queued for the next cycle"
             )
         else:
@@ -3768,7 +3768,7 @@ async def _run_stages(
         from api.services import cycle_usage
         await cycle_usage.begin_codex(cycle_id)
     logger.info(
-        f"Sleep cycle {cycle_id} started — engine: {_state.last_engine}, "
+        f"Sleep cycle {cycle_id} started, engine: {_state.last_engine}, "
         f"model: {engine_select.author_model(settings)}"
     )
 
@@ -3791,7 +3791,7 @@ async def _run_stages(
         # Ruling 2026-10-19: Auto found no plan and no local model, and an API key reads only when the person chose
         # it — so nothing is read and nothing is spent. Stopped before Stage 1, said in words, the queue intact.
         detail = str(settings.no_engine_reason)
-        logger.error(f"Sleep cycle {cycle_id} stopped before Stage 1 — no engine")
+        logger.error(f"Sleep cycle {cycle_id} stopped before Stage 1, no engine")
         _state.engine_detail = engine_why
         _state.error = detail
         _state.progress = f"Failed: {detail}"
@@ -3800,7 +3800,7 @@ async def _run_stages(
         ok, detail = await _probe_engine_cheaply(settings)
         _state.engine_detail = detail
         if not ok:
-            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1 — {detail}")
+            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1: {detail}")
             _state.error = detail
             _state.progress = f"Failed: {detail}"
             return _StageOutcome(stop=sleep_drain.DrainStop("engine", detail))
@@ -3816,7 +3816,7 @@ async def _run_stages(
         ok, detail, default_model = await codex_engine.preflight()
         _state.engine_detail = detail
         if not ok:
-            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1 — {detail}")
+            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1: {detail}")
             _state.error = detail
             _state.progress = f"Failed: {detail}"
             from api.services import plan_limits
@@ -3830,7 +3830,7 @@ async def _run_stages(
         if default_model and not (getattr(settings, "codex_model", "") or "").strip():
             settings = settings.model_copy(update={"codex_model": default_model})
             # The "started" line above logged before this was known.
-            logger.info(f"Sleep cycle {cycle_id} — ChatGPT plan default model: {default_model}")
+            logger.info(f"Sleep cycle {cycle_id}, ChatGPT plan default model: {default_model}")
         if guard is not None:
             # The reserve line, read from the snapshot this pre-flight already took (no second probe).
             guard.observe_snapshot(codex_engine.last_snapshot())
@@ -3854,13 +3854,13 @@ async def _run_stages(
         # pre-flight's own line; a refusal says only what fixes it.
         _state.engine_detail = engine_select.run_detail(engine_why, detail) if ok else detail
         if not ok:
-            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1 — {detail}")
+            logger.error(f"Sleep cycle {cycle_id} aborted before Stage 1: {detail}")
             _state.error = detail
             _state.progress = f"Failed: {detail}"
             return _StageOutcome(stop=sleep_drain.DrainStop("engine", detail))
         if fill_model:
             settings = settings.model_copy(update={"cli_engine_model": fill_model})
-            logger.info(f"Sleep cycle {cycle_id} — {spec.name} model: {fill_model}")
+            logger.info(f"Sleep cycle {cycle_id}, {spec.name} model: {fill_model}")
 
     # Stage 1: Entity & Relationship Extraction
     _say(f"Stage 1/5: Extracting entities from {len(episodes)} episodes...")
@@ -4366,7 +4366,7 @@ async def _run_stages(
     _state.decay_nudges_refreshed = decay_budget.refreshed
     if decay_budget.deferred or decay_budget.refreshed:
         logger.info(
-            f"Stage 5: decay questions — {decay_budget.written} opened, "
+            f"Stage 5: decay questions: {decay_budget.written} opened, "
             f"{decay_budget.refreshed} refreshed (already open), "
             f"{len(decay_budget.deferred)} deferred by the cap of {decay_budget.cap}"
         )
@@ -4410,7 +4410,7 @@ async def _run_stages(
                 memory_path, settings, revisions_read, closed=claim_result.get("revision_closed") or {},
                 days=revision_prose.revised_days(episodes))
             if prose_report.calls or prose_report.rows_moved:
-                logger.info(f"Stage 5.58: revised conversations — {revision_prose.summary(prose_report)}")
+                logger.info(f"Stage 5.58: revised conversations, {revision_prose.summary(prose_report)}")
         except Exception as e:  # noqa: BLE001 - prose correction never costs the cycle
             logger.warning(f"Stage 5.58 revision prose failed: {type(e).__name__}")
 
@@ -4517,7 +4517,7 @@ async def _run_stages(
     if requeued:
         logger.warning(
             f"Marked {_state.episodes_processed} episodes processed; {requeued} "
-            f"failed extraction and remain queued — re-run Sleep to continue"
+            f"failed extraction and remain queued; re-run Sleep to continue"
         )
     else:
         logger.info(f"Marked {_state.episodes_processed} episodes as processed")
@@ -4626,7 +4626,7 @@ async def _run_stages(
     # convention `requeue_note` above already uses — so a capped cycle never
     # reads as a complete pass over the whole queue.
     cap_note = (
-        f" — episode cap reached: {_state.episodes_total} of "
+        f", episode cap reached: {_state.episodes_total} of "
         f"{_state.episodes_queued} processed, "
         f"{_state.episodes_queued - _state.episodes_total} more queued for the next cycle"
         if batch is None and _state.episodes_queued > _state.episodes_total else ""
@@ -4639,7 +4639,7 @@ async def _run_stages(
     cancel_note = ""
     if _state.cancel_requested:
         if batch is None:
-            cancel_note = " — cancel requested after writes began; this cycle finished its commit safely"
+            cancel_note = ", cancel requested after writes began; this cycle finished its commit safely"
             _state.cancel_requested = False
         elif not batch.keep_cancel:
             # The drain's last batch: nothing is left to stop.
@@ -4648,13 +4648,13 @@ async def _run_stages(
     if _state.index_warning:
         _say(f"Completed with warnings: {_state.index_warning}{requeue_note}{cap_note}{cancel_note}")
         logger.warning(
-            f"Sleep cycle {cycle_id} completed with warnings — "
+            f"Sleep cycle {cycle_id} completed with warnings, "
             f"{len(changes)} changes committed; {_state.index_warning}{requeue_note}{cap_note}{cancel_note}"
         )
     else:
         _say(f"Completed{requeue_note}{cap_note}{cancel_note}")
         logger.success(
-            f"Sleep cycle {cycle_id} completed — {len(changes)} changes committed"
+            f"Sleep cycle {cycle_id} completed, {len(changes)} changes committed"
             f"{requeue_note}{cap_note}{cancel_note}"
         )
     _state.stage = 5
@@ -4943,7 +4943,7 @@ def _mark_episodes_processed(episodes: list[dict]) -> int:
                 continue
             selected = ep.get("revision")
             if selected is not None and episode_ids.body_revision(parsed.body) != selected:
-                logger.info(f"_mark_episodes_processed: {ep['id']} changed while Sleep read it — left queued")
+                logger.info(f"_mark_episodes_processed: {ep['id']} changed while Sleep read it, left queued")
                 continue
             parsed.frontmatter["processed"] = True
             parsed.frontmatter["processed_by"] = "sleep"
@@ -4972,7 +4972,7 @@ def _collect_session_ids(episodes: list[dict]) -> list[str]:
     ids = sorted(seen)
     if len(ids) > git_service.MAX_SESSION_TRAILERS:
         logger.warning(
-            f"{len(ids)} conversations in one cycle — recording the first "
+            f"{len(ids)} conversations in one cycle, recording the first "
             f"{git_service.MAX_SESSION_TRAILERS} as Cicada-Session trailers; "
             "GET /conversations/recent stays complete"
         )
@@ -5197,7 +5197,7 @@ async def _finalize(
                 committed = True
             except Exception as exc:
                 logger.warning(
-                    f"G85 decay-only commit failed — folding its {len(stageable)} "
+                    f"G85 decay-only commit failed, folding its {len(stageable)} "
                     f"change(s) into the main commit instead of losing the whole "
                     f"cycle: {type(exc).__name__}: {exc}"
                 )
@@ -5227,7 +5227,7 @@ async def _finalize(
                     )
         except Exception as exc:
             logger.warning(
-                f"G53 state split failed — folding _state.md into the main commit: "
+                f"G53 state split failed, folding _state.md into the main commit: "
                 f"{type(exc).__name__}: {exc}"
             )
 

@@ -22,7 +22,7 @@ TITLE_LIMIT = 120
 # the time, then an optional separator before the title. A time anywhere else
 # on the line ("at 3:15 we…") never matches — that is prose, not a chapter.
 _LINE = re.compile(
-    r"^\s*(?:[-*•]\s*)?[(\[]?(?P<t>(?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*(?:[-–—:|]\s*)?(?P<title>\S.*?)\s*$"
+    r"^\s*(?:[-*•]\s*)?[(\[]?(?P<t>(?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*(?:[-–\u2014:|]\s*)?(?P<title>\S.*?)\s*$"
 )
 
 

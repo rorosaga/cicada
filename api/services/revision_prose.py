@@ -792,7 +792,7 @@ async def run(memory_path: Path, settings, revisions: dict, *, closed: dict[str,
 
 
 def summary(report: Report) -> str:
-    return (f"{report.calls} call(s); {report.pages} page(s) corrected — {report.rewritten} passage(s) rewritten, "
+    return (f"{report.calls} call(s); {report.pages} page(s) corrected: {report.rewritten} passage(s) rewritten, "
             f"{report.removed} removed, {report.history} History line(s); {report.proposals} question(s) for "
             f"passages the person or an agent wrote; {report.rows_moved} provenance row(s) moved; "
             f"{report.refused} answer(s) refused by the rails {dict(sorted(report.refused_why.items()))}, "

@@ -101,7 +101,7 @@ _EXCLUDE_HEADER = "# Cicada: derived, rebuildable artifacts - never versioned (G
 
 _BANK_GITIGNORE = "\n".join(
     (
-        "# Derived, rebuildable from the markdown — never versioned (G99).",
+        "# Derived, rebuildable from the markdown, never versioned (G99).",
         *DERIVED_ARTIFACTS,
         "",
     )

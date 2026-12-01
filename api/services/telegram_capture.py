@@ -60,7 +60,7 @@ _COMMAND_RE = re.compile(r"^/(save|note|remind)(?:@\w+)?\b\s*", re.IGNORECASE)
 # reminder yet — a real one is an inbox item with `remind_after`, which is a
 # feature with its own backlog row, not something to half-build here — so the
 # bot must never answer as if it had.
-REMIND_ACK = "Saved as a note — reminders aren't scheduled yet."
+REMIND_ACK = "Saved as a note. Reminders aren't scheduled yet."
 
 # Protocols for the injectable writers. Both take a keyword-only
 # `captured_at` (aware-UTC ISO from the message's own `date`, or None when
@@ -95,7 +95,7 @@ def extract_reason(text: str, urls: list[str]) -> str | None:
     for url in urls:
         body = body.replace(url, " ")
     body = re.sub(r"\s+", " ", body).strip()
-    body = body.lstrip("-–—:;,. ").strip()
+    body = body.lstrip("-–\u2014:;,. ").strip()
     return body or None
 
 
@@ -258,7 +258,7 @@ async def ingest_telegram_update(
                 # L3 (final review): a reason on a repeat save still gets
                 # written (see _default_save_url) — the ACK must say so
                 # rather than implying the reason was silently dropped.
-                ack = "Already saved — note updated." if reason else "Already saved."
+                ack = "Already saved; note updated." if reason else "Already saved."
             elif reason:
                 ack = f"Saved with note: {reason}"
             else:
@@ -355,7 +355,7 @@ def _write_saved_because_claim(
     if result.get("action") in {"error", "ambiguous_subject", "corrupt_claims_block"}:
         logger.warning(
             f"saved-because claim not written for {media_entity_id}: "
-            f"{result.get('action')} — {result.get('error')}"
+            f"{result.get('action')}: {result.get('error')}"
         )
 
 

@@ -48,7 +48,7 @@ def scripted(first: dict | list, second: dict | list | None = None, calls: list 
         which = 1 if "Be a skeptic" in prompt else 0
         if calls is not None:
             calls.append(prompt)
-        letters = {name: letter for letter, name in re.findall(r"^([A-F])\. (.+?) — ", prompt, re.M)}
+        letters = {name: letter for letter, name in re.findall(r"^([A-F])\. (.+?)(?: \u2014|:) ", prompt, re.M)}
         script = reads[which]
         if not isinstance(script, dict):
             return script
@@ -236,7 +236,7 @@ def test_a_page_named_two_turns_earlier_is_read_with_the_turns_before_it_and_lan
     assert report.landed == 1
     first, second = prompts
     assert "[1] user: Quick update on Cedarloop." in first and "[3] user: The nightly importer rejects" in first
-    assert "A. Cedarloop — Cedarloop is something the person works on." in first
+    assert "A. Cedarloop: Cedarloop is something the person works on." in first
     assert "Be a skeptic" in second and "Be a skeptic" not in first, "the second reading is told to doubt"
     assert "Candidates" in second
     (c,) = _page_claims(bank, "cedarloop")

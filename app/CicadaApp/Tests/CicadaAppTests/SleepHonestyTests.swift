@@ -74,7 +74,7 @@ final class SleepHonestyTests: XCTestCase {
     /// Unknown is a dash (R-A14) — except after-import, whose rule is a sentence.
     func test_nextRunSentence_unknownDateIsADashOrTheImportRule() {
         XCTAssertEqual(nextRunSentence(ScheduleConfig(mode: "interval", hour: 3, minute: 0), nextSleepAt: nil,
-                                       locale: posix, timeZone: utc), "Next run —")
+                                       locale: posix, timeZone: utc), Copy.nextRunUnknown)
         XCTAssertEqual(nextRunSentence(ScheduleConfig(mode: "after_import", hour: 3, minute: 0), nextSleepAt: nil,
                                        locale: posix, timeZone: utc), "Next run after the next import")
     }

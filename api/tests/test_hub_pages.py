@@ -311,8 +311,8 @@ def test_recall_detail_answers_with_the_prose_first_and_every_claim_stays_reacha
     pattern = re.compile(r'cicada_recall_detail\(entity_id="owner-example", start=(\d+)\)')
     for _ in range(200):
         part = str(mcp_tools.recall_detail(_ctx(memory), OWNER, start=start))
-        seen += part.rpartition("\n— lines ")[0]
-        match = pattern.search(part.rpartition("\n— lines ")[2])
+        seen += part.rpartition("\n(lines ")[0]
+        match = pattern.search(part.rpartition("\n(lines ")[2])
         if match is None:
             break
         start = int(match.group(1))

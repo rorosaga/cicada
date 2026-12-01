@@ -111,7 +111,7 @@ def test_a_session_in_the_repository_is_activity_and_the_status_says_active(tmp_
     text = project_text.render(tl, state, memory_path=memory, today=TODAY, raw=True, can_note=False,
                                can_detail=False)
     head = text.splitlines()[0]
-    assert head.startswith("Alpha Project — active · last activity today (2026-10-23), a session in its repository")
+    assert head.startswith("Alpha Project: active · last activity today (2026-10-23), a session in its repository")
     assert "planned" not in head and "0 of 1 milestones done" in head
     # The list reads the same activity (R-PJB19).
     row = next(r for r in project_timeline.list_projects(memory, tz_name=TZ).projects if r.id == "alpha-project")

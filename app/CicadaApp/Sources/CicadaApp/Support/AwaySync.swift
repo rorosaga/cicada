@@ -392,12 +392,12 @@ enum AwaySyncWords {
         if c.isReading {
             let names = list(c.labels(AwaySyncReader.reading), locale)
             main = Copy.AwaySync.syncing(names, machine: machine)
-            main += c.newCount > 0 ? " — \(Copy.AwaySync.newSoFar(c.newCount, locale))" : "…"
+            main += c.newCount > 0 ? ": \(Copy.AwaySync.newSoFar(c.newCount, locale))" : "…"
         } else {
             let names = list(c.labels(AwaySyncReader.done), locale)
             main = Copy.AwaySync.synced(names, machine: machine)
-            main += c.newCount > 0 ? " — \(Copy.AwaySync.new(c.newCount, locale))"
-                : (names.isEmpty ? "." : " — \(Copy.AwaySync.nothingNew)")
+            main += c.newCount > 0 ? ": \(Copy.AwaySync.new(c.newCount, locale))"
+                : (names.isEmpty ? "." : ": \(Copy.AwaySync.nothingNew)")
         }
         if let arrived = c.arrived, arrived > 0 {
             // "while you were away" is this machine's; another machine's app was closed, not the person away.

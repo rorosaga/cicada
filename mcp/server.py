@@ -126,7 +126,7 @@ def _warn_if_transcript_missing() -> None:
     path = Path.home() / ".claude" / "projects" / slug / f"{SESSION.session_id}.jsonl"
     if not path.is_file():
         print(
-            f"cicada-mcp: no transcript found for session {SESSION.session_id} — "
+            f"cicada-mcp: no transcript found for session {SESSION.session_id}: "
             "episodes still group by conversation, but Resume may not work",
             file=sys.stderr,
         )
@@ -1493,7 +1493,7 @@ def main():
 #: (R12, `test_mcp_prompts`).
 CATCH_UP_TEXT = (
     "Let's catch Cicada up. Call cicada_check_nudges with mode=\"catchup\" and ask me its questions one at a time, "
-    "in your own words, each with the reason it gives — never read them out as a list. Make it a conversation, not "
+    "in your own words, each with the reason it gives, never read them out as a list. Make it a conversation, not "
     "a quiz: follow up when my answer opens something, say a question another way if I'm unsure, and move to a "
     "related one when my answer touches it. Record each answer with cicada_resolve_inbox, passing my exact words as "
     "quote; if I let one pass, skip it; save anything new I mention with cicada_save_episode. When I want more, call "

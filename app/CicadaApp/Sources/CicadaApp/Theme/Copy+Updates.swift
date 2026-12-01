@@ -24,7 +24,7 @@ extension Copy {
 
         // The one status line, by state.
         static let checking = "Checking for updates…"
-        static func upToDate(checked ago: String) -> String { "Cicada is up to date — checked \(ago)." }
+        static func upToDate(checked ago: String) -> String { "Cicada is up to date, checked \(ago)." }
         static func available(_ version: String) -> String { "Version \(version) is available." }
         static func downloading(_ version: String, percent: Int) -> String {
             "Downloading version \(version)… \(percent)%"

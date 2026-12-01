@@ -54,7 +54,7 @@ extension Copy {
         static func typesShown(_ on: Int, of all: Int) -> String { "\(UsageFormat.count(on)) of \(UsageFormat.count(all))" }
         static func labelCount(_ n: Int) -> String { n == 1 ? "1 label" : "\(UsageFormat.count(n)) labels" }
         static func labelsOn(_ n: Int) -> String { "\(UsageFormat.count(n)) on" }
-        static func moreLabels(_ n: Int) -> String { "\(UsageFormat.count(n)) more — search to narrow" }
+        static func moreLabels(_ n: Int) -> String { "\(UsageFormat.count(n)) more, search to narrow" }
         static func noEntityMatch(_ q: String) -> String { "No entity matches “\(q)”." }
         static func entityRow(type: String, name: String, open: Bool) -> String {
             open ? "Open: \(type), \(name)" : "\(type), \(name)"

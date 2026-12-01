@@ -435,9 +435,9 @@ final class UpdateServiceTests: XCTestCase {
         let en = Locale(identifier: "en_US")
         XCTAssertNil(Copy.Updates.statusLine(.idle, now: now))
         XCTAssertEqual(Copy.Updates.statusLine(.upToDate(checkedAt: now.addingTimeInterval(-7200)), now: now, locale: en),
-                       "Cicada is up to date — checked 2 hours ago.")
+                       "Cicada is up to date, checked 2 hours ago.")
         XCTAssertEqual(Copy.Updates.statusLine(.upToDate(checkedAt: now.addingTimeInterval(-5)), now: now, locale: en),
-                       "Cicada is up to date — checked now.")
+                       "Cicada is up to date, checked now.")
         XCTAssertEqual(Copy.Updates.statusLine(.ready(Self.manifest), now: now),
                        "Version 0.3.1 is ready. It installs when you quit Cicada.")
         XCTAssertEqual(Copy.Updates.statusLine(.downloading(Self.manifest, progress: 0.426), now: now),

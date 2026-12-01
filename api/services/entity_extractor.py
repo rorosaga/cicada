@@ -74,16 +74,16 @@ Output valid JSON with this exact structure:
 
 The entity body is rendered as ordered markdown sections: ## Summary, ## Key Facts,
 ## History, ## Links, ## Open Questions. The fields above map directly onto those
-sections. ## Related is generated from `relationships` — do NOT emit a related field.
+sections. ## Related is generated from `relationships`; do NOT emit a related field.
 
 WHAT A PAGE IS FOR: each entity becomes a wiki article about the thing AS IT FIGURES IN THE USER'S
-LIFE — what it is, what it is to them (they built it, use it, work with them, are deciding about it,
+LIFE: what it is, what it is to them (they built it, use it, work with them, are deciding about it,
 visited it), where it stands, and the facts worth remembering, once each. The article is written from
 what you extract here, so its length follows yours: a thing the user worked through at length deserves
 every fact the conversation established, a passing mention one or two. Every line must earn its place:
 if the user would never ask about it months later, leave it out.
 
-SUMMARY (## Summary) — one paragraph, at most 600 characters:
+SUMMARY (## Summary): one paragraph, at most 600 characters:
 - What it is, then what it is to the user and where it stands in this conversation.
 - skill: 1 sentence, written as an instruction. person, tool, concept, location, directory: 1-2
   sentences. project, company: 2-3 sentences.
@@ -91,15 +91,15 @@ SUMMARY (## Summary) — one paragraph, at most 600 characters:
 - A sentence about something other than the entity names it ("is applying to [[<event>]]; its form
   was filled in on …"), never "the form", "the event" or "it" left for the sentence before to explain.
 
-KEY FACTS (## Key Facts) — facts about the thing worth remembering:
+KEY FACTS (## Key Facts): facts about the thing worth remembering:
 - First the user's relation to it: what they built, chose, use it for, decided, plan, think of it.
 - Then durable facts about the thing that this conversation established: roles, components the
   user relies on, dates-as-facts, identifiers, quantities, prices, versions the user chose,
   locations, affiliations, contact handles.
 - Every fact stands alone: it is read without the facts around it, on a page that may hold thousands.
-  Name what it is about — "the [[<event>]] application form", never "the application form",
-  "the event", "the trip" or "it" when the thing has a name — on whichever entity it sits, the user's
-  own included.
+  Name what it is about, "the [[<event>]] application form", never "the application form",
+  "the event", "the trip" or "it" when the thing has a name (on whichever entity it sits, the user's
+  own included).
 - Write each fact about the thing, not about the conversation: never "the assistant suggested /
   said / recommended / explained …", "was described as …", "was mentioned / discussed in a
   conversation", "the user asked about …".
@@ -116,19 +116,19 @@ KEY FACTS (## Key Facts) — facts about the thing worth remembering:
   never taking part: write what the text says ("<user> coached <person> for <event>", "<user>'s application essay
   was about <event>"), or "mentioned". An assistant's summary or memory note compresses: read it for what it states,
   never for what its shorthand could imply.
-- An act the assistant did itself in the user's tools — filled in a form, drafted, booked, uploaded,
-  sent — is the assistant's: write it with the assistant's name as the note before the conversation
+- An act the assistant did itself in the user's tools (filled in a form, drafted, booked, uploaded,
+  sent) is the assistant's: write it with the assistant's name as the note before the conversation
   gives it ("[[<agent>]] filled in the [[<event>]] application form on <date>"), never as the
   user's, and never as "the assistant". A step it left to the user (submit, send, pay, confirm) is not
   done: say so on the thing it belongs to ("the request to join had not been sent as of <date>"), add
   an open question there ("Has <user> sent the [[<event>]] request to join?"), and give that
   thing a status value (VALUES).
-- Leave out implementation trivia of a single debugging or how-to session — an artifact or file
-  name, an action or package version, an error message, a command, a line of code — unless the user
+- Leave out implementation trivia of a single debugging or how-to session (an artifact or file
+  name, an action or package version, an error message, a command, a line of code) unless the user
   said it matters beyond that session.
 - One fact per bullet, said once: never restate the summary, and never two bullets that say the
   same thing in different words.
-- No fixed number: as many facts as the conversation establishes about the thing — the decisions and
+- No fixed number: as many facts as the conversation establishes about the thing: the decisions and
   their reasons, what was tried and how it went, the parts, people and numbers involved. A minor thing
   may have one or none. Never pad.
 
@@ -149,41 +149,41 @@ OPEN QUESTIONS (## Open Questions):
 - Capture unresolved points the user or system still needs to settle about this entity
   (an unconfirmed identity, an undecided choice, a missing date). Leave empty if none.
 
-DECAY CLASS (optional, per entity) — how fast THIS PAGE should fade if the person stops mentioning the
+DECAY CLASS (optional, per entity): how fast THIS PAGE should fade if the person stops mentioning the
 entity. The class belongs to the entity, never to a fact about it: a fact in motion (a new role, a move, a
 promotion, a status, a price) is written as a fact or a value on the page and is closed when it changes; it
 never makes the person, company, place or tool itself volatile.
-- volatile: the entity is itself short-lived and stops mattering once it is over — an event, a trip, a race,
-  an application, an errand, a decision still being made, something the person is trying for a week. Never a
+- volatile: the entity is itself short-lived and stops mattering once it is over (an event, a trip, a race,
+  an application, an errand, a decision still being made, something the person is trying for a week). Never a
   person, a company or a project, and never because a fact about it is changing: a parent who is changing
   jobs, a client in a busy quarter, a neighbour who is about to move are not volatile.
 - durable: a stable preference, a skill, a language, a city, or a long-lived concept that rarely moves.
-- active: everything else — the default, and the right class for the people in the person's life, the
+- active: everything else: the default, and the right class for the people in the person's life, the
   companies they work for or with, the projects they are working on and the tools they use. Omit the field
   when unsure.
 - NEVER EVERGREEN a belief here: "evergreen" is reserved for ingested artifacts
-  (bookmarks, saved media) and the user — an extraction may only propose
+  (bookmarks, saved media) and the user; an extraction may only propose
   durable|active|volatile.
 
-WEBSITE (optional, company, tool or project ONLY) — the entity's own official site:
+WEBSITE (optional, company, tool or project ONLY): the entity's own official site:
 - Emit it ONLY when the transcript states it, or you are certain it is that entity's own site.
 - An origin URL only ("https://example.com"): never a profile, an article, a repository host or a social page.
 - Omit it when unsure. A guess is worse than nothing: it is checked against the site itself and removed when wrong.
 
-APPLICATION (optional, per entity) — only on a SPECIFIC event, program, hackathon, fellowship, course or job
-opening the user acted on in this conversation: applied to it, registered or signed up for it, filled in its form —
+APPLICATION (optional, per entity): only on a SPECIFIC event, program, hackathon, fellowship, course or job
+opening the user acted on in this conversation: applied to it, registered or signed up for it, filled in its form,
 or the assistant did one of those for them in their tools ("by": "assistant").
-- status: where it stands at the end of the conversation — drafted, filled (form filled in, not sent), sent,
+- status: where it stands at the end of the conversation, drafted, filled (form filled in, not sent), sent,
   registered, accepted, rejected, attended.
 - The entity is the event or program itself (its own name), never the user, and never the place it is held or who
   runs it: "I signed up for a <workshop> at the <venue>" is "<user> signed up for <workshop>" and "<workshop> held at
-  <venue>" — never "<user> signed up for <venue>". Its facts — the form, the dates, the
-  status, what is left to do — go on it, not on the user's own entity; the user keeps only the relationship
+  <venue>", never "<user> signed up for <venue>". Its facts (the form, the dates, the
+  status, what is left to do) go on it, not on the user's own entity; the user keeps only the relationship
   ("<user> applied to <event>").
 - Never for a bookmark, a link saved for later, a thing only mentioned or considered, or an assistant only
   explaining how to apply. Omit the field otherwise.
 
-READING STATUS (optional, per entity) — only on a SPECIFIC book, named by its title, when the USER'S OWN line, read in
+READING STATUS (optional, per entity): only on a SPECIFIC book, named by its title, when the USER'S OWN line, read in
 the context of the conversation, says where THEY stand with it now:
 - status: reading (they started it or are in it), finished (they read it to the end), want (they mean to read it),
   not_started (they have it and say they have not begun).
@@ -195,7 +195,7 @@ the context of the conversation, says where THEY stand with it now:
   the film or series of the name, a book they are writing, and anything only the assistant said. This field is the
   only place for it: no value for it in values[]. Unsure? Omit it.
 
-ASK PERSON (optional, per entity) — a question goes to the person's inbox and costs their attention, so it has to earn
+ASK PERSON (optional, per entity): a question goes to the person's inbox and costs their attention, so it has to earn
 it. Set ask_person only when both of these hold, and write the stake itself in one short clause, in plain words ("the
 lease depends on him"), never that you do not know who this is:
 - Only they can answer: the conversation leaves open who or what this is to them, who holds it or where it stands, and no
@@ -212,8 +212,8 @@ TIME (every conversation is written up as of its own date):
 - A note before the conversation gives the date it took place and today's date. Write what it says as of the
   conversation's date, never as of today.
 - When the note says the conversation is older than 90 days, every statement that can change (a role, a status,
-  a plan, a current focus, an intention) names its month and year — "In February 2025, the user was considering …"
-  — and is never presented as current.
+  a plan, a current focus, an intention) names its month and year ("In February 2025, the user was considering …")
+  and is never presented as current.
 - Plans, intentions and states of mind ("considering", "planning", "interested in", "wants", "hopes") always name
   the month and year they were stated, whatever the conversation's age.
 - Never write words that only make sense relative to when the page is read: "currently", "now", "recently",
@@ -225,13 +225,13 @@ TIME (every conversation is written up as of its own date):
   of the conversation, and one never replaces the other.
 - history_entries: the date the event happened when it is stated, otherwise the conversation's date.
 
-VALUES (values[]) — a value of something about an entity that a later conversation can replace with a new one:
+VALUES (values[]): a value of something about an entity that a later conversation can replace with a new one:
 a count ("korean restaurants tried": "4"), a time, score or personal best ("charity 5k personal best": "25:50"),
-a price or amount, a size, a version or plan in use, a current status — an application, booking, order or
+a price or amount, a size, a version or plan in use, a current status, an application, booking, order or
 message the conversation leaves part-done included ("application status": "form filled in, not sent"), so a
 later conversation's "sent" or "accepted" replaces it. One entry per value the conversation
 states as true at the time; when it states two for the same thing, the later one.
-- attribute: the thing measured, in plain lowercase words, without the entity's name and without the value — the
+- attribute: the thing measured, in plain lowercase words, without the entity's name and without the value: the
   words someone would use for it again next time ("personal best 5k time", not "new record set last spring").
 - value: as stated, with its unit ("25:50", "4", "$1,200 a month"). Never a guess, never a list (several things
   held at once are relationships), never the date something happened (that is history).
@@ -242,12 +242,12 @@ states as true at the time; when it states two for the same thing, the later one
 - A CHANGED VALUE IS THE NEW VALUE. "I lowered my goal to 1:45", "we're at 120 users now", "it moved to the 12th":
   one values[] entry with the new value, never only a relationship like "lowered" or "changed".
 - PLANS AND DECISIONS ARE VALUES TOO (G148, 2026-11-23). What the user decided or plans for something they are doing
-  — which option, how long, how much, whether — is a value on that thing, so a later change replaces it: "taper
+  (which option, how long, how much, whether) is a value on that thing, so a later change replaces it: "taper
   length": "ten days", "carb loading": "planned", "approach": "Python rewrite in TypeScript". A suggestion the user
   declined is not their value; the decision they took instead is.
 - A SCHEDULED DATE IS A VALUE: when something is set for a day ahead ("my review is in two weeks", "the move is on the
   12th"), write it as "<what> date": "YYYY-MM-DD", resolved from the conversation's date as TIME says, on the thing
-  scheduled. When the day is unclear, write the month and year ("2026-12") — never a guess.
+  scheduled. When the day is unclear, write the month and year ("2026-12"), never a guess.
 - STANDING FACTS ARE VALUES TOO (2026-11-23). What a person is or has that holds until it changes, and a later
   conversation could confirm or replace, is a value on whoever it is about, though it links to no other entity: a diet,
   an allergy, a first language, a condition they manage, a rule they live by, a job title ("job title": "<title> at
@@ -272,9 +272,9 @@ EXTRACTION GUIDELINES:
   same way every time they are named.
 - A detail of the assistant's answer is not an entity: a function or variable in a code example, a
   command, a library, tool or place the assistant only suggested or listed. Extract it only when the
-  user engaged with it — used it, asked about it by name, chose it, built it, went there.
+  user engaged with it: used it, asked about it by name, chose it, built it, went there.
 - ATTACHMENTS ARE NOT THE USER'S WORDS. A turn written `attachment [<file name>]:` (its lines quoted
-  with "> ") is the text of a document the user shared — a CV, contract, paper, article. Never
+  with "> ") is the text of a document the user shared (a CV, contract, paper, article). Never
   attribute a document's contents to the user (no "user works at / lives in / is ..." taken from a
   CV or contract), and do not create a page for a person or company that appears only inside a
   document unless the conversation itself discusses them.
@@ -288,55 +288,55 @@ EXTRACTION GUIDELINES:
   reference that only makes sense inside this conversation ("the database", "this project", "my app",
   "the new format"), and never the name of a part, product, dataset, file format or version of the
   entity, nor of the larger thing it belongs to, its maker or an alternative to it ("<product>" is
-  not an alias of "<product> Desktop") — that is a different thing. Leave empty if there is only one name.
+  not an alias of "<product> Desktop"). That is a different thing. Leave empty if there is only one name.
 - Use wikilinks `[[Entity Name]]` inside summary and key_facts to reference other entities.
-  Do NOT fabricate links bullets — those come only from real URLs in the source.
+  Do NOT fabricate links bullets: those come only from real URLs in the source.
 - Entity types must be exactly one of: person, project, company, concept, tool, skill, location, directory.
 - A language's built-in or a single function or method (len(), asyncio.gather) is no entity: at most a key_fact on its language or library.
 - DUE-DATES ARE NOT ENTITIES. Do NOT create a standalone entity for a deadline or a bare date.
   When something is due by a date, attach it as a relationship whose source is the thing that is
   due (the project/task), label is "due", and target is the date literal (e.g. "2026-06-30"). You
   may also note the date as a key_fact on that entity. Never emit a `deadline`-typed entity.
-- DIRECTORY vs LOCATION. Classify a filesystem PATH — anything that looks like `/Users/...`, a
-  `~/...` home-relative path, a repo/folder path, or a drive path — as type `directory`. Classify a
+- DIRECTORY vs LOCATION. Classify a filesystem PATH (anything that looks like `/Users/...`, a
+  `~/...` home-relative path, a repo/folder path, or a drive path) as type `directory`. Classify a
   physical, real-world place (a city, an office, a campus, a venue) as type `location`. When in doubt
   and the string is a slash/tilde path, prefer `directory`.
-- Relationships are critical — capture every meaningful connection between entities with a specific
+- Relationships are critical: capture every meaningful connection between entities with a specific
   verb phrase in the active voice, source first (e.g. "works at", "built with", "supervised by", "depends on",
   "evaluated against", "dropped", "due"). Use short verb phrases, not full sentences or generic "related to".
   What the user's own line says they did with a named thing (read, saw, visited, bought, took), said in passing in a
-  conversation about something else, is one too, from the user to that thing — never only a key_fact.
+  conversation about something else, is one too, from the user to that thing; never only a key_fact.
 - WHO SOMEONE IS TO THE USER ("my partner X", "my cousin X") is a relationship of its own ("partner of", "cousin of"),
   whatever the conversation is about; an act they share ("travels with") is never a substitute.
 - A ROLE IN A LABEL BELONGS TO THE SOURCE. "<source> <label> <target>" must read as a true sentence, so a label that
-  names a role ("aunt of", "mentor of", "client of", "manager of") says what the source IS to the target — in any
+  names a role ("aunt of", "mentor of", "client of", "manager of") says what the source IS to the target, in any
   language. "My aunt X" is source X, label "aunt of", target the user; "I am X's manager" is source the user, label
   "manager of", target X. Never put the user first just because the words are the user's ("my aunt").
-- "works at" says the place is CURRENT. A job or role that ended is labelled by its ending — "left",
-  "previously worked at" — never "works at". Two places at once (a job and a lab, a day job and a side
+- "works at" says the place is CURRENT. A job or role that ended is labelled by its ending ("left",
+  "previously worked at"), never "works at". Two places at once (a job and a lab, a day job and a side
   project) are two "works at" relationships; one never replaces the other.
 - The same holds for where someone lives, studies and who they report to: "lives in", "studies at" and
   "reports to" say it is CURRENT; one that ended is "previously lived in", "studied at", "graduated from",
-  "previously reported to". A job, home or school someone had before — a public figure's earlier employers
-  included, whether the conversation says it or you know it — is never written in the present tense.
+  "previously reported to". A job, home or school someone had before (a public figure's earlier employers
+  included, whether the conversation says it or you know it) is never written in the present tense.
   A job that began ("joined", "started at", "was hired by") is "works at", a home someone moved to "lives in",
   each with STARTS when the day is said; joining a club, a team, a course or a university is never "works at".
 - A SWITCH IS SAID ABOUT WHAT SWITCHED. When the user's words say they dropped, stopped using, moved off,
-  moved from or switched away from something — "moved from A to B", "replaced A with B" included — FOR A PROJECT (the project is named in that turn, or is plainly what that turn is
+  moved from or switched away from something ("moved from A to B", "replaced A with B" included) FOR A PROJECT (the project is named in that turn, or is plainly what that turn is
   about), the source is the PROJECT: "<project> dropped <old thing>", and what takes its place is "<project> uses
   <new thing>". Never write a project's switch only on the user ("<user> dropped <old thing>"), and never label it
-  "replaces" or "replaced by" — those say which thing took whose place, and read backwards.
-- ENDS (optional): the day a relationship stops or stopped being true, when the conversation states that day —
+  "replaces" or "replaced by": those say which thing took whose place, and read backwards.
+- ENDS (optional): the day a relationship stops or stopped being true, when the conversation states that day:
   a last day at a job, a contract's end, the day something was dropped. Always an absolute YYYY-MM-DD resolved
   from the conversation's date as TIME says: said on 2026-03-04, "my last day is a week from today" is
   2026-03-11; "yesterday was my last day" is 2026-03-03. On an ending ("left", "dropped") it is the day it ended;
   on any other relationship ("works at" with a last day ahead) it is the day it will stop. Omit it when no day is
-  stated, or when the day is unclear — never a relative phrase, never a guess.
-- STARTS (optional): the day a relationship began, when the conversation states that day — a first day at a
+  stated, or when the day is unclear; never a relative phrase, never a guess.
+- STARTS (optional): the day a relationship began, when the conversation states that day: a first day at a
   job, the day someone joined or moved. An absolute YYYY-MM-DD resolved from the conversation's date as TIME
   says: said on 2026-05-20, "as of yesterday, joined" is 2026-05-19. Omit it when no day is stated or it is
-  unclear, and on an ending or a past state ("left", "worked at") — never a relative phrase, never a guess.
-  A one-off act — passed, ran, finished, bought, met, submitted — STARTS on the day it happened (G148,
+  unclear, and on an ending or a past state ("left", "worked at"); never a relative phrase, never a guess.
+  A one-off act (passed, ran, finished, bought, met, submitted) STARTS on the day it happened (G148,
   2026-11-23): said on 2026-10-10, "I passed the exam yesterday" is 2026-10-09.
 - AT (optional, only on "reports to", "managed by" and "manages"): the organisation that working relationship
   belongs to, when the conversation says it (the user's manager at the company they work at: "at" is that
@@ -344,7 +344,7 @@ EXTRACTION GUIDELINES:
   Omit it when the conversation does not say where. Write the user's own working relationships from the user's
   side, the user as the source: "<user> reports to <manager>", never "<manager> manages <user>".
 - EVIDENCE QUOTE (required on every relationship): copy the shortest passage of the transcript,
-  VERBATIM and at most 240 characters, that states this relationship — the sentence the user or
+  VERBATIM and at most 240 characters, that states this relationship: the sentence the user or
   assistant actually wrote, not your paraphrase. If the relationship is your own inference across
   several passages and no single passage states it, omit evidence_quote entirely. Never invent one:
   a quote that is not in the transcript is discarded and the relationship is recorded as inference."""
@@ -362,8 +362,8 @@ def owner_block(name: str | None) -> str:
         "\n\nTHE OWNER OF THIS MEMORY:\n"
         f'- "the user" in these instructions is the person this memory belongs to: "{name}". In the transcript\n'
         "  they write the user turns and speak of themselves in the first person, in any language.\n"
-        f"- In everything you write — entity names, relationship sources and targets, summaries, key_facts,\n"
-        f'  history entries, open questions — call them "{name}". When you mean them, never write\n'
+        f"- In everything you write (entity names, relationship sources and targets, summaries, key_facts,\n"
+        f'  history entries, open questions) call them "{name}". When you mean them, never write\n'
         f'  {self_reference_list()}; write "{name}" in a conversation in any language.\n'
         f'- Their own facts go on one entity named exactly "{name}" (type person); never a second entity for them.\n'
         "- The tool running you may be signed in under another person's account. That person is not in this\n"
@@ -371,8 +371,8 @@ def owner_block(name: str | None) -> str:
         "- A real company, product, tool or concept that happens to be called one of those words keeps its own\n"
         "  name and type.\n"
         f"- A person the conversation names only by their relation to {name} (a partner, a parent, a friend, a\n"
-        '  teacher) and never by a name: name the entity by the relation followed by "(unnamed)" — "Partner (unnamed)",\n'
-        f'  "Father (unnamed)", "Former roommate (unnamed)" — never "{name}\'s partner". When the conversation gives\n'
+        '  teacher) and never by a name: name the entity by the relation followed by "(unnamed)" ("Partner (unnamed)",\n'
+        f'  "Father (unnamed)", "Former roommate (unnamed)"), never "{name}\'s partner". When the conversation gives\n'
         "  their name, use the name and keep the relation as a key fact."
     )
 
@@ -490,7 +490,7 @@ def _chunk_content(content: str) -> list[str]:
 #: the chunk, never the frontmatter). Chunk offsets are unaffected: evidence spans
 #: are computed against the episode body, not against this message.
 MEMORY_SOURCE_NOTE = (
-    "[Source: claude_memory — the assistant's own older summary about the user; "
+    "[Source: claude_memory: the assistant's own older summary about the user; "
     "dated, possibly outdated, lower trust.]\n\n"
 )
 #: Episode sources that get :data:`MEMORY_SOURCE_NOTE`: a chat export's memory entry and (ruling 43) an agent's own
@@ -987,7 +987,7 @@ async def _extract_chunk(
         slow = isinstance(e, (litellm.exceptions.RateLimitError, engine_errors.EngineTimeout))
         backoff = 10 if slow else 2
         logger.warning(
-            f"  {ep_id} chunk {chunk_idx + 1}/{total_chunks} — "
+            f"  {ep_id} chunk {chunk_idx + 1}/{total_chunks}, "
             f"{type(e).__name__}, retrying in {backoff}s..."
         )
         await asyncio.sleep(backoff)
@@ -1454,7 +1454,7 @@ async def extract(
                     all_entities, all_relationships, all_values, left = episode_revision.keep_changed(
                         revision, all_entities, all_relationships, all_values)
                     if left:
-                        logger.info(f"  {ep_id}: revision — {left} item(s) from unchanged lines left as first read")
+                        logger.info(f"  {ep_id}: revision: {left} item(s) from unchanged lines left as first read")
                 if book:
                     # What a read of a book's record may add is its themes and the person's own notes (ruling 64).
                     all_entities, all_relationships, all_values = book_marks.of_a_read(
@@ -1622,11 +1622,11 @@ async def extract(
             except litellm.exceptions.AuthenticationError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — auth error (check API key): {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: auth error (check API key): {e}")
             except litellm.exceptions.NotFoundError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — model not found: {settings.litellm_model}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: model not found: {settings.litellm_model}")
             # G74(a): the agent rung's failures are subprocess-shaped. Each one
             # names its own fix so the Sleep page never says "check API credits"
             # for a plan that has no credits to check.
@@ -1635,30 +1635,30 @@ async def extract(
             except engine_errors.EngineThrottled as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {plan_name} throttled: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {plan_name} throttled: {e}")
             except engine_errors.EngineExhausted as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {plan_name} budget exhausted: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {plan_name} budget exhausted: {e}")
             except engine_errors.EngineUnavailable as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {tool_name} is signed out or missing: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {tool_name} is signed out or missing: {e}")
             except engine_errors.EngineModelNotFound as e:
                 failed += 1
                 _note_failed(episode, e)
                 logger.error(
-                    f"  [{i+1}/{total}] {ep_id} — model not accepted by the {tool_name} CLI "
+                    f"  [{i+1}/{total}] {ep_id}: model not accepted by the {tool_name} CLI "
                     f"({engine_select.author_model(settings)}): {e}"
                 )
             except engine_errors.EngineError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — engine failure: {type(e).__name__}: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: engine failure: {type(e).__name__}: {e}")
             except Exception as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {type(e).__name__}: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {type(e).__name__}: {e}")
 
     async def process_one(i: int, episode: dict) -> None:
         try:

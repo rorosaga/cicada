@@ -52,8 +52,8 @@ final class SleepDetailsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.kind), [.failed, .cancelled, .capped, .warning])
         XCTAssertEqual(rows.map(\.title), ["Sleep cycle error", "Cancelled", "Episode cap reached (2)",
                                            "Completed with warnings"])
-        XCTAssertEqual(rows[1].text, "Stopped cleanly before any writes — nothing was lost.")
-        XCTAssertEqual(rows[2].text, "2 of 3 processed — the rest stay queued for the next cycle.")
+        XCTAssertEqual(rows[1].text, "Stopped cleanly before any writes. Nothing was lost.")
+        XCTAssertEqual(rows[2].text, "2 of 3 processed. The rest stay queued for the next cycle.")
         XCTAssertEqual(rows.map(\.needsYou), [true, false, false, true])
     }
 
@@ -95,7 +95,7 @@ final class SleepDetailsTests: XCTestCase {
     /// DR-54, owner 2026-11-23 — an episode card's footer: where it is (else the source's name), how long ago, and
     /// "read" once Sleep read it.
     func test_episodeCardFooterIsWhereHowLongAgoAndWhetherItWasRead() throws {
-        XCTAssertEqual(EpisodeRowText.time(""), "—")
+        XCTAssertEqual(EpisodeRowText.time(""), "")
         XCTAssertEqual(EpisodeRowText.time("not a date at all, longer than sixteen"), "not a date at al",
                        "the raw start (16 characters), never a blank")
         let now = ISO8601DateFormatter().date(from: "2026-10-05T12:00:00Z")!

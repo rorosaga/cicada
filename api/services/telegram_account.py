@@ -58,7 +58,7 @@ from api.services.telegram_port import (CodeInvalid, NotAuthorized, PasswordInva
 CONSENT = ("Cicada keeps a signed-in session of your Telegram; you can end it any time from Telegram's Active "
            "sessions or with one click here.")
 #: What the person confirms per chat before it is read — Telegram's exception in plain words (ruling 47a amendment).
-CONSENT_ASK = ("Telegram allows an AI to read a chat only when everyone in it agreed — explicitly, knowing what it "
+CONSENT_ASK = ("Telegram allows an AI to read a chat only when everyone in it agreed, explicitly, knowing what it "
                "means, for this chat only. Confirm that {name} agreed that Cicada's AI reads your chat with them. "
                "You're responsible for that consent; Cicada can't check it. Unticking withdraws it.")
 CONSENTS_FILE = "consents.json"
@@ -75,7 +75,7 @@ QR_ROUNDS = 10
 QR_MARGIN_S, QR_FLOOR_S = 2.0, 10.0
 #: The status long-poll (`Account.wait_change`): at most this long per ask, re-read in process this often.
 STATUS_WAIT_MAX_S, STATUS_STEP_S = 25.0, 0.05
-UNREACHABLE = "Couldn't reach Telegram — try again."
+UNREACHABLE = "Couldn't reach Telegram. Try again."
 DIALOG_LIMIT = 200
 #: chats-ux-v2 — profile photos kept beside the session (ids only), re-asked after a week; Telegram's small photo is
 #: ~160 px, a few KB.
@@ -138,7 +138,7 @@ def load_session() -> str | None:
     except FileNotFoundError:
         return None
     if info.st_uid != os.getuid() or info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-        raise SessionRefused("the Telegram session file is readable by someone else — it is not used")
+        raise SessionRefused("the Telegram session file is readable by someone else; it is not used")
     text = path.read_text(encoding="utf-8").strip()
     return text or None
 
@@ -416,7 +416,7 @@ class Account:
                 if rounds >= QR_ROUNDS:
                     async with self._lock:
                         await self._drop_unsigned_port()
-                        self.state, self.error = "off", "The QR expired unscanned — show a new one to try again."
+                        self.state, self.error = "off", "The QR expired unscanned. Show a new one to try again."
                         self._qr_task = None
                     return
                 rounds += 1
@@ -582,7 +582,7 @@ class Account:
         try:
             self.port = self._make(secret)
             if not await self.port.authorized():
-                raise NotAuthorized("The Telegram session was ended — connect again to keep reading.")
+                raise NotAuthorized("The Telegram session was ended. Connect again to keep reading.")
         except TelegramError as exc:
             self.state, self.error = "ended", str(exc)
             return

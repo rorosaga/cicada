@@ -28,7 +28,7 @@ def test_predicate_phrase_uses_the_table_then_falls_back():
     )
     assert (
         predicates.predicate_phrase("wears-hat-of", "Rodrigo", "the crown")
-        == "Rodrigo — wears hat of: the crown"
+        == "Rodrigo (wears hat of): the crown"
     )
 
 

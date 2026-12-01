@@ -38,7 +38,7 @@ TRIGGER = "maintenance/hub-pages"
 _RELATED_RE = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
 _LINK = re.compile(r"\[\[([^\]|#]+)")
 #: A rolled-up family line (`entity_body._rolled_up`): "- asked or learned about: 1,203 pages — latest [[A]] …".
-_ROLLUP_ROW = re.compile(r"^- [^\[\]]+: [\d,]+ pages? — latest ")
+_ROLLUP_ROW = re.compile(r"^- [^\[\]]+: [\d,]+ pages?(?: \u2014|,) latest ")
 
 
 class SleepRunning(RuntimeError):

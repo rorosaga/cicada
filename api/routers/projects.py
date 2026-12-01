@@ -146,7 +146,7 @@ async def _project_timeline(project_id: str, request: Request, response: Respons
 _write_lock = write_admission.TransactionLock()   # taken inside admitted transactions (writer loop)
 BUSY = "Sleep is writing this project, try again in a moment"
 TWO_DAYS = "Say one day, or pick it with the date chip"
-OUT_OF_RANGE = "That day is outside what Cicada can date — pick it with the date chip"
+OUT_OF_RANGE = "That day is outside what Cicada can date, pick it with the date chip"
 WITHDRAW_REASON = "The person marked this as not right in Cicada"
 
 

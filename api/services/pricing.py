@@ -42,7 +42,7 @@ def price_for(connection_id: str, plan: str | None, tier: str | None = None) -> 
         if tier in tiers:
             return table[f"{plan}-{tier}"], f"verified {PRICES_VERIFIED}"
         options = " or ".join(f"${table[f'{plan}-{t}']:.0f} ({t})" for t in tiers)
-        return None, f"{plan.capitalize()} is {options} — pick your tier"
+        return None, f"{plan.capitalize()} is {options}; pick your tier"
     if plan in table:
         return table[plan], f"verified {PRICES_VERIFIED}"
     if (connection_id, plan) in PLAN_NAMES:

@@ -58,7 +58,7 @@ class RemoteListener:
             try:
                 from api.remote.app import build_app  # R-R21: the SDK is imported here and only here
             except ImportError:
-                self.error = "the remote connector needs the mcp package — run ./install.sh"
+                self.error = "the remote connector needs the mcp package: run ./install.sh"
                 logger.warning(f"Remote connector not started: {self.error}")
                 return False
             app = build_app()
