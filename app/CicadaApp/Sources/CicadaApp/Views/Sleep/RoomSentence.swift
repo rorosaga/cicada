@@ -785,7 +785,7 @@ struct SleepStatusChip: View {
                         .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] + CicadaTheme.scaled(1) }
                     Text(verbatim: tag)
-                        .font(CicadaTheme.font(size: 13, weight: .medium))
+                        .font(CicadaTheme.metaMediumFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                 }
             }
