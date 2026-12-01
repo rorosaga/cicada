@@ -62,7 +62,7 @@ def test_every_step_is_plain_and_the_image_download_never_says_search():
              em.step_downloading(312_000_000, 585_000_000)]
     for step in steps:
         _plain(step)
-    assert em.step_downloading(312_000_000, 585_000_000) == "Downloading — 312 of 585 MB"
+    assert em.step_downloading(312_000_000, 585_000_000) == "Downloading 312 of 585 MB"
 
 
 @pytest.mark.parametrize("path,call", [
@@ -108,7 +108,7 @@ def test_the_job_says_which_part_and_how_many_bytes(tmp_path, monkeypatch):
     monkeypatch.setattr(model_fetch, "install_vision", fake_install_vision)
     try:
         em._run_vision_download({"CICADA_HOME": str(tmp_path)})
-        assert seen[0] == {"state": "installing", "step": "Downloading — 100 of 309 MB", "error": "",
+        assert seen[0] == {"state": "installing", "step": "Downloading 100 of 309 MB", "error": "",
                            "part": em.PART_VISION, "done": 100_000_000, "total": 309_000_000}
         assert seen[1]["step"] == em.STEP_CHECKING and seen[1]["total"] == 0
         assert seen[2]["step"] == em.STEP_SETTING_UP, "the image download names no other part (was 'search model')"
@@ -163,7 +163,7 @@ def test_the_status_route_carries_the_part_and_the_combined_size(tmp_path, monke
     monkeypatch.setattr(em, "vision_status", lambda environ=None: {
         "supported": True, "installed": False, "download_bytes": 894, "includes_text": True})
     config.get_settings.cache_clear()
-    em.JOB._set(state="installing", step="Downloading — 1 of 2 MB", part=em.PART_TEXT, done=1, total=2)
+    em.JOB._set(state="installing", step="Downloading 1 of 2 MB", part=em.PART_TEXT, done=1, total=2)
     try:
         with TestClient(main.app) as client:
             body = client.get("/embeddings").json()

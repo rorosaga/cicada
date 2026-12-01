@@ -121,7 +121,7 @@ PLATFORMS: dict[str, Platform] = {
     # ``docs/architecture/mcp.md`` ("What a live look must still confirm") lists. Nothing here changes how a read is
     # recorded or matched: a post's own address did not change.
     "x": Platform("x", "X", "Bookmarks", "https://x.com/i/bookmarks",
-                  " — the posts the person bookmarked. Start at that address: X may send it on to a page called History "
+                  ": the posts the person bookmarked. Start at that address: X may send it on to a page called History "
                   "(/i/history), where Bookmarks is one tab beside Likes; read the Bookmarks tab and no other, whatever "
                   "the address becomes. If it opens nothing like that, find Bookmarks in X's own menu",
                   "x-bookmarks", "Bookmarks", "x.com", "to read your bookmarks", ("x.com", "twitter.com"), folders=True,
@@ -134,7 +134,7 @@ PLATFORMS: dict[str, Platform] = {
     # Measured 2026-11-24: History's Likes tab is ``/i/history/likes``, a page of its own; the profile's Likes tab is
     # the way in where that address does not open.
     "x-likes": Platform("x-likes", "X", "Likes", "https://x.com/i/history/likes",
-                        " — the posts the person liked: the Likes tab of the page X calls History, a page of its own that "
+                        ", the posts the person liked: the Likes tab of the page X calls History, a page of its own that "
                         "holds only their likes. If that address does not open, or lands on Bookmarks, open History and "
                         "choose its Likes tab; failing that, the person's own profile, then its Likes tab. Read that tab "
                         "and no other",
@@ -168,7 +168,7 @@ PLATFORMS: dict[str, Platform] = {
         " (the person's own profile, then its Following list)", "", "", "x.com", "to read who you follow",
         ("x.com", "twitter.com"), base="x", kind="accounts", cadence=timedelta(days=7)),
     "instagram": Platform("instagram", "Instagram", "Saved", "https://www.instagram.com/",
-                          " — open the person's profile, then Saved, then All posts", "instagram-saved", "Saved",
+                          ": open the person's profile, then Saved, then All posts", "instagram-saved", "Saved",
                           "instagram.com", "to read your saved posts", ("instagram.com",), folders=True,
                           reads="its author as the page shows it, and the words the post shows (a grid of pictures "
                                 "shows none: send the link and author only)"),
@@ -176,7 +176,7 @@ PLATFORMS: dict[str, Platform] = {
     # (`liked_posts.json`: `instagram-saved`, "Liked posts"), index-only like every Instagram save.
     "instagram-likes": Platform("instagram-likes", "Instagram", "Likes",
                                 "https://www.instagram.com/your_activity/interactions/likes/",
-                                " — if it does not open, open Your activity, then Interactions, then Likes",
+                                ": if it does not open, open Your activity, then Interactions, then Likes",
                                 "instagram-saved", "Liked posts", "instagram.com", "to read your likes",
                                 ("instagram.com",), base="instagram",
                                 reads="its author as the page shows it, and the words the post shows (a grid of "
@@ -211,13 +211,13 @@ PLATFORMS: dict[str, Platform] = {
                                "reddit-saved", "Upvoted", "reddit.com", "to read your upvoted posts",
                                ("reddit.com",), base="reddit"),
     "pinterest": Platform("pinterest", "Pinterest", "Saved Pins", "https://www.pinterest.com/",
-                          " — open the person's profile, then Saved, then All Pins", "pinterest-saved", "Saved",
+                          ": open the person's profile, then Saved, then All Pins", "pinterest-saved", "Saved",
                           "pinterest.com", "to read your saved Pins", ("pinterest.com",)),
     "tiktok": Platform("tiktok", "TikTok", "Favorites", "https://www.tiktok.com/",
-                       " — open the person's profile, then the Favorites tab (videos)", "tiktok-saved", "Favorites",
+                       ": open the person's profile, then the Favorites tab (videos)", "tiktok-saved", "Favorites",
                        "tiktok.com", "to read your favorite videos", ("tiktok.com",)),
     "spotify": Platform("spotify", "Spotify", "Library", "https://open.spotify.com/",
-                        " — open Your Library, then Liked Songs, then each playlist, album and podcast listed",
+                        ": open Your Library, then Liked Songs, then each playlist, album and podcast listed",
                         "spotify-saved", "Library", "spotify.com", "to read your library", ("spotify.com",)),
     "goodreads": Platform("goodreads", "Goodreads", "shelves", "https://www.goodreads.com/review/list", "",
                           "goodreads", "", "goodreads.com", "to read your shelves", ("goodreads.com",), kind="books"),
@@ -891,7 +891,7 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
         return _accounts_lines(memory_path, p, can_record)
     if p.bounded:
         return _timeline_lines(memory_path, p, can_record)
-    lines = [f"- The person's {p.name} {p.label}: {p.url}{p.how} — read each post's link, {p.reads}."]
+    lines = [f"- The person's {p.name} {p.label}: {p.url}{p.how}. Read each post's link, {p.reads}."]
     lines.append(f"If {p.name} has moved this list (the address redirects, the page has another name, or the list is a tab "
                  "of a bigger page), follow it to the list that holds exactly these posts. If you cannot find that list, "
                  + ("record `failed` and stop" if can_record else "stop and tell the person")
@@ -936,7 +936,7 @@ def _timeline_lines(memory_path: Path, p: Platform, can_record: bool) -> list[st
             "for the rows the page marks as the person's own repost (\"You reposted\", or \"<name> reposted\"): never their own posts, "
             "replies, quotes or pinned post, never anyone else's profile, their feed or messages, and never click "
             "anything that changes anything (no unrepost, like, follow or reply).",
-            f"- The person's {p.name} {p.label}: {where} — for each reposted row, its link (the ORIGINAL post's, not "
+            f"- The person's {p.name} {p.label}: {where}. For each reposted row, its link (the ORIGINAL post's, not "
             f"the repost's), {p.reads}. Leave out a row whose author is the person.",
             screens_words(memory_path, p.key) + " Add nothing to a row you cannot see on the page.", tail]
 
@@ -951,7 +951,7 @@ def _connections_lines(memory_path: Path, p: Platform, can_record: bool) -> list
     kept outside every bank in the people directory, never read by a model."""
     tail = ("Record it with `cicada_record_saved_list(platform=\"linkedin-connections\", outcome, items=[{name, "
             "profile_url, headline, connected}], via)`: `profile_url` is the member's own `/in/` link (a row with none is "
-            "left out), `headline` the line under the name as shown, `connected` the date the page shows for that row — "
+            "left out), `headline` the line under the name as shown, `connected` the date the page shows for that row; "
             "give an exact day as YYYY-MM-DD, otherwise the page's own words (\"3 weeks ago\"), never a guess. When a read "
             "takes more than one call, set `continues=true` on every call after the first. If LinkedIn asks you to sign "
             "in, do not sign in or type credentials: record `needs_login` and stop."
@@ -960,7 +960,7 @@ def _connections_lines(memory_path: Path, p: Platform, can_record: bool) -> list
     return ["The person asked their agent to keep who they are connected with current in Cicada. Open this page in their "
             "own signed-in browser session: read only the connections list, never a profile, the contact info overlay, "
             "their feed or messages, and never click anything that changes a connection (no message, remove or follow).",
-            f"- The person's LinkedIn connections: {p.url}{p.how} — per row: the person's name, their profile link, the "
+            f"- The person's LinkedIn connections: {p.url}{p.how}. Per row: the person's name, their profile link, the "
             "headline under the name, and when you connected as the page shows it.",
             screens_words(memory_path, p.key) + " Rows already kept are no reason to stop on a first read.", tail]
 
@@ -985,10 +985,10 @@ def _accounts_lines(memory_path: Path, p: Platform, can_record: bool) -> list[st
             "their own signed-in browser session: read only the accounts listed, never an account's profile, bio, "
             "numbers or picture, their feed or messages, and never click anything that changes anything (no follow, "
             "unfollow, mute, block, remove, notifications or message; leave suggestions such as \"Who to follow\" alone).",
-            f"- The accounts the person follows on {p.name}: {where} — per row: its display name and its profile link. "
+            f"- The accounts the person follows on {p.name}: {where}. Per row: its display name and its profile link. "
             "Nothing else is kept: no bio, no counts, no picture.",
-            f"Read ALL of it, every time (a week has passed): keep scrolling until the list stops growing — a few more "
-            f"tries bring no new account — at most {site.max_screens} screens and {site.max_rows:,} accounts; if the list is "
+            f"Read ALL of it, every time (a week has passed): keep scrolling until the list stops growing (a few more "
+            f"tries bring no new account), at most {site.max_screens} screens and {site.max_rows:,} accounts; if the list is "
             f"longer, stop at {site.max_rows:,} and say so. On the last call set `reached_end=true` only if the list really "
             "stopped growing; if you had to stop before that, leave it out: nothing is marked as no longer followed from "
             "a read that stopped early.", tail]
@@ -1007,5 +1007,5 @@ def _goodreads_lines(p: Platform, can_record: bool) -> list[str]:
             "own signed-in browser session; read only their shelves Read, Currently Reading and Want to Read (scroll "
             "at most a few screens), never their feed, friends or messages, and never click anything that changes a "
             "shelf (no rating, review, shelving or follow).",
-            f"- The person's Goodreads shelves: {p.url} — per book: its id, title, author, which shelf, the person's "
+            f"- The person's Goodreads shelves: {p.url}. Per book: its id, title, author, which shelf, the person's "
             "own star rating, the dates read and added, and the person's own review if they wrote one.", tail]

@@ -39,7 +39,7 @@ from api.services import bank_registry
 HEADER = "X-Cicada-Bank"
 ID_HEADER = "X-Cicada-Bank-Id"
 CODE = "bank_mismatch"
-DETAIL = "Memory switched before this was saved — nothing was written."
+DETAIL = "Memory switched before this was saved. Nothing was written."
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 #: (method, route path template) — matched against the route FastAPI resolved, never a raw URL.

@@ -123,7 +123,7 @@ def log_summary() -> None:
 
     src = sources()
     if src.file is None:
-        logger.info("Settings file: none read — settings come from the environment and Cicada's defaults")
+        logger.info("Settings file: none read, settings come from the environment and Cicada's defaults")
         return
     replaced = ", ".join(src.replaced_by_environment) or "none"
     logger.info(f"Settings file {src.file}: {len(src.from_file)} setting(s) read "

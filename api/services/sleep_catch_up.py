@@ -435,15 +435,15 @@ async def probe(settings) -> None:
     seen = _noticed.get(key)
     if woke or seen is None or seen[0] != due:
         _noticed[key] = (due, now, machine_state.mark())   # the settle starts: run on a later probe if still missed
-        what = ("was refused by a write still in progress — trying again" if retry
-                else "paused while this machine slept — going on" if resume else "was missed — catching up")
+        what = ("was refused by a write still in progress, trying again" if retry
+                else "paused while this machine slept, going on" if resume else "was missed, catching up")
         logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run {what} after a short settle")
         return
     if now - seen[1] < SETTLE:
         return
     if len(seen) > 2 and machine_state.slept_s(seen[2]) > SLEPT_IN_SETTLE_S:
         _noticed[key] = (due, now, machine_state.mark())
-        logger.info(f"Scheduled sleep: this machine slept again before the {_local_hhmm(due)} run could start — "
+        logger.info(f"Scheduled sleep: this machine slept again before the {_local_hhmm(due)} run could start, "
                     "it runs once the machine stays awake")
         return
     if sleep_cycle.get_sleep_state().status == "running":
@@ -456,7 +456,7 @@ async def probe(settings) -> None:
         if retry:
             clear_refused(memory_path)    # a pause is the person's: nothing is read over it, and nothing stays owed
         note_handled(memory_path, now=now)
-        logger.info("Scheduled sleep catch-up: a paused run waits for the person — upkeep only")
+        logger.info("Scheduled sleep catch-up: a paused run waits for the person, upkeep only")
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True)
         return
     debt = await sleep_debt.compute(memory_path, settings)
@@ -469,7 +469,7 @@ async def probe(settings) -> None:
             clear_refused(memory_path)    # nothing waits to be read: the refused run owes nothing
         # G245 (track C1): nothing to read is no reason to skip the upkeep — the polls, expiry and the state refresh
         # run, with no engine and no run recorded, so a quiet night never leaves a source stale.
-        logger.info(f"Scheduled sleep catch-up: nothing to read for the missed {_local_hhmm(due)} run — upkeep only")
+        logger.info(f"Scheduled sleep catch-up: nothing to read for the missed {_local_hhmm(due)} run, upkeep only")
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True, engine_free=True)
         return
     if sleep_cycle.get_sleep_state().status == "running":

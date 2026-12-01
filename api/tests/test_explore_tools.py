@@ -54,7 +54,7 @@ def _token(reply: str) -> str:
 
 def _url(reply: str) -> str:
     line = next(l for l in reply.splitlines() if l.startswith("1. "))
-    return line[3:].split(" — ")[0]
+    return line[3:].split(": ")[0].split(" \u2014 ")[0]
 
 
 # --------------------------------------------------------------------------- the candidate set

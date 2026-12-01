@@ -830,7 +830,7 @@ def ensure_project(memory_path: Path, name: str, *, path: str, device: str) -> t
         "born": project_birth.folder_birth(today),
     }
     page.parent.mkdir(parents=True, exist_ok=True)
-    markdown_parser.write(page, fm, f"## Summary\n{name} — a folder of notes Cicada keeps in memory.")
+    markdown_parser.write(page, fm, f"## Summary\n{name}: a folder of notes Cicada keeps in memory.")
     return eid, True
 
 
@@ -1020,7 +1020,7 @@ async def commit_paths_for(memory_path: Path, paths: list[str], *, subject: str,
     if err is None:
         _update_pending(memory_path, key, drop=rels)
     else:
-        logger.warning(f"{trigger} commit refused — {len(rels)} path(s) kept for its next run: "
+        logger.warning(f"{trigger} commit refused: {len(rels)} path(s) kept for its next run: "
                        f"{type(err).__name__}: {err}")
         # Again, not only ahead: an overlapping run of this writer that landed
         # meanwhile dropped the paths it committed, and these must stay kept.
@@ -1055,7 +1055,7 @@ async def _settle_lasting_refusal(memory_path: Path, key: str, stderr: str, rels
     count the refusal against every path still kept."""
     refused = _refused_by_git(stderr, rels)
     if refused:
-        logger.warning(f"{trigger}: {len(refused)} kept path(s) let go — git will not commit them by path "
+        logger.warning(f"{trigger}: {len(refused)} kept path(s) let go: git will not commit them by path "
                        f"(ignored or no such file)")
         _update_pending(memory_path, key, drop=refused)
     # Retry without what git named; with nothing named, retry this run's own

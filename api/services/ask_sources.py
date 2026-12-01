@@ -171,7 +171,7 @@ def _who(turn, fm: dict, owner_name: str | None) -> str:
         from api.services import episode_actor
 
         actor = episode_actor.actor(fm, ids=False)
-        return f"{actor} — the assistant, not the person" if actor else "the assistant (an AI agent, not the person)"
+        return f"{actor}, the assistant, not the person" if actor else "the assistant (an AI agent, not the person)"
     if turn.role == "speaker":
         label = (turn.marker or "").split(":", 1)[-1].strip() or "someone else"
         corr = fm.get("correspondent") if isinstance(fm.get("correspondent"), dict) else {}

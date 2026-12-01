@@ -41,7 +41,7 @@ def migrate_to_inbox(memory_path: Path) -> int:
     try:
         moved = _do_migration(memory_path, inbox)
     except Exception as e:
-        logger.error(f"Inbox migration FAILED — leaving legacy dirs intact: {e}")
+        logger.error(f"Inbox migration FAILED: leaving legacy dirs intact: {e}")
         return 0
 
     if moved > 0:
@@ -259,7 +259,7 @@ def dedup_open_items(memory_path: Path) -> int:
                 dup.unlink()
                 removed += 1
     except Exception as e:
-        logger.error(f"Inbox dedup FAILED — leaving inbox/ untouched: {e}")
+        logger.error(f"Inbox dedup FAILED: leaving inbox/ untouched: {e}")
         return 0
 
     if removed:
@@ -364,7 +364,7 @@ def dedup_decay_items(memory_path: Path) -> int:
                 dup.unlink()
                 removed += 1
     except Exception as e:
-        logger.error(f"Decay inbox dedup FAILED — leaving inbox/ untouched: {e}")
+        logger.error(f"Decay inbox dedup FAILED: leaving inbox/ untouched: {e}")
         return 0
 
     if removed:
@@ -414,7 +414,7 @@ def dedup_normalization_items(memory_path: Path) -> int:
     try:
         return _dedup_normalization_locked(memory_path, inbox)
     except Exception as e:
-        logger.error(f"Predicate-fold inbox cleanup FAILED — inbox/ restored as it was: {e}")
+        logger.error(f"Predicate-fold inbox cleanup FAILED: inbox/ restored as it was: {e}")
         return 0
 
 

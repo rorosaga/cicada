@@ -893,7 +893,7 @@ def _ask(memory_path: Path, *, entity_id: str, name: str, predicate: str, existi
         "created_date": date.today().isoformat(),
         "options": [f"Keep {existing.object} ({when})",
                     (f"It ended ({host}, {captured})" if ending else f"Update to {new.object} ({host}, {captured})"),
-                    "Both true — different context"],
+                    "Both true: different context"],
         "predicate": predicate, "question": f"Which is current for {name}'s {_words(predicate)}?",
         "allow_other": False, "allow_defer": True, "claim_id": new.id, "existing_claim_id": existing.id,
         "source_episode": episode_id, "trigger": TRIGGER,

@@ -222,10 +222,13 @@ enum ClustersModel {
         return trimmed.isEmpty || repeatsName(trimmed, of: e) ? nil : trimmed
     }
 
-    /// A saved page's generated summary is "Saved link — <its own title>." (or "From a feed — …"): the row already says
-    /// the title, so a summary that only says it again is no line at all. One that adds anything stays.
+    /// A saved page's generated summary: "Saved from <site>." (or "From a feed on <site>.", "Saved.") since 2026-12-01,
+    /// and on older pages "Saved link — <its own title>." (or "From a feed — …"). The row already says the title and its
+    /// mark says the site, so a summary that only says either is no line at all. One that adds anything stays.
     static func repeatsName(_ line: String, of e: Entity) -> Bool {
-        guard e.type == .media, let dash = line.range(of: " \u{2014} ") else { return false }
+        guard e.type == .media else { return false }
+        if isGeneratedLead(line) { return true }
+        guard let dash = line.range(of: " \u{2014} ") else { return false }
         let verb = line[..<dash.lowerBound]
         guard verb.hasPrefix("Saved ") || verb == "From a feed" else { return false }
         func norm(_ t: String) -> String {
@@ -238,9 +241,16 @@ enum ClustersModel {
     /// (the origin's mark, the chip), so only what follows the dash is shown, and nothing if that is the title again.
     static func tileLine(_ e: Entity, links: PageLinkIndex = .empty) -> String? {
         guard let text = line(e, links: links) else { return nil }
+        if e.type == .media, isGeneratedLead(text) { return nil }
         guard e.type == .media, text.hasPrefix("Saved "), let dash = text.range(of: " \u{2014} ") else { return text }
         let rest = String(text[dash.upperBound...]).trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? nil : rest
+    }
+
+    /// The generated first line of a saved page written since 2026-12-01 (`media_ingestor._entity_body`): where it came
+    /// from and nothing else.
+    static func isGeneratedLead(_ line: String) -> Bool {
+        line.range(of: #"^(Saved|From a feed)( (from|on) [^ ]+)?\.$"#, options: .regularExpression) != nil
     }
 
     /// A row beside a card: the type only where types mix (find's matches), then the line.

@@ -97,7 +97,7 @@ def _role_before(text: str, s: int, role: str) -> bool:
     if head and not head[-1].isspace() and head[-1] not in _OPEN:
         return False                       # "step-brother", "brother's friend"'s tail, a letter: not the relation word itself
     head = head.rstrip()
-    if not head or head[-1] in ",;:.!?—–(" or head[-1] in _OPEN:
+    if not head or head[-1] in ",;:.!?\u2014–(" or head[-1] in _OPEN:
         return True                        # a bare relation word only opens a clause
     return re.search(rf"(?<![^\W_'’-])(?:my|mi)$", head, re.I) is not None
 

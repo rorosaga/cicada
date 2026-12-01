@@ -98,10 +98,10 @@ def test_extended_history_becomes_one_index_only_episode_per_listening_day(clien
     # Ruling 30: indexed, never read by a model.
     assert fm["processed"] is True and fm["processed_by"] == history_index.INDEXED_BY
     assert history_index.kind(fm) == "listening" and not history_index.waits_for_model(fm)
-    assert "Example Song One — Artist A (Album A) · played 2 times" in first.body
-    assert "Example Song Two — Artist B (Album B) · 0 min · skipped" in first.body
+    assert "Example Song One, Artist A (Album A) · played 2 times" in first.body
+    assert "Example Song Two, Artist B (Album B) · 0 min · skipped" in first.body
     podcast = days["listening-history:spotify:2026-09-03"].body
-    assert "Episode 12: an example — Example Show · podcast" in podcast
+    assert "Episode 12: an example, Example Show · podcast" in podcast
     # A play is never a saved link: no media page, no url_index row.
     assert not list((memory / "entities").glob("*.md"))
     assert media_ingestor.load_url_index(memory) == {}

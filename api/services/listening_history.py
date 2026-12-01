@@ -259,12 +259,12 @@ def render(day: date, rows: list[dict]) -> str:
     total_ms = sum(int(r.get("ms") or 0) for r in rows)
     n = len(rows)
     lines = [f"# Listened on {PLATFORM_NAME} · {day.strftime('%A')} {day.isoformat()}", "",
-             f"{n} play{'s' if n != 1 else ''}, about {_minutes(total_ms)} min, on {PLATFORM_NAME} this day — what "
+             f"{n} play{'s' if n != 1 else ''}, about {_minutes(total_ms)} min, on {PLATFORM_NAME} this day, what "
              "was played, not something saved.", ""]
     for _key, plays in groups.items():
         first = plays[0]
         clocks = ", ".join(datetime.fromisoformat(str(r["at"])).astimezone().strftime("%H:%M") for r in plays[:12])
-        by = f" — {first['by']}" if first.get("by") else ""
+        by = f", {first['by']}" if first.get("by") else ""
         album = f" ({first['album']})" if first.get("album") and first.get("kind") == "music" else ""
         kind = "" if first.get("kind") == "music" else f" · {first.get('kind')}"
         ms = sum(int(r.get("ms") or 0) for r in plays)

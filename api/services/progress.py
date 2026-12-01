@@ -450,11 +450,11 @@ def record_happening(memory_path: Path, *, subject: str, text: str, status: str,
         memory_path = Path(memory_path)
         text = " ".join(_scrub(str(text or ""), memory_path, origin).split())
         if status not in EVENT_STATUSES[HAPPENED]:
-            return _error(f"a happening is ongoing, done or dropped — not {status!r}; nothing was written")
+            return _error(f"a happening is ongoing, done or dropped, not {status!r}; nothing was written")
         if not text:
             return _error("say what happened; nothing was written")
         if when_mod.has_relative(text):
-            return _error("keep the day out of the sentence — pass it as `when` "
+            return _error("keep the day out of the sentence, pass it as `when` "
                           "(e.g. 'yesterday' or 2026-09-22); nothing was written")
         got = _page(memory_path, subject)
         if isinstance(got, dict):
@@ -481,7 +481,7 @@ def record_happening(memory_path: Path, *, subject: str, text: str, status: str,
             if on is None:
                 ahead, _ = when_mod.resolve(when, anchor, direction=when_mod.FUTURE)
                 if ahead is not None and ahead > anchor.day:
-                    return _error("a happening can't be in the future — plan it as a milestone; "
+                    return _error("a happening can't be in the future, plan it as a milestone; "
                                   "nothing was written")
                 return _error("I can't read that date (it must be within the last year); nothing was written")
         valid_from = on.isoformat()
@@ -532,9 +532,9 @@ def set_milestone(memory_path: Path, *, subject: str, name: str, target: str | N
         if not name:
             return _error("a milestone needs a name; nothing was written")
         if when_mod.has_relative(name):
-            return _error("keep the day out of the name — pass it as the target; nothing was written")
+            return _error("keep the day out of the name, pass it as the target; nothing was written")
         if status not in EVENT_STATUSES[MILESTONE]:
-            return _error(f"a milestone is planned, done, missed or dropped — not {status!r}; "
+            return _error(f"a milestone is planned, done, missed or dropped, not {status!r}; "
                           "nothing was written")
         got = _page(memory_path, subject)
         if isinstance(got, dict):
@@ -583,7 +583,7 @@ def advance(memory_path: Path, *, subject: str, slug: str, status: str | None = 
     try:
         memory_path = Path(memory_path)
         if status is not None and status not in EVENT_STATUSES[MILESTONE]:
-            return _error(f"a milestone is planned, done, missed or dropped — not {status!r}; "
+            return _error(f"a milestone is planned, done, missed or dropped, not {status!r}; "
                           "nothing was written")
         got = _page(memory_path, subject)
         if isinstance(got, dict):
@@ -701,7 +701,7 @@ def withdraw(memory_path: Path, *, subject: str, claim_id: str, author: str, rea
         memory_path = Path(memory_path)
         reason = " ".join(str(reason or "").split())[:MAX_REASON_CHARS]
         if not reason:
-            return _error("a reason is required — say why it's wrong; nothing was changed")
+            return _error("a reason is required, say why it's wrong; nothing was changed")
         got = _page(memory_path, subject)
         if isinstance(got, dict):
             return got
@@ -716,7 +716,7 @@ def withdraw(memory_path: Path, *, subject: str, claim_id: str, author: str, rea
                     "valid_to": target.valid_to}
         if target.predicate == MILESTONE and target.supersedes and any(
                 c.id == target.supersedes and c.superseded_by == target.id for c in claims):
-            return _error("that replaced an earlier plan — move it or mark it instead")
+            return _error("that replaced an earlier plan, move it or mark it instead")
         day = (today or date.today()).isoformat()
         spans = evidence_mod.verify_many(memory_path, evidence) or [evidence_mod.reasoning("")]
         record = _withdrawal_record(target, claims, reason=reason, author=author, origin=origin,

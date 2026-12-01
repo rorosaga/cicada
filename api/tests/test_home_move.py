@@ -405,7 +405,7 @@ def test_home_move_names_the_device_and_take_over_confirms_what_it_showed(monkey
     monkeypatch.setattr(cli_app, "call", fake)
     out = cli_app.cmd_home_move(_Boot(), type("A", (), {"device": "desk"})())
     assert calls[-1] == ("POST", "/sync/home/move", {"device": "bbbbbbbb"}) and "Desk" in out.text
-    assert "Home (runs Sleep): alpha — this computer" in cli_app.cmd_home_status(_Boot(), None).text
+    assert "Home (runs Sleep): alpha (this computer)" in cli_app.cmd_home_status(_Boot(), None).text
     monkeypatch.setattr(cli_app, "_interactive", lambda: False)
     with pytest.raises(Refusal) as refused:                          # shown, not confirmed: nothing sent
         cli_app.cmd_home_take_over(_Boot(), type("A", (), {"yes": False})())

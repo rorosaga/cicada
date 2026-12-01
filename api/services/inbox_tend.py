@@ -305,7 +305,7 @@ def _page(memory_path: Path, entity_id: str) -> tuple[Path, dict, str] | None:
 
 def _type_of(fm: dict | None, fallback: str = "") -> str:
     raw = str((fm or {}).get("type") or fallback or "").strip().lower()
-    return raw.split(" ")[0].split("—")[0].strip()
+    return re.split(r"[\u2014:]", raw.split(" ")[0])[0].strip()
 
 
 def _fold_name(text) -> str:
@@ -802,7 +802,8 @@ def already_described(memory_path: Path, item_id: str, fm: dict, body: str = "")
         return None
     if str(fm.get("uncertainty_type") or "") not in _TYPE_QUESTIONS:
         return None
-    typ, _, words = str(fm.get("suggested_classification") or "").partition("—")
+    # "type: words"; a question written before 2026-12-01 used an em dash.
+    typ, _, words = re.sub("\u2014", ":", str(fm.get("suggested_classification") or ""), count=1).partition(":")
     typ, words = _type_of({}, typ.strip()), words.strip()
     page = _page(memory_path, str(fm.get("entity_id") or ""))
     if page is not None and (_type_of(page[1]) in _NOT_ASKED_ABOUT_TYPE or _is_owner_page(page[1])):

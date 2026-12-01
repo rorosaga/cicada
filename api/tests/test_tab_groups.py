@@ -64,7 +64,7 @@ def test_a_first_sync_stages_one_episode_per_group_and_commits_once_as_the_perso
     # Ruling 80: a group is a save, read once by Sleep tonight (one of a browser's whole set at once waits its turn).
     assert alpha.frontmatter["processed"] is False and "processed_by" not in alpha.frontmatter
     assert alpha.body.startswith("# Tab group: alpha-project\n\n**Browser:** Chrome\n**Colour:** blue\n**Open tabs:** 2")
-    assert "- Design doc — https://example.com/alpha/doc" in alpha.body
+    assert "- Design doc: https://example.com/alpha/doc" in alpha.body
     log = subprocess.run(["git", "-C", str(memory), "log", "-1", "--format=%B"], capture_output=True, text=True,
                          check=True).stdout
     assert log.startswith("Tab groups sync") and "capture/tab-groups" in log and "Cicada-Author: user" in log

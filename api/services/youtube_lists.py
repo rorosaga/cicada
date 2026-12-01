@@ -289,16 +289,16 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
                 else "each video's link, title and channel")
         if name == "playlists":
             lines.append(
-                f"- The person's YouTube {spec['label']}: {spec['url']} — first send the playlists' names as "
+                f"- The person's YouTube {spec['label']}: {spec['url']}: first send the playlists' names as "
                 f"`playlist_names` (an empty list when there are none); the reply names the {FOLDERS_PER_PASS} at most to "
                 f"open next. Open each playlist's own page and read {what}, scrolling at most "
                 f"{folder_pass.FOLDER_SCREENS} screens of it, and set `playlist` to its name on every row. "
                 f"{screens_words(memory_path, name)}")
         elif name == "history":
-            lines.append(f"- The person's YouTube {spec['label']}: {spec['url']} — read {what} (scroll at most a few "
+            lines.append(f"- The person's YouTube {spec['label']}: {spec['url']}: read {what} (scroll at most a few "
                          "screens).")
         else:
-            lines.append(f"- The person's YouTube {spec['label']}: {spec['url']} — read {what}. "
+            lines.append(f"- The person's YouTube {spec['label']}: {spec['url']}: read {what}. "
                          f"{screens_words(memory_path, name)}")
     tail = ("Record each list with `cicada_record_youtube_list(list, outcome, videos=[{url, title, channel, "
             "watched_on, playlist}], via)` (list `watch_later`, `history`, `playlists` or `liked`; `watched_on` is "

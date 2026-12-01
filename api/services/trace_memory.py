@@ -164,7 +164,7 @@ def render_reading(day: date, rows: list[dict]) -> str:
     sites = len({r["host"] for r in rows})
     lines = [f"# Read on this Mac · {day.strftime('%A')} {day.isoformat()}", "",
              f"{len(rows)} page{'s' if len(rows) != 1 else ''} on {sites} site{'s' if sites != 1 else ''}, from "
-             "activity traces with no model — what was in front, not something said or saved.", ""]
+             "activity traces with no model: what was in front, not something said or saved.", ""]
     for r in sorted(rows, key=lambda r: r["first"]):
         title = f" · {r['title']}" if r.get("title") else ""
         lines.append(f"- {_clock(r['first'])} · {_minutes(r['dwell_s'])} · {r['host']}{title} · {r['url']}")
@@ -420,12 +420,12 @@ def count_day(day: date, spans: list[dict], projects: list[ProjectKey]) -> dict 
 def render_counts(c: dict) -> str:
     day = date.fromisoformat(c["day"])
     lines = [f"# On this Mac · {day.strftime('%A')} {day.isoformat()}", "",
-             f"{_minutes(c['total_seconds'])} in front of this Mac, counted from activity traces with no model — what "
+             f"{_minutes(c['total_seconds'])} in front of this Mac, counted from activity traces with no model: what "
              "was on screen, not something said or saved. Time is matched to a project only through its folders, its "
              "repository or an address tied to it.", ""]
     if c["projects"]:
         lines += ["## Your projects", ""]
-        lines += [f"- {p['name']} — {_minutes(p['seconds'])}" + (f" ({', '.join(p['apps'])})" if p["apps"] else "")
+        lines += [f"- {p['name']}: {_minutes(p['seconds'])}" + (f" ({', '.join(p['apps'])})" if p["apps"] else "")
                   for p in c["projects"]]
         lines.append("")
     r = c["reading"]

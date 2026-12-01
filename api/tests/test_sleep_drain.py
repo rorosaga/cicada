@@ -67,7 +67,7 @@ def test_drain_over_three_batches_commits_three_times_and_marks_all_processed(tm
     ds = state.drain
     assert (ds.frozen, ds.filed, ds.requeued, ds.skipped, ds.batch, ds.batches) == (7, 7, 0, 0, 3, 3)
     assert ds.finished and not ds.active and ds.stop is None
-    assert state.progress.startswith("Completed — 7 episode(s) filed in 3 batch(es)")
+    assert state.progress.startswith("Completed: 7 episode(s) filed in 3 batch(es)")
     assert git(memory, "status", "--porcelain").strip() == ""
 
 
@@ -124,7 +124,7 @@ def test_plan_stop_in_batch_two_keeps_batch_one_and_leaves_the_rest(tmp_path, mo
     assert (ds.filed, ds.committed_batches) == (3, 1) and not ds.finished
     assert state.error is None, "a plan limit is a pause, not a failure"
     assert state.engine_detail == PLAN_SENTENCE
-    assert state.progress == f"Stopped after batch 1 of 3 — {PLAN_SENTENCE}"
+    assert state.progress == f"Stopped after batch 1 of 3. {PLAN_SENTENCE}"
     assert rig.tail.count("state") == 1 and rig.tail.count("connectors") == 1
     assert "links" not in rig.tail, "the link backfill would meet the same limit"
     assert state.status == "idle"
@@ -187,7 +187,7 @@ def test_a_partial_throttle_in_the_last_batch_is_a_finished_run_not_a_stop(tmp_p
     assert len(rig.extract_batches) == 2
     assert ds.stop is None and ds.finished, "nothing frozen is left waiting: the run finished"
     assert (ds.filed, ds.requeued, ds.committed_batches) == (4, 2, 2)
-    assert state.progress.startswith("Completed — 4 episode(s) filed in 2 batch(es)")
+    assert state.progress.startswith("Completed: 4 episode(s) filed in 2 batch(es)")
     assert "links" in rig.tail, "a finished run keeps its link backfill"
     assert state.error is None
 
@@ -259,7 +259,7 @@ def test_cancel_before_stage5_keeps_finished_batches_and_drops_the_inflight_one(
     ds = state.drain
     assert ds.stop.reason == "cancelled" and ds.filed == 3
     assert state.cancelled is True and state.cancel_requested is False and state.error is None
-    assert state.progress.startswith("Cancelled — 3 of 9 filed")
+    assert state.progress.startswith("Cancelled: 3 of 9 filed")
     # the discarded batch left no trace in the counts
     assert sum(state.read_by_origin.values()) == 3
     assert state.episodes_total == 3

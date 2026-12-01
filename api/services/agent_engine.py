@@ -82,7 +82,7 @@ DEFAULT_AGENT_MODEL = "sonnet"
 DEFAULT_TIMEOUT_S = 300.0
 
 JSON_ONLY_SUFFIX = (
-    "Respond with a single JSON object and nothing else — no prose, "
+    "Respond with a single JSON object and nothing else, no prose, "
     "no explanation, no markdown fences."
 )
 
@@ -417,12 +417,12 @@ def build_argv(
     """
     if model and not _MODEL_ID_RE.match(model):
         raise engine_errors.EngineModelNotFound(
-            f"invalid model id/alias: {model!r} — expected alphanumerics, "
+            f"invalid model id/alias: {model!r}; expected alphanumerics, "
             "'.', '-', '/', ':' only, and never a leading '-'"
         )
     if effort is not None and not _EFFORT_RE.match(effort):
         raise engine_errors.EngineModelNotFound(
-            f"invalid effort level: {effort!r} — expected a lowercase word such as 'low'"
+            f"invalid effort level: {effort!r}; expected a lowercase word such as 'low'"
         )
     unknown = [t for t in tools if t not in ALLOWED_TOOLS]
     if unknown:
@@ -533,11 +533,11 @@ def _classify_error(
 
     if reason == "budget_exhausted":
         return engine_errors.EngineExhausted(
-            "Claude plan budget is exhausted for this window — Sleep stopped with the queue intact."
+            "Claude plan budget is exhausted for this window. Sleep stopped with the queue intact."
         )
     if status == 401 or any(marker in blob for marker in _LOGGED_OUT_MARKERS):
         return engine_errors.EngineUnavailable(
-            "Claude Code is signed out — run `claude auth login`, then trigger Sleep again."
+            "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."
         )
     if status == 404 or any(marker in blob for marker in _NOT_FOUND_MARKERS):
         return engine_errors.EngineModelNotFound(
@@ -549,7 +549,7 @@ def _classify_error(
     retried = {r.error for r in (stream.retries if stream is not None else [])}
     if status == 402 or "billing_error" in retried or any(marker in blob for marker in _BILLING_MARKERS):
         return engine_errors.EngineExhausted(
-            "Claude plan usage is used up for now — Sleep stopped with the queue intact."
+            "Claude plan usage is used up for now. Sleep stopped with the queue intact."
         )
     if retried & set(_THROTTLE_RETRY_ERRORS) or status == 429 or any(
             marker in blob for marker in _RATE_LIMIT_MARKERS):
@@ -590,7 +590,7 @@ def parse_envelope(result: CliResult, stream: agent_stream.StreamResult | None =
     if result.rc == 124:
         if any(r.error in _THROTTLE_RETRY_ERRORS for r in stream.retries):
             return _raise(engine_errors.EngineThrottled(
-                "Claude plan throttled — the CLI was still retrying a rate limit when Sleep's "
+                "Claude plan throttled: the CLI was still retrying a rate limit when Sleep's "
                 "time limit for the call ran out."
             ))
         if connection_lost or account_failure:
@@ -918,9 +918,9 @@ def probe(*, runner: Runner | None = None, binary: str = "claude", timeout: floa
     try:
         info = json.loads((result.stdout or "").strip() or "{}")
     except ValueError:
-        return False, "Could not read `claude auth status` — run `claude` once in a terminal."
+        return False, "Could not read `claude auth status`. Run `claude` once in a terminal."
     if not isinstance(info, dict) or not info.get("loggedIn"):
-        return False, "Claude Code is signed out — run `claude auth login`, then trigger Sleep again."
+        return False, "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."
     if info.get("authMethod") not in (None, "claude.ai"):
         # Fix round 1, M2: "unset ANTHROPIC_API_KEY so Sleep runs on the
         # subscription" was verified empirically wrong on two counts — with
@@ -935,7 +935,7 @@ def probe(*, runner: Runner | None = None, binary: str = "claude", timeout: floa
         # variable Cicada never lets through.
         return False, (
             "Claude Code is signed in, but not on your plan (auth method: "
-            f"{info.get('authMethod') or 'unknown'}) — run `claude auth login` "
+            f"{info.get('authMethod') or 'unknown'}). Run `claude auth login` "
             "to switch it to your Claude subscription."
         )
     email = info.get("email")

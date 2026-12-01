@@ -115,9 +115,9 @@ MATCH_NAME = "name"
 MATCH_ALIAS = "alias"
 #: The matches that are the person's connection beyond doubt: their link may draw the page's photo before they take it.
 CONFIDENT_MATCHES = frozenset({MATCH_LINK, MATCH_NAME})
-SLEEP_REFUSAL = "Cicada is tidying up your memory right now — add your LinkedIn connections again in a minute."
+SLEEP_REFUSAL = "Cicada is tidying up your memory right now. Add your LinkedIn connections again in a minute."
 #: The forget's 409 while Sleep holds the pages (its tail may be reading the kept export).
-FORGET_SLEEP_REFUSAL = ("Cicada is tidying up your memory right now — forget your kept connections again in a "
+FORGET_SLEEP_REFUSAL = ("Cicada is tidying up your memory right now. Forget your kept connections again in a "
                         "minute.")
 _DATE_FORMATS = ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%b-%y", "%d-%b-%Y", "%m/%d/%y", "%m/%d/%Y", "%B %d, %Y",
                  "%b %d, %Y")
@@ -326,7 +326,7 @@ def _from_zip(data: bytes) -> tuple[bytes, str | None]:
     with archive:
         members = [m for m in archive.infolist() if not m.is_dir() and Path(m.filename).name.lower() == "connections.csv"]
         if not members:
-            raise PayloadError("That archive has no Connections.csv — request LinkedIn's export with Connections ticked.")
+            raise PayloadError("That archive has no Connections.csv: request LinkedIn's export with Connections ticked.")
         member = min(members, key=lambda m: m.filename.count("/"))
         if member.file_size > MAX_BYTES:
             raise PayloadError("Connections.csv is too large to read.")

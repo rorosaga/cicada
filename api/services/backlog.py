@@ -316,7 +316,7 @@ def resolve_item(memory_path: Path, ref: str, project: str | None = None) -> tup
         return {"action": "not_found", "error": f"no backlog item {iid}"}
     if len(holders) > 1:
         both = ", ".join(f"{h}/{iid}" for h in holders)
-        return _error(f"{iid} is on more than one backlog ({both}) — name it as <project>/{iid}")
+        return _error(f"{iid} is on more than one backlog ({both}); name it as <project>/{iid}")
     return holders[0], iid
 
 
@@ -667,14 +667,14 @@ def add_item(memory_path: Path, *, project: str, title: str, description: str = 
             return _error(links_ok)
         clean_title = _title(_scrub(title, bank))
         if not clean_title:
-            return _error("give the item a title — the brief task, in one line; nothing was written")
+            return _error("give the item a title, the brief task, in one line; nothing was written")
         if item_id is None:
             folded = fold_title(clean_title)
             clash = next((i for i in list_items(memory_path, stem)
                           if i.status in OPEN_STATUSES and fold_title(i.title) == folded), None)
             if clash is not None:
                 return {"action": "duplicate", "item_id": clash.id, "project": stem,
-                        "error": f"{clash.id} already holds this — add what you found to it as a note"}
+                        "error": f"{clash.id} already holds this; add what you found to it as a note"}
         day, at = _clock(now, tz_name)
         by = author_id(author)
         item = Item(id="", project=stem, title=clean_title, status=status, triage=triage, paid=bool(paid),

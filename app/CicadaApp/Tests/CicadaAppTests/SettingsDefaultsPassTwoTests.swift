@@ -159,7 +159,7 @@ final class SettingsDefaultsPassTwoTests: XCTestCase {
     func testTheClaudeSignedOutSentenceStillOpensTheWayTheAppReadsIt() throws {
         let adapter = try String(contentsOf: repoRoot.appendingPathComponent("api/services/connections/claude_cli.py"),
                                  encoding: .utf8)
-        XCTAssertTrue(adapter.contains("detail=\"Not signed in — Connect opens Terminal"))
+        XCTAssertTrue(adapter.contains("detail=\"Not signed in. Connect opens Terminal"))
     }
 
     /// An install hint or an API-key-instead-of-a-plan sentence names its own fix; those keep the backend's words.

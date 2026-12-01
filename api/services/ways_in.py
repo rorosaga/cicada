@@ -60,7 +60,7 @@ class Source:
 SPOTIFY_TERMS = ("Spotify's Developer Terms bar an app from putting its content into an AI model, so Cicada has no "
                  "Spotify connector. Your own agent can read your library in your browser, and your own data download "
                  "is yours to bring in.")
-TIKTOK_NO_ACCOUNT = ("TikTok's API gives an app your profile and your own public videos only — never your likes, "
+TIKTOK_NO_ACCOUNT = ("TikTok's API gives an app your profile and your own public videos only, never your likes, "
                      "favorites or watch history.")
 INSTAGRAM_NO_ACCOUNT = ("Instagram's API serves business and creator accounts only, and returns no saved or liked "
                         "posts for any account.")

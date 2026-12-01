@@ -53,7 +53,7 @@ FILE_PREFIX = "follows-"
 FILE_SUFFIX = ".json"
 MAX_FIELD = 120
 #: The forget's 409 while Sleep holds the pages (its tail may be reading the kept list).
-FORGET_SLEEP_REFUSAL = ("Cicada is tidying up your memory right now — forget the accounts you follow again in a minute.")
+FORGET_SLEEP_REFUSAL = ("Cicada is tidying up your memory right now. Forget the accounts you follow again in a minute.")
 
 #: How a followed account's page was matched — stamped on the profile link this module adds (``match``).
 MATCH_KEY = "match"

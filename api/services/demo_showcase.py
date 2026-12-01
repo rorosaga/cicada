@@ -28,6 +28,7 @@ import hashlib
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 from api.services import (calendar_local, decay_policy, demo_pictures, entity_body, entity_picture, episode_ids,
                           episode_scrub, episode_staging, git_service, markdown_parser, media_ingestor, owner_identity,
@@ -271,7 +272,7 @@ def _write_media_rows(bank_dir: Path, today: date, rows, idx: dict) -> list[str]
               **decay_policy.frontmatter_fields(decay_policy.default_class_for("media", source="media")),
               "source_episodes": [ep], "tags": sorted({media_type, folder.lower().replace(" ", "-")}), "related": [],
               "version": 1, "folder": folder, "origin": origin, "enrichment_attempted": True, "media": media}
-        body = "\n".join(["## Summary", f"Saved {media_type} — {title}."]
+        body = "\n".join(["## Summary", "Saved from " + ((urlparse(url).hostname or "").removeprefix("www.") or "the web") + "."]
                          + (["", "## Description", description] if description else []))
         markdown_parser.write(bank_dir / "entities" / f"{eid}.md", fm, body)
         idx[media_ingestor.url_hash(url)] = {"media_entity_id": eid, "episode_id": ep, "url": url, "title": title,
@@ -351,7 +352,7 @@ def _write_paper_page(bank_dir: Path, today: date, idx: dict) -> list[str]:
                     "updated": None, "primary_category": None, "journal_ref": None, "venue": None, "sections": [],
                     "title_from": "placeholder"},
           "sources": [{"ref": key.abs_url, "kind": "url", "added_by": "cicada", "added_at": day}]}
-    markdown_parser.write(papers.page_path(bank_dir, PAPER_ID), fm, f"## Summary\nSaved paper — arXiv {PAPER_ARXIV_ID}.")
+    markdown_parser.write(papers.page_path(bank_dir, PAPER_ID), fm, f"## Summary\nSaved paper: arXiv {PAPER_ARXIV_ID}.")
     papers.index_aliases(idx, key, PAPER_ID, title=_PAPER_META["title"], episode_id=ep)
     idx[media_ingestor.url_hash(key.abs_url)]["saved_at"] = at      # its clock, pinned (R-PJB7)
     return [f"entities/{PAPER_ID}.md", f"episodes/{ep}.md"]
@@ -460,7 +461,7 @@ def _write_sleep_findings(bank_dir: Path, today: date) -> list[str]:
         "kind": "divergence", "required_input": "choice", "status": "pending", "priority": 0.5,
         "entity_id": "grace-example", "entity_name": "Grace Example",
         "title": "I'm reading something different about Grace Example", "created_date": day,
-        "options": ["Keep my statement (Acme Example)", "Update to Initech Example", "Both true — different context"],
+        "options": ["Keep my statement (Acme Example)", "Update to Initech Example", "Both true: different context"],
         "predicate": None, "question": None, "allow_other": False, "allow_defer": False,
         "claim_id": agent["claim_id"], "existing_claim_id": owner.id, "source_episode": capture,
         "trigger": "sleep/conflict_resolution", "raw_predicate": None, "canonical_predicate": None},
@@ -469,7 +470,7 @@ def _write_sleep_findings(bank_dir: Path, today: date) -> list[str]:
     markdown_parser.write(inbox / f"{normalization}.md", {
         "kind": "normalization", "required_input": "choice", "status": "pending", "priority": 0.3,
         "entity_id": "nina-example", "entity_name": "Nina Example", "title": "Confirm a predicate fold for Nina Example",
-        "created_date": day, "options": ["Correct fold", "Wrong fold — keep separate"], "predicate": None,
+        "created_date": day, "options": ["Correct fold", "Wrong fold: keep separate"], "predicate": None,
         "question": None, "allow_other": False, "allow_defer": False, "claim_id": nina["claim_id"],
         "existing_claim_id": None, "source_episode": capture, "trigger": "sleep/conflict_resolution",
         "raw_predicate": "is employed by", "canonical_predicate": "works-at"},

@@ -47,7 +47,8 @@ from api.services import claims, entity_body, evidence, fact_policy, page_citati
 SECTION = "Article"
 FIELD = "article"            # frontmatter stamp
 STAMP_VERSION = 1
-PROMPT_VERSION = 2           # 2: an inferred claim input is marked, and worded as an inference (ruling 48 (16))
+PROMPT_VERSION = 3           # 2: an inferred claim input is marked, and worded as an inference (ruling 48 (16));
+                             # 3: no em dash (owner 2026-12-01)
 #: The mark an inferred claim input carries in the prompt (`page_citations.inferred`).
 INFERRED = "(inferred)"
 MIN_CONVERSATIONS = 2        # a page resting on this many conversations always gets the writer
@@ -95,7 +96,7 @@ PROMPT = """You are writing a page of a personal wiki: an article about one thin
 Write from the INPUT only. Every input has an id. The record (facts, dated history, claims) stays on the page below
 your article whatever you write, so the article is for reading: connected sentences, not a list.
 
-WHAT TO RETURN — JSON only:
+WHAT TO RETURN (JSON only):
 {"summary": {"text": "...", "from": ["f0", "h2"]},
  "sections": [{"title": "...", "paragraphs": [{"text": "...", "from": ["f3", "c1"]}]}]}
 
@@ -122,6 +123,7 @@ RULES
   "appears to"), never as a plain fact. Something that ended is said as ended in its own sentence ("until March").
 - Name the owner as OWNER, never "the user". No markdown inside paragraphs except [[links]], **bold** and `code`;
   no bullet lists, no headings, no tables.
+- Never use an em dash. Write a comma, a colon, a period or parentheses instead.
 """
 
 

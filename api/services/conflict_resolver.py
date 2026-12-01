@@ -240,7 +240,7 @@ async def resolve_and_prune(
                 change['section_aware_synthesis'] = True
         if (contradiction and contradiction.get("has_unresolvable_contradiction") and revised
                 and _answered_by_revision(change, contradiction, revised, existing_by_id, settings)):
-            logger.info("Stage 3: a contradiction the edited conversation itself resolved — not asked (G104)")
+            logger.info("Stage 3: a contradiction the edited conversation itself resolved, not asked (G104)")
             contradiction = None
         if contradiction and contradiction.get("has_unresolvable_contradiction"):
             conflicts_found += 1
@@ -264,7 +264,7 @@ async def resolve_and_prune(
     progress.close()
     if rereads:
         logger.info(f"Stage 3: {rereads} page(s) re-read from conversations they already credit, saying nothing new "
-                    "about what they are — merged without a call")
+                    "about what they are, merged without a call")
     if progress_callback is not None and not (cancel_check is not None and cancel_check()):
         progress_callback(total_pages, total_pages)
 
@@ -435,7 +435,7 @@ async def resolve_and_prune(
     decay_progress.close()
     if faded_by_age:
         logger.info(f"Stage 3: {faded_by_age} page(s) faded by the age of what they came from, below "
-                    f"{settings.decay_nudge_threshold} or archived — no question asked")
+                    f"{settings.decay_nudge_threshold} or archived, no question asked")
     return changes
 
 
@@ -1828,10 +1828,10 @@ def _max_date(left: str | None, right: str | None) -> str | None:
 _SYNTHESIS_RULES = """You are updating an entity page in a personal knowledge graph. The page reads like a short wiki article about this thing as it figures in the person's life. Code keeps every section of the page as it is except two: you write the page's new Summary and the History lines the new information adds.
 
 INSTRUCTIONS:
-1. `summary`: one paragraph, 1-3 sentences, at most 600 characters: what it is, what it is to the person (built it, uses it, works with them, is deciding about it) and where it stands as of the latest dated information. Introduce the thing once: never a second sentence that says again what it is. Resolve contradictions by preferring the information with the LATER DATE (under DATES) — not whichever was read last. When the new information is dated earlier than the existing page, it never replaces the page's later statements. Details belong in the page's Key Facts, not in the summary.
+1. `summary`: one paragraph, 1-3 sentences, at most 600 characters: what it is, what it is to the person (built it, uses it, works with them, is deciding about it) and where it stands as of the latest dated information. Introduce the thing once: never a second sentence that says again what it is. Resolve contradictions by preferring the information with the LATER DATE (under DATES), not whichever was read last. When the new information is dated earlier than the existing page, it never replaces the page's later statements. Details belong in the page's Key Facts, not in the summary.
 2. `history`: the new dated entries, each one line "YYYY-MM-DD: what happened", in chronological order. Never an entry the existing page's History already says, in any words. If a new fact contradicts an older fact, the summary takes the latest dated state and the earlier fact becomes a history entry (e.g., "2026-03-15: Previously used Postgres, switched to SQLite"). An empty list when nothing new happened.
 3. Keep a wikilink ([[Entity Name]]) exactly as the existing body writes it when you name that thing.
-4. Preserve specific details — dates, names, numbers.
+4. Preserve specific details: dates, names, numbers.
 5. If the new information implies a change over time but the extraction did not provide an explicit dated history entry, you may use the source episode date as the fallback date for that change.
 6. Write as of when things were said, never as of today. A statement known only from conversations dated more than 90 days before today names its month and year ("In February 2025, …") and is never presented as current. Plans, intentions and states of mind ("considering", "planning", "interested in", "wants", "hopes") always name the month and year they were stated. Keep every date already written on the page. Never write "currently", "now", "recently", "this week" or "soon".
 

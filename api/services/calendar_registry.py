@@ -77,7 +77,7 @@ def _read_calendars_file(memory_path: Path) -> list[dict]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:
-        logger.warning(f"Corrupt {CALENDARS_FILENAME} at {path} — treating as empty")
+        logger.warning(f"Corrupt {CALENDARS_FILENAME} at {path}, treating as empty")
         return []
     calendars = data.get("calendars") if isinstance(data, dict) else None
     return calendars if isinstance(calendars, list) else []

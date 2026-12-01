@@ -60,7 +60,7 @@ _VAGUE = frozenset({"thing", "one", "kind", "type", "part", "way", "lot", "numbe
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _IS_A = re.compile(r"^\s*(?:(?P<subject>[^.;:]{1,80}?)\s+)?(?:is|was|are)\s+(?:a|an|the)\s+(?P<rest>.+)$", re.I)
 _STOP = re.compile(
-    r"(?:[,.;:()\[\]—–]| - |(?<=\s)(?:that|which|who|whose|for|by|from|of|in|on|at|with|to|where|when|"
+    r"(?:[,.;:()\[\]\u2014–]| - |(?<=\s)(?:that|which|who|whose|for|by|from|of|in|on|at|with|to|where|when|"
     r"like|than|as|since|until|built|made|run|known|written|held|grown|led|sold|given|shown|set)\b)", re.I)
 #: A participle after the head noun ("a company headquartered in …", "a platform owned by …") ends the phrase.
 _PARTICIPLE = re.compile(r"\w(?:ed|ing)$", re.I)

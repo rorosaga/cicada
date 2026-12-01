@@ -75,7 +75,7 @@ def read_schedule(memory_path: Path) -> ScheduleConfig | None:
         if not isinstance(data, dict):
             raise ValueError("not a mapping")
     except Exception as e:
-        logger.warning(f"Failed to parse {path}: {e} — using defaults")
+        logger.warning(f"Failed to parse {path}: {e}, using defaults")
         return None
     try:
         return ScheduleConfig(
@@ -90,7 +90,7 @@ def read_schedule(memory_path: Path) -> ScheduleConfig | None:
         # build that lacked validation) — fall back to the safe default so the
         # API keeps starting cleanly. The next PUT will overwrite the bad yaml.
         logger.warning(
-            f"Invalid schedule in {path}: {e} — falling back to default"
+            f"Invalid schedule in {path}: {e}, falling back to default"
         )
         return None
 
@@ -204,7 +204,7 @@ def _warn_unreadable(memory_path) -> None:
     if key in _unreadable_warned:
         return
     _unreadable_warned.add(key)
-    logger.warning("Scheduled sleep: the bank's schedule file cannot be read — keeping the registered schedule")
+    logger.warning("Scheduled sleep: the bank's schedule file cannot be read, keeping the registered schedule")
 
 
 def _stale_trigger(scheduler, settings: Settings, registered: ScheduleConfig | None) -> bool:
@@ -225,7 +225,7 @@ def _stale_trigger(scheduler, settings: Settings, registered: ScheduleConfig | N
     if trigger_key(active) == trigger_key(registered):
         return False
     logger.info(f"Scheduled sleep: the active bank's schedule is {trigger_key(active)}, not "
-                f"{trigger_key(registered)} — re-registered, nothing run on the old time")
+                f"{trigger_key(registered)}, re-registered, nothing run on the old time")
     if scheduler is not None:
         try:
             _register_job(scheduler, settings, active)
@@ -258,7 +258,7 @@ def _register_job(scheduler: AsyncIOScheduler, settings: Settings, cfg: Schedule
             next_run_time=datetime.now().astimezone() + timedelta(minutes=1),
         )
     if cfg.mode == "manual":
-        logger.info("Sleep schedule: manual — no job registered")
+        logger.info("Sleep schedule: manual, no job registered")
         return
     if cfg.mode == "daily":
         scheduler.add_job(
@@ -367,7 +367,7 @@ async def _run_after_intake_if_settled(settings, *, registered: ScheduleConfig |
         if last is not None and datetime.now() - last < timedelta(hours=PAUSED_UPKEEP_HOURS):
             return
         _paused_upkeep_at[key] = datetime.now()
-        logger.info("After-import probe: a paused run waits for the person — upkeep only")
+        logger.info("After-import probe: a paused run waits for the person, upkeep only")
         cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True)
         return
@@ -402,7 +402,7 @@ async def _run_if_idle(settings: Settings, *, registered: ScheduleConfig | None 
     from api.services import keep_awake
 
     if not keep_awake.may_start_scheduled():
-        logger.info("Scheduled sleep: this machine only just woke and nothing holds it awake — left for the catch-up")
+        logger.info("Scheduled sleep: this machine only just woke and nothing holds it awake, left for the catch-up")
         return
     # This time took its turn, whatever follows (a running cycle, a pause, a failure): the catch-up never repeats it.
     sleep_catch_up.note_handled(settings.memory_path)
@@ -415,7 +415,7 @@ async def _run_if_idle(settings: Settings, *, registered: ScheduleConfig | None 
         # The paused run is the person's to continue or end, so nothing is read — but the
         # engine-free upkeep (claim expiry, follow-ups, the state refresh, the polls, the link
         # backfill) never waits on a pause: it runs on schedule as on any idle night.
-        logger.info("Scheduled sleep: a paused run waits for the person — upkeep only")
+        logger.info("Scheduled sleep: a paused run waits for the person, upkeep only")
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True)
         return
     # Fix round 1, H1: this is the unattended nightly cron, never a human

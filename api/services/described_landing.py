@@ -595,7 +595,7 @@ class GroupRead:
 
 def prompt_for(label: str, summary: str, window: str, candidates: list[tuple[str, str]], facts: list[tuple[int, str, int]],
                *, second: bool = False) -> str:
-    cands = "\n".join(f"{LETTERS[i]}. {name} — {one}" for i, (name, one) in enumerate(candidates))
+    cands = "\n".join(f"{LETTERS[i]}. {name}: {one}" for i, (name, one) in enumerate(candidates))
     rows = "\n".join(f"{n}. {text} (said in turn [{turn + 1}])" for n, text, turn in facts)
     return PROMPT.format(label=label, summary=(summary or "").strip()[:500] or "(empty)", window=window, candidates=cands,
                          facts=rows, second=SKEPTIC if second else "", max_chars=evidence.MAX_QUOTE_CHARS)

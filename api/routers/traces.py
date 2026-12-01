@@ -100,7 +100,7 @@ class UndoRemovalRequest(BaseModel):
     removal_id: str
 
 
-SLEEP_HOLDS = "Sleep is writing your memory right now — try again in a moment."
+SLEEP_HOLDS = "Sleep is writing your memory right now. Try again in a moment."
 
 
 def _sleep_holds() -> HTTPException:

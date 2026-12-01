@@ -94,7 +94,7 @@ def read_state(url: str, fm_read, ask_row, *, enabled: bool, wall: str | None = 
 
 
 #: The ask's save while Sleep holds the pages (G183 round 2).
-SAVE_BUSY = "Sleep is updating your memory — ask again in a moment."
+SAVE_BUSY = "Sleep is updating your memory. Ask again in a moment."
 
 
 async def ask(memory_path: Path, url: str) -> dict:

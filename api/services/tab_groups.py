@@ -90,7 +90,7 @@ def identity(group: dict) -> str:
 def body_for(title: str, color: str, browser: str, tabs: list[tuple[str, str]], total: int) -> str:
     lines = [f"# Tab group: {title or 'Unnamed group'}", "",
              f"**Browser:** {BROWSERS[browser]}", f"**Colour:** {color}", f"**Open tabs:** {total}", ""]
-    lines += [f"- {name or url} — {url}" for name, url in tabs]
+    lines += [f"- {name or url}: {url}" for name, url in tabs]
     if total > len(tabs):
         lines.append(f"- …and {total - len(tabs)} more tabs")
     return "\n".join(lines)

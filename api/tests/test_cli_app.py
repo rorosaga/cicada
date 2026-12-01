@@ -637,7 +637,7 @@ def test_a_demo_bank_capture_refusal_is_the_demo_exit(env, monkeypatch, capsys):
 def test_a_picture_over_the_servers_bound_is_refused_with_its_sentence(env, monkeypatch, capsys, tmp_path):
     picture = tmp_path / "big.png"
     picture.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
-    sentence = "That picture is too large — Cicada keeps pictures under 512 KB."
+    sentence = "That picture is too large. Cicada keeps pictures under 512 KB."
     with _backend(env, monkeypatch, {("POST", "/entities/bob-example/picture"): (413, {"detail": sentence})}):
         code, out = _run(["picture", "set", "bob-example", str(picture)], capsys)
     assert code == 1 and out["code"] == "refused" and out["text"] == sentence

@@ -754,7 +754,7 @@ def build_messages(page: Page, depth: str, facts: web_settle.BankFacts) -> list[
         lines.append("The person's own notes about this subject (only for telling which result is the one meant):")
         lines.append("  " + web_settle.clean_context_line(desc, facts, keep=keep))
     if page.world:
-        lines.append("Facts on file — for each, give the same predicate with what the results say NOW: the same value "
+        lines.append("Facts on file: for each, give the same predicate with what the results say NOW: the same value "
                  "when it is still true, the new value when it changed (a person who left an organisation: where "
                  "they work now):")
         for c in page.world[:8]:

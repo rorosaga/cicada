@@ -306,7 +306,7 @@ def line(hit: Hit) -> str:
     head = f"- {hit.title}" + (f" ({bits})" if bits else "")
     if hit.url:
         head += f" {shown_url(hit.url)}"
-    head += f" — `{hit.page or hit.episode}`"
+    head += f": `{hit.page or hit.episode}`"
     if hit.about:
         about = hit.about if len(hit.about) <= LINE_ABOUT_CHARS else hit.about[:LINE_ABOUT_CHARS - 1].rstrip() + "…"
         head += f": {about}"

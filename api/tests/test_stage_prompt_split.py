@@ -43,7 +43,7 @@ INSTRUCTIONS:
 4. `## Key Facts`: keep every existing bullet as written. Add a fact from the new information only when no existing bullet already says it, in any words; one fact per bullet, never two bullets for one fact. Never a bullet about the conversation itself ("was mentioned", "asked about").
 5. `## History`: add new dated entries in chronological order. Do not duplicate existing entries. If a new fact contradicts an older fact, the Summary takes the latest dated state and the earlier fact becomes a history bullet (e.g., "2026-03-15: Previously used Postgres, switched to SQLite").
 6. Preserve every wikilink ([[Entity Name]]) that appears in the existing body.
-7. Preserve specific details — dates, names, numbers.
+7. Preserve specific details: dates, names, numbers.
 8. If the new information implies a change over time but the extraction did not provide an explicit dated history entry, you may use the source episode date as the fallback date for that change.
 9. Write as of when things were said, never as of today. A statement known only from conversations dated more than 90 days before today names its month and year ("In February 2025, …") and is never presented as current. Plans, intentions and states of mind ("considering", "planning", "interested in", "wants", "hopes") always name the month and year they were stated. Keep every date already written on the page. Never write "currently", "now", "recently", "this week" or "soon".
 
@@ -171,11 +171,11 @@ def _merge(name: str, body: str, desc: str, day: str):
 KEPT_MERGE_RULES = (
     "at most 600 characters: what it is, what it is to the person (built it, uses it, works with them, is deciding "
     "about it) and where it stands as of the latest dated information.",
-    "Resolve contradictions by preferring the information with the LATER DATE (under DATES) — not whichever was read "
+    "Resolve contradictions by preferring the information with the LATER DATE (under DATES), not whichever was read "
     "last. When the new information is dated earlier than the existing page, it never replaces the page's later "
     "statements.",
     "the earlier fact becomes a history entry (e.g., \"2026-03-15: Previously used Postgres, switched to SQLite\")",
-    "Preserve specific details — dates, names, numbers.",
+    "Preserve specific details: dates, names, numbers.",
     "If the new information implies a change over time but the extraction did not provide an explicit dated history "
     "entry, you may use the source episode date as the fallback date for that change.",
     "Write as of when things were said, never as of today. A statement known only from conversations dated more than "

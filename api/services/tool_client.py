@@ -207,7 +207,7 @@ def where_changed(where: tuple[str, str, str]) -> str | None:
     def label(w: tuple[str, str, str]) -> str:
         return f"{w[0]}/{w[1]}" if w[1] else w[0]
 
-    return (f"Cicada: memory now comes from {label(where)}, not {label(before)} — what you recalled earlier in "
+    return (f"Cicada: memory now comes from {label(where)}, not {label(before)}. What you recalled earlier in "
             "this conversation came from the other one.")
 
 

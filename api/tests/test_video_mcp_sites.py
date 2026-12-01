@@ -72,7 +72,7 @@ def test_claim_returns_the_queue_and_then_nothing(rig):
     # Ruling 34: each line carries its row's own lease token, ahead of the provider's title.
     for slug, key in (("00", keys[0]), ("01", keys[1])):
         line = next(l for l in out.splitlines() if url_of(slug) in l)
-        assert line.split(" — ", 1)[1].startswith(f"lease_token: {_raw_row(memory, key)['lease_token']} · ")
+        assert line.split(": ", 1)[1].startswith(f"lease_token: {_raw_row(memory, key)['lease_token']} · ")
     assert mcp_tools.video_claim(ctx) == "Nothing is waiting in the person's video queue."
 
 

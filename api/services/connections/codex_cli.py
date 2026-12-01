@@ -42,14 +42,14 @@ def strip_ansi(text: str) -> str:
     return _CSI_RE.sub("", text)
 # R-E28: the sign-in is in-app now, so no line tells a person to open a
 # terminal — and "Connect" was never the button's name.
-_SIGNED_OUT = "Not signed in — “Sign in with ChatGPT” shows a one-time code to enter on the ChatGPT website."
+_SIGNED_OUT = "Not signed in. “Sign in with ChatGPT” shows a one-time code to enter on the ChatGPT website."
 # An API-key login in Cicada's home would bill per token behind a card that
 # says "plan" — refuse to call it connected and say how to fix it.
-_API_KEY = ("Cicada's Codex sign-in is using an API key, not a ChatGPT plan — that bills per token. "
+_API_KEY = ("Cicada's Codex sign-in is using an API key, not a ChatGPT plan, that bills per token. "
             "Sign out, then Sign in with ChatGPT.")
 # R-E24: conditional — the card is connected whether or not Sleep runs on it;
 # the POWERS line says which, this line says whose sign-in and through what.
-_HOW = ("Signed in to ChatGPT with Cicada's own Codex sign-in on this Mac — separate from Codex in "
+_HOW = ("Signed in to ChatGPT with Cicada's own Codex sign-in on this Mac, separate from Codex in "
         "your terminal. When Sleep or Ask runs on your ChatGPT plan it goes through `codex exec`; "
         "Cicada never sees your token.")
 

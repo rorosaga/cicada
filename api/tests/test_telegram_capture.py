@@ -417,7 +417,7 @@ def test_ingest_acks_a_duplicate_with_a_new_reason_as_a_note_update(tmp_path):
 
     with_reason = _text_update("https://example.com/bare — actually worth rereading")
     result = run(ingest_telegram_update(tmp_path, with_reason, save_url_fn=duplicate))
-    assert result["ack"] == "Already saved — note updated."
+    assert result["ack"] == "Already saved; note updated."
 
 
 def test_ingest_acks_a_text_only_note(tmp_path):
@@ -909,7 +909,7 @@ def test_remind_saves_an_honest_note_episode(tmp_path):
     result = run(ingest_telegram_update(memory, _text_update("/remind call the dentist")))
 
     assert result["kind"] == "note"
-    assert "reminders aren't scheduled yet" in result["ack"]
+    assert "Reminders aren't scheduled yet" in result["ack"]
     episode_id = result["result"]["episode_id"]
     fm = _read_episode_frontmatter(memory, episode_id)
     assert fm["capture_kind"] == "reminder"
@@ -931,7 +931,7 @@ def test_remind_passes_capture_kind_to_an_injected_episode_writer(tmp_path):
     ))
     assert seen["capture_kind"] == "reminder"
     assert "call the dentist" in seen["text"]
-    assert result["ack"] == "Saved as a note — reminders aren't scheduled yet."
+    assert result["ack"] == "Saved as a note. Reminders aren't scheduled yet."
 
 
 def test_remind_with_a_url_is_still_a_reminder_not_a_media_save(tmp_path):

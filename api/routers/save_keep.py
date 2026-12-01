@@ -19,7 +19,7 @@ router = APIRouter()
 _DEMO_GATE = [Depends(refuse_capture_into_demo)]
 
 #: A click that finds Sleep holding the pages.
-KEEP_BUSY = "Sleep is updating your memory — that wasn't kept. Try again in a moment."
+KEEP_BUSY = "Sleep is updating your memory. That wasn't kept. Try again in a moment."
 
 
 class KeepState(CamelModel):

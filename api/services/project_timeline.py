@@ -88,7 +88,7 @@ GROUPS = (("People", ("person",)), ("Tools & infrastructure", ("tool", "director
           ("Ideas", ("concept", "skill")), ("Sub-projects", ("project",)), ("Places & organisations", ("location", "company")))
 _DUE_WORD = re.compile(r"\bdue\b", re.I)
 _ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_HISTORY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*[:—–-]?\s*")
+_HISTORY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*[:\u2014–-]?\s*")
 _NODE = ("", "node")
 
 # Parsed claims per entity page, across requests, keyed on the `bank_index`
@@ -1111,7 +1111,7 @@ def _moments(bank: _Bank, root: str, tree: list[str], owner: str | None,
 
 def _due_name(claim: Claim, page_name: str) -> str:
     text = _ISO_DAY.sub(" ", _DUE_WORD.sub(" ", claim.text or ""))
-    text = re.sub(r"\s+", " ", text).strip(" ,;:-—–\t")
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-\u2014–\t")
     return text or page_name
 
 

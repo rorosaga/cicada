@@ -275,13 +275,13 @@ PART_TEXT, PART_VISION, PART_LARGER = "text", "vision", "larger"
 #: (``test_search_words_are_plain``). The row the step sits on already names the part.
 STEP_STARTING = "Getting ready"
 STEP_CHECKING = "Checking the download"
-STEP_SETTING_UP = "Setting up on this Mac — about a minute and a half, once"
-STEP_LARGER_RUNTIME = "Getting what it needs to run — about 1 GB"
-STEP_LARGER_DOWNLOAD = "Downloading — about 1.2 GB"
+STEP_SETTING_UP = "Setting up on this Mac (about a minute and a half, once)"
+STEP_LARGER_RUNTIME = "Getting what it needs to run (about 1 GB)"
+STEP_LARGER_DOWNLOAD = "Downloading (about 1.2 GB)"
 
 
 def step_downloading(done: int, total: int) -> str:
-    return f"Downloading — {done / 1e6:.0f} of {total / 1e6:.0f} MB"
+    return f"Downloading {done / 1e6:.0f} of {total / 1e6:.0f} MB"
 
 
 @dataclass
@@ -340,7 +340,7 @@ def _download_model(token: str, environ) -> str:
     try:
         path = snapshot_download(LARGE_ID, token=token, local_dir=str(dest))
     except GatedRepoError as exc:
-        raise RuntimeError("Your Hugging Face account hasn't accepted the terms on its page yet — accept them, "
+        raise RuntimeError("Your Hugging Face account hasn't accepted the terms on its page yet. Accept them, "
                            "then try again.") from exc
     except HfHubHTTPError as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)

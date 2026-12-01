@@ -87,7 +87,7 @@ DOI_URL_RE = re.compile(rf"https?://(?:dx\.)?doi\.org/{_DOI}", re.IGNORECASE)
 DOI_TAG_RE = re.compile(rf"\bdoi:\s?{_DOI}", re.IGNORECASE)
 BULLET_RE = re.compile(
     r"^[ \t]*[-*+][ \t]+\[(?P<title>[^\]\n]+)\]\((?P<url>[^)\s]+)\)[ \t]*"
-    r"(?:(?:—|–|--|-|:)[ \t]*(?P<note>\S.*?))?[ \t]*$")
+    r"(?:(?:\u2014|–|--|-|:)[ \t]*(?P<note>\S.*?))?[ \t]*$")
 H2_RE = re.compile(r"^##[ \t]+(?P<h>.+?)[ \t]*#*[ \t]*$")
 FENCE_RE = re.compile(r"^[ \t]*(`{3}|~{3})")
 # arXiv mints DOIs of the form 10.48550/arXiv.<id>; those ARE the arXiv paper.
@@ -394,7 +394,7 @@ def ensure_page(memory_path: Path, key: PaperKey, *, title: str | None, section:
     }
     path = page_path(memory_path, entity_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    markdown_parser.write(path, fm, f"## Summary\nSaved paper — {name}.")
+    markdown_parser.write(path, fm, f"## Summary\nSaved paper: {name}.")
     index_aliases(idx, key, entity_id, title=name, episode_id=episode_id)
     return entity_id, True, True, True
 

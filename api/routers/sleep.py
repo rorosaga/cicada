@@ -163,7 +163,7 @@ async def end_run(settings: Settings = Depends(get_settings)):
     """End this run: forget the paused record. The queue is untouched — every conversation is
     still waiting, and a fresh Consolidate reads them. 409 while a run is reading."""
     if get_sleep_state().status == "running":
-        raise HTTPException(status_code=409, detail="A run is reading right now — pause it first.")
+        raise HTTPException(status_code=409, detail="A run is reading right now. Pause it first.")
     record = sleep_paused.load(settings.memory_path)
     if not record:
         return SleepEndRunResponse(status="none", message="There is no paused run.")
@@ -225,7 +225,7 @@ async def cancel_sleep():
         return SleepCancelResponse(
             status="cancelling",
             message=(
-                "Cancellation requested — the batch in progress stops at its next "
+                "Cancellation requested. The batch in progress stops at its next "
                 "safe point, never mid-write. Batches already filed stay filed; "
                 "the batch still reading is dropped and read again next time, "
                 "and everything not yet read stays queued for the next Consolidate."
@@ -235,7 +235,7 @@ async def cancel_sleep():
     return SleepCancelResponse(
         status="cancelling",
         message=(
-            "Cancellation requested — the cycle stops at its next safe "
+            "Cancellation requested. The cycle stops at its next safe "
             "point, never mid-write. Nothing already captured is lost: any "
             "episodes not yet consolidated stay queued for the next cycle."
         ),

@@ -85,11 +85,11 @@ DEFAULT_INSTRUCTIONS = (
 )
 INSTALL_HINT = install_hints.CODEX_INSTALL_SENTENCE
 SIGNED_OUT = (
-    "ChatGPT isn't signed in for Cicada — sign in with ChatGPT on Settings → Intelligence → Plans & keys, "
+    "ChatGPT isn't signed in for Cicada. Sign in with ChatGPT on Settings → Intelligence → Plans & keys, "
     "then run Sleep again."
 )
 API_KEY_ACCOUNT = (
-    "Codex is signed in to Cicada with an API key, not a ChatGPT plan — that bills per token. "
+    "Codex is signed in to Cicada with an API key, not a ChatGPT plan, that bills per token. "
     "Sign out and sign in with ChatGPT on Settings → Intelligence → Plans & keys."
 )
 #: R-E15: strict schemas for the two shapes that are fully specifiable (2026-11-24: keyed by the shape a call states,
@@ -147,10 +147,10 @@ def build_argv(*, model: str, effort: str, instructions_path: Path, cwd: Path,
     (the ``agent_engine`` M1 rule: a leading ``-`` must never become a flag)."""
     if model and not agent_engine.is_valid_model_id(model):
         raise engine_errors.EngineModelNotFound(
-            f"invalid model id: {model!r} — expected alphanumerics, '.', '-', '/', ':' only")
+            f"invalid model id: {model!r}, expected alphanumerics, '.', '-', '/', ':' only")
     if effort and not _EFFORT_RE.match(effort):
         raise engine_errors.EngineModelNotFound(
-            f"invalid reasoning effort: {effort!r} — expected a lowercase word such as 'low'")
+            f"invalid reasoning effort: {effort!r}, expected a lowercase word such as 'low'")
     argv = [binary, *CODEX_PINNED, "-C", str(cwd)]
     if model:
         argv += ["-m", model]

@@ -55,7 +55,7 @@ MAX_CONVERSATIONS = 2000
 # fenced here as a whole (that would tell the agent to discount Cicada's own instructions in it);
 # ``mcp_tools.video_claim`` fences only the per-video lines (G162, M2).
 
-BUSY_TEXT = "Cicada is consolidating memory right now. Nothing was saved — try again in a few minutes."
+BUSY_TEXT = "Cicada is consolidating memory right now. Nothing was saved. Try again in a few minutes."
 DENIED_TEXT = "This connection isn't allowed to do that. The person chooses what it may do in Cicada's settings."
 CAPPED_TEXT = "This connection has used today's questions. Try again tomorrow."
 

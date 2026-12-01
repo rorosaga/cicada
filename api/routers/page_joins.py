@@ -22,7 +22,7 @@ from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
 
-BUSY = "Sleep is updating your memory — try again in a moment."
+BUSY = "Sleep is updating your memory. Try again in a moment."
 
 
 class MergeRequest(CamelModel):

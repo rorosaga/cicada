@@ -48,7 +48,7 @@ async def _reach() -> tuple[reach.Reach, str | None]:
     return found, (store.load_settings().public_base_url or found.funnel_url)
 
 
-NO_ADDRESS = "no public address yet — set up a way to reach this Mac first"
+NO_ADDRESS = "no public address yet: set up a way to reach this Mac first"
 
 
 async def _base_or_409() -> str:
@@ -239,16 +239,16 @@ async def rotate_connector(connector_id: str) -> RemoteConnectorCreatedOut:
     if existing is None:
         raise HTTPException(404, "no such connector")
     if existing.state() != "active":
-        raise HTTPException(409, f"this connector is {existing.state()} — make a new one instead")
+        raise HTTPException(409, f"this connector is {existing.state()}. Make a new one instead")
     if existing.auth == "oauth":
-        raise HTTPException(409, "this app signed in — it renews its own access; revoke it to end it")
+        raise HTTPException(409, "this app signed in. It renews its own access; revoke it to end it")
     base = await _base_or_409()  # the old secret keeps working until a new one can be shown
     try:
         connector, token = db.rotate(connector_id)
     except KeyError as exc:
         raise HTTPException(404, "no such connector") from exc
     except ValueError as exc:
-        raise HTTPException(409, f"this connector is {exc} — make a new one instead") from exc
+        raise HTTPException(409, f"this connector is {exc}. Make a new one instead") from exc
     _auth_event(connector, "rotated")
     return _created(connector, token, base)
 
@@ -279,7 +279,7 @@ def _oauth() -> oauth.OAuthServer:
 
 def _code_or_429() -> None:
     if not _WRONG_CODES.take():
-        raise HTTPException(429, "too many codes that matched nothing — wait a minute")
+        raise HTTPException(429, "too many codes that matched nothing. Wait a minute")
 
 
 @router.get("/oauth/requests", response_model=list[RemoteSignInWaitingOut])
@@ -303,7 +303,7 @@ def approve_sign_in(req: RemoteSignInApproveIn) -> RemoteConnectorOut:
                                      label=req.label)
     except KeyError as exc:
         _code_or_429()
-        raise HTTPException(404, "no sign-in is waiting with that code — it was answered or it expired") from exc
+        raise HTTPException(404, "no sign-in is waiting with that code: it was answered or it expired") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     _auth_event(connector, "created")
@@ -320,5 +320,5 @@ def deny_sign_in(ref: str) -> dict:
     try:
         _oauth().deny(ref)
     except KeyError as exc:
-        raise HTTPException(404, "this sign-in is gone — it was answered or it expired") from exc
+        raise HTTPException(404, "this sign-in is gone: it was answered or it expired") from exc
     return {"status": "denied"}

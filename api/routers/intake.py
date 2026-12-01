@@ -105,12 +105,12 @@ _JSON_PARSERS = {
 }
 #: The labels ``/conversations/upload`` always answered with (its ``source``).
 _SOURCE_LABELS = {
-    "claude": "Claude — Conversations",
-    "claude_memories": "Claude — Memories",
-    "claude_projects": "Claude — Projects",
-    "chatgpt": "ChatGPT — Conversations",
-    "gemini": "Gemini — Activity",
-    "notion": "Notion — Pages",
+    "claude": "Claude: Conversations",
+    "claude_memories": "Claude: Memories",
+    "claude_projects": "Claude: Projects",
+    "chatgpt": "ChatGPT: Conversations",
+    "gemini": "Gemini: Activity",
+    "notion": "Notion: Pages",
 }
 
 
@@ -326,7 +326,7 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
     if artifacts:
         n = len(artifacts)
         out.ignored.append({"name": "artifacts",
-                            "reason": f"{n} Claude artifact{'' if n == 1 else 's'} — what Claude made in your chats, "
+                            "reason": f"{n} Claude artifact{'' if n == 1 else 's'}: what Claude made in your chats, "
                                       "not conversations"})
     if not out.episodes and not out.members and not out.ignored:
         raise HTTPException(400, EMPTY_ZIP_REASON)

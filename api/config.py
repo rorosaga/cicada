@@ -423,7 +423,7 @@ class Settings(BaseSettings):
         ):
             key_env = _EMBEDDING_MODE_KEYS[configured]
             logger.warning(
-                f"CICADA_EMBEDDING_MODE={configured} but {key_env} is unset/empty — "
+                f"CICADA_EMBEDDING_MODE={configured} but {key_env} is unset/empty, "
                 "falling back to local sentence-transformers embeddings. Set "
                 f"{key_env} to use {configured}, or set CICADA_EMBEDDING_MODE=local "
                 "to silence this warning."

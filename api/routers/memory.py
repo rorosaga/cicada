@@ -22,7 +22,7 @@ router = APIRouter()
 # One read-merge-write at a time in this process: two quick clicks (Apply,
 # then Reset) must not both read the old file and drop each other's change.
 _write_lock = write_admission.TransactionLock()   # taken inside admitted transactions (writer loop)
-BUSY = "Sleep is running — try again when it finishes"
+BUSY = "Sleep is running. Try again when it finishes"
 
 
 @router.get("/memory/decay-suggestions", response_model=DecayTuningResponse)

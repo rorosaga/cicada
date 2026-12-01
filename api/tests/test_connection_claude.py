@@ -54,7 +54,7 @@ def test_status_connected_with_unknown_plan(monkeypatch):
     s = asyncio.run(adapter.status())
     assert s.connected and s.plan is None
     assert s.price_usd_month is None
-    assert s.price_note == "plan not detected — run the CLI once to refresh"
+    assert s.price_note == "plan not detected; run the CLI once to refresh"
 
 
 def test_status_logged_out(monkeypatch):

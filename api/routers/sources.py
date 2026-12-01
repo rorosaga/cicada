@@ -209,7 +209,7 @@ async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: s
 
 
 #: A single save while Sleep holds the pages (G183 round 2).
-SAVE_BUSY = "Sleep is updating your memory — save the link again in a moment."
+SAVE_BUSY = "Sleep is updating your memory. Save the link again in a moment."
 
 
 async def _write_saved_source(memory_path, item, prepared, request, why=None) -> SourceSaveResponse:
@@ -403,7 +403,7 @@ async def upload_sources(
             status="ok",
             episodes_created=0,
             duplicates_skipped=duplicates,
-            message=("Nothing new — every URL was already saved" if items or not history_rows
+            message=("Nothing new, every URL was already saved" if items or not history_rows
                      else "No saved links in this file.") + history_note,
             source=source_label,
         )
@@ -422,7 +422,7 @@ async def upload_sources(
         )
         created = len(fresh)
         message = (
-            f"Queued {created} item(s) from {source_label} — "
+            f"Queued {created} item(s) from {source_label}, "
             "enrichment continues in the background"
         )
 
@@ -478,7 +478,7 @@ async def ingest_rss(
     memory_path = settings.memory_path
     items = media_ingestor.parse_rss(xml)
     if not items:
-        raise HTTPException(status_code=422, detail="No feed items found — not a valid RSS/Atom feed?")
+        raise HTTPException(status_code=422, detail="No feed items found: not a valid RSS/Atom feed?")
 
     # Bound the batch the same way /sources/upload does (sources.py:84-88): a
     # large or malicious feed must not trigger N enrichment fetches + 2N file
@@ -505,7 +505,7 @@ async def ingest_rss(
             status="ok",
             episodes_created=0,
             duplicates_skipped=duplicates,
-            message="Nothing new — every feed item was already saved",
+            message="Nothing new, every feed item was already saved",
             source="RSS Feed",
         )
 
@@ -688,7 +688,7 @@ async def sync_bookmarks_fresh(
 
 
 #: G191 — an answer that finds Sleep holding the pages.
-SAVED_WHY_BUSY = "Sleep is updating your memory — your answer wasn't saved. Try again in a moment."
+SAVED_WHY_BUSY = "Sleep is updating your memory. Your answer wasn't saved. Try again in a moment."
 
 
 class SiteSaveRequest(BaseModel):
@@ -740,7 +740,7 @@ class SiteChangeResponse(BaseModel):
 
 
 #: A save noticed while Sleep holds the pages (the app tries again with the next save; nothing is written).
-SITE_SAVE_BUSY = "Sleep is updating your memory — this save is not in Cicada yet."
+SITE_SAVE_BUSY = "Sleep is updating your memory. This save is not in Cicada yet."
 
 
 @router.post("/sources/site-save", response_model=SiteSaveResponse, dependencies=_DEMO_GATE)
@@ -1201,7 +1201,7 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
 
 
 #: G221 — a folder's reason that finds Sleep holding the pages.
-FOLDER_REASON_BUSY = "Sleep is updating your memory — the folder's reason wasn't saved. Try again in a moment."
+FOLDER_REASON_BUSY = "Sleep is updating your memory. The folder's reason wasn't saved. Try again in a moment."
 
 
 @router.get("/sources/save-folders", response_model=SiteFoldersResponse)
@@ -1294,7 +1294,7 @@ async def clear_folder_reason(site: str = Query(..., min_length=1, max_length=40
 
 
 #: G191 v3 — a removal that finds Sleep holding the pages.
-BOOKMARK_REMOVE_BUSY = "Sleep is updating your memory — the bookmark wasn't removed. Try again in a moment."
+BOOKMARK_REMOVE_BUSY = "Sleep is updating your memory. The bookmark wasn't removed. Try again in a moment."
 
 
 @router.post("/sources/bookmarks/remove", response_model=BookmarkRemoveResponse, dependencies=_DEMO_GATE)

@@ -792,7 +792,7 @@ def attach(memory_path: Path, stem: str, entity: str, *, remove: bool = False) -
     try:
         paths = github_repos.link(memory_path, stem, repo, remove=remove)
     except (LookupError, github_repos.LinkRefused) as exc:
-        raise OwnershipError(f"Nothing changed — {exc}") from exc
+        raise OwnershipError(f"Nothing changed: {exc}") from exc
     if remove or repo in pages(project, PAGES_REMOVED_KEY):
         paths += tie_page(memory_path, stem, repo, remove=remove)
     return list(dict.fromkeys(paths))

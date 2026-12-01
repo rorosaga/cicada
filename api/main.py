@@ -87,7 +87,7 @@ from api.version import __version__
 logger.remove()
 logger.add(
     sys.stderr,
-    format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <cyan>{name}</cyan> — <level>{message}</level>",
+    format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <cyan>{name}</cyan>: <level>{message}</level>",
     level="INFO",
 )
 
@@ -219,7 +219,7 @@ async def lifespan(app: FastAPI):
     if auth_enabled():
         get_token()  # generate the token file on first boot so clients can read it
     else:
-        logger.warning("CICADA_API_AUTH=off — the local API is UNAUTHENTICATED (dev/test only)")
+        logger.warning("CICADA_API_AUTH=off: the local API is UNAUTHENTICATED (dev/test only)")
 
     from api.services.connections import secrets as connection_secrets
 

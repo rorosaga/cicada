@@ -200,7 +200,7 @@ def test_a_first_sync_makes_a_page_for_each_of_your_repositories_and_quiet_pages
     kit = pages["example-org/widget-kit"]["fm"]
     assert kit["type"] == "media" and kit["media"]["kind"] == "repository"
     assert kit["github"]["starred"] is True and kit["github"]["starred_at"].startswith("2026-09-12T08:30")
-    assert pages["example-org/widget-kit"]["body"].startswith("## Summary\nSaved repository")   # a star stays a save
+    assert pages["example-org/widget-kit"]["body"].startswith("## Summary\nSaved from github.com.")   # a star stays a save
     # The repository's own GitHub link is its trusted source, kept by the sync — never visited by Cicada's fetcher.
     [source] = kit["sources"]
     assert source["ref"] == "https://github.com/example-org/widget-kit" and source["predicate"] == "website"
@@ -946,8 +946,8 @@ def test_the_cli_commands_call_the_backends_routes_as_the_person(monkeypatch):
     monkeypatch.setattr(_time, "sleep", lambda s: None)
     boot = SimpleNamespace(probe={})
     listed = cli_app.cmd_github_repos(boot, SimpleNamespace())
-    assert "bob-example/alpha-project [private] — media-alpha · in alpha (alpha)" in listed.text
-    assert "example-org/widget-kit — widget-kit" in listed.text
+    assert "bob-example/alpha-project [private]: media-alpha · in alpha (alpha)" in listed.text
+    assert "example-org/widget-kit: widget-kit" in listed.text
     connected = cli_app.cmd_github_connect(boot, SimpleNamespace())
     assert connected.text.startswith("GitHub is connected. Your stars are coming in now. To bring in your own "
                                      "repositories too, install Cicada")

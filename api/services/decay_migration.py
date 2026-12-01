@@ -59,7 +59,7 @@ def backfill_decay_classes(memory_path) -> dict:
     try:
         counts, written = _rewrite_pages(entities_dir)
     except Exception as e:
-        logger.error(f"Decay-class backfill FAILED — leaving entities/ untouched: {e}")
+        logger.error(f"Decay-class backfill FAILED: leaving entities/ untouched: {e}")
         return empty
 
     if written:

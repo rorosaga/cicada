@@ -313,7 +313,7 @@ async def _list(token: str, repo: str, kind: str, state: str, page: int) -> Read
     for r in rows:
         extra = f", {int(r.get('comments') or 0)} comments" if kind == "issues" else ""
         draft = " (draft)" if r.get("draft") else ""
-        lines.append(f"#{r.get('number')} [{r.get('state')}]{draft} {_cut(r.get('title'), 200)} — by {_who(r)}, "
+        lines.append(f"#{r.get('number')} [{r.get('state')}]{draft} {_cut(r.get('title'), 200)}, by {_who(r)}, "
                      f"updated {_day(r.get('updated_at'))}{extra}")
     noun = "issues" if kind == "issues" else "pull requests"
     tail = f" More may be on page {page + 1}." if len(body or []) >= PER_PAGE else ""
@@ -323,7 +323,7 @@ async def _list(token: str, repo: str, kind: str, state: str, page: int) -> Read
 async def _comments(token: str, repo: str, number: int) -> tuple[list[str], int]:
     body, n = await _get(token, f"repos/{repo}/issues/{number}/comments", {"per_page": PER_PAGE}, what="comments")
     rows = [r for r in body if isinstance(r, dict)] if isinstance(body, list) else []
-    return [f"— {_who(r)}, {_day(r.get('created_at'))}:\n{_cut(r.get('body'), COMMENT_CHARS)}" for r in rows], n
+    return [f"By {_who(r)}, {_day(r.get('created_at'))}:\n{_cut(r.get('body'), COMMENT_CHARS)}" for r in rows], n
 
 
 async def _issue(token: str, repo: str, number: int) -> Read:

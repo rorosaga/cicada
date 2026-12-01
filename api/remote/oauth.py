@@ -957,7 +957,7 @@ class OAuthServer:
         try:
             if path == "/register" and request.method == "POST":
                 if not self.limits.register.take():
-                    raise OAuthError("slow_down", "too many registrations — try again in a minute", status=429)
+                    raise OAuthError("slow_down", "too many registrations, try again in a minute", status=429)
                 body = await _read_body(request)
                 try:
                     payload = json.loads(body or b"null")
@@ -967,7 +967,7 @@ class OAuthServer:
             if path == "/token" and request.method == "POST":
                 form = await _read_form(request)
                 if not self._admit(form, request.headers.get("authorization")):
-                    raise OAuthError("slow_down", "too many requests — try again in a minute", status=429)
+                    raise OAuthError("slow_down", "too many requests, try again in a minute", status=429)
                 client = self.authenticate_client(form, request.headers.get("authorization"))
                 grant = form.get("grant_type")
                 if grant == "authorization_code":
@@ -978,7 +978,7 @@ class OAuthServer:
             if path == "/revoke" and request.method == "POST":
                 form = await _read_form(request)
                 if not self._admit(form, request.headers.get("authorization")):
-                    raise OAuthError("slow_down", "too many requests — try again in a minute", status=429)
+                    raise OAuthError("slow_down", "too many requests, try again in a minute", status=429)
                 client = self.authenticate_client(form, request.headers.get("authorization"))
                 self.revoke_token(client, form.get("token") or "")
                 return Response(status_code=200, headers=_NO_STORE)
@@ -1088,7 +1088,7 @@ def _wait_page(handle: str, user_code: str, client: Client | None, redirect_uri:
     refresh = f"<meta http-equiv=\"refresh\" content=\"{WAIT_REFRESH_S};url=/authorize/wait?r={html.escape(handle)}\">"
     return _page(
         "Type this code in Cicada",
-        f"To let the app you are connecting reach your memory, open Cicada on your Mac — Settings, then Devices — "
+        f"To let the app you are connecting reach your memory, open Cicada on your Mac, Settings, then Devices, "
         f"and type this code there. This page then sends you back to {host} by itself. If you didn't "
         "start this, close this page: nothing happens without the code.",
         extra_head=refresh, body_html=f"<div class=\"code\">{html.escape(user_code)}</div>")

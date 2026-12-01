@@ -90,7 +90,7 @@ def build_bank(root: Path, spec: dict, case: dict) -> Path:
 
 
 _FACT = re.compile(r"^(\d+)\. .*\(said in turn \[(\d+)\]\)\s*$", re.M)
-_CAND = re.compile(r"^([A-F])\. (.+?) — ", re.M)
+_CAND = re.compile(r"^([A-F])\. (.+?)(?: \u2014|:) ", re.M)
 
 
 def rigged(mode: str):

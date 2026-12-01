@@ -203,7 +203,7 @@ def resolve(memory_path: Path, request_id: str, action: str) -> dict | None:
     """The person's tap. ``done`` lifts the site's sign-in pause so the agent tries again; ``dismiss`` only closes
     the request. ``None`` when there is no such open request. Never a bank write."""
     if action not in ACTIONS:
-        raise ValueError(f"An agent request takes optionKey 'done' or 'dismiss' — got {action!r}.")
+        raise ValueError(f"An agent request takes optionKey 'done' or 'dismiss'; got {action!r}.")
     with _locked(memory_path) as path:
         rows = _read(path)
         row = next((r for r in rows if r.get("id") == request_id), None)

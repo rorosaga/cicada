@@ -339,7 +339,7 @@ def ensure_owner_entity(memory_path: Path, name: str) -> tuple[str, bool]:
 
     frontmatter = _owner_frontmatter(name, entity_id, today)
     body = entity_body.compose_body_v2(
-        summary=f"{frontmatter['name']} — this bank's owner.",
+        summary=f"{frontmatter['name']}: this bank's owner.",
         key_facts=[], history_entries=[], related=[], links=[], open_questions=[],
     )
     markdown_parser.write(filepath, frontmatter, body)

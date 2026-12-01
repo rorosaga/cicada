@@ -323,7 +323,7 @@ def prompt_for(mention: str, window: str, cands: list[Cand], *, second: bool = F
     rows = []
     for i, c in enumerate(cands):
         tail = c.described()
-        rows.append(f"{LETTERS[i]}. {c.name}" + (f" ({tail})" if tail else "") + f" — {c.summary}")
+        rows.append(f"{LETTERS[i]}. {c.name}" + (f" ({tail})" if tail else "") + f": {c.summary}")
     return PROMPT.format(n=len(cands), mention=mention, window=window, candidates="\n".join(rows),
                          second=SKEPTIC if second else "", max_chars=evidence.MAX_QUOTE_CHARS)
 

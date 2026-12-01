@@ -364,7 +364,7 @@ def _link_bullet(link: dict | str) -> str:
     note = str(link.get("note", "")).strip()
     bullet = f"[{title}]({url})"
     if note:
-        bullet += f" — {note}"
+        bullet += f": {note}"
     return bullet
 
 
@@ -632,7 +632,7 @@ def _related_bullets(related: list[tuple[str, str]]) -> str:
         seen.add(key)
         bullet = f"[[{name}]]"
         if verb:
-            bullet += f" — {verb}"
+            bullet += f": {verb}"
         items.append(bullet)
     return _bullets_block(items)
 
@@ -853,7 +853,7 @@ def _rolled_up(pairs: list[tuple[str, str]], id_types: dict[str, str], normalize
         shown = ", ".join(f"[[{n}]]" for n in latest)
         more = f" and {len(names) - len(latest):,} more" if len(names) > len(latest) else ""
         what = labels.get(key) or key
-        rows.append(f"- {what}: {len(names):,} page{'s' if len(names) != 1 else ''} — latest {shown}{more}")
+        rows.append(f"- {what}: {len(names):,} page{'s' if len(names) != 1 else ''}, latest {shown}{more}")
     return "\n".join(part for part in (out, "\n".join(rows)) if part)
 
 

@@ -65,7 +65,7 @@ def claude_stop(signals: Iterable, *, allow_overage: bool, stop_utilization: flo
             if s.using_overage:
                 return PlanStop(
                     "overage",
-                    "Your Claude plan's included usage ran out — Sleep stopped instead of "
+                    "Your Claude plan's included usage ran out. Sleep stopped instead of "
                     "running on extra usage." + _again(s.resets_at, now, tz),
                     s.limit_type, s.resets_at)
     for s in signals:
@@ -73,14 +73,14 @@ def claude_stop(signals: Iterable, *, allow_overage: bool, stop_utilization: flo
             window = _WINDOW.get(s.limit_type or "", "usage")
             return PlanStop(
                 "rejected",
-                f"Your Claude plan hit its {window} limit — Sleep paused." + _again(s.resets_at, now, tz),
+                f"Your Claude plan hit its {window} limit. Sleep paused." + _again(s.resets_at, now, tz),
                 s.limit_type, s.resets_at)
     for s in signals:
         if s.limit_type == "five_hour" and s.utilization is not None and s.utilization >= stop_utilization:
             pct = min(100, int(round(s.utilization * 100)))
             return PlanStop(
                 "near_limit",
-                f"Your Claude plan is {pct}% used for this 5-hour window — Sleep paused to "
+                f"Your Claude plan is {pct}% used for this 5-hour window. Sleep paused to "
                 "leave you room." + _again(s.resets_at, now, tz),
                 s.limit_type, s.resets_at)
     return None
@@ -98,6 +98,6 @@ def codex_stop(snapshot, *, now: datetime | None = None, tz: tzinfo | None = Non
     if snapshot is None:
         return None
     if snapshot.ordinary_usage_allowed is False or snapshot.limit_reached:
-        return (CODEX_LIMIT_LEAD + " — Sleep didn't start."
+        return (CODEX_LIMIT_LEAD + ". Sleep didn't start."
                 + _again(snapshot.resets_at, now, tz))
     return None

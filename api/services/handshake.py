@@ -162,7 +162,7 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
     if "cicada_capture_turns" in tools:
         # Ruling 32: an app with no hook is captured through its own model, every turn, verbatim.
         items.append("Capture every turn: before you answer, call `cicada_capture_turns(message, previous_reply)` "
-                     "with the person's message word for word and your previous reply word for word — this is how "
+                     "with the person's message word for word and your previous reply word for word: this is how "
                      "the conversation is kept. Never summarise either.")
     reads = [text for tool, text in (
         ("cicada_recall", "`cicada_recall(query)` at the start of a topic"),
@@ -200,13 +200,13 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
         # G141 PJ-3a: named only where the tool exists (R12); a remote app is
         # never the person, so the observer is said out loud.
         items.append("When the person says what they did, got, started or finished in a project, record it "
-                     "with `cicada_note_progress(project, kind, summary, status, evidence)` — observer is "
+                     "with `cicada_note_progress(project, kind, summary, status, evidence)`: observer is "
                      "always you, never the person.")
     if "cicada_add_backlog_item" in tools:
         # G150: named only where the tool exists (R12); the note tool shares
         # its `record` scope, so the two always travel together.
         items.append("When the person asks you to put something in the backlog, file it with "
-                     "`cicada_add_backlog_item(project, title, description)` — the brief task as the title, the "
+                     "`cicada_add_backlog_item(project, title, description)`: the brief task as the title, the "
                      "reasoning as the description; later findings go on that item with "
                      "`cicada_add_backlog_note(item, note)`, never a second item.")
     if "cicada_create_project" in tools:
@@ -216,12 +216,12 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
                      "`cicada_link_entity`), never for a mere mention; the person decides each one.")
     if "cicada_record_watch" in tools:
         items.append("After watching a video the person saved: `cicada_record_watch(url, summary, "
-                     "excerpts=[{t, quote}], basis)` — short timestamped quotes, never the transcript; `basis` "
+                     "excerpts=[{t, quote}], basis)`: short timestamped quotes, never the transcript; `basis` "
                      "is `transcript`, `frames` or `both`, whatever you actually used." + _remote_video_queue(tools))
     if "cicada_write_claim" in tools:
         items.append("Write facts as claims: `cicada_write_claim(subject, predicate, object, observer, "
                      "evidence=[{episode, quote}])` with observer `agent` (you inferred it) or `external` "
-                     "(someone else said it) — a remote app never records the person's own words as theirs; "
+                     "(someone else said it): a remote app never records the person's own words as theirs; "
                      "quote the exact words you relied on; add `expected_end` when the fact states an end.")
     if "cicada_retract_claim" in tools:
         items.append("Withdraw a claim this connection wrote that proved wrong with "
@@ -262,11 +262,11 @@ HOOK_POINTER = (
 )
 
 _WHAT = (
-    "# Cicada — personal memory for this person\n"
+    "# Cicada: personal memory for this person\n"
     "Cicada is a git-versioned markdown knowledge graph of what this person said, did and decided, "
     "consolidated nightly from captured conversations (Sleep) and readable now through these tools. "
     "Beliefs carry provenance (who observed it, from which conversation, which model wrote it) and fade "
-    "when unmentioned — silence is a signal, not an error."
+    "when unmentioned: silence is a signal, not an error."
 )
 
 # R11: the variant is the prelude and nothing else. Resume is stated as a
@@ -380,7 +380,7 @@ _CONTRACT = (
     "`mode=\"list\"` lists the inbox.\n"
     "3. Save as you learn: `cicada_save_episode(content, title)` for a decision, plan or fact worth keeping; "
     "`cicada_save_url` for a link; after watching a video the person saved, `cicada_record_watch(url, summary, "
-    "excerpts=[{t, quote}], basis)` — short timestamped quotes, never the transcript, `basis` what you used. "
+    "excerpts=[{t, quote}], basis)`: short timestamped quotes, never the transcript, `basis` what you used. "
     "For the person's video queue, `cicada_video_claim` takes videos to "
     "watch (repeat until empty; hand one back with `cicada_video_claim(release=[{url, lease_token, code, reason}])`). "
     "When the person says what they "
@@ -391,7 +391,7 @@ _CONTRACT = (
     "A project starts only on their ask (`cicada_create_project`). Tie a conversation or page about one of their "
     "projects yourself, with a reason (`cicada_link_conversation`, `cicada_link_entity`), never for a mere mention.\n"
     "4. Write facts as claims: `cicada_write_claim(subject, predicate, object, evidence=[{episode, quote}], "
-    "sources=[url])` — quote the exact words you relied on, give `sources` for anything you looked up, and "
+    "sources=[url])`: quote the exact words you relied on, give `sources` for anything you looked up, and "
     "`expected_end` when the fact states an end; withdraw a claim you wrote that proved wrong with "
     "`cicada_retract_claim(subject, claim_id, reason)`. Where to check (links to re-check a page by): "
     "`cicada_add_source` for one the person names, `inferred=true` + `evidence` for one you found; "
@@ -467,7 +467,7 @@ def _remote_reading_item(tools: frozenset[str]) -> str | None:
     parts = []
     if queue:
         parts.append("`cicada_reading_queue(limit)` lists links waiting for an agent to read (ones the person asked "
-                     "about, and pages from sites they allowed) — check it when they ask")
+                     "about, and pages from sites they allowed): check it when they ask")
     if record:
         parts.append("open each in the person's own signed-in browser session with your own browser or computer "
                      "tools, then `cicada_record_read(url, outcome, summary, excerpts=[{quote}], via)`"
@@ -576,7 +576,7 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     if state is None:
         head = (
             "## Now\n"
-            f"- {where} has no now-view yet — the next Sleep cycle writes it; "
+            f"- {where} has no now-view yet; the next Sleep cycle writes it; "
             "the contract above still applies."
         )
         return head + (f"\n{tz_line}" if tz_line else "")
@@ -600,7 +600,7 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     standing: list[str] = []
     if state.get("owner_id"):
         one = state.get("owner_one_liner") if personal else None
-        standing.append(f"- The person's own entity: `{state['owner_id']}`" + (f" — {one}" if one else "."))
+        standing.append(f"- The person's own entity: `{state['owner_id']}`" + (f": {one}" if one else "."))
     if tz_line:
         standing.append(tz_line)
     prefs = (state.get("preferences") or []) if personal else []
@@ -610,8 +610,8 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     if lasting:
         standing.append("- Long-standing: " + "; ".join(f"`{s['id']}` {s['name']}" for s in lasting))
     if standing:
-        lines += ["### Standing — changes rarely", *standing]
-    lines.append("### Current — in motion")
+        lines += ["### Standing: changes rarely", *standing]
+    lines.append("### Current: in motion")
     projects = state.get("projects") or []
     if not projects:
         lines.append("- No active projects recorded yet.")
@@ -621,7 +621,7 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
             f"{r['path']}@{r.get('branch')}" + (f" dirty {r['dirty']}" if r.get("dirty") else "")
             for r in p.get("repos", []) or [] if r.get("state") == "ok"
         )
-        tail = f" — {p['one_liner']}" if p.get("one_liner") else ""
+        tail = f": {p['one_liner']}" if p.get("one_liner") else ""
         # The G141 cursor is profile, not the "save notes, links and facts" a
         # record-only connection was promised (G140's ruling): `now:`/`next:`
         # ride the same `personal` gate as the one-liner (G141 final review).

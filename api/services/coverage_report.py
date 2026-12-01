@@ -442,7 +442,7 @@ def text(kind: str, report: dict) -> str:
         lines.append("No picture, because: " + (", ".join(f"{k} {v}" for k, v in report["reasons"].items()) or "-"))
         for kind_name, row in report["by_type"].items():
             none = ", ".join(f"{k} {v}" for k, v in row["none"].items())
-            lines.append(f"  {kind_name}: {row['with_picture']}/{row['pages']}" + (f" — none: {none}" if none else ""))
+            lines.append(f"  {kind_name}: {row['with_picture']}/{row['pages']}" + (f", none: {none}" if none else ""))
         if report["logo_sizes"]:
             lines.append("Cached logos by smaller side: " + ", ".join(f"{k} {v}" for k, v in report["logo_sizes"].items()))
         if report["opportunities"]:

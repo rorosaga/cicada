@@ -416,7 +416,7 @@ def config_prompt(product: str, where: str, key: str, spec: dict) -> str:
     """C5's promises, for an agent that edits a file instead of running a
     command: what to add, where, change nothing else, nothing is uploaded."""
     return (f"Please connect Cicada, the memory app on this Mac, to {product}. Add one MCP server named cicada "
-            f"to your own settings — {where}, at {key} — and change nothing else. It runs:\n\n"
+            f"to your own settings ({where}, at {key}) and change nothing else. It runs:\n\n"
             f"{server_lines(spec)}\n\n"
             "It lets you read and add to my memory. If Cicada is already there, that's fine. This uploads nothing: "
             "my memory stays on this computer. Then tell me in one sentence whether it worked.")
@@ -515,7 +515,7 @@ def setup(harness: str, *, home: Path, memory_root: Path, repo: Path = REPO_ROOT
     if harness in REMOTE_SETUPS:
         title, product, link_step = REMOTE_SETUPS[harness]
         return {"harness": harness, "kind": "remote", "title": title, "display": [REACH_STEP, link_step],
-                "note": (f"{product} saves to your memory only when you or it asks — it has no automatic save. "
+                "note": (f"{product} saves to your memory only when you or it asks. It has no automatic save. "
                          "It reaches this Mac while this Mac is awake and online.")}
     return None
 

@@ -323,7 +323,7 @@ def test_history_becomes_reading_days_dated_by_the_page_else_first_seen_and_neve
     fm = first.frontmatter
     assert fm["source"] == "reading-history" and fm["origin"] == "substack-history"
     assert fm["processed_by"] == history_index.INDEXED_BY and history_index.kind(fm) == "reading"
-    assert "read on or before it" in first.body and "On recall — Carol Example" in first.body
+    assert "read on or before it" in first.body and "On recall: Carol Example" in first.body
     assert "reading-history:substack:2026-10-30" in episodes
     # A second read of the same history adds nothing; a new post lands on today.
     again = _record(server, "history", items=[{"url": POST_A, "read_on": "2026-10-30"}, {"url": POST_C}])
@@ -370,9 +370,12 @@ def test_a_feed_item_page_says_it_came_from_a_feed_not_that_it_was_saved():
     from api.services.media_ingestor import MediaMeta
 
     meta = MediaMeta(title="A post", description="", site="example.com", channel=None, media_type="url")
-    assert media_ingestor._entity_body(meta, None, "rss").splitlines()[1] == "From a feed — A post."
-    assert media_ingestor._entity_body(meta, None, "substack-saved").splitlines()[1] == "Saved url — A post."
-    assert media_ingestor._entity_body(meta, None).splitlines()[1] == "Saved url — A post."
+    url = "https://www.example.com/p/a-post"
+    # The line says where it came from, never the title again nor the store's word for its kind (2026-12-01).
+    assert media_ingestor._entity_body(meta, None, "rss", url).splitlines()[1] == "From a feed on example.com."
+    assert media_ingestor._entity_body(meta, None, "substack-saved", url).splitlines()[1] == "Saved from example.com."
+    assert media_ingestor._entity_body(meta, None).splitlines()[1] == "Saved."
+    assert media_ingestor._entity_body(meta, None, "rss").splitlines()[1] == "From a feed."
 
 
 def test_media_kinds_split_by_what_the_page_is():

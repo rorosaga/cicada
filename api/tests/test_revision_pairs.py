@@ -747,8 +747,8 @@ def test_a_reworded_correction_undone_in_the_first_wording_ends_on_the_restored_
     page = _claims_of(memory, "lia-prueba")
     lines = sorted(mcp_tools._history_line("lia-prueba", c, page) for c in page
                    if c.object == "valencia" and c.valid_to and not is_record(c))
-    assert lines == ['- `lia-prueba` is-moving-to: "valencia" — superseded on 2026-12-08',
-                     '- `lia-prueba` moves-to: "valencia" — superseded on 2026-12-08']
+    assert lines == ['- `lia-prueba` is-moving-to: "valencia", superseded on 2026-12-08',
+                     '- `lia-prueba` moves-to: "valencia", superseded on 2026-12-08']
     assert [c.predicate for c in page if c.object == "valencia" and c.valid_to is None
             and not is_record(c)] == ["is-moving-to"]
     before = (memory / "entities" / "lia-prueba.md").read_text()

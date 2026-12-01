@@ -655,7 +655,7 @@ def run_claim_pipeline(
     paired = revision_pairs.apply(reconciled, list(revision_verdicts or []), revisions or {}, audit, released=moved)
     if revisions:
         superseded = sum(1 for a in audit if a.get("action") == "revised")
-        logger.info(f"Claim pipeline: {len(revisions)} revised conversation(s) — {revision_plan.reanchored} span(s) "
+        logger.info(f"Claim pipeline: {len(revisions)} revised conversation(s): {revision_plan.reanchored} span(s) "
                     f"re-anchored, {revision_plan.stale} no longer in the text, {superseded} claim(s) replaced by "
                     f"the revision, {withdrawn} withdrawn")
     # G113 — every supersede/reject the reconciler decided lands in the ledger.

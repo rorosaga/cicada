@@ -125,7 +125,7 @@ def test_an_identity_question_needs_the_name_said_and_decay_never_comes_up():
 def test_ask_mode_returns_only_the_question_on_the_subject(bank):
     ctx = _ctx(bank)
     off = mcp_tools.check_nudges(ctx, "Who helps on the Alpha Project?", ["alpha-project"], "ask")
-    assert "inbox-" not in off and "ask nothing" in off
+    assert "inbox-" not in off and "Ask nothing" in off
     on = mcp_tools.check_nudges(ctx, "Which policy is alpha on now?", ["alpha-project"], "ask")
     assert "`inbox-001`" in on and "inbox-002" not in on and "inbox-003" not in on
     assert "Question: Which policy is Alpha Project actually targeting" in on

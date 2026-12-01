@@ -648,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Recover, as closed history, claims a Sleep prose rewrite dropped "
                                                  "(dry run by default).")
     parser.add_argument("--bank", required=True, help="the bank directory (a git repository)")
-    parser.add_argument("--plan", help="write the plan (ids, page paths, commits, classes — no claim text) here")
+    parser.add_argument("--plan", help="write the plan (ids, page paths, commits, classes; no claim text) here")
     parser.add_argument("--apply", action="store_true", help="restore the replaced and closed claims as history")
     args = parser.parse_args(argv)
     bank = Path(args.bank).expanduser()

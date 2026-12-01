@@ -98,7 +98,7 @@ def test_the_owners_sentence_is_dated_from_its_turn_and_filed_once(bank, commits
 def test_milestones_advance_a_named_due_then_move_on_and_open_new_slots(bank, commits):
     out = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Lab showcase", "planned",
                                   target="2026-11-02")
-    assert "filed on Rover Arm Project as milestone 'lab-showcase' — planned, target 2026-11-02" in out, out
+    assert "filed on Rover Arm Project as milestone 'lab-showcase', planned, target 2026-11-02" in out, out
     page = _claims(bank, "rover-arm-project")
     [head] = [c for c in page if c.predicate == "milestone"]
     due = next(c for c in page if c.predicate == "due" and c.object == "2026-11-02")
@@ -106,17 +106,17 @@ def test_milestones_advance_a_named_due_then_move_on_and_open_new_slots(bank, co
 
     done = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Lab showcase", "done",
                                    milestone="Lab showcase")
-    assert "as milestone 'lab-showcase' — done" in done, done
+    assert "as milestone 'lab-showcase', done" in done, done
     heads = [c for c in _claims(bank, "rover-arm-project")
              if c.predicate == "milestone" and c.valid_to is None and c.object == "lab-showcase"]
     assert [h.status for h in heads] == ["done"]
 
     video = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Arm demo video", "planned",
                                     target="2026-10-20")
-    assert "as milestone 'arm-demo-video' — planned, target 2026-10-20" in video, video
+    assert "as milestone 'arm-demo-video', planned, target 2026-10-20" in video, video
     missing = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Something", "done",
                                       milestone="Nothing like it")
-    assert missing.startswith("No milestone 'Nothing like it' on Rover Arm Project — open milestones:"), missing
+    assert missing.startswith("No milestone 'Nothing like it' on Rover Arm Project. Open milestones:"), missing
     assert "arm-demo-video" in missing
 
 
@@ -125,14 +125,14 @@ def test_a_milestones_when_is_its_day_and_the_reply_says_so(bank, commits):
     so "done yesterday" was stored as today with no word in the reply."""
     out = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Lab showcase", "done",
                                   milestone="Lab showcase", when="yesterday")
-    assert "as milestone 'lab-showcase' — done, on 2026-09-22 from 'yesterday'" in out, out
+    assert "as milestone 'lab-showcase', done, on 2026-09-22 from 'yesterday'" in out, out
     [head] = [c for c in _claims(bank, "rover-arm-project")
               if c.predicate == "milestone" and c.object == "lab-showcase"]
     assert (head.valid_from, head.status, head.date_basis) == ("2026-09-22", "done", "stated")
 
     new = mcp_tools.note_progress(_ctx(bank), "rover-arm-project", "milestone", "Arm demo video", "done",
                                   when="2026-09-20")
-    assert "as milestone 'arm-demo-video' — done, on 2026-09-20 from '2026-09-20'" in new, new
+    assert "as milestone 'arm-demo-video', done, on 2026-09-20 from '2026-09-20'" in new, new
     video = next(c for c in _claims(bank, "rover-arm-project") if c.object == "arm-demo-video")
     assert video.valid_from == "2026-09-20"
 
@@ -151,7 +151,7 @@ def test_a_milestones_when_is_its_day_and_the_reply_says_so(bank, commits):
     (("lab-cluster-example", "happened", SENTENCE, "done"), "Lab Cluster Example is a tool; name the project it belongs to."),
     (("rover-arm", "happened", SENTENCE, "done"), "ambiguous subject 'rover-arm'"),
     (("pick-and-place-demo", "happened", SENTENCE, "done", {"settles": "clm_nothing"}),
-     "No open thread `clm_nothing` in Pick And Place Demo — nothing was recorded."),
+     "No open thread `clm_nothing` in Pick And Place Demo. Nothing was recorded."),
 ])
 def test_every_refusal_is_one_line_and_writes_nothing(bank, commits, call, expected):
     before = _page_bytes(bank)

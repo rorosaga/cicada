@@ -209,7 +209,7 @@ def test_the_preflight_probe_aborts_before_stage_1_with_the_fix(tmp_path, monkey
     memory = _seed(tmp_path, unprocessed=2)
     monkeypatch.setattr(Settings, "memory_path", property(lambda self: memory))
     monkeypatch.setattr(agent_engine, "probe",
-                        lambda **kw: (False, "Claude Code is signed out — run `claude auth login`."))
+                        lambda **kw: (False, "Claude Code is signed out. Run `claude auth login`."))
 
     called = {"extract": False}
 
@@ -390,10 +390,10 @@ def test_sleep_status_exposes_the_engine():
 
 def test_the_requeue_note_names_the_plan_stop_when_there_is_one():
     assert sleep_cycle._requeue_note(0, "anything") == ""
-    assert sleep_cycle._requeue_note(3, None) == " — 3 episode(s) requeued (re-run to continue)"
+    assert sleep_cycle._requeue_note(3, None) == ", 3 episode(s) requeued (re-run to continue)"
     assert sleep_cycle._requeue_note(3, "Your Claude plan is 92% used for this 5-hour window — "
                                         "Sleep paused to leave you room.") == (
-        " — 3 episode(s) requeued (Your Claude plan is 92% used for this 5-hour window — "
+        ", 3 episode(s) requeued (Your Claude plan is 92% used for this 5-hour window — "
         "Sleep paused to leave you room.)")
 
 

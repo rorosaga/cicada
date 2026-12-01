@@ -423,7 +423,7 @@ def write_claim(
             "action": "error",
             "observer": observer,
             "error": (
-                "a remote app can't record a fact as the person's own words — use observer='agent' "
+                "a remote app can't record a fact as the person's own words; use observer='agent' "
                 "(you inferred it) or 'external' (someone else said it); nothing was written"
             ),
         }
@@ -448,7 +448,7 @@ def write_claim(
         return {"subject": subject_raw, "entity_id": None, "claim_id": None, "action": "error",
                 "observer": observer,
                 "error": f"'{sanitize_id(predicate_raw)}' is a happening or a milestone, not a plain fact; "
-                         "nothing was written — record it with cicada_note_progress"}
+                         "nothing was written; record it with cicada_note_progress"}
 
     try:
         memory_path = Path(memory_path)
@@ -757,7 +757,7 @@ def retract_claim(
     """
     reason = " ".join(str(reason or "").split())[:MAX_REASON_CHARS]
     if not reason:
-        return {"action": "error", "error": "a reason is required — say why the claim is wrong; nothing was changed"}
+        return {"action": "error", "error": "a reason is required: say why the claim is wrong; nothing was changed"}
     memory_path = Path(memory_path)
     page = resolve_entity_file(memory_path, (subject or "").strip())
     if page is None or not page.exists():
@@ -949,7 +949,7 @@ def pending_text(memory_path: Path, limit, listed: dict[str, str], query=None) -
         ep_id = str(ep.get("id"))
         listed[ep_id] = ep["revision"]
         snippet = (ep.get("content") or "")[:300].strip().replace("\n", " ")
-        lines.append(f"- `{ep_id}` (rev `{revision_tag(ep['revision'])}`) — {ep.get('title', '')}: {snippet}")
+        lines.append(f"- `{ep_id}` (rev `{revision_tag(ep['revision'])}`), {ep.get('title', '')}: {snippet}")
     return "\n".join(lines)
 
 

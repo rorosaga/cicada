@@ -391,17 +391,17 @@ async def get_entity_preview(entity_id: str, request: Request, opened: bool = Qu
     return Response(content=data, media_type=media_type, headers=headers)
 
 
-PICTURE_BUSY = "Sleep is updating your memory — try the picture again in a moment."
+PICTURE_BUSY = "Sleep is updating your memory. Try the picture again in a moment."
 #: One picture write at a time in this process (`projects._write_lock`'s reason): an upload and a quick "Use initials"
 #: would otherwise both read the page, and the second rewrite — or its `_drop_uploads` — would land between the first's
 #: write and its commit, leaving that commit to stage a file that is already gone.
 _PICTURE_LOCK = write_admission.TransactionLock()   # taken inside admitted transactions (writer loop)
 
 
-SOURCE_BUSY = "Sleep is updating your memory — try the source change again in a moment."
+SOURCE_BUSY = "Sleep is updating your memory. Try the source change again in a moment."
 
 
-PAGE_BUSY = "Sleep is updating your memory — try again in a moment."
+PAGE_BUSY = "Sleep is updating your memory. Try again in a moment."
 
 
 def _admits(busy: str):
@@ -536,7 +536,7 @@ async def set_entity_picture_from_pdf(entity_id: str, file: UploadFile, settings
         raise HTTPException(400, "Cicada draws a PDF's first page for saved items only.")
     data = await file.read(pdf_page.MAX_PDF_BYTES + 1)
     if len(data) > pdf_page.MAX_PDF_BYTES:
-        raise HTTPException(413, "That PDF is too large — Cicada reads PDFs up to 32 MB.")
+        raise HTTPException(413, "That PDF is too large. Cicada reads PDFs up to 32 MB.")
     if not pdf_page.looks_like_pdf(data):
         raise HTTPException(400, "That file isn't a PDF.")
     png = await asyncio.to_thread(pdf_page.render_first_page, data)
@@ -787,7 +787,7 @@ async def update_entity_decay(
     return await get_entity(entity_id, settings=settings)
 
 
-CORRECTION_RESTORE_DEMO = "this is the demo memory, made up for the tour — nothing in it was archived by a correction"
+CORRECTION_RESTORE_DEMO = "this is the demo memory, made up for the tour: nothing in it was archived by a correction"
 
 
 @router.post("/entities/{entity_id}/restore-correction", response_model=CorrectionRestoreResponse)
@@ -1458,7 +1458,7 @@ async def refresh_entity_source(
 
     memory_path = settings.memory_path
     if demo_guard.is_demo(memory_path):
-        raise HTTPException(409, "this is the demo memory, made up for the tour — there are no real sources to check")
+        raise HTTPException(409, "this is the demo memory, made up for the tour: there are no real sources to check")
     if not (memory_path / "entities" / f"{entity_id}.md").exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
     ref = (request.ref or "").strip()
@@ -1492,7 +1492,7 @@ async def refresh_entity_source(
         from api.services import sleep_cycle
 
         if f"entities/{entity_id}.md" in await sleep_cycle._dirty_paths(memory_path):
-            raise HTTPException(409, "this page has changes that are not saved yet — try again in a moment")
+            raise HTTPException(409, "this page has changes that are not saved yet; try again in a moment")
     # The fetch first, outside admission (no admission spans a fetch, G183); then the write and its commit admitted.
     planned = await source_refresh.observe_due(memory_path, budget=1, only=item)
     report = source_refresh.Report()

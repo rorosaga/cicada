@@ -343,7 +343,7 @@ def test_d3_status_counts_the_hooks_spool_and_the_app_outbox_by_server(tmp_path,
     assert got == {"waiting": 2, "elsewhere": {"old.example.ts.net": 2}}
     lines = cli._waiting_lines(got, client=True)
     assert lines == ["Waiting to be sent to this server: 2 captures",
-                     "Waiting for another server (old.example.ts.net): 2 captures — kept, sent only there"]
+                     "Waiting for another server (old.example.ts.net): 2 captures (kept, sent only there)"]
     # On a machine that holds its own memory, everything waiting is for a server it no longer uses.
     assert cli._waiting_captures(None)["waiting"] == 0
     assert not (tmp_path / "never" / "spool").exists()
@@ -471,8 +471,8 @@ def test_d7_the_first_reply_after_a_switch_says_so_once(tmp_path, monkeypatch):
     assert call("https://a.example.ts.net") == "found alpha-project"
     switched = call("https://b.example.ts.net")
     first, rest = switched.split("\n\n", 1)
-    assert first == ("Cicada: memory now comes from b.example.ts.net/default, not a.example.ts.net/default — "
-                     "what you recalled earlier in this conversation came from the other one.")
+    assert first == ("Cicada: memory now comes from b.example.ts.net/default, not a.example.ts.net/default. "
+                     "What you recalled earlier in this conversation came from the other one.")
     assert rest == "found beta-project"
     assert call("https://b.example.ts.net") == "found beta-project"          # once
     assert tool_client.where_changed((tool_client.THIS_MACHINE, "", "")).startswith(

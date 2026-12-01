@@ -75,9 +75,9 @@ def sentence(cause: str, *, plan_hint: bool = False) -> str:
         fix = "Raise the key's limit or add credit with the provider"
         if plan_hint:
             fix += f", or turn on {PLAN_SWITCH} to read on your plan instead"
-        return f"The API key reached its spending limit — the provider refused every call. {fix}."
+        return f"The API key reached its spending limit. The provider refused every call. {fix}."
     if cause == "auth":
-        return ("The provider refused the API key — it is missing, mistyped, revoked or expired. "
+        return ("The provider refused the API key: it is missing, mistyped, revoked or expired. "
                 "Check the key in Settings → Intelligence → Plans & keys.")
     if cause == "model_not_found":
         # Settings → Intelligence no longer edits a model id (settings defaults, owner 2026-10-22): an unknown model was set
@@ -88,5 +88,5 @@ def sentence(cause: str, *, plan_hint: bool = False) -> str:
         fix = "Continue later, or raise the key's rate limit with the provider"
         if plan_hint:
             fix += f", or turn on {PLAN_SWITCH} to read on your plan instead"
-        return f"The provider is rate-limiting the API key — too many requests. {fix}."
+        return f"The provider is rate-limiting the API key: too many requests. {fix}."
     raise ValueError(f"unknown cause {cause!r}")

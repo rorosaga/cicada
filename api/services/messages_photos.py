@@ -110,13 +110,13 @@ B64_MAX = 4 * ((MAX_BYTES + 2) // 3)
 
 def _decode(raw) -> tuple[bytes, str]:
     if len(str(raw)) > B64_MAX:
-        raise PayloadError("a shared photo is at most 256 KB — the app shrinks it first")
+        raise PayloadError("a shared photo is at most 256 KB. The app shrinks it first")
     try:
         data = base64.b64decode(str(raw), validate=True)
     except (binascii.Error, ValueError):
         raise PayloadError("a photo is base64 PNG or JPEG bytes")
     if len(data) > MAX_BYTES:
-        raise PayloadError("a shared photo is at most 256 KB — the app shrinks it first")
+        raise PayloadError("a shared photo is at most 256 KB. The app shrinks it first")
     try:
         return data, entity_picture.validate_upload(data)
     except entity_picture.InvalidPicture as exc:

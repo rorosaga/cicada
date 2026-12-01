@@ -58,7 +58,7 @@ def test_a_zip_with_one_file_per_project_imports_every_project():
     assert parsed.counts == {"conversations": 1, "projects": 2}, "the starter project is skipped"
     assert parsed.warnings == [], "a project file is never counted as an attachment"
     titles = sorted(e["title"] for e in parsed.episodes if e["source"] == "claude_project")
-    assert titles == ["Claude Project — alpha-project", "Claude Project — bob-example rules"]
+    assert titles == ["Claude Project: alpha-project", "Claude Project: bob-example rules"]
     rules = next(e for e in parsed.episodes if e["title"].endswith("bob-example rules"))
     assert "Prompt template: Answer briefly." in rules["messages"][0]["text"]
 
@@ -73,8 +73,8 @@ def test_the_split_export_imports_memories_and_names_what_it_skips():
     zips = claude_split_export()
     memories = intake.parse_export(zips["memories-000.zip"], "memories-000.zip")
     titles = sorted(e["title"] for e in memories.episodes)
-    assert titles == ["Claude Memory — /memories/alpha-project.md", "Claude Memory — Conversation Context",
-                      "Claude Memory — Project p-012345"], "an empty memory file is skipped"
+    assert titles == ["Claude Memory: /memories/alpha-project.md", "Claude Memory: Conversation Context",
+                      "Claude Memory: Project p-012345"], "an empty memory file is skipped"
     tool_file = next(e for e in memories.episodes if e["title"].endswith("alpha-project.md"))
     assert tool_file["source_id"] == "claude-memory:acct-1:/memories/alpha-project.md", "G20: edits land in place"
     assert tool_file["original_date"] == "2026-03-02"
@@ -382,12 +382,12 @@ def test_the_conversations_upload_shim_now_stamps_origin_and_is_deprecated(tmp_p
     client = _client(tmp_path, monkeypatch)
     r = _post(client, "/conversations/upload", "conversations.json", json.dumps(claude_conversations(2)))
     assert r.status_code == 200 and r.headers["Deprecation"] == "true"
-    assert r.json()["episodesCreated"] == 2 and r.json()["source"] == "Claude — Conversations"
+    assert r.json()["episodesCreated"] == 2 and r.json()["source"] == "Claude: Conversations"
     assert {p.frontmatter["origin"] for p in _episodes(tmp_path).values()} == {"claude-export"}
     zipped = _post(client, "/conversations/upload", "export.zip", chatgpt_zip())
     assert zipped.status_code == 200 and zipped.json()["episodesCreated"] == 2, "defect 3: zips accepted"
     gem = _post(client, "/conversations/upload", "MyActivity.html", gemini_activity_html())
-    assert gem.json()["source"] == "Gemini — Activity", "defect 2: the Gemini parser, not ChatGPT's scraper"
+    assert gem.json()["source"] == "Gemini: Activity", "defect 2: the Gemini parser, not ChatGPT's scraper"
     config.get_settings.cache_clear()
 
 

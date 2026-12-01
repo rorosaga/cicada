@@ -711,7 +711,7 @@ def _semantic_claim_ranks(memory_path: Path, prompt: str) -> dict[str, int] | No
 
 def compose_topic(lines: list[TopicLine]) -> str:
     out = [recall_text.TOPIC_HEADER]
-    out += [f"- {ln.text} — {ln.name} (`{ln.page}`" + (f", since {ln.since}" if ln.since else "") + ")"
+    out += [f"- {ln.text}, {ln.name} (`{ln.page}`" + (f", since {ln.since}" if ln.since else "") + ")"
             for ln in lines]
     out.append(recall_text.TOPIC_FOOTER)
     return "\n".join(out)

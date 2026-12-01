@@ -103,7 +103,7 @@ INPUT_COMPONENTS = ("entities", "inbox", "episodes", "bank", "backlog")
 # G121 in one sentence — the handshake carries this verbatim (single source).
 WORLD_FACTS_NOTE = (
     "Personal facts (what the person said, did or decided) are authoritative; "
-    "world facts on a page are a dated cache — verify before acting on them."
+    "world facts on a page are a dated cache: verify before acting on them."
 )
 _ARCHIVED = {"archived", "dropped"}
 _DEFAULTS = {"state_projects": 7, "state_people": 7, "state_preferences": 5, "state_conversations": 5,
@@ -726,15 +726,15 @@ def render_body(fm: dict) -> str:
     """The human-readable half: a cursor (wikilinks + ids), never entity
     bodies. G140 Q-R13: the person, then what is in motion, then what lasts."""
     def row(p: dict) -> str:
-        return f"- [[{p['name']}]] (`{p['id']}`)" + (f" — {p['one_liner']}" if p.get("one_liner") else "")
+        return f"- [[{p['name']}]] (`{p['id']}`)" + (f": {p['one_liner']}" if p.get("one_liner") else "")
 
-    lines = ["# Cicada — now", "",
+    lines = ["# Cicada: now", "",
              f"Bank `{fm['bank']}` · {engine_phrase(fm['engine'])} · "
              f"inbox {fm['inbox']['pending']} pending · queue {fm['sleep']['queue_depth']} · "
              f"last Sleep {fm['sleep']['last_at'] or 'never'} · as of {fm['generated_at']}"]
     if fm.get("owner_id"):
         lines += ["", "## The person",
-                  f"- `{fm['owner_id']}`" + (f" — {fm['owner_one_liner']}" if fm.get("owner_one_liner") else "")]
+                  f"- `{fm['owner_id']}`" + (f": {fm['owner_one_liner']}" if fm.get("owner_one_liner") else "")]
     lines += ["", "## Projects"]
 
     def project_line(p: dict) -> str:
@@ -744,8 +744,8 @@ def render_body(fm: dict) -> str:
             else f"{r['path']}@{r['branch']} (stale)" if r.get("state") == "stale" and r.get("branch")
             else f"{r['path']} ({r.get('state')})" for r in p.get("repos", [])
         )
-        tail = f" — {p['one_liner']}" if p.get("one_liner") else ""
-        return f"- [[{p['name']}]] (`{p['id']}`){tail}{_cursor(p)}" + (f" — repo: {repo_bits}" if repo_bits else "")
+        tail = f": {p['one_liner']}" if p.get("one_liner") else ""
+        return f"- [[{p['name']}]] (`{p['id']}`){tail}{_cursor(p)}" + (f" (repo: {repo_bits})" if repo_bits else "")
 
     started = fm.get("projects_started", len(fm["projects"]))
     lines += [project_line(p) for p in fm["projects"][:started]]
@@ -762,14 +762,14 @@ def render_body(fm: dict) -> str:
     lines += [f"- `{c['id']}` · {c['harness'] or 'unknown'} · {c['title']} · {c['last_seen'][:10]}"
               for c in fm["conversations"]] or ["- (none recorded)"]
     lines += ["", "## How to work with me"]
-    lines += [f"- {p['one_liner'] or p['name']} — {AGENT_NOTE_MARK} (`{p['id']}`)" if p.get("agent_note") else row(p)
+    lines += [f"- {p['one_liner'] or p['name']}: {AGENT_NOTE_MARK} (`{p['id']}`)" if p.get("agent_note") else row(p)
               for p in fm["preferences"]] or ["- (none extracted yet)"]
     lines += ["", "## Standing"]
     lines += [row(p) for p in fm.get("standing") or []] or ["- (none yet)"]
     lines += ["", "## Rules for agents",
               f"- {fm['world_facts_note']}",
               "- This file is a cursor: open `entities/<id>.md` (or `cicada_recall_detail`) for the page; `_index.md` is the map.",
-              "- Never edit entity files directly — write through `cicada_write_claim` / `cicada_save_episode`."]
+              "- Never edit entity files directly: write through `cicada_write_claim` / `cicada_save_episode`."]
     return "\n".join(lines)
 
 
@@ -917,7 +917,7 @@ async def refresh_and_commit(
     if not result.get("written"):
         return result
     if not (memory_path / ".git").exists():
-        result["reason"] = f"{result.get('reason', 'written')} (no git — not committed)"
+        result["reason"] = f"{result.get('reason', 'written')} (no git; not committed)"
         return result
     from api.services import git_service
 

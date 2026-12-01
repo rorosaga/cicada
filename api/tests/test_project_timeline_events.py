@@ -91,8 +91,8 @@ def test_the_project_reply_prints_now_quiet_and_the_closing_clause(bank, clock):
     tl = project_timeline.build(bank, "rover-arm-project", tz_name="UTC")
     ongoing, camera = (t.claim_id for t in tl.now.threads)
     out = mcp_tools.project(_ctx(bank), "rover-arm-project")
-    assert f"Now: {ONGOING} — since today (2026-09-23) [on Pick And Place Demo; {ongoing}]" in out, out
-    assert f"Quiet: {CAMERA} — quiet 24 days (last 2026-08-30) [{camera}]" in out
+    assert f"Now: {ONGOING}, since today (2026-09-23) [on Pick And Place Demo; {ongoing}]" in out, out
+    assert f"Quiet: {CAMERA} (quiet 24 days, last 2026-08-30) [{camera}]" in out
     assert f"Now: {CAMERA}" not in out
     assert "- yesterday (2026-09-22) · done · Bob got the lab cluster onboarding guide from Hana Example" in out
     assert "<https://example.com/guides/lab-cluster-onboarding.pdf>" in out
@@ -114,7 +114,7 @@ def test_a_remote_caller_without_sources_never_reads_the_persons_thread(tmp_path
     assert got["action"] == "written", got
     remote = mcp_tools.project(_ctx(bank, remote_scopes={"search", "read"}), "rover-arm-project")
     assert secret not in remote, remote
-    assert (f"Now: a note of yours on Rover Arm Project — since today (2026-09-23) "
+    assert (f"Now: a note of yours on Rover Arm Project, since today (2026-09-23) "
             f"[on Rover Arm Project; {got['claim_id']}]") in remote, remote
     full = mcp_tools.project(_ctx(bank, remote_scopes={"search", "read", "sources"}), "rover-arm-project")
     assert f"Now: {secret}" in full
@@ -152,7 +152,7 @@ def test_names_without_a_page_sit_after_the_cap_and_never_count_as_more(monkeypa
     tl = _Timeline()
     tl.cluster = cluster
     line = project_text._around_line(tl)
-    assert "+2 more" in line and line.endswith("Not a page yet — Name 0, Name 1, Name 2"), line
+    assert "+2 more" in line and line.endswith("Not a page yet: Name 0, Name 1, Name 2"), line
 
     only = project_timeline._cluster(_Stub(), ["root"], {}, set(), pending[:1])
     assert [(g.label, g.more, [m.name for m in g.members]) for g in only.groups] == [("People", 0, ["Name 0"])]

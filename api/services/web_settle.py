@@ -514,7 +514,7 @@ def bank_facts(memory_path: Path) -> BankFacts:
 def _subject_type(fm: dict, page: dict | None) -> str:
     if page is not None:
         return str(page.get("type") or "").strip().lower()
-    return str(fm.get("suggested_classification") or "").split(" ")[0].strip().lower()
+    return str(fm.get("suggested_classification") or "").split(" ")[0].strip().rstrip(":").lower()
 
 
 def _local_description(fm: dict, page: dict | None, body: str) -> str:
@@ -689,7 +689,7 @@ def description_for(fm: dict, page: dict | None, page_body: str = "", pending: t
         own = str(page.get("description") or page.get("summary") or "").strip() or _summary_line(page_body)
         return _one_liner(own)
     suggested = str(fm.get("suggested_classification") or "")
-    words = re.split(r"\s+[—–-]\s+", suggested, maxsplit=1)
+    words = re.split(r"\s+[\u2014–-]\s+|(?<=\w):\s+", suggested, maxsplit=1)
     own = words[1] if len(words) == 2 else ""
     if not own and pending:
         own = pending[0]
@@ -768,7 +768,7 @@ def context_category(c: "Candidate", context: list[str]) -> list[str]:
         found: list[str] = []
         # "<name>, a small café" / "<name> is a band" / "<name> (a startup)": the first vocabulary word within four
         # words of the determiner, before any punctuation ends the phrase.
-        for m in re.finditer(name + rf"\s*[,(:—–-]?\s*(?:{_COPULA}\s+)?{_DETERMINERS}\s+([\w'’\- ]+)", text):
+        for m in re.finditer(name + rf"\s*[,(:\u2014–-]?\s*(?:{_COPULA}\s+)?{_DETERMINERS}\s+([\w'’\- ]+)", text):
             for token in m.group(1).split()[:4]:
                 word = category_word(token)
                 if word:

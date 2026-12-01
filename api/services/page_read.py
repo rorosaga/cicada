@@ -255,7 +255,7 @@ def record(
     memory_path = Path(memory_path)
     summary, scrubbed = episode_scrub.scrub(_one_line(summary))
     if not summary:
-        return {"error": "a summary is required for a read — say what the page says; nothing was recorded"}
+        return {"error": "a summary is required for a read: say what the page says; nothing was recorded"}
     clipped = len(summary) > MAX_SUMMARY_CHARS
     summary = summary[:MAX_SUMMARY_CHARS].rstrip()
     kept, dropped = _excerpts(excerpts)

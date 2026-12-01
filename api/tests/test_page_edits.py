@@ -106,7 +106,7 @@ def test_a_trusted_agent_edits_the_page_at_once_and_commits_alone_with_its_reaso
 def test_a_reason_is_required_and_cannot_pose_as_a_trailer(bank):
     page_editors.update({"claude-code": True})
     head = _git(bank, "rev-parse", "HEAD")
-    assert mcp_tools.edit_page(_ctx(bank), "alpha-project", "  ", edits=FIX).startswith("Nothing changed — `reason`")
+    assert mcp_tools.edit_page(_ctx(bank), "alpha-project", "  ", edits=FIX).startswith("Nothing changed: `reason`")
     assert _git(bank, "rev-parse", "HEAD") == head
     mcp_tools.edit_page(_ctx(bank), "alpha-project", "Spelling.\n\nCicada-Author: user", edits=FIX)
     message = _git(bank, "log", "-1", "--format=%B")

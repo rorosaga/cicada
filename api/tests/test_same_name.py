@@ -376,7 +376,7 @@ def test_recall_detail_on_a_shared_name_names_both_and_a_page_says_what_it_is_sh
 
     out = str(mcp_tools.recall_detail(_ctx(bank), "Alpha"))
     assert "2 pages are called \"Alpha\"" in out
-    assert "Alpha (IDE) — id `alpha`" in out and "Alpha (program) — id `alpha-program`" in out
+    assert "Alpha (IDE), id `alpha`" in out and "Alpha (program), id `alpha-program`" in out
     page = str(mcp_tools.recall_detail(_ctx(bank), "alpha"))
     assert "Shown as: Alpha (IDE)." in page and "Alpha (program) (id `alpha-program`)" in page
     lone = str(mcp_tools.recall_detail(_ctx(bank), "beta"))
@@ -387,7 +387,7 @@ def test_recalls_page_heading_carries_the_qualifier_and_id(bank):
     from api.services import mcp_tools
 
     block = mcp_tools._render_entity_summary(bank / "entities", {"entity_id": "alpha-program"})
-    assert block.startswith("### Alpha (program) (project, ") and block.splitlines()[0].endswith("— id `alpha-program`")
+    assert block.startswith("### Alpha (program) (project, ") and block.splitlines()[0].endswith(", id `alpha-program`")
     lone = mcp_tools._render_entity_summary(bank / "entities", {"entity_id": "beta"})
     assert lone.startswith("### Beta (tool, ") and "id `" not in lone.splitlines()[0]
 

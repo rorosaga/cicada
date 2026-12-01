@@ -205,7 +205,7 @@ def draft_for(book: dict, *, now: datetime) -> EpisodeDraft | None:
               "highlights": sum(1 for n in notes if n[2]), "notes": sum(1 for n in notes if n[3]),
               "trimmed": total - kept}
     return EpisodeDraft(
-        title=f"{title} — Apple Books", source_id=f"apple-books:{asset}", timestamp=_z(moment),
+        title=f"{title} (Apple Books)", source_id=f"apple-books:{asset}", timestamp=_z(moment),
         original_date=books.utc_day(moment.isoformat()), source=books.APPLE_ORIGIN, origin=books.APPLE_ORIGIN,
         body=body, extra={books.EPISODE_KEY: record}, queue_for_sleep=bool(notes), processed_by="index",
         writer="apple-books", redate=True)

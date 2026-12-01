@@ -323,7 +323,7 @@ def standalone(text: str, names=()) -> list[str]:
 # leading date phrase), and the other goes on past a clause boundary — "Rolling admissions" inside "Rolling admissions
 # with no deadline, …". Never inside a word or a number ("Acme" in "Acme's competitor", "200" in "200,000"), never past
 # "or", "but", "than", "until" or "to" (they change what the head says), never a dated item into an undated one.
-_CLAUSE = re.compile(r"^(?:[,;:.!?]\s|\s[-–—]\s|\s\(|\s(?:with|which|who|whose|where|including|via|through)\s)")
+_CLAUSE = re.compile(r"^(?:[,;:.!?]\s|\s[-–\u2014]\s|\s\(|\s(?:with|which|who|whose|where|including|via|through)\s)")
 
 
 @lru_cache(maxsize=65536)

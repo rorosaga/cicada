@@ -418,7 +418,7 @@ def followup_question(item_kind: str, claim, *, name: str, today: str, verbatim_
     without `sources` never reads the person's own Log sentence, so a thread
     they wrote in the app is named, not quoted. A thread an agent or Sleep
     wrote is the extractor's sentence, not the person's words."""
-    later = {"key": "remind_later", "label": f"Not now — ask again in {FOLLOWUP_DEFER_DAYS} days",
+    later = {"key": "remind_later", "label": f"Not now, ask again in {FOLLOWUP_DEFER_DAYS} days",
              "description": "Nothing changes; asked again after that", "claim_id": None}
     if item_kind == "happened":
         heard = claim.recorded_at or claim.valid_from
@@ -426,9 +426,9 @@ def followup_question(item_kind: str, claim, *, name: str, today: str, verbatim_
 
         own_words = is_persons_words(claim)
         words = f"“{_clip(claim.text)}”" if verbatim_ok or not own_words else f"A thread you logged on {name}"
-        return {"question": f"{words} — last heard {humanize_age(heard, today)}. How did it go?",
+        return {"question": f"{words} (last heard {humanize_age(heard, today)}). How did it go?",
                 "options": [
-                    {"key": "done", "label": "Done", "description": "Finished — dated today", "claim_id": claim.id},
+                    {"key": "done", "label": "Done", "description": "Finished, dated today", "claim_id": claim.id},
                     {"key": "still", "label": "Still going", "description": "Still under way",
                      "claim_id": claim.id},
                     {"key": "stopped", "label": "Stopped", "description": "It stopped, not finished",
@@ -440,7 +440,7 @@ def followup_question(item_kind: str, claim, *, name: str, today: str, verbatim_
     if item_kind == "milestone":
         return {"question": f"{_clip(claim.text)} was planned for {claim.target}. Did it happen?",
                 "options": [
-                    {"key": "done", "label": "Done", "description": "Done — dated today", "claim_id": claim.id},
+                    {"key": "done", "label": "Done", "description": "Done, dated today", "claim_id": claim.id},
                     {"key": "missed", "label": "Missed", "description": "It didn't happen by then",
                      "claim_id": claim.id},
                     {"key": "dropped", "label": "Dropped", "description": "No longer planned",

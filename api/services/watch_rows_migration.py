@@ -88,7 +88,7 @@ def move_rows(memory_path) -> int:
     except write_admission.SleepHolding:
         raise
     except Exception as exc:  # noqa: BLE001 — a migration never fails a start or a bank switch
-        logger.error(f"Watched-rows move failed — left as it was ({type(exc).__name__})")
+        logger.error(f"Watched-rows move failed, left as it was ({type(exc).__name__})")
         return 0
     marker.write_text("v1", encoding="utf-8")
     return days

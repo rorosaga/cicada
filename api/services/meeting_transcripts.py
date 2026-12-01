@@ -444,7 +444,7 @@ def _parse_text(text: str) -> Transcript:
     elif preamble:
         t.lines.insert(0, Line("", " ".join(preamble)))
     if t.title:
-        t.title = re.sub(r"\s+[—–-]\s+\d{4}-\d{2}-\d{2}.*$", "", t.title).strip()
+        t.title = re.sub(r"\s+[\u2014–-]\s+\d{4}-\d{2}-\d{2}.*$", "", t.title).strip()
     return t
 
 

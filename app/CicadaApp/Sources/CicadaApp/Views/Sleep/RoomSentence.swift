@@ -98,7 +98,7 @@ func sentenceRuns(_ line: SentenceLine) -> [SentenceRun] {
 }
 
 /// Z-P8 — "a tail action renders its last words as a link", defined: the text
-/// after the tail's last " — ", else the whole tail.
+/// after the tail's last ": " (an em dash before 2026-12-01), else the whole tail.
 func tailLink(_ tail: String) -> String {
     guard let range = tail.range(of: ": ", options: .backwards) else { return tail }
     return String(tail[range.upperBound...])

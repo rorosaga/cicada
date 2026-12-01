@@ -177,7 +177,7 @@ def test_asks_speaker_label_names_the_agent_and_keeps_the_old_words_when_the_rec
         role, marker = "assistant", None
 
     assert ask_sources._who(Turn, {"harness": "claude-code", "session_id": "s", "source": "claude-code"}, "Owner") \
-        == "a Claude Code session — the assistant, not the person"
+        == "a Claude Code session, the assistant, not the person"
     texted = {"correspondent": {"name": "Agent-example", "kind": "agent"}, "service": "iMessage"}
     assert ask_sources._who(Turn, texted, None).startswith("Agent-example (an AI agent), over Messages")
     # An imported or benchmark conversation names nobody: the prompt's words are byte for byte what they were.
