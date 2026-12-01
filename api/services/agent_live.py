@@ -31,7 +31,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import agent_catalog, agent_seen, agent_wiring, telemetry
+from api.services import agent_catalog, agent_seen, agent_wiring, antigravity_integration, telemetry
 from api.services.auth import cicada_home
 
 # G217: every list here derives from the one table (`agent_catalog`). `LIVE_AGENTS` stays the app's eleven pills in
@@ -166,7 +166,22 @@ def _config(home: Path, python: str, repo: Path) -> dict[str, str | None]:
         states[agent] = agent_wiring.config_state(agent, home) if present else None
     stop = agent_wiring.stop_hook_state(home, python, repo)
     states["claude-code"] = "on" if stop in ("on", "stale") else None   # no negative evidence (R-AG4)
+    states[antigravity_integration.ID] = _antigravity_config(home)
     return states
+
+
+def _antigravity_config(home: Path) -> str | None:
+    """Antigravity's signal (G248) is its Cicada plugin, not a config file: ``on`` while the installed plugin carries
+    Cicada's MCP server, ``off`` when Antigravity's config folder is here and the plugin is gone or carries none (the
+    one negative evidence, R-AG5), ``None`` when Antigravity left no config here or the plugin can't be read."""
+    from api.hooks import antigravity_plugin
+
+    if not (home / antigravity_integration.CONFIG_ROOT).is_dir():
+        return None
+    if not antigravity_plugin.installed_dir(home).is_dir():
+        return "off"
+    mcp = antigravity_plugin.status(capture=None, recall=None, home=home).get("mcp")
+    return {"on": "on", "off": "off"}.get(mcp or "")
 
 
 def row(agent_id: str, *, config: str | None, mcp_ts: str | None, remote_ts: str | None) -> dict:
