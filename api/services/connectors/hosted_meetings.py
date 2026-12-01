@@ -260,7 +260,7 @@ def draft(adapter, meeting: Meeting) -> episode_staging.EpisodeDraft | None:
         timestamp=episode_staging.normalise_timestamp(start.isoformat()) if start else None,
         original_date=episode_ids.id_day(start) if start else None,
         source=adapter.ORIGIN, origin=adapter.ORIGIN, turns=turns, writer=adapter.SCRUB_WRITER,
-        extra={"source": adapter.ORIGIN, f"{adapter.RECORDER}_meeting": key, "meeting": record})
+        extra={"source": adapter.ORIGIN, f"{adapter.RECORDER.replace('-', '_')}_meeting": key, "meeting": record})
     out.redate = False
     return out
 
