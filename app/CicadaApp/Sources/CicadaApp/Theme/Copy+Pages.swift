@@ -63,7 +63,6 @@ extension Copy {
             default: "\(parts.dropLast().joined(separator: ", ")) and \(parts.last!) in all"
             }
         }
-        static let whoWroteIt = "who wrote each change is in History"
         static func linesCite(_ n: Int) -> String { n == 1 ? "cited on 1 line" : "cited on \(UsageFormat.count(n)) lines" }
         static func until(_ when: String) -> String { "until \(when)" }
         static let itSeems = "It seems that"

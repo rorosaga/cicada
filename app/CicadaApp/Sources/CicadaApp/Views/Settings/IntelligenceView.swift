@@ -226,7 +226,8 @@ struct OwnToolRow: View {
 
     var body: some View {
         ConnectionLine(logo: tool.mark, name: tool.label, systemFallback: "terminal",
-                       detail: tool.connected ? (tool.modelNote ?? tool.billingNote) : tool.detail,
+                       detail: tool.connected ? (tool.modelNote ?? tool.billingNote)
+                                              : Self.detail(tool.detail, beside: tool.stepCommand),
                        status: (tool.connected ? Copy.Status.connected
                                     : tool.available ? Copy.Status.notConnected
                                     : tool.notReady ? Copy.Intelligence.notReady : Copy.Intelligence.notInstalled,
@@ -243,6 +244,15 @@ struct OwnToolRow: View {
                 CommandBox(command: command)
             }
         }
+    }
+
+    /// The detail without the command the box under it already shows: "Cursor is signed out — run `agent login`."
+    /// above an `agent login` box reads "Cursor is signed out." (say it once, 2026-12-01).
+    static func detail(_ detail: String?, beside command: String?) -> String? {
+        guard let detail, let command, !command.isEmpty else { return detail }
+        let pattern = #"\s*(?:—|-|,)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
+        let cut = detail.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+        return cut == detail ? detail : cut.trimmingCharacters(in: .whitespaces)
     }
 }
 

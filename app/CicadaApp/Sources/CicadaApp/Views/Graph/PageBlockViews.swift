@@ -385,7 +385,7 @@ struct PageBeliefSentences: View {
 // MARK: References (DR-80)
 
 /// Always open, closing the page: its sources as cards leading with their marks, one line each, at most six, then the line that says how many in
-/// all and that who wrote each change is in History.
+/// all.
 struct PageReferences: View {
     let citations: PageBlocks.Citations
     let onHistory: () -> Void
