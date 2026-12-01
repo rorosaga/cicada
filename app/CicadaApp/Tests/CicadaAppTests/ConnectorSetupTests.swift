@@ -30,6 +30,39 @@ final class ConnectorSetupTests: XCTestCase {
         XCTAssertTrue(status.isOAuth)
     }
 
+    /// G155: Gmail signs in on the person's own client, so its panel walks three steps (open Google, choose the
+    /// downloaded file, sign in) and only the current one is the primary. Nothing in it is typed.
+    func testAGoogleSignInTakesTheDownloadedFileBeforeTheSignIn() throws {
+        func status(clientNeeded: Bool, connected: Bool = false, how: String? = nil) throws -> ConnectorStatus {
+            let json = """
+            {"id": "gmail-api", "label": "Gmail", "connected": \(connected), "fields": [], "loginMode": "credentials",
+             "tier": 2, "appSignIn": true, "clientNeeded": \(clientNeeded),
+             "setupUrl": "https://console.cloud.google.com/auth/overview/personal?clientType=desktop"\(how.map { ", \"how\": \"\($0)\"" } ?? "")}
+            """.data(using: .utf8)!
+            return try JSONDecoder().decode(ConnectorStatus.self, from: json)
+        }
+        XCTAssertTrue(ConnectorSetupState.isGoogleClientFile("client_secret_123-abc.apps.googleusercontent.com.json"))
+        XCTAssertTrue(ConnectorSetupState.isGoogleClientFile("client_secret_123-abc.apps.googleusercontent.com (1).json"))
+        XCTAssertFalse(ConnectorSetupState.isGoogleClientFile("notes.json"))
+        XCTAssertFalse(ConnectorSetupState.isGoogleClientFile("client_secret.txt"))
+        let fresh = try status(clientNeeded: true)
+        XCTAssertEqual(fresh.setupUrl?.hasPrefix("https://console.cloud.google.com/"), true)
+        XCTAssertEqual(ConnectorSetupState.fileStep(fresh, opened: false), .open)
+        XCTAssertEqual(ConnectorSetupState.fileStep(fresh, opened: true), .choose)
+        let chosen = try status(clientNeeded: false)
+        XCTAssertEqual(ConnectorSetupState.fileStep(chosen, opened: false), .signIn)
+        XCTAssertEqual(ConnectorSetupState.action(chosen), .connect)
+        XCTAssertNil(ConnectorSetupState.fileStep(try status(clientNeeded: false, connected: true), opened: false))
+        let lapsed = try status(clientNeeded: false, how: "reconnect")
+        XCTAssertEqual(ConnectorSetupState.action(lapsed), .signInAgain)
+        // A connector with no file (Linear's sign-in) is untouched.
+        let linear = try JSONDecoder().decode(ConnectorStatus.self, from: """
+        {"id": "linear-api", "label": "Linear", "connected": false, "fields": [], "loginMode": "credentials",
+         "appSignIn": true}
+        """.data(using: .utf8)!)
+        XCTAssertNil(ConnectorSetupState.fileStep(linear, opened: false))
+    }
+
     /// Ruling 47 tier 2: a token connector says what it reads and where the token comes from; an older backend's
     /// payload (no `reads`) still decodes.
     func testATokenConnectorDecodesWhatItReadsAndAsksForTheToken() throws {

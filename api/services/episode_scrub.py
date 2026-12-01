@@ -52,6 +52,7 @@ WRITERS = frozenset({
     "reminders",  # G219: a reminder's title and notes, from the lists the person ticked
     "linear",  # ROR-115: a Linear issue and its comments, every author's words
     "clickup",  # 2026-12-01: a ClickUp task and its comments, every author's words
+    "gmail",  # G155: a Gmail thread's kept messages, every sender's words
     "notion",  # G219: a Notion export's pages and database rows
     "agent-memory",  # ruling 43: an agent's own memory notes, posted by the harness's hook
     "readwise",  # ruling 47 tier 2: Readwise highlights, their notes and their documents

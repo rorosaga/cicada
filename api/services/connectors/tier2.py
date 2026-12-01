@@ -170,7 +170,9 @@ def _retry_after(headers: dict) -> float:
 
 def _answer(adapter: ModuleType, resp: Response) -> Any:
     # A 403 that carries the rate-limit signals is a limit, not a refused account (GitHub answers its limit with one).
-    if resp.status in (401, 403) and not base.rate_limited(resp.status, resp.headers):
+    # An adapter whose service answers its quota with a plain 403 and a reason in the body (Google) says so itself.
+    quota = resp.status == 403 and bool(getattr(adapter, "is_rate_limit_body", lambda _b: False)(resp.body))
+    if resp.status in (401, 403) and not quota and not base.rate_limited(resp.status, resp.headers):
         raise Refused(adapter.REFUSED_WORDS, kind="sign-in")
     if resp.status in (403, 429):
         # An adapter whose next sync starts over (GitHub reads its lists whole) says so in its own words.
@@ -178,8 +180,10 @@ def _answer(adapter: ModuleType, resp: Response) -> Any:
                       or f"{adapter.LABEL} asked Cicada to slow down; the next sync carries on from here.", kind="rate")
     if resp.status >= 400:
         # Not a Refused: a page the service will not give is skipped, not the whole sync (`notion.walk`).
-        raise base.ConnectorError(f"{adapter.LABEL} had a problem answering (HTTP {resp.status}). Nothing is lost; the "
-                                  "next sync tries again.", kind="server" if resp.status >= 500 else "other")
+        failure = base.ConnectorError(f"{adapter.LABEL} had a problem answering (HTTP {resp.status}). Nothing is lost; "
+                                      "the next sync tries again.", kind="server" if resp.status >= 500 else "other")
+        failure.status = resp.status        # an adapter may act on a 404 (an expired history, a thread that is gone)
+        raise failure
     return resp.body
 
 

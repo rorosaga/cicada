@@ -135,6 +135,8 @@ HANDLED_ELSEWHERE = {
     ("PUT", "/sources/connectors/{connector_id}/scope"):
         "the person's choice of what a sign-in may read, in ~/.cicada/connectors; touches no bank (the sync it precedes is gated)",
     ("POST", "/sources/connectors/{connector_id}/authorize"): "returns a sign-in link, takes nothing in",
+    ("POST", "/sources/connectors/{connector_id}/client"):
+        "G155: stores the downloaded Google client file in ~/.cicada/secrets.env; only restamps the bank's sync_state.json, no content",
     ("POST", "/sources/telegram/disconnect"):
         "ruling 47a: logs the Telegram session out and deletes its file outside every bank; takes nothing in",
     ("PUT", "/reading/settings"): "a machine-wide setting (~/.cicada/reading.json); writes no bank",

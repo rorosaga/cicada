@@ -65,6 +65,8 @@ enum OriginIconography {
         "linear-api",
         // 2026-12-01: a ClickUp task and its comments.
         "clickup-api",
+        // G155: a Gmail thread, its kept messages.
+        "gmail-api",
         // G230: GitHub — a starred repository, a pasted one, one the person owns (`connectors/github.py`).
         "github", "github-starred", "github-added", "github-owned",
         // G32: Spotify's own download — its library (saved) and its plays (listening days).
@@ -136,6 +138,7 @@ enum OriginIconography {
         case "readwise": "Readwise"
         case "linear-api": "Linear"
         case "clickup-api": "ClickUp"
+        case "gmail-api": "Gmail"
         case "github", "github-added", "github-owned": "GitHub"
         case "github-starred": "GitHub stars"
         case "imessage": "Messages"
@@ -239,6 +242,7 @@ enum OriginIconography {
         case "book-scan": "barcode.viewfinder"
         case "notion-export", "notion-api": "doc.text"
         case "linear-api", "clickup-api": "checklist"
+        case "gmail-api": "envelope"
         case "readwise": "highlighter"
         case "github", "github-starred", "github-added", "github-owned": "chevron.left.forwardslash.chevron.right"
         case "imessage": "message.fill"
@@ -367,6 +371,7 @@ enum OriginIconography {
         case "notion-export", "notion-api": "notion"
         case "linear-api": "linear"
         case "clickup-api": "clickup"
+        case "gmail-api": "gmail"
         case "telegram", "telegram-chats": "telegram"
         case "whatsapp": "whatsapp"
         // 2026-11-04 (owner: "whisperflow in the sources page doesn't have the logo of Whisperflow") — the vendor's own

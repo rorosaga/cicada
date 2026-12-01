@@ -43,6 +43,7 @@ enum SourceHeadLine {
         case "notion": Copy.Honest.notion
         case "linear": Copy.Honest.linear
         case "clickup": Copy.Honest.clickup
+        case "gmail": Copy.Honest.gmail
         case "github": Copy.Honest.github
         case TelegramChats.channel: Copy.Honest.telegram
         default: nil

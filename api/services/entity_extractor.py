@@ -661,6 +661,18 @@ def clickup_note(episode: dict) -> str | None:
             'say which, so they are not marked as the person\'s own words: treat what they state as the account\'s '
             'statement, and a plan or decision there as recorded, not as something the person said. Lines starting '
             '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
+def gmail_note(episode: dict) -> str | None:
+    """G155: a Gmail thread (``origin: gmail-api``), only the messages worth keeping. ``user:`` lines are mail the
+    person sent; ``speaker:<label>:`` lines are other people writing in the thread, never the person; ``assistant:``
+    lines are mail an AI agent sent through the person's account."""
+    if str(episode.get("origin") or "").strip().lower() != "gmail-api":
+        return None
+    return ('[Source: an email thread from the person\'s Gmail, only the messages worth keeping (mail they sent, threads '
+            'they answered, and received mail that looked important); earlier quoted mail is cut. Lines starting '
+            '"user:" are mail the person sent. Lines starting "speaker:<label>:" are other people writing to them in '
+            'the same thread: their words, never the person\'s. Lines starting "assistant:" were sent from the '
+            'person\'s account by an AI agent. What a line says someone will do or agrees to is that sender\'s '
+            'statement; a plan in someone else\'s message is not something the person said.]\n\n')
 
 
 #: ROR-15 (owner 2026-11-05: a pinned note "normally has a reason and can have some influence for consolidation"): one
@@ -1264,7 +1276,7 @@ async def extract(
         # A harness session says whose its assistant lines are, and that their acts are not the person's.
         source_note = (correspondent_note(episode.get("correspondent")) or agent_session_note(episode)
                        or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
-                       or linear_note(episode) or clickup_note(episode)
+                       or linear_note(episode) or clickup_note(episode) or gmail_note(episode)
                        or book_marks.note(episode, themes=book_themes() if book else (),
                                           shown=(book_plan[1], book_plan[2]) if book_plan else None))
         # Ruling 45 addendum: the provider's project grouping, or the relaying app's word on it, as context.

@@ -83,6 +83,8 @@ enum SourceDisplayName {
         "linear-api": "Linear",
         "clickup": "ClickUp",
         "clickup-api": "ClickUp",
+        "gmail": "Gmail",
+        "gmail-api": "Gmail",
         // G230.
         "github": "GitHub",
         // G32 (`source_overview.CATALOG`'s rows).

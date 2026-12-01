@@ -69,7 +69,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from api.services.connectors import clickup, github, linear, notion, pinterest, reddit, x
+from api.services.connectors import clickup, github, gmail, linear, notion, pinterest, reddit, x
 
 ADAPTERS: dict[str, ModuleType] = {
     pinterest.CHANNEL_ID: pinterest,
@@ -83,4 +83,6 @@ ADAPTERS: dict[str, ModuleType] = {
     linear.CHANNEL_ID: linear,
     # 2026-12-01: the tasks assigned to the person and their comments, through ClickUp's own hosted MCP sign-in.
     clickup.CHANNEL_ID: clickup,
+    # G155: the mail worth remembering, through a Google sign-in on the person's own OAuth client (read-only).
+    gmail.CHANNEL_ID: gmail,
 }
