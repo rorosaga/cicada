@@ -189,7 +189,7 @@ def test_a_woken_group_that_changes_before_its_read_stays_queued_and_found(tmp_p
     memory = _bank(tmp_path)
     _group(memory, ["grind size notes"])
     eid = _group_id(memory)
-    said = _conversation(memory, "ep_2026-12-01_001", "user: look at https://example.com/grind-size-notes again")
+    said = _conversation(memory, "ep_2026-11-15_901", "user: look at https://example.com/grind-size-notes again")
     bank_index.invalidate()
     assert saved_mentions.wake_mentioned(memory, [said], at=AT) == [f"episodes/{eid}.md"]
 
@@ -355,8 +355,8 @@ def _bank_with_saves(tmp_path):
 
 def test_their_own_words_naming_the_link_or_the_whole_title_wake_it_once(tmp_path):
     memory, a, b, c = _bank_with_saves(tmp_path)
-    by_link = _conversation(memory, "ep_2026-12-01_001", "user: have a look at https://example.com/crdts, it is good")
-    by_title = _conversation(memory, "ep_2026-12-01_002", "user: I read how tide tables are computed last night")
+    by_link = _conversation(memory, "ep_2026-11-15_901", "user: have a look at https://example.com/crdts, it is good")
+    by_title = _conversation(memory, "ep_2026-11-15_902", "user: I read how tide tables are computed last night")
     paths = saved_mentions.wake_mentioned(memory, [by_link, by_title], at=AT)
     assert sorted(paths) == sorted([f"episodes/{a}.md", f"episodes/{b}.md"])
     assert _fm(memory, a)["read_asked"] == {"why": saved_mentions.WHY_LINK, "at": AT}
@@ -372,7 +372,7 @@ def test_their_own_words_naming_the_link_or_the_whole_title_wake_it_once(tmp_pat
     bank_index.invalidate()
     assert saved_mentions.wake_mentioned(memory, [by_link], at=AT) == []
     # A title of two words is no name.
-    other = _conversation(memory, "ep_2026-12-01_003", "user: my reading list is long")
+    other = _conversation(memory, "ep_2026-11-15_903", "user: my reading list is long")
     assert saved_mentions.wake_mentioned(memory, [other], at=AT) == []
     assert history_index.kind(_fm(memory, c)) == "saved"
 
@@ -384,7 +384,7 @@ def test_their_own_words_naming_the_link_or_the_whole_title_wake_it_once(tmp_pat
 ])
 def test_an_agent_saying_it_or_a_shared_word_wakes_nothing(tmp_path, body):
     memory, a, b, _c = _bank_with_saves(tmp_path)
-    conv = _conversation(memory, "ep_2026-12-01_001", body)
+    conv = _conversation(memory, "ep_2026-11-15_901", body)
     assert saved_mentions.wake_mentioned(memory, [conv], at=AT) == []
     assert history_index.kind(_fm(memory, a)) == history_index.kind(_fm(memory, b)) == "saved"
 
@@ -395,7 +395,7 @@ def test_a_paste_of_many_links_wakes_only_the_first_few(tmp_path):
     urls = [f"https://example.com/p{i}" for i in range(9)]
     for i, url in enumerate(urls):
         _save(memory, url, f"Item {i}", idx=idx)
-    conv = _conversation(memory, "ep_2026-12-01_001", "user: " + " ".join(urls))
+    conv = _conversation(memory, "ep_2026-11-15_901", "user: " + " ".join(urls))
     paths = saved_mentions.wake_mentioned(memory, [conv], at=AT)
     assert len([p for p in paths if "read_asked" in _fm(memory, p.split("/")[-1][:-3])]) == saved_mentions.MAX_WAKES_PER_CONVERSATION
     assert len(paths) == 9   # every link named is marked (G246): the cap bounds reads, not the mark
@@ -403,10 +403,10 @@ def test_a_paste_of_many_links_wakes_only_the_first_few(tmp_path):
 
 def test_a_lit_page_wakes_its_indexed_save_and_an_untouched_one_costs_nothing(tmp_path):
     memory, a, b, _c = _bank_with_saves(tmp_path)
-    _conversation(memory, "ep_2026-12-01_001", "user: that piece on local-first", processed=True, processed_by="sleep")
+    _conversation(memory, "ep_2026-11-15_901", "user: that piece on local-first", processed=True, processed_by="sleep")
     page = _fm(memory, a)["media_entity_id"]
     parsed = markdown_parser.parse(memory / "entities" / f"{page}.md")
-    parsed.frontmatter["source_episodes"] = [a, "ep_2026-12-01_001"]
+    parsed.frontmatter["source_episodes"] = [a, "ep_2026-11-15_901"]
     time.sleep(0.01)
     markdown_parser.write(memory / "entities" / f"{page}.md", parsed.frontmatter, parsed.body)
     bank_index.invalidate()
