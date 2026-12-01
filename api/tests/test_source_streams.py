@@ -611,3 +611,18 @@ def test_the_folder_parameter_is_never_logged():
 
 def test_the_items_shape_was_bumped():
     assert channel_items.SHAPE == "g161-25"
+
+
+def test_a_connector_that_stages_one_episode_per_item_counts_its_live_episodes(bank, home):
+    """Google Calendar, Docs, Gmail, Linear... keep episodes, not media pages: the row counts the live ones (a tombstone
+    is not held), so it never reads 0 above a list of the events it holds (G155)."""
+    episodes = bank / "episodes"
+    episodes.mkdir()
+    for n, extra in enumerate(("", "", "source_deleted_at: 2026-11-20T00:00:00Z\n")):
+        (episodes / f"2026-11-2{n}-00{n}.md").write_text(
+            f"---\nid: 2026-11-2{n}-00{n}\norigin: google-calendar\nsource_id: google-calendar:c:e{n}\n{extra}---\nbody\n")
+    channels = [{"id": "google-calendar", "connected": True, "count": 2, "count_is_delta": True,
+                 "last_sync": "2026-11-24T08:10:00Z", "last_error": None}]
+    stream = _streams(bank, "google-calendar", channels=channels, connected={"google-calendar": True})[
+        "google-calendar.events"]
+    assert stream["count"] == 2 and stream["state"] == "on"

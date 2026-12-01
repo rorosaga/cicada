@@ -298,25 +298,25 @@ def _static_specs() -> dict[str, list[Spec]]:
               connector="github"),
         ],
         "linear": [s("linear.issues", "linear", "Issues", "tasks", "account", control="setup", channel="linear-api",
-                     counts="origin", origins=("linear-api",), channel_rows=("linear-api",), connector="linear-api",
+                     counts="episodes", origins=("linear-api",), channel_rows=("linear-api",), connector="linear-api",
                      depth="read")],
         "clickup": [s("clickup.tasks", "clickup", "Tasks", "tasks", "account", control="setup", channel="clickup-api",
-                      counts="origin", origins=("clickup-api",), channel_rows=("clickup-api",), connector="clickup-api",
+                      counts="episodes", origins=("clickup-api",), channel_rows=("clickup-api",), connector="clickup-api",
                       depth="read")],
         "fireflies": [s("fireflies.meetings", "fireflies", "Meetings", "events", "account", control="setup",
-                        channel="fireflies-api", counts="origin", origins=("fireflies-api",),
+                        channel="fireflies-api", counts="episodes", origins=("fireflies-api",),
                         channel_rows=("fireflies-api",), connector="fireflies-api", depth="read")],
         "gmail": [s("gmail.threads", "gmail", "Mail", "chats", "account", control="setup", channel="gmail-api",
-                    counts="origin", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",
+                    counts="episodes", origins=("gmail-api",), channel_rows=("gmail-api",), connector="gmail-api",
                     depth="read")],
         "google-calendar": [s("google-calendar.events", "google-calendar", "Events", "events", "account", control="setup",
-                              channel="google-calendar", counts="origin", origins=("google-calendar",),
+                              channel="google-calendar", counts="episodes", origins=("google-calendar",),
                               channel_rows=("google-calendar",), connector="google-calendar", depth="read")],
         "google-drive": [s("google-drive.docs", "google-drive", "Documents", "pages", "account", control="setup",
-                           channel="google-drive", counts="origin", origins=("google-drive",),
+                           channel="google-drive", counts="episodes", origins=("google-drive",),
                            channel_rows=("google-drive",), connector="google-drive", depth="read")],
         "notion": [s("notion.pages", "notion", "Pages you chose", "pages", "account", control="setup",
-                     channel="notion-api", counts="origin", origins=("notion-api",), channel_rows=("notion-api",),
+                     channel="notion-api", counts="episodes", origins=("notion-api",), channel_rows=("notion-api",),
                      connector="notion-api")],
         "notes": [s("notes.notes", "notes", "Notes", "notes", "app", "app", "setup", channel="notes", counts="channel",
                     channel_rows=("notes",))],
@@ -568,6 +568,9 @@ class Episodes:
     folder_names: dict[tuple[str, str], list]
     #: origin -> history days (one episode a day watched or read), never a month's summary.
     days: Counter
+    #: origin -> live episodes (a tombstoned one is not held): what a connector that stages one episode per item (a
+    #: calendar event, a document, a thread, an issue) counts (``counts == "episodes"``).
+    by_origin: Counter
     #: media page ids whose save a model read, and the url hashes an agent read or watched.
     read_pages: frozenset[str]
     #: media page id -> where its save stands when no model has read it (``waiting`` | ``pile`` | ``no-words``), or
@@ -588,6 +591,7 @@ def _build_episodes(entries) -> Episodes:
     folders_of: dict[str, tuple[str, ...]] = {}
     folder_names: dict[tuple[str, str], list] = {}
     days: Counter = Counter()
+    by_origin: Counter = Counter()
     read_pages: set[str] = set()
     unread_state: dict[str, str] = {}
     agent_read: set[str] = set()
@@ -602,6 +606,7 @@ def _build_episodes(entries) -> Episodes:
         stem = str(fm.get("id") or f.stem)
         kind = history_index.kind(fm)
         origin = str(fm.get("origin") or "")
+        by_origin[origin] += 1
         if kind == "history":
             days[origin] += 1
         if fm.get("source") in ("page-read", "video-watch") and fm.get("url"):
@@ -630,7 +635,7 @@ def _build_episodes(entries) -> Episodes:
             stamp = str(fm.get("timestamp") or "")
             if stamp > last.get(key, ""):
                 last[key] = stamp
-    return Episodes(folders_of, folder_names, days, frozenset(read_pages), unread_state, frozenset(agent_read),
+    return Episodes(folders_of, folder_names, days, by_origin, frozenset(read_pages), unread_state, frozenset(agent_read),
                     frozenset(agent_watched), harnesses, last, posted_of)
 
 
@@ -767,6 +772,8 @@ def _count(spec: Spec, mem: Members, eps: Episodes, view: dict, memory_path: Pat
         return sum(mem.origin_counts.get(o, 0) for o in spec.origins)
     if spec.counts == "days":
         return sum(eps.days.get(o, 0) for o in spec.origins)
+    if spec.counts == "episodes":
+        return sum(eps.by_origin.get(o, 0) for o in spec.origins)
     if spec.counts == "channel":
         return view["count"]
     if spec.counts == "part":
