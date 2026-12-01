@@ -25,6 +25,8 @@ final class PostCardTests: XCTestCase {
         XCTAssertEqual(picture.headerTitle, Copy.PostCard.savedPicture)
         XCTAssertFalse(PostPlatform.of("pinterest").isPicture)
         XCTAssertNil(PostCardText.openURL(EpisodePost(platform: "picture", text: "words read from it")))
+        XCTAssertTrue(StoredPreviewPath.loads("/capture/pictures/ep_2026-12-01_003"), "its picture loads from the API")
+        XCTAssertFalse(StoredPreviewPath.loads("/capture/pictures/../../secrets"))
     }
 
     func testAPlaceholderIsNeverOpened() {
