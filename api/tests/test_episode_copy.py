@@ -81,10 +81,11 @@ def test_a_note_opens_in_notes_and_a_page_at_its_link():
     assert episode_copy.open_target({"url": "file:///etc/passwd"}) is None, "only an http(s) link"
 
 
-def test_only_a_claude_code_session_with_a_real_id_resumes():
+def test_only_a_claude_code_or_codex_session_with_a_real_id_resumes():
     fm = {"session_id": SESSION, "harness": "claude-code", "origin": "claude-code"}
     assert episode_copy.open_target(fm) == ("session", SESSION)
-    assert episode_copy.open_target({**fm, "harness": "codex"}) is None, "no launcher for another harness"
+    assert episode_copy.open_target({**fm, "harness": "codex"}) == ("session", SESSION), "G253: codex resume"
+    assert episode_copy.open_target({**fm, "harness": "cursor"}) is None, "no launcher for another harness"
     assert episode_copy.open_target({**fm, "session_id": "ses_minted"}) is None, "a minted id resumes nothing"
 
 
