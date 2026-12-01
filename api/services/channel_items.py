@@ -167,6 +167,8 @@ _ORIGIN_CHANNELS = {
     "notion-api": ("notion-api",),
     # ROR-115: a Linear issue and its comments.
     "linear-api": ("linear-api",),
+    # 2026-12-01: a ClickUp task and its comments.
+    "clickup-api": ("clickup-api",),
     # G32: a Spotify download's listening days, one row each (index-only, opened in the Reader).
     "spotify-listening": ("spotify-history",),
 }

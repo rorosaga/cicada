@@ -1,6 +1,6 @@
 {
  "generated": "2026-11-06",
- "count": 65,
+ "count": 66,
  "needs_a_mac": [
   "Calendar",
   "Contacts",
@@ -1353,6 +1353,25 @@
    "license": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
    "trademark": "Trademark of Discord Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
    "note": "Call app shown on meeting transcripts (owner 2026-11-23). Reconfirmed current 2026-11-23 against the vendor's own App Store icon (updated Nov 2026)."
+  },
+  {
+   "slug": "clickup",
+   "group": "source",
+   "file": "clickup.svg",
+   "format": "svg",
+   "pixels": null,
+   "meets_bar": true,
+   "source_tier": "svgl",
+   "source_url": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/clickup.svg",
+   "fetched": "2026-12-01",
+   "sha256": "a8b08e70df4a7d7c949a423b4f3caa04671e209617c8b73bc24cff846ae2e017",
+   "umbrella": "ClickUp",
+   "sub_products": [],
+   "dark_variant": null,
+   "replaces_bundled": [],
+   "license": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+   "trademark": "Trademark of Mango Technologies, Inc. (ClickUp); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+   "note": null
   }
  ]
 }

@@ -42,6 +42,7 @@ enum SourceHeadLine {
         switch entryId {
         case "notion": Copy.Honest.notion
         case "linear": Copy.Honest.linear
+        case "clickup": Copy.Honest.clickup
         case "github": Copy.Honest.github
         case TelegramChats.channel: Copy.Honest.telegram
         default: nil

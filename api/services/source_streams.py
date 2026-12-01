@@ -162,7 +162,7 @@ _CLICK_SITES = (("x", "X"), ("instagram", "Instagram"), ("github", "GitHub"), ("
                 ("linkedin", "LinkedIn"))
 
 #: Where the sources sit on the page's wire, as the app's catalogue lists them; one a table adds later follows.
-_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "spotify", "tiktok",
+_SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest", "github", "linear", "clickup", "spotify", "tiktok",
                  "substack", "browser:chrome", "browser:safari", "browser:brave", "browser:vivaldi", "browser:comet",
                  "browser:dia", "calendar-local", "contacts-local", "reminders-local", "apple-mail", "imessage",
                  "whatsapp", "telegram-chats", "traces", "notes", "voice-memos", "folders", "hex", "meeting-folders",
@@ -170,7 +170,7 @@ _SOURCE_ORDER = ("x", "youtube", "instagram", "linkedin", "reddit", "pinterest",
                  "telegram")
 
 _SOURCE_LABELS = {
-    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "notion": "Notion",
+    "youtube": "YouTube", "substack": "Substack", "github": "GitHub", "linear": "Linear", "clickup": "ClickUp", "notion": "Notion",
     "calendar-local": "Calendar", "contacts-local": "Contacts", "reminders-local": "Reminders", "apple-mail": "Mail",
     "imessage": "Messages",
     "whatsapp": "WhatsApp", "telegram-chats": "Telegram", "telegram": "Telegram bot", "traces": "Activity traces",
@@ -300,6 +300,9 @@ def _static_specs() -> dict[str, list[Spec]]:
         "linear": [s("linear.issues", "linear", "Issues", "tasks", "account", control="setup", channel="linear-api",
                      counts="origin", origins=("linear-api",), channel_rows=("linear-api",), connector="linear-api",
                      depth="read")],
+        "clickup": [s("clickup.tasks", "clickup", "Tasks", "tasks", "account", control="setup", channel="clickup-api",
+                      counts="origin", origins=("clickup-api",), channel_rows=("clickup-api",), connector="clickup-api",
+                      depth="read")],
         "notion": [s("notion.pages", "notion", "Pages you chose", "pages", "account", control="setup",
                      channel="notion-api", counts="origin", origins=("notion-api",), channel_rows=("notion-api",),
                      connector="notion-api")],

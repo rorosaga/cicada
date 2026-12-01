@@ -148,6 +148,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("notion-api", "Notion (live)", "import", "notion-export", ("notion-api",), "notion-api"),
     # ROR-115: the issues the person created or holds in Linear and their comments, live through a sign-in.
     SourceSpec("linear-api", "Linear", "import", "linear-api", ("linear-api",), "linear-api"),
+    # 2026-12-01: the tasks assigned to the person in ClickUp and their comments, live through a sign-in.
+    SourceSpec("clickup-api", "ClickUp", "import", "clickup-api", ("clickup-api",), "clickup-api"),
     # G230: the person's GitHub — the repositories they starred (saves, each a page) and the ones they own (offered).
     SourceSpec("github", "GitHub", "social", "github", ("github-starred", "github-owned", "github-added"), "github"),
     SourceSpec("files", "Files & links", "import", "bookmark", ("saved-link",), "files"),
