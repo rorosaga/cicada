@@ -57,19 +57,57 @@ def transcripts_root() -> Path:
     return Path.home() / ".claude" / "projects"
 
 
+def codex_sessions_root() -> Path:
+    return Path.home() / ".codex" / "sessions"
+
+
+#: G253: how long one listing of Codex's session file NAMES answers "is this session still there" (a list of 200 rows
+#: asks 200 times; Codex keeps one file per session under dated folders, so a name is found by listing, not by path).
+CODEX_IDS_TTL_S = 30.0
+_CODEX_IDS: tuple[float, str, frozenset[str]] = (0.0, "", frozenset())
+_CODEX_ID_RE = re.compile(r"-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl$")
+
+
+def codex_session_ids(root: Path | None = None) -> frozenset[str]:
+    """The session ids Codex still holds a rollout file for (`rollout-<time>-<uuid>.jsonl`), by NAME only: the
+    folders are listed, no file is opened or statted beyond the listing. Cached :data:`CODEX_IDS_TTL_S`."""
+    import time
+
+    global _CODEX_IDS
+    base = root if root is not None else codex_sessions_root()
+    now = time.monotonic()
+    at, key, ids = _CODEX_IDS
+    if key == str(base) and now - at < CODEX_IDS_TTL_S:
+        return ids
+    found: set[str] = set()
+    try:
+        for dirpath, _dirs, files in os.walk(base):
+            for name in files:
+                if name.startswith("rollout-") and (m := _CODEX_ID_RE.search(name)):
+                    found.add(m.group(1).lower())
+    except OSError:
+        pass
+    _CODEX_IDS = (now, str(base), frozenset(found))
+    return _CODEX_IDS[2]
+
+
 def default_transcript_exists(
     project_dir: str | None, session_id: str, *, root: Path | None = None
 ) -> bool:
-    """True when a resumable transcript file exists for this session.
+    """True when a resumable transcript file exists for this session: Claude Code's (by project folder and id) or,
+    G253, Codex's (by id among its session files' names).
 
-    ``os.path.isfile`` ONLY — never opened, never parsed. Top-level only: a
+    ``os.path.isfile`` (and, for Codex, a listing of names) ONLY — never opened, never parsed. Top-level only: a
     ``<uuid>/subagents/`` directory is a subagent's transcript store, not a
     session, and ``isfile`` rejects a directory for free.
     """
-    if not project_dir or not is_uuid(session_id):
+    if not is_uuid(session_id):
         return False
-    base = root if root is not None else transcripts_root()
-    return os.path.isfile(base / project_slug(project_dir) / f"{session_id}.jsonl")
+    if project_dir:
+        base = root if root is not None else transcripts_root()
+        if os.path.isfile(base / project_slug(project_dir) / f"{session_id}.jsonl"):
+            return True
+    return root is None and session_id.strip().lower() in codex_session_ids()
 
 
 def _group(memory_path: Path) -> dict[str, dict]:

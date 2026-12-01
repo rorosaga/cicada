@@ -77,8 +77,8 @@ def open_target(fm: Mapping[str, Any], body: str = "",
         return WEB, url
     session = str(fm.get("session_id") or "").strip()
     if session:
-        if str(fm.get("harness") or "") == "claude-code" and _UUID.match(session):
-            return SESSION, session
+        if str(fm.get("harness") or "") in ("claude-code", "codex") and _UUID.match(session):
+            return SESSION, session   # G253: a Codex session resumes the same way (`codex resume`)
         return None
     page = _EXPORT_PAGE.get(str(fm.get("source") or ""))
     source_id = str(fm.get("source_id") or "").strip()

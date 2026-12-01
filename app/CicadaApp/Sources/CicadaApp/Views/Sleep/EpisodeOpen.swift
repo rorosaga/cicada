@@ -14,7 +14,8 @@ enum EpisodeOpen {
     enum Target: Equatable {
         /// A link, and the bundle id of the browser it was saved from when the source is one.
         case web(URL, browser: String?)
-        case session(String)
+        /// A captured session and the harness that resumes it (Claude Code, or Codex since G253).
+        case session(String, harness: String)
         case note(String)
         case file(URL)
         /// Nothing names the original: the source's own app.
@@ -29,7 +30,7 @@ enum EpisodeOpen {
             guard item.post?.placeholder != true, let url = ItemPlaceOpen.webURL(value) else { return nil }
             return .web(url, browser: browser(for: item.origin))
         case "session":
-            return UUID(uuidString: value) != nil ? .session(value) : nil
+            return UUID(uuidString: value) != nil ? .session(value, harness: item.origin) : nil
         case "note":
             return ItemPlaceOpen.noteID(value).map(Target.note)
         case "file":
@@ -51,7 +52,8 @@ enum EpisodeOpen {
         switch target {
         case .web(_, let browser):
             browser.flatMap(appName).map(Copy.EpisodeOpen.openIn) ?? Copy.Place.inBrowser
-        case .session: Copy.EpisodeOpen.openIn(Copy.EpisodeOpen.claudeCode)
+        case .session(_, let harness):
+            Copy.EpisodeOpen.openIn(harness == "codex" ? OriginIconography.label(for: "codex") : Copy.EpisodeOpen.claudeCode)
         case .note: Copy.Place.inNotes
         case .file: Copy.EpisodeOpen.showInFinder
         case .app(let bundleId): appName(bundleId).map(Copy.EpisodeOpen.openApp)
@@ -77,7 +79,7 @@ enum EpisodeOpen {
                 NSWorkspace.shared.open(url)
             }
             return nil
-        case .session(let id):
+        case .session(let id, _):
             return await ConversationsViewModel().resume(id).toast
         case .note(let id):
             return AppleNotesReader.showProblem(await AppleNotesReader.runShow(id, AppleNotesReader.showTimeout))
