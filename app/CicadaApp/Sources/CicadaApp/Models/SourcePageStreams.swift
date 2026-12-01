@@ -44,6 +44,11 @@ enum SourceHeadLine {
         case "linear": Copy.Honest.linear
         case "clickup": Copy.Honest.clickup
         case "fireflies": Copy.Honest.fireflies
+        case "granola": Copy.Honest.granola
+        case "circleback": Copy.Honest.circleback
+        case "wispr-notetaker": Copy.Honest.wisprFlow
+        case "read-ai": Copy.Honest.readAI
+        case "otter": Copy.Honest.otter
         case "gmail": Copy.Honest.gmail
         case "google-calendar": Copy.Honest.googleCalendar
         case "google-drive": Copy.Honest.googleDocs

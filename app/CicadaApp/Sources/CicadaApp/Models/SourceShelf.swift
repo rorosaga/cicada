@@ -6,13 +6,14 @@ import Foundation
 /// Pure and total: every catalogue entry names its shelf here, so a new source without one reads as saved until it is
 /// placed (`SourceShelfTests` fails on an unplaced id).
 enum SourceShelf: String, CaseIterable, Identifiable {
-    case conversations, documents, events, work, saved, media
+    case conversations, meetings, documents, events, work, saved, media
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .conversations: Copy.Shelf.conversations
+        case .meetings: Copy.Shelf.meetings
         case .documents: Copy.Shelf.documents
         case .events: Copy.Shelf.events
         case .work: Copy.Shelf.work
@@ -31,7 +32,9 @@ enum SourceShelf: String, CaseIterable, Identifiable {
         default: break
         }
         switch entry.category {
-        case .agents, .messaging, .meetings: return .conversations
+        case .agents, .messaging: return .conversations
+        // 2026-12-01: every meeting recorder in one place — the ones read through a sign-in, Hex, a folder of transcripts.
+        case .meetings: return .meetings
         case .calendars: return .events
         case .notes, .files: return .documents
         case .browsers, .social, .reading: return .saved

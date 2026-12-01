@@ -53,8 +53,21 @@ final class SourceShelfTests: XCTestCase {
         XCTAssertTrue(onPage.contains("reddit") && onPage.contains("github"))
     }
 
+    /// 2026-12-01: every meeting recorder sits on one Meetings tab — the ones read through a sign-in, Hex and a folder
+    /// of transcripts — while Voice Memos stays with media.
+    func testEveryMeetingRecorderIsOnTheMeetingsTab() {
+        let entries = SourceCatalog.entries(browsers: [], wisprPresent: false, hexPresent: true, overview: [])
+        for id in ["granola", "fireflies", "circleback", "wispr-notetaker", "read-ai", "otter", SourceCatalog.hexId,
+                   SourceCatalog.meetingFoldersId] {
+            XCTAssertEqual(entries.first { $0.id == id }?.shelf, .meetings, id)
+        }
+        XCTAssertEqual(entries.first { $0.id == VoiceMemosReader.channel }?.shelf, .media)
+        XCTAssertEqual(SourceShelf.allCases.first, .conversations)
+        XCTAssertEqual(SourceShelf.meetings.title, "Meetings")
+    }
+
     func testOnlyASourceThatReadsThroughAnAccountOrKeyCarriesAnHonestLineAndItIsReadOnly() {
-        for id in ["notion", "linear", "clickup", "fireflies", "gmail", "google-calendar", "google-drive", "github", TelegramChats.channel] {
+        for id in ["notion", "linear", "clickup", "fireflies", "granola", "circleback", "wispr-notetaker", "read-ai", "otter", "gmail", "google-calendar", "google-drive", "github", TelegramChats.channel] {
             XCTAssertNotNil(SourceHeadLine.honestLine(id), id)
         }
         for id in ["notes", "files", "folders", "spotify", "imessage", "x"] {

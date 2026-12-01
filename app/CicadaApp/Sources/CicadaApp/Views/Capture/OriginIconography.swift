@@ -65,8 +65,8 @@ enum OriginIconography {
         "linear-api",
         // 2026-12-01: a ClickUp task and its comments.
         "clickup-api",
-        // 2026-12-01: a Fireflies meeting, transcript and summary.
-        "fireflies-api",
+        // 2026-12-01: a meeting from a recorder read through its sign-in (G95): its summary and transcript.
+        "fireflies-api", "granola-api", "circleback-api", "wispr-flow-api", "read-ai-api", "otter-api",
         // G155: a Gmail thread, its kept messages.
         "gmail-api",
         // G155: a Google Calendar event, one episode each.
@@ -143,6 +143,11 @@ enum OriginIconography {
         case "linear-api": "Linear"
         case "clickup-api": "ClickUp"
         case "fireflies-api": "Fireflies"
+        case "granola-api": "Granola"
+        case "circleback-api": "Circleback"
+        case "wispr-flow-api": "Wispr Flow"
+        case "read-ai-api": "Read AI"
+        case "otter-api": "Otter"
         case "gmail-api": "Gmail"
         case "google-calendar": "Google Calendar"
         case "google-drive": "Google Docs"
@@ -382,6 +387,11 @@ enum OriginIconography {
         case "linear-api": "linear"
         case "clickup-api": "clickup"
         case "fireflies-api": "fireflies"
+        case "granola-api": "granola"
+        case "circleback-api": "circleback"
+        case "wispr-flow-api": "wispr"
+        case "read-ai-api": "read-ai"
+        case "otter-api": "otter"
         case "gmail-api": "gmail"
         case "google-calendar": "google-calendar"
         case "telegram", "telegram-chats": "telegram"

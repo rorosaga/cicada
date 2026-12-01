@@ -223,9 +223,22 @@ enum SourceCatalog {
         // 2026-12-01: the tasks assigned to the person in ClickUp and their comments, read after a browser sign-in.
         SourceCatalogEntry(id: "clickup", group: .accounts, category: .notes, title: "ClickUp", origin: "clickup-api",
                            channels: ["clickup-api"]),
-        // 2026-12-01: the person's own meetings (transcript and summary) in Fireflies, read after a browser sign-in (G95).
-        SourceCatalogEntry(id: "fireflies", group: .accounts, category: .meetings, title: "Fireflies",
+        // 2026-12-01 (G95): the meeting recorders read after a browser sign-in on the vendor's own hosted MCP server,
+        // one Connect each: the person's meetings, the recorder's summary and the transcript. The Meetings tab.
+        SourceCatalogEntry(id: "granola", group: .meetings, category: .meetings, title: "Granola",
+                           origin: "granola-api", channels: ["granola-api"]),
+        SourceCatalogEntry(id: "fireflies", group: .meetings, category: .meetings, title: "Fireflies",
                            origin: "fireflies-api", channels: ["fireflies-api"]),
+        SourceCatalogEntry(id: "circleback", group: .meetings, category: .meetings, title: "Circleback",
+                           origin: "circleback-api", channels: ["circleback-api"]),
+        // Wispr Flow's Notetaker through its sign-in: meetings only, never dictation. Not the app's reader of Wispr
+        // Flow's local database (`wisprChannel`, off the offer since 2026-11-04): it reads no file on this Mac.
+        SourceCatalogEntry(id: "wispr-notetaker", group: .meetings, category: .meetings, title: "Wispr Flow",
+                           origin: "wispr-flow-api", channels: ["wispr-flow-api"]),
+        SourceCatalogEntry(id: "read-ai", group: .meetings, category: .meetings, title: "Read AI",
+                           origin: "read-ai-api", channels: ["read-ai-api"]),
+        SourceCatalogEntry(id: "otter", group: .meetings, category: .meetings, title: "Otter",
+                           origin: "otter-api", channels: ["otter-api"]),
         // G155: the mail the person sent, the threads they answered and the received mail that looks important, read
         // after a Google sign-in on their own client (a downloaded file, then a browser sign-in).
         SourceCatalogEntry(id: "gmail", group: .accounts, category: .messaging, title: "Gmail", origin: "gmail-api",
@@ -426,7 +439,7 @@ enum SourceCatalog {
     /// on this Mac whose failure happens to say "not authorized" or "token" needs a permission or a retry, never an
     /// account (2026-10-23).
     static let signInChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
-                                               "clickup-api", "fireflies-api", "gmail-api", "google-calendar", "google-drive"]
+                                               "clickup-api", "fireflies-api", "granola-api", "circleback-api", "wispr-flow-api", "read-ai-api", "otter-api", "gmail-api", "google-calendar", "google-drive"]
     /// G206 (#426): the sites whose saved list the person's own agent can keep current from their signed-in browser
     /// (`reading_settings.SAVED_LISTS`).
     static let savedListSites: Set<String> = ["x", "instagram", "linkedin", "reddit", "pinterest", "tiktok", "spotify", "goodreads"]
