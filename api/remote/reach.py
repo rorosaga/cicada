@@ -556,10 +556,24 @@ class FunnelState:
     #: Does the tailnet let this node use Funnel yet? False: the click gets Tailscale's own approve link, once. None:
     #: not known (no capabilities reported, or Tailscale not running).
     allowed: bool | None = None
+    #: This machine's name already has a certificate in use (another HTTPS mapping on it, a tailnet-only one included),
+    #: so it is on the public certificate log already and turning Funnel on publishes nothing new.
+    name_public: bool = False
 
 
 def _configs(status: dict) -> list[dict]:
     return [status] + [v for v in _dict(status.get("Foreground")).values() if isinstance(v, dict)]
+
+
+def name_has_certificate(status: dict, dns_name: str | None) -> bool:
+    """Whether a mapping already serves HTTPS on this machine's own name: its certificate, and so the name, is then on
+    the public log already (the log is append-only, so a mapping turned off since still counts, but only one in place
+    now can be read)."""
+    name = str(dns_name or "").rstrip(".").lower()
+    if not name:
+        return False
+    return any(str(hostport).rpartition(":")[0].rstrip(".").lower() == name
+               for config in _configs(status) for hostport in _dict(config.get("Web")))
 
 
 def _hostport_port(hostport: str) -> str:
@@ -724,7 +738,9 @@ def funnel_state(port: int, *, closed_ports: tuple[int, ...] = (), saved_url: st
     allowed = state.funnel_allowed
     if allowed and state.funnel_ports is not None and free not in state.funnel_ports:
         allowed = False
-    return FunnelState("off", CERT_LOG_WORDS, command=funnel_command(free, port), others=others, allowed=allowed)
+    published = name_has_certificate(status, state.dns_name)
+    return FunnelState("off", None if published else CERT_LOG_WORDS, command=funnel_command(free, port), others=others,
+                       allowed=allowed, name_public=published)
 
 
 #: What the public address reaches when the listener is down, asked of the port (`port_accepts`), never assumed.
@@ -747,6 +763,7 @@ def funnel_wire(state: FunnelState, *, answers: bool | None = None, listener_up:
     return {"step": state.step, "message": message, "command": state.command, "stopCommand": state.stop_command,
             "url": state.mapped_url if state.step == "on" and answers is True else None, "answers": answers,
             "otherProgram": other_program, "fixUrl": fix_url, "allowed": state.allowed,
+            "namePublic": state.name_public,
             "others": [{"url": o.url, "port": o.local_port, "message": o.message, "command": o.command, "kind": o.kind}
                        for o in state.others]}
 

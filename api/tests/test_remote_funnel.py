@@ -303,6 +303,19 @@ def test_the_command_to_copy_follows_the_same_rule_as_the_click(stub, serve, exp
     assert reach.detect(8765, **stub.kw).funnel_copy == expected
 
 
+@pytest.mark.parametrize("serve, public", [
+    ({}, False),
+    (web(8443, 8000), True),           # the tailnet-only reach from the phone already holds this name's certificate
+    (web(10000, 3000, funnel=True), True),
+])
+def test_the_certificate_warning_is_said_only_when_turning_on_would_publish_the_name(stub, serve, public):
+    stub.set(serve=serve)
+    state = reach.funnel_state(8765, **stub.kw)
+    assert state.step == "off" and state.name_public is public
+    assert state.message == (None if public else reach.CERT_LOG_WORDS)
+    assert reach.funnel_wire(state)["namePublic"] is public
+
+
 @pytest.mark.parametrize("words", [reach.FUNNEL_COPY_UNKNOWN, reach.FUNNEL_COPY_TAKEN, reach.FUNNEL_COPY_PORT])
 def test_words_in_the_command_field_are_harmless_if_pasted(words):
     """An older app shows the field in a box to copy. A shell comment, or in an interactive zsh `command not found: #`;

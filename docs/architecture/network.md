@@ -374,6 +374,9 @@ so a machine that changed since they read it runs nothing); argv only, 10 s, std
   now says `cicada funnel on`. An app newer than its backend still shows that older backend's bare command.
 - **What HTTPS publishes is said before the click:** the app's line above *Turn on*, `funnel status`, and stderr before
   `funnel on` runs. Enabling HTTPS publishes the machine's and the tailnet's names on a public certificate log, for good.
+  Said only while it would be news: when a mapping already serves HTTPS on the machine's own name (the tailnet-only
+  `8443` reach included), its certificate is on the log already, so `off` carries no message and `namePublic: true`
+  (`reach.name_has_certificate`) and the app's step shows its button alone.
 - **Connector off at the click:** it is turned on first, and back off if the door then doesn't open, so a failed click
   changes nothing. The off leaves the connector as it is. An address saved by hand comes first (`address`: clear it), since
   the listener names only that one.

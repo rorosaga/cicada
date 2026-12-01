@@ -155,6 +155,8 @@ struct RemoteFunnel: Codable, Equatable {
     /// Does the tailnet let this Mac use Funnel yet (read from Tailscale's own node capabilities)? `false`: the click
     /// gets Tailscale's approve link, once. nil: not known, or an older backend.
     var allowed: Bool? = nil
+    /// This Mac's name already has a certificate in use, so turning the address on publishes nothing new.
+    var namePublic: Bool? = nil
 
     var isOpen: Bool { step == "on" }
     /// Drawn with the switch off too: the switch closes the connector's own door, but one can outlive it (it failed, it

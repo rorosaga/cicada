@@ -22,7 +22,8 @@ Cicada → Settings → Devices → **Claude and ChatGPT**. It is three steps, a
   yet, **Turn on** comes back with Tailscale's own approve page as the next button. Approve it there (it turns on HTTPS
   and adds Funnel to your tailnet's policy in one go; you need to be an owner or admin of the tailnet), and Cicada
   finishes by itself. HTTPS publishes your machine's and tailnet's names on a public certificate log, and that can't be
-  undone, so rename the Mac first if its name is personal. The public name can then take up to 10 minutes.
+  undone, so rename the Mac first if its name is personal (the card says so only when this would be the first time:
+  a Mac already serving HTTPS, such as the reach from your phone, is on the log already). The public name can then take up to 10 minutes.
 
   Your address is `https://<machine>.<tailnet>.ts.net`, shown with **Copy** once it answers. Renaming the machine
   changes it. It stays open across restarts until you **Turn off** at the bottom of the card, which closes it too. With
