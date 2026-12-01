@@ -394,6 +394,7 @@ enum OriginIconography {
         case "otter-api": "otter"
         case "gmail-api": "gmail"
         case "google-calendar": "google-calendar"
+        case "google-drive": "google-drive"
         case "telegram", "telegram-chats": "telegram"
         case "whatsapp": "whatsapp"
         // 2026-11-04 (owner: "whisperflow in the sources page doesn't have the logo of Whisperflow") — the vendor's own

@@ -100,7 +100,7 @@ enum LogoSet {
     static let fullBleed: Set<String> = ["opencode", "hermes"]
     static let sourceMarks: [String] = [
         "x", "instagram", "youtube", "linkedin", "reddit", "tiktok", "github", "scholar", "telegram", "whatsapp",
-        "spotify", "pinterest", "chrome", "firefox", "arc", "brave", "rss", "gmail", "google-calendar", "wispr",
+        "spotify", "pinterest", "chrome", "firefox", "arc", "brave", "rss", "gmail", "google-calendar", "google-drive", "wispr",
         "notion", "linear", "clickup", "fireflies", "granola", "circleback", "read-ai", "otter", "readwise", "raindrop", "tailscale",
     ]
     static var all: [String] { umbrellaMarks + sourceMarks }

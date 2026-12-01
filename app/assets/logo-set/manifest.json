@@ -1,6 +1,6 @@
 {
  "generated": "2026-11-06",
- "count": 71,
+ "count": 72,
  "needs_a_mac": [
   "Calendar",
   "Contacts",
@@ -902,6 +902,25 @@
    "license": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
    "trademark": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
    "note": null
+  },
+  {
+   "slug": "google-drive",
+   "group": "source",
+   "file": "google-drive.svg",
+   "format": "svg",
+   "pixels": null,
+   "meets_bar": true,
+   "source_tier": "svgl",
+   "source_url": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/drive.svg",
+   "fetched": "2026-12-01",
+   "sha256": "2a0272583e3ea138ba5b809d9fa7d099b7b31e18221d5550c4e6f0d8866d4f84",
+   "umbrella": "Google Drive",
+   "sub_products": [],
+   "dark_variant": null,
+   "replaces_bundled": [],
+   "license": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+   "trademark": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+   "note": "Google Docs as a source is read through Drive (G155); svgl has no Docs mark, so the source draws Drive's."
   },
   {
    "slug": "wispr",
