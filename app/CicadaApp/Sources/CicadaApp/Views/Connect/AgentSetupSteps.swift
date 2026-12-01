@@ -74,16 +74,7 @@ struct AgentSetupSteps: View {
                 if let header { caption(header, color: CicadaTheme.textSecondary) }
             }
             Spacer(minLength: CicadaTheme.spacingSM)
-            if connected {
-                HStack(spacing: CicadaTheme.scaled(5)) {
-                    Circle().fill(CicadaTheme.success)
-                        .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
-                    Text(Copy.agentConnectedBadge)
-                        .font(CicadaTheme.captionFont)
-                        .foregroundStyle(CicadaTheme.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-            }
+            if connected { StatusDot(word: Copy.agentConnectedBadge, on: true) }
         }
     }
 

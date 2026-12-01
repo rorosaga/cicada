@@ -132,7 +132,7 @@ final class SleepDetailsTests: XCTestCase {
         XCTAssertEqual(Copy.SleepDetailsWords.copied(nil), "Episode ID copied")
         let help = EpisodeRowText.help(kind: "conversation", timestamp: "2026-10-01T09:00:00Z",
                                        changedAt: "2026-10-03T12:00:00Z", id: "ep_2026-10-01_001")
-        XCTAssertTrue(help.hasPrefix("Click to read the conversation in the Reader") && help.contains("Added")
+        XCTAssertTrue(help.hasPrefix("Opens in the Reader") && help.contains("Added")
                       && help.contains("Updated"))
         XCTAssertTrue(help.hasSuffix("Episode ep_2026-10-01_001"), "DR-54: the id is reachable in .help")
         XCTAssertFalse(EpisodeRowText.help(kind: "link", timestamp: "2026-10-01T09:00:00Z", changedAt: "2026-10-01T09:00:00Z",

@@ -427,6 +427,13 @@ enum AwaySyncWords {
     /// syncs), so its counts are the fresher; the tracker's own answer comes back the moment the app reports, so a
     /// change of state (reading → done) shows there first. So the row, unless the tracker already knows the state
     /// moved on — or there is no row yet.
+    /// A finished sync that read nothing by name, brought nothing new and failed nowhere: its line would be a bare
+    /// "Synced." beside a check that already says it (owner 2026-12-01), so it is not shown at all.
+    static func saysNothing(_ c: MachineAwaySync) -> Bool {
+        !c.isReading && c.labels(AwaySyncReader.done).isEmpty && c.newCount == 0 && (c.arrived ?? 0) == 0
+            && failures(c).isEmpty
+    }
+
     static func machines(own: MachineAwaySync?, rows: [MachineStatus]) -> [(name: String?, catchUp: MachineAwaySync)] {
         var out: [(name: String?, catchUp: MachineAwaySync)] = []
         let row = rows.first(where: \.current)?.catchUp
@@ -439,6 +446,6 @@ enum AwaySyncWords {
         for row in rows where !row.current {
             if let other = row.catchUp { out.append((row.name, other)) }
         }
-        return out
+        return out.filter { !saysNothing($0.catchUp) }
     }
 }

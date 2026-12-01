@@ -413,7 +413,7 @@ enum SearchUnderstanding {
         let textHere = sharper(status)?.available ?? !vision.includesText
         if !textHere || vision.includesText {
             return UnderstandRow(detail: Copy.SearchFiles.imagesWaitsForMeaning, button: Copy.SearchFiles.turnOn,
-                                 action: .fetchImages, enabled: false, help: Copy.SearchFiles.imagesWaitsHelp)
+                                 action: .fetchImages, enabled: false)
         }
         return UnderstandRow(detail: Copy.SearchFiles.imagesOffer(bytes: vision.downloadBytes), button: Copy.SearchFiles.turnOn,
                              action: .fetchImages, help: Copy.SearchFiles.imagesTurnOnHelp)

@@ -6,7 +6,7 @@ import Foundation
 extension Copy {
     enum Links {
         static let linksOnLine = "Links on this line"
-        static let openHint = "Click to open · ⌘-click opens the browser"
+        static let openHint = "⌘-click opens the browser"
         static let openInBrowser = "Open in the browser"
         static let copyLink = "Copy link"
         static let notRead = "Not read yet"
