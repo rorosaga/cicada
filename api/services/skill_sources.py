@@ -302,6 +302,18 @@ async def latest_release(owner: str, repo: str) -> dict | None:
             "date": str(data.get("published_at") or "")}
 
 
+async def newest_release(owner: str, repo: str) -> dict | None:
+    """The release with the highest version (what Update installs and the check compares with), else GitHub's
+    "latest" when no tag reads as a version."""
+    from api.services import skill_tools
+
+    found = [r for r in await releases(owner, repo) if skill_tools.version_tuple(r["tag"])]
+    if found:
+        top = max(found, key=lambda r: skill_tools.version_tuple(r["tag"]) or ())
+        return {"tag": top["tag"], "url": top["url"], "date": top["date"]}
+    return await latest_release(owner, repo)
+
+
 async def _listing(owner: str, repo: str, sha: str, path: str) -> list[dict]:
     url = f"{API}/repos/{owner}/{repo}/contents/{quote(path, safe='/')}?ref={sha}" if path else \
         f"{API}/repos/{owner}/{repo}/contents?ref={sha}"
@@ -562,7 +574,9 @@ async def check_release(repo: str, installed: str | None) -> dict:
     found = await releases(*m.groups())
     if not found:
         return {"state": "unknown"}
-    latest = found[0]
+    # The highest version, never the latest published: a patch to an older line (0.1.13.1 after 0.1.15) is
+    # published last and is not the newest release (owner 2026-12-01).
+    latest = max(found, key=lambda r: skill_tools.version_tuple(r["tag"]) or ())
     if not skill_tools.newer(latest["tag"], installed):
         return {"state": "current" if installed else "unknown", "latest": latest["tag"]}
     newer = [r for r in found if skill_tools.newer(r["tag"], installed)][:MAX_CHANGES]

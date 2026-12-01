@@ -1179,7 +1179,23 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   `name`, `marketplace`, `version`, `scope`, `enabled` true/false/null, `installedAt`, `updatedAt`, `harness`,
   `canToggle: false`, `note`, and `skills` — `name`, one-line `description`, `userOnly` for
   `disable-model-invocation`); `weight` is `{agents: [{id, label, skills, fromPlugins, userOnly,
-  descriptionTokens}], basis, estimate: true}`. Field order is not a contract.
+  descriptionTokens}], basis, estimate: true}`. Field order is not a contract. **Additive 2026-12-01 (owner, managing
+  skills):** each installed row carries `usage` `{lastUsedAt, inUse}` and the rows come **ordered by use** — in use
+  (loaded within 30 days) most-loaded first, then the rest by last use, never-used last; `archived` lists archived
+  skills `[{id, name, description, archivedAt, folders}]`. A saved `available` the installed tool already meets reads
+  `current` (`_settled`), and Update of a tool skill clears its saved result.
+- **Use (`skill_usage`), read-only.** The one record any agent keeps is Claude Code's: `~/.claude.json`'s `skillUsage`
+  (`usageCount`, `lastUsedAt` per skill; a `plugin:name` load counts for `name`). Only that key is read (never a
+  transcript, never another key), cached by mtime, never stored or served as a number. No other agent keeps one, so a
+  skill only they have reads "not used lately".
+- `GET /skills/{name}/text` — `{name, markdown}`: the whole SKILL.md after its frontmatter, for the detail.
+- `POST /skills/{name}/archive` — every copy of the skill (links stay links) and its library copy move to
+  `$CICADA_HOME/skills-archive/<day>/<name>-<id>/` with a `manifest.json`; it stops loading in every agent.
+  `POST /skills/archived/restore {id}` puts each copy back where it was; a place something else now holds is left
+  alone and that copy stays archived (`skipped`). Nothing is deleted.
+- **Linked skills.** A skill an agent has as a symlink (a repo the person develops it in) is given to another agent as
+  a link to the same folder, and a link turned off is unlinked with its target remembered (`skills/links.json`), so the
+  skill can be linked again.
 - **Plugins (`skill_plugins`), read-only.** From Claude Code's own files under the agent home:
   `.claude/plugins/installed_plugins.json` (v2 `{version, plugins: {id: [entries]}}`, and the older flat shapes), the
   user `settings.json`'s `enabledPlugins`, each plugin's `.claude-plugin/plugin.json`, and its skills' SKILL.md

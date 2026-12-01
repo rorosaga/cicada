@@ -119,4 +119,7 @@ private final class Snapshot2SkillsAPI: SkillsAPI, @unchecked Sendable {
     func dismissSkillRequest(_ id: String) async throws {}
     func skillJob(_ id: String) async throws -> SkillJob { SkillJob(id: id, kind: "update", label: "x", state: "done") }
     func setSkillKind(key: String, kind: String?) async throws {}
+    func skillText(_ name: String) async throws -> String { "" }
+    func archiveSkill(_ name: String) async throws {}
+    func restoreSkill(id: String) async throws {}
 }

@@ -18,9 +18,11 @@ struct SkillsPageData: Decodable, Equatable, Sendable {
     var plugins: [SkillPlugin] = []
     /// What each agent loads every session, as an estimate (ruling 35 §6).
     var weight = SkillsWeight()
+    /// Skills the person archived, the newest first (owner 2026-12-01), each restorable.
+    var archived: [ArchivedSkill] = []
 
     enum CodingKeys: String, CodingKey {
-        case agents, installed, suggested, drafts, noticed, requests, checkedAt, uv, jobs, plugins, weight
+        case agents, installed, suggested, drafts, noticed, requests, checkedAt, uv, jobs, plugins, weight, archived
     }
 
     init() {}
@@ -38,6 +40,46 @@ struct SkillsPageData: Decodable, Equatable, Sendable {
         jobs = c.lenient(.jobs, [])
         plugins = c.lenient(.plugins, [])
         weight = c.lenient(.weight, SkillsWeight())
+        archived = c.lenient(.archived, [])
+    }
+}
+
+/// A skill the person archived: every copy kept under `~/.cicada/skills-archive`, put back by Restore.
+struct ArchivedSkill: Decodable, Equatable, Sendable, Identifiable {
+    var id: String
+    var name: String
+    var description = ""
+    var archivedAt: String?
+    var folders: [String] = []
+
+    enum CodingKeys: String, CodingKey { case id, name, description, archivedAt, folders }
+
+    init(id: String, name: String) { self.id = id; self.name = name }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.lenient(.id, "")
+        name = c.lenient(.name, "")
+        description = c.lenient(.description, "")
+        archivedAt = c.lenient(.archivedAt)
+        folders = c.lenient(.folders, [])
+    }
+}
+
+/// How much a skill is used (owner 2026-12-01), from the record its agent keeps: when it was last loaded, and whether
+/// that is recent enough to count as in use. Orders the list; never shown as a number.
+struct SkillUsage: Decodable, Equatable, Sendable {
+    var lastUsedAt: String?
+    var inUse = false
+
+    enum CodingKeys: String, CodingKey { case lastUsedAt, inUse }
+
+    init(lastUsedAt: String? = nil, inUse: Bool = false) { self.lastUsedAt = lastUsedAt; self.inUse = inUse }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastUsedAt = c.lenient(.lastUsedAt)
+        inUse = c.lenient(.inUse, false)
     }
 }
 
@@ -276,12 +318,13 @@ struct InstalledSkill: Decodable, Equatable, Sendable, Identifiable {
     var catalogId: String?
     var details = SkillDetails()
     var kind = SkillKind()
+    var usage = SkillUsage()
 
     var id: String { name }
 
     enum CodingKeys: String, CodingKey {
         case name, title, description, source, version, update, status, agents, tool, permissions, catalogId, details
-        case kind, kindBy, kindKey
+        case kind, kindBy, kindKey, usage
     }
 
     init(name: String, title: String) { self.name = name; self.title = title }
@@ -302,6 +345,7 @@ struct InstalledSkill: Decodable, Equatable, Sendable, Identifiable {
         details = c.lenient(.details, SkillDetails())
         kind = SkillKind(kind: c.lenient(.kind, "unknown"), by: c.lenient(.kindBy, "cicada"),
                          key: c.lenient(.kindKey, ""))
+        usage = c.lenient(.usage, SkillUsage())
     }
 }
 

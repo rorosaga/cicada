@@ -24,7 +24,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (skill_catalog, skill_folders, skill_kind, skill_plugins, skill_sources, skill_store,
-                          skill_tools)
+                          skill_tools, skill_usage)
 
 KINDS = skill_catalog.KINDS
 NOTICED_MAX = 20
@@ -194,6 +194,17 @@ def _update_view(name: str, src: dict, results: dict, checked_at: str | None) ->
     return {**hit, "checkedAt": checked_at}
 
 
+def _settled(update: dict, tool_view: dict | None) -> dict:
+    """A saved "available" that the installed tool already meets is no update (owner 2026-12-01: Update spun, then
+    nothing happened — the tool had updated, the row still offered it). The check is the last one saved; the tool's
+    version is read now."""
+    installed = (tool_view or {}).get("version")
+    if update.get("state") == "available" and installed and update.get("latest") \
+            and not skill_tools.newer(str(update["latest"]), str(installed)):
+        return {"state": "current", "latest": update["latest"], "checkedAt": update.get("checkedAt")}
+    return update
+
+
 #: The one word a row's status shows (owner 2026-10-15), most urgent first.
 STATUSES = ("update", "refresh", "current", "local", "unchecked")
 EXCERPT_CHARS = 600
@@ -243,6 +254,7 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
 
     personal = skill_kind.Personal(bank)
     chosen = skill_store.kinds()
+    record = skill_usage.read(base)
     rows = []
     for name in names:
         mine = [c for c in copies if c.name == name]
@@ -258,10 +270,10 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             files = skill_store.library_files(name) or {}
             text = files.get(skill_folders.SKILL_FILE, b"").decode("utf-8", "replace")
             meta = skill_folders.frontmatter(text)
-        can_copy = name in lib or any(skill_folders.folder_files(c.path) is not None for c in mine)
+        can_copy = name in lib or any(c.linked or skill_folders.folder_files(c.path) is not None for c in mine)
         tool_view = await _tool_view(entry, mine, src, versions, base) if (entry and run_tools) else None
         version = _version(src, (tool_view or {}).get("version"))
-        update = _update_view(name, src, results, checked_at)
+        update = _settled(_update_view(name, src, results, checked_at), tool_view)
         if version.get("label"):
             update["from"] = version["label"]
         row = {
@@ -286,13 +298,19 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             },
         }
         row["_load"] = _load(name, meta)
+        use = skill_usage.of(name, record)
+        row["usage"] = {"lastUsedAt": use.last.replace(microsecond=0).isoformat() if use.last else None,
+                        "inUse": skill_usage.in_use(use)}
+        row["_uses"] = use.count
         rows.append(row)
+    rows = skill_usage.order(rows)
 
     plugin_rows = [_plugin_view(p, chosen) for p in skill_plugins.read(base)] \
         if any(a.id == skill_plugins.HARNESS for a in agents) else []
     weights = weight(rows, plugin_rows, agents)
     for row in rows:
         row.pop("_load", None)
+        row.pop("_uses", None)
 
     installed_names = set(names)
     plugin_ids = skill_catalog.claude_plugin_ids(base)
@@ -317,6 +335,7 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
         "suggested": suggested,
         "drafts": [_draft_view(d, personal, chosen) for d in skill_store.drafts()],
         "noticed": noticed_rows,
+        "archived": skill_store.archived(),
         "plugins": plugin_rows,
         "weight": weights,
         "requests": [{**r, "authorLabel": skill_catalog_label(str(r.get("author") or ""))}

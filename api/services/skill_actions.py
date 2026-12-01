@@ -92,20 +92,24 @@ async def update(name: str, *, base: Path | None = None) -> dict:
     entry = by_dir.get(name) or {}
     if entry.get("tool"):
         repo = entry["pin"]["repo"]
-        release = await skill_sources.latest_release(*repo.split("/", 1))
+        release = await skill_sources.newest_release(*repo.split("/", 1))
         if not release:
             raise skill_store.StoreError(f"{repo} has no release to update to.")
         sha = await skill_sources.resolve_commit(*repo.split("/", 1), release["tag"])
-        return await skill_store.install_tool(entry, agents, sha=sha, base=base)
+        result = await skill_store.install_tool(entry, agents, sha=sha, base=base)
+        _forget_update(name)
+        return result
     if src.get("origin") == "cicada":
-        return {"name": name, "agents": skill_store.install_own(name, agents, base=base)}
+        result = {"name": name, "agents": skill_store.install_own(name, agents, base=base)}
+        _forget_update(name)
+        return result
     repo = src.get("repo")
     if not repo or "/" not in str(repo):
         raise skill_store.StoreError(f"Cicada doesn't know where {name} came from, so it can't update it.")
     owner, rest = str(repo).split("/", 1)
     ref = src.get("ref")
     if ref and skill_tools.version_tuple(str(ref)):
-        release = await skill_sources.latest_release(owner, rest)
+        release = await skill_sources.newest_release(owner, rest)
         ref = release["tag"] if release else ref
     elif not ref or ref == src.get("commit") or src.get("origin") == "catalog":
         ref = (await skill_sources.repo_info(owner, rest))["defaultBranch"]

@@ -456,9 +456,9 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   `mcp.md`). A LinkedIn connection, or an X account they follow (ruling 79 (b)), alone makes no page; the person's own full-name mention of a connection does, its link proposed (ruling 79 (e); also read by their agent, listed to the app on the local API, ruling 78 (c)). The backend never fetches a
   login-walled page. **Exploring saved sites (ruling 25):** only the person's click or a trusted local agent they asked
   starts a run; the agent uses their signed-in session unless they turn it off, every capture says which (`mcp.md`).
-- **Skills (2026-10-15):** Cicada installs third-party skills only on the person's consent, pinned to what they saw
-  (a commit, or a catalog tool's commit); one writer (`skill_store`), never into a bank, never hooks or settings; an
-  agent only asks (`cicada_propose_skill`) or drafts a held skill (`api.md`, "Skills").
+- **Skills (2026-10-15):** third-party skills install only on the person's consent, pinned to the commit they saw;
+  one writer (`skill_store`), never a bank, hook or setting; agents only ask or draft. Use is read from
+  `~/.claude.json`'s `skillUsage` alone, never a transcript; Archive keeps every copy (`api.md`).
 - **Video (G162):** Cicada never downloads a video or derives a stream; its state is derived, never stored; the
   queue lives outside every bank.
 - **Continuity (G110, slice 1a/1b):** SessionStart carries a light pointer inside the whole 1,800-token note;
