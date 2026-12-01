@@ -96,6 +96,8 @@ enum SourceBlurb {
         // ROR-115.
         "linear": "Your Linear issues and the discussion on them, kept current.",
         "linear-api": "Your Linear issues and the discussion on them, kept current.",
+        "clickup": "Your ClickUp tasks and the discussion on them, kept current.",
+        "clickup-api": "Your ClickUp tasks and the discussion on them, kept current.",
         // G230.
         "github": "Repositories you starred or added, each with a preview of its README, and the ones you own.",
         // G32.

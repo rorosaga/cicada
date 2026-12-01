@@ -79,6 +79,19 @@
       "umbrella": "Anthropic / Claude"
     },
     {
+      "file": "clickup.png",
+      "id": "clickup",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Mango Technologies, Inc. (ClickUp); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/clickup.svg",
+      "sha256": "04080886c2bc4824f7aede803fc6acb8d5fd885de65b1b3c75549b18b03236d4",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/clickup.svg",
+      "svgSha256": "a8b08e70df4a7d7c949a423b4f3caa04671e209617c8b73bc24cff846ae2e017",
+      "umbrella": "ClickUp"
+    },
+    {
       "file": "comet.png",
       "id": "comet",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",

@@ -238,6 +238,10 @@ APP_SYNC_ROUTED = {
     "github",
     # ROR-115 (#645): Linear's issues and comments, a token connector in `ChannelActions.connectorChannels` like the others.
     "linear-api",
+    # 2026-12-01: ClickUp's tasks and comments, a sign-in connector in `ChannelActions.connectorChannels` like Linear.
+    "clickup-api",
+    # G155 (2026-12-01): Apple Mail's row, synced by the app's own `MailReader` like Notes.
+    "apple-mail",
     # round 4 (C9): rows that appear once synced — the test gives each a sync.
     "brave-bookmarks", "vivaldi-bookmarks", "comet-bookmarks", "dia-bookmarks",
     # round 4 (G160): Chrome's open tab groups, once synced.

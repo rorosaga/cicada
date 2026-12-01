@@ -26,7 +26,7 @@ enum SourceShelf: String, CaseIterable, Identifiable {
         case VoiceMemosReader.channel, AppleBooksReader.channel, "goodreads", "book-scan",
              GoogleBooksKeyModel.id: return .media
         case "contacts-local": return .documents
-        case SourceCatalog.tracesId, "github", "linear": return .work
+        case SourceCatalog.tracesId, "github", "linear", "clickup": return .work
         case "files", "rss", SourceCatalog.substackId: return .saved
         default: break
         }

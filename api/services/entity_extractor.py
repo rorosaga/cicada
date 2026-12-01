@@ -652,6 +652,17 @@ def linear_note(episode: dict) -> str | None:
             '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
 
 
+def clickup_note(episode: dict) -> str | None:
+    """2026-12-01: a ClickUp task thread (``origin: clickup-api``), read under the same rule as a Linear issue."""
+    if str(episode.get("origin") or "").strip().lower() != "clickup-api":
+        return None
+    return ('[Source: a ClickUp task and its comments, read from the person\'s workspace. Lines starting '
+            '"assistant:" were written under the person\'s own ClickUp account or by an AI agent; ClickUp does not '
+            'say which, so they are not marked as the person\'s own words: treat what they state as the account\'s '
+            'statement, and a plan or decision there as recorded, not as something the person said. Lines starting '
+            '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
+
+
 #: ROR-15 (owner 2026-11-05: a pinned note "normally has a reason and can have some influence for consolidation"): one
 #: line, told as a fact about the note. The model judges what it means; there is no score and no rule, and a pin alone
 #: makes no page and no claim.
@@ -1253,7 +1264,7 @@ async def extract(
         # A harness session says whose its assistant lines are, and that their acts are not the person's.
         source_note = (correspondent_note(episode.get("correspondent")) or agent_session_note(episode)
                        or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
-                       or linear_note(episode)
+                       or linear_note(episode) or clickup_note(episode)
                        or book_marks.note(episode, themes=book_themes() if book else (),
                                           shown=(book_plan[1], book_plan[2]) if book_plan else None))
         # Ruling 45 addendum: the provider's project grouping, or the relaying app's word on it, as context.

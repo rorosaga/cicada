@@ -17,6 +17,7 @@ extension Copy {
     enum Honest {
         static let notion = "Read-only: it reads only the pages and databases you choose and can't change anything in Notion."
         static let linear = "Read-only: your issues and their comments. It can't change anything in Linear."
+        static let clickup = "Read-only: the tasks assigned to you and their comments. It can't change anything in ClickUp."
         static let github = "Read-only: your repositories and stars. It can't change anything on GitHub."
         static let telegram = "Reads only the one-to-one chats you tick, through your own Telegram sign-in."
     }
