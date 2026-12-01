@@ -649,8 +649,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   (`_rematch_contacts_safely` → `contacts_local.rematch`, right after the LinkedIn rematch; its own `cicada` commit,
   `sleep/contacts`; dirty pages skipped; undone on a failed commit; never the owner's page, never a demo bank), and a
   matched card stops waiting. Right after it, the tail's **Where to check** step (`_where_to_check_safely` →
-  `source_proposals.propose`, ruling 36 D5, 2026-10-22) proposes the profile links and own repositories already on the
-  record as sources and keeps one question per page about them — engine-free, no fetch, its own `cicada` commit
+  `source_proposals.propose`, ruling 36 D5, ruling 90) finds the profile links, own repositories and saved links already
+  on the record, adopts the ones the record ties to the page beyond doubt and holds the rest quietly, asking nothing —
+  engine-free, no fetch, its own `cicada` commit
   (`sleep/where-to-check`), dirty pages skipped, undone on a failed commit (`storage.md`, "Where to check"). Then
   **In short** (`_in_short_safely` → `in_short.run_tail`, ruling 48 part 5, 2026-10-29): pages with ≥ 400 words of
   article and ≥ 5 conversations in the last 30 days (by each conversation id's own day; a feed item or a watched day
@@ -800,7 +801,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `linkedin_people.waiting_connections` over `arrivals` (the bank's own pages, its doubts and the owner's names): a name is
   offered only when every kept row of it waits. The page is born under the connection's name (the said form kept as an
   alias; a second spelling in one batch joins it), and Stage 5 attaches the connection **in the same write, its link only
-  proposed** (`Attacher.attach(how=MATCH_ALIAS)`: `match: alias`, `proposed: true`, the grouped "Confirm N links" review): a
+  proposed** (`Attacher.attach(how=MATCH_ALIAS)`: `match: alias`, `proposed: true`, held quietly — ruling 90; never adopted on the alias alone): a
   connection list is far larger than an address book, so the name alone makes no photo request (`person_photo.is_own_account`
   is false for it), never reads as "from their connections", and the night's rematch keeps it a proposal until the person
   takes it. The proposal is no acquaintance for ruling 44's public-figure test (`web_context.known_personally` reads
@@ -832,7 +833,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   is the match beyond doubt and writes ONE dated claim `followed-on` (object the site, `observer external:x`, `origin
   follows/x`, `valid_from` the day this stretch began, evidence `reasoning`); *a match on the display name alone* (the page's
   folded name or alias, both orders for two words; a person page needs two parts, an organisation or tool a real word)
-  writes only a **proposed** profile link (`match: name`, `proposed: true`, the grouped "Confirm N links" review) and no
+  writes only a **proposed** profile link (`match: name`, `proposed: true`, held quietly — ruling 90) and no
   fact — names on X are free text; once the person takes the link the page holds it, and the next night writes the fact.
   The claim closes (`valid_to`) only when the account is marked gone (`mcp.md` for the rule), and a gone account followed
   again gets a new dated claim. **Refusals** write nothing and are counted, never named: a same-name doubt (`same_name_doubts`),

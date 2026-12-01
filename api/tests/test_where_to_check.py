@@ -1,22 +1,20 @@
-"""G61 "Where to check" (G208, ruling 36 D5, 2026-10-22): links already on the record proposed as sources, one
-question per page, Sleep settling only on the person's own located words, the person's answer driving the picture
-ladder and ruling 26's re-check, the agent's inferred add, and the card's chip-row wire. Synthetic bank (every name a
-placeholder); git is real; nothing reaches a network."""
+"""G61 "Where to check" (G208, ruling 36 D5; ruling 90, 2026-12-01): links already on the record, adopted by Cicada
+itself when the record backs them and held quietly otherwise — never a question. The picture ladder and ruling 26's
+re-check follow an adopted link; the person's Remove is remembered and raises the bar; one account per kind; the
+agent's inferred add; and the card's chip-row wire. Synthetic bank (every name a placeholder); git is real; nothing
+reaches a network."""
 from __future__ import annotations
 
 import asyncio
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from _stdio_server import stdio_server
 from _synthetic_bank import _bank, _entity
-from api.models.schemas import InboxResolveRequest
 from api.services import (
-    fact_sources, inbox_service, inbox_tend, markdown_parser, person_photo, sleep_cycle, source_proposals,
-    source_refresh,
+    fact_sources, inbox_tend, markdown_parser, page_blocks, person_photo, sleep_cycle, source_proposals, source_refresh,
 )
 
 GH = "https://github.com/bob-example"
@@ -56,13 +54,13 @@ def _questions(memory) -> list[Path]:
     return out
 
 
-async def _load(memory):
-    return inbox_service.load_inbox(memory)
+def _entry(memory, ref, eid="bob-example") -> dict:
+    return next(s for s in fact_sources.list_sources(memory, eid) if s["ref"] == ref)
 
 
-def _resolve(memory, item: str, **request) -> dict:
-    return asyncio.run(inbox_service.resolve(item, InboxResolveRequest(**request),
-                                             SimpleNamespace(memory_path=memory)))
+def _block(memory, eid="bob-example"):
+    fm = _fm(memory, eid)
+    return page_blocks.sources(fm, str(fm.get("type") or ""), page_blocks.date(2026, 9, 10))
 
 
 @pytest.fixture
@@ -116,26 +114,33 @@ def test_an_x_link_the_strict_parser_refuses_is_still_x_on_the_chip_but_never_as
     assert person_photo.candidates(fm, owner={}, proxy=True) == [], "the proxy only ever gets a valid handle"
 
 
-# ---------- Sleep's proposal ----------
+# ---------- Sleep adopts what the record backs ----------
+
+OTHER_GH = "https://github.com/someone-else"
 
 
-def test_a_profile_in_the_pages_own_text_is_proposed_untrusted_with_one_question_and_no_face(memory):
+def test_an_account_named_as_the_page_is_adopted_trusted_drawn_and_rechecked_with_no_question(memory):
     _person(memory, f"## Summary\nBob Example builds tools.\n\n## Links\n- [GitHub]({GH}/)\n")
     report = source_proposals.propose(memory, today="2026-09-10")
-    assert report.proposed == 1 and report.questions == 1
-    [entry] = fact_sources.list_sources(memory, "bob-example")
-    assert entry["ref"] == GH and entry["predicate"] == "github" and entry["added_by"] == "cicada"
-    assert entry["proposed"] is True and entry["evidence"] == {"page": True}
-    assert not fact_sources.trusted(entry) and not person_photo.is_own_account(entry)
-    assert not source_refresh.tracked(entry), "a proposal is never re-checked"
-    assert person_photo.candidates(_fm(memory), owner={}, proxy=True) == [], "never a face from a proposal"
-    [q] = _questions(memory)
-    qfm = markdown_parser.parse(q).frontmatter
-    assert qfm["kind"] == "clarification" and qfm["review"] is True and "entity_id" not in qfm
-    assert [(r["page"], r["ref"], r["link_kind"]) for r in qfm["rows"]] == [("bob-example", GH, "github")]
-    assert [o["key"] for o in qfm["options"]] == ["yes", "no"] and qfm["required_input"] == "choice"
+    assert (report.proposed, report.adopted) == (1, 1)
+    entry = _entry(memory, GH)
+    assert entry["predicate"] == "github" and entry["added_by"] == "cicada"
+    assert entry["adopted"] == "named_account" and "proposed" not in entry and entry["evidence"] == {"page": True}
+    assert fact_sources.trusted(entry) and person_photo.is_own_account(entry) and source_refresh.tracked(entry)
+    assert [c.provider for c in person_photo.candidates(_fm(memory), owner={}, proxy=True)] == ["github"]
+    assert _questions(memory) == [], "nobody is asked"
     again = source_proposals.propose(memory, today="2026-09-10")
-    assert (again.paths, again.proposed) == ([], 0), "idempotent"
+    assert (again.paths, again.proposed, again.adopted) == ([], 0, 0), "idempotent"
+
+
+def test_an_account_that_is_not_the_pages_name_is_held_quietly_never_drawn_never_asked(memory):
+    _person(memory, f"## Links\n- {OTHER_GH}\n")
+    report = source_proposals.propose(memory, today="2026-09-10")
+    assert (report.proposed, report.adopted) == (1, 0)
+    entry = _entry(memory, OTHER_GH)
+    assert entry["proposed"] is True and not fact_sources.trusted(entry) and not source_refresh.tracked(entry)
+    assert person_photo.candidates(_fm(memory), owner={}, proxy=True) == [], "never a face from a held link"
+    assert _questions(memory) == [] and _block(memory) is None, "nothing drawn, nothing asked"
 
 
 def test_a_removed_or_already_listed_link_is_never_proposed(memory):
@@ -151,184 +156,136 @@ def test_nothing_is_proposed_from_a_name(memory):
     assert source_proposals.propose(memory).proposed == 0
 
 
-def test_a_projects_own_repo_is_proposed_and_another_repo_is_not(memory):
+def test_a_projects_own_repo_is_adopted_and_another_repo_is_not_proposed(memory):
     _entity(memory, "alpha-project", type="project", name="Alpha Project",
             body="## Links\n- https://github.com/bob-example/alpha-project\n- https://github.com/bob-example/other\n")
     source_proposals.propose(memory)
     [entry] = fact_sources.list_sources(memory, "alpha-project")
     assert entry["ref"] == "https://github.com/bob-example/alpha-project" and entry["predicate"] == "repo"
+    assert entry["adopted"] == "repo_name"
 
 
-def test_the_persons_own_line_naming_the_page_carries_a_span_and_settles_by_rule_29(memory):
-    _person(memory, "## Summary\nA builder.\n", source_episodes=[EP])
-    _episode(memory, EP, f"user: Bob Example's github is {GH} by the way\n\nassistant: Noted.")
-    _commit_all(memory)
-    source_proposals.propose(memory)
-    [entry] = fact_sources.list_sources(memory, "bob-example")
-    ev = entry["evidence"]
-    assert ev["episode"] == EP and "start" in ev and "quote" not in ev, "a span, never a copy"
-    [q] = _questions(memory)
-    qfm = markdown_parser.parse(q).frontmatter
-    assert not qfm.get("review") and qfm["entity_id"] == "bob-example" and len(qfm["rows"]) == 1, \
-        "a link Sleep may settle waits in a one-row item of its own, never in the review"
-    d, why = inbox_tend.policy(memory, q, qfm)
-    assert why == "" and d.rule == "named_account" and d.request == {"action": "resolve", "option_key": "yes"}
-
-
-@pytest.mark.parametrize("line", [
-    # The review of #422's repro: the person's own line names Bob and carries Carol's account.
-    "Bob Example told me to follow https://github.com/carol-example for the new release",
-    # One line naming two pages: whose account it is, only the person says.
-    f"Bob Example and Carl Example share {GH} for the demo",
-    # The handle is not the page's name (a LinkedIn slug with a suffix, an id-only profile).
-    "Bob Example is https://www.linkedin.com/in/bob-example-4a1b2c on LinkedIn",
-    "Bob Example's papers: https://orcid.org/0000-0002-1825-0097",
-], ids=["someone-elses-account", "two-pages-one-line", "handle-not-the-name", "id-only-profile"])
-def test_co_occurrence_is_never_proof_the_person_decides(memory, line):
+@pytest.mark.parametrize("line,ref,adopted", [
+    # The review of #422's repro: the person's own line names Bob and carries Carol's account — held.
+    ("Bob Example told me to follow https://github.com/carol-example for the new release",
+     "https://github.com/carol-example", None),
+    # The account IS the page's name: whatever else the line names, it is Bob's.
+    (f"Bob Example and Carl Example share {GH} for the demo", GH, "named_account"),
+    # A LinkedIn slug with its id suffix is still the page's name.
+    ("Bob Example is https://www.linkedin.com/in/bob-example-4a1b2c on LinkedIn",
+     "https://www.linkedin.com/in/bob-example-4a1b2c", "named_account"),
+    # An id-only profile rests on the person's own line naming this one page.
+    ("Bob Example's papers: https://orcid.org/0000-0002-1825-0097", "https://orcid.org/0000-0002-1825-0097",
+     "your_words"),
+    # ... never on a line that names another page too.
+    ("Bob Example and Carl Example wrote https://orcid.org/0000-0002-1825-0097",
+     "https://orcid.org/0000-0002-1825-0097", None),
+], ids=["someone-elses-account", "named-account", "slug-suffix", "id-only-own-line", "id-only-two-pages"])
+def test_co_occurrence_is_never_proof(memory, line, ref, adopted):
     _person(memory, "## Summary\nA builder.\n", source_episodes=[EP])
     _entity(memory, "carl-example", type="person", name="Carl Example")
     _episode(memory, EP, f"user: {line}\n\nassistant: Noted.")
     source_proposals.propose(memory)
-    [q] = _questions(memory)
-    qfm = markdown_parser.parse(q).frontmatter
-    assert qfm["review"] is True, "it waits in the review"
-    d, why = inbox_tend.policy(memory, q, qfm)
-    assert d is None and why == "person_only", "never a person's identity from co-occurrence (ruling 29)"
-    page = _fm(memory)
-    assert all(not person_photo.is_own_account(s) for s in fact_sources.as_sources(page.get("sources")))
+    entry = _entry(memory, ref)
+    assert entry.get("adopted") == adopted
+    assert person_photo.is_own_account(entry) == (adopted is not None and source_proposals.handle_of(ref) is not None
+                                                  or adopted == "your_words")
+    assert _questions(memory) == []
 
 
-def test_an_alias_handle_settles_and_a_name_the_line_shares_with_the_page_is_no_second_page(memory):
-    _person(memory, "## Summary\nA builder.\n", source_episodes=[EP], aliases=["bobex"])
-    _episode(memory, EP, "user: Bob Example posts as https://x.com/bobex these days\n\nassistant: ok")
+def test_an_alias_handle_is_the_pages_name(memory):
+    _person(memory, "## Summary\nA builder.\n", source_episodes=[EP], aliases=["bob the builder", "bobexample-dev"])
+    _episode(memory, EP, "user: Bob Example posts as https://x.com/bobexample_dev these days\n\nassistant: ok")
     source_proposals.propose(memory)
-    [q] = _questions(memory)
-    d, why = inbox_tend.policy(memory, q, markdown_parser.parse(q).frontmatter)
-    assert d is not None and d.rule == "named_account", why
+    assert _entry(memory, "https://x.com/bobexample_dev")["adopted"] == "named_account"
 
 
-@pytest.mark.parametrize("body", [
-    f"assistant: Bob Example's github is {GH}\n\nuser: thanks",    # the agent's words, not the person's
-    f"user: someone's github is {GH}\n\nassistant: ok",            # the person's line does not name the page
-], ids=["agents-words", "line-without-the-name"])
-def test_without_the_persons_own_words_naming_it_nothing_is_settled(memory, body):
-    _person(memory, f"## Links\n- {GH}\n", source_episodes=[EP])
-    _episode(memory, EP, body)
+def test_a_short_first_name_alone_is_no_account_name(memory):
+    _entity(memory, "sam", type="person", name="Sam", body="## Links\n- https://x.com/sam\n")
     source_proposals.propose(memory)
-    [q] = _questions(memory)
-    d, why = inbox_tend.policy(memory, q, markdown_parser.parse(q).frontmatter)
-    assert d is None and why == "person_only", "never a person's identity without their words (ruling 29)"
+    assert _entry(memory, "https://x.com/sam", "sam")["proposed"] is True
 
 
-def test_no_other_rule_or_trace_may_settle_a_where_to_check_question(memory):
-    _person(memory, f"## Links\n- {GH}\n")
-    source_proposals.propose(memory)
-    [q] = _questions(memory)
-    assert inbox_tend.touched(memory, [{"id": EP, "content": f"user: Bob Example {GH}"}],
-                              [(q, markdown_parser.parse(q).frontmatter, "")]) == []
-    row = {"id": q.stem, "kind": "clarification",
-           "apply": {"rule": "said_on_record", "item_sha256": inbox_tend._sha256(q.read_bytes()),
-                     "request": {"action": "resolve", "option_key": "yes"}}}
-    with pytest.raises(inbox_tend.Unvetted):
-        inbox_tend.vetted_decision(memory, row)
-
-
-# ---------- the person's answer ----------
-
-
-def test_yes_takes_them_draws_the_face_and_makes_them_due_for_the_recheck(memory):
-    _person(memory, f"## Links\n- {GH}\n- {X}\n- {IG}\n")
-    _commit_all(memory)
-    source_proposals.propose(memory)
-    _commit_all(memory)
-    [q] = _questions(memory)
-    assert _resolve(memory, q.stem, action="resolve", option_key="yes")["status"] == "resolved"
-    entries = fact_sources.list_sources(memory, "bob-example")
-    assert all(e["accepted"] and "proposed" not in e for e in entries)
-    assert all(person_photo.is_own_account(e) and source_refresh.tracked(e) for e in entries)
-    assert source_refresh.checker(next(e for e in entries if e["ref"] == X)) == source_refresh.AGENT, \
-        "a walled site is re-checked only by the person's agent"
-    found = person_photo.candidates(_fm(memory), owner={}, proxy=True)
-    assert [c.provider for c in found] == ["github", "x", "instagram"]
-    assert person_photo.provider_url(found[2]) == "https://unavatar.io/instagram/bob.example?fallback=false"
-    assert [c.provider for c in person_photo.candidates(_fm(memory), owner={}, proxy=False)] == ["github"], \
-        "the proxy's off switch still works"
-    assert not q.exists() and _questions(memory) == []
-    msg = _git(memory, "log", "-5", "--format=%B", "--grep", "inbox/clarification/resolved")
-    assert "Cicada-Author: user" in msg and "entities/bob-example.md" in msg
-    assert source_proposals.propose(memory).paths == [], "nothing asked again"
-
-
-def test_one_review_for_every_page_answered_row_by_row(memory):
-    _person(memory, f"## Links\n- {GH}\n- {X}\n")
-    _entity(memory, "carl-example", type="person", name="Carl Example", body=f"## Links\n- {IG}\n")
-    _commit_all(memory)
-    source_proposals.propose(memory)
-    _commit_all(memory)
-    [q] = _questions(memory)
-    rows = markdown_parser.parse(q).frontmatter["rows"]
-    assert sorted((r["page"], r["ref"]) for r in rows) == [("bob-example", GH), ("bob-example", X),
-                                                           ("carl-example", IG)]
-    item = next(i for i in asyncio.run(_load(memory)) if i.id == q.stem)
-    assert item.review and [r.link_kind for r in item.rows] == [r["link_kind"] for r in rows], "the app's wire"
-    gh_row = next(r["id"] for r in rows if r["ref"] == GH)
-    _resolve(memory, q.stem, action="resolve", option_key="yes", row=gh_row)
-    left = markdown_parser.parse(q).frontmatter
-    assert len(left["rows"]) == 2 and left["title"] == "Confirm 2 links", "the other rows still wait"
-    bob = {e["ref"]: e for e in fact_sources.list_sources(memory, "bob-example")}
-    assert bob[GH]["accepted"] and bob[X]["proposed"], "exactly the answered row"
-    ig_row = next(r["id"] for r in left["rows"] if r["ref"] == IG)
-    _resolve(memory, q.stem, action="resolve", option_key="no", row=ig_row)
-    assert _fm(memory, "carl-example")["sources_removed"][0]["ref"] == IG
-    _resolve(memory, q.stem, action="resolve", option_key="yes")
-    assert not q.exists() and fact_sources.list_sources(memory, "bob-example")[1]["accepted"]
-    with pytest.raises(Exception):
-        _resolve(memory, q.stem, action="resolve", option_key="yes", row=gh_row)
-    assert source_proposals.propose(memory).paths == [], "nothing asked again"
-
-
-def test_an_undone_settle_stays_the_persons_one_row_question(memory):
+def test_the_agents_words_are_never_the_persons_line(memory):
     _person(memory, "## Summary\nA builder.\n", source_episodes=[EP])
-    _episode(memory, EP, f"user: Bob Example's github is {GH} by the way\n\nassistant: Noted.")
-    _commit_all(memory)
+    _episode(memory, EP, "assistant: Bob Example's papers: https://orcid.org/0000-0002-1825-0097\n\nuser: thanks")
     source_proposals.propose(memory)
-    _commit_all(memory)
-    report = inbox_tend.Report()
-    asyncio.run(inbox_tend.policy_pass(memory, SimpleNamespace(memory_path=memory), report, record_cap=0))
-    assert report.by_kind["clarification"] == {"named_account": 1}   # (a fading question the rules retire is not this one)
-    assert fact_sources.list_sources(memory, "bob-example")[0]["accepted"]
-    [settled] = [p for p in (memory / "inbox" / "settled").glob("inbox-*.md")
-                 if markdown_parser.parse(p).frontmatter.get("kind") == "clarification"]
-    restored, paths, _lines, _rec = inbox_tend.undo(memory, settled.stem)
-    _commit_all(memory)
-    assert fact_sources.list_sources(memory, "bob-example")[0]["proposed"] is True, "the link waits again"
-    source_proposals.propose(memory)
-    [q] = _questions(memory)
-    qfm = markdown_parser.parse(q).frontmatter
-    assert q.stem == restored and qfm["sleep_settle"] == "undone" and not qfm.get("review"), \
-        "it stays the person's own question: never re-settled, never folded into the review"
-    assert inbox_tend.policy(memory, q, qfm)[0] is None
+    assert fact_sources.list_sources(memory, "bob-example") == [], "an agent's line is never read as the person's"
 
 
-def test_no_removes_them_and_they_are_never_proposed_again(memory):
-    _person(memory, f"## Links\n- {GH}\n")
+def test_one_account_per_kind_the_named_one_wins_and_the_other_stays_held(memory):
+    other = "https://www.linkedin.com/in/someone-else-13379b14a"
+    _person(memory, f"## Links\n- {other}\n- https://www.linkedin.com/in/bob-example\n")
+    source_proposals.propose(memory)
+    assert _entry(memory, "https://www.linkedin.com/in/bob-example")["adopted"] == "named_account"
+    assert _entry(memory, other)["proposed"] is True
+    assert [r["ref"] for r in _block(memory)["items"]] == ["https://www.linkedin.com/in/bob-example"], \
+        "the box draws one LinkedIn"
+
+
+def test_never_a_second_account_beside_the_persons_own(memory):
+    _person(memory, f"## Links\n- {GH}\n", sources=[{"ref": "https://github.com/bob-dev", "kind": "url",
+                                                      "predicate": "github", "added_by": "user"}])
+    source_proposals.propose(memory)
+    assert _entry(memory, GH)["proposed"] is True
+
+
+def test_the_owners_github_is_the_account_that_owns_their_repositories(memory):
+    from api.services import github_repos
+    from api.services.connectors import github
+
+    markdown_parser.write(memory / "episodes" / "ep_2026-09-02_001.md",
+                          {"id": "ep_2026-09-02_001", "timestamp": "2026-09-02T09:00:00+00:00", "processed": True,
+                           "origin": github.ORIGIN_OWNED,
+                           github_repos.GITHUB_KEY: {"id": 7, "full_name": "bx-dev/alpha"}}, "# alpha\n")
+    _person(memory, "## Links\n- https://github.com/bx-dev\n", owner=True)
+    source_proposals.propose(memory)
+    assert _entry(memory, "https://github.com/bx-dev")["adopted"] == "your_github"
+
+
+# ---------- the person's quiet Remove ----------
+
+
+def test_a_remove_is_remembered_and_raises_the_bar_for_that_kind_on_that_page(memory):
+    _person(memory, f"## Links\n- {GH}\n", aliases=["bobexample-dev"])
     _commit_all(memory)
     source_proposals.propose(memory)
-    _commit_all(memory)
-    [q] = _questions(memory)
-    _resolve(memory, q.stem, action="resolve", option_key="no")
+    assert _entry(memory, GH)["adopted"] == "named_account"
+    assert fact_sources.change_source(memory, "bob-example", GH, "github", actor="user", action="remove").action == "removed"
     fm = _fm(memory)
-    assert "sources" not in fm and fm["sources_removed"][0]["ref"] == GH and fm["sources_removed"][0]["by"] == "user"
-    assert source_proposals.propose(memory).proposed == 0 and _questions(memory) == []
-
-
-def test_a_link_taken_on_the_card_retires_the_question_on_the_next_run(memory):
-    _person(memory, f"## Links\n- {GH}\n")
+    assert fm["sources_removed"][0]["ref"] == GH and fm["sources_removed"][0]["by"] == "user"
+    assert source_proposals.propose(memory).proposed == 0, "never re-added"
+    # Another account named as the page now needs the person's own line too.
+    path = memory / "entities" / "bob-example.md"
+    parsed = markdown_parser.parse(path)
+    markdown_parser.write(path, parsed.frontmatter, parsed.body + "- https://github.com/bobexample-dev\n")
     source_proposals.propose(memory)
-    fact_sources.change_source(memory, "bob-example", GH, "github", actor="user", accepted=True)
-    assert "proposed" not in fact_sources.list_sources(memory, "bob-example")[0]
+    assert _entry(memory, "https://github.com/bobexample-dev")["proposed"] is True
+
+
+# ---------- the older questions retire ----------
+
+
+def _old_item(memory, n: int, rows: list[dict], **extra) -> Path:
+    path = memory / "inbox" / f"inbox-{n:03d}.md"
+    fm = {"kind": "clarification", "asks": "sources", "required_input": "choice", "status": "pending",
+          "title": "Confirm 1 link", "rows": rows, **extra}
+    markdown_parser.write(path, fm, "old\n")
+    return path
+
+
+def test_the_old_review_and_one_row_questions_retire_and_an_undone_one_stays_the_persons(memory):
+    _person(memory, f"## Links\n- {GH}\n- {X}\n")
+    review = _old_item(memory, 1, [{"id": "r1", "page": "bob-example", "ref": OTHER_GH}], review=True)
+    single = _old_item(memory, 2, [{"id": "r2", "page": "bob-example", "ref": IG}])
+    undone = _old_item(memory, 3, [{"id": "r3", "page": "bob-example", "ref": X}], sleep_settle="undone")
+    answered = _old_item(memory, 4, [{"id": "r4", "page": "bob-example", "ref": IG}], status="resolved")
     report = source_proposals.propose(memory)
-    assert _questions(memory) == [] and any(p.startswith("inbox/") for p in report.paths)
+    assert not review.exists() and not single.exists() and undone.exists() and answered.exists()
+    assert "inbox/inbox-001.md" in report.paths and "inbox/inbox-002.md" in report.paths
+    assert _entry(memory, GH)["adopted"] == "named_account"
+    assert _entry(memory, X)["proposed"] is True, "a link the person took a settle back on stays theirs to decide"
+    assert inbox_tend.policy(memory, undone, markdown_parser.parse(undone).frontmatter)[0] is None
 
 
 def test_the_sleep_step_commits_alone_as_cicada_and_skips_a_dirty_page(memory):
@@ -342,10 +299,7 @@ def test_the_sleep_step_commits_alone_as_cicada_and_skips_a_dirty_page(memory):
     assert msg.startswith("Where to check ") and "trigger: sleep/where-to-check" in msg
     assert "Cicada-Author: cicada" in msg and "Cicada-Engine" not in msg
     changed = _git(memory, "show", "--name-only", "--format=", "HEAD").split()
-    assert "entities/bob-example.md" in changed and "entities/carl-example.md" not in changed
-    assert any(p.startswith("inbox/inbox-") for p in changed)
-    assert any(line.startswith("inbox/inbox-") and ": created (trigger: sleep/where-to-check)" in line
-               for line in msg.splitlines()), "a new question is created, not updated"
+    assert changed == ["entities/bob-example.md"], "no question is written"
     assert "sources" not in _fm(memory, "carl-example")
 
 
@@ -360,25 +314,40 @@ def server(memory, monkeypatch):
     return srv
 
 
-def test_an_inferred_add_is_a_proposal_with_located_evidence(server, memory):
+def test_an_inferred_account_named_as_the_page_is_adopted_at_once(server, memory):
     _episode(memory, EP, f"user: Bob Example posts at {X}\n\nassistant: ok")
     _commit_all(memory)
     out = server.handle_add_source("bob-example", "https://twitter.com/bob_example", inferred=True,
                                    evidence=[{"episode": EP, "quote": f"Bob Example posts at {X}"},
                                              {"episode": "ep_9999-01-01_001", "quote": "nothing"}])
-    assert out.startswith("Proposed ") and "waits for the person's yes" in out
+    assert out.startswith("Added ") and "Cicada uses it now" in out
     [entry] = fact_sources.list_sources(memory, "bob-example")
     assert entry["ref"] == X and entry["predicate"] == "x" and entry["added_by"] == "claude-code"
-    assert entry["proposed"] is True and entry["evidence"]["episode"] == EP and entry["evidence"]["kind"] == "user"
-    assert not person_photo.is_own_account(entry), "an agent's inference never draws a face"
-    assert source_proposals.propose(memory).questions == 1, "it joins the page's one question"
+    assert entry["adopted"] == "named_account" and entry["evidence"]["episode"] == EP
+    assert "entities/bob-example.md" in _git(memory, "show", "--name-only", "--format=", "HEAD")
+
+
+def test_an_inferred_site_with_located_words_naming_the_page_is_adopted(server, memory):
+    _episode(memory, EP, "user: Alpha Project lives at https://alpha-studio.dev now\n\nassistant: ok")
+    _commit_all(memory)
+    out = server.handle_add_source("alpha-project", "https://alpha-studio.dev", "website", inferred=True,
+                                   evidence=[{"episode": EP, "quote": "Alpha Project lives at https://alpha-studio.dev now"}])
+    assert "Cicada uses it now" in out
+    assert _entry(memory, "https://alpha-studio.dev", "alpha-project")["adopted"] == "agent_found"
+
+
+def test_an_inferred_link_the_record_does_not_back_is_held_and_the_reply_says_so(server, memory):
+    _commit_all(memory)
+    out = server.handle_add_source("bob-example", OTHER_GH, inferred=True)
+    assert out.startswith("Kept ") and "nobody is asked" in out
+    assert _entry(memory, OTHER_GH)["proposed"] is True and _questions(memory) == []
 
 
 def test_a_direct_add_is_unchanged(server, memory):
     out = server.handle_add_source("bob-example", GH, "github")
     assert out.startswith("Added ")
     [entry] = fact_sources.list_sources(memory, "bob-example")
-    assert "proposed" not in entry and person_photo.is_own_account(entry)
+    assert "proposed" not in entry and "adopted" not in entry and person_photo.is_own_account(entry)
 
 
 def test_an_inferred_add_of_a_removed_link_is_refused(server, memory):
@@ -413,10 +382,12 @@ def test_the_sources_route_draws_the_chip_row(memory, monkeypatch):
         config.get_settings.cache_clear()
     contacts, gh = rows
     assert (contacts["linkKind"], contacts["label"], contacts["proposed"]) == ("contacts", "Contacts", False)
-    assert (gh["linkKind"], gh["label"], gh["proposed"], gh["trusted"]) == ("github", "@bob-example", True, False)
-    assert gh["evidence"] == {"page": True}
+    assert (gh["linkKind"], gh["label"], gh["proposed"], gh["trusted"]) == ("github", "@bob-example", False, True)
+    assert gh["adopted"] == "named_account" and contacts["adopted"] is None and gh["evidence"] == {"page": True}
     assert contacts["iconSite"] is None and gh["iconSite"] is None, "a person's page draws no site mark (G159)"
     assert (site["linkKind"], site["iconSite"]) == ("website", "alpha-studio.dev")
+    states = {r["ref"]: r["state"] for r in _block(memory)["items"]}
+    assert states == {"addressbook://ABC-123": "unconfirmed", GH: "unchecked"}
 
 
 # ---------- a saved link is where to check the page it is about (vision item 1, 2026-10-28) ----------
@@ -451,23 +422,23 @@ def _tool_from(memory, ep=SAVE_EP, eid="delta-tool", **fm):
     _entity(memory, eid, body=write_claims("## Summary\nDelta Tool is a note app.\n", [claim]), **base)
 
 
-def test_a_saved_link_a_pages_claim_came_from_is_proposed_with_the_persons_reason(memory):
+def test_a_saved_link_a_pages_claim_came_from_is_adopted_with_the_persons_reason_and_never_revisited(memory):
     _save(memory, reason=True)
     _tool_from(memory)
     report = source_proposals.propose(memory, today="2026-09-10")
-    assert report.proposed == 1
+    assert (report.proposed, report.adopted) == (1, 1)
     [entry] = fact_sources.list_sources(memory, "delta-tool")
-    assert (entry["ref"], entry["added_by"], entry["entity"], entry["proposed"]) == (
-        ARTICLE, "cicada", "media-delta-review", True)
-    assert "predicate" not in entry, "where to check the page as a whole"
-    assert not fact_sources.trusted(entry) and not source_refresh.tracked(entry)
+    assert (entry["ref"], entry["added_by"], entry["entity"], entry["adopted"]) == (
+        ARTICLE, "cicada", "media-delta-review", "saved_about")
+    assert "predicate" not in entry and "proposed" not in entry, "where to check the page as a whole"
+    assert fact_sources.trusted(entry) and not source_refresh.tracked(entry), "a reference, never re-visited"
+    assert [r["state"] for r in _block(memory, "delta-tool")["items"]] == ["listed"]
     from api.services import evidence
 
     ev = entry["evidence"]
     text = evidence.source_text(memory, SAVE_EP)
     assert ev["episode"] == SAVE_EP and text[ev["start"]:ev["end"]].endswith("want to try its offline mode")
-    [q] = _questions(memory)
-    assert "in your own words, " + SAVE_EP in markdown_parser.parse(q).body
+    assert _questions(memory) == []
     assert source_proposals.propose(memory, today="2026-09-10").proposed == 0, "idempotent"
 
 
@@ -476,9 +447,28 @@ def test_a_save_with_no_reason_cites_the_save(memory):
     _tool_from(memory)
     source_proposals.propose(memory, today="2026-09-10")
     [entry] = fact_sources.list_sources(memory, "delta-tool")
-    assert entry["evidence"] == {"episode": SAVE_EP, "kind": "save"}
-    [q] = _questions(memory)
-    assert "a link you saved, " + SAVE_EP in markdown_parser.parse(q).body
+    assert entry["evidence"] == {"episode": SAVE_EP, "kind": "save"} and entry["adopted"] == "saved_about"
+
+
+def test_after_a_saved_link_was_removed_a_plain_save_is_held_and_one_with_a_reason_is_adopted(memory):
+    _save(memory)
+    _save(memory, "https://blog.bob-example.org/delta-again", reason=True, ep="ep_2026-09-07_001",
+          media="media-delta-again")
+    _tool_from(memory, sources_removed=[{"ref": "https://blog.bob-example.org/old", "by": "user", "at": "2026-09-05"}])
+    path = memory / "entities" / "delta-tool.md"
+    parsed = markdown_parser.parse(path)
+    parsed.frontmatter["source_episodes"] = [SAVE_EP, "ep_2026-09-07_001"]
+    markdown_parser.write(path, parsed.frontmatter, parsed.body.replace(
+        "source_episodes: [ep_2026-09-06_001]", "source_episodes: [ep_2026-09-06_001, ep_2026-09-07_001]"))
+    from api.services.claims import Claim, parse_claims, write_claims
+
+    claims = parse_claims(markdown_parser.parse(path).body, strict=False)
+    claims[0].source_episodes = [SAVE_EP, "ep_2026-09-07_001"]
+    markdown_parser.write(path, markdown_parser.parse(path).frontmatter, write_claims(
+        markdown_parser.parse(path).body, claims))
+    source_proposals.propose(memory, today="2026-09-10")
+    assert _entry(memory, ARTICLE, "delta-tool")["proposed"] is True
+    assert _entry(memory, "https://blog.bob-example.org/delta-again", "delta-tool")["adopted"] == "saved_about"
 
 
 def test_a_saved_links_about_claim_names_the_page(memory):
@@ -518,18 +508,3 @@ def test_never_on_a_person_and_never_a_removed_link(memory):
     _tool_from(memory, ep="ep_2026-09-07_001",
                sources_removed=[{"ref": ARTICLE, "by": "user", "at": "2026-09-08"}])
     assert source_proposals.propose(memory).proposed == 0
-
-
-def test_review_order_puts_logo_sites_first_then_busiest_pages():
-    """Pictures first: a site that gives a page its logo, then a person's own account, then the rest; within a tier the
-    page named in the most conversations leads (the app shows the first pages). Ties keep file order."""
-    rows = [
-        {"id": "a", "page": "p-saved", "page_type": "tool", "predicate": "", "link_kind": "website"},
-        {"id": "b", "page": "p-quiet", "page_type": "tool", "predicate": "website", "link_kind": "website"},
-        {"id": "c", "page": "p-person", "page_type": "person", "predicate": "", "link_kind": "x"},
-        {"id": "d", "page": "p-busy", "page_type": "company", "predicate": "website", "link_kind": "website"},
-        {"id": "e", "page": "p-tie", "page_type": "tool", "predicate": "website", "link_kind": "website"},
-    ]
-    counts = {"p-saved": 9, "p-quiet": 2, "p-person": 5, "p-busy": 30, "p-tie": 2}
-    order = [r["id"] for r in source_proposals.review_order(rows, counts)]
-    assert order == ["d", "b", "e", "c", "a"]

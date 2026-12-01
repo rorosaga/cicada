@@ -42,8 +42,8 @@ final class PageBlocksTests: XCTestCase {
         XCTAssertEqual(b.ongoing.map(\.claimId), ["c-planned", "c-ongoing"])
         XCTAssertEqual(b.ongoingTotal, 2)
         XCTAssertEqual(b.looks.first?.palette, ["#112233", "#F4F1EA"])
-        XCTAssertEqual(b.sources?.total, 4)
-        XCTAssertEqual(Set(b.sources?.items?.map(\.state) ?? []), ["unchecked", "proposed", "checked", "stale"])
+        XCTAssertEqual(b.sources?.total, 3)   // ruling 90: a held link is never sent as a row
+        XCTAssertEqual(Set(b.sources?.items?.map(\.state) ?? []), ["unchecked", "checked", "stale"])
         XCTAssertEqual(b.history?.bySleep, 2)
         XCTAssertEqual(b.history?.contributors?.first?.author, "claude-haiku-4-5")
         // Ruling 48 (16) — the article's markers, numbered sources and References' counts.

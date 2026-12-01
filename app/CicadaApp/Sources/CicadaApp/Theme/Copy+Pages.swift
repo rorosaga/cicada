@@ -14,10 +14,6 @@ extension Copy {
         static let addLink = "Add a link"
         static let addPrompt = "A link to check this page by"
         static func all(_ n: Int) -> String { "All \(UsageFormat.count(n))" }
-        static func suggested(_ n: Int) -> String { n == 1 ? "1 suggested link" : "\(UsageFormat.count(n)) suggested links" }
-        static let review = "Review"
-        static let useThis = "Use this"
-        static let notThis = "Not this"
         static let remove = "Remove"
         static func open(_ ref: String) -> String { "Open \(ref)" }
         static func checked(_ when: String) -> String { "checked \(when)" }
@@ -26,10 +22,8 @@ extension Copy {
         static func lastChecked(_ when: String) -> String { "last checked \(when)" }
         static let changed = "the page changed"
         static let dead = "not reachable"
-        static let unconfirmed = "not confirmed yet"
         /// G230 — a link whose record an official API keeps (a repository's GitHub page): never visited, never stale.
         static let kept = "read through its official API"
-        static let suggestedBy = "suggested"
 
         // Ongoing (ruling 48 (4))
         static let ongoing = "Ongoing"

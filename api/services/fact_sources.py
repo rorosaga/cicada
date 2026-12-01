@@ -83,6 +83,10 @@ REMOTE_PREFIX = "remote:"
 #: G61 "Where to check" (ruling 36 D5, 2026-10-22): an entry an agent or Sleep inferred from the record, waiting for the
 #: person. Never trusted, never "their own account", never re-checked, until the person takes it (``accepted``).
 PROPOSED = "proposed"
+#: Ruling 90 (owner 2026-12-01: "this is what cicada should literally do"): an entry Cicada took itself because the record
+#: ties it to the page beyond doubt — its value is the reason in one word (``source_proposals.ADOPT_REASONS``), its
+#: ``evidence`` stays. Trusted like one the person took; removing it is the person's quiet "no", remembered.
+ADOPTED = "adopted"
 _UNSET = object()
 MAX_CITED_URLS = 3
 # The capture writers' URL shape (`telegram_capture._URL_RE`), trailing
@@ -182,16 +186,23 @@ def list_sources(memory_path: Path, entity_id: str) -> list[dict]:
 
 
 def is_proposed(source: dict) -> bool:
-    """An inferred entry still waiting for the person (ruling 36 D5)."""
+    """An inferred entry Cicada holds quietly (ruling 36 D5, amended by ruling 90): never drawn, never asked about,
+    never trusted — kept only so a later run can take it once the record backs it."""
     return bool(source.get(PROPOSED)) and not trusted(source)
 
 
+def taken(source: dict) -> bool:
+    """Someone vouched for an entry they did not add: the person took it (``accepted``) or Cicada adopted it on the
+    record's own evidence (``adopted``, ruling 90)."""
+    return bool(source.get("accepted")) or bool(source.get(ADOPTED))
+
+
 def trusted(source: dict) -> bool:
-    """The person's own, or one they took (``accepted``), or one Cicada's own read
-    confirmed (``verified``, written only by PR2's fetch). One rule for every
-    reader that must decide how far to lean on an entry; it never means "true"."""
+    """The person's own, one they took (``accepted``), one Cicada adopted on the record's evidence (``adopted``,
+    ruling 90), or one Cicada's own read confirmed (``verified``). One rule for every reader that must decide how far
+    to lean on an entry; it never means "true"."""
     who = str(source.get("added_by") or USER).strip() or USER
-    return who == USER or bool(source.get("accepted")) or bool(source.get("verified"))
+    return who == USER or taken(source) or bool(source.get("verified"))
 
 
 source_trusted = trusted
@@ -201,7 +212,7 @@ def _order(source: dict) -> int:
     who = str(source.get("added_by") or USER).strip() or USER
     if who == USER:
         return 0
-    if source.get("accepted") or source.get("verified"):
+    if taken(source) or source.get("verified"):
         return 1
     return 2 if who == CICADA else 3
 
@@ -219,7 +230,7 @@ def rank(entries, predicate: str | None = None, *, person_only: bool = False, ma
     """
     usable = [s for s in as_sources(entries) if not s.get("only_me")]
     if person_only:
-        usable = [s for s in usable if (str(s.get("added_by") or USER).strip() or USER) == USER or s.get("accepted")]
+        usable = [s for s in usable if (str(s.get("added_by") or USER).strip() or USER) == USER or taken(s)]
     match = match or (lambda s, p: bool(p) and same_predicate(s.get("predicate"), p))
     if then is None:
         return sorted((s for s in usable if match(s, predicate)), key=_order)
@@ -237,7 +248,7 @@ def owns_source(entry: dict, *, author: str, origin: str | None = None) -> bool:
     entries stamped ``origin: remote:<its id>``; a local agent never edits a
     remote app's, nor the reverse."""
     who = str(entry.get("added_by") or USER).strip() or USER
-    if who in (USER, CICADA) or entry.get("accepted") or entry.get("only_me"):
+    if who in (USER, CICADA) or taken(entry) or entry.get("only_me"):
         return False
     entry_origin = str(entry.get("origin") or "")
     if origin and origin.startswith(REMOTE_PREFIX):

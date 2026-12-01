@@ -285,7 +285,7 @@ struct EntityDetailCard: View {
 
     /// Where to check is drawn when it holds something, or while the person is adding the page's first link (DR-81).
     private var showsWhereToCheck: Bool {
-        !PageWords.rows(blocks?.sources).isEmpty || PageWords.proposals(blocks?.sources) > 0 || addingLink
+        !PageWords.rows(blocks?.sources).isEmpty || addingLink
     }
 
     /// Ruling 48 (2026-10-28; DR-78…DR-81) — the page reads top to bottom in the server's order, the same for every

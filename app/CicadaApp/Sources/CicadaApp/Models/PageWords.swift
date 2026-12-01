@@ -5,19 +5,15 @@ import Foundation
 enum PageWords {
     // MARK: Where to check (DR-79)
 
-    /// The rows the box draws: links and notes the page trusts or the person added — never a waiting proposal, which
-    /// is the one Review line (ruling 36 D5).
+    /// The rows the box draws: what Cicada and the person use — never a link Cicada holds unused (ruling 90: nothing
+    /// waits for the person's yes; an older server may still send one as `proposed`).
     static func rows(_ sources: PageBlocks.Sources?) -> [PageBlocks.Source] {
         (sources?.items ?? []).filter { $0.state != "proposed" }
     }
 
-    /// How many proposals wait: the server's count (every source, not only the first twelve it sends).
-    static func proposals(_ sources: PageBlocks.Sources?) -> Int {
-        sources?.proposed ?? (sources?.items ?? []).filter { $0.state == "proposed" }.count
-    }
-
     /// A row's state on its trailing edge, in words (DR-79): "checked yesterday", "looks stale · last checked Aug 1",
-    /// "the page changed", "not reachable", "not checked yet". Dates are relative at read (DR-58).
+    /// "the page changed", "not reachable", "not checked yet" — and nothing for a link with nothing to visit or one
+    /// nobody has vouched for (ruling 90 retired "not confirmed yet"). Dates are relative at read (DR-58).
     static func state(_ source: PageBlocks.Source, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
         let when = ISODay(source.checkedAt).map { RelativeDay.phrase($0, today: today, locale: locale).lowercasedFirst }
         switch source.state {
@@ -26,9 +22,8 @@ enum PageWords {
             .joined(separator: " · ")
         case "changed": return Copy.Pages.changed
         case "dead": return Copy.Pages.dead
-        case "unconfirmed": return Copy.Pages.unconfirmed
         case "kept": return Copy.Pages.kept
-        case "proposed": return Copy.Pages.suggestedBy
+        case "unconfirmed", "listed", "proposed": return ""
         default: return Copy.Pages.notChecked
         }
     }
