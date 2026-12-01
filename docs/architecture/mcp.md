@@ -743,6 +743,25 @@ SessionStart hook (`recall.agent_browser_line`) appends `export BU_CDP_URL=…` 
 Code's own `CLAUDE_ENV_FILE` (run before every shell command of the session; nothing in the harness's settings is
 edited), once, and adds one line to the note naming the address and the start command; another harness gets the line
 with the variables in words; a session that already names its own browser (`BU_CDP_URL`/`BU_CDP_WS`) is left alone.
+
+**Carrying the person's sign-ins over (G250, owner 2026-12-01: "when i allow, it should see if any logged in cookies …
+already exist and use that").** Chrome refuses `--remote-debugging-port` on its default folder since 136, and since 144
+its *Allow remote debugging?* sheet guards every connection to it, so agents keep their own folder. Chrome 158+ on a Mac
+encrypts any other folder's cookies with a key of its own (`v11`) and deletes at startup a row it cannot decrypt, so a
+copied `Cookies` file signs nothing in. On the person's *Allow* (stored as `carry_signins` beside `for_agents` in
+`agent-browser.json`), every start of the agent browser, whoever starts it, adds
+`--disable-features=KeychainKeyProviderUserDataDirProtection` (`agent_browser.CARRY_FEATURE`, from `flags()`), so the
+folder uses the everyday Keychain key (`v10`), and the **app** (never the backend, never an agent's shell) copies the
+encrypted rows of exactly the sites agents read (`agent_browser.SITE_DOMAINS`: YouTube is `youtube.com`, never
+`google.com`, so the Google account stays out) with `INSERT … SELECT` — no value is decrypted, read or held, and no
+Keychain prompt appears. A site with a known session cookie is replaced whole only when the everyday Chrome holds that
+session (a sign-in made in the agent browser alone stays); a different cookie-store version is never mixed (one start
+migrates, then one retry). *Stop* withdraws it: the rows are removed, and a start without the flag would drop them anyway.
+Freshness: a snapshot per *Allow*, *Sync again* or *Open* of a stopped browser; a session lasts as long as the site keeps
+it. Measured on Chrome 159 with scratch profiles only (`AgentBrowserCarryTests`, `AGENT_BROWSER_CHROME_E2E=1`). Options
+weighed and not taken: decrypting with the Keychain key and setting cookies over CDP (a Keychain prompt, Cicada holding
+values), an extension bridge in the everyday Chrome (no sheet, but agents reach every account), and cloud profile syncs
+(they upload the cookies).
 **Cicada's own agent** (ruling 84's signed-in compartment) gets the same `harness_env` (`harness_questions.default_browse`)
 while it is in use, so its reads go through the sites signed in there and never through the everyday profile; it attaches
 only to a daemon that already exists, so a browser not running leaves that compartment for the run. Nothing reads a cookie,

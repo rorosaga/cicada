@@ -154,7 +154,14 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   browser* until it lands), and the switch *Agents use it by default* (`PUT /agents/browser`) last. A site turns into
   *Signed in ✓* on its own once that site's session cookie exists in the
   agent profile (`AgentBrowserSessions`: `SELECT host_key, name` from its own `Cookies`, read-only, never a value, the
-  names from `agent_browser.SESSION_COOKIES`); the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
+  names from `agent_browser.SESSION_COOKIES`). **Your Chrome's sign-ins (G250, owner 2026-12-01):** while not allowed, one
+  line *Use your Chrome sign-ins* with *Allow* sits above the list; *Allow* records it (`PUT /agents/browser {carrySignins}`)
+  and `AgentBrowserCarry.sync` closes the agent browser (`Browser.close` on its own endpoint), copies the sites' cookie rows
+  from the everyday Chrome's last-used profile (a private copy, removed at once) inside SQLite — encrypted, never a value,
+  no Keychain prompt — and starts it again, so the list shows the result (*Sites agents read*, *5 of 6 signed in*). Then a
+  line *Signed in with your Chrome* · *Sync again* · *Stop* (a confirmation; it removes those rows and signs agents out,
+  never the person's Chrome), and *Open* on a stopped browser syncs first. Offered only when Google Chrome is both the
+  everyday browser and the agent browser (one Keychain key). The command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
   product that can actually reach Cicada, by its current name and its own mark — *Devin* (Windsurf became Devin Desktop
   on 2026-06-02; with the Devin CLI and cloud Devin, way id `windsurf` kept), *GitHub Copilot* with the Copilot glyph
   (VS Code agent mode and the Copilot CLI; way id `vscode` and the G135 app id kept, its label "GitHub Copilot"), *Muse*

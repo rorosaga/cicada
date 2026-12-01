@@ -3,7 +3,8 @@
 The browser itself, its one folder and its one port are ``api/hooks/agent_browser.py`` (the launcher an agent or the
 app runs). **This module never starts it** (CLAUDE.md: Cicada's backend never spawns a browser): it asks the loopback
 port whether it answers, reads and writes the person's switch, and lists the sites agents read, each with the page
-where the person signs in to it — the app's setup step opens those through the launcher, on the person's click.
+where the person signs in to it — the app's setup step opens those through the launcher, on the person's click —
+and records the person's *Allow* to carry their everyday Chrome's sign-ins to those sites over (the app does the copy).
 
 Nothing here reads a cookie, a password, a page or a profile file of the browser.
 """
@@ -47,6 +48,22 @@ SESSION_COOKIES = {
     "youtube": (("youtube.com",), ("LOGIN_INFO",)),
     "substack": (("substack.com",), ("substack.sid",)),
 }
+#: The cookie domains of each site agents read: what the app carries over from the person's everyday Chrome when they
+#: allowed it (``carrySignins``), and nothing else. YouTube is ``youtube.com`` alone, never ``google.com``: the Google
+#: account itself (mail, files) stays out of the agent browser.
+SITE_DOMAINS = {
+    "x": ("x.com", "twitter.com"),
+    "instagram": ("instagram.com",),
+    "linkedin": ("linkedin.com",),
+    "reddit": ("reddit.com",),
+    "pinterest": ("pinterest.com",),
+    "tiktok": ("tiktok.com",),
+    "facebook": ("facebook.com",),
+    "spotify": ("spotify.com",),
+    "goodreads": ("goodreads.com",),
+    "youtube": ("youtube.com",),
+    "substack": ("substack.com",),
+}
 NAMES = {**reading_hosts.HOST_LABELS, "pinterest": "Pinterest", "spotify": "Spotify", "goodreads": "Goodreads",
          "youtube": "YouTube", "substack": "Substack"}
 
@@ -73,7 +90,8 @@ def sites() -> list[dict]:
         url = SIGN_IN.get(key) or (f"https://{key}/" if "." in key else "")
         if url:
             cookie = SESSION_COOKIES.get(key)
-            out.append({"site": key, "name": NAMES.get(key, key), "signInUrl": url,
+            domains = SITE_DOMAINS.get(key) or ((key,) if "." in key else ())
+            out.append({"site": key, "name": NAMES.get(key, key), "signInUrl": url, "domains": list(domains),
                         "session": {"domains": list(cookie[0]), "names": list(cookie[1])} if cookie else None})
     return out
 
@@ -95,18 +113,43 @@ def for_agents() -> bool:
     return launcher.for_agents(_env())
 
 
-def set_for_agents(on: bool) -> None:
-    """The person's switch. Off is stored; on removes the file (on is the default)."""
+def carry_signins() -> bool:
+    return launcher.carry_signins(_env())
+
+
+def _store_switches(data: dict) -> None:
+    """Only what differs from the defaults is stored; nothing left removes the file."""
     path = cicada_home() / launcher.SWITCH_NAME
-    if on:
+    if not data:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".agent-browser.", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"for_agents": False}, fh)
+        json.dump(data, fh)
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+
+
+def _switches_with(key: str, value: bool, default: bool) -> dict:
+    held = {k: v for k, v in launcher.switches(_env()).items() if k in ("for_agents", "carry_signins")}
+    if value == default:
+        held.pop(key, None)
+    else:
+        held[key] = value
+    return held
+
+
+def set_for_agents(on: bool) -> None:
+    """The person's switch. Off is stored; on is the default."""
+    _store_switches(_switches_with("for_agents", on, True))
+
+
+def set_carry_signins(on: bool) -> None:
+    """The person's *Allow* (on) or its withdrawal (off). Only recorded here: the app copies the sign-ins and restarts the
+    browser on the same click, and every later start keeps them readable (``launcher.flags``). The backend opens no
+    profile file."""
+    _store_switches(_switches_with("carry_signins", on, False))
 
 
 def in_use() -> bool:
@@ -122,4 +165,5 @@ def harness_env() -> dict:
 def status() -> dict:
     env = _env()
     return {"setUp": launcher.set_up(env), "running": launcher.answers(environ=env), "address": launcher.address(),
-            "port": launcher.PORT, "forAgents": launcher.for_agents(env), "launcher": launcher_command(), "sites": sites()}
+            "port": launcher.PORT, "forAgents": launcher.for_agents(env), "carrySignins": launcher.carry_signins(env),
+            "launcher": launcher_command(), "sites": sites()}

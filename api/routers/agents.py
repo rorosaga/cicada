@@ -49,14 +49,19 @@ def browser() -> dict:
 
 
 class AgentBrowserChange(BaseModel):
-    for_agents: bool = Field(alias="forAgents")
+    for_agents: bool | None = Field(default=None, alias="forAgents")
+    carry_signins: bool | None = Field(default=None, alias="carrySignins")
 
 
 @router.put("/agents/browser")
 def browser_change(change: AgentBrowserChange) -> dict:
     """The person's switch: do agents use the browser kept for them by default (``BU_CDP_URL`` in each new Claude Code
-    session, Cicada's own agent's signed-in reads)? On unless turned off."""
-    agent_browser.set_for_agents(change.for_agents)
+    session, Cicada's own agent's signed-in reads)? On unless turned off. And the person's *Allow* to carry their everyday
+    Chrome's sign-ins to the sites agents read over (``carrySignins``; recorded only — the app copies them)."""
+    if change.for_agents is not None:
+        agent_browser.set_for_agents(change.for_agents)
+    if change.carry_signins is not None:
+        agent_browser.set_carry_signins(change.carry_signins)
     return agent_browser.status()
 
 

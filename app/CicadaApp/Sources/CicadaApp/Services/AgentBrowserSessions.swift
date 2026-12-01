@@ -7,9 +7,10 @@ import SQLite3
 /// lists per site. Never a value — the query does not select one. Read-only, never copied, an unreadable store is "none".
 enum AgentBrowserSessions {
     /// Where Chrome keeps the profile's cookies: `Network/Cookies` in some versions, `Cookies` in others.
-    static func store(profile: URL) -> URL? {
+    static func store(profile: URL, profileName: String = "Default") -> URL? {
         let fm = FileManager.default
-        return [profile.appendingPathComponent("Default/Network/Cookies"), profile.appendingPathComponent("Default/Cookies")]
+        let folder = profile.appendingPathComponent(profileName)
+        return [folder.appendingPathComponent("Network/Cookies"), folder.appendingPathComponent("Cookies")]
             .first { fm.fileExists(atPath: $0.path) }
     }
 

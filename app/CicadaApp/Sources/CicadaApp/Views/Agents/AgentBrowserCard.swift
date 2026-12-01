@@ -8,6 +8,12 @@ import SwiftUI
 /// (`AgentBrowserSessions`: names and domains, never a value); the switch last. One neutral button, *Open* (DR-40),
 /// starts it or brings it to the front.
 ///
+/// **Your Chrome's sign-ins (G250, owner 2026-12-01).** While not allowed, one line offers *Allow*: the app copies the
+/// person's sign-ins to exactly these sites from their everyday Chrome (`AgentBrowserCarry`: encrypted rows, never a
+/// value), restarting the agent browser around the copy, so the list shows the result rather than a row of *Sign in*
+/// buttons. Once allowed, the list says how many came over, with *Sync again* and *Stop* (which signs agents out of those
+/// sites, never the person's Chrome); *Open* on a stopped browser syncs first, so its sign-ins stay fresh.
+///
 /// Opening runs the launcher as the app's own child on the person's click (`CicadaRuntime.agentBrowserArgv`) — the
 /// backend never starts a browser. The status is `GET /agents/browser` (asks the port, nothing else), polled while the
 /// card shows, faster while a sign-in is under way; not a Store domain, held here.
@@ -16,6 +22,10 @@ struct AgentBrowserCard: View {
     var load: () async throws -> AgentBrowserStatus = { try await APIClient.shared.fetchAgentBrowser() }
     /// Which sites have a session cookie; injected by the render test, the agent profile's own store otherwise.
     var sessions: (AgentBrowserStatus) async -> Set<String> = AgentBrowserCard.profileSessions
+    /// Can the everyday Chrome's sign-ins be carried here; injected by the render test.
+    var carryAvailable: () async -> Bool = {
+        await Task.detached { AgentBrowserCarry.agentBrowserIsChrome() && AgentBrowserCarry.everydayStore() != nil }.value
+    }
     @State private var status = AgentBrowserStatus()
     @State private var loaded = false
     @State private var busy: String?
@@ -23,6 +33,9 @@ struct AgentBrowserCard: View {
     @State private var signedIn: Set<String> = []
     /// Sites whose *Sign in* the person clicked and that are not signed in yet.
     @State private var waiting: Set<String> = []
+    /// Can the person's everyday Chrome sign-ins be carried here: Google Chrome is the agent browser and holds a profile.
+    @State private var canCarry = false
+    @State private var confirmStop = false
 
     var body: some View {
         SettingsRow(.agentBrowser, title: Copy.AgentBrowser.title) {
@@ -35,7 +48,9 @@ struct AgentBrowserCard: View {
                     caption(Copy.AgentBrowser.anyProgram)
                     if let problem { caption(Copy.AgentBrowser.failed(problem)) }
                 }
+                if loaded, canCarry, !status.carrySignins, !status.sites.isEmpty { carryOffer }
                 if loaded { siteList }
+                if loaded, status.carrySignins { carriedLine }
                 if status.setUp {
                     Toggle(Copy.AgentBrowser.forAgents, isOn: Binding(get: { status.forAgents }, set: { on in
                         status.forAgents = on
@@ -50,7 +65,45 @@ struct AgentBrowserCard: View {
                 }
             }
         }
-        .task { await poll() }
+        .task {
+            canCarry = await carryAvailable()
+            await poll()
+        }
+        .confirmationDialog(Copy.AgentBrowser.stopTitle, isPresented: $confirmStop) {
+            Button(Copy.AgentBrowser.stopAction, role: .destructive) { stopCarrying() }
+            Button(Copy.cancelAction, role: .cancel) {}
+        } message: {
+            Text(Copy.AgentBrowser.stopDetail)
+        }
+    }
+
+    /// The offer, before the person allowed it: one line and *Allow*.
+    private var carryOffer: some View {
+        HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Copy.AgentBrowser.carryTitle)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                caption(Copy.AgentBrowser.carryHint)
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            NeutralButton(title: busy == "carry" ? Copy.AgentBrowser.copying : Copy.AgentBrowser.allow, size: .compact,
+                          isDisabled: busy != nil) { carry(allowing: true) }
+        }
+        .padding(CicadaTheme.spacingMD)
+        .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgSelected))
+    }
+
+    /// Once allowed: where the sign-ins came from, *Sync again* and *Stop*.
+    private var carriedLine: some View {
+        HStack(spacing: CicadaTheme.spacingXS) {
+            caption(busy == "carry" ? Copy.AgentBrowser.copying : Copy.AgentBrowser.carried)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            TextButton(title: Copy.AgentBrowser.syncAgain, inline: true) { carry(allowing: false) }
+                .disabled(busy != nil || !canCarry)
+            TextButton(title: Copy.AgentBrowser.stop, inline: true) { confirmStop = true }
+                .disabled(busy != nil)
+        }
     }
 
     /// "● Running — agents drive it …": the state first, in words and a dot.
@@ -75,7 +128,7 @@ struct AgentBrowserCard: View {
         let progress = AgentBrowserProgress(sites: status.sites, signedIn: signedIn)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
             HStack(alignment: .firstTextBaseline) {
-                SectionLabel(Copy.AgentBrowser.sitesLabel)
+                SectionLabel(status.carrySignins ? Copy.AgentBrowser.sitesLabelCarried : Copy.AgentBrowser.sitesLabel)
                 Spacer(minLength: CicadaTheme.spacingSM)
                 if progress.total > 0 {
                     Text(Copy.AgentBrowser.progress(progress.done, of: progress.total))
@@ -173,6 +226,10 @@ struct AgentBrowserCard: View {
     /// Runs the launcher (and a site's sign-in page) as the app's own child; `busy` is the site, or "" for Open. The
     /// launcher starts the browser, or brings the running one to the front (a new tab for a sign-in page).
     private func launch(_ site: AgentBrowserStatus.Site?) {
+        if site == nil, !status.running, status.carrySignins, canCarry {
+            carry(allowing: false)   // a stopped browser opens with fresh sign-ins
+            return
+        }
         let runtime = CicadaRuntime.current
         let argv = runtime.agentBrowserArgv + (site.map { [$0.signInUrl] } ?? [])
         guard let executable = argv.first else { return }
@@ -189,6 +246,62 @@ struct AgentBrowserCard: View {
                 waiting.insert(site.site)
             }
             busy = nil
+            await refresh()
+        }
+    }
+}
+
+extension AgentBrowserCard {
+    private var profile: URL { CicadaRuntime.current.cicadaHome.appendingPathComponent("agent-chrome") }
+
+    /// The launcher as the app's own child, no page: starts the browser or brings it to the front.
+    private static func startLauncher() async -> ChildProcess.Output {
+        let runtime = CicadaRuntime.current
+        let argv = runtime.agentBrowserArgv
+        guard let executable = argv.first else { return .init(status: 127, stdout: "", stderr: "", launchFailed: true) }
+        var env = ProcessInfo.processInfo.environment
+        env["CICADA_HOME"] = runtime.cicadaHome.path
+        return await ChildProcess.run(URL(fileURLWithPath: executable), arguments: Array(argv.dropFirst()),
+                                      environment: env, timeout: 40)
+    }
+
+    /// *Allow* (records it first), *Sync again*, or *Open* on a stopped browser once allowed.
+    private func carry(allowing: Bool) {
+        busy = "carry"
+        problem = nil
+        Task {
+            defer { busy = nil }
+            if allowing {
+                guard let answer = try? await APIClient.shared.setAgentBrowserCarrySignins(true) else {
+                    problem = Copy.AgentBrowser.carryFailed("Cicada isn't answering")
+                    return
+                }
+                status = answer
+            }
+            let sites = status.sites
+            let address = status.address.isEmpty ? "http://127.0.0.1:9230" : status.address
+            let profile = profile
+            let outcome = await AgentBrowserCarry.sync(sites: sites, address: address, profile: profile,
+                                                       start: Self.startLauncher)
+            if case .failure(let failure) = outcome {
+                problem = Copy.AgentBrowser.carryFailed(AgentBrowserCarry.why(failure))
+            }
+            await refresh()
+        }
+    }
+
+    /// *Stop*: withdraw the *Allow*, then the carried sign-ins leave the agent browser.
+    private func stopCarrying() {
+        busy = "carry"
+        problem = nil
+        Task {
+            defer { busy = nil }
+            guard let answer = try? await APIClient.shared.setAgentBrowserCarrySignins(false) else { return }
+            status = answer
+            if let failure = await AgentBrowserCarry.stop(sites: status.sites, address: status.address, profile: profile,
+                                                          start: Self.startLauncher) {
+                problem = AgentBrowserCarry.why(failure)
+            }
             await refresh()
         }
     }

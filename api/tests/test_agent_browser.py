@@ -64,6 +64,34 @@ def test_the_switch_is_on_by_default_and_off_is_remembered(home):
     assert not (home / launcher.SWITCH_NAME).exists() and agent_browser.in_use()
 
 
+def test_carrying_sign_ins_is_off_until_allowed_and_keeps_the_other_switch(home):
+    _set_up(home)
+    assert not agent_browser.carry_signins()
+    agent_browser.set_carry_signins(True)
+    agent_browser.set_for_agents(False)
+    assert json.loads((home / launcher.SWITCH_NAME).read_text()) == {"carry_signins": True, "for_agents": False}
+    assert agent_browser.carry_signins() and not agent_browser.for_agents()
+    agent_browser.set_for_agents(True)
+    assert json.loads((home / launcher.SWITCH_NAME).read_text()) == {"carry_signins": True}
+    agent_browser.set_carry_signins(False)
+    assert not (home / launcher.SWITCH_NAME).exists() and agent_browser.in_use()
+
+
+def test_every_start_keeps_carried_sign_ins_readable_only_while_allowed(home, monkeypatch):
+    """Chrome 158+ drops a carried (v10) cookie in a profile started without the feature off: the one flag list decides."""
+    env = {"CICADA_HOME": str(home)}
+    monkeypatch.setattr(launcher.sys, "platform", "darwin")
+    off = f"--disable-features={launcher.CARRY_FEATURE}"
+    assert off not in launcher.flags(env)
+    (home / launcher.SWITCH_NAME).write_text(json.dumps({"carry_signins": True}))
+    assert off in launcher.flags(env)
+    (home / launcher.SWITCH_NAME).write_text("{not json")
+    assert off not in launcher.flags(env)
+    monkeypatch.setattr(launcher.sys, "platform", "linux")
+    (home / launcher.SWITCH_NAME).write_text(json.dumps({"carry_signins": True}))
+    assert off not in launcher.flags(env)
+
+
 def test_the_launcher_opens_only_web_addresses_and_says_when_no_browser_is_found(home, monkeypatch):
     env = {"CICADA_HOME": str(home)}
     assert launcher.start("file:///etc/passwd", environ=env) == (False, "only an http or https address can be opened")
@@ -196,8 +224,14 @@ def test_the_route_reports_and_the_switch_changes(home, monkeypatch):
     assert {s["site"]: s["signInUrl"] for s in body["sites"]}["example.org"] == "https://example.org/"
     by_site = {s["site"]: s["session"] for s in body["sites"]}
     assert by_site["linkedin"] == {"domains": ["linkedin.com"], "names": ["li_at"]} and by_site["example.org"] is None
+    domains = {s["site"]: s["domains"] for s in body["sites"]}
+    assert domains == {"example.org": ["example.org"], "linkedin": ["linkedin.com"], "x": ["x.com", "twitter.com"],
+                       "youtube": ["youtube.com"]}   # never google.com: the Google account stays out
+    assert body["carrySignins"] is False
     body = client.put("/agents/browser", json={"forAgents": False}).json()
-    assert body["forAgents"] is False
+    assert body["forAgents"] is False and body["carrySignins"] is False
+    body = client.put("/agents/browser", json={"carrySignins": True}).json()
+    assert body["forAgents"] is False and body["carrySignins"] is True
 
 
 def test_no_sites_while_an_agent_may_not_read(monkeypatch):

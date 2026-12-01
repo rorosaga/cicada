@@ -15,20 +15,42 @@ struct AgentBrowserStatus: Decodable, Equatable {
         var name: String
         var signInUrl: String
         var session: Session? = nil
+        /// The cookie domains the app carries over from the everyday Chrome on the person's *Allow* (G250), and nothing
+        /// else. Empty from a backend that predates it: nothing is carried.
+        var domains: [String] = []
         var id: String { site }
+
+        init(site: String, name: String, signInUrl: String, session: Session? = nil, domains: [String] = []) {
+            self.site = site; self.name = name; self.signInUrl = signInUrl; self.session = session; self.domains = domains
+        }
+
+        enum CodingKeys: String, CodingKey { case site, name, signInUrl, session, domains }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            site = try c.decode(String.self, forKey: .site)
+            name = (try? c.decode(String.self, forKey: .name)) ?? site
+            signInUrl = (try? c.decode(String.self, forKey: .signInUrl)) ?? ""
+            session = try? c.decodeIfPresent(Session.self, forKey: .session)
+            domains = (try? c.decode([String].self, forKey: .domains)) ?? []
+        }
     }
 
     var setUp = false
     var running = false
     var address = ""
     var forAgents = true
+    /// The person's *Allow*: their everyday Chrome's sign-ins to these sites are carried over (G250).
+    var carrySignins = false
     var sites: [Site] = []
 
-    init(setUp: Bool = false, running: Bool = false, address: String = "", forAgents: Bool = true, sites: [Site] = []) {
-        self.setUp = setUp; self.running = running; self.address = address; self.forAgents = forAgents; self.sites = sites
+    init(setUp: Bool = false, running: Bool = false, address: String = "", forAgents: Bool = true,
+         carrySignins: Bool = false, sites: [Site] = []) {
+        self.setUp = setUp; self.running = running; self.address = address; self.forAgents = forAgents
+        self.carrySignins = carrySignins; self.sites = sites
     }
 
-    enum CodingKeys: String, CodingKey { case setUp, running, address, forAgents, sites }
+    enum CodingKeys: String, CodingKey { case setUp, running, address, forAgents, carrySignins, sites }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -36,6 +58,7 @@ struct AgentBrowserStatus: Decodable, Equatable {
         running = (try? c.decode(Bool.self, forKey: .running)) ?? false
         address = (try? c.decode(String.self, forKey: .address)) ?? ""
         forAgents = (try? c.decode(Bool.self, forKey: .forAgents)) ?? true
+        carrySignins = (try? c.decode(Bool.self, forKey: .carrySignins)) ?? false
         sites = (try? c.decode([Site].self, forKey: .sites)) ?? []
     }
 }

@@ -32,6 +32,9 @@ final class AgentBrowserRenderTests: XCTestCase {
         ]
         let address = "http://127.0.0.1:9230"
         let states: [(String, AgentBrowserStatus, Set<String>)] = [
+            ("offer", AgentBrowserStatus(setUp: true, running: true, address: address, sites: sites), []),
+            ("carried", AgentBrowserStatus(setUp: true, running: true, address: address, carrySignins: true, sites: sites),
+             ["x", "linkedin", "reddit", "youtube", "substack"]),
             ("new", AgentBrowserStatus(setUp: false, running: false, address: address, sites: sites), []),
             ("partway", AgentBrowserStatus(setUp: true, running: true, address: address, sites: sites), ["x", "linkedin"]),
             ("stopped", AgentBrowserStatus(setUp: true, running: false, address: address, sites: sites),
@@ -45,7 +48,8 @@ final class AgentBrowserRenderTests: XCTestCase {
         for (name, status, signedIn) in states {
             for dark in [false, true] {
                 CicadaTheme.mode = dark ? .dark : .light
-                let view = VStack(alignment: .leading, spacing: 0) { AgentBrowserCard(load: { status }, sessions: { _ in signedIn }) }
+                let view = VStack(alignment: .leading, spacing: 0) { AgentBrowserCard(load: { status }, sessions: { _ in signedIn },
+                                                                                carryAvailable: { true }) }
                     .settingsCardSurface()
                     .padding(CicadaTheme.spacingXL)
                     .frame(width: 680, alignment: .topLeading)
