@@ -735,10 +735,13 @@ func statusParts(_ line: SentenceLine) -> StatusParts {
     return StatusParts(runs: runs, tag: tag)
 }
 
-/// The Sleep page's status, small: a ringed capsule holding the count (or the stage) and, when it is true, an
-/// "Overdue" tag. The words are the sentence's lead, which VoiceOver still reads whole (`RoomSentenceView`'s label is
-/// `SentenceLine.spoken`): "21 to read — overdue." is heard, count and all. Depth is a ring (DR-9), the tag a
-/// `bgBadge` pill, no accent (DR-3), `warning` only for a stopped run (DR-7). It never animates (DR-60).
+/// The Sleep page's status, small: the count (or the stage) as plain text beside the room, and, when it is true, the
+/// lateness as a state — an attention dot and one word ("Overdue"), never a pill (owner 2026-12-01: "the 5 to read
+/// overdue pill is horrible UI design"). No capsule and no ring: the room beside it is the page's one framed object,
+/// and the run bar under it is the one block. The words are the sentence's lead, which VoiceOver still reads whole
+/// (`RoomSentenceView`'s label is `SentenceLine.spoken`): "21 to read — overdue." is heard, count and all. The dot is
+/// `warning`, the attention dot's one use (DR-7), the word stays secondary ink; no accent (DR-5). It never animates
+/// (DR-60).
 struct SleepStatusChip: View {
     let line: SentenceLine
 
@@ -758,7 +761,7 @@ struct SleepStatusChip: View {
             switch run.kind {
             case .numeral:
                 return text + Text(verbatim: run.text)
-                    .font(CicadaTheme.font(size: 20, weight: .semibold, design: .rounded))
+                    .font(CicadaTheme.font(size: 24, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(numeralInk)
             case .plain, .qualifier:
@@ -771,23 +774,22 @@ struct SleepStatusChip: View {
 
     var body: some View {
         let parts = statusParts(line)
-        HStack(spacing: CicadaTheme.spacingSM) {
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingMD) {
             label(parts)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let tag = parts.tag {
-                Text(verbatim: tag)
-                    .font(CicadaTheme.badgeFont)
-                    .foregroundStyle(ink(line.tone, plain: CicadaTheme.textPrimary))
-                    .padding(.horizontal, CicadaTheme.spacingSM)
-                    .padding(.vertical, CicadaTheme.scaled(3))
-                    .background(Capsule().fill(CicadaTheme.bgBadge))
+                HStack(spacing: CicadaTheme.scaled(6)) {
+                    Circle()
+                        .fill(CicadaTheme.warning)
+                        .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + CicadaTheme.scaled(1) }
+                    Text(verbatim: tag)
+                        .font(CicadaTheme.font(size: 13, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                }
             }
         }
-        .padding(.leading, CicadaTheme.scaled(14))
-        .padding(.trailing, CicadaTheme.scaled(parts.tag == nil ? 14 : 6))
-        .padding(.vertical, CicadaTheme.scaled(6))
-        .ringed(in: Capsule())
     }
 }
 

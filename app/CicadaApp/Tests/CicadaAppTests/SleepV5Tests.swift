@@ -932,8 +932,10 @@ final class SleepV5ReadingOptionsTests: XCTestCase {
         for banned in ["Read faster", "At once", "Reading model", "first batch", "API key or OpenRouter"] {
             XCTAssertFalse(sheet.contains(banned), banned)
         }
-        for word in V5Fixture.providerWords { XCTAssertFalse(Copy.SleepV5.optionsNote.contains(word), word) }
-        XCTAssertTrue(Copy.SleepV5.optionsNote.contains("the engine you chose"))
+        for word in V5Fixture.providerWords {
+            XCTAssertFalse(Copy.SleepV5.optionsIntro(waiting: 5).contains(word), word)
+            XCTAssertFalse(Copy.SleepV5.chargedPerUse.contains(word), word)
+        }
     }
 
     func test_eachControlWritesOnChange() throws {
@@ -942,9 +944,35 @@ final class SleepV5ReadingOptionsTests: XCTestCase {
         XCTAssertTrue(sheet.contains("updateRunOptions(.continueAfterReset("))
     }
 
-    func test_theIntroAndSavesCount() {
+    /// 2026-12-01 (owner: "say less"): one line of what will happen, and the save interval only when it matters.
+    func test_theIntroIsOneLineAndTheIntervalShowsOnlyWhenItMatters() {
         XCTAssertEqual(ReadingOptionsSheet.saves(waiting: 287, batchSize: 25), 12)
-        XCTAssertEqual(Copy.SleepV5.savesFor(saves: 12, waiting: 287, V5Fixture.en), "12 saves for 287 conversations.")
+        XCTAssertEqual(Copy.SleepV5.optionsIntro(waiting: 287, V5Fixture.en), "Reads 287 conversations, oldest first.")
+        XCTAssertEqual(Copy.SleepV5.optionsIntro(waiting: 1, V5Fixture.en), "Reads 1 conversation, oldest first.")
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 5, choices: [10, 25, 50]), "one save whatever is picked")
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 10, choices: [10, 25, 50]))
+        XCTAssertTrue(ReadingOptionsSheet.showsBatchSize(waiting: 11, choices: [10, 25, 50]))
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 99, choices: []))
+    }
+
+    /// The cost is said once and briefly: a key's per-use charge and limit, and a scheduled run on another engine.
+    func test_theCostLineSaysItOnce() {
+        func p(_ engine: String, _ billing: String?) -> SleepEnginePreview {
+            SleepEnginePreview(engine: engine, model: "m", why: "", billing: billing)
+        }
+        XCTAssertNil(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("claude-cli", "plan"),
+                                             scheduleOn: true), "a plan says nothing; the engine's label says it")
+        XCTAssertEqual(ReadingOptionsCost.line(manual: p("litellm", "charged"), scheduled: p("litellm", "charged"),
+                                               scheduleOn: true), Copy.SleepV5.chargedPerUse)
+        XCTAssertEqual(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("litellm", "charged"),
+                                               scheduleOn: true),
+                       Copy.SleepV5.scheduledOn(engine: Copy.engineLabel("litellm"), charged: true))
+        XCTAssertNil(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("litellm", "charged"),
+                                             scheduleOn: false), "no schedule, no scheduled line")
+        let both = ReadingOptionsCost.line(manual: p("litellm", "charged"), scheduled: p("ollama", "local"),
+                                           scheduleOn: true) ?? ""
+        XCTAssertEqual(both.components(separatedBy: "charged").count - 1, 0)
+        XCTAssertEqual(both.components(separatedBy: "Charged").count - 1, 1, "the charge is said once")
     }
 }
 
