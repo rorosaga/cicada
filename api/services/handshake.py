@@ -85,7 +85,8 @@ from api.services.auth import cicada_home
 # 25: ruling 56 — the contract names the three project tools in one sentence; both branches took 24, so one past both.
 # 26: G148 — a client that re-reads the tool list gets item 9 naming only the queue; its reply offers the rest (`tool_offer`).
 # 27: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
-CONTRACT_VERSION = 27
+# 28: ruling 86 (c), 2026-12-01 — item 2 says to ask as a person would (the card's "Ask it like" line says how).
+CONTRACT_VERSION = 28
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -115,7 +116,8 @@ REMOTE_VARIANT = "remote"
 #     conversation an answer names, each only where the connection holds it.
 # 17: G110 slice 4 (owner 2026-12-01) — cicada_continue(query) among the reads, where the connection holds `sources`.
 # 18: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
-REMOTE_CONTRACT_VERSION = 18
+# 19: ruling 86 (c) — the same clause on the remote question line.
+REMOTE_CONTRACT_VERSION = 19
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -188,6 +190,7 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
         )
         items.append("`cicada_check_nudges(mode=\"ask\", topic=<the person's words this turn>)` returns only "
                      "questions about what they are talking about: ask one only if it fits, in your own words, "
+                     "as a person would, "
                      f"after their request; {answer}. Asked what is in their inbox, `mode=\"list\"` lists it.")
     if "cicada_save_episode" in tools:
         items.append("Save as you learn: `cicada_save_episode(content, title)` for a decision, plan or fact "
@@ -370,7 +373,8 @@ _CONTRACT = (
     "answer rests on one: Sleep has not confirmed it.\n"
     "2. Questions come up naturally or not at all: after `cicada_recall`, `cicada_check_nudges(mode=\"ask\", "
     "topic=<their words this turn>, entity_ids=<recall ids>)` returns only questions on what they are discussing; "
-    "ask one in your own words if it fits, after their request, never as a banner. If their words already answer "
+    "ask one in your own words, as a person would, after their request, never as a banner. If their "
+    "words already answer "
     "one, record it unasked: `cicada_resolve_inbox(id, option_key or answer, quote=<their exact words>)`, and say "
     "what you noted in one line. Never guess an answer; `skip=true` if they let it pass. On request, "
     "`mode=\"list\"` lists the inbox.\n"

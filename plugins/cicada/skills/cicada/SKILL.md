@@ -120,8 +120,11 @@ a name that could be two people). They come up naturally or not at all:
   conversation is about that question's subject — naming the project is not
   enough; talking about the project's database is, for a database question.
 - If one fits, ask it in your own words once their request is done, as part of
-  the reply. No "Cicada conflict:" banner, no option letters, no quoted cause,
-  no "Recommended option". If it does not fit, leave it.
+  the reply, the way a person would: what they said and when ("In February you
+  mentioned applying there. Are you still pursuing it?"). The card's `Ask it like`
+  and `Why it is open` lines give you both. No "Cicada conflict:" banner, no
+  mention of an inbox or a queue, no option letters, no "Recommended option". If it
+  does not fit, leave it.
 - If what they already said answers it, do not ask: record it with
   `cicada_resolve_inbox(id, option_key or answer, quote=<their exact words>)`
   and say in one short line what you noted (for example "Noted: the beta ships
