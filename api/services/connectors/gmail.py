@@ -96,7 +96,6 @@ _HEX_ID = r"[0-9a-fA-F]{1,40}"
 #: Every path this connector may ever ask for: reads only, never a path with an id it did not take from Gmail.
 _READ_PATHS = re.compile(
     rf"^/gmail/v1/users/me/(?:profile|settings/sendAs|history|messages|threads|messages/{_HEX_ID}|threads/{_HEX_ID})$")
-_RATE_REASONS = frozenset({"ratelimitexceeded", "userratelimitexceeded", "dailylimitexceeded", "quotaexceeded"})
 
 _AGENT_MARK = linear._AGENT_MARK
 
@@ -119,8 +118,11 @@ def app_available() -> bool:
     return True
 
 
+SERVICE = "gmail"
+
+
 def how() -> str | None:
-    return google_auth.how()
+    return google_auth.how() if google_auth.has_service(SERVICE) else None
 
 
 def needs_reconnect() -> bool:
@@ -141,7 +143,7 @@ def save_client(raw: bytes) -> None:
 
 
 def authorize_url(state: str, *, base_url: str = "http://127.0.0.1:8000") -> str:
-    return google_auth.authorize_url(state, base_url=base_url, callback_path=CALLBACK_PATH)
+    return google_auth.authorize_url(state, base_url=base_url, callback_path=CALLBACK_PATH, service=SERVICE)
 
 
 async def exchange_code(code: str, *, state: str = "", http_fn=None, base_url: str = "") -> None:
@@ -153,7 +155,7 @@ async def prepare() -> None:
 
 
 async def revoke() -> None:
-    await google_auth.revoke()
+    await google_auth.revoke(SERVICE)
 
 
 def auth_headers(token: str) -> dict:
@@ -161,7 +163,7 @@ def auth_headers(token: str) -> dict:
 
 
 def is_connected() -> bool:
-    return tier2.is_connected(_self()) and not google_auth.needs_reconnect()
+    return google_auth.has_service(SERVICE) and not google_auth.needs_reconnect()
 
 
 def credential_fields() -> list[dict]:
@@ -169,16 +171,10 @@ def credential_fields() -> list[dict]:
 
 
 def forget() -> None:
-    tier2.forget(_self())
+    google_auth.forget_service(_self(), SERVICE)
 
 
-def is_rate_limit_body(body) -> bool:
-    """A 403 Google answers with a quota reason is a limit, not a refused account (``tier2._answer``'s hook)."""
-    try:
-        errors = (body or {}).get("error", {}).get("errors") or []
-        return any(str(e.get("reason") or "").lower() in _RATE_REASONS for e in errors if isinstance(e, dict))
-    except AttributeError:
-        return False
+is_rate_limit_body = google_auth.is_rate_limit_body
 
 
 async def check(client: tier2.Client) -> None:

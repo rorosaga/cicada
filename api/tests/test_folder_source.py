@@ -243,7 +243,7 @@ APP_SYNC_ROUTED = {
     # G155 (2026-12-01): Apple Mail's row, synced by the app's own `MailReader` like Notes.
     "apple-mail",
     # G155: Gmail's threads, a sign-in connector in `ChannelActions.connectorChannels` like Linear's.
-    "gmail-api",
+    "gmail-api", "google-calendar",
     # round 4 (C9): rows that appear once synced — the test gives each a sync.
     "brave-bookmarks", "vivaldi-bookmarks", "comet-bookmarks", "dia-bookmarks",
     # round 4 (G160): Chrome's open tab groups, once synced.

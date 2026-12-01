@@ -53,7 +53,7 @@ SHAPE = "spans3"   # spans3: a span of words an agent edited carries ``corrected
 CONVERSATION, NOTE, MEETING, BOOK, SAVE, PAGE, WEB, VIDEO, ITEM = (
     "conversation", "note", "meeting", "book", "save", "page", "web", "video", "item")
 _NOTE_ORIGINS = frozenset({"apple-notes", "folder"})
-_ITEM_ORIGINS = frozenset({"rss", "calendar", "calendar-local"})
+_ITEM_ORIGINS = frozenset({"rss", "calendar", "calendar-local", "google-calendar"})
 _PAGE_READ = "page-read"   # `page_read.SOURCE`
 
 

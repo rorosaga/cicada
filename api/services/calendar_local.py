@@ -34,7 +34,7 @@ from datetime import date, datetime, time, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from api.services import episode_ids, episode_scrub, episode_staging
+from api.services import calendar_twins, episode_ids, episode_scrub, episode_staging
 
 CHANNEL_ID = "calendar-local"
 LABEL = "Apple Calendar"
@@ -168,25 +168,31 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             events[SOURCE_PREFIX + str(ev["id"])] = ev      # a repeated id: the last one wins
     if len(events) > MAX_EVENTS:
         raise PayloadError(f"at most {MAX_EVENTS} events per sync")
-    drafts: list[episode_staging.EpisodeDraft] = []
-    scrubbed = 0
-    now = datetime.now(timezone.utc)
-    for sid, ev in events.items():
-        body, n = body_for(ev, calendars.get(str(ev.get("calendar_id") or "")))
-        title, m = episode_scrub.scrub(_clip(ev.get("title")) or "Untitled event")
-        scrubbed += n + m
-        extra = {"event_start": str(ev.get("start") or ""), "calendar_id": str(ev.get("calendar_id") or "")}
-        if ev.get("end"):
-            extra["event_end"] = str(ev["end"])
-        when = _happened(ev, now)
-        drafts.append(episode_staging.EpisodeDraft(
-            title=title, source_id=sid, source_updated_at=str(ev.get("last_modified") or "") or None,
-            timestamp=when.isoformat() if when else None, original_date=episode_ids.id_day(when) if when else None,
-            source=ORIGIN, origin=ORIGIN, body=body, extra=extra, writer=SCRUB_WRITER))
     episodes_dir = Path(memory_path) / "episodes"
     episodes_dir.mkdir(parents=True, exist_ok=True)
+    scrubbed = 0
+    now = datetime.now(timezone.utc)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
+        # An event the Google reader already holds is held once (`calendar_twins`): not staged here, and an older twin
+        # of it falls to the tombstone pass below like any event no longer posted.
+        held = calendar_twins.google_keys(index)
+        if held:
+            events = {sid: ev for sid, ev in events.items()
+                      if not calendar_twins.covered_by_google(str(ev.get("id")), ev.get("start"), held)}
+        drafts: list[episode_staging.EpisodeDraft] = []
+        for sid, ev in events.items():
+            body, n = body_for(ev, calendars.get(str(ev.get("calendar_id") or "")))
+            title, m = episode_scrub.scrub(_clip(ev.get("title")) or "Untitled event")
+            scrubbed += n + m
+            extra = {"event_start": str(ev.get("start") or ""), "calendar_id": str(ev.get("calendar_id") or "")}
+            if ev.get("end"):
+                extra["event_end"] = str(ev["end"])
+            when = _happened(ev, now)
+            drafts.append(episode_staging.EpisodeDraft(
+                title=title, source_id=sid, source_updated_at=str(ev.get("last_modified") or "") or None,
+                timestamp=when.isoformat() if when else None, original_date=episode_ids.id_day(when) if when else None,
+                source=ORIGIN, origin=ORIGIN, body=body, extra=extra, writer=SCRUB_WRITER))
         gone = sorted(sid for sid, entry in index.items()
                       if _vanished(sid, entry.fm, events, calendars, start, end))
         result = episode_staging.stage(drafts, episodes_dir, deleted_source_ids=gone, bank=bank)

@@ -13,8 +13,16 @@ refresh token, ``include_granted_scopes=false`` so no other tool's earlier grant
 own loopback callback (``/sources/connectors/<id>/callback``; a desktop client accepts any loopback port and path).
 Refresh happens before a sync (:func:`prepare`); Disconnect revokes at Google (:func:`revoke`) then forgets.
 
-**Read-only, three times over.** Cicada asks only for scopes in :data:`READ_ONLY_SCOPES` (:data:`SCOPES` today:
-``openid email gmail.readonly``); it records the scopes Google *says* it granted (``CICADA_GOOGLE_SCOPES``); and
+**One sign-in, several things read (G155, 2026-12-01).** Gmail, Google Calendar and Google Drive are separate Sources
+rows (each its own status, count, Disconnect) that share *this* sign-in and the one client file. Adding a second row is
+one more Google consent through incremental authorization (``include_granted_scopes=true`` plus the one new scope), never
+a second client file. The services in use are kept in ``CICADA_GOOGLE_SERVICES``; a row reads only with its own scope
+granted *and* its name in that list, so disconnecting Calendar while Gmail stays on stops Calendar's reads without
+touching Gmail's sign-in, and the last Disconnect ends the grant at Google and forgets the lot. A sign-in as another
+Google account than the one already connected is refused (one account per client file).
+
+**Read-only, three times over.** Cicada asks only for scopes in :data:`READ_ONLY_SCOPES` (:data:`SCOPES` is Gmail's:
+``openid email gmail.readonly``; a service adds only its own read scope); it records the scopes Google *says* it granted (``CICADA_GOOGLE_SCOPES``); and
 :func:`assert_ingest_only` refuses, before anything is stored, a grant holding **any** scope outside the read-only set,
 unknown ones included, and revokes it. The same check runs on every refresh. A grant that left out Gmail (granular
 consent) is refused in words too.
@@ -51,8 +59,11 @@ SETUP_URL = ("https://console.cloud.google.com/auth/overview/personal?apis=ws,ws
 GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"
 CALENDAR_READ = "https://www.googleapis.com/auth/calendar.readonly"
 DRIVE_READ = "https://www.googleapis.com/auth/drive.readonly"
-#: What Cicada asks for now. Calendar and Drive join this list when their readers exist, never before.
+#: Gmail's first sign-in (``SCOPES`` stays the name Gmail's tests and docs use); a service adds only its own scope.
 SCOPES = ("openid", "email", GMAIL_READ)
+#: The things one Google sign-in can read, each with the one read scope it needs and the words for it.
+SERVICES: dict[str, str] = {"gmail": GMAIL_READ, "calendar": CALENDAR_READ, "drive": DRIVE_READ}
+SERVICE_WORDS = {"gmail": "Gmail", "calendar": "Google Calendar", "drive": "Google Drive"}
 #: Every scope a stored grant may hold. Anything else is write-capable (or unknown) and is refused.
 IDENTITY_SCOPES = frozenset({"openid", "email", "profile", "https://www.googleapis.com/auth/userinfo.email",
                              "https://www.googleapis.com/auth/userinfo.profile"})
@@ -66,8 +77,12 @@ EXPIRES_ENV = "CICADA_GOOGLE_TOKEN_EXPIRES"
 SCOPES_ENV = "CICADA_GOOGLE_SCOPES"
 EMAIL_ENV = "CICADA_GOOGLE_EMAIL"
 HOW_ENV = "CICADA_GOOGLE_AUTH"
+#: Which of :data:`SERVICES` the person has connected (space separated). Absent on a sign-in made before services were
+#: named: then the granted scopes say (:func:`services`).
+SERVICES_ENV = "CICADA_GOOGLE_SERVICES"
 HOW_APP, HOW_RECONNECT = "app", "reconnect"
-SECRET_NAMES = (CLIENT_ID_ENV, CLIENT_SECRET_ENV, TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, SCOPES_ENV, EMAIL_ENV, HOW_ENV)
+SECRET_NAMES = (CLIENT_ID_ENV, CLIENT_SECRET_ENV, TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, SCOPES_ENV, EMAIL_ENV, HOW_ENV,
+                SERVICES_ENV)
 
 REFRESH_MARGIN_S = 300
 STATE_TTL_S = 600
@@ -76,7 +91,7 @@ MAX_CLIENT_BYTES = 16_384
 NEEDS_FILE = "Choose the file you downloaded from Google first."
 NOT_REACHED = "Google did not answer the sign-in; try again in a moment."
 BAD_ENDPOINT = "Google's sign-in answered with an address Cicada does not trust, so nothing was started."
-SIGNED_OUT = "Google ended Cicada's access. Connect Gmail again."
+SIGNED_OUT = "Google ended Cicada's access. Connect again in Sources."
 WRONG_CLIENT = ("That file is for a website, not a desktop app. Open Google again and download the file it makes for "
                 "your account.")
 UNREADABLE_CLIENT = "That is not the file Google gave you. Open Google again and download it from there."
@@ -85,6 +100,13 @@ OTHER_ACCOUNT = "Google made that file for another account. Sign in to Google as
 CODE_EXPIRED = "That sign-in was already used or took too long. Start again."
 NO_LASTING = "Google did not give Cicada lasting access. Connect again and keep every box ticked."
 NO_MAIL = "Gmail was left unticked on Google's page. Connect again and keep it ticked."
+DIFFERENT_ACCOUNT = ("That is not the Google account Cicada is already connected to. Sign in with the same account, or "
+                     "disconnect Google there first.")
+
+
+def unticked_words(service: str) -> str:
+    return NO_MAIL if service == "gmail" else (f"{SERVICE_WORDS.get(service, 'Google')} was left unticked on Google's "
+                                               "page. Connect again and keep it ticked.")
 NO_ACCOUNT = "Google did not say which account signed in. Connect again."
 
 
@@ -129,7 +151,7 @@ def save_client(raw: bytes | str) -> None:
     tokens belong to the old client), so the person signs in again with the new one."""
     client_id, client_secret = parse_client(raw)
     if (secrets.load_secrets().get(CLIENT_ID_ENV) or "").strip() not in ("", client_id):
-        for name in (TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, SCOPES_ENV, EMAIL_ENV, HOW_ENV):
+        for name in (TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, SCOPES_ENV, EMAIL_ENV, HOW_ENV, SERVICES_ENV):
             secrets.remove_secret(name)
     secrets.set_secret(CLIENT_ID_ENV, client_id)
     secrets.set_secret(CLIENT_SECRET_ENV, client_secret)
@@ -198,9 +220,11 @@ async def _send(method: str, url: str, *, data: dict | None = None, headers: dic
 _pending: dict[str, dict] = {}
 
 
-def authorize_url(state: str, *, base_url: str, callback_path: str, required: str = GMAIL_READ,
-                  scopes: tuple[str, ...] = SCOPES) -> str:
-    """Google's consent page for the person's own client (PKCE S256, offline, always a consent prompt)."""
+def authorize_url(state: str, *, base_url: str, callback_path: str, required: str | None = None,
+                  scopes: tuple[str, ...] | None = None, service: str = "gmail") -> str:
+    """Google's consent page for the person's own client (PKCE S256, offline, always a consent prompt). ``service`` is
+    the one being connected: its read scope joins those of the services already on (incremental authorization,
+    ``include_granted_scopes=true``), so a second service is one more consent, never a second client file."""
     client_id, _ = _client()
     redirect = base_url.rstrip("/") + callback_path
     now = time.time()
@@ -208,10 +232,15 @@ def authorize_url(state: str, *, base_url: str, callback_path: str, required: st
         _pending.pop(key, None)
     verifier = pysecrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    _pending[state] = {"verifier": verifier, "redirect": redirect, "expires": now + STATE_TTL_S, "required": required}
+    on = services()
+    wanted = SERVICES[service]
+    if scopes is None:
+        scopes = ("openid", "email", *dict.fromkeys([*(SERVICES[s] for s in on), wanted]))
+    _pending[state] = {"verifier": verifier, "redirect": redirect, "expires": now + STATE_TTL_S,
+                       "required": required or wanted, "service": service}
     query = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(scopes),
              "state": state, "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline",
-             "prompt": "consent", "include_granted_scopes": "false"}
+             "prompt": "consent", "include_granted_scopes": "true" if on else "false"}
     hint = (secrets.load_secrets().get(EMAIL_ENV) or "").strip()
     if hint:
         query["login_hint"] = hint
@@ -267,7 +296,7 @@ async def exchange_code(code: str, *, state: str = "") -> None:
         raise
     if not granted or pending["required"] not in granted:
         await _end(body.get("refresh_token") or token)
-        raise base.ConnectorError(NO_MAIL)
+        raise base.ConnectorError(unticked_words(pending.get("service") or "gmail"))
     refresh = body.get("refresh_token")
     if not isinstance(refresh, str) or not refresh.strip():
         await _end(token)
@@ -276,9 +305,15 @@ async def exchange_code(code: str, *, state: str = "") -> None:
     if not email:
         await _end(refresh)
         raise base.ConnectorError(NO_ACCOUNT)
+    before = services()
+    if before and account_email() and email != account_email():
+        await _end(refresh)         # another account's grant is never mixed into this sign-in
+        raise base.ConnectorError(DIFFERENT_ACCOUNT)
     _save_tokens(body, granted)
     secrets.set_secret(REFRESH_ENV, refresh.strip())
     secrets.set_secret(EMAIL_ENV, email)
+    now_on = [s for s in SERVICES if (s in before or s == (pending.get("service") or "gmail")) and SERVICES[s] in granted]
+    secrets.set_secret(SERVICES_ENV, " ".join(now_on))
 
 
 async def _email(token: str) -> str:
@@ -312,6 +347,23 @@ def how() -> str | None:
 
 def needs_reconnect() -> bool:
     return how() == HOW_RECONNECT
+
+
+def services() -> list[str]:
+    """The :data:`SERVICES` this sign-in is connected for: the stored list, else (a sign-in made before services were
+    named) the ones its granted scopes cover. Empty when nothing is signed in."""
+    values = secrets.load_secrets()
+    if (values.get(HOW_ENV) or "").strip() not in (HOW_APP, HOW_RECONNECT):
+        return []
+    named = (values.get(SERVICES_ENV) or "").split()
+    if named:
+        return [s for s in SERVICES if s in named]
+    granted = scopes_of(values.get(SCOPES_ENV))
+    return [s for s, scope in SERVICES.items() if scope in granted]
+
+
+def has_service(service: str) -> bool:
+    return service in services() and bool(access_token())
 
 
 def account_email() -> str:
@@ -377,10 +429,51 @@ async def _end(token: str) -> None:
         logger.info(f"google: revoking at Google failed ({type(exc).__name__})")
 
 
-async def revoke() -> None:
-    """Disconnect's first half: end the grant at Google. Never raises; the local forget runs either way."""
+async def revoke(service: str | None = None) -> None:
+    """Disconnect's first half: end the grant at Google. With other services still connected (``service`` is the one
+    leaving) nothing is ended, so their sign-in stands. Never raises; the local forget runs either way."""
     values = secrets.load_secrets()
+    if service is not None and [s for s in services() if s != service]:
+        return
     token = (values.get(REFRESH_ENV) or values.get(TOKEN_ENV) or "").strip()
     if (values.get(HOW_ENV) or "").strip() not in (HOW_APP, HOW_RECONNECT) or not token:
         return
     await _end(token)
+
+
+def leave(service: str) -> bool:
+    """Disconnect's second half for one service: take it off the list. Returns True when it was the last one, in which
+    case every credential (the client file too) is forgotten, as Gmail alone always did."""
+    rest = [s for s in services() if s != service]
+    if rest:
+        secrets.set_secret(SERVICES_ENV, " ".join(rest))
+        return False
+    base.forget(SECRET_NAMES)
+    return True
+
+
+def forget_service(adapter, service: str) -> None:
+    """An adapter's Disconnect: the service leaves the sign-in (the last one takes every credential with it), and the
+    adapter's cursors and choices in every bank go either way."""
+    from api.services.auth import cicada_home
+    from api.services.connectors import scope
+
+    leave(service)
+    scope.clear(adapter.CHANNEL_ID)
+    for path in (cicada_home() / "connectors").glob(f"{adapter.CHANNEL_ID}-*.json"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+RATE_REASONS = frozenset({"ratelimitexceeded", "userratelimitexceeded", "dailylimitexceeded", "quotaexceeded"})
+
+
+def is_rate_limit_body(body) -> bool:
+    """A 403 Google answers with a quota reason is a limit, not a refused account (``tier2._answer``'s hook)."""
+    try:
+        errors = (body or {}).get("error", {}).get("errors") or []
+        return any(str(e.get("reason") or "").lower() in RATE_REASONS for e in errors if isinstance(e, dict))
+    except AttributeError:
+        return False

@@ -372,7 +372,7 @@ def test_a_refresh_that_google_refuses_becomes_connect_again_on_the_row(bank, mo
     assert gmail.needs_reconnect() and not gmail.is_connected()
     _signed_in(expires_in=10)
     result = asyncio.run(tier2.run(gmail, bank))           # through the framework: the live path, the fake sign-in
-    assert result["status"] == "error" and "Connect Gmail again" in result["error"]
+    assert result["status"] == "error" and "Connect again" in result["error"]
     assert gmail.needs_reconnect()
     row = sync_state.read_sync_state(bank)["gmail-api"]
     assert row["last_error"] == result["error"] and "@" not in jsonlib.dumps(row)
