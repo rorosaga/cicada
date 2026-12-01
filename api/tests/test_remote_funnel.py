@@ -47,8 +47,10 @@ def flag(name):
 
 if args == ["status", "--json"]:
     backend = state.get("backend", "Running")
-    print(json.dumps({{"BackendState": backend, "Version": state.get("version", "1.104.4-tabc"),
-                      "Self": {{"DNSName": host + "."}}}}))
+    me = {{"DNSName": host + "."}}
+    if "caps" in state:
+        me["CapMap"] = {{c: None for c in state["caps"]}}
+    print(json.dumps({{"BackendState": backend, "Version": state.get("version", "1.104.4-tabc"), "Self": me}}))
     sys.exit(0 if backend == "Running" else 1)
 if args == ["funnel", "status", "--json"]:
     if state.get("read_hang"):
@@ -481,6 +483,57 @@ def test_first_run_waiting_on_the_tailnet_is_bounded_and_gives_the_link(stub, mo
     _, out = click_on(stub)
     assert out["ok"] is False and "isn't on for your tailnet yet" in out["message"]
     assert out["fixUrl"] == "https://login.tailscale.com/f/funnel?node=abc" and stub.serve == {}
+
+
+PORTS_CAP = "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"
+
+
+@pytest.mark.parametrize("caps, allowed", [
+    (None, None),                                   # a client that reports no capabilities: not known
+    (["https", "funnel", PORTS_CAP], True),         # what an allowed node reports (read from a real 1.104 client)
+    (["https", "funnel"], True),                    # no port list: the CLI's own check decides the port
+    (["https", PORTS_CAP], False),                  # HTTPS on, Funnel not in the policy
+    (["funnel", PORTS_CAP], False),                 # Funnel in the policy, HTTPS certificates off
+    (["https", "funnel", "https://tailscale.com/cap/funnel-ports?ports=8443"], False),  # not on the port it would use
+    (["https", "funnel", "https://tailscale.com/cap/funnel-ports?ports=400-500"], True),  # a range holds 443
+])
+def test_whether_funnel_is_allowed_is_read_from_the_nodes_own_capabilities(stub, caps, allowed):
+    stub.set(**({} if caps is None else {"caps": caps}))
+    state = reach.funnel_state(8765, **stub.kw)
+    assert state.step == "off" and state.allowed is allowed
+    assert reach.funnel_wire(state)["allowed"] is allowed
+    assert stub.changes() == []
+
+
+def test_an_open_address_is_allowed_whatever_the_caps_say(stub):
+    stub.set(caps=[], serve=web(443, 8765, funnel=True))
+    assert reach.funnel_state(8765, **stub.kw).allowed is True
+
+
+def test_not_yet_allowed_the_click_returns_tailscales_link_without_waiting_it_out(stub, monkeypatch):
+    """The CLI prints the approve link at once, then waits for the approval: the click hands the link back early."""
+    monkeypatch.setattr(reach, "FUNNEL_TIMEOUT", 30.0)
+    monkeypatch.setattr(reach, "FUNNEL_APPROVE_TIMEOUT", 0.5)
+    stub.set(mode="wait", caps=["https", PORTS_CAP])
+    shown, out = click_on(stub)
+    assert shown.allowed is False
+    assert out["ok"] is False and out["fixUrl"] == "https://login.tailscale.com/f/funnel?node=abc"
+    assert out["state"].step == "off" and stub.serve == {}
+
+
+def test_an_allowed_node_keeps_the_full_wait(stub, monkeypatch):
+    seen = []
+    real = subprocess.run
+    monkeypatch.setattr(reach, "FUNNEL_APPROVE_TIMEOUT", 0.01)
+
+    def run(argv, **kw):
+        if argv[1:2] == ["funnel"] and "--bg" in argv:
+            seen.append(kw["timeout"])
+        return real(argv, **kw)
+    stub.set(caps=["https", "funnel", PORTS_CAP])
+    shown = reach.funnel_state(8765, **stub.kw)
+    out = reach.run_funnel("on", 8765, shown=shown.command, listener_up=True, run=run, **stub.kw)
+    assert out["ok"] is True and seen == [reach.FUNNEL_TIMEOUT]
 
 
 @pytest.mark.parametrize("host", ["console.tailscale.com", "login.tailscale.com"])

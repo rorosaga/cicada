@@ -99,16 +99,25 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   shown command; on a served address a `TextButton` *Stop serving* opens a confirmation naming the exact off
   (`stopCommand`) before it runs (`POST /devices/reach/serve`, the action only; `DeviceReachText.action`). A refusal or
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
-  *Memory on* and the folded *Apps outside this machine* (the remote connector, `page:remote`) follow.
-  **One click to the internet (ruling 59; DR-19, DR-40, DR-41):** *How apps reach this Mac* shows one line ("This makes
-  the connector reachable from the internet."), the exact command in a `CommandBox`, the certificate-log warning and a
-  compact `NeutralButton` *Turn on*; open, *Reachable at <address>* only when a probe just answered (`RemoteReach.of`,
-  `.funnelOpen`), and a `TextButton` *Turn off* with a confirmation naming the off, the serve's pattern. A refusal is one
-  danger caption with *Open Tailscale settings* when there is a place to fix it. The connectors card offers an opened
-  address only once it answered. The switch closes the address as it turns the connector off, with one caption saying so.
-  If a mapping still outlives it, one card says so and keeps the off, and another program on the port comes first, in
-  danger. Other public mappings are listed with their off in a `CommandBox`, to copy. An
-  older backend (404) or no Tailscale keeps the page as it was: the command to copy, ngrok, the download.
+  *Memory on* follows, then **Claude and ChatGPT** (the remote connector, `page:remote`), in plain sight since the
+  owner's "the simplest UI for the user to do it" (2026-12-01), no longer folded under *Apps outside this machine*.
+  **One card, three steps (`RemoteConnectFlow`, DR-37, DR-38, DR-40):** a header (the two apps' marks, the title, one
+  line, and `StatusDot` *Ready* / *Not set up* / *Off*), then one row per step with a numbered glyph, a check once done
+  and at most one action, the current step's the card's one `PrimaryActionButton`: *Tailscale* (*Get Tailscale* — the
+  App Store —, *Open Tailscale* to start it or sign in, *Update Tailscale*), *Public address* (*Turn on*, ruling 59,
+  with the certificate-log sentence before the click; then the address plus `/mcp` in mono with *Copy*), and *Add it to
+  Claude or ChatGPT* (*Open claude.ai* → `claude.ai/customize/connectors`, *Open ChatGPT* → `chatgpt.com/plugins`, the
+  vendors' own pages, read 2026-12-01; a sign-in waiting puts the code box in that row, ruling 32's typed code, with
+  *Deny all*). **Funnel not yet allowed on the tailnet** (`allowed: false`, read from Tailscale's own node capabilities,
+  `network.md`): the same *Turn on* comes back with the approve link Tailscale printed, the row's one action becomes
+  *Open Tailscale's page*, and the card re-reads Tailscale every 3 s for ten minutes and, once it says allowed, runs the
+  same click again (exactly the command shown now). The pending click is held for the app's life
+  (`RemoteConnectPending`), so leaving the page does not lose it. The footer holds *Use my own address* (an address of
+  their own, which turns the connector on and replaces the Tailscale step), *Connect with a link* once ready (the
+  shown-once token sheet), and *Turn off* behind a confirmation (the connector's switch, which also closes the address).
+  The apps that signed in are listed below as *Connected apps*, each with Revoke. What can outlive the connector — its
+  address with the connector off, another program on its port, other public mappings with their off to copy — is one
+  card under it, in warning or danger.
 - **Privacy & data** gains Search & memory's one row (*Search runs on this Mac* and the sharper-model download); the
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is

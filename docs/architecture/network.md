@@ -250,7 +250,7 @@ IDN, a host two parsers read apart — is refused before any fetch, so the host 
 checks the client and the redirect URI first (exact match; an `http` loopback URI matches on any port, RFC 8252 — Claude
 Code's), and a mismatch is an error page, never a redirect (no open redirect); then it shows an eight-character code
 and waits (meta refresh, no script, no form, a strict CSP, framing denied; it names no app). **The person approves by
-typing that code** into the app — Settings → Devices → From anywhere, "A sign-in is waiting" — and only then sees who it
+typing that code** into the app — Settings → Devices → Claude and ChatGPT, its third step — and only then sees who it
 is and where it returns, choosing the scopes (what the app asked, else the defaults) and the expiry (7/30/90 days). The
 app never lists codes and never offers a request to approve with a click (security review of #359: whoever starts a
 sign-in collects its result from `/authorize/wait`'s redirect, PKCE included, so a stranger who registers an app called
@@ -305,7 +305,7 @@ click below, or `ngrok http 8765 --url <their-domain>`. That is the one public p
 (8000) is never funnelled (the headless rail, `headless.md`). What the person runs is in
 [`docs/connect-remote-apps.md`](../connect-remote-apps.md).
 
-**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** Settings → Devices → From anywhere, or
+**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** Settings → Devices → Claude and ChatGPT, or
 `cicada funnel on` in the person's own shell, runs **exactly the command shown** (`GET /remote/funnel`'s `command`,
 `POST /remote/funnel`, `reach.run_funnel`): `tailscale funnel --bg --https=443 <connector port>`, and
 `tailscale funnel --https=<its port> --set-path=/ off` to close it. Off until clicked; never at install, on start or by
@@ -314,6 +314,14 @@ person's own ServeConfig; the request carries an action and the command the pers
 so a machine that changed since they read it runs nothing); argv only, 10 s, stdin closed; never `up`, a login or
 `reset`. The route is master-token only (`auth.MASTER_ONLY_WRITE_PREFIXES`), absent from MCP and `/v1`, and the CLI's
 `funnel on|off` refuse from an agent's shell.
+- **Allowed yet? Read, never asked of the control server (2026-12-01).** `GET /remote/funnel`'s `allowed` is whether
+  `tailscale status --json`'s `Self.CapMap` (else the older `Capabilities`) grants both `https` and `funnel`, and, when a
+  `https://tailscale.com/cap/funnel-ports?ports=…` capability is there, the port the click would use: the same check the
+  CLI makes before it opens anything (`funnel.go`, `verifyFunnelEnabled`, v1.104.7). `null` when the client reports no
+  capabilities. Not allowed, the CLI asks the control server for an approve link, prints it at once and waits for the
+  capability (`enableFeatureInteractive`), so the click waits 5 s instead of 10 (`FUNNEL_APPROVE_TIMEOUT`) and hands the
+  link back; the app opens it on the person's click and, once `allowed` turns true, sends the same click again (`app.md`).
+  The link is only ever one Tailscale printed, on Tailscale's own hosts.
 - **Only this port.** The API's port and the door's are refused if `CICADA_REMOTE_PORT` is ever set onto them, before
   Tailscale is even asked, and nothing opens unless this listener is up. The API's port is both the configured one and the
   socket's own (`scope["server"]`), since `uvicorn --port` leaves the setting at 8000.

@@ -152,6 +152,9 @@ struct RemoteFunnel: Codable, Equatable {
     var otherProgram: Bool? = nil
     var fixUrl: String? = nil
     var others: [Other]? = nil
+    /// Does the tailnet let this Mac use Funnel yet (read from Tailscale's own node capabilities)? `false`: the click
+    /// gets Tailscale's approve link, once. nil: not known, or an older backend.
+    var allowed: Bool? = nil
 
     var isOpen: Bool { step == "on" }
     /// Drawn with the switch off too: the switch closes the connector's own door, but one can outlive it (it failed, it
@@ -448,70 +451,5 @@ enum RemoteConnectorText {
         let when = formatter.localizedString(for: used, relativeTo: now)
         if let client = c.lastClient, !client.isEmpty { return "Last used \(when) by \(client)" }
         return "Last used \(when)"
-    }
-}
-
-/// What the Reach card says (R-R32). `.off` hides the card.
-enum RemoteReach: Equatable {
-    case off
-    case problem(String)
-    case reachable(String)
-    case checking(String)
-    case unreachable(String)
-    case setUp(message: String, command: String?)
-    /// Ruling 59: Tailscale is ready; the one click runs exactly this command.
-    case funnelReady(command: String)
-    /// Ruling 59: open, and a probe through the address just answered. The only state that names the address.
-    case funnelOpen(String)
-    case funnelChecking
-    case funnelWaiting(String)
-    /// Ruling 59: what stands in the way, in the backend's words.
-    case funnelBlocked(String)
-    /// The connector is down and another program holds its port: that program is public. First, over a bind failure,
-    /// which is the same fact seen from the listener's side.
-    case funnelExposed(String)
-
-    /// `funnel` is nil for an older backend without the route: the page is what it was, the command to copy.
-    static func of(_ s: RemoteStatus, funnel: RemoteFunnel? = nil) -> RemoteReach {
-        guard s.enabled else { return .off }
-        if funnel?.otherProgram == true, let message = funnel?.message { return .funnelExposed(message) }
-        if let error = s.listenerError { return .problem("Cicada couldn't open its door: \(error).") }
-        if let funnel, s.publicBaseUrl == nil, !funnel.isAbsent {
-            switch funnel.step {
-            case "on":
-                switch funnel.answers {
-                case .some(true): if let url = funnel.url { return .funnelOpen(url) }
-                case .some(false): return .funnelWaiting(funnel.message ?? "")
-                case .none: break
-                }
-                return .funnelChecking
-            case "off":
-                if let command = funnel.command { return .funnelReady(command: command) }
-            default:
-                if let message = funnel.message { return .funnelBlocked(message) }
-            }
-        }
-        if let url = s.effectiveUrl {
-            switch s.reachable {
-            case .some(true): return .reachable(url)
-            case .some(false): return .unreachable(url)
-            case .none: return .checking(url)
-            }
-        }
-        switch s.tailscale {
-        case "no-funnel":
-            return .setUp(message: "Tailscale is installed. Run this once in Terminal to open a door to Cicada only:",
-                          command: s.funnelCommand)
-        case "stopped":
-            return .setUp(message: "Tailscale is installed but not running. Open Tailscale, then run this once in Terminal:",
-                          command: s.funnelCommand)
-        default:
-            if s.ngrokInstalled {
-                return .setUp(message: "Run this in Terminal. ngrok can see what passes through it; Tailscale can't.",
-                              command: s.ngrokCommand)
-            }
-            return .setUp(message: "Install Tailscale (free) to give this Mac a private address, then come back here.",
-                          command: nil)
-        }
     }
 }

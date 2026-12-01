@@ -68,10 +68,7 @@ final class RemoteConnectorTests: XCTestCase {
 
     func testTheBriefsSentencesAreWordForWord() {
         XCTAssertEqual(RemoteScope.summary(RemoteScope.defaults), "Can search, read and record. Can't delete or rewrite.")
-        XCTAssertEqual(Copy.remoteSwitchTitle, "Let AI apps outside this Mac use your memory.")
-        XCTAssertEqual(Copy.remoteSwitchDetail, "Works while this Mac is awake and online. Everything still lives here.")
         XCTAssertEqual(Copy.remoteShownOnce, "You won't see this again. Revoke any time.")
-        XCTAssertEqual(Copy.remoteNeverOpensTunnel, "Cicada never opens a tunnel on its own.")
         XCTAssertEqual(Copy.onThisMac, "On this Mac")
         XCTAssertEqual(Copy.fromAnywhere, "From anywhere")
     }
@@ -150,75 +147,6 @@ final class RemoteConnectorTests: XCTestCase {
                        "Last used 3 minutes ago")
     }
 
-    private func status(enabled: Bool = true, error: String? = nil, effective: String? = nil,
-                        reachable: Bool? = nil, tailscale: String = "missing", ngrok: Bool = false) -> RemoteStatus {
-        RemoteStatus(enabled: enabled, port: 8765, listenerUp: error == nil, listenerError: error,
-                     publicBaseUrl: nil, detectedUrl: effective, effectiveUrl: effective, tailscale: tailscale,
-                     ngrokInstalled: ngrok, reachable: reachable, funnelCommand: "tailscale funnel --bg 8765",
-                     ngrokCommand: "ngrok http 8765 --inspect=false")
-    }
-
-    func testReachSummary() {
-        let url = "https://mac.example-tailnet.ts.net"
-        XCTAssertEqual(RemoteReach.of(status(enabled: false)), .off)
-        guard case .problem = RemoteReach.of(status(error: "port 8765 is already in use")) else { return XCTFail() }
-        XCTAssertEqual(RemoteReach.of(status(effective: url, reachable: true)), .reachable(url))
-        XCTAssertEqual(RemoteReach.of(status(effective: url, reachable: false)), .unreachable(url))
-        XCTAssertEqual(RemoteReach.of(status(effective: url)), .checking(url))
-        guard case let .setUp(_, funnel) = RemoteReach.of(status(tailscale: "no-funnel")) else { return XCTFail() }
-        XCTAssertEqual(funnel, "tailscale funnel --bg 8765")
-        guard case let .setUp(_, ngrok) = RemoteReach.of(status(ngrok: true)) else { return XCTFail() }
-        XCTAssertEqual(ngrok, "ngrok http 8765 --inspect=false")
-        guard case let .setUp(_, none) = RemoteReach.of(status()) else { return XCTFail() }
-        XCTAssertNil(none)
-    }
-
-    /// Ruling 59: the address appears only when a probe through it just answered; the shown command is the one click.
-    func testFunnelReach() {
-        let url = "https://mac.example-tailnet.ts.net"
-        let on = RemoteFunnel(step: "on", stopCommand: "tailscale funnel --https=443 --set-path=/ off")
-        XCTAssertEqual(RemoteReach.of(status(tailscale: "no-funnel"),
-                                      funnel: RemoteFunnel(step: "off", command: "tailscale funnel --bg --https=443 8765")),
-                       .funnelReady(command: "tailscale funnel --bg --https=443 8765"))
-        // The ServeConfig says it is open, and `detectedUrl` carries it: not a word of that until it answers.
-        var checked = on
-        XCTAssertEqual(RemoteReach.of(status(effective: url, tailscale: "funnel-on"), funnel: checked), .funnelChecking)
-        checked.answers = false
-        checked.message = "Set, not answering yet."
-        XCTAssertEqual(RemoteReach.of(status(effective: url, tailscale: "funnel-on"), funnel: checked),
-                       .funnelWaiting("Set, not answering yet."))
-        checked.answers = true
-        checked.url = url
-        XCTAssertEqual(RemoteReach.of(status(effective: url, tailscale: "funnel-on"), funnel: checked), .funnelOpen(url))
-        XCTAssertEqual(RemoteReach.of(status(tailscale: "no-funnel"),
-                                      funnel: RemoteFunnel(step: "taken", message: "Ports are held.")),
-                       .funnelBlocked("Ports are held."))
-        XCTAssertEqual(RemoteReach.of(status(enabled: false), funnel: checked), .off)
-    }
-
-    /// Ruling 59: an older backend, or no Tailscale here, keeps the page it had: the command to copy, ngrok, a download.
-    func testFunnelAbsentKeepsTheOtherWaysIn() {
-        guard case .setUp(_, let funnelCopy) = RemoteReach.of(status(tailscale: "no-funnel"), funnel: nil) else {
-            return XCTFail()
-        }
-        XCTAssertEqual(funnelCopy, "tailscale funnel --bg 8765")
-        guard case .setUp(_, let ngrok) = RemoteReach.of(status(ngrok: true), funnel: RemoteFunnel(step: "install")) else {
-            return XCTFail()
-        }
-        XCTAssertEqual(ngrok, "ngrok http 8765 --inspect=false")
-    }
-
-    /// The review of #607: another program on the connector's port is public. That comes first, over the bind failure that
-    /// is the same fact seen from the listener's side, and the address itself is never offered.
-    func testAnotherProgramOnThePortIsSaidFirst() {
-        let exposed = RemoteFunnel(step: "on", message: "Another program is public.",
-                                   stopCommand: "tailscale funnel --https=443 --set-path=/ off", answers: false,
-                                   otherProgram: true)
-        XCTAssertEqual(RemoteReach.of(status(error: "port 8765 is already in use", effective: "https://a.ts.net"),
-                                      funnel: exposed), .funnelExposed("Another program is public."))
-        XCTAssertNil(exposed.url)
-    }
-
     func testWhatStaysInSightWithTheSwitchOff() {
         XCTAssertFalse(RemoteFunnel(step: "off", command: "x").needsSightWhileOff)
         XCTAssertTrue(RemoteFunnel(step: "on").needsSightWhileOff)
@@ -258,8 +186,9 @@ final class RemoteConnectorTests: XCTestCase {
     func testFunnelCopySaysItInWords() {
         XCTAssertEqual(Copy.remoteFunnelLine, "This makes the connector reachable from the internet.")
         // Said before the click, and it can't be taken back.
-        for words in ["this Mac's name", "your tailnet's name", "public certificate log", "can't be undone"] {
-            XCTAssertTrue(Copy.remoteMachineNameWarning.contains(words), words)
+        for words in ["the Mac's name", "your tailnet's name", "public certificate log", "can't be undone"] {
+            XCTAssertTrue(Copy.RemoteConnect.certificate.contains(words), words)
+            XCTAssertTrue(Copy.RemoteConnect.askOnce.contains(words), words)
         }
         XCTAssertTrue(Copy.remoteFunnelWillRun("tailscale funnel --https=443 --set-path=/ off")
             .contains("tailscale funnel --https=443 --set-path=/ off"))
