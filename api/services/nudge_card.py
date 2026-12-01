@@ -44,6 +44,8 @@ class Card:
     ago: str | None = None
     answers: list[tuple[str, str]] = field(default_factory=list)
     guess: str | None = None
+    #: What else an answer may be: "reply with any other answer", "ask to be reminded later" (the item's own flags).
+    others: list[str] = field(default_factory=list)
 
 
 def _day(stamp) -> date | None:
@@ -123,7 +125,9 @@ def build(memory_path: Path, item_id: str, fm: dict, cause: dict | None, recomme
         reason=(spoken.reason if spoken is not None else None) or None,
         said=said, said_where=where, when=when_words(stamp, today),
         ago=(inbox_questions.humanize_age(stamp, today) if stamp else None),
-        answers=answers, guess=guess)
+        answers=answers, guess=guess,
+        others=[w for flag, w in (("allow_other", "reply with any other answer"),
+                                  ("allow_defer", "ask to be reminded later")) if fm.get(flag)])
 
 
 def _record_call(card: Card, how: str) -> str:
@@ -156,6 +160,9 @@ def lines(card: Card, *, extra: list[str] | None = None, how: str = 'option_key 
         out.append("  Possible answers: " + "; ".join(f"{label} (option_key={key})" for label, key in card.answers))
     if card.guess:
         out.append(f"  Cicada's current guess: {card.guess}")
+    if card.others:
+        # `skip=true` is an argument of cicada_resolve_inbox: named only for a caller that holds it (G180, R12).
+        out.append("  Other / Later: " + ", or ".join(card.others) + ("; skip=true if unanswered" if with_record else ""))
     if (why := why_line(card)) is not None:
         out.append(why)
     if with_record:
