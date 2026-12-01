@@ -677,3 +677,8 @@ def test_the_sign_in_through_the_routes_finishes_open_and_starts_a_first_read(ap
     assert api.get("/sources/connectors/gmail-api").json()["connected"] is True
     bad = api.get("/sources/connectors/gmail-api/callback", params={"code": "c", "state": "never-minted"})
     assert bad.status_code == 400
+
+
+def test_a_forged_from_of_his_address_without_sent_is_never_his_words():
+    assert gmail.attribute("Me <me@example.com>", mine={"me@example.com"}, text="hi", sent=False)[0].startswith("speaker:")
+    assert gmail.attribute("Me <me@example.com>", mine={"me@example.com"}, text="hi", sent=True) == ("user", "own")
