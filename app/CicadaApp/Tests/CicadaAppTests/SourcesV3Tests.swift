@@ -68,7 +68,7 @@ final class SourcesV3Tests: XCTestCase {
         XCTAssertEqual(SourceListText.line(claude, liveness: SourceLiveness(state: .captured, detail: nil)),
                        "204 conversations · Captured by hook")
         let broken = SourceLiveness(state: .failed, detail: "Can't open the file")
-        XCTAssertEqual(SourceListText.line(chrome, liveness: broken), "Sync failed — Can't open the file",
+        XCTAssertEqual(SourceListText.line(chrome, liveness: broken), "Sync failed: Can't open the file",
                        "a failing source says its failure, not its count")
     }
 

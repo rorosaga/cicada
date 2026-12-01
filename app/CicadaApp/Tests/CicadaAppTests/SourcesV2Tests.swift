@@ -266,7 +266,7 @@ final class SourcesV2Tests: XCTestCase {
         let long = "Can't read the file. Grant Full Disk Access in System Settings, then sync again."
         let broken = row("pinterest", actions: ["sync"], channelId: "pinterest", lastError: long)
         let liveness = SourceLiveness.of(row: broken, channel: nil, watch: nil)
-        XCTAssertEqual(liveness.verb, "Sync failed — Can't read the file")
+        XCTAssertEqual(liveness.verb, "Sync failed: Can't read the file")
         let sentence = SourceDetailText.sentence(liveness: liveness, fullError: long)
         XCTAssertTrue(sentence.contains(long), "the detail page shows the WHOLE error")
         XCTAssertTrue(sentence.hasPrefix("Sync failed"), "and names the same state as the card")

@@ -102,9 +102,9 @@ enum ConnectorSetupState {
             }
             return summary
         case "skipped":
-            return "Skipped — \(result.reason ?? "nothing to do")"
+            return "Skipped: \(result.reason ?? "nothing to do")"
         default:
-            return "Sync failed — \(result.error ?? "unknown error")"
+            return "Sync failed: \(result.error ?? "unknown error")"
         }
     }
 }
