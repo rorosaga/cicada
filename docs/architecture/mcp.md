@@ -279,9 +279,14 @@ about the project was said, a progress note's day, and every day an agent sessio
 (`project_timeline._repo_days`: the hook's own observation in an episode's frontmatter, consolidated or not; the wire's
 `lastRepoDay`, PROJECT_SHAPE g141-6). "Happened" lists a conversation only where the project is discussed in substance
 (`_substantive`: two claims about it, or a quarter of what was said there), led by what was said about the project.
-**`cicada_continue(session?, before?)`** (G110 slice 1a, stdio only — `catalog.NEVER_REMOTE`,
-because it reads the person's verbatim words for a folder the caller names; slice 4 decides its scope) reads where the
-work stopped: exact folder first, then the same hook-observed git checkout; other worktrees are related choices,
+**`cicada_continue(session?, before?, query?)`** (G110 slice 1a; slice 4, owner 2026-12-01: also on the remote door and
+`/v1/continue`, under `sources` beside `cicada_sources`, because it returns the person's verbatim words) reads where the
+work stopped. **By topic (`query`, `conversation_find`):** an app with no folder (claude.ai web, desktop and phone,
+ChatGPT) or a session elsewhere asks for "the job application conversation"; recall's two conversation legs rank
+episodes, a hit on a session's transcript or on a note saved inside it (its `session_id`) names that session, and up to
+five are listed with their first and latest request, whether Sleep has read the latest turns, and the
+`cicada_continue(session=…)` that reads them. The remote door only reads by id or topic: no folder is matched and no
+current conversation guessed. Locally, without `session` or `query`, it reads where the work stopped: exact folder first, then the same hook-observed git checkout; other worktrees are related choices,
 never an automatically adopted role. An exact episode id or full session id selects its history explicitly.
 The bank is resolved once and pinned; the backend never probes this MCP process's workspace.
 Use it on demand when the person asks about previous work or asks to continue; a startup hint alone is not a request

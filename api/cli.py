@@ -539,13 +539,15 @@ def cmd_continue(boot: Boot, args) -> Result:
 
     ident = _identity()
     if boot.client:
-        reply = _door(boot, "cicada_continue", {"session": args.session, "before": args.before},
+        reply = _door(boot, "cicada_continue", {"session": args.session, "before": args.before,
+                                                     "query": getattr(args, "query", None)},
                       {"cwd": _project_dir(boot)})
         return _typed(reply, warnings=_root_warnings(boot))
     # Whatever the harness gave — possibly nothing: the shared body still applies the current-conversation
     # rules for an unknown identity (#229), exactly as for cicada_continue.
     reply = local_tools.continue_text(boot.pin.path, root=boot.root, cwd=_project_dir(boot),
                                       identity=(ident.harness, ident.session_id), session=args.session,
+                                      query=getattr(args, "query", None),
                                       before=args.before, spelling=_continue_spelling())
     return _typed(reply, warnings=_root_warnings(boot))
 

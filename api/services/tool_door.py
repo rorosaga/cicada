@@ -347,7 +347,7 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
         kwargs = {"spelling": spelling} if spelling is not None else {}
         return local_tools.continue_text(memory_path, root=root, cwd=cwd or ctx.project_dir,
                                          session=args.get("session"), before=args.get("before"),
-                                         identity=(ctx.harness, ctx.session_id), **kwargs)
+                                         query=args.get("query"), identity=(ctx.harness, ctx.session_id), **kwargs)
     if tool == "cicada_pending":
         from api.services import agentic_write
 

@@ -143,9 +143,10 @@ def test_an_ambiguous_folder_lists_and_asks(bank):
     _r12(out)
 
 
-def test_the_tool_is_stdio_only():
-    assert "cicada_continue" in catalog.NEVER_REMOTE and "cicada_continue" not in catalog.TOOL_SCOPE
-    assert {"session", "before"} == _schema()["cicada_continue"]
+def test_the_tool_reads_the_persons_words_only_under_sources():
+    # G110 slice 4 (owner 2026-12-01): remote by id or topic, with the scope that gates every verbatim word.
+    assert "cicada_continue" not in catalog.NEVER_REMOTE and catalog.TOOL_SCOPE["cicada_continue"] == "sources"
+    assert {"session", "before", "query"} == _schema()["cicada_continue"]
 
 
 def test_r12_holds_for_the_description_and_the_contract():

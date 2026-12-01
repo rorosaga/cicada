@@ -267,7 +267,8 @@ def test_the_remote_door_reads_an_episode_only_with_the_sources_scope_and_at_its
         assert "With: a Claude Code session (id ses-form, resumable)." in text
         assert "please fill the application form" in text
         assert "Left the submit button to you." not in text       # R-R28: 1,000 characters remotely
-        assert "cicada_continue" not in text                       # a stdio-only tool is never named remotely
+        # G110 slice 4: `cicada_continue` shares the `sources` scope, so the remote read names its paging call.
+        assert 'cicada_continue(session="ep_2026-10-21_004")' in text
     finally:
         config.get_settings.cache_clear()
 
