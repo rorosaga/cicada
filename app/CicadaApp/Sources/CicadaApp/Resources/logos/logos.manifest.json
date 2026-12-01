@@ -355,6 +355,19 @@
       "umbrella": "Google Calendar"
     },
     {
+      "file": "google-drive.png",
+      "id": "google-drive",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/google-drive.svg",
+      "sha256": "063d9239ee24bdd3ac3cd3a3a3b9bb19271cd0a1d624a33af09703937916f2b8",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/drive.svg",
+      "svgSha256": "2a0272583e3ea138ba5b809d9fa7d099b7b31e18221d5550c4e6f0d8866d4f84",
+      "umbrella": "Google Drive"
+    },
+    {
       "file": "google-meet.png",
       "id": "google-meet",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",

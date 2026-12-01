@@ -71,7 +71,7 @@ final class LogoAssetTests: XCTestCase {
     /// their curvature.
     static let opaquePlate: Set<String> = [
         "amp", "grok", "hermes", "instinct", "notion", "opencode", "openrouter", "tailscale", "warp",
-        "wispr", "x", "readwise", "devin", "devin-dark", "goodreads", "comet", "zoom", "microsoft-teams",
+        "wispr", "x", "readwise", "devin", "devin-dark", "goodreads", "comet", "zoom", "microsoft-teams", "granola", "circleback",
     ]
 
     func testEveryMarkIsSquareBigEnoughAndKeepsItsCornersTransparent() throws {
