@@ -52,6 +52,7 @@ WRITERS = frozenset({
     "reminders",  # G219: a reminder's title and notes, from the lists the person ticked
     "linear",  # ROR-115: a Linear issue and its comments, every author's words
     "clickup",  # 2026-12-01: a ClickUp task and its comments, every author's words
+    "granola",  # 2026-12-01: a Granola meeting (every speaker's words, its summary, the person's own notes)
     "fireflies",  # 2026-12-01: a Fireflies meeting's transcript (every speaker's words) and its summary
     "gmail",  # G155: a Gmail thread's kept messages, every sender's words
     "google-drive",  # G155: a Google Doc's exported text, whoever last changed it

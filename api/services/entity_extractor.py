@@ -597,6 +597,9 @@ def meeting_note(episode: dict, named: list | None = None) -> str | None:
     own = [str(x) for x in meeting.get("own_labels") or [] if str(x).strip()]
     own_line = (f' Lines starting "user:" are the person\'s own words (the recorder labelled them '
                 f'"{own[0]}").' if own else " None of its lines is marked as the person's own words.")
+    if meeting.get("own_notes"):
+        own_line += (' The "user:" turn headed "Your own notes in …" is notes the person typed in their own account: '
+                     "their words.")
     return (f'{MEETING_NOTE_PREFIX}{by}.{own_line} Each line starting "speaker:<label>:" is someone else in the '
             'meeting, labelled by the recorder: their words, never the person\'s, and "I" in such a line is that '
             'speaker. Lines starting "assistant:" are the recorder\'s own model-written summary, never the person\'s '
