@@ -65,6 +65,8 @@ TOOL_SCOPE: dict[str, str | None] = {
     "cicada_merge_pages": "record",
     "cicada_split_page": "record",
     "cicada_undo_join": "record",
+    # Owner 2026-12-01: an agent's open decision for the person; the app asking is the app's own write.
+    "cicada_ask_decision": "record",
     # Ruling 32 (owner 2026-10-19): a hookless app (claude.ai, ChatGPT, their phone apps) relays each turn. Ruling 57
     # adds the Claude desktop app's local connection; every other stdio client has a hook (G105) and is not offered it.
     "cicada_capture_turns": "record",
@@ -118,7 +120,7 @@ WRITE_TOOLS = frozenset({"cicada_save_episode", "cicada_capture_turns", "cicada_
                          "cicada_note_progress", "cicada_add_backlog_item", "cicada_add_backlog_note",
                          "cicada_video_claim", "cicada_create_project", "cicada_link_conversation",
                          "cicada_link_entity", "cicada_add_influence", "cicada_merge_pages", "cicada_split_page",
-                         "cicada_undo_join"})
+                         "cicada_undo_join", "cicada_ask_decision"})
 READ_TOOLS = frozenset({"cicada_recall", "cicada_open_hub", "cicada_recall_detail", "cicada_get_perspective",
                         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources",
                         "cicada_ask", "cicada_backlog", "cicada_reading_queue", "cicada_video_queue",

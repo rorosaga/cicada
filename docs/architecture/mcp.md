@@ -1185,6 +1185,12 @@ never opens a browser and never schedules an agent.
   refused with "keep the files and record again" while Sleep writes. A shot is a file the agent saved (the design board's
   by-identity refusal of `~/.claude`, `~/.codex`, `~/.cicada`, `~/Library` and the bank) or base64, ≤ 12 MB. When the
   person turned signed-in exploring off, a record claiming `signed_in: true` is refused.
+- **`cicada_ask_decision(question, options?, recommend?, why?, expires_in_hours?, close?, outcome?)`** (G253; every
+  door, remote under `record`) puts a decision to the person: one `decision` inbox item that waits on every surface and
+  expires (72 h by default), or closes one this conversation asked (`went_ahead`, `withdrawn`). `cicada_check_nudges(
+  mode="decisions")` lists the open ones and what became of the caller's own; `cicada_resolve_inbox` records the answer
+  (a remote app may pass `answer` for a decision only, kept as its relayed account). Details: `features.md`, "Open
+  decisions".
 - **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
   `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
   (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,

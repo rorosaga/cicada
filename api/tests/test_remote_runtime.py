@@ -444,6 +444,7 @@ _AIMED = {
     "cicada_split_page": {"page": "the-book", "preview": True, "claims": ["{mark}", "{log}"]},
     "cicada_merge_pages": {"page": "the-book", "into": "alpha-project", "reason": "the same thing"},
     "cicada_undo_join": {"page": "the-book", "reason": "undo that"},
+    "cicada_ask_decision": {"question": "Is the book about lanterns finished?", "options": ["Yes", "No"]},
     "cicada_retract_claim": {"subject": "the-book", "claim_id": "{mark}", "reason": "wrong"},
     "cicada_write_claim": {"subject": "the-book", "predicate": "highlighted", "object": "something else"},
     "cicada_ask": {"query": "what did I mark about lanterns?"},

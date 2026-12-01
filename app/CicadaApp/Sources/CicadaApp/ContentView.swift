@@ -302,7 +302,9 @@ struct ContentView: View {
             NavRail(
                 selectedTab: $selectedTab,
                 labelled: labelledSidebar,
-                inboxCount: inboxVM.pendingCount,
+                // Owner 2026-12-01 (G253): the badge counts only what waits on the person now, agents' decisions;
+                // Sleep's questions come up in conversation (ruling 86) and wait on Home and in the Inbox.
+                inboxCount: inboxVM.decisions.count,
                 isSleeping: store.status.value?.sleep.status == "running" || sleepVM.isRunning,
                 needsAttention: connectionsVM.needsAttention(engine: sleepEngineVM.response)
             )

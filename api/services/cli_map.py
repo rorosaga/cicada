@@ -227,6 +227,9 @@ ROWS: tuple[Row, ...] = (
         (_f("limit", "int"), _f("release", "json")), mutates=True),
     Row(("export", "requests"), "cicada_export_requests", "Chat exports the person asked their agent to request.",
         (_f("done", "json"),), mutates=True),
+    Row(("decision", "ask"), "cicada_ask_decision", "Put a decision to the person, or close one you asked.",
+        (_f("question"), _f("options", "list", flag_name="option"), _f("recommend"), _f("why"),
+         _f("expires_in_hours", "float"), _f("close"), _f("outcome")), mutates=True),
     Row(("chat", "follow"), "cicada_follow_chat", "Ask the person to let Cicada follow their chat with someone.",
         (_p("person"), _p("source"), _p("reason")), mutates=True),
     # G252: an agent reads the person's GitHub through their connection; the token and its renewal are the home

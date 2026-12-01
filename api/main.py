@@ -34,6 +34,7 @@ from api.routers import (
     consumption,
     contributors,
     conversations,
+    decisions as decisions_routes,
     design,
     devices,
     diagnostics,
@@ -376,6 +377,10 @@ async def lifespan(app: FastAPI):
     from api.services import chat_follow
 
     scheduler.add_job(chat_follow.scheduled_tend, "interval", hours=1, id="chat-follow-tend", replace_existing=True)
+    # Owner 2026-12-01: an agent's open decision closes when its time is up; hourly.
+    from api.services import decisions
+
+    scheduler.add_job(decisions.scheduled_tend, "interval", hours=1, id="decisions-tend", replace_existing=True)
     # Sleep page v5: the opt-in continue-after-reset (TODO ruling 15) needs the scheduler, and a
     # paused run that had armed it re-arms after a restart (its sidecar says when).
     from api.services import sleep_autocontinue
@@ -520,6 +525,7 @@ app.include_router(settings_router.router, tags=["settings"])
 app.include_router(local_sources.router, tags=["local-sources"])
 app.include_router(chat_sources.router, tags=["chat-sources"])
 app.include_router(chat_follow_routes.router, tags=["chat-follow"])
+app.include_router(decisions_routes.router, tags=["decisions"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])

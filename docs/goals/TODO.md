@@ -4408,6 +4408,25 @@ A whole row moves to DONE only after its remaining implementation and required a
    `secrets.env` refused, nothing returned). **Revisit** if a read returns anything outside a located quote, or a session
    reaches a host other than the model's API.
 
+91. **Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge (owner, 2026-12-01, via the coordinator; G253, G113; amends ruling 70's "one order" and the 2026-10-14 "questions come up naturally" rule for this kind, and R-R22 for its answer; ruling 86 and 73 stand).**
+   The owner's ask: "a queue of questions that maybe I can answer with an agent of another provider [...] I should see
+   that's an open issue, and when I talk to ChatGPT about cicada, it can see that this is open. This shouldn't be open
+   for life tho." Asked through the coordinator (design and a screen sketch), he said yes to the design and added: "the
+   decisions queue is good that has a UI but it should be agent lead first". **Decided:** (a) an agent's question to the
+   person is one inbox kind, `decision` (never a second inbox), asked through `cicada_ask_decision` on every door or
+   `POST /decisions`, with options, the asker's recommendation, why, and the conversation it came from; (b) agent-led:
+   every primer's Now line counts the open ones and tells the agent to raise the soonest to end, after the person's
+   request, in its own words; `cicada_check_nudges(mode="ask")` leads with it whatever the topic (skip=true lets it pass for
+   the session); the app (Home, the Inbox, later the Chats page) is the second way in; (c) it sits above every other
+   question; (d) any agent may record the answer with the person's words, a remote app too for this kind only, kept as
+   that app's relayed account, never as the person's verbatim; (e) nothing lasts for life: 72 hours by default, the asker
+   may set 1 hour to 14 days; it closes on an answer anywhere, on expiry, or when its asker went ahead or withdrew it; (f)
+   an answer is one episode Sleep reads; (g) the coordinator's `DECISION:` files feed it and get an `ANSWER:` back (a
+   bench bridge outside the repo). **The 739 (measured 2026-12-01: 203 fading-page checks, 236 conflicts, 201 "same as?",
+   69 clarifications; ~20 in a day, ~10 settled by Sleep, ~0 by him):** no cap and no expiry for Sleep's questions (ruling
+   86), the badge counts only decisions, and the fix is ruling 86 (a), making the prompt note arrive, built next.
+   **Revisit when:** decisions pile up past a handful at once, or an agent asks one the person calls noise.
+
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
    amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
    owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links

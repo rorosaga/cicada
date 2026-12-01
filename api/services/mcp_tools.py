@@ -6988,10 +6988,12 @@ def resolve_inbox(
     records the pair in ``_merge_rejected.yaml`` so it is never re-proposed;
     unlike ``skip`` it is a real, remembered answer, not a no-op.
     """
-    if ctx.is_remote:
-        answer = None  # R-R22: option picks only — an app never invents the person's words
-        quote = None
     item_id = (item_id or "").strip()
+    if ctx.is_remote and _inbox_kind(ctx, item_id) != "decision":
+        # R-R22: option picks only — an app never invents the person's words. An agent's open decision is the
+        # exception (owner 2026-12-01: "my own insight" from any app): kept as the app's relayed account, never as theirs.
+        answer = None
+        quote = None
     if not item_id:
         return Reply("Error: id is required (e.g. 'inbox-001').", code="invalid_arguments")
     if not _REMOTE_INBOX_ID_RE.fullmatch(item_id):
@@ -7275,6 +7277,8 @@ def nudge_visible(fm: dict, *, wanted, today: str, skipped=frozenset(), stem: st
         return False
     if str(fm.get("kind") or "") in APP_ONLY_INBOX_KINDS:
         return False
+    if str(fm.get("kind") or "") == "decision":
+        return False    # listed apart, above the questions (`mode="decisions"`, `decisions_block`)
     if wanted and str(fm.get("entity_id") or "") not in wanted:
         return False
     if inbox_questions.is_deferred(fm, today):
@@ -7313,12 +7317,15 @@ def check_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = 
     """
     mode = str(mode or "list").strip().lower()
     if mode == "ask":
-        return ask_nudges(ctx, topic, entity_ids)
+        return _with_decision_lead(ctx, ask_nudges(ctx, topic, entity_ids))
     if mode == "catchup":
         return catchup_nudges(ctx)
+    if mode == "decisions":
+        return decisions_block(ctx) or "No decisions wait on the person, and none you asked closed lately."
     if mode != "list":
         return Reply("Error: mode is \"ask\" (questions about what the person is talking about), \"catchup\" (the "
-                     "person asked to catch up) or \"list\" (all of them).", code="invalid_arguments")
+                     "person asked to catch up), \"decisions\" (agents' questions waiting on them) or \"list\" (all "
+                     "of them).", code="invalid_arguments")
     memory_path = ctx.memory_path()
     results = []
     wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
@@ -7380,8 +7387,9 @@ def check_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = 
             results.append([("data", f"**{kind or 'Item'}** `{filepath.stem}`: {ename} — {title}\n  {body[:200]}{asked}")])
         ids.append(filepath.stem)
 
+    waiting = decisions_pointer(memory_path)
     if not results:
-        return "No pending inbox items" + (f" related to '{topic}'" if topic else "") + "."
+        return waiting + "No pending inbox items" + (f" related to '{topic}'" if topic else "") + "."
     if len(results) > 1:
         # The order the app serves (`question_order`, ruling 70), not the file order. The remote door's is computed
         # WITHOUT the read counter, so nothing derived from it crosses that door.
@@ -7391,11 +7399,151 @@ def check_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = 
             question_order.ranked(memory_path, [(i, stored[i]) for i in ids], reads=not ctx.is_remote))}
         results = [r for _n, r in sorted(zip((place[i] for i in ids), results), key=lambda pair: pair[0])]
 
-    segments: list[tuple[str, str]] = [("own", f"Found {len(results)} pending inbox items:")]
+    segments: list[tuple[str, str]] = [("own", waiting + f"Found {len(results)} pending inbox items:")]
     for item in results:
         segments.append(("own", "\n\n"))
         segments.extend(item)
     return Reply.framed(segments)
+
+
+def decisions_pointer(memory_path: Path) -> str:
+    """One line naming the open decisions, before an inbox listing (they are listed apart, `decisions_block`)."""
+    from api.services import decisions
+
+    try:
+        n = len(decisions.open_decisions(memory_path))
+    except Exception:  # noqa: BLE001 — a pointer never costs the listing
+        return ""
+    if not n:
+        return ""
+    return (f"{n} decision{'s' if n != 1 else ''} from agents wait{'s' if n == 1 else ''} on the person: "
+            "cicada_check_nudges(mode=\"decisions\").\n\n")
+
+
+def _hours_words(hours) -> str:
+    if hours is None:
+        return ""
+    if hours < 1:
+        return "ends within the hour"
+    if hours < 48:
+        return f"ends in {hours} h"
+    return f"ends in {round(hours / 24)} days"
+
+
+def _with_decision_lead(ctx: ToolContext, rest: "Reply | str") -> "Reply | str":
+    """Owner 2026-12-01, "agent lead first": an agent's open decision is raised by whichever agent the person talks to,
+    whatever the topic. ``mode="ask"`` leads with the one that ends soonest and this conversation has not let pass
+    (``skip=true`` hides it for the session), then the questions about what they are discussing."""
+    from api.services import decisions
+
+    if isinstance(rest, Reply) and rest.code not in (None, "ok"):
+        return rest    # a refusal stays the refusal it is
+    try:
+        rows = [r for r in decisions.open_decisions(ctx.memory_path()) if r["id"] not in ctx.skipped_inbox_ids]
+    except Exception:  # noqa: BLE001 — the questions still answer without it
+        return rest
+    if not rows:
+        return rest
+    r = rows[0]
+    who = r.get("askedBy", {})
+    asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+    opts = "; ".join(f"{o['label']} (option_key={o['key']})" + (", recommended" if o["key"] == r.get("recommended") else "")
+                     for o in r.get("options") or [])
+    how = "option_key or answer"   # a decision takes the person's words on every door
+    more = f" ({len(rows) - 1} more: mode=\"decisions\")" if len(rows) > 1 else ""
+    segments: list[tuple[str, str]] = [
+        ("own", f"A decision waits on the person{more}. Raise it in this conversation once their request is handled, "
+                "in your own words, with its options and the recommendation; they may answer in their own words. "
+                f"Record it with cicada_resolve_inbox(id=\"{r['id']}\", {how}, quote=<their exact words>), or "
+                "skip=true if they let it pass.\n"),
+        ("data", f"`{r['id']}` from {asker}, {_hours_words(r.get('hoursLeft'))}: {r['question']}"
+                 + (f"\n  Answers: {opts}" if opts else "") + (f"\n  Why: {r['why']}" if r.get("why") else "")),
+        ("own", "\n\n")]
+    if isinstance(rest, Reply) and rest.segments:
+        return Reply.framed(segments + list(rest.segments), code=rest.code, data=rest.data)
+    return Reply.framed(segments + [("own", str(rest))])
+
+
+def decisions_block(ctx: ToolContext) -> "Reply | str":
+    """``cicada_check_nudges(mode="decisions")`` (owner 2026-12-01): the questions agents asked the person that still
+    wait, the soonest to end first, and what became of the ones THIS conversation asked. "" when there is nothing."""
+    from api.services import decisions
+
+    memory_path = ctx.memory_path()
+    rows = decisions.open_decisions(memory_path)
+    mine = decisions.for_asker(memory_path, session_id=ctx.session_id or None)
+    if not rows and not mine:
+        return ""
+    segments: list[tuple[str, str]] = []
+    if rows:
+        segments.append(("own", f"{len(rows)} decision{'s' if len(rows) != 1 else ''} wait on the person. Bring one "
+                                "up when it fits, in your own words; record what they say with "
+                                "cicada_resolve_inbox(id, option_key or answer, quote=<their exact words>)."))
+    for r in rows:
+        who = r.get("askedBy", {})
+        asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+        opts = "".join(f"\n  - `{o['key']}` {o['label']}" + (" (recommended)" if o["key"] == r.get("recommended") else "")
+                       for o in r.get("options") or [])
+        why = f"\n  Why: {r['why']}" if r.get("why") else ""
+        segments += [("own", "\n\n"),
+                     ("data", f"`{r['id']}` asked by {asker}, {_hours_words(r.get('hoursLeft'))}: {r['question']}"
+                              f"{opts}{why}")]
+    if mine:
+        segments.append(("own", "\n\nWhat became of the decisions you asked:"))
+        for r in mine:
+            a = r.get("answer") or {}
+            said = a.get("label") or ""
+            if a.get("words"):
+                said = f"{said}. {a['words']}" if said else a["words"]
+            state = {"answered": f"answered ({'in the app' if a.get('via') == 'app' else 'through ' + str(a.get('via'))}): "
+                                 f"{said}",
+                     "expired": "expired unanswered", "went_ahead": "you went ahead",
+                     "withdrawn": "you withdrew it"}.get(r["state"], r["state"])
+            segments += [("own", "\n"), ("data", f"- `{r['id']}` {r['question']} → {state}")]
+    return Reply.framed(segments)
+
+
+@_holding_pages
+def ask_decision(ctx: ToolContext, question: str | None = None, options: list | None = None,
+                 recommend: str | None = None, why: str | None = None, expires_in_hours: float | None = None,
+                 close: str | None = None, outcome: str | None = None) -> "Reply | str":
+    """``cicada_ask_decision`` (owner 2026-12-01): put a question to the person that waits for them on every surface,
+    or close one this conversation asked. Committed under the asking agent and its session."""
+    from api.services import decisions
+
+    memory_path = ctx.memory_path()
+    if (refusal := _demo_refusal(memory_path)) is not None:
+        return refusal
+    if ctx.sleep_running():
+        return EDIT_SLEEPING
+    asked_by = {"author": ctx.author, "session_id": ctx.session_id or None, "harness": ctx.harness or None,
+                "app": ctx.client_name or None, "device": ctx.device_id or None}
+    try:
+        if close:
+            paths = decisions.close(memory_path, str(close).strip(), str(outcome or "").strip(),
+                                    session_id=ctx.session_id or None)
+            agent_commits.commit_write(
+                memory_path, subject="Decision closed",
+                lines=[f"{p}: {'removed' if p.startswith('inbox/inbox-') else 'created'} "
+                       f"(trigger: {ctx.trigger})" for p in paths],
+                paths=paths, author=ctx.author, session=ctx.session_id or None)
+            return f"Closed {close} ({outcome}). It no longer waits on the person."
+        rel, created = decisions.ask(memory_path, question=question or "", options=options or [],
+                                     recommend=recommend, why=why, expires_in_hours=expires_in_hours,
+                                     asked_by=asked_by)
+        if created:
+            agent_commits.commit_write(memory_path, subject="Decision asked",
+                                       lines=[f"{rel}: created (trigger: {ctx.trigger})"], paths=[rel],
+                                       author=ctx.author, session=ctx.session_id or None)
+    except decisions.DecisionError as exc:
+        return Reply(str(exc), code="invalid_arguments")
+    item = rel.rsplit("/", 1)[-1].removesuffix(".md")
+    if not created:
+        return f"Already asked: `{item}` still waits on the person."
+    read = ("Read the answer with cicada_check_nudges(mode=\"decisions\")"
+            if ctx.available is None or "cicada_check_nudges" in ctx.available else "Its answer is listed with the decisions")
+    return (f"Asked: `{item}` waits on the person in the app and on every agent they talk to. {read}; if you go ahead "
+            f"without it, close it with cicada_ask_decision(close=\"{item}\", outcome=\"went_ahead\").")
 
 
 ASK_NEEDS_TOPIC = ("Pass `topic` with the person's own words this turn: mode=\"ask\" returns only questions about "

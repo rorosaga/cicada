@@ -102,8 +102,9 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           "mode=\"ask\" with `topic` (the person's own words this turn) returns only questions about what they "
           "are talking about now — ask one only if it fits, in your own words; mode=\"list\" (default) lists "
           "everything, for when the person asks what is in their inbox.",
-          {"mode": {"type": "string", "enum": ["ask", "list"],
+          {"mode": {"type": "string", "enum": ["ask", "decisions", "list"],
                     "description": "\"ask\": only questions about what the person is talking about now. "
+                                   "\"decisions\": agents' decisions waiting on the person. "
                                    "\"list\" (default): every question."},
            "topic": {"type": "string", "description": "With mode=\"ask\": the person's own words this turn. "
                                                       "With \"list\": an optional word filter."},
@@ -541,11 +542,19 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           "answer (nothing is written). Only with an answer the person actually gave.",
           {"id": {"type": "string", "description": "The question id, for example 'inbox-001'."},
            "option_key": {"type": "string", "description": "The key of the option the person chose."},
+           "answer": {"type": "string", "description": "Decisions only: their answer in their words."},
            "defer": {"type": "boolean", "description": "Ask again later."},
            "remind_days": {"type": "integer", "description": "With defer: days until asked again."},
            "skip": {"type": "boolean", "description": "Unanswered: nothing is written."},
            "reject": {"type": "boolean", "description": "For a possible duplicate: they are different."}},
           ("id",), read_only=False),
+    _tool("cicada_ask_decision",
+          "Put a decision to the person: a question, its options and the one you recommend. It waits for them in the app and on every agent they talk to, and expires (3 days unless you set fewer hours). Its answer is listed with the decisions. If you go ahead without it, close it: close=<id>, outcome=went_ahead or withdrawn.",
+          {"question": dict(_STRING), "options": {"type": "array", "items": dict(_STRING)},
+           "recommend": {"type": "string", "description": "The option you recommend."}, "why": dict(_STRING),
+           "expires_in_hours": {"type": "number"}, "close": {"type": "string", "description": "An id you asked."},
+           "outcome": {"type": "string", "enum": ["went_ahead", "withdrawn"]}},
+          read_only=False),
     _tool("cicada_ask",
           "Ask Cicada a direct question about the person. It answers from memory with citations and says what "
           "it doesn't know. It uses the person's own AI plan, so it is limited each day.",

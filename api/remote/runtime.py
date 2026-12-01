@@ -265,8 +265,11 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, str(a.get("item_id") or ""), str(a.get("source") or ""), str(a.get("outcome") or ""),
         a.get("option_key"), a.get("proposed_value"), a.get("quotes"), a.get("summary"), a.get("via")),
     "cicada_resolve_inbox": lambda c, a: mcp_tools.resolve_inbox(
-        c, str(a.get("id") or ""), a.get("option_key"), None, bool(a.get("defer", False)), a.get("remind_days"),
+        c, str(a.get("id") or ""), a.get("option_key"), a.get("answer"), bool(a.get("defer", False)), a.get("remind_days"),
         skip=bool(a.get("skip", False)), reject=bool(a.get("reject", False))),
+    "cicada_ask_decision": lambda c, a: mcp_tools.ask_decision(
+        c, a.get("question"), a.get("options"), a.get("recommend"), a.get("why"), a.get("expires_in_hours"),
+        a.get("close"), a.get("outcome")),
     "cicada_ask": lambda c, a: mcp_tools.ask(c, str(a.get("query") or ""), _ask_top_k(a.get("top_k"))),
 }
 

@@ -93,6 +93,20 @@
       "disposition": "fresh_frontmatter_untracked"
     }
   ],
+  "services/decisions.py": [
+    {
+      "function": "ask",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "_record",
+      "method": "write",
+      "frontmatter": "{**fm, 'status': 'closed', 'outcome': outcome, **extra}",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/claim_expiry.py": [
     {
       "function": "expire",

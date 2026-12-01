@@ -66,7 +66,9 @@ def test_nothing_a_connection_is_told_names_a_tool_it_lacks(scopes):
 def test_the_schemas_hold_the_remote_rails():
     claim = remote_tools.REMOTE_TOOLS["cicada_write_claim"]["inputSchema"]["properties"]
     assert claim["observer"]["enum"] == ["agent", "external"]
-    assert "answer" not in remote_tools.REMOTE_TOOLS["cicada_resolve_inbox"]["inputSchema"]["properties"]
+    # Owner 2026-12-01: free words only for an agent's open decision, kept as the app's relayed account (`decisions`).
+    remote_answer = remote_tools.REMOTE_TOOLS["cicada_resolve_inbox"]["inputSchema"]["properties"].get("answer")
+    assert remote_answer is None or remote_answer["description"].startswith("Decisions only")
     for name, d in remote_tools.REMOTE_TOOLS.items():
         props = d["inputSchema"]["properties"]
         assert ("conversation" in props) == (name != "cicada_handshake"), name

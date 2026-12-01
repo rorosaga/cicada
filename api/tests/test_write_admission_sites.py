@@ -547,6 +547,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # G251: the chats Cicada follows on the person's yes — the follow state and the ticks, committed as the person's.
     # G252: the person removes clones Cicada keeps for agents, in its own folder outside every bank.
     "DELETE /sources/github/clones": (OUTSIDE, None),
+    # Owner 2026-12-01: an open decision asked or closed from a local process, committed alone, 409 while Sleep reads.
+    "POST /decisions": (ADMITTED, None),
+    "POST /decisions/{item_id}/close": (ADMITTED, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),
@@ -782,6 +785,8 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_export_requests": (OUTSIDE, None),
     # G251: one chat-follow question in the inbox and the follow state, committed alone, in one hold.
     "cicada_follow_chat": (ADMITTED, "follow_chat"),
+    # Owner 2026-12-01: one decision question in the inbox (or its close), committed alone, in one hold.
+    "cicada_ask_decision": (ADMITTED, "ask_decision"),
     # G252: reads the person's GitHub; writes only its access log outside every bank (and a renewed token, the backend's).
     "cicada_github": (OUTSIDE, None),
     **{t: (NONE, None) for t in (

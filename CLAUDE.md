@@ -423,9 +423,9 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   ledger; the hook's injection, Sleep and Cicada's own spawns never count. A fact said
   long ago scores lower (age from when it was said, never `last_referenced`; merges and name questions never fade, but what came up lately lifts); the owner's page never dilutes its facts; at most one question of a type in a row; every queue uses this one order, never the stored priority (a gate test)
   (`features.md`, "The order is the expected change in what gets read"; `storage.md`, "Page-read counter").
-- **Questions come up naturally (2026-10-14):** an inbox question reaches a conversation only when it is about
-  that question's subject (`inbox_ask_gate`), in the agent's own words; an answer the person already gave is recorded
-  with their words as evidence, never guessed; the whole inbox only on request (`mcp.md`).
+- **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words;
+  an answer only with the person's words as evidence, never guessed; the whole inbox on request (`mcp.md`).
+  **Ruling 91:** agents' decisions (G253) lead and expire; only they badge; any door answers.
 - **The CLI (G180, ruling 21)** is a second door onto the same bodies: in-process from one bootstrap that reads no
   `.env` (`--bank` asserts, never selects), names from one
   tested CLI↔MCP table (`cli_map`), one JSON envelope (`mcp.md`). **Ruling 21a (owner,

@@ -3036,6 +3036,9 @@ class InboxKind(str, Enum):
     # G251: read the person's chat with someone while it's relevant? One per (source, page), the person's alone, in the
     # app (`chat_follow`): `yes` | `not_now` | `never`.
     chat_follow = "chat_follow"
+    # Owner 2026-12-01: an agent's question to the person with options, a recommendation and an expiry (`decisions`),
+    # served above every other question; answered in the app or relayed by any connected agent.
+    decision = "decision"
 
 
 class RequiredInput(str, Enum):
@@ -3360,6 +3363,8 @@ class InboxItem(CamelModel):
     # derived at read from what the question itself stamped (`question_origin`), never stored. `{step, how, by, agent}`;
     # the day is `created_date`. Null when the record says nothing: the card then says only when. Additive.
     asked_by: Optional[dict] = None
+    # Owner 2026-12-01: a `decision` item's own record (`decisions.wire`): the asker, why, when it ends, its state.
+    decision: Optional[dict] = None
     # Ruling 83 (2026-11-26): a which-one question about one conversation of a held name names it — the conversations a pick files
     # (`which_one_file.scope_episodes`); the card shows that conversation's turn. Additive: null on every other question.
     scope_episodes: Optional[list[str]] = None
