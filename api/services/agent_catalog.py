@@ -111,8 +111,6 @@ class Umbrella:
                 "later": list(self.later)}
 
 
-_REST_NOTE = ("It cannot add an MCP server, so it reaches Cicada through the HTTP API with a token you give it.")
-
 UMBRELLAS: tuple[Umbrella, ...] = (
     Umbrella("anthropic", "Anthropic", "claude", 1, ways=(
         Way("claude-code", "Claude Code", ("stdio", "hooks", "remote"), clients=("claude-code", "claude code"),
@@ -168,12 +166,13 @@ UMBRELLAS: tuple[Umbrella, ...] = (
     ), intelligence=(
         Intelligence("byok-xai", "xAI API key", "key"),
     ), later=("Use my Grok plan (Grok Build), beta",)),
-    # Meta's agent is Muse ("Muse from Meta", 2026-09-08). Its connector list is Meta's own; for anything else it
-    # writes and saves its own client from a link and a token, on a machine in Meta's cloud.
+    # Meta's agent is Muse ("Muse from Meta", 2026-09-08). It has no MCP settings screen: asked in chat, it builds and
+    # saves its own integration from an MCP link or API docs and a token, on a machine in Meta's cloud (checked
+    # 2026-12-01, parallel.ai's integration guide of 2026-09-14; Meta's own help page is cookie-walled).
     Umbrella("meta", "Muse", "muse", 3, ways=(
-        Way("muse", "Muse", ("rest", "remote"), tier=3, clients=("muse",),
-            note="Muse builds its own connector from a link and a token; it runs in Meta's cloud, so it needs "
-                 "Cicada reachable from the internet."),
+        Way("muse", "Muse", ("remote", "rest"), tier=3, clients=("muse",),
+            note="Ask Muse to add Cicada from a link and a token. It runs in Meta's cloud, so Cicada must be "
+                 "reachable from the internet."),
     )),
     Umbrella("cursor", "Cursor", "cursor", 1, ways=(
         Way("cursor", "Cursor", ("stdio", "hooks", "remote"), clients=("cursor",), setup=("cursor",),
@@ -194,9 +193,14 @@ UMBRELLAS: tuple[Umbrella, ...] = (
     )),
     # The id stays ``vscode`` (a wire value: live sightings, the G135 connector app); the product is GitHub Copilot,
     # in VS Code's agent mode or the Copilot CLI (owner, 2026-10-26).
+    # Both add MCP servers (VS Code: "MCP: Add Server"; the CLI: ``copilot mcp add``, ``~/.copilot/mcp-config.json``),
+    # checked 2026-12-01 at code.visualstudio.com/docs/copilot/customization/mcp-servers and docs.github.com's
+    # copilot-cli add-mcp-servers page. The CLI's ``agentStop`` hook exists, but Cicada installs none, so nothing
+    # is captured yet.
     Umbrella("vscode", "GitHub Copilot", "copilot", 2, ways=(
         Way("vscode", "GitHub Copilot", ("stdio", "remote"), tier=2,
-            clients=("copilot", "visual studio code", "vscode"), setup=("other",), remote_app="vscode"),
+            clients=("copilot", "visual studio code", "vscode"), setup=("other",), remote_app="vscode",
+            note="VS Code's agent mode and the Copilot CLI add Cicada as an MCP server."),
     )),
     Umbrella("zed", "Zed", "zed", 2, ways=(Way("zed", "Zed", ("stdio", "remote"), tier=2, clients=("zed",),
                                                 setup=("other",)),)),
@@ -208,14 +212,21 @@ UMBRELLAS: tuple[Umbrella, ...] = (
             note="Devin Desktop and the Devin CLI add Cicada as a local MCP server; cloud Devin needs Cicada "
                  "reachable from the internet."),
     )),
-    Umbrella("warp", "Warp", "warp", 2, ways=(Way("warp", "Warp", ("stdio",), tier=2, clients=("warp",),
-                                                  setup=("other",)),)),
+    # Warp's agent takes local and remote MCP servers (docs.warp.dev/agents/capabilities/mcp, checked 2026-12-01) and
+    # documents no hooks of its own; Claude Code or Codex run inside Warp keep their own hooks.
+    Umbrella("warp", "Warp", "warp", 2, ways=(Way("warp", "Warp", ("stdio", "remote"), tier=2, clients=("warp",),
+                                                  setup=("other",),
+                                                  note="Agents you run inside Warp, like Claude Code, connect on "
+                                                       "their own."),)),
     Umbrella("amp", "Amp", "amp", 2, ways=(Way("amp", "Amp", ("stdio", "remote"), tier=2, clients=("amp",),
                                                setup=("other",)),)),
+    # Instinct (2026-12-01): an invite-only agent you text. It documents no MCP server, connector or API, and the owner
+    # confirms it gives no MCP access yet (docs.bland.ai/integrations/mcp/instinct: "Instinct's public site does not
+    # document custom MCP servers, arbitrary authenticated API requests, or storage for API credentials"). So its one
+    # way in is the Messages chat the person ticks — never a token or a connect step.
     Umbrella("instinct", "Instinct", "instinct", 3, ways=(
-        Way("instinct", "Instinct", ("messages", "rest"), tier=3,
-            note="You text it, so Cicada reads it from the Messages chats you tick; it can also use the HTTP API. "
-                 + _REST_NOTE),
+        Way("instinct", "Instinct", ("messages",), tier=3,
+            note="Read from the chats you tick. It has no way to connect yet."),
     )),
     # G228 (2026-10-29): T3 Code is a host, not a harness — it drives the Claude Code, Codex and Cursor installed on
     # this machine with their own settings (checked in its source, commit 3748c5c2), so Cicada's hooks, MCP server and

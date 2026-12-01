@@ -57,26 +57,26 @@ struct AgentsSidebarPage: View {
             }
     }
 
+    /// 2026-12-01 (owner: "keep the UI minimal"): two groups, each named once — what is connected now, then every other
+    /// agent the table names — so no row repeats "Not connected" and a stale sighting never reads as Connected.
     private func list(narrow: Bool) -> some View {
-        ScrollView {
+        let now = Date()
+        let sources = store.sourcesOverview.value ?? []
+        let groups = AgentSummary.groups(umbrellas, live: live, sources: sources, now: now)
+        return ScrollView {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(umbrellas.enumerated()), id: \.element.id) { index, umbrella in
-                        if index > 0 { SettingsDivider() }
-                        let summary = AgentSummary.of(umbrella, live: live, sources: store.sourcesOverview.value ?? [])
-                        Button { selected = umbrella.id } label: {
-                            ConnectionLine(logo: umbrella.logo, name: umbrella.label, systemFallback: "sparkles",
-                                           detail: summary.line(now: Date()),
-                                           status: (summary.presence().word, summary.presence().on),
-                                           detailLines: 1, statusBelowName: narrow) { EmptyView() }
-                                .background(selected == umbrella.id ? CicadaTheme.bgSelected : Color.clear)
-                                .contentShape(Rectangle())
+                ForEach(groups, id: \.title) { group in
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                        SectionLabel(group.title).padding(.horizontal, CicadaTheme.spacingXS)
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(group.rows.enumerated()), id: \.element.umbrella.id) { index, row in
+                                if index > 0 { SettingsDivider() }
+                                umbrellaRow(row.umbrella, line: row.summary.line(now: now))
+                            }
                         }
-                        .buttonStyle(.cicadaPlain)
-                        .accessibilityAddTraits(selected == umbrella.id ? [.isSelected] : [])
+                        .settingsCardSurface()
                     }
                 }
-                .settingsCardSurface()
                 if !tokens.isEmpty {
                     VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                         SectionLabel(Copy.AgentsPage.tokens).padding(.horizontal, CicadaTheme.spacingXS)
@@ -119,6 +119,17 @@ struct AgentsSidebarPage: View {
         }
     }
 
+    private func umbrellaRow(_ umbrella: ProviderUmbrella, line: String) -> some View {
+        Button { selected = umbrella.id } label: {
+            ConnectionLine(logo: umbrella.logo, name: umbrella.label, systemFallback: "sparkles",
+                           detail: line.isEmpty ? nil : line, detailLines: 1) { EmptyView() }
+                .background(selected == umbrella.id ? CicadaTheme.bgSelected : Color.clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .accessibilityAddTraits(selected == umbrella.id ? [.isSelected] : [])
+    }
+
     private func pollLive() async {
         while !Task.isCancelled {
             if let answer = try? await APIClient.shared.fetchAgentLive() { live = answer.agents }
@@ -134,34 +145,76 @@ struct AgentsSidebarPage: View {
 /// What one umbrella's row says, pure (tested): any of its ways connected, the latest sighting, where it was seen,
 /// and how many conversations its harnesses brought in.
 struct AgentSummary: Equatable {
+    /// The backend's own word: configured or seen at any time (`/agents/live`'s `connected`).
     var connected = false
+    /// Its own config names Cicada right now (`/agents/live`'s `configured`).
+    var configured = false
+    /// The latest evidence it reached Cicada: a sighting, or a conversation it brought in.
     var lastSeen: Date?
     var via: String?
     var conversations = 0
     var connects: [String] = []
+
+    /// How long a sighting alone keeps an agent Connected (2026-12-01: T3 Code's month-old hook sighting and an
+    /// unnamed client read Connected forever). Past it the row says when it was last seen, under Not connected.
+    static let currentFor: TimeInterval = 30 * 86_400
 
     static func of(_ umbrella: ProviderUmbrella, live: [AgentLiveRow], sources: [SourceOverview]) -> AgentSummary {
         let ids = Set(umbrella.ways.map(\.id))
         let rows = live.filter { ids.contains($0.id) }
         var out = AgentSummary()
         out.connected = rows.contains { $0.connected }
-        let seen = rows.compactMap { row in row.lastSeenAt.flatMap(ISODate.parse).map { (row, $0) } }
-            .max { $0.1 < $1.1 }
+        out.configured = rows.contains { $0.configured }
+        // "Another agent" is no one in particular: a bare `initialize` from an unnamed client (a probe, a wiring check)
+        // is no connection, so only a tool call — an agent asking Cicada something — counts as its sighting.
+        let seen = rows.compactMap { row in
+            (row.id == AgentSummary.otherId ? row.lastCalledAt : row.lastSeenAt).flatMap(ISODate.parse).map { (row, $0) }
+        }.max { $0.1 < $1.1 }
         out.lastSeen = seen?.1
         out.via = seen?.0.via
-        out.conversations = sources.filter { source in
+        let mine = sources.filter { source in
             ids.contains(source.harness ?? "") || ids.contains(source.id) || !ids.isDisjoint(with: source.origins)
-        }.reduce(0) { $0 + $1.conversations }
+        }
+        out.conversations = mine.reduce(0) { $0 + $1.conversations }
+        if let captured = mine.compactMap({ $0.lastActivityAt.flatMap(ISODate.parse) }).max(),
+           captured > (out.lastSeen ?? .distantPast) {
+            out.lastSeen = captured
+        }
         var connects: [String] = []
         for way in umbrella.ways { for c in way.connects where !connects.contains(c) { connects.append(c) } }
         out.connects = connects
         return out
     }
 
-    /// Connected (green) when seen just now, configured, with conversations, or seen before (the line says when); else
-    /// Not connected.
+    static let otherId = "other"
+
+    /// Connected only on current evidence: seen in the last few minutes, its config naming Cicada, or a sighting or
+    /// captured conversation in the last `currentFor`. A month-old sighting or a past import is not a connection
+    /// (owner 2026-12-01: "fix Connected states that aren't real"); the line still says when it was last seen.
     func presence(now: Date = Date()) -> Copy.Presence {
-        Copy.Presence.of(seen: lastSeen, configured: connected, conversations: conversations, now: now)
+        if let lastSeen, now.timeIntervalSince(lastSeen) <= Copy.Presence.recentSeconds { return .connected }
+        if configured { return .idle }
+        if let lastSeen, now.timeIntervalSince(lastSeen) <= Self.currentFor { return .idle }
+        return .notConnected
+    }
+
+    struct Group: Equatable {
+        struct Row: Equatable {
+            let umbrella: ProviderUmbrella
+            let summary: AgentSummary
+        }
+        let title: String
+        let rows: [Row]
+    }
+
+    /// The list's two groups, in the table's order: Connected, then every other agent. An empty group is not drawn.
+    static func groups(_ umbrellas: [ProviderUmbrella], live: [AgentLiveRow], sources: [SourceOverview],
+                       now: Date) -> [Group] {
+        let rows = umbrellas.map { Group.Row(umbrella: $0, summary: of($0, live: live, sources: sources)) }
+        let on = rows.filter { $0.summary.presence(now: now).on }
+        let off = rows.filter { !$0.summary.presence(now: now).on }
+        return [Group(title: Copy.Status.connected, rows: on), Group(title: Copy.Status.notConnected, rows: off)]
+            .filter { !$0.rows.isEmpty }
     }
 
     /// "on this machine · 3 min ago · 12 conversations", or "… · last seen Oct 21 · …" — each part only when known.

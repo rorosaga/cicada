@@ -69,6 +69,30 @@ final class ConnectionModelTests: XCTestCase {
                                        sources: []).connected, "another umbrella's sighting is not this one's")
     }
 
+    /// 2026-12-01: "Another agent" is nobody in particular, so only a tool call is its sighting (a bare `initialize`
+    /// from an unnamed client lit it for every Claude Desktop launch); the list draws Connected first, then the rest,
+    /// each group named once.
+    func testTheListGroupsConnectedAgentsFirstAndAnUnnamedInitializeIsNoConnection() {
+        let now = Date()
+        let iso = ISO8601DateFormatter()
+        let other = ProviderUmbrella(id: "other", label: "Another agent", logo: nil,
+                                     ways: [ProviderWay(id: "other", label: "Another agent", connects: ["stdio"])])
+        let anthropic = ProviderUmbrella(id: "anthropic", label: "Anthropic", logo: "claude",
+                                         ways: [ProviderWay(id: "claude-code", label: "Claude Code", connects: ["stdio"])])
+        let instinct = ProviderUmbrella(id: "instinct", label: "Instinct", logo: "instinct",
+                                        ways: [ProviderWay(id: "instinct", label: "Instinct", connects: ["messages"])])
+        let live = [AgentLiveRow(id: "claude-code", connected: true, lastSeenAt: iso.string(from: now), via: "mcp"),
+                    AgentLiveRow(id: "other", connected: true, lastSeenAt: iso.string(from: now.addingTimeInterval(-3_600)),
+                                 via: "mcp", lastCalledAt: iso.string(from: now.addingTimeInterval(-60 * 86_400)))]
+        XCTAssertEqual(AgentSummary.of(other, live: live, sources: []).presence(now: now), .notConnected)
+        let groups = AgentSummary.groups([anthropic, other, instinct], live: live, sources: [], now: now)
+        XCTAssertEqual(groups.map(\.title), ["Connected", "Not connected"])
+        XCTAssertEqual(groups[0].rows.map(\.umbrella.id), ["anthropic"])
+        XCTAssertEqual(groups[1].rows.map(\.umbrella.id), ["other", "instinct"], "the table's order")
+        XCTAssertEqual(AgentSummary.groups([instinct], live: [], sources: [], now: now).map(\.title), ["Not connected"],
+                       "an empty group is not drawn")
+    }
+
     /// Ruling 39 (2026-10-24): one way, two products. The Products list names the Mac app Claude Desktop with how it
     /// connects here, and the connector and export claude.ai — never the connector after the Mac app.
     func testAWayThatIsTwoProductsListsEachByItsOwnName() throws {
@@ -170,16 +194,28 @@ final class ConnectionModelTests: XCTestCase {
             XCTAssertFalse(["Set up", "Not set up", "Found"].contains(presence.word), presence.word)
             XCTAssertEqual(presence.on, presence.word == "Connected", "the dot and the word agree: \(presence)")
         }
+        // 2026-12-01: an agent is Connected only on current evidence — a month-old sighting is not a connection.
         let longAgo = AgentSummary(connected: true, lastSeen: now.addingTimeInterval(-40 * 86_400), via: "mcp")
-        XCTAssertTrue(longAgo.presence(now: now).on, "a long silence greys nothing")
-        XCTAssertTrue(longAgo.line(now: now).contains("last seen "), "it is said in the line instead")
+        XCTAssertEqual(longAgo.presence(now: now), .notConnected, "a stale sighting is not Connected")
+        XCTAssertTrue(longAgo.line(now: now).contains("last seen "), "the line still says when it was seen")
+        let lastWeek = AgentSummary(connected: true, lastSeen: now.addingTimeInterval(-7 * 86_400), via: "mcp")
+        XCTAssertEqual(lastWeek.presence(now: now), .idle)
+        let configured = AgentSummary(connected: true, configured: true, lastSeen: now.addingTimeInterval(-90 * 86_400))
+        XCTAssertEqual(configured.presence(now: now), .idle, "its own config naming Cicada is current evidence")
 
         let umbrella = ProviderUmbrella(id: "anthropic", label: "Anthropic", logo: "claude",
                                         ways: [ProviderWay(id: "claude-code", label: "Claude Code", connects: ["stdio"])])
         let source = try? JSONDecoder().decode(SourceOverview.self, from: Data(
             #"{"id":"harness:claude-code","label":"Claude Code","kind":"agent","mark":"claude-code","conversations":14,"episodes":14,"entities":0,"items":0,"connected":true,"actions":[],"origins":[],"harness":"claude-code","activity":{},"intent":"captured"}"#.utf8))
         if let source {
-            XCTAssertEqual(AgentSummary.of(umbrella, live: [], sources: [source]).presence(now: now), .idle)
+            XCTAssertEqual(AgentSummary.of(umbrella, live: [], sources: [source]).presence(now: now), .notConnected,
+                           "conversations alone, with no date, are no current connection")
+        }
+        let recent = try? JSONDecoder().decode(SourceOverview.self, from: Data(
+            #"{"id":"harness:claude-code","label":"Claude Code","kind":"agent","mark":"claude-code","conversations":14,"episodes":14,"entities":0,"items":0,"connected":true,"actions":[],"origins":[],"harness":"claude-code","activity":{},"intent":"captured","lastActivityAt":"\#(ISO8601DateFormatter().string(from: now.addingTimeInterval(-3_600)))"}"#.utf8))
+        if let recent {
+            XCTAssertEqual(AgentSummary.of(umbrella, live: [], sources: [recent]).presence(now: now), .idle,
+                           "a conversation captured in the last hour is current evidence")
         }
         XCTAssertEqual(AgentSummary.of(umbrella, live: [], sources: []).presence(now: now), .notConnected)
 

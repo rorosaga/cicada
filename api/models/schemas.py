@@ -5318,13 +5318,15 @@ class AgentLiveRow(CamelModel):
     ``config`` (its own MCP config names Cicada, not seen yet); null while not
     connected. ``last_seen_at`` is the latest sighting, even while disconnected.
     ``last_called_at`` (onboarding v3, additive) is the latest tool call — the agent asking Cicada something, never
-    a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``)."""
+    a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``). ``configured`` (additive,
+    2026-12-01) is whether its own config names Cicada right now, apart from any sighting."""
 
     id: str
     connected: bool = False
     last_seen_at: Optional[str] = None
     via: Optional[Literal["mcp", "remote", "config"]] = None
     last_called_at: Optional[str] = None
+    configured: bool = False
 
 
 class AgentLiveResponse(CamelModel):
