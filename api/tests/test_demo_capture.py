@@ -273,6 +273,8 @@ WRITES = {
     # Ruling 32 (#359): an app with no hook relays each turn — capture, so a demo bank refuses it like every other.
     "cicada_capture_turns": lambda ctx: relay_capture.capture_turns(ctx, "Decided alpha-project ships Friday.",
                                                                      app="claude"),
+    # G253 (ruling 92): an agent's decision is the person's real inbox, never a demo's.
+    "cicada_ask_decision": lambda ctx: mcp_tools.ask_decision(ctx, "Ship alpha-project on Friday?", ["Yes", "No"]),
 }
 
 
