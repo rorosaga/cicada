@@ -119,6 +119,7 @@ final class SourceConnectTests: XCTestCase {
         XCTAssertEqual(try plan("hex"), .needsChoice(.folder))
         XCTAssertEqual(try plan("meeting-folders"), .needsChoice(.folder))
         XCTAssertEqual(try plan("linear"), .needsChoice(.signIn))
+        XCTAssertEqual(try plan("clickup"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("notion"), .needsChoice(.signIn))
         XCTAssertEqual(try plan("rss"), .needsChoice(.feedAddress))
         XCTAssertEqual(try plan(GoogleBooksKeyModel.id), .needsChoice(.key))

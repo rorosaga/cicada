@@ -81,6 +81,8 @@ enum SourceDisplayName {
         // ROR-115.
         "linear": "Linear",
         "linear-api": "Linear",
+        "clickup": "ClickUp",
+        "clickup-api": "ClickUp",
         // G230.
         "github": "GitHub",
         // G32 (`source_overview.CATALOG`'s rows).
