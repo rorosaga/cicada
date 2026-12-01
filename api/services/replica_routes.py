@@ -112,6 +112,8 @@ ROUTES: dict[str, str] = {
     "POST /embeddings/install": LOCAL,
     "DELETE /skills/drafts/{name}": LOCAL,
     "DELETE /skills/{name}": LOCAL,
+    "POST /skills/{name}/archive": LOCAL,
+    "POST /skills/archived/restore": LOCAL,
     "POST /skills/check": LOCAL,
     "POST /skills/drafts/{name}/publish": LOCAL,
     "POST /skills/install": LOCAL,

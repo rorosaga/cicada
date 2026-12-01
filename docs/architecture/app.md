@@ -2098,35 +2098,32 @@ tracked way after the eleven pills; `GET /devices/status` names each machine by 
 `queue`; an `agent_request` inbox item carries `request.notification` for a Mac notification; key cards carry `keyHint`,
 `keyStore`, `verifiedAt`, `termsNote`, and a 503 from `PUT …/key` means offer "Save without checking" (`api.md`).
 
-**The Skills page (owner 2026-10-15, third take).** At ⌘4 since ⌘ map A (2026-10-16). **Its top row is every other
-page's (owner 2026-10-20):** the tabs Installed · Discover · Drafts sit in the eyebrow row, then Check for updates and a
-labelled *Add a skill* (`PageAddButton`, DR-75, ⌘N) that opens the Add sheet empty — the header's add field is gone. `SkillsPage` over `SkillsPageModel` (in memory, not a Store domain; `SkillsAPI`, faked in `SkillsPageTests`)
-shows `GET /skills` as **one plain table** — Skill (the name and one muted line), Agents, Status — with no pictures.
-The Agents cell is one pull-down ("Claude Code, Codex +1 ▾", `SkillAgentWords`) listing every agent installed on this
-Mac: tick to turn the skill on for it, untick to turn it off; an agent that reads another's folder shows a hollow tick
-and "through Claude Code"; agents not installed are hidden. Status is one quiet word from the backend's `status`:
-"Up to date" with a dot, "Local", "⚠ Refresh" (a tool skill's text older than its tool), or an **Update** chip whose
-popover (`SkillChangesPopover`) lists what changed ("0.1.13 → 0.2.0", each commit or release) and holds the one Update.
-Selecting a row opens the skill on the shared progressive columns (round 2 of the consistency pass, 2026-10-20, like
-Sources and Projects): the table narrows to the triage list (`SkillListRow`, two-line rows; titles only beside the
-Reader) and `SkillDetailColumn` takes the rest, its words held to the focus card's measure; the Reader is the third
-column (`AppTab.hostsOwnReader`), DR-27 hides the list first ("‹ N skills"), ↑/↓ move the open skill, ⏎ steps in, Esc
-closes the rightmost. The detail is headed by the shared `DetailHeader` (2026-10-20): the repo link, versions, the install day in words, the Mac permissions in words
-labelled "Checked for Cicada" with a line that an agent in another app may differ, an instructions excerpt, Remove…).
-A first read shows `ListSkeleton`; a failed one `ListErrorCard` with Retry. The header has the add field ("Add from GitHub, or paste npx skills add…", ⌘N), which
-opens `AddSkillSheet` (the SKILL.md, the files with scripts called out, the commit; Install installs exactly that); an
-agent's request is one line above the table; tabs Installed · Discover (the catalog) · Drafts (agents' drafts and what
-Sleep noticed). The page opening re-checks for updates only past an hour.
-**Plugins, kinds and weight (G201 slice (a), TODO ruling 35, 2026-10-22).** The table gains a **Kind** column: one quiet
-word — *About you*, *Generic*, *Not sure* — on a `TextButton` pull-down (`SkillKindMenu`, the Agents cell's pattern,
-DR-40) whose choice goes to `PUT /skills/kinds`; "your choice" marks one the person set. Drafts and *Noticed by Sleep*
-rows carry the same menu. Under the table, **Plugins** (`SkillPluginsGroup`, `SectionLabel` DR-20/DR-47, one line under
-it saying plugins are turned on and off in Claude Code) lists each Claude Code plugin read-only on the table's columns —
-its name and "v1.2.0 · marketplace", the agent, and *On* / *Off* / *Per project* — then its skills indented, each with
-its kind and "you run it" for a skill only the person starts; nothing there toggles. Above the table one meta line gives
-the weight ("Loaded every session: Claude Code 14 skills, about 1,200 tokens · …", `SkillPluginWords.weight`), its
-basis on hover — DR-59's dated exception for an estimated token count (ruling 35 §6). Plugin rows are not selectable and
-show only in the full-width table. Tests: `SkillsPageTests` (decode, words, a kind flip sends the row's key).
+**The Skills page (owner 2026-12-01, fourth take: "actual good design and easy management of skills").** At ⌘4.
+`SkillsPage` over `SkillsPageModel` (in memory, not a Store domain; `SkillsAPI`, faked in `SkillsPageTests`). The top
+row: *Installed* and, once anything is archived, *Archived* (`TextTabs`), Check for updates, and *Add a skill*
+(`PageAddButton`, DR-75, ⌘N). **Installed is one list ordered by real use** (`skill_usage`, `api.md`): the skills agents
+loaded in the last 30 days, the most loaded on top, then a *Not used lately* `SectionLabel` over the rest, their names
+in `textSecondary` — no counter or badge anywhere. A row is the name and one muted line, **the agents that have it as
+their own overlapping marks** (`AgentMarkStack` over the Agents page's `AgentMark`, DR-52; an agent reading it from
+another agent's folder is drawn fainter; the names are the hover and the accessibility label), and a status that
+speaks only when there is something to do: an Update chip (its popover, `SkillChangesPopover`, lists what changed and
+holds the one Update), ⚠ Refresh, "Updating…" while its job runs, "Updated" once it has. Clicking the marks opens one
+switch per agent (`SkillAgentSwitches`). There is no Kind column and no weight line (the backend still serves both).
+An agent's drafts wait on top under *From your agents* (Publish, Discard; a click reads the draft). Claude Code's
+plugins fold under the list, read-only (`SkillPluginsGroup`, closed by default). Selecting a row opens the skill on the
+shared progressive columns (the list narrows to `SkillListRow`, the same break kept; DR-27 hides it first; ↑/↓, ⏎,
+Esc): `SkillDetailColumn` — `DetailHeader`, one meta line (the source link, the version, "Last used yesterday"), the
+actions (Update or Refresh instructions when there is one, Show in Finder when the folder is on this Mac, Archive… with
+a confirmation that says Restore puts every copy back), *Agents* with a switch each, the Mac permissions line when a
+tool reports one, then **the whole SKILL.md drawn by the app's one markdown renderer** (`MarkdownBody`, which since
+2026-12-01 draws through the entity page's `WikiPageView`, so every surface's markdown looks the same). *Archived*
+lists archived skills with the day and Restore. **Add a skill** opens `AddSkillSheet`: the address field, and under it
+a short **Suggested** list (`SkillSuggestions.curated`: at most five, one-click installs first, Cicada's own last; each
+with its mark) — the old Discover tab; the preview renders its SKILL.md with the same renderer. *Noticed by Sleep*
+habits are no longer on this page (they are not skills until G112 compiles one). A first read shows `ListSkeleton`; a
+failed one `ListErrorCard` with Retry. The page opening re-checks for updates only past an hour. Tests:
+`SkillsPageTests` (decode, use groups, archive/restore, the detail's words, suggestions, an update that says Updated);
+an env-gated render writes the list and the detail, light and dark (`CICADA_SKILLS_SNAPSHOTS=<dir>`).
 
 **the Skills page (G138).** A reviewed catalog (`api/data/recommended_skills.json`: source,
 licence, the reviewed commit and SKILL.md hash, needs, agents, a terms note, the Cicada tool it
@@ -2137,9 +2134,9 @@ Claude Code plugin ids, never an agent's config. Since the Skills page (2026-10-
 writes no skill folder**: `SkillInstaller` and its consent sheet are gone, Cicada's own `cicada`,
 `cicada-librarian` and `linkedin-people` rows and a skill's detail hand off to the page (`AppRouter.routeToSkills`), and every install is the
 backend's `skill_store` (`api.md`, "Skills"). **hoff** (2026-10-29, G220), the show-me cursor, ships as a catalog
-suggestion at rank 13 (Discover, "Show me on screen"): copied at its reviewed commit with every file hashed and without
+suggestion at rank 13 (Add a skill's Suggested, "Show me on screen"): copied at its reviewed commit with every file hashed and without
 hoff's own hooks; its row says what that loses and that Accessibility and Screen Recording are macOS's to ask,
-never Cicada's (its `reach` line, which the Discover row shows). No Swift changed for it: the page reads the catalog. Hosted MCP servers and agent-prompt texts stay copy-only. The handshake gains a capability line only for an installed, active bridge
+never Cicada's (its `reach` line). No Swift changed for it: the page reads the catalog. Hosted MCP servers and agent-prompt texts stay copy-only. The handshake gains a capability line only for an installed, active bridge
 whose tool exists: papers (`cicada_save_url`), video (`cicada_record_watch`) and meetings
 (`cicada_save_episode`, one `speaker:<name>:` line per utterance, never `user:`) are active;
 documents stays off until something says who wrote a document (F2-back R-B14).
