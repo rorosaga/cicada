@@ -148,7 +148,8 @@ enum RemoteConnectFlow {
                             action: .approve(approveURL))
             }
             return Step(id: 2, title: words.address, phase: .current,
-                        detail: funnel.allowed == false ? words.askOnce : words.certificate,
+                        detail: funnel.allowed == false ? words.askOnce
+                            : funnel.namePublic == true ? nil : words.certificate,
                         action: .turnOn(command: command))
         case "on":
             if !enabled {

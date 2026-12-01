@@ -40,6 +40,14 @@ final class RemoteConnectFlowTests: XCTestCase {
         XCTAssertEqual(shown[1].detail, Copy.RemoteConnect.certificate)
     }
 
+    /// The Mac's name already has a certificate in use (HTTPS on another port): turning on publishes nothing new, so the
+    /// step says nothing beside its button.
+    func testANameAlreadyOnTheLogIsNotWarnedAbout() {
+        let shown = steps(status(), RemoteFunnel(step: "off", command: command, allowed: true, namePublic: true))
+        XCTAssertEqual(shown[1].action, .turnOn(command: command))
+        XCTAssertNil(shown[1].detail)
+    }
+
     /// Not yet allowed on the tailnet: the same one click, and it says Tailscale will ask once.
     func testNotYetAllowedIsTheSameClick() {
         let shown = steps(status(), RemoteFunnel(step: "off", command: command, allowed: false))
