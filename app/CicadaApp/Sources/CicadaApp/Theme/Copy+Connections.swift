@@ -195,6 +195,21 @@ extension Copy {
         static let anyProgram = "Any program on this Mac can use this browser without asking, so sign in there only to "
             + "the sites agents should reach."
         static let sitesLabel = "Sign in to the sites agents read"
+        static let sitesLabelCarried = "Sites agents read"
+        static let carryTitle = "Use your Chrome sign-ins"
+        static let carryHint = "Copies your sign-ins to these sites from Chrome, so you don't sign in again. Nothing else "
+            + "is copied, and Cicada never reads them."
+        static let allow = "Allow"
+        static let copying = "Copying…"
+        static let carried = "Signed in with your Chrome"
+        static let syncAgain = "Sync again"
+        static let stop = "Stop"
+        static let stopTitle = "Sign agents out of these sites?"
+        static let stopDetail = "The browser for agents forgets the sign-ins it took from your Chrome. Your Chrome stays "
+            + "signed in."
+        static let stopAction = "Sign agents out"
+        static let noChrome = "Chrome's sign-ins weren't found on this Mac"
+        static let chromeUpdated = "Chrome was just updated. Open Chrome once, then try again"
         static let noSites = "No sites yet. Turn on the sites agents may read in Sources, and they show here."
         static let waiting = "Finish in the agent browser"
         static let unchecked = "Cicada can't check this one"
@@ -204,6 +219,7 @@ extension Copy {
             total > 0 && done == total ? (total == 1 ? "Signed in" : "All \(total) signed in") : "\(done) of \(total) signed in"
         }
         static func failed(_ why: String) -> String { why.isEmpty ? "It did not open." : "It did not open: \(why)" }
+        static func carryFailed(_ why: String) -> String { "The sign-ins weren't copied: \(why)." }
     }
 
     enum AgentsPage {

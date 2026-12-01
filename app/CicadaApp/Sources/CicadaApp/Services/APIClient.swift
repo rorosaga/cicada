@@ -5356,6 +5356,12 @@ extension APIClient: IntakeAPI {
         try await put("/agents/browser", body: ["forAgents": on])
     }
 
+    /// G250 — the person's *Allow* to carry their everyday Chrome's sign-ins over (or its withdrawal). Recorded only: the
+    /// app copies them (`AgentBrowserCarry`).
+    func setAgentBrowserCarrySignins(_ on: Bool) async throws -> AgentBrowserStatus {
+        try await put("/agents/browser", body: ["carrySignins": on])
+    }
+
     /// Report a problem (tester readiness, 2026-10-26): the backend's half of the report, plain text, already redacted
     /// (`api/services/diagnostics.py`). Not a Store domain: fetched when the sheet opens, held only by it.
     func fetchDiagnosticsReport(lines: Int = 200) async throws -> String {

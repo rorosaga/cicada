@@ -18,7 +18,8 @@ program and never calls** :func:`start` (CLAUDE.md, "Reading with the person's o
 and :func:`answers` alone (``api/services/agent_browser.py``), a test holds that.
 
 The folder lives under ``$CICADA_HOME`` (``~/.cicada/agent-chrome``), outside every memory bank and git. Nothing here
-reads a cookie, a password or a page.
+reads a cookie, a password or a page. When the person allowed carrying their sign-ins over (the app copies them, on their
+click: ``AgentBrowserCarry.swift``), every start keeps those sign-ins readable (:data:`CARRY_FEATURE`).
 
 Stdlib only, run by path (like the hooks beside it): no ``api.*`` import.
 """
@@ -41,8 +42,16 @@ PORT = 9230
 #: Cicada's own agent (`harness_questions.Browse`).
 DAEMON = "cicada-agents"
 FOLDER_NAME = "agent-chrome"
-#: The person's switch (`for_agents`): off is stored, on is the default once the browser is set up.
+#: The person's switches: ``for_agents`` (off is stored, on is the default once the browser is set up) and
+#: ``carry_signins`` (their *Allow*: the app carries their sign-ins to the sites agents read over from their everyday
+#: Chrome; off unless they allowed it).
 SWITCH_NAME = "agent-browser.json"
+#: Chrome 158+ on a Mac encrypts the cookies of any profile folder but its own default with a key of that folder's own
+#: (``v11``), and deletes at startup a cookie it cannot decrypt. With this feature off it uses the everyday profile's
+#: Keychain key (``v10``), so a sign-in the app carried over from the everyday Chrome opens here unchanged — the app
+#: copies the encrypted rows, never decrypts one. Started without it, Chrome drops every carried sign-in: turning the
+#: person's *Allow* off signs agents out of those sites.
+CARRY_FEATURE = "KeychainKeyProviderUserDataDirProtection"
 
 USAGE = ("usage: cicada-agent-browser [url]    start the browser kept for agents if it is not running, open url in it, print its address\n"
          "       cicada-agent-browser --status  print its address if it is running, else exit 1 (never starts it)")
@@ -68,14 +77,25 @@ def set_up(environ=None) -> bool:
     return folder(environ).is_dir()
 
 
-def for_agents(environ=None) -> bool:
-    """The person's switch: do agents use this browser by default? On unless they turned it off; an unreadable file is on
-    (the browser is theirs and set up; the switch only stops the default)."""
+def switches(environ=None) -> dict:
+    """The person's switches as stored; ``{}`` when none is (or the file is unreadable)."""
     try:
         data = json.loads((home(environ) / SWITCH_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return True
-    return not (isinstance(data, dict) and data.get("for_agents") is False)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def for_agents(environ=None) -> bool:
+    """The person's switch: do agents use this browser by default? On unless they turned it off; an unreadable file is on
+    (the browser is theirs and set up; the switch only stops the default)."""
+    return switches(environ).get("for_agents") is not False
+
+
+def carry_signins(environ=None) -> bool:
+    """The person's *Allow*: are their everyday Chrome's sign-ins to the sites agents read carried over here? Off unless
+    they allowed it; an unreadable file is off."""
+    return switches(environ).get("carry_signins") is True
 
 
 def harness_env() -> dict:
@@ -141,8 +161,13 @@ def find_browser(environ=None) -> list[str]:
 
 
 def flags(environ=None) -> list[str]:
-    return [f"--user-data-dir={folder(environ)}", f"--remote-debugging-port={PORT}", "--remote-debugging-address=127.0.0.1",
-            "--no-first-run", "--no-default-browser-check"]
+    """Every start, whoever starts it, from this one list: a start without :data:`CARRY_FEATURE` off would drop the
+    sign-ins the person allowed carrying over."""
+    out = [f"--user-data-dir={folder(environ)}", f"--remote-debugging-port={PORT}", "--remote-debugging-address=127.0.0.1",
+           "--no-first-run", "--no-default-browser-check"]
+    if sys.platform == "darwin" and carry_signins(environ):
+        out.append(f"--disable-features={CARRY_FEATURE}")
+    return out
 
 
 def _spawn(argv: list[str]) -> None:
