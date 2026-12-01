@@ -962,6 +962,10 @@ def warm_reads(memory_path: Path) -> None:
                 row_count(reader.conn, table, fresh=True)
             reader.unread_episodes()
             saved_lookup._saved_no_page(reader.conn)
+        # Ruling 86 (d): the open questions' vectors, so a prompt can be read by meaning soon after launch.
+        from api.services import question_meaning
+
+        question_meaning.warm(memory_path)
     except Exception as exc:  # noqa: BLE001 — a warm cache is a nicety
         logger.debug(f"search_index: warm reads skipped ({type(exc).__name__})")
 

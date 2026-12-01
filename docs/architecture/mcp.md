@@ -1666,8 +1666,19 @@ recall's own inbox block was a body-text token match (a recall for "alpha projec
   (recall's `entity_ids` hold it, or the conversation names it — name, mention, id or the page's aliases, whole
   words) AND the conversation shares a subject word with the question beyond the page's name (its predicate, its
   options other than both/neither, its own words; `text_fold.subject_terms`, folded and lightly stemmed). An
-  identity question (`clarification`, `merge_suggestion`) needs the name said. `decay` never comes up (a
-  conversation about the page is its answer — the mention lifts decay) and `normalization` stays app-only.
+  identity question (`clarification`, `merge_suggestion`) needs the name said. `normalization` stays app-only.
+  **By meaning (ruling 86 (d), (e), 2026-12-01; `question_meaning`).** When the bank's search model is loaded and the open
+  questions' vectors are built (in the background, per question file stamp, warmed with the index; never on the prompt's
+  clock), the word test above is replaced by a **margin**: how much closer a question is to the message than the median
+  open question (the message as a query, the question as a document: its page's name, its words and answers). A
+  question passes at `MARGIN` 0.17, or `NAMED_MARGIN` 0.14 when the message names its page; an identity question needs
+  its name said and 0.14. The hook never loads the model (`warm_local_embed_fn`); `mode="ask"` and recall may. A
+  **fading** (`decay`) question comes up by meaning alone, at `FADING_MARGIN` 0.15 (its text is the page's name and
+  what the page says it is), at most one and after every other, ranked by margin × quiet time × `question_order`'s
+  score (`fading_weight`). Each day one is handed to an agent is an offer (`fading_offers`: `$CICADA_HOME/fading-offers/
+  <bank id>.json`, ids and days only, outside every bank, not counted for a demo bank, a replica or Cicada's own
+  spawns); two offers 14+ days apart with the question still open park the page (`inbox_tend`'s `unanswered` rule).
+  Dry run 2026-12-01 on 250 of the owner's prompts: the word test raised one on 119, meaning on 68, fading on 3.
   **An everyday page needs two shared words (2026-10-27).** The owner's page, and any page whose own name (never an
   alias) is said in at least a quarter of the person's latest 200 conversations (`everyday_names`: the derived FTS
   index, at least 20 conversations, cached ten minutes; measured on the owner's bank: owner 36%, main project 34%,

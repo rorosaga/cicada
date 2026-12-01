@@ -267,6 +267,9 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     from api.services import source_edits
 
     source_edits.forget_bank(counter_id)   # G244: an agent's edit waiting for a sync goes with its bank
+    from api.services import fading_offers
+
+    fading_offers.forget_bank(counter_id)   # ruling 86 (e): when a fading question was offered goes with its bank
     from api.services import saved_posts
 
     saved_posts.forget(held_path)   # G246: the records derived from its files (outside every bank) go with it
