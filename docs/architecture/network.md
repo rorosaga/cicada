@@ -962,8 +962,7 @@ needs no funnel and no Tailscale. The relay stays blind here by **TLS passthroug
 the certificate and the decryption live on the device — **never by terminating TLS**. Reads are answered by any online
 replica, writes are transactions queued for the home. The person's own funnel to the listener stays an option.
 
-**Open, decided in the build (the G132 row's phase gates):** how a device gets a TLS certificate for a relay-issued
-hostname under TLS passthrough; what happens to a transaction the home rejects while its device is offline; the phone's
+**Open, decided in the build (the G132 row's phase gates):** what happens to a transaction the home rejects while its device is offline; the phone's
 partial-replica scope. The mailbox's bounds and expiry, the device-group key and the relay's stack were decided in phase
 3a, below.
 
@@ -1360,6 +1359,41 @@ carry hashed ids, sizes, counts and timings, never a body, a key, an address or 
 `PYTHONPATH=relay python -m cicada_relay` with the same variables.
 
 ---
+
+### The connector's public address through the relay (G132 phase 4 — built on localhost, not deployed)
+
+Owner 2026-12-01: Tailscale Funnel first (Settings → Devices → Claude and ChatGPT), and the relay as the fallback for
+people without Tailscale, built and tested locally, nothing deployed. Hosting, the domain and any spend stay the owner's.
+
+- **Blind by construction.** The relay's public TLS port (`passthrough.py`, off while `RELAY_PASSTHROUGH_DOMAIN` is
+  empty) reads only the ClientHello's server name and ALPN (`sni.py`: bounded, records joined up to 16 KB, anything
+  else closed) and passes the still-encrypted bytes down the named device's tunnel. It never terminates TLS and holds
+  no certificate. A name with no device, a non-TLS connection or an Encrypted ClientHello (whose outer name is the
+  relay's own) is closed without a byte. Measured: a test tees every byte the relay carries and finds neither the
+  request nor the answer in it (`test_relay_passthrough`).
+- **The name is the device's key.** `<label>.<domain>`, the label 24 base32 characters of the SHA-256 of the device's
+  Ed25519 tunnel key (`label_for`), proved by signing the relay's challenge (`cicada-tunnel-v1|` + nonce). The relay
+  keeps no account and stores nothing for it; a newer tunnel for the same key replaces the older one. Each public
+  connection is a fresh `/v1/tunnel/stream` websocket the device dials on the relay's `open` with a 128-bit stream id
+  sent only on the authenticated tunnel. Bounds (`Config`): tunnels, streams per tunnel, public connections, sockets
+  that have proved nothing yet (the main door's own cap), the hello and accept timeouts, ten idle minutes a stream.
+  Logs carry hashed labels only.
+- **TLS ends on the device** (`api/remote/relay_tunnel.py`): a loopback-only TLS server with the device's certificate,
+  then plaintext to the G135 listener, whose rules (tokens, scopes, the OAuth server) are unchanged. The tunnel key is
+  `0600`, outside every bank, and names the device to the relay and nothing else.
+- **The certificate, by ACME TLS-ALPN-01 through the relay** (`api/remote/relay_acme.py`, RFC 8555 and RFC 8737; this
+  answers the "how a device gets a TLS certificate under passthrough" question left open in phase 3): the CA connects
+  to the name with ALPN `acme-tls/1`, which reaches the device like any client; the device peeks at the ALPN (its copy
+  of the parser, `client_hello.py`, kept identical by a test since the backend never imports the relay) and answers
+  that one connection with a self-signed challenge certificate whose critical acmeIdentifier holds the key
+  authorization's digest. A P-256 account key and the issued key are `0600`; renewal is due under 30 days left.
+  **Measured 2026-12-01 against Pebble v2.10.3** (Let's Encrypt's test CA and its DNS stand-in, `CICADA_TEST_PEBBLE_DIR`):
+  the CA validated the device through the relay, issued the certificate, and a client then reached the device by name
+  through the relay with it. Let's Encrypt allows 50 new certificates per registered domain per week, so a wide launch
+  needs the domain on the Public Suffix List (the hosting decision, 2026-12-01).
+- **Not wired yet.** Nothing starts a tunnel: no setting, no route and no app control exist until the owner picks a
+  host and a domain; then the device side starts from the connector's switch like the funnel, and the address it is
+  given becomes the connector's public address.
 
 ## Cicada's own agent and the network (ruling 84, owner 2026-11-25)
 
