@@ -58,10 +58,12 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   re-reads it fresh, then `GET /sleep/engine`, but only while some plan is still missing (`MissingTools.waiting`,
   `refreshesMissingTools()` on Settings → Intelligence, the Intelligence step and the Getting-started card); a Mac with
   everything in place never probes on activation.
-  **Your agent tools (G49/G50, 2026-10-28)** sits between Plans and API keys: one `OwnToolRow` per Cursor, OpenCode or
-  Grok card from `GET /sleep/engine` (mark, *Connected* / *Not connected* / *Not installed*, the tool's billing note or
-  a stale saved model in words, *Use* once signed in, and — signed out — the sign-in command in a `CommandBox`; Cicada
-  never signs in for them). **The picker is data-driven:** a candidate's optional `kind`, `engine`, `mark`,
+  **Your agent tools (G49/G50, 2026-10-28)** sits between Plans and API keys: one `OwnToolRow` per Cursor, OpenCode,
+  Grok or Antigravity card from `GET /sleep/engine` (mark, *Connected* / *Not connected* / *Not installed*, the tool's billing note or
+  a stale saved model in words, *Use* once signed in, and — signed out — *Sign in*, which opens a terminal on the tool's
+  own sign-in line through `TerminalLauncher` (owner 2026-12-01, one click; `OwnToolRow.oneClickSignIn`), the line in a
+  `CommandBox` only when the launcher's gate refuses it, as an install line's pipe does; the tool signs the person in
+  through its own page, and Cicada never sees the credential). **The picker is data-driven:** a candidate's optional `kind`, `engine`, `mark`,
   `billingNote`, `modelNote` and `signIn` drive `EngineOption.isPlan` / `isOwnTool` / `logoName(for:)` /
   `costModel(for:)`, `previewName` / `previewMark` / `candidateId(forEngine:candidates:)` and `EngineReadiness`, so a
   new engine renders, selects and names its runs without an id table; a body without them (an older backend) answers

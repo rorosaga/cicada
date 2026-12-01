@@ -157,7 +157,7 @@ def _sum(values: list[float | None]) -> float | None:
 def _model_basis(engine: str | None, billing: str | None, cost: float | None, equiv: float | None) -> str:
     if engine == "claude-cli":
         return "list"
-    if engine in ("codex-cli", "cursor-cli", "opencode-cli", "grok-cli"):
+    if engine in ("codex-cli", "cursor-cli", "opencode-cli", "grok-cli", "antigravity-cli"):
         return "plan"
     if billing == "free" or engine == "ollama":
         return "free"
@@ -547,7 +547,8 @@ SHARE_ORDER = ("seven_day", "secondary", "five_hour", "primary", "seven_day_opus
 #: report it.
 _MODEL_WINDOWS = frozenset({"seven_day_opus", "seven_day_sonnet"})
 _PLAN_ENGINES = {"claude-cli": "claude-plan", "codex-cli": "chatgpt-plan",
-                 "cursor-cli": "cursor-plan", "opencode-cli": "opencode-plan", "grok-cli": "grok-plan"}
+                 "cursor-cli": "cursor-plan", "opencode-cli": "opencode-plan", "grok-cli": "grok-plan",
+                 "antigravity-cli": "antigravity-plan"}
 _PLAN_CONNECTIONS = frozenset(_PLAN_ENGINES.values())
 
 _samples_cache: tuple[str, float, dict] | None = None   # (ledger dir, read at, samples)

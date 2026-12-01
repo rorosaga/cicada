@@ -481,6 +481,8 @@ struct EngineMark: View {
     static func source(for engine: String, model: String? = nil) -> Source {
         switch engine {
         case "claude-cli": .origin("claude-code")
+        // Ruling 91: Antigravity's mark is an origin (G248), not one of the shared set's umbrellas.
+        case "antigravity-cli": .origin("antigravity")
         case "codex-cli": EngineOption.previewMark(engine: engine).map(Source.logo) ?? .symbol("key")
         case "ollama": .logo("ollama")
         case "litellm" where EngineOption.runsOnOpenRouter(model):

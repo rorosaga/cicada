@@ -208,6 +208,7 @@ enum Copy {
         case "cursor-cli": "Cursor (your plan)"
         case "opencode-cli": "OpenCode (your plan)"
         case "grok-cli": "Grok (your plan)"
+        case "antigravity-cli": "Antigravity (your plan)"
         case "ollama": "Ollama (on this Mac)"
         case "litellm", "anthropic-api": "API key"   // G237: `anthropic-api` is a key's own SDK, in trailers and the ledger
         // 2026-10-19: Auto found no plan and no local model, and an API key reads only when chosen.

@@ -429,7 +429,7 @@ def run_keeps_engine(settings: Settings, previews: SleepEnginePreviews) -> bool:
 #: How a run on an engine is billed, from its id alone (Sleep page v5). No provider is named:
 #: the app words it from this enum and the engine label the person already chose.
 _BILLING = {"claude-cli": "plan", "codex-cli": "plan", "litellm": "charged", "ollama": "local",
-            "cursor-cli": "plan", "opencode-cli": "plan", "grok-cli": "plan"}
+            "cursor-cli": "plan", "opencode-cli": "plan", "grok-cli": "plan", "antigravity-cli": "plan"}
 
 
 def billing_for(engine: str | None) -> str:

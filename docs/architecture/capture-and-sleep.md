@@ -3840,9 +3840,13 @@ offered — a model the tool no longer lists stops the run in words, never swapp
 first plan model it lists (Grok's too). Usage and rate-limit words are `EngineThrottled` (the breaker, a pause); signed-out words name
 the exact sign-in command. The model a tool reports (Grok's `modelUsage`, OpenCode's `step_finish`) is what the
 `Cicada-Author` trailer and the ledger carry; none reported and none chosen is omitted, never guessed. The reserve line
-reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). Antigravity is not an engine: Google's FAQ
-says wrapping `agy` inside another application "is not supported under consumer plans", and Gemini CLI stopped serving
-personal Google sign-ins on 2026-06-18.
+reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). **Antigravity (ruling 91, 2026-12-01)** is
+the fourth tool engine, chosen only (never Auto's rung yet), on schedules through ruling 4's switch: `agy --output-format
+json --settings <ANTIGRAVITY_SETTINGS> --disable-slash-commands [--model m] -p <request>` in an empty scratch folder, the
+settings denying every tool action, turning AI credits off and leaving `modelProvider` empty; `agy models` is its status
+read (signed out: run `agy` and sign in with Google; the app's *Sign in* opens a terminal on it); its JSON envelope names
+no model, so the one chosen is what the trailer says, else none. Gemini CLI still serves no personal Google sign-in
+(2026-06-18).
 **Before the freeze:** every run that holds the bank first marks what is only ever looked up as read — watch
 history, month summaries, list saves and bare saves (*Indexed, not consolidated* and *The lean pass*, above) — so they
 are never frozen, batched or counted as read by the model. **A batch is bounded by what it holds too (ruling 62):** at
