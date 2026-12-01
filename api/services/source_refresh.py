@@ -189,8 +189,13 @@ def checker(source: dict) -> str | None:
 
 
 def tracked(source: dict) -> bool:
-    """Re-checked at all: the person's own, one they took, or one Cicada's own read confirmed — never an "Only I
-    know" note, never an agent's unconfirmed proposal."""
+    """Re-checked at all: the person's own, one they took, one Cicada adopted (ruling 90), or one Cicada's own read
+    confirmed — never an "Only I know" note, never a held proposal, never an adopted saved link (a reference whose
+    read is already in the bank, ``source_proposals.UNVISITED``)."""
+    from api.services import source_proposals
+
+    if str(source.get(fact_sources.ADOPTED) or "") in source_proposals.UNVISITED:
+        return False
     return fact_sources.trusted(source) and not source.get("only_me") and checker(source) is not None
 
 

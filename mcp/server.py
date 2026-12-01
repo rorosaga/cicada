@@ -812,7 +812,7 @@ TOOLS = [
     },
     {
         "name": "cicada_add_source",
-        "description": "Where to check: a link where the current state of this thing can be checked (a profile, personal site, repository, any page, an app, a file or plain words the PERSON gave you); Cicada re-checks it on a schedule and agents check it before answering. Use it when there is no new fact to write (with a fact, pass `sources` on cicada_write_claim). Directly only for a source the person named or one you already opened for them. One you found goes in with `inferred: true` and `evidence` and waits for the person's yes before it is trusted, drawn or re-checked. Never a link guessed from a name. Nothing is fetched when you add one. Not cicada_sources, which lists a page's conversations.",
+        "description": "Where to check: a link where the current state of this thing can be checked (a profile, personal site, repository, any page, an app, a file or plain words the PERSON gave you); Cicada re-checks it on a schedule and agents check it before answering. Use it when there is no new fact to write (with a fact, pass `sources` on cicada_write_claim). Directly only for a source the person named or one you already opened for them. One you found goes in with `inferred: true` and `evidence`: Cicada uses it at once when the record ties it to this page, else holds it unused; nobody is asked. Never a link guessed from a name. Nothing is fetched when you add one. Not cicada_sources, which lists a page's conversations.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -822,7 +822,7 @@ TOOLS = [
                 "access": {"type": "string", "enum": ["public", "signed_in", "local", "unknown"], "description": "signed_in needs the person's login; local is a file or repo on this Mac. Inferred if omitted."},
                 "kind": {"type": "string", "enum": ["url", "path", "note", "app", "repo"], "description": "Inferred as url, path or note if omitted; say app or repo yourself."},
                 "entity": {"type": "string", "description": "An existing page that knows more about this source; never creates one."},
-                "inferred": {"type": "boolean", "description": "True when you found it rather than the person naming it; kept as a proposal they confirm."},
+                "inferred": {"type": "boolean", "description": "True when you found it rather than the person naming it; used once the record backs it."},
                 "evidence": {"type": "array", "maxItems": 3, "description": "With `inferred`: where you saw it, exact words from a saved episode.",
                              "items": {"type": "object", "required": ["episode", "quote"], "properties": {
                                  "episode": {"type": "string"},

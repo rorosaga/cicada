@@ -384,8 +384,11 @@ takes a string or `{ref, access}`. Since G61 S3-a (contract 12, remote 9) the pr
 can be checked — a profile, a personal site, a publication list, a repository or any page; Cicada re-checks it on a
 schedule and agents check it before answering about the thing* — and the tool takes `inferred: true` with `evidence:
 [{episode, quote}]` (≤ 3, the first located one kept as a span) for a source the agent found itself, on the record or
-in research. That lands as a proposal (`proposed: true`, `storage.md` "Where to check"): untrusted, no picture, no
-re-check, joined to the page's one question on the next Sleep; the reply says it waits for the person's yes. A profile
+in research. Ruling 90 (2026-12-01): Cicada adopts it at once when the record ties it to the page
+(`source_proposals.adopt_page`: an account named as the page, located words naming this one page and carrying the
+link — `storage.md` "Where to check"), committed with the add, and the reply says Cicada uses it; otherwise it is held
+quietly (`proposed: true`: untrusted, no picture, no re-check, never a question) and the reply says what evidence would
+back it. A profile
 ref is stored in its canonical form with its kind as the predicate when none is given. The direct add (the person
 named it) is unchanged. The CLI table's proposed `source add` row (`cli_map`, not exposed yet) names both arguments,
 so the CLI↔MCP parity test holds when it ships. **`cicada_change_source(subject, ref, predicate, action,

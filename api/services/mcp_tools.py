@@ -4854,11 +4854,13 @@ def add_source(ctx: ToolContext, subject: str, ref: str, predicate: str | None =
     Cicada fetches nothing. Replies name no other tool: a remote caller may not
     hold it.
 
-    G61 "Where to check" (ruling 36 D5): ``inferred`` is an agent's own finding — on the record or in its research —
-    rather than the person's word. It lands as a PROPOSAL (``proposed: true``): never trusted, never the person's own
-    account for a picture, never re-checked, until the person takes it from the page's question (Sleep writes one per
-    page). A profile link is stored in its one canonical form. ``evidence`` (``[{episode, quote}]``) is located and
-    kept as a span; words that cannot be found are dropped and the proposal is still written.
+    G61 "Where to check" (ruling 36 D5, ruling 90): ``inferred`` is an agent's own finding — on the record or in its
+    research — rather than the person's word. Cicada adopts it at once when the record backs it
+    (``source_proposals.adopt_reason``: a profile whose account name is the page's, located words that name this one
+    page and carry the link); otherwise it is held quietly — never trusted, drawn, re-checked or asked about — until a
+    later run finds the record backing it. A profile link is stored in its one canonical form. ``evidence``
+    (``[{episode, quote}]``) is located and kept as a span; words that cannot be found are dropped and the entry is
+    still written.
     """
     from api.services import fact_sources, markdown_parser
     from api.services.id_utils import resolve_entity_file, sanitize_id
@@ -4921,6 +4923,13 @@ def add_source(ctx: ToolContext, subject: str, ref: str, predicate: str | None =
     what = f"'s {predicate_slug}" if predicate_slug else ""
     if len(fact_sources.list_sources(memory_path, entity_id)) == before:
         return f"Already listed: {entry['ref']} is where to check {entity_id}{what}.{link_note}"
+    adopted = None
+    if entry.get(fact_sources.PROPOSED):
+        from api.services import source_proposals
+
+        if source_proposals.adopt_page(memory_path, entity_id):
+            adopted = next((s.get(fact_sources.ADOPTED) for s in fact_sources.list_sources(memory_path, entity_id)
+                            if s.get("ref") == entry["ref"] and s.get(fact_sources.ADOPTED)), None)
     _source_event(ctx, memory_path, entity_id, "source_added")
     path = f"entities/{entity_id}.md"
     agent_commits.commit_write(
@@ -4929,9 +4938,13 @@ def add_source(ctx: ToolContext, subject: str, ref: str, predicate: str | None =
         author=ctx.author, session=ctx.session_id,
     )
     back = f" It was put back: {was_removed}." if was_removed else ""
+    if adopted:
+        return (f"Added {entry['ref']} as where to check {entity_id}{what}: the record backs it, so Cicada uses it now "
+                f"and the person sees it on the page.{back}{link_note}")
     if entry.get(fact_sources.PROPOSED):
-        return (f"Proposed {entry['ref']} as where to check {entity_id}{what}. It waits for the person's yes: until "
-                f"then nothing is trusted, drawn or re-checked from it.{back}{link_note}")
+        return (f"Kept {entry['ref']} for {entity_id}{what}, unused for now: the record does not tie it to this page "
+                f"yet (give `evidence` — the exact words that name this page and carry the link). Nothing is trusted, "
+                f"drawn or re-checked from it until then; nobody is asked.{back}{link_note}")
     return (f"Added {entry['ref']} as where to check {entity_id}{what}. "
             f"The person sees it on the page, marked as yours.{back}{link_note}")
 

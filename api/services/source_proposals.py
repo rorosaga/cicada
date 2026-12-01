@@ -17,21 +17,18 @@ module is the inferred path that never writes the person's trust:
   a saved-link page whose ``about`` claim names it (link recon) — the saved URL as it is on the record, linked to the
   saved-link page (``entity:``), its evidence the person's reason when they gave one. Never on a person's page (their
   sources are their own accounts), never a walled or secret-bearing link, never a page created.
-- :func:`propose` — Sleep's tail step: each candidate lands as an untrusted entry (``proposed: true`` plus where it was
-  found, ``evidence``), respecting ``sources_removed`` and the caps, then :func:`sync_items` keeps every link still
-  waiting — an agent's too (``cicada_add_source(inferred=true)``) — as a row of ONE grouped review
-  (``kind: clarification``, ``asks: sources``, ``review: true``, owner 2026-10-22), or, for a link Sleep may settle
-  (:func:`strict_quote`), a one-row item of its own. Idempotent: a second run writes nothing.
-- :func:`settle_rule` — ruling 29: Sleep may answer only a one-row item whose link the person's own located line gives
-  as THIS page's account — the line names exactly this one page and the link's account name is the page's name or an
-  alias (``named_account``); anything else waits for the person.
-- :func:`answer` / :func:`answer_rows` — the inbox resolver's body: ``yes`` takes each answered row's proposal
-  (``accepted``, which is what makes it their own account for a picture and a tracked source for ruling 26), ``no``
-  removes it and remembers the removal.
+- :func:`propose` — Sleep's tail step: each candidate lands as a held entry (``proposed: true`` plus where it was
+  found, ``evidence``), respecting ``sources_removed`` and the caps; then :func:`adopt_on` takes every held entry the
+  record backs beyond doubt — an agent's too (``cicada_add_source(inferred=true)``) — as Cicada's own (``adopted:
+  <reason>``, ruling 90, owner 2026-12-01). Nothing is asked: what stays held is never drawn and never a question, and
+  :func:`retire_items` removes the older "Confirm N links" review. Idempotent: a second run writes nothing.
+- :func:`answer` / :func:`settle_rule` — kept only for an older item the person took a settle back on.
 - :func:`link_kind` — what the entity card's chips draw for any source.
 
-A proposal is never trusted (``fact_sources.trusted``), never the person's own account (``person_photo``), never
-re-checked (``source_refresh.tracked``) until the person takes it.
+A held proposal is never trusted (``fact_sources.trusted``), never the person's own account (``person_photo``), never
+re-checked (``source_refresh.tracked``). An adopted one is all three, like one the person took — except a saved link,
+which is listed and never visited again (:data:`UNVISITED`). The person's Remove is the quiet "no": a tombstone no
+writer re-adds, and a higher bar for that kind of link on that page (:func:`adopt_reason`).
 """
 from __future__ import annotations
 
@@ -411,34 +408,276 @@ def pending(fm: dict) -> list[dict]:
     return [s for s in fact_sources.as_sources(fm.get("sources")) if fact_sources.is_proposed(s)]
 
 
-# ---- the review: one grouped item, plus one item per link Sleep may settle --------------------------------------
+# ---- adopting: Cicada takes what the record ties to the page (ruling 90) --------------------------------------------
 #
-# Owner 2026-10-22 (review of #422): the dry run on the real bank would have added 36 questions to an inbox of 218, so
-# every waiting link is ONE row of ONE grouped review ("Confirm N links", ``review: true``), answered row by row or all
-# at once. The only exception is a link Sleep may settle itself under ruling 29 (:func:`strict_quote`): it waits in a
-# one-row item of its own, which Sleep's tend settles through the person's resolver — so it is undoable like every
-# other settle, and an undone one stays a one-row question for the person.
+# Owner 2026-12-01: "i dont see why cheat sheet links should be reviewed or approved by me manually. this is what cicada
+# should literally do." A waiting link the record ties to its page beyond doubt is ADOPTED by Cicada itself
+# (``adopted: <reason>``, its ``evidence`` kept): trusted, drawn and re-checked like one the person took. Anything less
+# stays a quiet proposal — never drawn, never asked — that a later run takes once the record backs it. The person's
+# quiet Remove leaves a tombstone no writer re-adds, and raises the bar for that kind of link on that page.
+
+#: The account's name is the page's own name or alias ("Bob Example" <-> ``bob-example``, ``bobexample-1a2b3c``).
+ADOPT_NAMED = "named_account"
+#: An id-only profile (ORCID, Scholar) the person's own located line gives, naming this one page.
+ADOPT_OWN_WORDS = "your_words"
+#: The owner's page: the GitHub account that owns the repositories the person's connected GitHub lists as theirs.
+ADOPT_YOUR_GITHUB = "your_github"
+#: A project's or tool's repository named as the page.
+ADOPT_REPO = "repo_name"
+#: A link the person saved whose read is about the page.
+ADOPT_SAVED = "saved_about"
+#: An agent's located evidence names the page and carries the link.
+ADOPT_AGENT = "agent_found"
+ADOPT_REASONS = (ADOPT_NAMED, ADOPT_OWN_WORDS, ADOPT_YOUR_GITHUB, ADOPT_REPO, ADOPT_SAVED, ADOPT_AGENT)
+#: Adopted links that are references, not places to look again: a saved link's read is already in the bank.
+UNVISITED = frozenset({ADOPT_SAVED})
+#: A profile kind a person keeps ONE of: a second account of that kind is never adopted beside a trusted one.
+ONE_PER_PAGE = frozenset(PROFILE_KINDS)
+#: Writers whose proposals are judged by their own rulings (a connection matched by alias, a follow matched by name):
+#: never adopted here.
+_MATCHED_KEY = "match"
+#: A name this short (squashed) matches too many accounts to stand alone.
+_MIN_NAME_CHARS = 6
+
+
+@dataclass(frozen=True)
+class Context:
+    """What one run reads once: the bank's page names (another page named in a line) and the owner's GitHub login."""
+
+    page_names: frozenset[str] = frozenset()
+    owner_github: str = ""
+
+
+def context(memory_path: Path) -> Context:
+    from api.services import inbox_tend
+
+    try:
+        names = inbox_tend._page_names(Path(memory_path))
+    except Exception:  # noqa: BLE001 — no names: a line naming another page cannot be told, so nothing rests on one
+        names = frozenset()
+    return Context(names, owner_github(memory_path))
+
+
+def owner_github(memory_path: Path) -> str:
+    """The GitHub login that owns most of the repositories the person's connected GitHub lists as their own — "" when
+    nothing is connected. Read from the synced records, never asked of GitHub."""
+    from collections import Counter
+
+    from api.services import github_repos
+
+    try:
+        rows = github_repos.owned(Path(memory_path))
+    except Exception:  # noqa: BLE001 — no sync, no login
+        return ""
+    owners = Counter(str(r.get("full_name") or "").split("/", 1)[0].lower() for r in rows if "/" in str(
+        r.get("full_name") or ""))
+    return owners.most_common(1)[0][0] if owners else ""
+
+
+def _handle_forms(handle: str) -> set[str]:
+    """The handle squashed, and again without trailing parts that carry a digit (LinkedIn's ``-1a2b3c`` suffix)."""
+    parts = [p for p in re.split(r"[-_.]+", handle.lower()) if p]
+    out = {_squash(handle)}
+    while parts and any(ch.isdigit() for ch in parts[-1]):
+        parts.pop()
+    if parts:
+        out.add(_squash("".join(parts)))
+    return out - {""}
+
+
+def handle_is_named(ref: str, fm: dict) -> bool:
+    """The link's account name is the page's name or an alias, squashed — a full name or one long enough to stand
+    alone (a bare "Sam" matches too many accounts)."""
+    handle = handle_of(ref)
+    if handle is None:
+        return False
+    own = {_squash(n) for n in _names(fm) if len(n.split()) >= 2 or len(_squash(n)) >= _MIN_NAME_CHARS} - {""}
+    return bool(_handle_forms(handle) & own)
+
+
+def _span_words(memory_path: Path, ev: dict) -> tuple[str, str] | None:
+    """``(words, turn kind)`` of a stored span, read again from its episode — None when it no longer reads."""
+    from api.services import evidence
+
+    if not isinstance(ev, dict) or not str(ev.get("episode") or "").startswith("ep_"):
+        return None
+    doc = evidence.source_document(Path(memory_path), str(ev["episode"]))
+    if doc is None:
+        return None
+    try:
+        words = doc[1][int(ev["start"]):int(ev["end"])]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (words, str(ev.get("kind") or "user")) if words else None
+
+
+def _only_this_page(words: str, fm: dict, page_names: frozenset[str]) -> bool:
+    """``words`` name this page and no other page."""
+    if not names_page(words, fm):
+        return False
+    line = f" {_norm(fact_sources._URL_RE.sub(' ', words))} "
+    mine = {_norm(n) for n in _names(fm)} | {_norm(str(fm.get("name") or ""))}
+    for name in page_names:
+        folded = _norm(name)
+        if folded and folded not in mine and f" {folded} " in line and not any(
+                f" {folded} " in f" {m} " for m in mine):
+            return False
+    return True
+
+
+def _same_link(url: str, ref: str) -> bool:
+    """``url`` (as written) is the entry's link: the same profile in its canonical form, else the same address."""
+    if (theirs := profile_of(ref)) is not None:
+        return (mine := profile_of(url)) is not None and mine[1] == theirs[1]
+    return url.split("#", 1)[0].rstrip("/").lower() == ref.rstrip("/").lower()
+
+
+def _own_line(memory_path: Path, fm: dict, source: dict, page_names: frozenset[str]) -> bool:
+    """The entry's evidence is the person's own located line, naming this one page and carrying this very link."""
+    from api.services import inbox_tend
+
+    ev = source.get("evidence")
+    got = _span_words(memory_path, ev) if isinstance(ev, dict) else None
+    if got is None:
+        return False
+    words, _kind = got
+    ref = str(source.get("ref") or "")
+    if not any(_same_link(u, ref) for u in fact_sources.urls_in(words)) or not _only_this_page(words, fm, page_names):
+        return False
+    return inbox_tend.persons_span(Path(memory_path), str(ev["episode"]), words) is not None
+
+
+def _removed_by_person(fm: dict, predicate: str) -> bool:
+    """The person removed an entry of this kind from this page before: Cicada learned to ask more of the next one."""
+    for tomb in fm.get(fact_sources.REMOVED_KEY) or []:
+        if isinstance(tomb, dict) and str(tomb.get("by") or "") == fact_sources.USER and fact_sources.same_predicate(
+                tomb.get("predicate"), predicate):
+            return True
+    return False
+
+
+def adopt_reason(memory_path: Path, page_id: str, fm: dict, source: dict, ctx: Context | None = None) -> str | None:
+    """Why Cicada may take this waiting entry itself (one of :data:`ADOPT_REASONS`), or None — it then stays a quiet
+    proposal. Never one the person removed (the caller's tombstone check), never another writer's matched guess.
+
+    * a person's profile link: its account name is the page's name (:func:`handle_is_named`); an id-only profile
+      (ORCID, Scholar) the person's own located line gives while naming this one page; or — the owner's page — the
+      GitHub account that owns the person's own repositories. After the person removed one of that kind here, only a
+      named account in the person's own line;
+    * a project's or tool's repository whose name is the page's own;
+    * a link the person saved whose read is about the page (after the person removed one here: only one saved with
+      their own reason);
+    * an agent's find whose located words name this one page and carry the link (a profile: as for any profile).
+    """
+    ctx = ctx or context(memory_path)
+    if source.get(_MATCHED_KEY) or fact_sources.trusted(source):
+        return None
+    ref = str(source.get("ref") or "").strip()
+    predicate = str(source.get("predicate") or "")
+    who = str(source.get("added_by") or fact_sources.USER).strip() or fact_sources.USER
+    page_type = str(fm.get("type") or "").strip().lower()
+    removed = _removed_by_person(fm, predicate)
+    profile = profile_of(ref)
+    if profile is not None and page_type in PERSON_TYPES:
+        named = handle_is_named(ref, fm)
+        own = _own_line(memory_path, fm, source, ctx.page_names)
+        if removed:
+            return ADOPT_NAMED if named and own else None
+        if named:
+            return ADOPT_NAMED
+        if own and handle_of(ref) is None:
+            # Only an id-only profile (ORCID, Scholar) rests on the person's line alone: a line naming Bob can carry
+            # Carol's handle ("Bob told me to follow <carol's link>", the review of #422), and a handle that is not
+            # the page's name is never taken.
+            return ADOPT_OWN_WORDS
+        if (profile[0] == "github" and fm.get("owner") is True and ctx.owner_github
+                and (handle_of(ref) or "").lower() == ctx.owner_github):
+            return ADOPT_YOUR_GITHUB
+        return None
+    if who == AUTHOR:
+        if predicate == REPO and page_type in REPO_TYPES and (repo := github_repo(ref)) is not None:
+            own_names = {_squash(n) for n in _names(fm)} - {""}
+            return ADOPT_REPO if _squash(repo[1]) in own_names and not removed else None
+        if predicate == SAVED and source.get("entity") and page_type in SAVED_LINK_TYPES:
+            ev = source.get("evidence") if isinstance(source.get("evidence"), dict) else {}
+            if removed and ev.get("kind") == "save":
+                return None
+            return ADOPT_SAVED if _saved_ref(ref) == ref else None
+        return None
+    if who == fact_sources.USER or profile is not None:
+        return None
+    # An agent's find (`cicada_add_source(inferred=true)`): its located words name this page alone and carry the link.
+    got = _span_words(memory_path, source.get("evidence"))
+    if got is None or removed:
+        return None
+    words = got[0]
+    if not any(_same_link(u, ref) for u in fact_sources.urls_in(words)):
+        return None
+    return ADOPT_AGENT if _only_this_page(words, fm, ctx.page_names) else None
+
+
+def _strength(reason: str) -> int:
+    return {ADOPT_NAMED: 0, ADOPT_YOUR_GITHUB: 1, ADOPT_OWN_WORDS: 2}.get(reason, 3)
+
+
+def adopt_on(memory_path: Path, page_id: str, fm: dict, ctx: Context | None = None,
+             held: frozenset[str] = frozenset()) -> int:
+    """Adopt every waiting entry on ``fm`` that :func:`adopt_reason` backs (pure over the dict; the caller writes) —
+    one account per profile kind on a person's page, the best-backed one, never beside one already trusted. ``held``:
+    refs the person took a settle back on, which stay theirs to decide. Returns how many were adopted."""
+    ctx = ctx or context(memory_path)
+    entries = [s for s in (fm.get("sources") or []) if isinstance(s, dict)]
+    is_person = str(fm.get("type") or "").strip().lower() in PERSON_TYPES
+    have: set[str] = set()
+    if is_person:
+        for s in entries:
+            if fact_sources.trusted(s) and (p := profile_of(str(s.get("ref") or ""))) is not None:
+                have.add(p[0])
+    picks: list[tuple[int, int, str]] = []
+    for i, s in enumerate(entries):
+        if not fact_sources.is_proposed(s) or str(s.get("ref") or "") in held:
+            continue
+        reason = adopt_reason(memory_path, page_id, fm, s, ctx)
+        if reason is not None:
+            picks.append((_strength(reason), i, reason))
+    adopted = 0
+    for _rank, i, reason in sorted(picks):
+        s = entries[i]
+        kind = (profile_of(str(s.get("ref") or "")) or ("",))[0] if is_person else ""
+        if kind in ONE_PER_PAGE:
+            if kind in have:
+                continue
+            have.add(kind)
+        s.pop(fact_sources.PROPOSED, None)
+        s[fact_sources.ADOPTED] = reason
+        adopted += 1
+    if adopted:
+        fm["sources"] = entries
+    return adopted
+
+
+@page_lock.locked
+def adopt_page(memory_path: Path, page_id: str, *, ctx: Context | None = None) -> int:
+    """Adopt what the record backs on one page now (an agent's ``cicada_add_source(inferred=true)``); the caller
+    commits. Holds the page lock."""
+    page = Path(memory_path) / "entities" / f"{page_id}.md"
+    if not page.is_file():
+        return 0
+    parsed = markdown_parser.parse(page)
+    fm = parsed.frontmatter
+    n = adopt_on(memory_path, page_id, fm, ctx)
+    if n:
+        markdown_parser.write(page, fm, parsed.body)
+    return n
+
+
+# ---- older items -----------------------------------------------------------------------------------------------
+#
+# Before ruling 90 every waiting link was a row of ONE grouped review ("Confirm N links", ``review: true``) or, for a
+# link Sleep could settle under ruling 29, a one-row item. :func:`retire_items` removes them; one the person took a
+# settle back on stays theirs, and these helpers keep answering it.
 
 REVIEW = "review"
-
-
-def row_id(page_id: str, ref: str) -> str:
-    """A row's stable key: the same page and link are the same row on every run."""
-    import hashlib
-
-    return "r" + hashlib.sha256(f"{page_id}\n{ref}".encode("utf-8")).hexdigest()[:10]
-
-
-def make_row(page_id: str, page_fm: dict, source: dict) -> dict:
-    """One row as the item stores it and the app draws it: the page, the link, its kind and label, its evidence."""
-    kind, label = link_kind(source)
-    row = {"id": row_id(page_id, str(source["ref"])), "page": page_id,
-           "page_name": str(page_fm.get("name") or page_id), "page_type": str(page_fm.get("type") or ""),
-           "ref": str(source["ref"]), "predicate": str(source.get("predicate") or ""), "link_kind": kind,
-           "label": label, "added_by": str(source.get("added_by") or "")}
-    if isinstance(source.get("evidence"), dict):
-        row["evidence"] = dict(source["evidence"])
-    return row
 
 
 def _items(memory_path: Path) -> list[tuple[Path, dict]]:
@@ -454,30 +693,6 @@ def _items(memory_path: Path) -> list[tuple[Path, dict]]:
         if str(fm.get("asks") or "") == ASKS:
             out.append((path, dict(fm)))
     return out
-
-
-def open_question(memory_path: Path, page_id: str) -> Path | None:
-    """An open where-to-check item with a row about ``page_id`` (the grouped review included), if any."""
-    for path, fm in _items(memory_path):
-        if any(isinstance(r, dict) and r.get("page") == page_id for r in fm.get("rows") or []):
-            return path
-    return None
-
-
-def review_tier(row: dict) -> int:
-    """What confirming a row buys, for the review's order: 0 a site that gives a page its logo, 1 a person's own account
-    (their picture), 2 anything else (a place to check, nothing drawn)."""
-    if row.get("link_kind") == "website" and str(row.get("predicate") or "") == "website":
-        return 0
-    if row.get("page_type") == "person" and row.get("link_kind") in ("github", "x", "instagram", "linkedin"):
-        return 1
-    return 2
-
-
-def review_order(rows: list[dict], pages: dict[str, int]) -> list[dict]:
-    """The review's rows, the ones that put a picture on a page first and, within a tier, the pages named in the most
-    conversations first (the app shows the first pages and opens the rest in a sheet). Stable: ties keep file order."""
-    return sorted(rows, key=lambda r: (review_tier(r), -pages.get(r["page"], 0)))
 
 
 def _review_words(rows: list[dict]) -> tuple[str, list[dict]]:
@@ -527,96 +742,35 @@ def _write_item(path: Path, item: dict, rows: list[dict], *, review: bool) -> No
     markdown_parser.write(path, item, _body(rows))
 
 
-def _new_item(memory_path: Path, today: str | None) -> tuple[Path, dict]:
-    from api.services import inbox_service
+def held_refs(memory_path: Path) -> dict[str, frozenset[str]]:
+    """``{page id: refs}`` an older where-to-check item still holds because the person took Sleep's settle back: theirs
+    to decide, never adopted."""
+    from api.services import inbox_tend
 
-    inbox = Path(memory_path) / "inbox"
-    inbox.mkdir(parents=True, exist_ok=True)
-    path = inbox / f"inbox-{inbox_service.next_inbox_num(inbox):03d}.md"
-    return path, {"kind": "clarification", "asks": ASKS, "required_input": "choice", "status": "pending",
-                  "priority": 0.5, "allow_other": False, "allow_defer": True, "uncertainty_type": UNCERTAINTY,
-                  "created_date": today or str(date.today())}
+    out: dict[str, set[str]] = {}
+    for _path, fm in _items(Path(memory_path)):
+        if str(fm.get(inbox_tend.UNDONE_KEY) or "") == "undone":
+            for r in fm.get("rows") or []:
+                if isinstance(r, dict) and r.get("page"):
+                    out.setdefault(str(r["page"]), set()).add(str(r.get("ref") or ""))
+    return {k: frozenset(v) for k, v in out.items()}
 
 
-def sync_items(memory_path: Path, waiting: list[tuple[str, dict, dict]], report: "Report", skip: frozenset[str],
-               *, today: str | None = None) -> None:
-    """Keep the where-to-check items in step with every link still waiting (``(page id, page frontmatter, source)``):
-    a strict link (:func:`strict_quote`) in a one-row item of its own; every other one a row of the ONE grouped review.
-    Rows are added and removed, an item with nothing left is removed, and an item the person took a settle back on
-    (``sleep_settle: undone``) stays theirs, as it is. Idempotent; an item dirty before the run is left alone."""
+def retire_items(memory_path: Path, report: "Report", skip: frozenset[str] = frozenset()) -> None:
+    """Ruling 90: no where-to-check question is asked any more. Every older item goes — the grouped "Confirm N links"
+    review and each one-row question — except one the person took a settle back on (theirs, as it is) and one dirty
+    before the run."""
     from api.services import inbox_tend
 
     memory_path = Path(memory_path)
-    rows = {}
-    strict = set()
-    pages: dict[str, int] = {}   # page id -> how many conversations name it (the review's order, never stored)
-    for page_id, page_fm, source in waiting:
-        row = make_row(page_id, page_fm, source)
-        rows[row["id"]] = row
-        pages[page_id] = len(page_fm.get("source_episodes") or [])
-        if strict_quote(memory_path, page_fm, source) is not None:
-            strict.add(row["id"])
-    items = _items(memory_path)
-    held: set[str] = set()   # rows an item the person owns (undone, or dirty) already carries
-    for path, fm in items:
+    for path, fm in _items(memory_path):
         rel = path.relative_to(memory_path).as_posix()
-        mine = [r.get("id") for r in fm.get("rows") or [] if isinstance(r, dict)]
         if rel in skip or str(fm.get(inbox_tend.UNDONE_KEY) or "") == "undone":
-            held |= set(mine)
-    review_path: Path | None = None
-    review_dirty = any(fm.get(REVIEW) and path.relative_to(memory_path).as_posix() in skip for path, fm in items)
-    for path, fm in items:
-        rel = path.relative_to(memory_path).as_posix()
-        if rel in skip:
             continue
-        undone = str(fm.get(inbox_tend.UNDONE_KEY) or "") == "undone"
-        old = [r for r in fm.get("rows") or [] if isinstance(r, dict)]
-        if fm.get(REVIEW):
-            if review_path is not None:   # a second review (two runs racing) folds into the first
-                report.touch(memory_path, rel)
-                path.unlink()
-                continue
-            review_path = path
-            continue
-        # A one-row item: kept while its row still waits — and, unless the person took Sleep's settle back, still
-        # strict. Anything else goes; its row (if it still waits) joins the review below.
-        keep = [r for r in old if r.get("id") in rows and (undone or r.get("id") in strict)]
-        if keep and keep == old and not undone:
-            continue
-        if keep and undone:
-            new = [rows[r["id"]] for r in keep]
-            if new != old:
-                report.touch(memory_path, rel)
-                _write_item(path, dict(fm), new, review=False)
-            continue
+        if str(fm.get("status") or "pending") != "pending":
+            continue   # an answered item is the person's record of their answer
         report.touch(memory_path, rel)
         path.unlink()
-        held -= {r.get("id") for r in old}
-    singles = {r.get("id") for path, fm in _items(memory_path) if not fm.get(REVIEW)
-               for r in fm.get("rows") or [] if isinstance(r, dict)}
-    for rid in sorted(strict - singles - held):
-        path, item = _new_item(memory_path, today)
-        report.before.setdefault(path.relative_to(memory_path).as_posix(), None)
-        report.touch(memory_path, path.relative_to(memory_path).as_posix())
-        _write_item(path, item, [rows[rid]], review=False)
-        report.questions += 1
-    review_rows = review_order([rows[rid] for rid in rows if rid not in strict and rid not in held], pages)
-    if review_path is not None:
-        rel = review_path.relative_to(memory_path).as_posix()
-        fm = markdown_parser.parse(review_path).frontmatter
-        if not review_rows:
-            report.touch(memory_path, rel)
-            review_path.unlink()
-        elif list(fm.get("rows") or []) != review_rows:
-            report.touch(memory_path, rel)
-            _write_item(review_path, dict(fm), review_rows, review=True)
-            report.questions += 1
-    elif review_rows and not review_dirty:
-        path, item = _new_item(memory_path, today)
-        report.before.setdefault(path.relative_to(memory_path).as_posix(), None)
-        report.touch(memory_path, path.relative_to(memory_path).as_posix())
-        _write_item(path, item, review_rows, review=True)
-        report.questions += 1
 
 
 # ---- the Sleep step ------------------------------------------------------------------------------------------------
@@ -626,8 +780,9 @@ def sync_items(memory_path: Path, waiting: list[tuple[str, dict, dict]], report:
 class Report:
     paths: list[str] = field(default_factory=list)
     proposed: int = 0
+    #: Waiting links Cicada took itself this run (ruling 90).
+    adopted: int = 0
     pages: int = 0
-    questions: int = 0
     #: Every file the step wrote, with its bytes before (None: it did not exist) — :func:`restore` puts them back.
     before: dict[str, bytes | None] = field(default_factory=dict)
     #: The bank the step ran on (set by :func:`propose`), for the commit's manifest verbs.
@@ -673,30 +828,24 @@ def propose(memory_path: Path, skip: frozenset[str] = frozenset(), report: Repor
     memory_path = Path(memory_path)
     report = report or Report()
     report.root = str(memory_path)
-    waiting: list[tuple[str, dict, dict]] = []
     about = about_index(memory_path)
+    ctx = context(memory_path)
+    held = held_refs(memory_path)
     for path, parsed in _pages(memory_path):
         rel = f"entities/{path.name}"
         fm = parsed.frontmatter
-        if str(fm.get("status") or "") in ("archived", "dropped"):
-            continue
-        if rel in skip:
-            # A page dirty before the run is not written — but what already waits on it keeps its row.
-            waiting += [(path.stem, dict(fm), w) for w in pending(fm)]
-            continue
+        if str(fm.get("status") or "") in ("archived", "dropped") or rel in skip:
+            continue   # a page dirty before the run is not written
         cands = candidates(memory_path, fm, parsed.body, page_id=path.stem, about=about)
-        if cands:
+        added = propose_on(fm, cands, today=today) if cands else 0
+        took = adopt_on(memory_path, path.stem, fm, ctx, held.get(path.stem, frozenset())) if pending(fm) else 0
+        if added or took:
             report.touch(memory_path, rel)
-            added = propose_on(fm, cands, today=today)
-            if added:
-                markdown_parser.write(path, fm, parsed.body)
-                report.proposed += added
-                report.pages += 1
-            else:
-                report.paths.remove(rel)
-                report.before.pop(rel, None)
-        waiting += [(path.stem, dict(fm), w) for w in pending(fm)]
-    sync_items(memory_path, waiting, report, skip, today=today)
+            markdown_parser.write(path, fm, parsed.body)
+            report.proposed += added
+            report.adopted += took
+            report.pages += 1
+    retire_items(memory_path, report, skip)
     # A touch whose file ended byte-identical (a question already in step) is no change.
     for rel in list(report.paths):
         p = memory_path / rel

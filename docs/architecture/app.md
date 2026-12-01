@@ -2617,7 +2617,8 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   run's detail says how many had something replaced. Naming the engine here is the person's own choice shown back, the one
   exception this feature exists for.
 - **Inbox top cards (G205, G61):** `agent_request` (`InboxKind.agentRequest`) and the grouped *Confirm N links* review
-  (`asks: sources`, `review: true`) are cards above the questions, out of the list, its tabs and the quick review
+  (`asks: sources`, `review: true`; retired by ruling 90 — the backend no longer writes one and removes the old one, the
+  card stays only to draw an item an older server sent) are cards above the questions, out of the list, its tabs and the quick review
   (`InboxViewModel.questions`). A request: the agent's tile, *Sign in to <site>*, whose and why, **I signed in**
   (`optionKey: done`) / **Not now** (`dismiss`), both held for Undo like any answer. `AgentRequestNotifier` posts each
   new request once as a local notification in the backend's words (title, body, category with the same two buttons, a
@@ -2630,8 +2631,9 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   (`PageInShort` — the served why-it-matters line and, under it, what a person's facts strip repeated: "N conversations
   · the latest …"; Sleep's summary lands here in part B), *Where to check* (`WhereToCheckBox`, DR-79: one box of mention
   rows — site in `textTertiary`, the link's own words in primary ink, its state in words on the trailing edge — a
-  person's rows drawing the link kind's glyph, never a site icon (G159); proposals one "N suggested links · Review" line
-  whose popover takes or drops each; at most five rows, then *All N* in a popover; a right-click removes; *Add a link*),
+  person's rows drawing the link kind's glyph, never a site icon (G159); ruling 90: only the links in use — a link Cicada
+  holds unused is never drawn, nothing waits for a yes, and a row with nothing to say (`listed`, `unconfirmed`) has no
+  state word; at most five rows, then *All N* in a popover; a right-click removes; *Add a link*),
   the type block (the brand block, `PageBrandBlock`, above the article when looks are what the page is about — two or
   more, or no article — then the look tiles; a folder, a repository), *Marked* (`PageMarks`, ruling 64: a book's highlights word for word, each note under its passage, the day), *Ongoing* (`PageOngoing`, open happenings and
   planned milestones on the Projects band's hollow node, at most five), the article carrying its beliefs, and

@@ -1145,6 +1145,8 @@ def _sources_payload(memory_path: Path, entity_id: str) -> EntitySourceList:
             s.pop("recheck_days", None)
         # G61 "Where to check" (ruling 36 D5): the chip row's words, derived; the icon by the existing icon rule only.
         s["proposed"] = fact_sources.is_proposed(s)
+        if not isinstance(s.get(fact_sources.ADOPTED), str):
+            s.pop(fact_sources.ADOPTED, None)
         if not isinstance(s.get("evidence"), dict):
             s.pop("evidence", None)
         s["link_kind"], s["label"] = source_proposals.link_kind(s)

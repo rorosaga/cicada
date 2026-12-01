@@ -352,13 +352,13 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   sources come first, opened directly, never a search for a private person; a walled one only by the person's agent. **A tracked source's
   dated re-check does (ruling 26):** a new dated fact; the newest evidence wins, even over the person's own words; the same
   day or undated asks once; walled pages only by the person's agent (`storage.md`, `network.md`).
-  **Where to check (ruling 36 D5, 2026-10-22):** an agent (`inferred`) or Sleep's engine-free step may PROPOSE a link
-  already on the record — never one guessed from a name; a proposal is never trusted, drawn or re-checked until the
-  person takes it, one grouped review ("Confirm N links"); Sleep settles one only when the person's own located line
-  names that one page and the link's account is its name or alias — co-occurrence is never proof (`storage.md`).
+  **Where to check (ruling 90, 2026-12-01, amends 36 D5):** a link on the record (never guessed from a name) that it ties to
+  the page beyond doubt — an account named as the page, its repo, a save about it, an agent's located find — Cicada adopts
+  itself: trusted, drawn, re-checked. The rest is held quietly; nothing is asked. A Remove is remembered and raises the
+  bar; one account per kind; co-occurrence is never proof (`storage.md`).
   **An organisation's own site (ruling 40, 2026-10-26):** for a company, tool or public place — never a person (a
   public figure's context is ruling 44's, never a site), a project or a private name — Sleep trusts a site the record ties to the page or ONE unambiguous Wikidata match, only
-  when its homepage names it — a site Sleep itself first proposed included (D) — anything less is a proposal in that review; a removal is never re-added (`org_sites`).
+  when its homepage names it — a site Sleep itself first proposed included (D) — anything less is held quietly; a removal is never re-added (`org_sites`).
 - **Pictures:** one precedence (the person's choice → Contacts photo → the photo a ticked chat holds (Messages, WhatsApp, Telegram) → a
   person's public-profile photo → a brand's logo → a media thumbnail → a person's monogram; any other page with none draws
   nothing, never a type glyph — owner 2026-10-28). **A logo comes only from a trusted
