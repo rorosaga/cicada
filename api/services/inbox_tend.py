@@ -111,6 +111,7 @@ RULES: dict[str, str] = {
     "spelling_fold": "The two labels differ only in spelling",
     "seed_fold": "Cicada's own word list says the two labels mean the same",
     "one_off": "Mentioned once and nothing else rests on it",
+    "unanswered": "Asked twice in conversation over two weeks with no answer",
     "newest_evidence": "Your newest dated statement settles it",
     "multi_valued": "Both can be true at once: every value was already kept",
     "judged_conflict": "The record clearly supports one answer",
@@ -168,7 +169,8 @@ RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
 JOINS = frozenset({"full_name_one", "typo_one", "revisit_one", "revisit_same"})
 #: The settle that took a name off a page (`alias_collisions`): taking it back is the person keeping the name.
 ALIAS_RULES = frozenset({"alias_apart"})
-ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "newest_evidence",
+ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "unanswered",
+                         "newest_evidence",
                          "multi_valued", "in_passing", "newest_words", "own_settings", "named_account",
                          "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "same_value", "moved_on",
                          "own_bookkeeping", "already_described", "not_fading", "source_corrected",
@@ -555,11 +557,18 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
         # line a decay question needs. Retired, no claim and no confidence touched: it raises again if it fades again.
         return Decision(item_id, "decay", "not_fading", None, answer="Not fading any more",
                         guard=_guard(memory_path, _path.stem)), ""
-    if _type_of(pfm) not in ONE_OFF_TYPES or _is_owner_page(pfm):
-        return None, "judgement"   # the person's projects, skills, people and places stay theirs
     cls, _rate = decay_policy.resolve(pfm)
-    if cls.value == "evergreen":
+    if cls.value == "evergreen" or _is_owner_page(pfm):
         return None, "judgement"
+    from api.services import fading_offers
+
+    if fading_offers.unanswered(memory_path, item_id, since=str(fm.get("created_date") or "") or None):
+        # Ruling 86 (e) (owner 2026-12-01): offered in conversation twice, 14+ days apart, and never answered: the page is
+        # parked quietly (archived, undoable), whatever its type.
+        return Decision(item_id, "decay", "unanswered", {"action": "archive"}, answer="Archived",
+                        guard=_guard(memory_path, _path.stem)), ""
+    if _type_of(pfm) not in ONE_OFF_TYPES:
+        return None, "judgement"   # the person's projects, skills, people and places stay theirs
     try:
         claims = parse_claims(body, strict=True)
     except MalformedClaimsBlockError:
@@ -2843,6 +2852,7 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "spelling_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "seed_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "one_off": (frozenset({"decay"}), frozenset({"archive"})),
+    "unanswered": (frozenset({"decay"}), frozenset({"archive"})),
     "newest_evidence": (frozenset({"conflict"}), frozenset({"resolve"})),
     "multi_valued": (frozenset({"conflict"}), frozenset({"dismiss"})),
     "in_passing": (frozenset({"clarification"}), frozenset({"dismiss"})),

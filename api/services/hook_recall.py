@@ -435,16 +435,34 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
     asked, may_ask = _ASKED_SKIP.get()
     if not may_ask:
         return None, None   # ruling 86 (f): this session had its share
-    items = [d for d in reader.inbox_docs()
-             if d.ref not in asked
-             and mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)]
+    # Ruling 86 (d): by meaning when the loaded search model and the questions' vectors can answer now (no load here).
+    from api.services import inbox_ask_gate as _gate
+    from api.services import question_meaning
+
+    meaning = question_meaning.margins(memory_path, prompt) if memory_path is not None and prompt else None
+
+    def _candidate(d) -> bool:
+        if meaning is None or str(d.meta.get("kind") or "") in _gate.IDENTITY_KINDS:
+            return mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)
+        return (meaning.get(d.ref, -1.0) >= question_meaning.NAMED_MARGIN
+                and mcp_tools.nudge_visible(d.meta, wanted=frozenset(), today=today, memory_path=memory_path))
+
+    items = [d for d in reader.inbox_docs() if d.ref not in asked and _candidate(d)]
     if not items:
         return None, None
     # The same order the app and the agent's ask mode serve (`question_order`, ruling 70), never the stored priority. The
     # tables are built only when there is more than one item to choose between.
     from api.services import question_order
 
-    if len(items) > 1 and memory_path is not None:
+    if meaning is not None:
+        # The closest in meaning first; a fading question only after every other (ruling 86 (e)), the weightiest first.
+        def _key(d):
+            if str(d.meta.get("kind") or "") == "decay":
+                return (1, -question_meaning.fading_weight(memory_path, dict(d.meta), meaning.get(d.ref, 0.0)), d.ref)
+            return (0, -meaning.get(d.ref, -1.0), d.ref)
+
+        items.sort(key=_key)
+    elif len(items) > 1 and memory_path is not None:
         by_ref = {d.ref: d for d in items}
         rows = []
         for d in items:
@@ -465,17 +483,27 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
             if entry is not None:
                 fm = {**entry.frontmatter, **{k: v for k, v in fm.items() if v not in (None, "")}}
             fm = inbox_ask_gate.with_page_names(memory_path, fm)
-        if not inbox_ask_gate.relevant(fm, prompt, names, everyday=inbox_ask_gate.everyday(memory_path, fm))[0]:
+        margin = meaning.get(item.ref) if meaning is not None else None
+        if not inbox_ask_gate.relevant(fm, prompt, names, everyday=inbox_ask_gate.everyday(memory_path, fm),
+                                       margin=margin)[0]:
             continue
         entity_id = str(item.meta.get("entity_id") or "")
+        names.setdefault(entity_id, str(item.meta.get("entity_name") or entity_id))
+        fading = str(item.meta.get("kind") or "") == "decay"
         if memory_path is not None:
             # Ruling 86 (b): the same card every door hands (`nudge_card`): the question as a person would ask it, when it
             # came up and what was said there — built off the request path, read here when ready (`cached_note`).
             from api.services import nudge_card
 
             if (card := nudge_card.cached_note(memory_path, item.ref)) is not None:
+                if fading:
+                    from api.services import fading_offers
+
+                    fading_offers.offered(memory_path, item.ref)   # ruling 86 (e): counted toward parking its page
                 return clip(card, NOTE_QUESTION_CHARS), item.ref
             nudge_card.warm_note(memory_path, item.ref, names[entity_id], today)
+        if fading:
+            continue   # a fading question's words exist only in its card (served at read): next prompt, once built
         words = clip(str(item.meta.get("question") or ""), QUESTION_CHARS)
         return recall_text.question_line(names[entity_id], item.ref, entity_id, words), item.ref
     return None, None

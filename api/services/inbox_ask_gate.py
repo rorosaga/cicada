@@ -34,6 +34,7 @@ from api.services import text_fold
 
 #: Kinds that never come up in conversation on their own (see the module note).
 #: G198: a `page_edit` proposal is the person's to apply in the app — never raised in a conversation either.
+#: Ruling 86 (e): `decay` comes up by meaning alone (`relevant` with a margin), never by words.
 NEVER_ASKED = frozenset({"decay", "normalization", "page_edit"})
 #: Kinds whose subject is a name: the conversation must say it.
 IDENTITY_KINDS = frozenset({"clarification", "merge_suggestion"})
@@ -100,7 +101,8 @@ def subject_terms(fm: dict) -> set[str]:
 EVERYDAY_TERMS = 2
 
 
-def relevant(fm: dict, conversation: str | None, entity_ids=(), *, everyday: bool = False) -> tuple[bool, str]:
+def relevant(fm: dict, conversation: str | None, entity_ids=(), *, everyday: bool = False,
+             margin: float | None = None) -> tuple[bool, str]:
     """``(passes, reason)`` for one item against what the person is talking about now.
 
     ``conversation`` is the person's own words this turn (or what the conversation is about now);
@@ -109,13 +111,29 @@ def relevant(fm: dict, conversation: str | None, entity_ids=(), *, everyday: boo
     over, puts nothing in scope, so the conversation must share :data:`EVERYDAY_TERMS` subject words with the question
     (2026-10-27). ``reason`` is an enum, for tests and counts."""
     kind = str(fm.get("kind") or fm.get("type") or "")
+    if kind == "decay" and margin is not None and (conversation or "").strip():
+        # Ruling 86 (e): a fading question comes up only by meaning, and rarely (`question_meaning.FADING_MARGIN`).
+        from api.services import question_meaning
+
+        return (True, "fading") if margin >= question_meaning.FADING_MARGIN else (False, "not_by_meaning")
     if kind in NEVER_ASKED:
         return False, f"never_asked:{kind}"
     if not (conversation or "").strip():
         return False, "no_conversation"
     said = named_in(fm, conversation)
+    from api.services import question_meaning
+
     if kind in IDENTITY_KINDS:
-        return (True, "named") if said else (False, "not_named")
+        if not said:
+            return False, "not_named"
+        # Ruling 86 (d): a name said in passing about something else ("try out <city>" is not about a person called so).
+        if margin is not None and margin < question_meaning.NAMED_MARGIN:
+            return False, "not_by_meaning"
+        return True, "named"
+    if margin is not None:
+        # Ruling 86 (d): by meaning when the search model can answer (`question_meaning`); the words below otherwise.
+        ok = margin >= question_meaning.MARGIN or (said and margin >= question_meaning.NAMED_MARGIN)
+        return (True, "by_meaning") if ok else (False, "not_by_meaning")
     wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
     if not (said or str(fm.get("entity_id") or "") in wanted):
         return False, "other_page"

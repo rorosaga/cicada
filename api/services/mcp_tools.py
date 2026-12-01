@@ -7119,12 +7119,23 @@ def _relevant_inbox(memory_path: Path, query: str, *, raw_excerpts: bool = True,
     # One read cache and one clock for the whole loop (final review H3).
     today = str(date.today())
     ctx = _inbox_ctx(memory_path, today)
+    # Ruling 86 (d): by meaning when the search model can answer, the words otherwise.
+    from api.services import question_meaning
+
+    meaning = question_meaning.margins(memory_path, query, load=True)
     for filepath in _inbox_files(memory_path):
         if filepath.stem in skipped:
             continue
         fm, body_of = _inbox_header(filepath)
+        kind = str(fm.get("kind") or "")
+        margin = meaning.get(filepath.stem) if meaning is not None else None
+        if kind in inbox_ask_gate.NEVER_ASKED and not (kind == "decay" and margin is not None):
+            continue   # ruling 86 (e): a fading question by meaning alone
         named = inbox_ask_gate.with_page_names(memory_path, fm)
-        if str(fm.get("kind") or "") in inbox_ask_gate.NEVER_ASKED or not inbox_ask_gate.named_in(named, query):
+        if kind in inbox_ask_gate.IDENTITY_KINDS or margin is None:
+            if not inbox_ask_gate.named_in(named, query):
+                continue
+        elif margin < question_meaning.NAMED_MARGIN:
             continue
         # A deferred item is hidden everywhere it could be surfaced, the
         # proactive recall block included — the user asked to be reminded
@@ -7135,7 +7146,8 @@ def _relevant_inbox(memory_path: Path, query: str, *, raw_excerpts: bool = True,
         stored = fm
         fm, cause, rec = _agent_question(memory_path, fm, today, ctx=ctx, verbatim_ok=raw_excerpts)
         full = {**fm, "aliases": named.get("aliases") or []}
-        if not inbox_ask_gate.relevant(full, query, everyday=inbox_ask_gate.everyday(memory_path, full))[0]:
+        if not inbox_ask_gate.relevant(full, query, everyday=inbox_ask_gate.everyday(memory_path, full),
+                                       margin=margin)[0]:
             continue
         if fm.get("question") and not fm.get("same_title"):
             # Ruling 86 (b, g): an app with no hook gets the same card the hook and `mode="ask"` hand (`nudge_card`).
@@ -7155,6 +7167,17 @@ def _relevant_inbox(memory_path: Path, query: str, *, raw_excerpts: bool = True,
         place = {ident: n for n, ident in enumerate(
             question_order.ranked(memory_path, [(i, st) for i, st, _b in blurbs], reads=not remote))}
         blurbs.sort(key=lambda row: place[row[0]])
+    # Ruling 86 (e): at most one fading question, last, the most important and longest quiet.
+    fading = [row for row in blurbs if str(row[1].get("kind") or "") == "decay"]
+    if fading:
+        best = max(fading, key=lambda row: (question_meaning.fading_weight(
+            memory_path, row[1], (meaning or {}).get(row[0], 0.0)), row[0]))
+        rest = [row for row in blurbs if str(row[1].get("kind") or "") != "decay"]
+        at = min(len(rest), RECALL_INBOX_SHOWN - 1)
+        blurbs = rest[:at] + [best] + rest[at:]
+        from api.services import fading_offers
+
+        fading_offers.offered(memory_path, best[0])
     return [b for _i, _st, b in blurbs]
 
 
@@ -7640,7 +7663,12 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
 
     # The remote door's order is computed WITHOUT the read counter, so nothing derived from it crosses that door.
     order = question_order.tables(memory_path, reads=not ctx.is_remote)
+    # Ruling 86 (d): each question's margin by meaning, when the search model can answer (`question_meaning`).
+    from api.services import question_meaning
+
+    meaning = question_meaning.margins(memory_path, topic, load=True)
     passed: list[tuple[float, str, dict, dict | None, str | None]] = []
+    fading: list[tuple] = []
     for filepath in _inbox_files(memory_path):
         if filepath.stem in ctx.skipped_inbox_ids:
             continue
@@ -7648,27 +7676,48 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
         if not nudge_visible(fm, wanted=frozenset(), today=today, memory_path=memory_path):
             continue
         kind = str(fm.get("kind") or fm.get("type") or "")
-        # Cheap refusals first: a kind never asked, or a page the conversation is not on, costs no cause lookup.
-        if kind in inbox_ask_gate.NEVER_ASKED:
+        margin = meaning.get(filepath.stem) if meaning is not None else None
+        # Cheap refusals first: a kind never asked, or a page the conversation is not on, costs no cause lookup. A fading
+        # question comes up by meaning alone (ruling 86 (e)).
+        if kind in inbox_ask_gate.NEVER_ASKED and not (kind == "decay" and margin is not None):
             continue
         named = inbox_ask_gate.with_page_names(memory_path, fm)
-        if not (inbox_ask_gate.named_in(named, topic) or str(fm.get("entity_id") or "") in wanted):
+        if kind in inbox_ask_gate.IDENTITY_KINDS or margin is None:
+            if not (inbox_ask_gate.named_in(named, topic) or str(fm.get("entity_id") or "") in wanted):
+                continue
+        elif margin < question_meaning.NAMED_MARGIN:
             continue
         fm, cause, rec = _agent_question(memory_path, fm, today, ctx=inbox_ctx, verbatim_ok=ctx.raw_excerpts)
         full = {**fm, "aliases": named.get("aliases") or []}
-        ok, _reason = inbox_ask_gate.relevant(full, topic, wanted, everyday=inbox_ask_gate.everyday(memory_path, full))
-        if ok:
+        ok, _reason = inbox_ask_gate.relevant(full, topic, wanted, everyday=inbox_ask_gate.everyday(memory_path, full),
+                                              margin=margin)
+        if ok and kind == "decay":
+            # Ruling 86 (e): at most one fading question, after every other, the most important and longest quiet first.
+            weight = question_meaning.fading_weight(memory_path, fm, margin or 0.0, order.score(fm))
+            fading.append((weight, filepath.stem, fm, cause, rec, "decay"))
+        elif ok:
             shown_only = order.informational(fm)
             passed.append((-order.score(fm, informational=shown_only), filepath.stem, fm, cause, rec,
                            question_order.family(fm, informational=shown_only)))
-    if not passed:
+    if fading:
+        best = max(fading, key=lambda row: (row[0], row[1]))
+        passed_fading = (float("inf"), *best[1:])
+    else:
+        passed_fading = None
+    if not passed and passed_fading is None:
         return ("No open question is about what the person is talking about now. Ask nothing. "
                 "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     # The key `load_inbox` sorts by, so two picked from a tie are the two the inbox would show first.
     passed.sort(key=lambda row: (row[0], inbox_service._neg_date_key(str(row[2].get("created_date") or "")), row[1]))
     passed = question_order.spaced(passed, lambda row: row[5])
+    if passed_fading is not None:
+        passed.append(passed_fading)
     blocks = []
+    from api.services import fading_offers
+
     for _p, item_id, fm, cause, rec, _family in passed[:ASK_LIMIT]:
+        if str(fm.get("kind") or "") == "decay":
+            fading_offers.offered(memory_path, item_id)
         # Ruling 86 (b): one card says it on every door (`nudge_card`).
         from api.services import nudge_card
 
