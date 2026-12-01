@@ -82,7 +82,6 @@ extension Copy.Graph {
     /// G117 — the owner's own page.
     static func ownerName(_ name: String) -> String { "\(name) (you)" }
     static func backTo(_ name: String?) -> String { name.map { "‹ Back to \($0)" } ?? "‹ Back" }
-    static func backHelp(_ name: String?) -> String { (name.map { "Back to \($0)" } ?? "Back") + " (⌘[)" }
     static func closeHelp(_ name: String) -> String { "Close \(name) (Esc)" }
     /// G227 — a link to a name two or more pages share: the person picks which one, never the app.
     static func whichPage(_ name: String) -> String { "Which \(name)?" }

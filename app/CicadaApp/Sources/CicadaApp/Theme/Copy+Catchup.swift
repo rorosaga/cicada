@@ -24,7 +24,6 @@ extension Copy {
         static let allHelp = "Every open question, grouped by kind"
         static func moreOnPage(_ n: Int) -> String { n == 1 ? "1 question" : "\(UsageFormat.count(n)) questions" }
         static func openPage(_ name: String) -> String { "Open \(name)" }
-        static let answerHelp = "Answer this question"
         /// Round 4 — the lead question's one next act on Home.
         static let answer = "Answer"
 

@@ -56,7 +56,6 @@ private struct WaitRow: View {
                     .iconHover()
             }
             .buttonStyle(.cicadaPlain)
-            .help(Copy.reminderDismiss)
             .accessibilityLabel("\(Copy.reminderDismiss), \(ExportWaits.vendorTitle(wait.vendor))")
         }
         .padding(.vertical, CicadaTheme.spacingXS)

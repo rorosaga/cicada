@@ -82,7 +82,6 @@ extension Copy {
         static let merged = "Merged"
         static let archived = "Archived"
         static let undo = "Undo"
-        static let undoHelp = "Undo (⌘Z)"
         /// R-DI3 — another client moved the active bank inside the window.
         static let answerNotSaved = "Your last answer wasn't saved because the memory bank changed. It's still in the inbox."
 

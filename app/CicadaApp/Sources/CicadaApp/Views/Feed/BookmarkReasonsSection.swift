@@ -76,7 +76,7 @@ struct BookmarkReasonsSection: View {
             }
             HStack(spacing: CicadaTheme.spacingMD) {
                 if editing == nil {
-                    TextButton(title: Copy.Bookmarks.addReason, help: Copy.Bookmarks.addReason) { begin(nil) }
+                    TextButton(title: Copy.Bookmarks.addReason) { begin(nil) }
                         .padding(.leading, -CicadaTheme.scaled(10))
                 }
                 Spacer()
@@ -94,7 +94,7 @@ struct BookmarkReasonsSection: View {
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                    TextButton(title: Copy.Bookmarks.openSafari, help: Copy.Bookmarks.openSafari) { openSafari() }
+                    TextButton(title: Copy.Bookmarks.openSafari) { openSafari() }
                 }
             }
         }
@@ -144,7 +144,7 @@ struct BookmarkReasonsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if editing == nil, let record = entry.record {
-                    TextButton(title: Copy.Bookmarks.edit, help: Copy.Bookmarks.edit) { begin(record) }
+                    TextButton(title: Copy.Bookmarks.edit) { begin(record) }
                 }
             }
         }
@@ -185,7 +185,7 @@ struct BookmarkReasonsSection: View {
             HStack(spacing: CicadaTheme.spacingSM) {
                 NeutralButton(title: Copy.Bookmarks.save, size: .compact) { Task { await save() } }
                     .disabled(answer.isEmpty)
-                TextButton(title: Copy.Bookmarks.cancel, help: Copy.Bookmarks.cancel) { editing = nil }
+                TextButton(title: Copy.Bookmarks.cancel) { editing = nil }
             }
         }
         .padding(.vertical, CicadaTheme.spacingXS)

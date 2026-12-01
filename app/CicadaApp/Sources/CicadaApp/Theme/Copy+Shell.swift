@@ -18,7 +18,6 @@ extension Copy {
     // The command bar (DR-23) and its one memory-bank selector (DR-24). "Project" is G141's word
     // now, so a bank is a "memory bank" everywhere the shell names it (R-DS19).
     static let searchYourMemory = "Search your memory"
-    static let findInMemoryHelp = "Find in Memory… ⌘K"
     static let memoryBank = "Memory bank"
     static let memoryBanks = "Memory banks"
     static let switchMemoryBank = "Switch memory bank"

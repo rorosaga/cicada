@@ -208,7 +208,7 @@ struct QuietLink: View {
             .modifier(InlineLinkTarget(hovering: hovering))
         }
         .buttonStyle(.cicadaPlain)
-        .help(help ?? title)
+        .help(Tooltip.extra(help, label: title) ?? "")
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
     }
@@ -460,7 +460,7 @@ struct LeadQuestionCard: View {
     /// The question's hover and, for a reader with no pointer, its hint: what it is, the reason, the page, the age, how
     /// many more wait.
     private var help: String {
-        var lines: [String?] = [Copy.Catchup.answerHelp + " · " + row.kind.label,
+        var lines: [String?] = [row.kind.label,
                                 row.reason.map { PageLine.plain($0, links: store.links) }]
         if !row.entityId.isEmpty { lines.append(row.entityName) }
         if row.age != "—" { lines.append(row.ageHelp) }
@@ -504,10 +504,10 @@ struct LeadQuestionCard: View {
 
                 HStack(spacing: CicadaTheme.scaled(12)) {
                     if answerIsPrimary {
-                        PrimaryActionButton(title: Copy.Catchup.answer, help: help, action: open)
+                        PrimaryActionButton(title: Copy.Catchup.answer, action: open)
                             .controlSize(.large)
                     } else {
-                        NeutralButton(title: Copy.Catchup.answer, help: help, action: open)
+                        NeutralButton(title: Copy.Catchup.answer, action: open)
                     }
                     if !catchUp.isEmpty {
                         NeutralButton(title: Copy.Catchup.title, leading: AnyView(WormFace(mood: .idle, size: 18)), size: .compact,

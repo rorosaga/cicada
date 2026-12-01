@@ -148,7 +148,7 @@ struct LookItUpSection: View {
             TextField("", text: $newRef)
                 .cicadaField(prompt: placeholder, isEmpty: newRef.isEmpty)   // DR-76
                 .onSubmit(add)
-            NeutralButton(title: Copy.Graph.add, keyHint: "⏎",
+            NeutralButton(title: Copy.Graph.add,
                           isDisabled: newRef.trimmed.isEmpty || pendingAdd == newRef.trimmed, action: add)
         }
     }
@@ -250,8 +250,8 @@ private struct SourceFactEditor: View {
                 .ringed(.input, in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
                 .onSubmit { apply(text) }
                 .onExitCommand(perform: cancel)
-            NeutralButton(title: Copy.Graph.apply, keyHint: "⏎", isDisabled: false) { apply(text) }
-            TextButton(title: Copy.Graph.cancel, help: Copy.Graph.cancel, action: cancel)
+            NeutralButton(title: Copy.Graph.apply, isDisabled: false) { apply(text) }
+            TextButton(title: Copy.Graph.cancel, action: cancel)
         }
         .padding(.horizontal, CicadaTheme.scaled(10))
         .onAppear { text = initial }
@@ -272,7 +272,7 @@ private struct SourceLinkPicker: View {
             HStack(spacing: CicadaTheme.spacingSM) {
                 CicadaSearchField(text: $query, prompt: Copy.Graph.linkSearchPrompt, findEnabled: false,
                                   autofocus: true, onEscape: cancel)
-                TextButton(title: Copy.Graph.cancel, help: Copy.Graph.cancel, action: cancel)
+                TextButton(title: Copy.Graph.cancel, action: cancel)
             }
             let hits = SourceLinkCandidates.matching(query, nodes: nodes, excluding: entityId)
             if !query.trimmed.isEmpty, hits.isEmpty {

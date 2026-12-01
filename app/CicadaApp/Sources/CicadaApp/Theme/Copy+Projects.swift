@@ -226,7 +226,6 @@ extension Copy {
         static let save = "Save"
         static let cancel = "Cancel"
         static let addMilestone = "Add a milestone"
-        static let addMilestoneHelp = "Add a milestone (M)"
         static let milestoneName = "What's the milestone?"
         static let milestonePlaceholder = "A milestone — “Demo dry run”"
         static let addDate = "Add a date"

@@ -71,7 +71,7 @@ struct FreeTextBody: View {
                     .onSubmit(submit)
                     .onChange(of: text) { _, now in inboxVM?.noteDraft(item.id, now) }
                     .onDisappear { inboxVM?.noteDraft(item.id, "") }
-                NeutralButton(title: Copy.Inbox.submit, keyHint: "⏎", isDisabled: isEmpty,
+                NeutralButton(title: Copy.Inbox.submit, isDisabled: isEmpty,
                               disabledHelp: Copy.Inbox.answerNeedsText, action: submit)
             }
             if item.question == nil {
@@ -112,7 +112,7 @@ struct NameBody: View {
                     .onSubmit(submit)
                     .onChange(of: text) { _, now in inboxVM?.noteDraft(item.id, now) }
                     .onDisappear { inboxVM?.noteDraft(item.id, "") }
-                NeutralButton(title: Copy.Inbox.submit, keyHint: "⏎", isDisabled: isEmpty,
+                NeutralButton(title: Copy.Inbox.submit, isDisabled: isEmpty,
                               disabledHelp: Copy.Inbox.nameNeedsText, action: submit)
             }
             TextButton(title: NameAnswer.declineLabel(item), help: Copy.Inbox.ratherNotSayHelp) {
