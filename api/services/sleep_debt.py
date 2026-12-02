@@ -174,8 +174,9 @@ def _count_and_oldest(memory_path: Path, *, now: datetime,
     count = 0
     oldest_hours: float | None = None
     newest_ts: datetime | None = None
-    from api.services import history_index
+    from api.services import episode_waiting, history_index
 
+    legacy = episode_waiting.legacy_reads(memory_path)
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter
         if not history_index.waits_for_model(fm):   # index-only episodes never wait (2026-10-18)
@@ -184,7 +185,11 @@ def _count_and_oldest(memory_path: Path, *, now: datetime,
         ts = _parse_episode_timestamp(str(fm.get("timestamp", "") or ""))
         if ts is None:
             continue
-        age_hours = _hours_between(ts, now)
+        # 2026-12-02: "overdue" counts from the oldest UNREAD part — a session Sleep read last night and that went on
+        # today is fresh, however long ago it began (`episode_waiting.waiting_since`).
+        since = _parse_episode_timestamp(
+            episode_waiting.waiting_since(fm, legacy, full=lambda f=f: bank_index.with_turns(f)) or "") or ts
+        age_hours = _hours_between(since, now)
         if oldest_hours is None or age_hours > oldest_hours:
             oldest_hours = age_hours
         if parked and str(fm.get("id", f.stem)) in parked:

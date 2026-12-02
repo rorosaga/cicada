@@ -180,4 +180,22 @@ final class StudyListCardTests: XCTestCase {
         XCTAssertEqual(rows.first?.total, 0)
         XCTAssertEqual(rows.first?.read, 0)
     }
+
+    // 2026-12-02 (owner via the coordinator): a session Sleep read last night that went on this morning waits from its
+    // first new turn (`waitingSince`), never from when it began a week ago — the queue's "Oldest" and "Overdue" agree.
+    func testAReopenedSessionWaitsFromItsFirstUnreadTurn() {
+        let json = """
+        {"id":"ep_1","timestamp":"2026-11-25T09:00:00Z","waitingSince":"2026-12-02T09:30:00+00:00","source":"mcp",
+         "origin":"claude-code","title":null,"preview":"","chars":0,"processed":false}
+        """
+        let reopened = try! JSONDecoder().decode(EpisodeQueueItem.self, from: Data(json.utf8))
+        XCTAssertEqual(reopened.waitedFrom, "2026-12-02T09:30:00+00:00")
+        let now = ISO8601DateFormatter().date(from: "2026-12-02T12:30:00Z")!
+        XCTAssertEqual(oldestQueuedHours([reopened], now: now)!, 3, accuracy: 0.01)
+        XCTAssertEqual(studyRows(queued: [reopened], queueByOrigin: [:], readByOrigin: [:], running: false, now: now).first?.oldestAge,
+                       ageLabel(hours: 3))
+        // An older Cicada sends no `waitingSince`: the episode's own time, as before.
+        let old = episode(id: "ep_2", origin: "claude-code", timestamp: "2026-11-25T09:00:00Z")
+        XCTAssertEqual(old.waitedFrom, "2026-11-25T09:00:00Z")
+    }
 }

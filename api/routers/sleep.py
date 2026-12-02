@@ -48,6 +48,7 @@ from api.services import (
     commit_changes,
     episode_copy,
     episode_revision,
+    episode_waiting,
     folder_source,
     git_service,
     history_index,
@@ -476,7 +477,8 @@ async def sleep_queue(
     bounded (``limit`` ≤ 200); the app refetches it when the run's counts move, not per tick."""
     found, kept = await run_in_threadpool(sleep_queue_service.collect, settings.memory_path, origin=origin, state=state)
     rows = [r.item for r in found]   # the one selection, shared with the phone's `GET /capture/queue`
-    return SleepQueueResponse(total=len(rows), offset=offset, items=rows[offset:offset + limit], kept=kept,
+    return SleepQueueResponse(total=len(rows), waiting=len(sleep_queue_service.waiting(found)), offset=offset,
+                              items=rows[offset:offset + limit], kept=kept,
                               kept_per_night=saved_words.per_night())
 
 
@@ -490,7 +492,7 @@ async def sleep_queue(
 #: 2026-11-23).
 #: episodes-7: `change` — new, updated or removed at its source (owner 2026-11-23).
 #: episodes-8: `chat` — the chat a sitting belongs to (owner 2026-11-23).
-EPISODES_SHAPE = "episodes-12"   # episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
+EPISODES_SHAPE = "episodes-13"   # episodes-13: `waitingSince` (2026-12-02); episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
 
 
 @router.get("/sleep/episodes", response_model=list[EpisodeQueueItem])
@@ -531,6 +533,7 @@ def _episode_items(mp, window) -> list[EpisodeQueueItem]:
     """One row per episode file in ``window`` (cached headers): the Waiting list's rows and the kept list's."""
     roots = episode_copy.folder_roots(mp)
     own_device = episode_copy.own_device_id()
+    legacy = episode_waiting.legacy_reads(mp)
     items: list[EpisodeQueueItem] = []
     for ep in episode_rows(window):   # a file gone since the listing is skipped, never a 500
         body = ep["body"]
@@ -549,6 +552,8 @@ def _episode_items(mp, window) -> list[EpisodeQueueItem]:
                 chars=len(body),
                 processed=ep["processed"],
                 processed_by=ep["processed_by"],
+                waiting_since=episode_waiting.waiting_since(
+                    fm, legacy, full=lambda i=ep["id"]: bank_index.with_turns(bank_index.file(mp, "episodes", f"{i}.md"))),
                 copy_kind=kind,
                 copy_value=value or ep["id"],
                 changed_at=episode_copy.changed_at(fm) or ep["timestamp"],

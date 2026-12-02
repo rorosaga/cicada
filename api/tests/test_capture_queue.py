@@ -96,7 +96,8 @@ def test_counts_per_source_with_its_own_marked_and_the_older_saves_counted(bank)
     assert {m["id"] for m in body["mine"]} == {ids["a_note"], ids["a_link"]}
     link = next(m for m in body["mine"] if m["id"] == ids["a_link"])
     assert link == {"id": ids["a_link"], "title": "Alpha link from phone A", "url": "https://example.com/alpha-a",
-                    "timestamp": "2026-11-29T10:02:00Z", "state": "waiting", "origin": "phone"}
+                    "timestamp": "2026-11-29T10:02:00Z", "state": "waiting", "origin": "phone",
+                    "waitingSince": "2026-11-29T10:02:00+00:00"}
     assert [m["id"] for m in body["mine"]] == [ids["a_link"], ids["a_note"]]   # newest first
 
 

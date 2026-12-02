@@ -1090,8 +1090,8 @@ async def capture_queue(request: Request, settings: Settings = Depends(get_setti
     ``GET /sleep/queue`` (one selection, ``sleep_queue.collect``), told as counts per source — each with how many are
     the asking device's own — plus the asking device's own waiting items (id, title, link, time, state) and the older
     saves' count. **Another device's or source's item never appears here as an id, a title, a link or a time: counts
-    only.** That is the whole line a capture-only token keeps (a lost phone reads no memory). Frontmatter only, never a
-    body. A device token only: the server's own token has no captures of its own here."""
+    only.** Only what really waits: a row the run filed is done (`sleep_queue.waiting`), and each item's age is its
+    oldest unread part (`waitingSince`). Frontmatter only, never a body. A device token only: the server's own token has no captures of its own here."""
     from api.models.schemas import CaptureQueueItem, CaptureQueueResponse, CaptureQueueSource
     from api.services import saved_words, sleep_queue
 
@@ -1099,6 +1099,9 @@ async def capture_queue(request: Request, settings: Settings = Depends(get_setti
     if device is None:
         raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
     rows, kept = await asyncio.to_thread(sleep_queue.collect, settings.memory_path)
+    # 2026-12-02: only what really waits (`sleep_queue.waiting`), the Mac's own rule: a finished run's filed rows linger
+    # with its drain state and were counted here ("59 waiting" beside the Mac's "9 to read").
+    rows = sleep_queue.waiting(rows)
     counts: dict[str, list[int]] = {}
     mine: list[CaptureQueueItem] = []
     for row in rows:
@@ -1108,7 +1111,8 @@ async def capture_queue(request: Request, settings: Settings = Depends(get_setti
         if row.device_id == device.id:
             tally[1] += 1
             mine.append(CaptureQueueItem(id=row.item.id, title=row.item.title, url=row.url,
-                                         timestamp=row.item.timestamp, state=row.item.state, origin=origin))
+                                         timestamp=row.item.timestamp, state=row.item.state, origin=origin,
+                                         waiting_since=row.item.waiting_since))
     sources = [CaptureQueueSource(origin=o, count=c, mine=m)
                for o, (c, m) in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
     mine.sort(key=lambda i: i.timestamp, reverse=True)

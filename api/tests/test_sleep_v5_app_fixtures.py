@@ -24,7 +24,7 @@ from test_sleep_run_detail import _paused_run, _state as _run_detail_state  # no
 from api import main
 from api.config import get_settings
 from api.services import agent_engine, engine_errors, sleep_cycle, sleep_drain, sleep_paused, sleep_parked, sleep_run_prefs
-from api.services import sleep_autocontinue
+from api.services import markdown_parser, sleep_autocontinue
 from api.services.connections import registry as registry_module
 
 FIXTURES = Path(__file__).resolve().parents[2] / "app" / "CicadaApp" / "Tests" / "fixtures"
@@ -299,6 +299,11 @@ def test_the_queue_fixture_is_the_servers_wire(tmp_path, monkeypatch):
     ds = sleep_drain.DrainState(drain_id="sleep_q", frozen_ids=ids[:5], batch_size=25, batch=1, batches=1)
     ds.origin_of = {i: "claude-code" for i in ids}
     ds.filed_ids, ds.batch_counted = {ids[0]}, False
+    # Filed means read: Sleep marks an episode processed before its batch files it (2026-12-02: a filed id that is
+    # NOT processed went on since, and waits again).
+    filed = memory / "episodes" / f"{ids[0]}.md"
+    parsed = markdown_parser.parse(filed)
+    markdown_parser.write(filed, {**parsed.frontmatter, "processed": True, "processed_by": "sleep"}, parsed.body)
     ds.live = sleep_drain.BatchLive(index=1, total=4, ids=ids[1:5])
     ds.live.started |= {ids[1], ids[2], ids[3]}
     ds.live.read.add(ids[1])
