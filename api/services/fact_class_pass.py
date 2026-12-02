@@ -56,11 +56,16 @@ PROMPT_TOKENS = 1250
 
 #: The class rule — the same words as Stage 1's FACT CLASS (`entity_extractor`); a test keeps them equal.
 RULE = """\
-- evergreen: true for life once true (who someone's parent or sibling is, where they were born, their legal name, an
-  allergy). Use it sparingly, only when you are sure; the person can undo it.
-- durable: long-lived but can change (a degree, a long-held role or home, a lasting skill or taste).
+- evergreen: true for life once true (who someone's parent or sibling is, where they were born or grew up, their
+  legal name, an allergy), and a finished milestone of their life story, the kind a biography or CV keeps, because
+  what happened stays true (a school or degree they completed, something they founded, a job or internship they held,
+  a prize they won, a city they lived in, a background they have). Use it only when you are sure; the person can undo
+  it.
+- durable: long-lived but can change (a current role, home or course of study, a friendship, a lasting skill or
+  taste).
 - active: the default.
-- volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task)."""
+- volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task, and a
+  finished everyday act: a message sent, a bug found, a file exported, a call or meeting held)."""
 
 SYSTEM = f"""You sort the facts a person's memory holds into how long each stays true. Judge each by what it means, in \
 whatever language it is written, never by a particular word in it.

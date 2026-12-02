@@ -98,7 +98,8 @@ def extraction_schema(*, strict: bool) -> dict:
     decay = ({"type": ["string", "null"], "enum": [*decay_classes(), None]} if strict
              else {"type": "string", "enum": decay_classes()})
     quote = {"type": ["string", "null"]} if strict else {"type": "string"}
-    # ROR-129: a fact's own class, any of the four (the page rail "never evergreen" stays for `decay_class` above).
+    # ROR-129: a fact's own class, any of the four, on every fact (the page rail "never evergreen" stays for
+    # `decay_class` above).
     fact_classes = [c.value for c in DecayClass]
     fact_class = ({"type": ["string", "null"], "enum": [*fact_classes, None]} if strict
                   else {"type": "string", "enum": fact_classes})
@@ -125,11 +126,11 @@ def extraction_schema(*, strict: bool) -> dict:
     }, ["name", "type"], strict=strict)
     relationship = _object(
         {"source": text, "target": text, "label": text, "evidence_quote": quote, "fact_class": fact_class},
-        ["source", "target", "label"], strict=strict,
+        ["source", "target", "label", "fact_class"], strict=strict,
     )
     value = _object(
         {"entity": text, "attribute": text, "value": text, "evidence_quote": quote, "fact_class": fact_class},
-        ["entity", "attribute", "value"], strict=strict,
+        ["entity", "attribute", "value", "fact_class"], strict=strict,
     )
     root = _object({
         "entities": {"type": "array", "items": entity},
