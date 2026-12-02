@@ -100,8 +100,8 @@ struct HugWidth: Layout {
     }
 }
 
-private extension View {
-    /// The resting ring, unless the button is quiet (`NeutralButton.quiet`).
+extension View {
+    /// The resting ring, unless the button is quiet (`NeutralButton.quiet`), or a tile is not the selected one.
     @ViewBuilder
     func ringedUnless(_ quiet: Bool, in shape: some InsettableShape) -> some View {
         if quiet { self } else { self.ringed(in: shape) }

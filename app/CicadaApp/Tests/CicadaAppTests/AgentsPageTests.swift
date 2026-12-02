@@ -30,7 +30,7 @@ final class AgentsPageTests: XCTestCase {
     }
 
     func testTrackRsViewIsHostedNotRewritten() throws {
-        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("RemoteAccessView()"))
+        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("ConnectedAppsView()"))
         let connect = try source("Views/Connect/ConnectView.swift")
         XCTAssertFalse(connect.contains("RemoteAccessView"), "the segment swap is gone")
         XCTAssertFalse(connect.contains("cicada.agentsMode"))

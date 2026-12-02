@@ -260,7 +260,8 @@ struct SignInApprovalPanel: View {
         do {
             let connector = try await APIClient.shared.approveRemoteSignIn(
                 code: code, scopes: RemoteScope.allCases.filter(scopes.contains).map(\.rawValue),
-                expiresInDays: expiry.days)
+                expiresInDays: expiry.days,
+                app: match.flatMap { SignInApprovalText.personNamed(expected: expected, found: $0) })
             approved = connector
             problem = nil
             try? await Task.sleep(for: .seconds(CicadaMotion.signInApprovedHold))
@@ -325,9 +326,20 @@ struct SignInApprovalInk {
 enum SignInApprovalText {
     /// The mark the found sign-in is drawn with: its own, verified app's, else the neutral one. A provider that signs
     /// in unverified (Gemini) may later be named by the walkthrough the person followed (connect_settings).
-    static func shownApp(expected: RemoteApp?, found: RemoteSignInMatch) -> RemoteApp { found.remoteApp }
+    static func shownApp(expected: RemoteApp?, found: RemoteSignInMatch) -> RemoteApp {
+        personNamed(expected: expected, found: found) ?? found.remoteApp
+    }
 
-    static func shownTitle(expected: RemoteApp?, found: RemoteSignInMatch) -> String { found.title() }
+    static func shownTitle(expected: RemoteApp?, found: RemoteSignInMatch) -> String {
+        personNamed(expected: expected, found: found)?.name ?? found.title()
+    }
+
+    /// The name the person gives an unverified sign-in by following one app's walkthrough: only Gemini, which signs in
+    /// registered and publishes no identity (`oauth.PERSON_NAMES`). Never a verified app, whose own name stands, and
+    /// never Claude or ChatGPT, which publish who they are (a registration claiming them is refused server-side).
+    static func personNamed(expected: RemoteApp?, found: RemoteSignInMatch) -> RemoteApp? {
+        expected == .gemini && !found.verified ? .gemini : nil
+    }
 
     /// The walkthrough was for one app and the code belongs to another: say whose it is. Nothing for an unverified
     /// app (it is never named by its claim) or when no app was expected.

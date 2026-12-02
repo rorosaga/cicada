@@ -475,13 +475,23 @@ enum RemoteConnectorText {
         }
     }
 
-    static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+    /// A client's own name repeats the row's when its first word is the row's name: "gemini", "claude-ai".
+    static func sameName(_ client: String, _ rowName: String?) -> Bool {
+        guard let rowName, !rowName.isEmpty else { return false }
+        let first = client.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map(String.init)
+        return first == rowName.lowercased()
+    }
+
+    /// `rowName`: the name the row already shows (Connected apps' provider rows), so a client named after it
+    /// ("claude-ai" on Claude's row) is not said twice.
+    static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent,
+                         rowName: String? = nil) -> String {
         guard let used = date(c.lastUsedAt) else { return "Never used" }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.locale = locale
         let when = formatter.localizedString(for: used, relativeTo: now)
-        if let client = c.lastClient, !client.isEmpty { return "Last used \(when) by \(client)" }
+        if let client = c.lastClient, !client.isEmpty, !sameName(client, rowName) { return "Last used \(when) by \(client)" }
         return "Last used \(when)"
     }
 }

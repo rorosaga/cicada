@@ -133,6 +133,14 @@ enum CicadaMotion {
         reduceMotion ? nil : .easeOut(duration: spanRevealDuration)
     }
 
+    // MARK: - Connect an app (owner 2026-12-02: "animated arrows like a connection, and a green checkmark")
+    /// One pass of the dots travelling from Cicada to the app while a connection is under way: an ambient loop, not a
+    /// transition, so it sits outside the 300 ms ceiling like the weather. Under Reduce Motion the dots stand still.
+    static let connectFlowPeriod: TimeInterval = 1.4
+    /// The floating guide's cursor gliding to its next target (hoff's glide, capped at the UI ceiling).
+    static let guideGlideDuration: TimeInterval = 0.3
+    static func guideGlide(reduceMotion: Bool) -> Animation { reduceMotion ? fade : CicadaCurve.out(guideGlideDuration) }
+
     // MARK: - Zoom percentage (owner 2026-11-06)
     /// The pill that reads the new size stays this long after the last change, then fades on its own. The change it
     /// reports is never animated (a keyboard action never animates); only the pill's leaving is.
