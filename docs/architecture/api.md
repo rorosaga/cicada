@@ -264,8 +264,9 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
 - **Kinds.** `POST /devices/pairing` takes `kind: "capture"` (the default — a phone) or `"full"` (another computer);
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
-  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine` and
-  `GET /capture/queue` (`auth.CAPTURE_ROUTES`, exact paths) — every
+  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
+  `GET /capture/queue` and `GET /capture/devices` (`auth.CAPTURE_ROUTES`, exact paths), plus
+  `GET /capture/mine/{episode}` (`auth.CAPTURE_ROUTE_PATTERNS`, one pattern, never a prefix) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
@@ -315,6 +316,17 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
     is G195's and G91's later business.
 - **`GET /capture/mine`** (a device token): the asking device's newest captures, at most 20 of the newest 500
   episodes — `{captures: [{id, title, timestamp, processed, url}]}`, never a body, never another device's.
+- **`GET /capture/mine/{episode}`** (a device token; 2026-12-02, the phone's detail view): ONE of the asking device's
+  own captures in detail: `{id, title, url, origin, kind, timestamp, deviceName, text, why, state, pages, claims}`.
+  `text` is the person's own lines of it (its `user:` turns, at most 4000 characters), `why` the reason as
+  `saved_why.wire` gives it, `state` `waiting | read | consolidated` (read and at least one page lists it), `pages`
+  `[{id, name, type}]` and `claims` `[{id, text, pageId, pageName}]` what `provenance.episode_citations` says this
+  capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
+  source's, a missing one) is the same 404, so the line below holds: a phone reads nothing it did not send.
+- **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
+  connected, cut to `{id, name, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy, revoked,
+  queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
+  full device's.
 - **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
   Sleep, as **counts**, never the memory's items — `{total, sources: [{origin, count, mine}], mine: [{id, title, url,
   timestamp, state, origin}], kept, keptPerNight}`. The rows and the rules are `GET /sleep/queue`'s, one selection

@@ -45,6 +45,7 @@ than silently kept as the happy path — see G57.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -248,7 +249,19 @@ _MASTER_ONLY_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 #: paths, never prefixes; `/healthz` is open to anyone. Every other route answers 403 to it, the device routes included.
 CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note"), ("POST", "/capture/file"),
                             ("POST", "/capture/isbn"),
-                            ("GET", "/capture/mine"), ("GET", "/capture/queue")})
+                            ("GET", "/capture/mine"), ("GET", "/capture/queue"),
+                            # 2026-12-02: the phone's Devices screen (names, dots, last seen; never a key or a setup).
+                            ("GET", "/capture/devices")})
+#: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
+#: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
+CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),)
+
+
+def capture_route(method: str, path: str) -> bool:
+    """Whether a capture-only device token may reach this route."""
+    method = method.upper()
+    return (method, path) in CAPTURE_ROUTES or any(
+        m == method and rx.fullmatch(path) for m, rx in CAPTURE_ROUTE_PATTERNS)
 #: 2026-10-29: what any device token may do to ITSELF, whatever its kind: bind its own key (and narrow itself to
 #: capture-only). Under `/devices`, but about the asking device alone — never another, never a new one.
 DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key"), ("POST", "/devices/me/report")})
@@ -279,7 +292,7 @@ def _admit_relay_device(request: Request, device_id: str) -> None:
     if route not in DEVICE_SELF_ROUTES:
         if _master_only(request.url.path, request.method):
             raise HTTPException(status_code=403, detail="only the server's own token may do this")
-        if device.kind == "capture" and route not in CAPTURE_ROUTES:
+        if device.kind == "capture" and not capture_route(*route):
             raise HTTPException(status_code=403, detail="this device may only send captures")
     request.state.device = device
     device_context.bind(device.id)
@@ -342,7 +355,7 @@ async def require_token(
     if route not in DEVICE_SELF_ROUTES:
         if _master_only(request.url.path, request.method):
             raise HTTPException(status_code=403, detail="only the server's own token may do this")
-        if device.kind == "capture" and route not in CAPTURE_ROUTES:
+        if device.kind == "capture" and not capture_route(*route):
             raise HTTPException(status_code=403, detail="this device may only send captures")
     request.state.device = device
     device_context.bind(device.id)

@@ -920,6 +920,98 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
     return {"captures": await asyncio.to_thread(scan)}
 
 
+#: What the phone's detail of its own capture carries of the capture's words (the person's own, sent from that phone).
+MINE_TEXT_MAX = 4_000
+#: The beliefs a capture taught, at most this many on the phone (current ones, newest pages first).
+MINE_CLAIMS_MAX = 30
+
+
+def _own_words(body: str) -> str:
+    """The person's own lines of a capture's body (``user:`` turns), never an assistant's or a fetched page's."""
+    out: list[str] = []
+    for line in (body or "").splitlines():
+        if line.startswith("user:"):
+            out.append(line[5:].strip())
+        elif out and line and not re.match(r"^[a-z_]+:", line):
+            out.append(line)
+    text = "\n".join(out).strip()
+    return text if len(text) <= MINE_TEXT_MAX else text[: MINE_TEXT_MAX - 1].rstrip() + "…"
+
+
+@router.get("/capture/mine/{episode_id}")
+async def my_capture(episode_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """One capture the asking device sent, in detail, for the phone's own detail view (2026-12-02): what it is, its
+    words, its reason, when and from which device, and where it stands: ``waiting`` for Sleep, ``read`` by Sleep, or
+    ``consolidated`` into pages, with those pages by name and the beliefs this capture taught them. **Only the asking
+    device's own capture**: any other episode answers 404, the same as one that does not exist, so a capture-only
+    token still reads nothing it did not send. Engine-free, writes nothing."""
+    from pathlib import Path
+
+    from api.services import bank_index, markdown_parser, provenance, saved_images, saved_why
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
+    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such capture")
+    memory_path = Path(settings.memory_path)
+
+    def read() -> dict | None:
+        entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+        fm = dict(entry.frontmatter or {}) if entry is not None else {}
+        if not fm or fm.get("device") != device.id:
+            return None
+        try:
+            body = markdown_parser.parse(memory_path / "episodes" / f"{episode_id}.md", ledger=False).body or ""
+        except Exception:  # noqa: BLE001 - the header alone still answers
+            body = ""
+        records = saved_why.records_of(fm)
+        why = saved_why.wire(records[-1], added_at=None) if records else None
+        taught = provenance.episode_citations(memory_path, episode_id)
+        pages = [{"id": e.entity_id, "name": e.name, "type": e.type} for e in (taught.entities if taught else [])]
+        claims, seen = [], set()
+        for c in (taught.citations if taught else []):
+            if not getattr(c, "current", True) or c.claim_id in seen or not c.text:
+                continue
+            seen.add(c.claim_id)
+            claims.append({"id": c.claim_id, "text": c.text, "pageId": c.subject_id, "pageName": c.subject_name})
+            if len(claims) >= MINE_CLAIMS_MAX:
+                break
+        processed = bool(fm.get("processed"))
+        state = "consolidated" if processed and pages else ("read" if processed else "waiting")
+        return {"id": fm.get("id") or episode_id, "title": fm.get("title"),
+                "url": fm.get("url") or fm.get("source_url"), "origin": fm.get("origin") or fm.get("source"),
+                "kind": fm.get("note_kind") or ("picture" if saved_images.is_saved_image(fm) else None),
+                "timestamp": str(fm.get("timestamp") or ""), "deviceName": device.name,
+                "text": _own_words(body), "why": why, "state": state, "pages": pages, "claims": claims}
+
+    found = await asyncio.to_thread(read)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such capture")
+    return found
+
+
+#: What the phone's Devices screen shows of each device: who it is and whether it is there. Never its keys, its setup,
+#: what it is reading or what it holds (`device_status` sends those to a full device).
+CAPTURE_DEVICE_FIELDS = ("id", "name", "role", "kind", "current", "connected", "linkState", "how", "lastSeenAt",
+                         "home", "keepsCopy", "revoked", "queue")
+
+
+@router.get("/capture/devices")
+async def capture_devices(request: Request, settings: Settings = Depends(get_settings)):
+    """The person's devices for a paired phone's read-only Devices screen (2026-12-02): this server, then each device
+    by the name the person gave it, with its dot, how it connects and when it was last seen; ``current`` marks the
+    asking phone. The same rows as ``GET /devices/status`` (one rule for connected), cut to
+    :data:`CAPTURE_DEVICE_FIELDS`. Revoking stays on the Mac."""
+    from api.services import device_status
+
+    device = getattr(request.state, "device", None)
+    snap = await asyncio.to_thread(device_status.snapshot, settings.memory_path,
+                                   asking_device=device.id if device is not None else None)
+    rows = [{k: row.get(k) for k in CAPTURE_DEVICE_FIELDS} for row in snap.get("devices") or []]
+    return {"devices": rows}
+
+
 #: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
 QUEUE_ORIGIN_MAX = 40
 
