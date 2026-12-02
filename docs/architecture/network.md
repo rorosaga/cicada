@@ -236,8 +236,8 @@ The Claude desktop app's local relay needs no address.
 **Sign-in for the remote connector (ruling 32, owner 2026-10-19).** So claude.ai (web, desktop and its phone apps)
 and ChatGPT can add Cicada as a custom connector, the G135 listener is also an **OAuth 2.1 authorization server**
 (`api/remote/oauth.py`), and still serves nothing else: `/mcp`, the two protected-resource documents,
-`/.well-known/oauth-authorization-server`, `/authorize`, `/authorize/wait`, `/token`, `/register` and `/revoke`; every
-other path is a 404 and no FastAPI router is reachable. **Discovery:** a request to `/mcp` without a valid token is a 401
+`/.well-known/oauth-authorization-server`, `/authorize`, `/authorize/wait`, `/authorize/status`, `/token`, `/register` and
+`/revoke`; every other path is a 404 and no FastAPI router is reachable. **Discovery:** a request to `/mcp` without a valid token is a 401
 whose `WWW-Authenticate` carries `resource_metadata="<base>/.well-known/oauth-protected-resource/mcp"` and the default
 scopes; that document names `<base>` as the one authorization server; the AS metadata advertises the code flow only,
 `S256` only, `none`/`client_secret_post`/`client_secret_basic`, `client_id_metadata_document_supported` and
@@ -250,8 +250,12 @@ host is not lower-case letters, digits, dots and dashes exactly as httpx would c
 IDN, a host two parsers read apart — is refused before any fetch, so the host shown as publisher is the one asked). **Consent is never on the public page:** `/authorize`
 checks the client and the redirect URI first (exact match; an `http` loopback URI matches on any port, RFC 8252 — Claude
 Code's), and a mismatch is an error page, never a redirect (no open redirect); then it shows an eight-character code
-and waits (meta refresh, no script, no form, a strict CSP, framing denied; it names no app). **The person approves by
-typing that code** into the app — Settings → Devices → Claude and ChatGPT, its third step — and only then sees who it
+and waits (no form, framing denied; owner 2026-12-02, `signin_page.py`: the menu-bar bookworm drawn as pixels, arrows
+to the app's mark, a Copy button, and once approved a green check, then the way back by itself; the mark is drawn only
+for a metadata-document client, from `guess_app`, never from the return address; one script under a per-response
+nonce asks the read-only `GET /authorize/status` (`pending|approved|denied|expired|unknown|done`, cookie-bound, never
+issues a code) and then goes to `/authorize/wait`; with scripts off a `<noscript>` refresh does the same). **The person
+approves by typing (or pasting) that code** into the app — Settings → Devices → Claude and ChatGPT, its third step — and only then sees who it
 is and where it returns, choosing the scopes (what the app asked, else the defaults) and the expiry (7/30/90 days). The
 app never lists codes and never offers a request to approve with a click (security review of #359: whoever starts a
 sign-in collects its result from `/authorize/wait`'s redirect, PKCE included, so a stranger who registers an app called
@@ -262,7 +266,8 @@ waiting, each with Deny, plus Deny all. A registered (DCR) client is never named
 named, as "<its name>, published by <the host it was fetched from>" — the name is letters, digits, spaces, dashes and
 apostrophes only, and one that claims a status ("published by", "verified", "official"…) is dropped. **Gemini (owner 2026-12-02):** the Gemini app on the web (Settings → Connected Apps → Custom apps; Google: personal accounts in the US, added on the web, then on its phone apps too) signs in by DCR with all six of its `oauth-redirect*.googleusercontent.com` callbacks in one registration (so a registration holds up to eight), PKCE S256, discovery at `/.well-known/oauth-authorization-server` first. It is still a registered client, never named by what it claims: the person names it, by `app: gemini` on `POST /remote/oauth/approve` (the only name a person may give an unverified client, `oauth.PERSON_NAMES`; Claude and ChatGPT publish who they are, so a registration claiming one of them is refused, and a verified client keeps its own name), and its connector's app is `gemini`, harness `gemini-web`. The loopback API is `GET /remote/oauth/requests`
 (ref and times only), `POST /remote/oauth/match` and `POST /remote/oauth/approve` (by `userCode`, ten misses then a
-minute's wait), `POST /remote/oauth/requests/{ref}/deny` and `…/deny-all`, behind the API token. The waiting page is
+minute's wait; a code is found however it is pasted: any space, invisible character or dash, width and case, or
+inside longer text, the same rule in `normalize_code` and the app's `RemoteSignInText.normalizedCode`), `POST /remote/oauth/requests/{ref}/deny` and `…/deny-all`, behind the API token. The waiting page is
 bound to its browser by an HttpOnly, Secure, `__Host-` cookie (Path=/, no Domain), so a leaked request id collects nothing; the client's `state` is
 echoed untouched and `iss` rides every response, errors included. At most 50 requests wait; past that one is dropped —
 the oldest of the source holding the most (the last address the tunnel appended to `X-Forwarded-For`, an IPv6

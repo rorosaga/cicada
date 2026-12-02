@@ -268,7 +268,7 @@ struct RemoteAccessView: View {
                     Spacer()
                     TextButton(title: Copy.RemoteConnect.denyAll, inline: true) { Task { await denyAll() } }
                 }
-                RemoteSignInApproval { Task { await refreshConnectors() } }
+                SignInApprovalPanel { _ in Task { await refreshConnectors() } }
             }
             .padding(CicadaTheme.spacingMD)
             .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgSelected))
@@ -658,123 +658,6 @@ struct RemoteConnectorRow: View {
         }
         .padding(.vertical, CicadaTheme.spacingXS)
         .opacity(connector.isActive ? 1 : 0.6)
-    }
-}
-
-/// Type the code from your own sign-in page → see who it is and where it returns → choose what it may do → Approve.
-/// The only way a sign-in is approved: no list of codes, no click-to-approve.
-struct RemoteSignInApproval: View {
-    let onApproved: () -> Void
-    @State private var typed = ""
-    @State private var match: RemoteSignInMatch?
-    @State private var scopes: Set<RemoteScope> = RemoteScope.defaults
-    @State private var expiry: RemoteExpiry = .thirtyDays
-    @State private var problem: String?
-    @State private var busy = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            Text("Only type a code shown in a browser you opened just now. Didn't start a sign-in? Deny it. Nothing connects without the code.")
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: CicadaTheme.spacingSM) {
-                TextField("ABCD-EFGH", text: $typed)
-                    .textFieldStyle(.roundedBorder)
-                    .font(CicadaTheme.monoFont)
-                    .frame(maxWidth: CicadaTheme.scaled(160))
-                    .onSubmit { Task { await find() } }
-                NeutralButton(title: "Find", size: .compact) { Task { await find() } }
-                    .disabled(RemoteSignInText.normalizedCode(typed) == nil || busy)
-            }
-            if let match { details(match) }
-            if let problem {
-                Text(problem)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.danger)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func details(_ match: RemoteSignInMatch) -> some View {
-        HStack(alignment: .top, spacing: CicadaTheme.spacingMD) {
-            RemoteAppMark(app: match.remoteApp, size: CicadaTheme.scaled(32))
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                Text(match.title())
-                    .font(CicadaTheme.bodyFont.weight(.semibold))
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                Text(match.detail)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
-                if match.loopback {
-                    Text("Any program on that device could have started this. Approve only if it was you.")
-                        .font(CicadaTheme.captionFont)
-                        .foregroundStyle(CicadaTheme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        HStack(spacing: CicadaTheme.spacingSM) {
-            ForEach(RemoteScope.allCases) { scope in
-                Toggle(scope.title, isOn: Binding(get: { scopes.contains(scope) },
-                                                  set: { on in if on { scopes.insert(scope) } else { scopes.remove(scope) } }))
-                    .toggleStyle(.checkbox)
-                    .font(CicadaTheme.captionFont)
-                    .help(scope.detail)
-            }
-        }
-        HStack(spacing: CicadaTheme.spacingSM) {
-            Picker("Expires", selection: $expiry) {
-                ForEach(RemoteExpiry.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: CicadaTheme.scaled(240))
-            Spacer(minLength: 0)
-            TextButton(title: "Cancel", inline: true) { reset() }
-            PrimaryActionButton(title: "Approve") { Task { await approve() } }
-                .disabled(scopes.isEmpty || busy)
-        }
-        Text(RemoteScope.summary(scopes))
-            .font(CicadaTheme.captionFont)
-            .foregroundStyle(CicadaTheme.textTertiary)
-    }
-
-    private func reset() {
-        typed = ""
-        match = nil
-        problem = nil
-    }
-
-    private func find() async {
-        guard let code = RemoteSignInText.normalizedCode(typed) else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let found = try await APIClient.shared.matchRemoteSignIn(code: code)
-            match = found
-            scopes = found.initialScopes
-            problem = nil
-        } catch {
-            match = nil
-            problem = "No sign-in is waiting with that code. Check it against the page, or start again from the app."
-        }
-    }
-
-    private func approve() async {
-        guard let code = RemoteSignInText.normalizedCode(typed) else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            _ = try await APIClient.shared.approveRemoteSignIn(
-                code: code, scopes: RemoteScope.allCases.filter(scopes.contains).map(\.rawValue),
-                expiresInDays: expiry.days)
-            reset()
-            onApproved()
-        } catch {
-            problem = "Couldn't approve that sign-in: \(error.localizedDescription)"
-        }
     }
 }
 
