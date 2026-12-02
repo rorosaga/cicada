@@ -150,7 +150,7 @@ final class SaveWhyPanelController: SaveWhyPresenting {
         var size = host.fittingSize
         size.height += SaveWhyField.growthReserve
         panel.setFrame(SaveWhyNotch.frame(screen: screenFrame, notch: notchRect, size: size), display: false)
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
         self.panel = panel
         // Next turn of the run loop, so the view has drawn the shape at rest and the spring has a start to leave.
         DispatchQueue.main.async { [notch] in notch.grown = true }
@@ -375,6 +375,10 @@ struct SaveWhyPanelView: View {
                 .foregroundStyle(CicadaTheme.Notch.textPrimary)
                 .focused($textFocused)
                 .fixedSize(horizontal: false, vertical: true)
+                // Past five lines the field scrolls inside itself, but AppKit still draws the next line's top below
+                // the fifth: clipped to the field's own frame, so no text ever shows in the padding or past the
+                // outline (owner 2026-12-02: long text "overflows").
+                .clipped()
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(.horizontal, CicadaTheme.scaled(SaveWhyField.horizontalInset))
                 .padding(.vertical, CicadaTheme.scaled(SaveWhyField.verticalInset))

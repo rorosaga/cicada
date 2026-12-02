@@ -45,7 +45,7 @@ final class MenuBarFlight {
         view.layer = layer
         panel.contentView = view
         panel.setFrame(start, display: true)
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
         self.panel = panel
 
         NSAnimationContext.runAnimationGroup { context in

@@ -869,7 +869,7 @@ struct CicadaApp: App {
             enableFirstMouseAcceptance(for: window)
             switch LaunchState.shared.firstWindowAction() {
             case .show:
-                window.makeKeyAndOrderFront(nil)
+                AppScreen.makeKeyAndOrderFront(window)
             case .close:
                 // R-OB18 — a login start: everything above ran (backend, watchers, menu bar, sync engine
                 // — all app-level), so the window can go the way a closed last window goes.

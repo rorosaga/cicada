@@ -250,7 +250,7 @@ final class AppRouter {
             Self.isMainWindow(identifier: $0.identifier?.rawValue, title: $0.title,
                               canBecomeKey: $0.canBecomeKey, isPanel: $0 is NSPanel)
         }
-        target?.makeKeyAndOrderFront(nil)
+        if let target { AppScreen.makeKeyAndOrderFront(target) }
         return target != nil
     }
 

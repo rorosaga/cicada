@@ -70,7 +70,7 @@ final class CardOpenProbeTests: XCTestCase {
             .environment(ProjectsCache())
         _ = NSApplication.shared
         let hosting = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900), styleMask: [.titled],
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: 900), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.contentView = hosting
         window.orderFrontRegardless()

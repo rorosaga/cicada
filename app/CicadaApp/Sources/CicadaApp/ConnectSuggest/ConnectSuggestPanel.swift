@@ -63,7 +63,7 @@ final class NotchPanelHost {
         panel.contentView = host
         panel.setFrame(SaveWhyNotch.frame(screen: screenFrame, notch: notchRect, size: host.fittingSize),
                        display: false)
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
         self.panel = panel
         // Next turn of the run loop, so the shape is drawn at rest and the spring has a start to leave.
         DispatchQueue.main.async { [notch] in notch.grown = true }
