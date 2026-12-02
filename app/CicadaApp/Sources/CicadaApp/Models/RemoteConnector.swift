@@ -101,13 +101,34 @@ enum RemoteSignInText {
         }
     }
 
-    /// What the person typed, forgiving case, spaces and the dash; nil until it can be a code.
+    /// What the person typed or pasted, as the code it names; nil until it can be one. Spaces of every kind,
+    /// invisible characters, any dash, width and case are forgiven, and a code inside longer pasted text ("Code:
+    /// ABCD-EFGH") is found. The backend's `OAuthServer.normalize_code` follows the same rule (owner 2026-12-02: a
+    /// pasted code with a leading space showed nothing).
     static func normalizedCode(_ raw: String) -> String? {
-        let allowed = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        let folded = raw.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-        guard folded.count == 8, folded.allSatisfy(allowed.contains) else { return nil }
-        return String(folded.prefix(4)) + "-" + String(folded.suffix(4))
+        let folded = raw.precomposedStringWithCompatibilityMapping.uppercased()
+        let compact = String(folded.unicodeScalars.filter(isCodeScalar).map(Character.init))
+        if isCode(compact) { return dashed(compact) }
+        let range = NSRange(folded.startIndex..., in: folded)
+        let found = codeInText.matches(in: folded, range: range)
+        guard found.count == 1, let a = Range(found[0].range(at: 1), in: folded),
+              let b = Range(found[0].range(at: 2), in: folded) else { return nil }
+        let joined = String(folded[a]) + String(folded[b])
+        return isCode(joined) ? dashed(joined) : nil
     }
+
+    private static let alphabet = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    /// Two runs of four from the alphabet, at most three separators between, no letter or digit touching either end.
+    private static let codeInText = try! NSRegularExpression(
+        pattern: "(?<![A-Z0-9])([A-HJ-NP-Z2-9]{4})[^A-Z0-9]{0,3}([A-HJ-NP-Z2-9]{4})(?![A-Z0-9])")
+
+    private static func isCodeScalar(_ s: Unicode.Scalar) -> Bool {
+        ("A"..."Z").contains(s) || ("0"..."9").contains(s)
+    }
+
+    private static func isCode(_ s: String) -> Bool { s.count == 8 && s.allSatisfy(alphabet.contains) }
+
+    private static func dashed(_ s: String) -> String { String(s.prefix(4)) + "-" + String(s.suffix(4)) }
 }
 
 struct RemoteStatus: Codable, Equatable {

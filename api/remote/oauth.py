@@ -43,13 +43,13 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import html
 import json
 import re
 import secrets
 import sqlite3
 import string
 import time
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -60,7 +60,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from api.remote import catalog, store as remote_store
+from api.remote import catalog, signin_page, store as remote_store
 
 ACCESS_TTL_S = 3600
 CODE_TTL_S = 120
@@ -80,7 +80,6 @@ MAX_REDIRECTS = 8
 #: its identity (Claude, ChatGPT), since a registration claiming to be one of those is exactly what to doubt.
 PERSON_NAMES = frozenset({"gemini"})
 MAX_FORM_BYTES = 16 * 1024
-WAIT_REFRESH_S = 3
 #: ``__Host-``: the browser keeps it only if Secure, Path=/ and no Domain — no sibling host can set or shadow it.
 COOKIE = "__Host-cicada_signin"
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
@@ -89,6 +88,9 @@ LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 ACCESS_RE = re.compile(r"^cic_at_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
 REFRESH_RE = re.compile(r"^cic_rt_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
 _USER_CODE_RE = re.compile(r"^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$")
+#: A code inside longer text: two runs of four from the alphabet, at most three separators between, no letter or digit
+#: touching either end.
+_CODE_IN_TEXT = re.compile(r"(?<![A-Z0-9])([A-HJ-NP-Z2-9]{4})[^A-Z0-9]{0,3}([A-HJ-NP-Z2-9]{4})(?![A-Z0-9])")
 _PKCE_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$")
@@ -96,10 +98,10 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _ID_ALPHABET = string.ascii_lowercase + string.digits
 _NAME_UNSAFE = re.compile(r"[^A-Za-z0-9 '-]")
 
-PATHS = frozenset({"/.well-known/oauth-authorization-server", "/authorize", "/authorize/wait", "/token",
-                   "/register", "/revoke"})
+PATHS = frozenset({"/.well-known/oauth-authorization-server", "/authorize", "/authorize/wait", "/authorize/status",
+                   "/token", "/register", "/revoke"})
 #: Browser navigations: the only OAuth routes a browser reaches, and the only ones an ``Origin`` header may ride.
-BROWSER_PATHS = frozenset({"/authorize", "/authorize/wait"})
+BROWSER_PATHS = frozenset({"/authorize", "/authorize/wait", "/authorize/status"})
 
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS oauth_clients (
@@ -631,10 +633,17 @@ class OAuthServer:
 
     @staticmethod
     def normalize_code(raw) -> str | None:
-        """What the person typed, as the code it names: case, spaces and the dash forgiven; ``None`` if it can't be
-        one."""
-        folded = re.sub(r"[\s-]+", "", str(raw or "")).upper()
-        return f"{folded[:4]}-{folded[4:]}" if _USER_CODE_RE.match(folded) else None
+        """What the person typed or pasted, as the code it names; ``None`` if it can't be one. Case, width, spaces of
+        every kind, invisible characters and any dash are forgiven, and a code inside longer pasted text ("Code:
+        ABCD-EFGH") is found. The same rule as the app's ``RemoteSignInText.normalizedCode``."""
+        folded = unicodedata.normalize("NFKC", str(raw or "")).upper()
+        compact = re.sub(r"[^A-Z0-9]", "", folded)
+        if _USER_CODE_RE.match(compact):
+            return f"{compact[:4]}-{compact[4:]}"
+        found = _CODE_IN_TEXT.findall(folded)
+        if len(found) == 1 and _USER_CODE_RE.match("".join(found[0])):
+            return f"{found[0][0]}-{found[0][1]}"
+        return None
 
     def _row_by_code(self, user_code) -> sqlite3.Row | None:
         code = self.normalize_code(user_code)
@@ -734,6 +743,18 @@ class OAuthServer:
             if moved == 1:
                 return "code", row, code
         return "done", row, None
+
+    def peek(self, handle: str, binding: str | None) -> str:
+        """What the waiting page shows next, changing nothing: ``unknown``, ``expired``, ``pending``, ``approved``
+        (the code is still to collect through ``/authorize/wait``), ``denied`` or ``done``. The page's script asks
+        this so it can show the check before it leaves; only :meth:`collect` ever issues a code."""
+        row = self._request_by_handle(handle)
+        if row is None or not binding or not _same(row["binding_hash"], binding):
+            return "unknown"
+        status = row["status"]
+        if status == "evicted" or (status == "pending" and (_at(row["expires_at"]) or self.clock()) <= self.clock()):
+            return "expired"
+        return {"pending": "pending", "approved": "approved", "denied": "denied"}.get(status, "done")
 
     # ── tokens ─────────────────────────────────────────────────────────────
 
@@ -1006,6 +1027,9 @@ class OAuthServer:
             return await self._authorize(request, base)
         if path == "/authorize/wait" and request.method == "GET":
             return self._wait(request, base)
+        if path == "/authorize/status" and request.method == "GET":
+            state = self.peek(request.query_params.get("r") or "", request.cookies.get(COOKIE))
+            return JSONResponse({"state": state}, headers=_NO_STORE)
         return Response("Method not allowed", status_code=405)
 
     async def _authorize(self, request: Request, base: str) -> Response:
@@ -1075,35 +1099,18 @@ class OAuthServer:
 
 
 _NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-_PAGE_HEADERS = {**_NO_STORE, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                 "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-                 "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
-_STYLE = ("body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:48px 16px;background:#f7f7f5;"
-          "color:#1d1d1f}main{max-width:440px;margin:0 auto}h1{font-size:22px;font-weight:600}"
-          ".code{font:600 34px ui-monospace,Menlo,monospace;letter-spacing:4px;margin:24px 0}"
-          "p{line-height:1.5;color:#45454a}@media (prefers-color-scheme:dark){body{background:#161617;color:#f5f5f7}"
-          "p{color:#b0b0b5}}")
 
 
-def _page(title: str, text: str, *, status: int = 200, extra_head: str = "", body_html: str = "") -> HTMLResponse:
-    doc = (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
-           f"content=\"width=device-width,initial-scale=1\"><title>{html.escape(title)} · Cicada</title>{extra_head}"
-           f"<style>{_STYLE}</style></head><body><main><h1>{html.escape(title)}</h1>{body_html}"
-           f"<p>{html.escape(text)}</p></main></body></html>")
-    return HTMLResponse(doc, status_code=status, headers=_PAGE_HEADERS)
+def _page(title: str, text: str, *, status: int = 200) -> HTMLResponse:
+    return signin_page.message_page(title, text, status=status)
 
 
 def _wait_page(handle: str, user_code: str, client: Client | None, redirect_uri: str) -> HTMLResponse:
-    """The code and the wait. It names no app — a registered client's name is its own claim — and asks the person to
-    TYPE the code into Cicada, the only way a sign-in is approved."""
-    host = _netloc_host(urlparse(redirect_uri))
-    refresh = f"<meta http-equiv=\"refresh\" content=\"{WAIT_REFRESH_S};url=/authorize/wait?r={html.escape(handle)}\">"
-    return _page(
-        "Type this code in Cicada",
-        f"To let the app you are connecting reach your memory, open Cicada on your Mac, Settings, then Devices, "
-        f"and type this code there. This page then sends you back to {host} by itself. If you didn't "
-        "start this, close this page: nothing happens without the code.",
-        extra_head=refresh, body_html=f"<div class=\"code\">{html.escape(user_code)}</div>")
+    """The code and the wait. It names the app only by the mark of what this server verified (``guess_app``), never
+    by a registered client's own claim, and asks the person to TYPE the code into Cicada, the only way a sign-in is
+    approved."""
+    app = guess_app(client.client_id, redirect_uri, client.kind) if client is not None else None
+    return signin_page.wait_page(handle, user_code, app=app, return_host=_netloc_host(urlparse(redirect_uri)))
 
 
 def _redirect(uri: str, params: dict) -> Response:

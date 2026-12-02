@@ -19,6 +19,7 @@ final class MonospaceLintTests: XCTestCase {
         "Views/Connections/DeviceCodeLogin.swift": "a device code the person types",
         "Views/Sources/GitHubRepos.swift": "GitHub's device code the person types (G230)",
         "Views/Connect/RemoteAccessView.swift": "an HTTPS address the person pastes",
+        "Views/Connect/SignInApprovalPanel.swift": "the sign-in code the person types or pastes",
         "Views/Common/ReportProblemSheet.swift": "the problem report (versions, log lines) the person copies or sends",
     ]
     static let needles = ["design: .monospaced", "monoFont"]

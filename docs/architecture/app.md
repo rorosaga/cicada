@@ -2108,9 +2108,12 @@ reused by onboarding. OpenCode, Hermes and OpenClaw register by editing their ow
 runs nothing for them and only reads that file (`agent_wiring.config_state`, ≤ 256 KB, parse-only); Claude, ChatGPT and
 Grok go through From anywhere (`kind: remote`). **Sign-in (ruling 32):** while the switch is on, From anywhere polls
 `GET /remote/oauth/requests` every 3 s (everything else every 30 s) and, while any wait, shows *A sign-in is waiting*
-above the reach card: a field for the code the person's own sign-in page shows (`RemoteSignInApproval`: Find shows who
+above the reach card: a field for the code the person's own sign-in page shows (`SignInApprovalPanel`, owner 2026-12-02, the one approval
+component Settings, each provider's walkthrough and the notch embed, `.settings` or `.notch` style: the sign-in is
+found as soon as the field holds a whole code, no Find button; a walkthrough passes `expected` and a code from another
+app says whose it is; Approve ends on a green check held `CicadaMotion.signInApprovedHold` before `onApproved`; it shows who
 it is — "Unverified app (registered … ago)" with the generic mark, or a metadata-document app "published by <host>" —
-where it returns, a loopback warning, scope checkboxes starting from what it asked, else the defaults, a 7/30/90-day
+where it returns, a loopback warning, scope chips starting from what it asked, else the defaults, a 7/30/90-day
 expiry, Cancel and Approve), and *Waiting requests* listed only by when they started, each with Deny, plus Deny all.
 It is the only place a sign-in is approved, and only by the typed code (security review of #359). The connectors card
 says, under its header, how Claude and ChatGPT sign in with `<address>/mcp`; a signed-in connector (`auth: oauth`) shows

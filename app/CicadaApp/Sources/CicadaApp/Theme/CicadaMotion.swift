@@ -184,6 +184,12 @@ enum CicadaMotion {
         reduceMotion ? fade : .spring(duration: notchGrowDuration, bounce: notchGrowBounce)
     }
 
+    /// Owner 2026-12-02 — the sign-in approval panel: a whole code in the field waits this long before it is looked up
+    /// (a paste is found with no click, typing is not asked at every key), and the green check holds this long before
+    /// the host moves on. Waits, not transitions: outside `maxDuration` like `rowHighlightHold`.
+    static let signInFindSettle: TimeInterval = 0.25
+    static let signInApprovedHold: TimeInterval = 1.2
+
     /// G221 — a site connected from the notch: the ring closes around the worm, then the check appears.
     static let connectRingDuration: TimeInterval = 0.6
     static let connectCheckDuration: TimeInterval = 0.2
