@@ -227,6 +227,28 @@ final class ConnectSuggestCenter {
         return true
     }
 
+    /// Owner 2026-12-02 — the page in the front browser is a chat app that can reach the memory (claude.ai, ChatGPT,
+    /// Gemini in the US) and it is not connected: the same offer and rules as a site's, with the app's own mark.
+    /// `connected` is nil until the connector's state has been read: a refusal about the moment, asked again at the
+    /// next rest. Answers whether the visit is spent, as `offer(site:)` does.
+    @discardableResult
+    func offer(connector provider: ConnectProvider, connected: Bool?, pid: pid_t, bundleId: String) -> Bool {
+        let target = ConnectSuggestApps.connector(provider)
+        let context = ConnectSuggestPolicy.Context(
+            now: now(), enabled: store.enabled, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
+            status: connected.map { $0 ? .connected : .off }, appLaunchedAt: nil, cicadaLaunchedAt: launchedAt,
+            saveWhyOpen: saveWhyOpen(), showing: state != nil)
+        let decision = ConnectSuggestPolicy.decide(target, memory: store.memory, context: context)
+        lastDecision = decision
+        guard case .suggest = decision else {
+            if case .skip(let why) = decision { return !why.passes }
+            return true
+        }
+        let mark = provider.app.logoName.flatMap(LogoImage.bundledImageNow(for:))
+        show(target, name: provider.name, bundleId: bundleId, pid: pid, icon: mark)
+        return true
+    }
+
     /// G221 (ruling 77b, owner 2026-11-24) — the person clicked the save control of a site they have not connected:
     /// the offer shows at that moment and holds the save, which only Yes keeps. An offer for that site already open
     /// takes the save too, so a Yes pressed after it keeps it.

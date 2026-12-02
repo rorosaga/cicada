@@ -22,19 +22,30 @@ final class ConnectSuggestHostingView<Content: View>: NSHostingView<Content> {
 /// ask-why question (`SaveWhyNotch`, `SaveWhyNotchShape`, the notch tokens; DESIGN_RULES §9 2026-11-03).
 @MainActor
 final class NotchPanelHost {
-    private var panel: ConnectSuggestNSPanel?
+    private var panel: NSPanel?
+    /// The window itself: never key for an offer (`ConnectSuggestNSPanel`); the connector flow's takes the keyboard
+    /// only once the person clicks inside it (`SaveWhyNSPanel`), for the code its approval needs.
+    private let makePanel: () -> NSPanel
     private var notch = SaveWhyNotchModel()
     private var screenFrame = CGRect.zero
     private var notchRect: CGRect?
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    init(makePanel: @escaping () -> NSPanel = {
+        ConnectSuggestNSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
+                              backing: .buffered, defer: false)
+    }) {
+        self.makePanel = makePanel
+    }
+
     /// Whether a window is up now.
     var isUp: Bool { panel != nil }
+    /// The window up now.
+    var window: NSPanel? { panel }
 
     func show<Content: View>(_ content: (SaveWhyNotchModel) -> Content) {
         hideNow()
-        let panel = ConnectSuggestNSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
-                                          backing: .buffered, defer: false)
+        let panel = makePanel()
         panel.isFloatingPanel = true
         panel.level = SaveWhyPanelController.level
         panel.hidesOnDeactivate = false

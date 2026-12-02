@@ -110,6 +110,10 @@ struct CicadaApp: App {
     /// memory, the notch may offer it (Settings → General's switch, on by default, at most once a day).
     @State private var connectSuggest = ConnectSuggestCenter()
     @State private var connectSuggestPanel = ConnectSuggestPanelController()
+    /// Owner 2026-12-02 — the connection a chat app's offer runs from the notch (claude.ai, ChatGPT, Gemini in the US).
+    @State private var connectorFlow = ConnectorFlowCenter()
+    @State private var connectorFlowPanel = ConnectorFlowPanelController()
+    @State private var connectorPresence = ConnectorPresence()
     /// G191 v3 — Chrome's bookmark bubble, seen from the window list (no permission), opens the question at once.
     @State private var bookmarkBubbles = BookmarkBubbleWatcher()
     /// G221 — a save made inside a site the person connected (X, Instagram, GitHub, TikTok), noticed from the control
@@ -586,7 +590,16 @@ struct CicadaApp: App {
                 appRouter.showMainWindow()
                 appRouter.openSettings(.privacy, row: .permissions)
             })
-        connectSuggest.connect = { [store, readingAgent, sourceStreams] target in
+        connectSuggest.connect = { [store, readingAgent, sourceStreams, connectorFlow] target in
+            // A chat app's Yes runs its connection from the notch, once the offer has shrunk back into it.
+            if let provider = ConnectSuggestApps.connectorProvider(entryId: target) {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(CicadaMotion.notchShrinkLength(
+                        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)))
+                    connectorFlow.start(provider)
+                }
+                return .openedPage
+            }
             let result = await connector.connect(target)
             // What the Yes turned on shows on the page and the card now (the same truth, read again).
             await readingAgent.load()
@@ -617,7 +630,40 @@ struct CicadaApp: App {
             }
         }
         connectSuggest.start()
+        startConnectorFlow()
         startChatFollowOffer()
+    }
+
+    /// Owner 2026-12-02 — the chat app's connection, run from the notch: the connector's own state, read as the Settings
+    /// card reads it, and the provider's row in Settings when the public address is not set up yet.
+    private func startConnectorFlow() {
+        connectorFlow.attach(presenter: connectorFlowPanel)
+        connectorFlow.load = {
+            let api = APIClient.shared
+            guard let status = try? await api.fetchRemoteStatus(probe: false) else { return nil }
+            let funnel = status.publicBaseUrl == nil ? try? await api.fetchRemoteFunnel(check: false) : nil
+            let waiting = (try? await api.fetchRemoteSignIns())?.count ?? 0
+            return ConnectorFlow.Snapshot(status: status, funnel: funnel, signInsWaiting: waiting)
+        }
+        connectorFlow.openSettings = { [appRouter] provider in
+            appRouter.showMainWindow()
+            // The provider's own row (`SettingsRowID.connectApp`) once Settings draws it; until then the apps' card.
+            _ = provider
+            appRouter.openSettings(.devices, row: .fromAnywhere)
+        }
+        connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
+        // The chat app's own site in the front tab (read only while an offer may show, ruling 77: never asked for).
+        siteSaves.onPage = { [connectSuggest, connectorPresence, connectorFlow] address, pid, bundle in
+            guard !connectorFlow.isShowing,
+                  let provider = ConnectSuggestApps.connectorProvider(address: address,
+                                                                      region: Locale.current.region?.identifier)
+            else { return !connectorFlow.isShowing }
+            return connectSuggest.offer(connector: provider, connected: connectorPresence.connected(provider),
+                                        pid: pid, bundleId: bundle)
+        }
+        // One voice at a time: no offer drops while the person is connecting.
+        let before = connectSuggest.saveWhyOpen
+        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing }
     }
 
     /// G251 — the notch's follow offer: the active memory's chat questions, the same readiness as the connect offer,
@@ -628,7 +674,9 @@ struct CicadaApp: App {
         chatFollowOffer.isReady = { [connectSuggest] in
             connectSuggest.memoryKnown() && connectSuggest.setUp() && !connectSuggest.isDemo()
         }
-        chatFollowOffer.notchBusy = { [saveWhy, connectSuggest] in saveWhy.isShowing || connectSuggest.state != nil }
+        chatFollowOffer.notchBusy = { [saveWhy, connectSuggest, connectorFlow] in
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing
+        }
         chatFollowOffer.answer = { [chatFollow] id, key, until in
             await chatFollow.answerQuestion(id: id, optionKey: key, until: until)
         }
