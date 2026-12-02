@@ -29,17 +29,9 @@
   ],
   "services/fact_class_pass.py": [
     {
-      "function": "apply",
+      "function": "_write_answers",
       "method": "write",
       "frontmatter": "dict(parsed.frontmatter or {})",
-      "disposition": "uninstrumented_guarded"
-    }
-  ],
-  "services/fact_clock_reset.py": [
-    {
-      "function": "apply",
-      "method": "write",
-      "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
     }
   ],

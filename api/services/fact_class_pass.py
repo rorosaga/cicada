@@ -1,28 +1,29 @@
-"""The one-time class read of facts that have no class (ROR-129, owner 2026-11-07; ``api.scripts.read_fact_classes``).
+"""Facts with no class get one, by themselves (ROR-129, ruling 94; owner 2026-12-02: "the robust way").
 
-A fact has its own relevance apart from its page (`decay_policy.fact_class`). The extraction model proposes a class when
-it extracts or restates a fact, so every fact already in a memory has none, and on an evergreen page (the owner's, a
-pinned one) a fact with none is lent ``active``: it fades with the rest. Measured on a real memory, 10 of 24 identity-shaped
-facts (nationalities, a sibling, a cousin) would fall under 0.2 at the first charge. This reads the facts that have no
-class, asks the model for one each — **the same class rule Stage 1 has** (`entity_extractor`'s FACT CLASS, in whatever
-language the fact is in, judged by what it means, no word list) — and writes the answers.
+A fact has its own relevance apart from its page (`decay_policy.fact_class`). Stage 1 classes every fact it writes
+(`entity_extractor`'s FACT CLASS), so a new memory needs nothing more. A fact written before that, or by a writer with no
+model (an agent's claim, an import), has none, and on a page that never fades (the owner's, a pinned one) a fact with none
+never fades either (`fact_class`: unread). This reads those facts, asks the model for a class each with **the same rule
+Stage 1 has** (in whatever language the fact is in, judged by what it means, no word list), writes the answers, and in
+the same write charges each newly classed fact the silence its own conversations prove (`age_recompute.charge_proven`:
+from when it was last said to the day Cicada read it), so it fades by its real age and not from the day it was read.
 
-Which facts: open, non-event facts with no class of their own, on a page the first charge newly reaches — an evergreen
-page that is not media. Every other page's facts have faded by their page's class all along; nothing changes for them.
-Never a fact the person set (``class_by: user``: "Keep this fact", or "let it fade") or one that already has a class.
+**A standing Sleep step** (:func:`run_tail`, after the night's reads, outside the drain's batches): on every bank, so an
+older memory migrates by itself on update and a new one picks up what other writers leave. Bounded per run
+(:data:`CALLS_PER_RUN`); what is left waits for the next run, so an interrupted run resumes where it stopped. Idempotent:
+a fact read once carries ``class_by: model`` and is never asked again; one the answer gave no class is read too, with
+none, like Stage 1's (counted ``unanswered``: the default, ``active``). Each run is ONE commit (trigger ``sleep/fact-classes``)
+authored by the model that answered: the commit is the undo.
 
-Many facts a call (:data:`BATCH_FACTS`), so thousands of facts cost a few hundred small calls; the dry run prints the
-calls and the estimated tokens and cost first (:func:`price`), and the run is refused on a metered key unless agreed to by
-name. Every answer is stored — ``active`` too, as ``class_by: model`` — so a second run asks nothing new; an answer that is
-not one of the four classes is left classless (counted ``unanswered``).
+**Engine (owner 2026-12-02):** a plan, never a metered key without consent. Sleep's own engine when it is a plan or a
+local model; else the person's Claude plan beside it (`engine_select.claude_plan_beside`); a scheduled run reaches a plan
+only through ruling 4b's switch. With only a metered key the step is skipped, said in words (``metered_only``), and the
+facts keep not fading. ``api.scripts.read_fact_classes`` is the report: the dry run prints the facts, calls, tokens,
+engine and estimated cost; ``--apply`` runs the same read now, and only it may use a key, by name (``--allow-metered``).
 
-**Run it before** ``reset_fact_clocks``: the reset charges each fact by its class, and a fact the model calls evergreen is
-charged nothing.
-
-Person-started only, never by Sleep or a request. ``apply`` makes the calls (never inside the bank's write admission,
-G183), then writes every answer in ONE commit authored by the model that answered (the engine as its trailer), refused
-while Sleep runs; the commit is the undo. A plan limit or a failing engine stops the run: what came back is kept and
-written; run it again for the rest. Counts only — never a page name or a word of the bank.
+Which facts: open, non-event facts with no class of their own, on an evergreen page that is not media. Every other page's
+facts fade by their page's class all along. Never a fact the person set (``class_by: user``) or one already read. Many
+facts a call (:data:`BATCH_FACTS`). Counts only in logs and reports, never a page name or a word of the bank.
 """
 from __future__ import annotations
 
@@ -40,9 +41,13 @@ from api.services import (
 )
 from api.services.claim_reconciler import open_
 from api.services.claims import Claim, is_event
-from api.services.page_article_rebuild import EngineRefused, SleepRunning, _page_failure, resolve_engine
+from api.services.page_article_rebuild import EngineRefused, SleepRunning, _page_failure
 
 TRIGGER = "maintenance/fact-classes"
+SLEEP_TRIGGER = "sleep/fact-classes"
+#: Calls one Sleep run makes at most: a memory of ~10,000 unread facts (measured: 9,414 on one page, 157 calls) is read
+#: in one run; a larger one finishes over the next runs.
+CALLS_PER_RUN = 200
 #: Facts in one call. Small enough that a malformed answer loses little, large enough that 8,000 facts are ~140 calls.
 BATCH_FACTS = 60
 CLASSES = ("evergreen", "durable", "active", "volatile")
@@ -127,10 +132,15 @@ class Survey:
     output_tokens: int = 0
     written: int = 0                  # facts written
     pages_written: int = 0
+    lowered: int = 0                  # of those, charged their proven silence (confidence lowered)
+    faded: int = 0                    # of those, now under the fade line (shown under "Older")
+    left_for_next_run: int = 0        # facts past this run's calls (:data:`CALLS_PER_RUN`)
     changed_since_read: int = 0
     committed: bool = False
     _batches: list[Batch] = field(default_factory=list, repr=False)
-    _pages: dict = field(default_factory=dict, repr=False)      # stem -> (path, text as read)
+    _pages: dict = field(default_factory=dict, repr=False)      # stem -> (path, text as read, subject)
+    _before: dict = field(default_factory=dict, repr=False)     # rel -> bytes before this run wrote it (the undo)
+    paths: list = field(default_factory=list, repr=False)       # what this run wrote, for its one commit
     _models: set = field(default_factory=set, repr=False)
 
     def counts(self) -> dict:
@@ -194,7 +204,7 @@ def survey(memory_path, settings=None, *, limit: int | None = None, claim_ids=No
         if fence is None:
             continue
         heading = f"About {str(fm.get('name') or path.stem)} ({about.entity_type})"
-        result._pages[path.stem] = (path, text)
+        result._pages[path.stem] = (path, text, about)
         for raw_line in fence[1]:
             if not raw_line.strip():
                 continue
@@ -338,9 +348,12 @@ async def read(result: Survey, settings) -> Survey:
     return result
 
 
-def _write_page(body: str, answers: dict[str, str]) -> tuple[str, int]:
+def _write_page(body: str, answers: dict[str, str | None], about, untimed, result: Survey) -> tuple[str, int]:
     """``(body, facts written)``: the fence lines whose fact is still open, classless and not the person's carry the
-    answer; every other line is kept byte for byte."""
+    answer, and are charged the silence their conversations prove at that class's pace; every other line is kept byte
+    for byte."""
+    from api.services import age_recompute
+
     fence = _fence_lines(body)
     if fence is None:
         return body, 0
@@ -354,12 +367,19 @@ def _write_page(body: str, answers: dict[str, str]) -> tuple[str, int]:
             claim = Claim.from_dict(raw)
         except (ValueError, TypeError):
             continue
-        cls = answers.get(claim.id)
-        if cls is None or not isinstance(raw, dict) or not open_(claim) or is_event(claim):
+        if claim.id not in answers or not isinstance(raw, dict) or not open_(claim) or is_event(claim):
             continue
         if claim.decay_class or claim.class_by:   # set since the survey (a keep, a restatement): never replaced
             continue
-        raw["decay_class"], raw["class_by"] = cls, "model"
+        cls = answers[claim.id]
+        if cls:
+            raw["decay_class"] = cls
+        raw["class_by"] = "model"
+        claim.decay_class, claim.class_by = cls, "model"
+        mult = decay_policy.fact_multiplier(cls, "model", decay_policy.DecayClass.evergreen, about.entity_type)
+        if age_recompute.charge_proven(raw, claim, about, mult, untimed):
+            result.lowered += 1
+        result.faded += claims.is_faded(Claim.from_dict(raw))
         lines[i] = claims._jsonl_line(raw)
         changed += 1
     if not changed:
@@ -367,72 +387,166 @@ def _write_page(body: str, answers: dict[str, str]) -> tuple[str, int]:
     return body[:match.start("payload")] + "\n".join(lines) + body[match.end("payload"):], changed
 
 
+def _write_answers(memory_path: Path, result: Survey) -> list[str]:
+    """Write every answer onto its page (a page written since the survey is left to its writer) and return the paths to
+    commit, ledgers included; what each held before is kept for :func:`restore`. No lock, no commit: the caller holds
+    the bank (Sleep's window, or :func:`apply`'s admission)."""
+    from api.services import episode_time
+
+    answers: dict[str, dict[str, str | None]] = {}
+    for batch in result._batches:
+        if not batch.returned:
+            continue   # a failed or stopped call: its facts wait for the next run
+        for fact in batch.facts:
+            # No class in the answer: read, like Stage 1's, the default (``class_by: model``), never asked again.
+            answers.setdefault(fact.page, {})[fact.claim_id] = batch.answers.get(fact.claim_id)
+    untimed = episode_time.untimed_ids(memory_path)
+    rels: list[str] = []
+    for stem, page_answers in answers.items():
+        path, surveyed, about = result._pages[stem]
+        if path.read_text(encoding="utf-8") != surveyed:   # written since the survey: its writer's to commit
+            result.changed_since_read += len(page_answers)
+            continue
+        parsed = markdown_parser.parse(path)
+        body, n = _write_page(parsed.body, page_answers, about, untimed, result)
+        if not n:
+            continue
+        for rel in claims_ledger.with_ledgers(memory_path, [f"entities/{path.name}"], existing_only=False):
+            target = memory_path / rel
+            result._before.setdefault(rel, target.read_bytes() if target.exists() else None)
+        markdown_parser.write(path, dict(parsed.frontmatter or {}), body)
+        rels.append(f"entities/{path.name}")
+        result.written += n
+    result.pages_written = len(rels)
+    result.paths = claims_ledger.with_ledgers(memory_path, rels, existing_only=True)
+    return result.paths
+
+
+def restore(memory_path: Path, result: Survey) -> None:
+    """Undo a run whose commit failed: every file it wrote goes back to what it held, unstaged. Never raises."""
+    memory_path = Path(memory_path)
+    for rel, data in result._before.items():
+        path = memory_path / rel
+        try:
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                tmp = path.with_name(path.name + ".restore.tmp")
+                tmp.write_bytes(data)
+                tmp.replace(path)
+        except OSError as exc:
+            logger.warning(f"fact classes: a file was not put back ({type(exc).__name__})")
+    if result._before and (memory_path / ".git").exists():
+        try:
+            git_service.run_git_write_sync(memory_path, "reset", "-q", "--", *sorted(result._before))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"fact classes: unstage failed ({type(exc).__name__})")
+
+
+def commit_message(result: Survey, *, trigger: str) -> str:
+    return git_service.build_commit_message(
+        f"Fact classes read: {result.written} fact(s) on {result.pages_written} page(s)",
+        [f"{rel}: updated (fact classes, trigger: {trigger})" for rel in result.paths],
+        authors=sorted(result._models) or ["cicada"], engine=result.engine)
+
+
 def apply(memory_path, result: Survey, *, sleep_running: Callable[[], bool], settings=None,
           engine: str | None = None) -> Survey:
-    """Write every answer in ONE commit authored by the model that answered. Raises :class:`SleepRunning` before writing
-    anything when Sleep holds the pages or a run is in progress."""
+    """The script's write: every answer in ONE commit authored by the model that answered. Raises
+    :class:`SleepRunning` before writing anything when Sleep holds the pages or a run is in progress."""
     memory_path = Path(memory_path)
-    answers: dict[str, dict[str, str]] = {}
-    for batch in result._batches:
-        for fact in batch.facts:
-            if fact.claim_id in batch.answers:
-                answers.setdefault(fact.page, {})[fact.claim_id] = batch.answers[fact.claim_id]
-    rels: list[str] = []
+    if engine is not None:
+        result.engine = engine
     with write_admission.admitted(memory_path, refuse=lambda: SleepRunning("Sleep is holding this bank's pages")):
         if sleep_running():
             raise SleepRunning("a Sleep run is in progress; read the classes after it ends")
         with page_lock.page_lock(memory_path):
-            for stem, page_answers in answers.items():
-                path, surveyed = result._pages[stem]
-                if path.read_text(encoding="utf-8") != surveyed:   # written since the survey: its writer's to commit
-                    result.changed_since_read += len(page_answers)
-                    continue
-                parsed = markdown_parser.parse(path)
-                body, n = _write_page(parsed.body, page_answers)
-                if not n:
-                    continue
-                markdown_parser.write(path, dict(parsed.frontmatter or {}), body)
-                rels.append(f"entities/{path.name}")
-                result.written += n
-            result.pages_written = len(rels)
-            rels = claims_ledger.with_ledgers(memory_path, rels, existing_only=True)
-            if rels and (memory_path / ".git").exists():
-                message = git_service.build_commit_message(
-                    f"Fact classes read once: {result.written} fact(s) on {result.pages_written} page(s)",
-                    [f"{rel}: updated (fact classes, trigger: {TRIGGER})" for rel in rels],
-                    authors=sorted(result._models) or ["cicada"], engine=engine)
-                git_service.commit_paths_sync(memory_path, message, rels)
+            _write_answers(memory_path, result)
+            if result.paths and (memory_path / ".git").exists():
+                try:
+                    git_service.commit_paths_sync(memory_path, commit_message(result, trigger=TRIGGER), result.paths)
+                except Exception:
+                    restore(memory_path, result)
+                    raise
                 result.committed = True
     if result.written:
-        logger.info(f"fact classes: {result.written} fact(s) on {result.pages_written} page(s)")
+        logger.info(f"fact classes: {result.written} fact(s) on {result.pages_written} page(s), {result.faded} faded")
+    return result
+
+
+async def engine_for(settings, *, user_triggered: bool, allow_metered: bool = False) -> tuple[object | None, str, str]:
+    """``(resolved settings, engine label, why)``; settings ``None`` when nothing may read here. Sleep's engine when it is
+    a plan (ruling 4b's switch on a scheduled run) or a local model; else the person's Claude plan beside it; a metered
+    key only when ``allow_metered`` (the script, by name). Nothing is sent."""
+    from api.services import engine_select, web_lookup
+
+    resolved, _why = await engine_select.resolve_settings(settings, user_triggered=user_triggered)
+    label = engine_select.engine_label(resolved)
+    mode = str(getattr(resolved, "llm_mode", "") or "").strip().lower()
+    registry = web_lookup._registry(settings)
+    has_engine = not engine_select.no_engine(resolved)
+    if has_engine and mode in engine_select.CLI_MODES:
+        if mode in engine_select.SUBSCRIPTION_MODES and not user_triggered \
+                and not engine_select.scheduled_plan_allowed(registry):
+            return None, label, "scheduled_plan"
+        return resolved, label, "plan"
+    if has_engine and mode == "local":
+        return resolved, label, "local"
+    beside, why = await engine_select.claude_plan_beside(settings, registry, user_triggered=user_triggered)
+    if beside is not None:
+        return beside, engine_select.engine_label(beside), "plan"
+    if has_engine and mode == "byok":
+        return (resolved, label, "metered") if allow_metered else (None, label, "metered_only")
+    return None, label, why if has_engine else "no_engine"
+
+
+async def run_tail(memory_path, settings, *, user_triggered: bool, engine=None) -> Survey:
+    """Sleep's step: survey, at most :data:`CALLS_PER_RUN` calls, then the answers written (no commit: the caller commits
+    ``result.paths`` as one commit, and calls :func:`restore` if that fails). No unread fact: no engine is resolved and
+    nothing is sent. A failure while writing puts every page back and raises."""
+    memory_path = Path(memory_path)
+    result = await asyncio.to_thread(survey, memory_path, settings)
+    if len(result._batches) > CALLS_PER_RUN:
+        result.left_for_next_run = sum(len(b.facts) for b in result._batches[CALLS_PER_RUN:])
+        del result._batches[CALLS_PER_RUN:]
+    if not result._batches:
+        return result
+    resolved, result.engine, result.engine_reason = (
+        engine if engine is not None else await engine_for(settings, user_triggered=user_triggered))
+    if resolved is None:
+        return result
+    await read(result, resolved)
+    if result.answered:
+        try:
+            await asyncio.to_thread(_write_answers, memory_path, result)
+        except Exception:
+            await asyncio.to_thread(restore, memory_path, result)
+            raise
     return result
 
 
 def run(memory_path, settings, *, mode: str, sleep_running: Callable[[], bool] = lambda: True,
         limit: int | None = None, claim_ids=None, allow_metered: bool = False,
         backend_problem: Callable[[], str | None] = lambda: None) -> Survey:
-    """``mode``: ``"dry"`` (counts and the estimate, no call) or ``"apply"`` (the calls, then one commit).
-
-    The engine is resolved first, as a person-started Sleep resolves it (`resolve_engine`), and named in the counts; the
-    dry run only reports it, ``apply`` raises :class:`EngineRefused` before any call (a metered key unless
-    ``allow_metered``)."""
+    """The script. ``mode``: ``"dry"`` (the report: counts, the engine and the estimate, no call) or ``"apply"`` (the
+    calls, then one commit). The engine is :func:`engine_for`'s, as a person-started run; ``apply`` raises
+    :class:`EngineRefused` before any call when nothing may read (a metered key unless ``allow_metered``)."""
     result = survey(memory_path, settings, limit=limit, claim_ids=claim_ids)
-    try:
-        settings, result.engine, result.engine_reason = asyncio.run(resolve_engine(settings, allow_metered=allow_metered))
-    except EngineRefused as exc:
-        if mode != "dry":
-            raise
-        result.engine, result.engine_reason = exc.engine, f"refused: {exc}"
-    price(result, settings)
+    resolved, result.engine, result.engine_reason = asyncio.run(
+        engine_for(settings, user_triggered=True, allow_metered=allow_metered))
+    price(result, resolved or settings)
     if mode == "dry" or not result._batches:
         return result
+    if resolved is None:
+        raise EngineRefused(f"no engine may read the classes here ({result.engine_reason}): sign in to a plan, or pass "
+                            "--allow-metered to spend the API key", engine=result.engine)
     if sleep_running():
         problem = backend_problem()
         raise SleepRunning(f"{problem}; nothing was written; run again once it answers" if problem
                            else "a Sleep run is in progress; read the classes after it ends")   # before spending a call
-    asyncio.run(read(result, settings))
+    asyncio.run(read(result, resolved))
     if result.answered:
-        apply(memory_path, result, sleep_running=sleep_running, settings=settings, engine=result.engine)
+        apply(memory_path, result, sleep_running=sleep_running, settings=resolved)
     return result
 
 

@@ -139,8 +139,6 @@ def _recompute_claims(body: str, subject_about, multiplier: float, untimed, resu
     if not claims.is_jsonl_payload(payload):
         result.claims_skipped_legacy_fence += 1   # `migrate_claims_jsonl` converts it; never re-rendered here
         return body
-    from api.services.claim_reconciler import _said, _said_refs
-
     lines = payload.split("\n")
     changed = False
     for i, line in enumerate(lines):
@@ -153,32 +151,41 @@ def _recompute_claims(body: str, subject_about, multiplier: float, untimed, resu
             continue   # an unreadable line is kept byte for byte
         if not isinstance(raw, dict) or not open_(claim) or is_event(claim):
             continue
-        said, learned = _day(_said(claim, untimed)), _day(claim.recorded_at)
-        if said is None or learned is None or learned <= said:
-            continue
         mult = per_claim(claim) if per_claim is not None else multiplier
-        if mult <= 0:
+        if not charge_proven(raw, claim, subject_about, mult, untimed):
             continue
-        rate = claim_rate(claim, subject_about, mult, untimed=untimed)
-        new_conf = decay_policy.charge(
-            claim.confidence, rate, decay_policy.Silence((learned - said).days, 0, learned),
-            nudge_threshold=NUDGE_THRESHOLD,
-            conversations=decay_policy.conversations(_said_refs(claim), untimed=untimed))
-        if new_conf >= claim.confidence:
-            continue
-        raw["confidence"] = new_conf
-        if new_conf < NUDGE_THRESHOLD and decay_policy.heard_late(said, learned) and not raw.get("faded_by_age"):
-            raw["faded_by_age"] = learned.isoformat()   # its age took it below the line: Sleep never asks
-        # The gap is charged: the next pass measures from no earlier than the day it was read.
-        watermark = max([d for d in (_day(claim.decayed_through), learned) if d is not None])
-        raw["decayed_through"] = watermark.isoformat()
         lines[i] = claims._jsonl_line(raw)
         changed = True
         result.claims_lowered += 1
-        result.claims_below_nudge += new_conf < NUDGE_THRESHOLD
+        result.claims_below_nudge += raw["confidence"] < NUDGE_THRESHOLD
     if not changed:
         return body
     return body[:match.start("payload")] + "\n".join(lines) + body[match.end("payload"):]
+
+
+def charge_proven(raw: dict, claim: Claim, subject_about, mult: float, untimed) -> bool:
+    """Charge one open fact the silence its conversations prove (latest dated conversation -> the day Cicada read it)
+    at ``mult``, in ``raw`` (its fence line's dict): confidence lowered, ``faded_by_age`` when that takes it under the
+    question line (so Sleep never asks), the watermark no earlier than the read day. ``True`` when it was lowered."""
+    from api.services.claim_reconciler import _said, _said_refs
+
+    said, learned = _day(_said(claim, untimed)), _day(claim.recorded_at)
+    if said is None or learned is None or learned <= said or mult <= 0:
+        return False
+    rate = claim_rate(claim, subject_about, mult, untimed=untimed)
+    new_conf = decay_policy.charge(
+        claim.confidence, rate, decay_policy.Silence((learned - said).days, 0, learned),
+        nudge_threshold=NUDGE_THRESHOLD,
+        conversations=decay_policy.conversations(_said_refs(claim), untimed=untimed))
+    if new_conf >= claim.confidence:
+        return False
+    raw["confidence"] = new_conf
+    if new_conf < NUDGE_THRESHOLD and decay_policy.heard_late(said, learned) and not raw.get("faded_by_age"):
+        raw["faded_by_age"] = learned.isoformat()   # its age took it below the line: Sleep never asks
+    # The gap is charged: the next pass measures from no earlier than the day it was read.
+    watermark = max([d for d in (_day(claim.decayed_through), learned) if d is not None])
+    raw["decayed_through"] = watermark.isoformat()
+    return True
 
 
 def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:

@@ -64,6 +64,15 @@ def _settings():
     return Settings(_env_file=None, llm_mode="local")
 
 
+@pytest.fixture(autouse=True)
+def _no_plan_beside(monkeypatch):
+    """No test probes the machine's own Claude sign-in; a test that wants the plan beside a key says so."""
+    async def beside(settings, registry=None, *, user_triggered):
+        return None, "not_signed_in"
+
+    monkeypatch.setattr(engine_select, "claude_plan_beside", beside)
+
+
 def _engine(monkeypatch, calls, *, label="local"):
     async def resolve(settings, registry=None, *, user_triggered=True):
         return settings.model_copy(update={"llm_mode": label}), "synthetic"
@@ -108,12 +117,13 @@ def test_apply_writes_every_answer_in_one_commit_under_the_models_name(bank, mon
     calls = []
     _engine(monkeypatch, calls)
     result = passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
-    assert result.committed and result.written == 3 and result.unanswered == 1     # "banana" is no class
+    assert result.committed and result.written == 4 and result.unanswered == 1     # "banana" is no class
     assert result.classes == {"evergreen": 1, "volatile": 1, "active": 1}
     assert (_claim(bank, "owner", "sib").decay_class, _claim(bank, "owner", "sib").class_by) == ("evergreen", "model")
     assert _claim(bank, "owner", "tmp").decay_class == "volatile"
     assert _claim(bank, "owner", "plain").decay_class == "active"                  # stored too: a rerun asks nothing
-    assert _claim(bank, "owner", "odd").decay_class is None                        # unanswered: left classless
+    odd = _claim(bank, "owner", "odd")
+    assert (odd.decay_class, odd.class_by) == (None, "model")                      # read, the default: never asked again
     message = _git(bank, "log", "-1", "--format=%B")
     assert "Cicada-Author: synthetic-model" in message and "maintenance/fact-classes" in message
     assert _git(bank, "show", "--stat", "--format=", "HEAD").count("entities/") == 1   # the owner's page alone
@@ -139,8 +149,7 @@ def test_a_second_run_asks_nothing_new(bank, monkeypatch):
     passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
     before = len(calls)
     again = passes.run(bank, _settings(), mode="dry")
-    # only the one the model could not class is left to ask about
-    assert again.to_read == 1 and before == 1
+    assert again.to_read == 0 and before == 1
 
 
 def test_it_refuses_before_any_call_while_sleep_runs(bank, monkeypatch):
@@ -158,15 +167,18 @@ def test_a_page_written_since_the_survey_is_skipped(bank, monkeypatch):
     asyncio_run(passes.read(result, _settings()))
     (bank / "entities" / "owner.md").write_text((bank / "entities" / "owner.md").read_text() + "\nnote\n")
     passes.apply(bank, result, sleep_running=lambda: False)
-    assert result.written == 0 and result.changed_since_read == 3
+    assert result.written == 0 and result.changed_since_read == 4
 
 
 def test_a_metered_key_is_refused_unless_agreed(bank, monkeypatch):
-    _engine(monkeypatch, [], label="litellm")
-    monkeypatch.setattr("api.services.page_article_rebuild._key_present", lambda model: True)
+    calls = []
+    _engine(monkeypatch, calls, label="byok")
     with pytest.raises(passes.EngineRefused):
         passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
-    passes.run(bank, _settings(), mode="dry")      # the dry run only reports it
+    assert passes.run(bank, _settings(), mode="dry").engine_reason == "metered_only"   # the dry run only reports it
+    assert calls == []
+    result = passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False, allow_metered=True)
+    assert result.engine_reason == "metered" and result.written == 4                    # by name, it may
 
 
 def test_the_script_is_a_dry_run_unless_told(bank, monkeypatch, capsys):
@@ -208,3 +220,122 @@ def test_a_finished_past_fact_is_evergreen_and_every_fact_gets_a_class():
         schema = engine_schemas.extraction_schema(strict=strict)["properties"]
         for part in ("relationships", "values"):
             assert "fact_class" in schema[part]["items"]["required"]
+
+
+# ---- the write charges the real age, and Sleep runs it by itself (owner 2026-12-02) -------------------------------
+
+
+def _run_tail(bank, **kw):
+    import asyncio
+
+    return asyncio.run(passes.run_tail(bank, _settings(), user_triggered=True, **kw))
+
+
+def test_a_newly_classed_fact_is_charged_its_real_age_in_the_same_write(bank, monkeypatch):
+    """Said in 2022, read in 2026: classed volatile or active, it fades by that age at once, not from the read day; an
+    evergreen answer is never charged. One commit carries both, so it is the undo."""
+    _engine(monkeypatch, [])
+    result = passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
+    tmp, plain, sib = (_claim(bank, "owner", c) for c in ("tmp", "plain", "sib"))
+    assert tmp.confidence < 0.2 and plain.confidence < 0.2 and claims_mod.is_faded(tmp)
+    assert tmp.faded_by_age and str(tmp.decayed_through)[:10] >= "2026-10-08"   # measured from the read day on
+    assert sib.confidence == 0.8 and not claims_mod.is_faded(sib)
+    assert result.lowered == 3 and result.faded == 3              # "odd" too, at the default
+    assert _git(bank, "rev-list", "--count", "HEAD") == "2\n"                   # init + the one commit
+
+
+def test_a_second_run_changes_no_byte(bank, monkeypatch):
+    _engine(monkeypatch, [])
+    passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
+    before = (bank / "entities" / "owner.md").read_bytes()
+    passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)   # nothing left to ask
+    assert (bank / "entities" / "owner.md").read_bytes() == before
+
+
+def test_sleeps_step_writes_and_its_caller_commits(bank, monkeypatch):
+    import asyncio
+
+    from api.services import sleep_cycle
+
+    calls = []
+    _engine(monkeypatch, calls)
+    asyncio.run(sleep_cycle._fact_classes_safely(bank, _settings(), user_triggered=False))
+    assert len(calls) == 1 and _git(bank, "status", "--porcelain") == ""
+    message = _git(bank, "log", "-1", "--format=%B")
+    assert "sleep/fact-classes" in message and "Cicada-Author: synthetic-model" in message
+    asyncio.run(sleep_cycle._fact_classes_safely(bank, _settings(), user_triggered=False))
+    assert _git(bank, "rev-list", "--count", "HEAD") == "2\n"                   # nothing new to write: no commit
+
+
+def test_a_run_is_bounded_and_the_next_one_resumes(bank, monkeypatch):
+    calls = []
+    _engine(monkeypatch, calls)
+    monkeypatch.setattr(passes, "BATCH_FACTS", 1)
+    monkeypatch.setattr(passes, "CALLS_PER_RUN", 2)
+    import asyncio
+
+    from api.services import sleep_cycle
+
+    first = _run_tail(bank)
+    assert len(calls) == 2 and first.left_for_next_run == 2 and first.written == 2
+    _run_tail(bank)
+    assert len(calls) == 2            # its write not committed yet: the page is left to it
+    _git(bank, "checkout", "-q", "--", ".")
+    calls.clear()
+    asyncio.run(sleep_cycle._fact_classes_safely(bank, _settings(), user_triggered=True))   # writes and commits two
+    asyncio.run(sleep_cycle._fact_classes_safely(bank, _settings(), user_triggered=True))   # the next run, the rest
+    assert len(calls) == 4 and _claim(bank, "owner", "plain").decay_class == "active"
+
+
+def test_nothing_unread_resolves_no_engine(bank, monkeypatch):
+    _engine(monkeypatch, [])
+    passes.run(bank, _settings(), mode="apply", sleep_running=lambda: False)
+    monkeypatch.setattr(passes, "survey", lambda *a, **k: passes.Survey())
+
+    async def boom(*a, **k):
+        raise AssertionError("no engine is resolved when nothing waits")
+
+    monkeypatch.setattr(passes, "engine_for", boom)
+    assert _run_tail(bank).paths == []
+
+
+def test_sleep_on_a_key_reads_on_the_plan_beside_it_and_never_spends_the_key(bank, monkeypatch):
+    import asyncio
+
+    calls = []
+    _engine(monkeypatch, calls, label="byok")
+    resolved, label, why = asyncio.run(passes.engine_for(_settings(), user_triggered=False))
+    assert resolved is None and why == "metered_only"
+    assert _run_tail(bank).written == 0 and calls == []                           # skipped: nothing sent
+
+    async def beside(settings, registry=None, *, user_triggered):
+        return settings.model_copy(update={"llm_mode": "agent"}), "plan"
+
+    monkeypatch.setattr(engine_select, "claude_plan_beside", beside)
+    resolved, label, why = asyncio.run(passes.engine_for(_settings(), user_triggered=False))
+    assert why == "plan" and label == "claude-cli"
+
+
+def test_a_scheduled_run_reaches_a_plan_only_through_the_switch(bank, monkeypatch):
+    import asyncio
+
+    _engine(monkeypatch, [], label="agent")
+    monkeypatch.setattr(engine_select, "scheduled_plan_allowed", lambda registry: False)
+    assert asyncio.run(passes.engine_for(_settings(), user_triggered=False))[2] == "scheduled_plan"
+    assert asyncio.run(passes.engine_for(_settings(), user_triggered=True))[2] == "plan"
+
+
+def test_a_failed_commit_puts_every_page_back(bank, monkeypatch):
+    import asyncio
+
+    from api.services import git_service, sleep_cycle
+
+    _engine(monkeypatch, [])
+    before = (bank / "entities" / "owner.md").read_bytes()
+
+    def fail(*a, **k):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(git_service, "commit_paths_sync", fail)
+    asyncio.run(sleep_cycle._fact_classes_safely(bank, _settings(), user_triggered=True))
+    assert (bank / "entities" / "owner.md").read_bytes() == before and _git(bank, "status", "--porcelain") == ""
