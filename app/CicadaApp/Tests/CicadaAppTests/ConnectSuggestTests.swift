@@ -758,7 +758,7 @@ final class ConnectSuggestTests: XCTestCase {
         XCTAssertEqual(sources.count, 3)
         let text = try sources.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
         XCTAssertTrue(text.contains("override var canBecomeKey: Bool { false }"))
-        XCTAssertTrue(text.contains("orderFrontRegardless()"))
+        XCTAssertTrue(text.contains("AppScreen.orderFront("))
         for forbidden in ["makeKey", "activate(ignoringOtherApps", "AEDeterminePermissionToAutomateTarget",
                           "CGWindowListCreateImage", "NSAppleScript", "AXIsProcessTrusted"] {
             XCTAssertFalse(text.contains(forbidden), forbidden)

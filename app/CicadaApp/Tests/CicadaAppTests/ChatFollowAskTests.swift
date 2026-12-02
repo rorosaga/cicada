@@ -529,6 +529,6 @@ final class ChatFollowOfferCenterTests: XCTestCase {
         let panel = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("ConnectSuggest/ConnectSuggestPanel.swift") })
         let text = try String(contentsOf: panel, encoding: .utf8)
         XCTAssertTrue(text.contains("override var canBecomeKey: Bool { false }"))
-        XCTAssertTrue(text.contains("orderFrontRegardless()"))
+        XCTAssertTrue(text.contains("AppScreen.orderFront("))
     }
 }

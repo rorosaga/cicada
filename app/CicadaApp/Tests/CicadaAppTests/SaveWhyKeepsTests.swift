@@ -44,6 +44,9 @@ final class SaveWhyKeepsTests: XCTestCase {
         await center.noticed(look([named()]), live: true)
         let panel = try XCTUnwrap(controller.window)
         defer { panel.orderOut(nil) }
+        // 2026-12-02: the real notch panel a test drives is never seen on the person's desktop (`AppScreen`).
+        XCTAssertEqual(panel.alphaValue, 0)
+        XCTAssertTrue(panel.ignoresMouseEvents)
         for _ in 0..<60 { try await Task.sleep(for: .milliseconds(25)) }
         XCTAssertFalse(panel.clickedInside)
         XCTAssertEqual(center.state?.engaged, false, "nobody touched it")
@@ -263,7 +266,7 @@ final class SaveWhyKeepsTests: XCTestCase {
         let overlay = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40),
                               styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         overlay.level = .floating
-        overlay.orderFrontRegardless()
+        AppScreen.orderFront(overlay)
         defer { overlay.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertTrue(center.isShowing)

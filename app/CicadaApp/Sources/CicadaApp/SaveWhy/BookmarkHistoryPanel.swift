@@ -250,7 +250,7 @@ final class BookmarkHistoryController {
         panel.contentView = host
         let size = CGSize(width: BookmarkHistoryView.width, height: BookmarkHistoryView.height)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: NSScreen.main?.visibleFrame), display: false)
-        panel.makeKeyAndOrderFront(nil)
+        AppScreen.makeKeyAndOrderFront(panel)
         self.panel = panel
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: {
             [weak self] _ in Task { @MainActor in self?.close() }

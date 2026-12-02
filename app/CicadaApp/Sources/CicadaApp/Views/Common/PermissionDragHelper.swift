@@ -303,7 +303,7 @@ final class PermissionDragHelper {
         panel.setContentSize(host.fittingSize)
         self.panel = panel
         placeBanner()
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
     }
 
     /// Open: the exact list in System Settings, and the banner over it.
