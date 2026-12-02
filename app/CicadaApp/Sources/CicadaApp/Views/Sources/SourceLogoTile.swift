@@ -17,8 +17,8 @@ struct SourceLogoTile: View {
     /// A provider umbrella's logo slug (`GET /providers`, an agent request's `logo`), drawn before the origin's.
     var logo: String? = nil
 
-    /// ROR-118 round 4 — Claude Code keeps its ">_" badge (DR-52, R-AG8): without it the two Claude rows were the same
-    /// sunburst twice and no one could tell them apart.
+    /// R-AG8 as amended 2026-12-02: Claude Code is the plain Claude mark, no `>_` badge; the row's name tells the two
+    /// Claude rows apart.
     private var slug: String? {
         if let logo { return logo }
         return origin == "mcp" ? "claude" : OriginIconography.logoName(for: origin)

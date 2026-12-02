@@ -1,20 +1,21 @@
 import XCTest
 @testable import CicadaApp
 
-/// R-AG8 (owner addendum 2) — Claude Code is the Claude mark plus an app-drawn `>_` badge; the Claude app is the
-/// plain Claude mark; no mark file is edited, and the two byte-identical rasters are gone.
+/// R-AG8, amended 2026-12-02: Claude Code and the Claude app both draw the plain Claude mark (no `>_` badge: the owner
+/// called it noise, one rule for the phone and the Mac); no mark file is edited, and the two byte-identical rasters
+/// stay gone.
 final class BrandMarkTests: XCTestCase {
-    func testClaudeCodeIsTheClaudeMarkWithATerminalBadge() {
-        XCTAssertEqual(BrandMark.composition(for: "claude-code"), .init(file: "claude", badge: .terminal))
-        XCTAssertEqual(BrandMark.composition(for: "claude-desktop"), .init(file: "claude", badge: nil))
-        XCTAssertEqual(BrandMark.composition(for: "codex"), .init(file: "openai", badge: nil))
-        XCTAssertEqual(BrandMark.composition(for: "chatgpt"), .init(file: "openai", badge: nil))
-        XCTAssertEqual(BrandMark.composition(for: "gemini-cli"), .init(file: "gemini", badge: nil))
+    func testClaudeCodeIsThePlainClaudeMark() {
+        XCTAssertEqual(BrandMark.composition(for: "claude-code"), .init(file: "claude"))
+        XCTAssertEqual(BrandMark.composition(for: "claude-desktop"), .init(file: "claude"))
+        XCTAssertEqual(BrandMark.composition(for: "codex"), .init(file: "openai"))
+        XCTAssertEqual(BrandMark.composition(for: "chatgpt"), .init(file: "openai"))
+        XCTAssertEqual(BrandMark.composition(for: "gemini-cli"), .init(file: "gemini"))
     }
 
     /// G248: Antigravity is its own product mark, never the Gemini sparkle.
     func testAntigravityDrawsItsOwnMark() {
-        XCTAssertEqual(BrandMark.composition(for: "antigravity"), .init(file: "antigravity", badge: nil))
+        XCTAssertEqual(BrandMark.composition(for: "antigravity"), .init(file: "antigravity"))
         XCTAssertTrue(LogoImage.exists(name: "antigravity"))
         XCTAssertEqual(OriginIconography.logoName(for: "antigravity"), "antigravity")
     }
@@ -32,11 +33,6 @@ final class BrandMarkTests: XCTestCase {
         XCTAssertEqual(LogoImage.resolvedName(for: "claude-code"), "claude")
         XCTAssertEqual(LogoImage.resolvedName(for: "claude-desktop"), "claude")
         XCTAssertNil(LogoImage.resolvedName(for: ""))
-    }
-
-    func testTheBadgeIsHalfTheMarkAndNeverUnreadable() {
-        XCTAssertEqual(BrandMark.badgeSide(for: 40), 20)
-        XCTAssertEqual(BrandMark.badgeSide(for: 12), 7)
     }
 
     func testOpenCodeAndOpenRouterShipTheirMarks() {

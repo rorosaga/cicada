@@ -7,8 +7,8 @@ import AppKit
 /// from `Resources/logos/<name>.png` keyed by a provider id (`claude-code`,
 /// `codex`, `chrome`, …), loaded off the main thread and cached for the life
 /// of the process. A logical name maps to its file through
-/// `BrandMark.composition(for:)` (R-AG8): `claude-code` is `claude.png` plus an
-/// app-drawn `>_` badge, `claude-desktop` the plain `claude.png`.
+/// `BrandMark.composition(for:)` (R-AG8): `claude-code` and `claude-desktop` both
+/// draw the plain `claude.png` (no `>_` badge since 2026-12-02).
 ///
 /// **Entity mode** (`LogoImage(entityId:name:type:)`, G59) renders an entity's
 /// own logo: `GET /entities/{id}/logo` via `LogoStore` (memory + disk cached),
@@ -68,12 +68,8 @@ struct LogoImage: View {
         }
     }
 
-    /// R-AG8 — the badge sits INSIDE the mark's frame, bottom-trailing, so a
-    /// caller's layout never changes when a mark gains one. A caller that clips
-    /// the mark (~0.2 × size radius) shaves the badge plate's outer corner by a
-    /// hair against its own 0.14 × size radius — accepted.
     private func bundledBody(_ name: String) -> some View {
-        ZStack(alignment: .bottomTrailing) {
+        Group {
             // Review of #358 (Sources v4): a bundled mark is drawn on the first frame — a small PNG read once and
             // cached — so a row never flashes the generic "app" placeholder before its own mark.
             if let image = Self.bundledImageNow(for: name) ?? image {
@@ -85,9 +81,6 @@ struct LogoImage: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .padding(size * 0.2)
                     .frame(width: size, height: size)
-            }
-            if BrandMark.composition(for: name).badge != nil {
-                MarkBadgeView(side: BrandMark.badgeSide(for: size))
             }
         }
     }
@@ -321,7 +314,7 @@ private struct PlatformTile: View {
                 // 1-px feathered edge (corner 0.02, 0.91 one pixel in) and drew
                 // hard corners inside a rounded card. `hermes` is the one
                 // full-bleed plate; R-AG8 retired the two opaque Claude
-                // rasters (Claude Code is now `claude.png` plus a badge). The
+                // rasters (Claude Code is now the plain `claude.png`). The
                 // radius is the card's own ratio so the mark and the card curve
                 // alike, and it is a no-op for every mark whose corners are
                 // already transparent — which is why it costs nothing to apply
