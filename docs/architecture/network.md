@@ -224,7 +224,8 @@ is refused; the listener has no access log (a secret link's path IS the token). 
 commits alone as `Cicada-Author: <app harness>`, `Cicada-Session: rc_…`, trigger
 `remote/<harness>`, no engine; a remote claim is `origin: remote:<id>` and can never be the
 person's own words. Each call leaves one ids-only `remote_call` ledger row, filed beside `read` in
-`reads-*.jsonl` so it never ticks the app's consumption domain. Every server-side fetch of someone
+`reads-*.jsonl` so it never ticks the app's consumption domain; since 2026-12-02 the row carries `duration_ms`, the call's
+time inside Cicada (the client's own steps not included), so a slow call shows in the owner's own ledger. Every server-side fetch of someone
 else's URL goes through `net_guard` (`is_global`, never `is_private`, because tailnet addresses are
 neither; the name lookup runs off the event loop).
 

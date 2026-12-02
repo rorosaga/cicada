@@ -23,7 +23,7 @@ from api.services.connections.base import CliResult
 SERVICES = Path(__file__).resolve().parents[1] / "services"
 
 #: Every call that states a shape, and the module that owns the parser of it. A new one is a decision made here.
-STATES_A_SHAPE = {("entity_resolver.py", "pair"): 2, ("entity_extractor.py", "<stage>"): 1}
+STATES_A_SHAPE = {("entity_resolver.py", "pair"): 2, ("entity_extractor.py", "<stage>"): 1, ("ask_service.py", "ask"): 1}
 
 
 def _calls() -> list[tuple[str, int, dict]]:

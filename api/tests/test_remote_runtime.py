@@ -295,6 +295,8 @@ def test_the_ledger_gets_ids_and_enums_only(runtime, tmp_path, monkeypatch):
     rows = [json.loads(l) for l in lines if '"remote_call"' in l]
     assert rows and set(rows[-1]["refs"]) == {"connector_id", "harness", "tool", "status", "bytes_out"}
     assert rows[-1]["refs"]["tool"] == "cicada_recall" and "secret query" not in "".join(lines)
+    # mcp_speed (2026-12-02): how long the call took in Cicada, a number and nothing else.
+    assert isinstance(rows[-1]["duration_ms"], int) and rows[-1]["duration_ms"] >= 0
     # R-R36: filed beside `read`, never in the events file the app's consumption domain watches.
     assert not any('"remote_call"' in p.read_text() for p in ledger.glob("events-*.jsonl"))
 

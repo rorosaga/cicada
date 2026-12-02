@@ -356,6 +356,7 @@ class RemoteRuntime:
              utc_offset_minutes: int | None = None) -> tuple[str, str]:
         """``utc_offset_minutes`` (ruling 34) is the person's UTC offset when the calling app sent a zone hint with the
         request (``relay_capture.offset_from_meta``); only ``cicada_capture_turns`` reads it."""
+        started = time.monotonic()
         writes = tool in catalog.WRITE_TOOLS and _writes_bank(tool, arguments)
         # Resolved ONCE: admitted, gated, written, committed and named to the backend (G183 rounds 1–2).
         memory_path, bank_name = self._resolve_bank()
@@ -370,7 +371,7 @@ class RemoteRuntime:
             if home_move.writes_closed():
                 # G132 phase 2 (review of #569): this home is moving (or moved) — no write is admitted here.
                 text = mcp_tools.Reply(home_move.closed_text(), code="refused")
-                self._record(connector, tool, "busy", text, memory_path)
+                self._record(connector, tool, "busy", text, memory_path, started=started)
                 return text, "busy"
         try:
             from api.services import admitted_log
@@ -378,19 +379,19 @@ class RemoteRuntime:
             with write_admission.shared(memory_path) if held else contextlib.nullcontext(), \
                     admitted_log.tracking(memory_path) if writes else contextlib.nullcontext() as track:
                 text, status = self._call(connector, tool, arguments, writes, memory_path, bank_name,
-                                          utc_offset_minutes=utc_offset_minutes)
+                                          utc_offset_minutes=utc_offset_minutes, started=started)
             if writes and status == "ok" and not tool_contract.is_error(getattr(text, "code", None)):
                 # G132 phase 2: kept as unofferable — a remote app's write is never replayed through another door.
                 admitted_log.record_tool(memory_path, tool=tool, arguments={}, caller={"connector": connector.id},
                                          surface="remote", offerable=False, track=track)
             return text, status
         except write_admission.SleepHolding:
-            self._record(connector, tool, "busy", BUSY_TEXT, memory_path)
+            self._record(connector, tool, "busy", BUSY_TEXT, memory_path, started=started)
             return BUSY_TEXT, "busy"
 
     def _call(self, connector: catalog.Connector, tool: str, arguments: dict | None,
               writes: bool, memory_path: Path, bank_name: str | None = None, *,
-              utc_offset_minutes: int | None = None) -> tuple[str, str]:
+              utc_offset_minutes: int | None = None, started: float | None = None) -> tuple[str, str]:
         today = self._today()
         checked = None
         if tool in catalog.tool_names_for(connector.scopes):
@@ -422,7 +423,7 @@ class RemoteRuntime:
         if checked is not None and checked.warnings:
             text = mcp_tools.Reply(tool_contract.with_warnings(str(text), checked.warnings),
                                    code=getattr(text, "code", None), data=getattr(text, "data", None))
-        self._record(connector, tool, status, text, memory_path)
+        self._record(connector, tool, status, text, memory_path, started=started)
         return text, status
 
     def _run(self, connector: catalog.Connector, tool: str, args: dict, today: str, memory_path: Path,
@@ -496,7 +497,7 @@ class RemoteRuntime:
             return True
 
     def _record(self, connector: catalog.Connector, tool: str, status: str, text: str,
-                memory_path: Path | None = None) -> None:
+                memory_path: Path | None = None, *, started: float | None = None) -> None:
         """One `remote_call` ledger row — ids and enums only (the telemetry
         rule): never the arguments, never the reply. A tool name the client
         made up is recorded as `unknown`, not echoed."""
@@ -504,6 +505,8 @@ class RemoteRuntime:
             telemetry.record(telemetry.UsageEvent(
                 kind="remote_call", stage="remote", connection=None, engine=None, model=None,
                 bank=(memory_path or self._memory_path()).name, billing="free", invocations=0,
+                # mcp_speed (2026-12-02): how long the call took in Cicada, the client's own steps not included.
+                duration_ms=round((time.monotonic() - started) * 1000) if started is not None else None,
                 refs={"connector_id": connector.id, "harness": connector.harness,
                       "tool": tool if tool in catalog.TOOL_SCOPE else "unknown",
                       "status": status, "bytes_out": len(text.encode("utf-8"))},

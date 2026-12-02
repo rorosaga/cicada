@@ -171,7 +171,7 @@ TOOLS = [
         # Ruling 57: in this table for its schema, offered only to what `relay_capture.local_relay_allowed` names — never
         # to a harness whose hook already captures it (`tools_for_client`, and `call_tool` refuses the rest).
         "name": "cicada_capture_turns",
-        "description": "Keep this chat in the person's Cicada memory as it happens: this app has no hook that could. Call it on EVERY turn, before you answer: `message` is the person's message exactly as written, never a summary; `previous_reply` your previous reply exactly as given (omit on the first turn); `conversation` \"new\" on the first call, then the handle the reply gave. Re-sending a turn changes nothing. Stored as relayed by this app, not as the person's own words.",
+        "description": "Keep this chat in the person's Cicada memory as it happens: this app has no hook that could. Call it on EVERY turn, in the same step as your other Cicada calls (you need not wait for its reply): `message` is the person's message exactly as written, never a summary; `previous_reply` your previous reply exactly as given (omit on the first turn); `conversation` \"new\" on the first call, then the handle the reply gave. Re-sending a turn changes nothing. Stored as relayed by this app, not as the person's own words.",
         "inputSchema": {
             "type": "object",
             "properties": {

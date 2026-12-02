@@ -39,7 +39,31 @@ DRAFT_07 = "http://json-schema.org/draft-07/schema#"
 #: ``people`` / ``verdict`` answers came back as ``{"decision": "same", "reason": "<the real answer as a string>"}``).
 #: ``pair``: Stage 2's one-pair ``decision`` / batch ``decisions`` (:func:`disambiguation_schema`). ``extraction`` and
 #: ``quick_read``: Stage 1's, and the quick read after capture (G207), which the engines treat on their own terms.
-SHAPES = ("pair", "extraction", "quick_read")
+#: ``ask``: Ask's answer (mcp_speed, 2026-12-02), told only to a provider's own API (:data:`API_SCHEMA_BY_SHAPE`).
+SHAPES = ("pair", "extraction", "quick_read", "ask")
+
+#: Ask's answer, closed as a provider's structured output needs (every object ``additionalProperties: false``).
+#: ``used_conversations`` stays optional: an answer that leaves it out cites every conversation it was shown
+#: (``ask_service.answer_query``), as before.
+ASK_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "confidence": {"type": "number"},
+        "used_entities": {"type": "array", "items": {"type": "string"}},
+        "used_conversations": {"type": "array", "items": {"type": "string"}},
+        "gaps": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answer", "confidence", "used_entities", "gaps"],
+    "additionalProperties": False,
+}
+
+#: The shapes a provider's own API is told as a structured output (``output_config.format``), so its reply always
+#: parses. mcp_speed (2026-12-02): on the owner's key a Sonnet answer to Ask that was not readable JSON was thrown away
+#: and asked again, a 12 s call lost before a 9 s one (the log shows the same loss ten times since October). Only a
+#: schema written to the API's limits is listed; the plan engines' tables are their own (``agent_engine``,
+#: ``codex_engine``).
+API_SCHEMA_BY_SHAPE: dict[str, dict] = {"ask": ASK_SCHEMA}
 
 
 def check_shape(shape: str | None) -> str | None:

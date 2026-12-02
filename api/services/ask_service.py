@@ -1279,7 +1279,9 @@ def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None
     from api.services.providers import resolve_llm_fn
 
     settings = settings or get_settings()
-    llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=litellm.completion, stage="ask")
+    # mcp_speed (2026-12-02): the stated shape makes a provider's own API return parseable JSON (no lost call).
+    llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=litellm.completion, stage="ask",
+                            shape="ask")
 
     def _call(prompt: str) -> str:
         response = llm_fn(

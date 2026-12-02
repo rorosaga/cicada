@@ -57,6 +57,7 @@ RETIRED_LINES: dict[str, str] = {
     "claude-3-haiku-20240307": "haiku", "claude-3-5-haiku-20241022": "haiku", "claude-3-5-haiku-latest": "haiku",
 }
 _VERSION = re.compile(r"-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$")
+_LINE_VERSION = re.compile(r"(opus|sonnet|haiku|fable|mythos)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$")
 
 _refreshing = threading.Event()
 
@@ -216,6 +217,17 @@ def takes_effort(model_id: str, level: str) -> bool:
     if version > (4, 5):
         return True
     return version == (4, 5) and "opus" in model_id
+
+
+def takes_format(model_id: str) -> bool:
+    """Whether the API takes a structured output (``output_config.format``) on this model: the 4.5 models and every one
+    after them, and Opus 4.1 (the vendor's structured-outputs table). An id in the older ``claude-3-7-sonnet`` order
+    names no line-then-version and takes none."""
+    m = _LINE_VERSION.search(model_id)
+    if not m:
+        return False
+    version = (int(m.group(2)), int(m.group(3) or 0))
+    return version >= (4, 5) or (version == (4, 1) and m.group(1) == "opus")
 
 
 def has_key() -> bool:
