@@ -165,7 +165,7 @@ struct SignInApprovalPanel: View {
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, CicadaTheme.spacingMD)
                 .frame(height: CicadaTheme.scaled(28))
-                .background(Capsule().fill(Color.accentColor.opacity(disabled ? 0.4 : 1)))
+                .background(Capsule().fill(CicadaTheme.accent.opacity(disabled ? 0.4 : 1)))
                 .disabled(disabled)
                 .keyboardShortcut(.defaultAction)
         } else {
