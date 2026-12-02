@@ -10,7 +10,9 @@ import json
 import re
 from types import SimpleNamespace
 
-FACT = re.compile(r'\b([a-z]+-project) (uses|status|runs-on) ([a-z][a-z0-9-]*)\.')
+# `moved-from` is how a move is said: `runs-on` is multi-valued since #679 (a second machine alone is a second
+# machine), and the seed's `uses` endings close it (`also_ends`).
+FACT = re.compile(r'\b([a-z]+-project) (uses|status|runs-on|moved-from) ([a-z][a-z0-9-]*)\.')
 
 
 def facts(text):
