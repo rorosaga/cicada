@@ -211,7 +211,7 @@ def test_effort_pin_reaches_the_plan_cli_for_answer_and_judge(monkeypatch, agent
     argvs = [c["argv"] for c in runner.calls]
     assert argvs[0][argvs[0].index("--effort") + 1] == "medium" and "sonnet" in argvs[0]
     assert argvs[1][argvs[1].index("--effort") + 1] == "medium" and "haiku" in argvs[1]
-    assert "--effort" not in argvs[2]                         # no pin: the model's own default, as before
+    assert argvs[2][argvs[2].index("--effort") + 1] == "low"  # no pin: Ask's own effort (mcp_speed 2026-12-02)
 
 
 def test_fresh_starts_the_file_over_and_with_only_re_asks_just_those(tmp_path):

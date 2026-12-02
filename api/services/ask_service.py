@@ -1264,6 +1264,14 @@ def _gap_response(query: str) -> dict:
     }
 
 
+#: Ask's answer is written from what retrieval already gathered, so it runs with reasoning off: the seam's one effort
+#: channel (R-E11), `--effort <agent_low_effort>` on the plan and `effort` on a Claude key, as Stage 1 and the resolver.
+#: Measured 2026-12-02 (mcp_speed, LoCoMo conv-43, 32 questions x 2 runs on the plan, one unpinned judge): correct 22.5
+#: at low, 22.5 at medium, 22 at the model's own default, within noise; on the owner's key the default (high) spent
+#: 1,000-1,900 output tokens, mostly thinking, and 7-12 s on that call.
+ASK_EXTRA_BODY = {"reasoning": {"enabled": False}}
+
+
 def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None = None) -> LlmFn:
     """Production LLM call: litellm JSON-mode per Settings, via the provider
     seam. ``settings`` (R-E23): the router passes the copy
@@ -1272,7 +1280,7 @@ def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None
     ``cicada_ask`` still uses this round (Track R adopts this seam when it
     moves the tool bodies into ``mcp_tools``). ``extra_body`` rides every
     call unchanged — the answer eval pins the plan's ``--effort`` through it
-    (``benchmarks/answer_eval.py --effort``); production passes none."""
+    (``benchmarks/answer_eval.py --effort``); production passes none and gets ``ASK_EXTRA_BODY``."""
     import litellm
 
     from api.config import get_settings
@@ -1290,7 +1298,7 @@ def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None
                 {"role": "user", "content": prompt},
             ],
             response_format={"type": "json_object"},
-            **({"extra_body": extra_body} if extra_body is not None else {}),
+            extra_body=ASK_EXTRA_BODY if extra_body is None else extra_body,
         )
         return response.choices[0].message.content or ""
 
