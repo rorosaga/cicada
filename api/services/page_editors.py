@@ -38,7 +38,7 @@ from api.services.auth import cicada_home
 FILENAME = "editors.json"
 
 #: Harness labels that name a remote app or nobody in particular — never on the list.
-_NEVER = frozenset({"agent", "unknown", "user", "cicada", "claude-web", "chatgpt", "perplexity", "grok",
+_NEVER = frozenset({"agent", "unknown", "user", "cicada", "claude-web", "chatgpt", "perplexity", "grok", "gemini-web",
                     "claude-code-remote", "codex-remote", "remote-app"})
 
 

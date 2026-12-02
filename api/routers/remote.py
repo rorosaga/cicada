@@ -300,7 +300,7 @@ def match_sign_in(req: RemoteSignInCodeIn) -> RemoteSignInOut:
 def approve_sign_in(req: RemoteSignInApproveIn) -> RemoteConnectorOut:
     try:
         connector = _oauth().approve(req.user_code, scopes=req.scopes, expires_in_days=req.expires_in_days,
-                                     label=req.label)
+                                     label=req.label, app=req.app or None)
     except KeyError as exc:
         _code_or_429()
         raise HTTPException(404, "no sign-in is waiting with that code: it was answered or it expired") from exc

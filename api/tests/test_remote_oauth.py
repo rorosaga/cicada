@@ -775,3 +775,59 @@ def test_requests_nothing_can_answer_do_not_pile_up(world):
         with server._db() as conn:
             most = max(most, conn.execute("SELECT COUNT(*) FROM oauth_requests").fetchone()[0])
     assert most <= oauth.REQUEST_TTL_S // 10 + oauth.MAX_PENDING + 2, most
+
+
+# ── Gemini (owner 2026-12-02): registered by DCR with six callbacks, named by the person ─────────────────────────────
+
+GEMINI_CALLBACKS = [f"https://{host}.googleusercontent.com/{path}/user_bound_custom-mcp-1"
+                    for host in ("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test")
+                    for path in ("r", "a")]
+
+
+def test_gemini_registers_six_callbacks_and_the_person_names_it(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient as ApiClient
+
+    from api import main
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
+    config.get_settings.cache_clear()
+    db = store.ConnectorStore()
+    server = oauth.OAuthServer(db.path, connectors=db)
+    client = server.register({"redirect_uris": GEMINI_CALLBACKS, "token_endpoint_auth_method": "none",
+                              "client_name": "Gemini"})
+    assert client["redirect_uris"] == GEMINI_CALLBACKS
+    with pytest.raises(oauth.OAuthError):
+        server.register({"redirect_uris": GEMINI_CALLBACKS * 2, "token_endpoint_auth_method": "none"})
+    found = server.get_client(client["client_id"])
+    requests = [server.start_request(client=found, redirect_uri=GEMINI_CALLBACKS[0], code_challenge="a" * 43,
+                                     state=None, resource="https://x.example/mcp", scopes_asked=[])
+                for _ in range(3)]
+    api = ApiClient(main.app)
+    matched = api.post("/remote/oauth/match", json={"userCode": requests[0][2]}).json()
+    # A registration is never named by what it claims: the person names it.
+    assert matched["verified"] is False and matched["app"] == "other"
+    assert matched["redirectHost"] == "oauth-redirect.googleusercontent.com"
+    # Claude and ChatGPT publish who they are, so a registration is never named as one of them.
+    for claimed in ("claude", "chatgpt", "claude-code", "nonsense"):
+        assert api.post("/remote/oauth/approve", json={"userCode": requests[0][2], "scopes": ["search"],
+                                                       "expiresInDays": 7, "app": claimed}).status_code == 400
+    made = api.post("/remote/oauth/approve", json={"userCode": requests[0][2], "scopes": ["search"],
+                                                   "expiresInDays": 7, "app": "gemini"}).json()
+    assert made["app"] == "gemini" and made["label"] == "Gemini" and made["auth"] == "oauth"
+    plain = api.post("/remote/oauth/approve", json={"userCode": requests[1][2], "scopes": ["search"],
+                                                    "expiresInDays": 7}).json()
+    assert plain["app"] == "other" and plain["label"] == "Unverified app"
+    config.get_settings.cache_clear()
+
+
+def test_a_verified_app_keeps_its_own_name_whatever_the_person_picks(world):
+    _, server, _, _, docs = world
+    url = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    docs[url] = json.dumps({"client_id": url, "client_name": "Claude", "redirect_uris": [CLAUDE_CB],
+                            "token_endpoint_auth_method": "none"}).encode()
+    with _client(world) as c:
+        _, challenge = _pkce()
+        page = _authorize(c, url, challenge)
+    connector = server.approve(_code(page), scopes=["search"], expires_in_days=7, app="gemini")
+    assert connector.app == "claude"

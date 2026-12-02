@@ -295,6 +295,8 @@ enum RemoteApp: String, CaseIterable, Identifiable {
     case cursor
     case vscode
     case geminiCLI = "gemini-cli"
+    /// The Gemini app on the web (owner 2026-12-02). It signs in unverified, so only the person names it Gemini.
+    case gemini
     case other
 
     var id: String { rawValue }
@@ -310,6 +312,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .cursor: "Cursor"
         case .vscode: "GitHub Copilot"
         case .geminiCLI: "Gemini CLI"
+        case .gemini: "Gemini"
         case .other: "Other app"
         }
     }
@@ -325,13 +328,14 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .cursor: "cursor"
         case .vscode: "vscode"
         case .geminiCLI: "gemini-cli"
+        case .gemini: "gemini-web"
         case .other: "remote-app"
         }
     }
 
     var delivery: String {
         switch self {
-        case .claude, .chatgpt, .perplexity, .grok: "link"
+        case .claude, .chatgpt, .perplexity, .grok, .gemini: "link"
         case .other: "both"
         default: "header"
         }
@@ -408,6 +412,11 @@ enum RemoteApp: String, CaseIterable, Identifiable {
                 .init(text: "Add this to .vscode/mcp.json:",
                       snippet: "{\n  \"servers\": {\n    \"cicada-remote\": {\n      \"type\": \"http\",\n      \"url\": \"\(mcpURL)\",\n      \"headers\": { \"Authorization\": \"Bearer ${input:cicada-token}\" }\n    }\n  },\n  \"inputs\": [\n    { \"type\": \"promptString\", \"id\": \"cicada-token\", \"description\": \"Cicada token\", \"password\": true }\n  ]\n}"),
                 .init(text: "VS Code asks for the token the first time. Paste this:", snippet: token),
+            ]
+        case .gemini:
+            return [
+                .init(text: "On gemini.google.com: Settings → Connected Apps → Custom apps → Add a custom app."),
+                .init(text: "Paste this address, then follow its sign-in. It shows a code to type in Cicada.", snippet: mcpURL),
             ]
         case .geminiCLI:
             return [

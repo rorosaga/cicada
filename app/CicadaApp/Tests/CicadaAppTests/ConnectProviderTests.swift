@@ -1,0 +1,39 @@
+import XCTest
+@testable import CicadaApp
+
+final class ConnectProviderTests: XCTestCase {
+    private func connector(_ app: String, state: String = "active", auth: String? = "oauth") -> RemoteConnector {
+        RemoteConnector(id: UUID().uuidString, label: app, app: app, scopes: ["search"],
+                        createdAt: "2026-12-02T10:00:00Z", state: state, auth: auth)
+    }
+
+    func testEachProviderIsFoundByItsOwnSiteOnly() {
+        XCTAssertEqual(ConnectProvider.provider(forHost: "claude.ai"), .claude)
+        XCTAssertEqual(ConnectProvider.provider(forHost: "Claude.AI."), .claude)
+        XCTAssertEqual(ConnectProvider.provider(forHost: "chatgpt.com"), .chatgpt)
+        XCTAssertEqual(ConnectProvider.provider(forHost: "chat.openai.com"), .chatgpt)
+        XCTAssertEqual(ConnectProvider.provider(forHost: "gemini.google.com"), .gemini)
+        XCTAssertNil(ConnectProvider.provider(forHost: "google.com"))
+        XCTAssertNil(ConnectProvider.provider(forHost: "notclaude.ai"))
+        XCTAssertNil(ConnectProvider.provider(forHost: "claude.ai.example.com"))
+        XCTAssertNil(ConnectProvider.provider(forHost: ""))
+    }
+
+    func testConnectedMeansAnActiveSignInOfThatApp() {
+        let list = [connector("claude"), connector("chatgpt", state: "revoked"), connector("gemini"),
+                    connector("claude", auth: "link"), connector("other")]
+        XCTAssertTrue(ConnectProvider.claude.isConnected(in: list))
+        XCTAssertFalse(ConnectProvider.chatgpt.isConnected(in: list))
+        XCTAssertTrue(ConnectProvider.gemini.isConnected(in: list))
+        // A link connector proves nothing about which app holds it: it is a custom connection.
+        XCTAssertEqual(ConnectProvider.claude.connections(in: list).count, 1)
+        XCTAssertEqual(ConnectProvider.custom.connections(in: list).count, 2)
+    }
+
+    func testTheRowIDRoundTrips() {
+        for provider in ConnectProvider.allCases {
+            XCTAssertEqual(SettingsRowID.connectApp(provider).connectProvider, provider)
+        }
+        XCTAssertNil(SettingsRowID.fromAnywhere.connectProvider)
+    }
+}

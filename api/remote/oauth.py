@@ -74,7 +74,11 @@ MAX_CLIENTS = 200
 TOKEN_PER_CLIENT_PER_MINUTE = 30
 AUTHORIZE_PER_SOURCE_PER_MINUTE = 6
 MAX_CLIENT_BUCKETS = 2000
-MAX_REDIRECTS = 5
+#: Gemini registers all six of its callbacks in one request (three hosts by two paths, 2026-12-02), so room for eight.
+MAX_REDIRECTS = 8
+#: The apps a person may name an unverified (registered) sign-in as, when they approve its code: never one that publishes
+#: its identity (Claude, ChatGPT), since a registration claiming to be one of those is exactly what to doubt.
+PERSON_NAMES = frozenset({"gemini"})
 MAX_FORM_BYTES = 16 * 1024
 WAIT_REFRESH_S = 3
 #: ``__Host-``: the browser keeps it only if Secure, Path=/ and no Domain — no sibling host can set or shadow it.
@@ -661,17 +665,25 @@ class OAuthServer:
             scopes_asked=[s for s in (row["scopes_asked"] or "").split(",") if s],
             created_at=row["created_at"], expires_at=row["expires_at"])
 
-    def approve(self, user_code, *, scopes, expires_in_days: int, label: str | None = None) -> catalog.Connector:
+    def approve(self, user_code, *, scopes, expires_in_days: int, label: str | None = None,
+                app: str | None = None) -> catalog.Connector:
         """The person's yes, from the app, for the sign-in whose page shows ``user_code`` — the code only the person's
-        own browser shows them. A connector with the scopes and expiry they chose. ``KeyError`` when no waiting
-        request shows that code; ``ValueError`` for scopes or an expiry the store refuses."""
+        own browser shows them. A connector with the scopes and expiry they chose. ``app`` is the person's own word for
+        an unverified client (one of ``PERSON_NAMES``; a verified client keeps the app its document named, and the
+        default label becomes that app's name). ``KeyError`` when no waiting request shows that code; ``ValueError``
+        for scopes, an expiry or an app the store refuses."""
         now = self.clock()
         row = self._row_by_code(user_code)
         if row is None:
             raise KeyError("code")
         kind = row["client_kind"] or "dcr"
-        app = guess_app(row["client_id"], row["redirect_uri"], kind)
-        default_label = (row["client_name"] if kind == "cimd" else None) or "Unverified app"
+        app_named = guess_app(row["client_id"], row["redirect_uri"], kind)
+        if app and app not in PERSON_NAMES:
+            raise ValueError(f"an unverified sign-in can only be named as {', '.join(sorted(PERSON_NAMES))}")
+        person_named = bool(app) and app_named == "other"
+        app = app if person_named else app_named
+        default_label = ((row["client_name"] if kind == "cimd" else None)
+                         or (catalog.APPS[app].label if person_named else None) or "Unverified app")
         connector = self.connectors.create_oauth(app=app, label=label or default_label,
                                                  scopes=scopes, expires_in_days=expires_in_days, now=now)
         with self._db() as db:

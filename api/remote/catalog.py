@@ -159,6 +159,9 @@ APPS: dict[str, RemoteApp] = {a.id: a for a in (
     RemoteApp("cursor", "Cursor", "cursor", "header"),
     RemoteApp("vscode", "GitHub Copilot", "vscode", "header"),   # in VS Code (owner, 2026-10-26)
     RemoteApp("gemini-cli", "Gemini CLI", "gemini-cli", "header"),
+    # Owner 2026-12-02: the Gemini app on the web adds a custom app by its address and signs in by DCR, so it is never
+    # verified; the person names it Gemini when they approve its code (``OAuthServer.approve(app=)``).
+    RemoteApp("gemini", "Gemini", "gemini-web", "link"),
     RemoteApp("other", "Other app", "remote-app", "both"),
 )}
 
