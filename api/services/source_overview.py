@@ -263,6 +263,7 @@ HARNESS_LABELS = {
     "chatgpt": "ChatGPT",
     "perplexity": "Perplexity",
     "grok": "Grok",                     # round 4 R-AG7
+    "gemini-web": "Gemini",             # owner 2026-12-02
     "claude-code-remote": "Claude Code (remote)",
     "codex-remote": "Codex (remote)",
     "vscode": "GitHub Copilot",

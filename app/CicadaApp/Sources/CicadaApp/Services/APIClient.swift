@@ -4530,8 +4530,12 @@ actor APIClient {
     }
 
     /// `POST /remote/oauth/approve` — approves only by the typed code, never by a request id.
-    func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int) async throws -> RemoteConnector {
-        let body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
+    /// `app`: what the person says an unverified sign-in is (only `.gemini` today; the backend refuses any other and
+    /// ignores it for a verified app, which keeps its own name).
+    func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int,
+                             app: RemoteApp? = nil) async throws -> RemoteConnector {
+        var body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
+        if let app { body["app"] = app.rawValue }
         return try await post("/remote/oauth/approve", body: body)
     }
 

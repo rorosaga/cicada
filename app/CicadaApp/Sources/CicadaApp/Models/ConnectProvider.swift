@@ -1,0 +1,104 @@
+import Foundation
+
+/// The apps a person connects to their memory from Settings → Devices → Connected apps, the notch's suggestion on the
+/// provider's own site, and the guided walkthrough (owner 2026-12-02: "separate claude from chatgpt connection … so i
+/// can select the provider (custom can be an option)"). Each is its own connection with its own state; `custom` is any
+/// other app that takes a remote MCP address and signs in with a code.
+///
+/// Pure: every lookup reads only its arguments, so the notch, Settings and the tests share one answer.
+enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
+    case claude
+    case chatgpt
+    /// The Gemini app on the web (Google: personal accounts in the US, added on the web, then on the phone too).
+    case gemini
+    case custom
+
+    var id: String { rawValue }
+
+    /// The app its sign-in names (`RemoteSignInMatch.app`) and its connectors carry.
+    var app: RemoteApp {
+        switch self {
+        case .claude: .claude
+        case .chatgpt: .chatgpt
+        case .gemini: .gemini
+        case .custom: .other
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .chatgpt: "ChatGPT"
+        case .gemini: "Gemini"
+        case .custom: "Another app"
+        }
+    }
+
+    /// The sites the provider's chat lives on: the notch offers to connect it there.
+    var hosts: [String] {
+        switch self {
+        case .claude: ["claude.ai"]
+        case .chatgpt: ["chatgpt.com", "chat.openai.com"]
+        case .gemini: ["gemini.google.com"]
+        case .custom: []
+        }
+    }
+
+    /// The page where a custom connector is added, opened by the walkthrough's first step.
+    var addConnectorURL: URL? {
+        switch self {
+        case .claude: URL(string: "https://claude.ai/customize/connectors")
+        case .chatgpt: URL(string: "https://chatgpt.com/plugins")
+        case .gemini: URL(string: "https://gemini.google.com/app")
+        case .custom: nil
+        }
+    }
+
+    /// Its sign-in publishes who it is (a metadata document Cicada fetched from its own site), so the approval shows
+    /// its name. Gemini registers itself instead, so the person names it when they type its code.
+    var verifiesItself: Bool { self == .claude || self == .chatgpt }
+
+    /// The provider whose site this is: the host itself or any subdomain of one of its hosts. Never `custom`.
+    static func provider(forHost host: String) -> ConnectProvider? {
+        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        guard !host.isEmpty else { return nil }
+        return allCases.first { provider in
+            provider.hosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+
+    /// The provider a connector belongs to: its app, with every app that is not a listed provider under `custom`.
+    static func provider(for app: RemoteApp) -> ConnectProvider {
+        allCases.first { $0 != .custom && $0.app == app } ?? .custom
+    }
+
+    /// The live connections of this provider: active and signed in (a link connector is the older, shown-once way and
+    /// counts under `custom` whatever app it was made for, since nothing proves which app holds it).
+    func connections(in connectors: [RemoteConnector]) -> [RemoteConnector] {
+        connectors.filter { c in
+            guard c.isActive else { return false }
+            let provider = c.signedIn ? ConnectProvider.provider(for: c.remoteApp) : .custom
+            return provider == self
+        }
+    }
+
+    /// Is this provider connected now: at least one active, signed-in connection of its app.
+    func isConnected(in connectors: [RemoteConnector]) -> Bool {
+        !connections(in: connectors).isEmpty
+    }
+}
+
+extension SettingsRowID {
+    /// A provider's row in Settings → Devices → Connected apps. Landing on it starts that provider's walkthrough
+    /// unless it is already connected.
+    static func connectApp(_ provider: ConnectProvider) -> SettingsRowID {
+        SettingsRowID("page:remote:\(provider.rawValue)")
+    }
+
+    /// The provider a `connectApp` row names, else nil.
+    var connectProvider: ConnectProvider? {
+        let prefix = "page:remote:"
+        guard rawValue.hasPrefix(prefix) else { return nil }
+        return ConnectProvider(rawValue: String(rawValue.dropFirst(prefix.count)))
+    }
+}

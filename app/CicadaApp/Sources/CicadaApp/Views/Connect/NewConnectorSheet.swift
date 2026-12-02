@@ -44,7 +44,8 @@ struct NewConnectorSheet: View {
                     section("Which app?") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: CicadaTheme.scaled(104)), spacing: CicadaTheme.spacingSM)],
                                   spacing: CicadaTheme.spacingSM) {
-                            ForEach(RemoteApp.allCases) { candidate in tile(candidate) }
+                            // Gemini signs in with a code (Settings → Connected apps), never with a link.
+                            ForEach(RemoteApp.allCases.filter { $0 != .gemini }) { candidate in tile(candidate) }
                         }
                         Text(Copy.remoteGeminiApp)
                             .font(CicadaTheme.captionFont)

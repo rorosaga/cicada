@@ -7180,6 +7180,8 @@ class RemoteSignInApproveIn(CamelModel):
     scopes: list[str]
     expires_in_days: int = 30  # 7/30/90 only — every connector expires
     label: str = ""
+    # The app the person says an unverified sign-in is (owner 2026-12-02), only from `oauth.PERSON_NAMES`.
+    app: str = ""
 
 
 class RemoteConnectorCreatedOut(CamelModel):
