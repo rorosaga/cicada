@@ -84,10 +84,9 @@ struct AgentSelector: View {
     }
 }
 
-/// An agent's mark at `size`: its bundled mark through `LogoImage` (so `claude-code` gets its `>_` badge, R-AG8),
-/// else its SF Symbol in `textSecondary` (Grok until a sourced xAI mark exists, R-AG9). A plain mark is clipped
-/// to a rounded square because `hermes` is a full-bleed plate (DR-52); a composed mark is not, since its base is
-/// transparent-cornered and a clip would shave the badge at its outer corner.
+/// An agent's mark at `size`: its bundled mark through `LogoImage` (`claude-code` is the plain Claude mark, R-AG8
+/// as amended 2026-12-02), else its SF Symbol in `textSecondary` (Grok until a sourced xAI mark exists, R-AG9). A
+/// mark is clipped to a rounded square because `hermes` is a full-bleed plate (DR-52).
 struct AgentMark: View {
     let entry: AgentCatalogEntry
     let size: CGFloat
@@ -95,12 +94,8 @@ struct AgentMark: View {
     var body: some View {
         let side = CicadaTheme.scaled(size)
         if let mark = entry.mark, LogoImage.exists(name: mark) {
-            if BrandMark.composition(for: mark).badge != nil {
-                LogoImage(name: mark, size: side)
-            } else {
-                LogoImage(name: mark, size: side)
-                    .clipShape(CicadaTheme.shape(side * 0.22))
-            }
+            LogoImage(name: mark, size: side)
+                .clipShape(CicadaTheme.shape(side * 0.22))
         } else {
             Image(systemName: entry.symbol)
                 .font(CicadaTheme.font(size: size * 0.8))

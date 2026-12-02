@@ -87,7 +87,7 @@ def test_a_repo_mark_is_pinned_to_a_commit_on_the_vendor_s_own_repository():
 
 
 def test_the_two_identical_claude_rasters_are_retired():
-    """R-AG8 — Claude Code is the Claude mark plus an app-drawn badge; the two
+    """R-AG8 (amended 2026-12-02: no `>_` badge) — Claude Code draws the plain Claude mark; the two
     byte-identical legacy rasters are unlicensed dead bytes once nothing draws them."""
     ids = {a["id"] for a in _manifest()["assets"]}
     assert not ids & {"claude-code", "claude-desktop"}
