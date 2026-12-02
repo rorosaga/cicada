@@ -348,3 +348,4 @@ def test_the_status_says_clamshell_mode(monkeypatch):
     monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
     snap = keep_awake.snapshot(object())
     assert snap["lines"] == [] and snap["screen_off"] is True
+
