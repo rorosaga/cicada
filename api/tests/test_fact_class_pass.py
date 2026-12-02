@@ -201,8 +201,9 @@ def test_the_extraction_model_marks_every_fact_it_read_even_with_no_class():
 def test_a_finished_past_fact_is_evergreen_and_every_fact_gets_a_class():
     """Owner 2026-12-02: what already happened stays true (a school completed, something founded, a past internship), so
     the rule names it evergreen, and Stage 1 classes every fact it writes (the plan's schema requires the field)."""
-    assert "anything already finished" in passes.RULE
-    assert "a current role, home or course of study" in passes.RULE
+    rule = " ".join(passes.RULE.split())
+    assert "a finished milestone of their life story" in rule and "a finished everyday act" in rule
+    assert "a current role, home or course of study" in rule
     for strict in (True, False):
         schema = engine_schemas.extraction_schema(strict=strict)["properties"]
         for part in ("relationships", "values"):

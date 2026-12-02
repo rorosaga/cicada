@@ -170,13 +170,15 @@ never makes the person, company, place or tool itself volatile.
 FACT CLASS (every relationship and every value, in whatever language the conversation is in): how long
 THIS fact stays true, judged by what it means, never by a word in it. It is separate from the entity's class above:
 - evergreen: true for life once true (who someone's parent or sibling is, where they were born or grew up, their
-  legal name, an allergy), and anything already finished, because what happened stays true (a school or degree they
-  completed, something they founded, a place they studied or worked before, an internship they did, a background they
-  have). Use it only when you are sure; the person can undo it.
+  legal name, an allergy), and a finished milestone of their life story, the kind a biography or CV keeps, because
+  what happened stays true (a school or degree they completed, something they founded, a job or internship they held,
+  a prize they won, a city they lived in, a background they have). Use it only when you are sure; the person can undo
+  it.
 - durable: long-lived but can change (a current role, home or course of study, a friendship, a lasting skill or
   taste).
 - active: the default. Answer it when unsure.
-- volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task).
+- volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task, and a
+  finished everyday act: a message sent, a bug found, a file exported, a call or meeting held).
 
 WEBSITE (optional, company, tool or project ONLY): the entity's own official site:
 - Emit it ONLY when the transcript states it, or you are certain it is that entity's own site.
