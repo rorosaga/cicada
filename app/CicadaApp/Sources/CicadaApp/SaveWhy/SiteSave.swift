@@ -1002,11 +1002,19 @@ enum SiteSaveReader {
     /// browser gives it without its page tree being switched on), compared with the sites Cicada knows, and kept
     /// nowhere.
     static func frontSite(pid: pid_t) -> SiteSaveSite? {
+        frontAddress(pid: pid).flatMap(site(atAddress:))
+    }
+
+    /// The front window's page address, read for the connect offers alone and kept nowhere.
+    static func frontAddress(pid: pid_t) -> String? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeout)
-        guard let window = element(app, kAXFocusedWindowAttribute as String),
-              let address = string(window, kAXDocumentAttribute as String) else { return nil }
-        return SiteSaveSite.offered.first { $0.onHost(address) }
+        guard let window = element(app, kAXFocusedWindowAttribute as String) else { return nil }
+        return string(window, kAXDocumentAttribute as String)
+    }
+
+    static func site(atAddress address: String) -> SiteSaveSite? {
+        SiteSaveSite.offered.first { $0.onHost(address) }
     }
 
     static let maxCensusNodes = 3000
@@ -1117,6 +1125,11 @@ final class SiteSaveWatcher {
     /// moment alone is asked again at the next rest.
     var onSite: ((SiteSaveSite, pid_t, String) -> Bool)?
     private var lastSite: String?
+    /// Owner 2026-12-02 — the front tab's address, for the offer to connect a chat app (claude.ai, ChatGPT) on its own
+    /// site: said once per visit to a host, again only after another host or none; answers whether the visit is spent,
+    /// as `onSite` does. The address is used for that answer alone, never kept.
+    var onPage: ((String, pid_t, String) -> Bool)?
+    private var lastPage: String?
     private var watching: String?
     /// The sites not connected whose save click may still bring the offer (ruling 77b; none: no such page is read).
     var candidates: () -> [SiteSaveSite] = { [] }
@@ -1225,6 +1238,7 @@ final class SiteSaveWatcher {
         armedPid = nil
         armedBundle = nil
         lastSite = nil
+        lastPage = nil
         watching = nil
         candidate = nil
         askedWeb = false
@@ -1282,8 +1296,15 @@ final class SiteSaveWatcher {
                 self.candidate = nil
                 return
             }
-            let front = await Task.detached(priority: .utility) { SiteSaveReader.frontSite(pid: pid) }.value
+            let address = await Task.detached(priority: .utility) { SiteSaveReader.frontAddress(pid: pid) }.value
             guard !Task.isCancelled, self.armedPid == pid else { return }
+            let front = address.flatMap(SiteSaveReader.site(atAddress:))
+            let host = address.flatMap { URL(string: $0)?.host }
+            if let address, let host, host != self.lastPage, let bundle = self.armedBundle, let onPage = self.onPage {
+                if onPage(address, pid, bundle) { self.lastPage = host }
+            } else if host == nil {
+                self.lastPage = nil
+            }
             if let site = front, !self.sites().contains(where: { $0.key == site.key }), let bundle = self.armedBundle {
                 self.watching = nil
                 if site.key != self.lastSite, self.onSite?(site, pid, bundle) ?? true { self.lastSite = site.key }

@@ -24,6 +24,10 @@ enum ConnectSuggestApps {
         /// G245 — a site that is a source but keeps no save control Cicada can read (LinkedIn, Pinterest, Substack,
         /// Spotify, Goodreads): offered the same way, and a Yes turns on only its saved list.
         case savedList
+        /// Owner 2026-12-02 — a chat app that reaches the memory through the remote connector (claude.ai, ChatGPT,
+        /// Gemini in the US): offered on its own site, the same way as a site's saves, and a Yes runs the whole
+        /// connection from the notch (`ConnectorFlow`). Connected means an active signed-in connection of that app.
+        case connector
     }
 
     /// The memory key of a site's offer (`site-save:x`): one answer per site, beside the apps' own.
@@ -33,6 +37,34 @@ enum ConnectSuggestApps {
     }
     static func siteKey(entryId: String) -> String? {
         entryId.hasPrefix(sitePrefix) ? String(entryId.dropFirst(sitePrefix.count)) : nil
+    }
+
+    /// The memory key of a chat app's connector offer (`connector:claude`): one answer per provider.
+    static let connectorPrefix = "connector:"
+    static func connector(_ provider: ConnectProvider) -> Target {
+        Target(entryId: connectorPrefix + provider.rawValue, kind: .connector)
+    }
+    static func connectorProvider(entryId: String) -> ConnectProvider? {
+        guard entryId.hasPrefix(connectorPrefix) else { return nil }
+        return ConnectProvider(rawValue: String(entryId.dropFirst(connectorPrefix.count)))
+    }
+
+    /// The providers the notch offers on their own site (owner ruling 2026-12-02): Claude and ChatGPT everywhere;
+    /// Gemini only on a Mac set to the US, since Google lets only US personal accounts add a custom app and an offer
+    /// most people elsewhere cannot finish is friction. `custom` has no site.
+    static func offersConnector(_ provider: ConnectProvider, region: String?) -> Bool {
+        switch provider {
+        case .claude, .chatgpt: true
+        case .gemini: region == "US"
+        case .custom: false
+        }
+    }
+
+    /// The provider whose chat is at this page address, when the notch may offer it here.
+    static func connectorProvider(address: String, region: String?) -> ConnectProvider? {
+        guard let host = URL(string: address)?.host, let provider = ConnectProvider.provider(forHost: host),
+              offersConnector(provider, region: region) else { return nil }
+        return provider
     }
 
     struct Target: Equatable, Sendable {
@@ -309,8 +341,9 @@ enum ConnectSuggestPolicy {
         // The cap is between different sources: when the last offer of all was this source's own, its wait above
         // already decided. A site's offer is not held by it either: the person is on that site now, its saves do
         // nothing until it is connected, and nothing else says why (found live: one site's unanswered offer kept
-        // three other sites silent for a day while their saves were missed).
-        if target.kind != .saves, let last = memory.lastShown, last != source.lastShown,
+        // three other sites silent for a day while their saves were missed). A chat app's connector offer is the same:
+        // it shows only on that app's own site.
+        if target.kind != .saves, target.kind != .connector, let last = memory.lastShown, last != source.lastShown,
            c.now.timeIntervalSince(last) < dailyGap {
             return .skip(.dailyCap)
         }

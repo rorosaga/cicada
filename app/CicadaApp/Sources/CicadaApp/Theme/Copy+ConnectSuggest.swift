@@ -48,6 +48,8 @@ extension Copy {
                     ? "Only the save you click and its post are read."
                     : "Reads your saved list and notices the saves you click."
             case .savedList: "Reads your saved list, never more."
+            case .connector:
+                Copy.ConnectorOffer.reads(ConnectSuggestApps.connectorProvider(entryId: target.entryId)?.name ?? "")
             }
         }
 
