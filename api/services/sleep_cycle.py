@@ -1843,6 +1843,38 @@ async def _web_context_safely(memory_path: Path, settings: Settings, *, user_tri
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
+async def _fact_classes_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
+    """ROR-129 (ruling 94, owner 2026-12-02): facts with no class, on a page that never fades, read for one on a plan and
+    charged their real age (`fact_class_pass.run_tail`): an older memory migrates by itself, a few calls a night after
+    that. At most `CALLS_PER_RUN` calls; the rest waits for the next run. One commit (trigger `sleep/fact-classes`) under
+    the model that answered; a failed commit puts every page back. Nothing unread: no engine and no commit. Counts only.
+    Never raises."""
+    from api.services import fact_class_pass
+
+    if not (memory_path / ".git").exists():
+        return
+    try:
+        result = await fact_class_pass.run_tail(memory_path, settings, user_triggered=user_triggered)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"Fact classes failed, nothing written: {type(exc).__name__}")
+        return
+    if result.to_read:
+        logger.info(f"Fact classes: {result.to_read} unread, {result.answered} read, {result.written} written, "
+                    f"{result.faded} faded, {result.left_for_next_run} for the next run"
+                    + (f" ({result.engine_reason})" if not result.calls else "")
+                    + (f", stopped: {result.stopped}" if result.stopped else ""))
+    if not result.paths:
+        return
+    try:
+        async with _lock:
+            await asyncio.to_thread(git_service.commit_paths_sync, memory_path,
+                                    fact_class_pass.commit_message(result, trigger=fact_class_pass.SLEEP_TRIGGER),
+                                    result.paths)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"Fact classes commit failed, undoing {result.written} fact(s): {type(exc).__name__}")
+        await asyncio.to_thread(fact_class_pass.restore, memory_path, result)
+
+
 async def _in_short_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
     """Ruling 48 part 5: the 2–3 sentence In short for long pages the person talks about often (`in_short`) — bank
     facts only, at most `in_short_per_run` pages, on the person's engine's small tier (a scheduled run on a plan only
@@ -2167,6 +2199,8 @@ async def _run_engine_independent_tail(
             logger.info(f"In short skipped: {why}")
         else:
             await _in_short_safely(memory_path, settings, user_triggered=user_triggered)
+            # ROR-129 (owner 2026-12-02): facts with no class read for one, on a plan, by themselves.
+            await _fact_classes_safely(memory_path, settings, user_triggered=user_triggered)
             # ROR-117 / ruling 68: an added recording's words read once for its page's Summary and Why it matters.
             await _media_read_safely(memory_path, settings, user_triggered=user_triggered)
         from api.services import demo_guard

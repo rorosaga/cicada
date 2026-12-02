@@ -1,23 +1,19 @@
-"""Give facts that have no class one, once — run by the person, never automatically (ROR-129, owner 2026-11-07;
-``api.services.fact_class_pass``).
+"""The report on facts that have no class, and a way to read them now (ROR-129; ``api.services.fact_class_pass``).
 
-    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path>                    # dry run: counts and the estimate
-    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path> --limit 200 --apply   # a sample
-    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path> --apply               # all of them
+    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path>                    # the report: counts, engine, estimate
+    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path> --limit 200 --apply   # a sample, now
+    api/.venv/bin/python -m api.scripts.read_fact_classes --bank <path> --apply               # all of them, now
 
-A fact has its own relevance apart from its page, but every fact already in a memory has no class, and on an evergreen
-page (the owner's, a pinned one) such a fact is lent ``active`` and fades with the rest. This asks the model for each
-one's class — the same rule Stage 1 has, by meaning, in any language, no word list — and writes the answers. **Run it
-before** ``reset_fact_clocks``. Never a fact the person set ("Keep this fact", or let fade) nor one that has a class.
-
-The dry run makes no model call: it prints the facts it would ask about, the calls, the estimated tokens and the estimated
-cost at the model's list price (``cost_usd_estimated``, with its ``cost_basis``), and the engine that would answer. ``--apply``
-makes the calls (60 facts each) and writes every answer in ONE commit authored by the model that answered — undo it by
-reverting that commit. It is refused while Sleep runs; the engine is the one a Sleep run the person starts would use, named
-in the output; an API key, billed per call, is refused unless ``--allow-metered`` is passed. The bank is named explicitly.
-Prints one JSON object of counts (never a page name or a word of the bank). Exit 0 done, 2 not a bank, 3 refused because
-Sleep is running or holds the pages, 4 refused because no engine resolves or it is metered without ``--allow-metered``,
-5 stopped early (a plan limit, an unreachable engine): the answers before the stop are written; run it again for the rest.
+Nobody needs to run this: Sleep reads these facts by itself on every bank (`fact_class_pass.run_tail`, on a plan, at most
+a fixed number of calls a run). The dry run makes no model call: it prints the facts that wait, the calls, the estimated
+tokens and the estimated cost at the model's list price (``cost_usd_estimated``, with its ``cost_basis``), and the engine
+that would answer. ``--apply`` reads them now, with the same rule and the same write as Sleep: each fact gets its class
+and is charged the silence its own conversations prove, in ONE commit authored by the model that answered (revert it to
+undo). It is refused while Sleep runs. The engine is Sleep's when it is a plan or a local model, else the person's Claude
+plan; an API key, billed per call, only with ``--allow-metered``. The bank is named explicitly. Prints one JSON object of
+counts (never a page name or a word of the bank). Exit 0 done, 2 not a bank, 3 refused because Sleep is running or holds
+the pages, 4 refused because no engine may read here, 5 stopped early (a plan limit, an unreachable engine): the answers
+before the stop are written; run it again, or let Sleep, for the rest.
 """
 from __future__ import annotations
 

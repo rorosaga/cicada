@@ -4489,6 +4489,17 @@ A whole row moves to DONE only after its remaining implementation and required a
     fading on the owner's page, and both are run only on the owner's go. Measured on a copy of the owner's bank: one page
     is eligible (the owner's), 9,429 open facts, 158 calls to read them; if every one were read `active`, the reset
     lowers 8,458 and 5,452 fall under 0.2 (the upper bound; the class read moves the identity facts out of it).
+    **(j) Amended 2026-12-02 (owner: "go ahead but also remember to work mainly on the robust way that applies this
+    effect on a newly onboarded account and one that maybe has this old type of migration").** No script for anyone:
+    Stage 1 classes every fact it writes (required in the plan's schema), and **Sleep reads facts with no class by
+    itself** (`fact_class_pass.run_tail`, trigger `sleep/fact-classes`): on a plan only (Sleep's, else the person's Claude
+    plan beside a key; a key only by name through the script), at most 200 calls a run, resuming next run, one commit
+    the undo, each newly classed fact charged its real age in that same write (the separate reset is gone). The rule names
+    a finished **milestone** of the life story evergreen (a school completed, something founded, a job or internship held)
+    and a finished everyday act volatile: "anything already finished" made a sent message and an export evergreen (853
+    facts on a copy; the milestone wording 532). Measured on a copy of the owner's bank: 9,414 facts, 157 calls on the
+    plan, 5,198 of 9,479 open facts under 0.2 (55%), every biographical fact the first dry run lost kept. **Trigger to
+    revisit:** a measured wrong evergreen or a lost milestone on a real bank.
 
 95. **A paired phone reads every page, read-only (owner, 2026-12-02, via the coordinator: "FULL READ. The phone may
     read every page like the Mac (claims, Where to check, related), read-only"; G91, G212; supersedes the read half of

@@ -367,18 +367,20 @@ holds its page up. **Fading never closes a fact:** `ClaimModel.faded` (`claims.i
 event) is the page's cue to dim it and move it to the page's older part (quiet text at the end of the article, never a fold,
 `app.md`; `page_citations` flags `faded` and carries `older`); `cicada_get_perspective` lists it last under "Older, faded".
 A page that never fades raises no page-level "No recent mentions" item; a fact on it is charged **weekly**, not nightly
-(`FACT_CHARGE_MIN_DAYS`, measured: 1.5 MB against 9.8 MB packed a quarter on a 8.7k-line ledger). The one-time reset by real
-age is `api/scripts/reset_fact_clocks.py` (`fact_clock_reset`; dry run by default; marks a page `fact_clocks_reset`).
-Facts that exist before any class does get theirs from a **one-time class read**, run *before* the reset:
-`api/scripts/read_fact_classes.py` (`fact_class_pass`; dry run by default, with the calls, tokens and estimated cost;
-`--apply` makes them, 60 facts a call, and writes every answer, `active` too, as `class_by: model` in ONE commit under the
-model's name). Only open, non-event facts with no class on an evergreen page that is not media; never one the person set
-or one that has a class, so a second run asks nothing new; an answer outside the four stays classless. Refused while Sleep
-runs and on a metered key unless `--allow-metered`; the commit is the undo. **A fact nobody has read for a class** (`class_by` unset: written
-before ruling 94, or by a writer that proposes none) **on an evergreen page keeps not fading** until the extraction model or
-the class read looks at it: Stage 1 stamps `class_by: model` on every fact it writes (no class is its default, `active`),
-and a restatement marks an unread fact read. Merging the rule therefore changed nothing on a bank; the class read, then the
-reset, is what starts fading on the owner's page.
+(`FACT_CHARGE_MIN_DAYS`, measured: 1.5 MB against 9.8 MB packed a quarter on a 8.7k-line ledger). **A fact nobody has read for a class** (`class_by` unset: written
+before ruling 94, or by a writer that proposes none, such as an agent's claim) **on an evergreen page keeps not fading**
+until a model reads it: Stage 1 stamps `class_by: model` on every fact it writes (no class is its default, `active`), a
+restatement marks an unread fact read, and **Sleep reads the rest by itself** (owner 2026-12-02, `fact_class_pass.run_tail`,
+a tail step after In short): open, non-event facts with no class on an evergreen page that is not media, 60 a call, at most
+`CALLS_PER_RUN` calls a run (the rest waits for the next run, so an interrupted run resumes), with Stage 1's own rule. The
+same write charges each newly classed fact the silence its conversations prove (`age_recompute.charge_proven`: last said to
+the day Cicada read it, `faded_by_age` under the question line), so it fades by its real age, not from the read day. One
+commit a run (trigger `sleep/fact-classes`) under the model that answered: the undo. A fact the answer gave no class is read
+too, with none. Engine: Sleep's when it is a plan (ruling 4b's switch on a scheduled run) or a local model, else the
+person's Claude plan beside it (`engine_select.claude_plan_beside`); with only a metered key the step is skipped, said in
+words (`metered_only`), and those facts keep not fading. `api/scripts/read_fact_classes.py` is the report (dry run: the
+facts waiting, calls, tokens, engine, estimated cost) and `--apply` runs the same read now (a key only with
+`--allow-metered`). Measured on a copy of a real bank (owner's page, 9,414 unread facts): 157 calls on the plan.
 
 **Both engines honor it.** `conflict_resolver.resolve_and_prune` skips evergreen entities outright —
 no decay math, no nudge, never auto-archived, so a bookmark can't generate a "still interested?"
