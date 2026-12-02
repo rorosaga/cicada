@@ -266,7 +266,8 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
   `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
   `GET /capture/queue` and `GET /capture/devices` (`auth.CAPTURE_ROUTES`, exact paths), plus
-  `GET /capture/mine/{episode}` (`auth.CAPTURE_ROUTE_PATTERNS`, one pattern, never a prefix) — every
+  `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
+  prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
@@ -322,7 +323,16 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `saved_why.wire` gives it, `state` `waiting | read | consolidated` (read and at least one page lists it), `pages`
   `[{id, name, type}]` and `claims` `[{id, text, pageId, pageName}]` what `provenance.episode_citations` says this
   capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
-  source's, a missing one) is the same 404, so the line below holds: a phone reads nothing it did not send.
+  source's, a missing one) is the same 404: a phone reads no other device's or source's capture.
+- **`GET /capture/pages/{page}`** (a device token; ruling 95, owner 2026-12-02, the phone's page view): ONE page of the
+  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related}`.
+  `prose` is the page's text without its claims fence (`served_prose`, at most 6000 characters), `claims`
+  `[{id, text, predicate, context, observer, validFrom}]` its current beliefs (`/entities/{id}/claims`'s selection,
+  events left out, at most 200), `whereToCheck` `[{ref, kind, label, linkKind, proposed, entity}]` its declared sources
+  (`/entities/{id}/sources`'s rows, cut), `related` `[{id, name, type}]` the related pages that exist (at most 40). A
+  merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
+  403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
+  one, bearer and relay alike.
 - **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
   connected, cut to `{id, name, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy, revoked,
   queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a

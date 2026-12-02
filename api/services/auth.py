@@ -254,7 +254,11 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("GET", "/capture/devices")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
-CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),)
+#: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
+#: (`GET /capture/pages/{page}`); that supersedes the capture-only line of ruling 38 / G212 for reads, never for
+#: writes. Revoking the phone ends it at once: every request checks the token against the store first.
+CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
+                          ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")))
 
 
 def capture_route(method: str, path: str) -> bool:

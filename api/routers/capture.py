@@ -991,6 +991,74 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
     return found
 
 
+#: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page as the Mac does, read-only. These bound
+#: what one page carries to a phone.
+PAGE_PROSE_MAX = 6_000
+PAGE_CLAIMS_MAX = 200
+PAGE_RELATED_MAX = 40
+
+
+@router.get("/capture/pages/{entity_id}")
+async def phone_page(entity_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """One page of the person's memory for a paired phone, read-only (ruling 95, 2026-12-02, which supersedes the
+    capture-only line of ruling 38 / G212 for reads): its name, type and prose, its current beliefs, Where to check
+    (the page's declared sources, as the Mac's card lists them) and its related pages by name. A merged-away id answers
+    the page it became. Writes nothing; a revoked phone's token is refused before this runs (``auth.require_token``),
+    so revoking the phone on the Mac ends its reading at once."""
+    from pathlib import Path
+
+    from api.routers.claims import _claims_response
+    from api.routers.entities import _sources_payload
+    from api.services import bank_index, markdown_parser
+    from api.services.claims import served_prose
+    from api.services.id_utils import resolve_entity_file
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", entity_id or "") or entity_id.startswith("."):
+        raise HTTPException(status_code=404, detail="No such page")
+    memory_path = Path(settings.memory_path)
+
+    def read() -> dict | None:
+        page = resolve_entity_file(memory_path, entity_id)
+        if page is None or not page.exists():
+            from api.services import page_redirects
+
+            moved = page_redirects.resolve(memory_path, entity_id)
+            page = resolve_entity_file(memory_path, moved) if moved else None
+            if page is None or not page.exists():
+                return None
+        parsed = markdown_parser.parse(page)
+        fm = parsed.frontmatter or {}
+        pid = page.stem
+        prose = (served_prose(parsed.body)[0] or "").strip()
+        # The page's own "# Name" heading is the title the phone already draws.
+        prose = re.sub(r"\A#[ \t]+[^\n]*\n*", "", prose).strip()
+        if len(prose) > PAGE_PROSE_MAX:
+            prose = prose[: PAGE_PROSE_MAX - 1].rstrip() + "…"
+        beliefs = _claims_response(memory_path, pid, False, False, None).claims[:PAGE_CLAIMS_MAX]
+        sources = _sources_payload(memory_path, pid).sources
+        related = []
+        for rid in [str(r) for r in (fm.get("related") or []) if r][:PAGE_RELATED_MAX]:
+            entry = bank_index.file(memory_path, "entities", f"{rid}.md")
+            rfm = dict(entry.frontmatter or {}) if entry is not None else {}
+            if rfm:
+                related.append({"id": rid, "name": str(rfm.get("name") or rid), "type": rfm.get("type")})
+        return {
+            "id": pid, "name": str(fm.get("name") or pid), "type": fm.get("type"), "status": fm.get("status"),
+            "prose": prose,
+            "claims": [{"id": c.id, "text": c.text, "predicate": c.predicate or None, "context": c.context or None,
+                        "observer": c.observer, "validFrom": c.valid_from or None} for c in beliefs],
+            "whereToCheck": [{"ref": s.ref, "kind": s.kind, "label": getattr(s, "label", None) or s.ref,
+                              "linkKind": getattr(s, "link_kind", None), "proposed": bool(getattr(s, "proposed", False)),
+                              "entity": s.entity} for s in sources],
+            "related": related,
+        }
+
+    found = await asyncio.to_thread(read)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such page")
+    return found
+
+
 #: What the phone's Devices screen shows of each device: who it is and whether it is there. Never its keys, its setup,
 #: what it is reading or what it holds (`device_status` sends those to a full device).
 CAPTURE_DEVICE_FIELDS = ("id", "name", "role", "kind", "current", "connected", "linkState", "how", "lastSeenAt",

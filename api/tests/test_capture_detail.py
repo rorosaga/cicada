@@ -1,7 +1,8 @@
 """2026-12-02: a paired phone's detail views. `GET /capture/mine/{episode}` is one of the asking device's OWN captures in
 detail (its words, reason, state and what it taught); any other episode is a 404, so a capture-only token still reads
-nothing it did not send. `GET /capture/devices` is the Devices list cut to names, dots and times. Synthetic bank,
-placeholder names, no network."""
+nothing it did not send. `GET /capture/devices` is the Devices list cut to names, dots and times. `GET /capture/pages/{page}`
+is any page, read-only (ruling 95, owner 2026-12-02: the phone reads every page as the Mac does), and revoking the phone
+ends it at once. Synthetic bank, placeholder names, no network."""
 from __future__ import annotations
 
 import pytest
@@ -57,6 +58,11 @@ def test_the_routes_are_a_capture_tokens_and_nothing_wider():
     assert not auth.capture_route("GET", "/capture/mine/anything")
     assert not auth.capture_route("GET", "/devices/status")
     assert not auth.capture_route("GET", "/entities/alpha")
+    assert auth.capture_route("GET", "/capture/pages/alpha-project")
+    assert not auth.capture_route("POST", "/capture/pages/alpha-project")
+    assert not auth.capture_route("GET", "/capture/pages/../entities")
+    assert not auth.capture_route("GET", "/capture/pages/a/b")
+    assert not auth.capture_route("GET", "/capture/pages/.hidden")
 
 
 def test_own_capture_in_detail(server):
@@ -123,3 +129,45 @@ def test_devices_list_is_cut_to_names_dots_and_times(server):
         assert "keys" not in row and "setup" not in row and "catchUp" not in row
     # The full status stays a full device's.
     assert client.get("/devices/status", headers=_auth(token_b)).status_code == 403
+
+
+def _alpha_page(memory, ep="ep_2026-12-02_900"):
+    markdown_parser.write(memory / "entities" / "beta-team.md",
+                          {"name": "Beta Team", "type": "organization", "status": "active"}, "# Beta Team\n")
+    markdown_parser.write(memory / "entities" / "alpha-project.md",
+                          {"name": "Alpha Project", "type": "project", "status": "active", "related": ["beta-team", "gone-page"],
+                           "sources": [{"ref": "https://example.com/alpha", "kind": "url"}]},
+                          write_claims("# Alpha Project\n\nA made-up project for tests.\n", [
+                              Claim(id="clm_alpha_9", text="The kickoff is on Monday.", subject="alpha-project",
+                                    source_episodes=[ep])]))
+    bank_index.invalidate()
+
+
+def test_a_phone_reads_any_page_read_only(server):
+    client, master, memory = server
+    _, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    got = client.get("/capture/pages/alpha-project", headers=_auth(token))
+    assert got.status_code == 200, got.text
+    page = got.json()
+    assert page["name"] == "Alpha Project" and page["type"] == "project"
+    assert page["prose"] == "A made-up project for tests."   # its own "# Name" heading is the title, not prose
+    assert [c["text"] for c in page["claims"]] == ["The kickoff is on Monday."]
+    assert any(w["ref"] == "https://example.com/alpha" for w in page["whereToCheck"])
+    assert page["related"] == [{"id": "beta-team", "name": "Beta Team", "type": "organization"}]
+    assert client.get("/capture/pages/no-such-page", headers=_auth(token)).status_code == 404
+    # Read-only: the page routes the Mac writes through stay closed to the phone.
+    assert client.get("/entities/alpha-project", headers=_auth(token)).status_code == 403
+    assert client.post("/capture/pages/alpha-project", headers=_auth(token)).status_code in (403, 405)
+
+
+def test_revoking_the_phone_ends_its_reading_at_once(server):
+    client, master, memory = server
+    phone, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    assert client.get("/capture/pages/alpha-project", headers=_auth(token)).status_code == 200
+    assert client.delete(f"/devices/{phone['id']}", headers=_auth(master)).status_code in (200, 204)
+    gone = client.get("/capture/pages/alpha-project", headers=_auth(token))
+    assert gone.status_code == 401
+    assert "Alpha Project" not in gone.text
+    assert client.get("/capture/devices", headers=_auth(token)).status_code == 401
