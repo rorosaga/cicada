@@ -2714,9 +2714,28 @@ So the waits are the client's own steps and Ask's model. Two fixes:
    its next `remote_call` rows will show whether it batches now.
 2. **Ask's reply always parses on a Claude key** (the `ask` shape, `capture-and-sleep.md`), so no 8 to 12 s call is thrown away.
 
-Every `remote_call` row now carries `duration_ms` (`network.md`). Still open: Ask's own model call (7 to 12 s on Sonnet
-5.5 at its default effort, the 1,000 to 1,900 output tokens including its thinking) is the largest single wait left;
-a lower effort for Ask is a quality trade that needs `benchmarks/answer_eval.py --effort` first.
+Every `remote_call` row now carries `duration_ms` (`network.md`).
+
+**Ask at low effort (2026-12-02, owner: "run the tests").** Ask's own model call (7 to 12 s on Sonnet 5.5 at its default
+effort, the 1,000 to 1,900 output tokens including its thinking) was the largest single wait left. Measured on the plan
+only (no key): `answer_query` on a consolidated LoCoMo bank (conv-43), 32 questions (8 a category) x 2 runs a setting,
+Sonnet 5.5 answering with `--effort` pinned on Ask's call alone and one unpinned Sonnet judge for all three:
+
+| Ask's effort | correct (of 32, per run) | p50 / p95 answer time on the plan |
+|---|---|---|
+| low | 22, 23 | 4.1 / 6.0 s |
+| medium | 23, 22 | 4.4 / 5.9 s |
+| the model's own default | 23, 21 | 4.1 / 6.3 s |
+
+`--compare`: within noise both ways, every category equal (single-hop 14/16 in all three). So Ask now asks for
+reasoning off (`ask_service.ASK_EXTRA_BODY`, R-E11): `--effort low` on the plan, `effort: low` on a Claude key, as Stage 1
+and the resolver. The plan's latency did not move, so its default already thinks little there; the gain is on a key,
+where the default is high. That gain is expected, not yet measured (no key spent): the next real `remote_call` rows show it.
+
+**The tool list is held, not cut.** 46,145 characters with every scope (38 tools), 42,367 on a default connection (34):
+most of it is argument guidance on the write tools, and a client caches the list as its prompt prefix, so a cut would
+save little a step and risk tool choice. `test_remote_schema_size.py` holds it at that size plus 5%, as G148 holds the
+stdio table.
 
 ## Cicada's own agent (ruling 84, owner 2026-11-25)
 

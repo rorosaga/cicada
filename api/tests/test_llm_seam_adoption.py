@@ -229,3 +229,22 @@ def test_ask_default_llm_fn_routes_through_factory(monkeypatch):
         assert captured["model"] == "ollama/qwen3:8b"
     finally:
         config.get_settings.cache_clear()
+
+
+def test_ask_runs_with_reasoning_off_unless_a_caller_pins_it(monkeypatch):
+    """mcp_speed 2026-12-02: Ask's call carries reasoning off (R-E11: low effort on the plan and on a Claude key);
+    correct answers held at low on the plan (ask_service.ASK_EXTRA_BODY). A caller's own extra_body still wins."""
+    from api.services import providers
+
+    seen: list = []
+
+    def fake_resolve(settings, **kw):
+        def fn(**call):
+            seen.append(call.get("extra_body"))
+            return _FakeResp(json.dumps({"answer": "x"}))
+        return fn
+
+    monkeypatch.setattr(providers, "resolve_llm_fn", fake_resolve)
+    ask_service._default_llm_fn()("prompt")
+    ask_service._default_llm_fn(extra_body={"reasoning": {"enabled": True}})("prompt")
+    assert seen == [{"reasoning": {"enabled": False}}, {"reasoning": {"enabled": True}}]
