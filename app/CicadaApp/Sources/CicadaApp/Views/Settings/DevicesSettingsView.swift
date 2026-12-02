@@ -117,7 +117,7 @@ struct MemoryHomeSetting: View {
 /// Name, never "this Mac" (owner, 2026-10-22) — with a dot and one word, how it connects (this machine, Tailscale,
 /// SSH, local network), when it was last seen and how many of its conversations wait for Sleep, and Revoke. *Pair a
 /// device* shows a one-time code as a QR drawn here (`PairDeviceSheet`). Where the memory lives (This Mac or a server)
-/// and Claude and ChatGPT (`RemoteAccessView`, the remote connector) close the page. `GET /devices/status` is not a
+/// and Connected apps (`ConnectedAppsView`, the remote connector) close the page. `GET /devices/status` is not a
 /// Store domain (it changes by the minute): read on appear and every 30 s while the page is open, kept in memory.
 struct DevicesSettingsView: View {
     @State private var model = DevicesPageModel(api: APIClient.shared, connection: APIClient.shared.connection,
@@ -198,8 +198,9 @@ struct DevicesSettingsView: View {
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
-            // Owner 2026-12-01: connecting claude.ai and ChatGPT is one card in plain sight, under the old page's anchor.
-            RemoteAccessView()
+            // Owner 2026-12-02: one row per app, each with its own state, and the public address apart, under the old
+            // page's anchor.
+            ConnectedAppsView()
                 .settingsRow(.fromAnywhere)
         }
         .task {

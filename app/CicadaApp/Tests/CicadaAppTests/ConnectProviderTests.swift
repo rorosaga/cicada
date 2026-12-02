@@ -36,4 +36,12 @@ final class ConnectProviderTests: XCTestCase {
         }
         XCTAssertNil(SettingsRowID.fromAnywhere.connectProvider)
     }
+
+    func testARowNeverSaysItsOwnNameTwice() {
+        XCTAssertTrue(RemoteConnectorText.sameName("claude-ai", "Claude"))
+        XCTAssertTrue(RemoteConnectorText.sameName("gemini", "Gemini"))
+        XCTAssertFalse(RemoteConnectorText.sameName("openai-mcp", "ChatGPT"))
+        XCTAssertFalse(RemoteConnectorText.sameName("claude-ai", nil))
+        XCTAssertFalse(RemoteConnectorText.sameName("claudette", "Claude"))
+    }
 }

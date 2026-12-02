@@ -99,25 +99,47 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   shown command; on a served address a `TextButton` *Stop serving* opens a confirmation naming the exact off
   (`stopCommand`) before it runs (`POST /devices/reach/serve`, the action only; `DeviceReachText.action`). A refusal or
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
-  *Memory on* follows, then **Claude and ChatGPT** (the remote connector, `page:remote`), in plain sight since the
-  owner's "the simplest UI for the user to do it" (2026-12-01), no longer folded under *Apps outside this machine*.
-  **One card, three steps (`RemoteConnectFlow`, DR-37, DR-38, DR-40):** a header (the two apps' marks, the title, one
-  line, and `StatusDot` *Ready* / *Not set up* / *Off*), then one row per step with a numbered glyph, a check once done
-  and at most one action, the current step's the card's one `PrimaryActionButton`: *Tailscale* (*Get Tailscale* — the
-  App Store —, *Open Tailscale* to start it or sign in, *Update Tailscale*), *Public address* (*Turn on*, ruling 59,
-  with the certificate-log sentence before the click; then the address plus `/mcp` in mono with *Copy*), and *Add it to
-  Claude or ChatGPT* (*Open claude.ai* → `claude.ai/customize/connectors`, *Open ChatGPT* → `chatgpt.com/plugins`, the
-  vendors' own pages, read 2026-12-01; a sign-in waiting puts the code box in that row, ruling 32's typed code, with
-  *Deny all*). **Funnel not yet allowed on the tailnet** (`allowed: false`, read from Tailscale's own node capabilities,
-  `network.md`): the same *Turn on* comes back with the approve link Tailscale printed, the row's one action becomes
-  *Open Tailscale's page*, and the card re-reads Tailscale every 3 s for ten minutes and, once it says allowed, runs the
-  same click again (exactly the command shown now). The pending click is held for the app's life
-  (`RemoteConnectPending`), so leaving the page does not lose it. The footer holds *Use my own address* (an address of
-  their own, which turns the connector on and replaces the Tailscale step), *Connect with a link* once ready (the
-  shown-once token sheet), and *Turn off* behind a confirmation (the connector's switch, which also closes the address).
-  The apps that signed in are listed below as *Connected apps*, each with Revoke. What can outlive the connector — its
-  address with the connector off, another program on its port, other public mappings with their off to copy — is one
-  card under it, in warning or danger.
+  *Memory on* follows, then **Connected apps** (the remote connector, `page:remote`; `ConnectedAppsView` over
+  `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). **One row per provider**
+  (`ConnectProvider`: Claude, ChatGPT, Gemini, then *Another app* for any client that adds a remote MCP server): its
+  mark (DR-52), then either *Connect* or, once a connector of that app is active, a green dot on the mark, when it was
+  last used and *Revoke* (behind a confirmation). Gemini's row carries one line, Google's own limit (personal accounts
+  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones fold under
+  *N past connections*. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
+  *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
+  confirmation, the connector's switch, which also closes the address); set up but not answering, `StatusDot` *Off*
+  and the reach steps; never set up, one line, *Set up when you connect your first app*. What can outlive the
+  connector (its address with the connector off, another program on its port, other public mappings with their off to
+  copy) is one card under it, in warning or danger.
+  **Connect opens one sheet (`ConnectAppSheet`, 600 × 640):** the four providers as tiles (a connected one carries a
+  check), a hero (Cicada's mark, five dots pulsing toward the provider's mark on `CicadaMotion.connectFlowPeriod`,
+  still under Reduce Motion, a green check once connected), then, if the address is not ready, **the reach steps**
+  (`ReachStepsView`, `RemoteConnectFlow` without its last step): *Tailscale* (*Get Tailscale* in the App Store, *Open
+  Tailscale*, *Update Tailscale*), *Public address* (*Turn on*, ruling 59, exactly the command shown, with the
+  certificate-log sentence before the click). **Funnel not yet allowed on the tailnet** (`allowed: false`, `network.md`):
+  *Turn on* comes back with the approve link Tailscale printed, the row's action becomes *Open Tailscale's page*, and
+  the model re-reads Tailscale every 3 s for ten minutes and, once allowed, runs the same click again; the pending click
+  lives in the shared model, so closing the sheet does not lose it. Once ready, **the provider's steps**
+  (`ConnectGuide.steps`, from each vendor's current page, read 2026-12-02): Claude `claude.ai/customize/connectors`
+  (+ Add, Add custom connector, name and address, Continue, Sign in now, Add); ChatGPT `chatgpt.com/plugins` (+, Add
+  custom MCP server, Server URL, OAuth, the acknowledgement, Create as a plugin); Gemini `gemini.google.com` (Settings,
+  Connected Apps, Add a custom app, the address, Next); *Another app* one generic line. The first step's address line
+  has *Copy* and the sheet's one `PrimaryActionButton`, *Open <provider>*, which copies the address, opens the vendor's
+  page and starts the guide; *Show me* starts the guide alone. The last step is the code (`SignInApprovalPanel`, ruling
+  32's typed code, the only place a sign-in is approved; `expected` is the provider, so a mismatch says so; for Gemini
+  the approval names the registration `gemini`, `network.md`), with *Deny all* while any sign-in waits.
+  **The guide (`ConnectGuideController`, hoff-style, built in the app):** a second cursor, a ring and a speech bubble
+  over the vendor's page in the browser in front. `GuideTargetFinder` reads that page through the Accessibility
+  permission the person already gave (G221): only the focused window's web area, only when its `AXURL` host is the
+  provider's own (`ConnectProvider.hosts`), only words and frames, at most 2,500 nodes, nothing kept; it never clicks
+  or types (Chromium's tree is asked for with `AXManualAccessibility`). Every 700 ms for at most ten minutes it finds
+  the furthest step whose control is on the page (`ConnectGuide.furthest`; a control's words win over text that only
+  says them), glides the cursor to it (`CicadaMotion.guideGlide`, 300 ms, set at once under Reduce Motion) and rings
+  it; the bubble (*Step n of m*, the step's words, *Next*, Close) sits beside the control, never over the page's next
+  button. With no match it waits in the window's corner; without Accessibility the sheet says so with *Open
+  Accessibility*, and the bubble alone follows. It stops when a sign-in arrives, on Close, or when the sheet goes. The
+  three panels are non-activating; cursor and ring are click-through; all come forward through `AppScreen`, so a test
+  never shows one. A verify copy alone may point it at a local mock page (`cicada.verify.guideHost`).
 - **Privacy & data** gains Search & memory's one row (*Search runs on this Mac* and the sharper-model download); the
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is
@@ -2107,7 +2129,7 @@ the value itself). Round 4 C8: the Agents page is one selector of eleven agents 
 `agent_live.LIVE_AGENTS` by `api/tests/fixtures/agent_catalog.json`) with numbered steps below (`AgentSetupSteps`),
 reused by onboarding. OpenCode, Hermes and OpenClaw register by editing their own config from a pasted prompt — Cicada
 runs nothing for them and only reads that file (`agent_wiring.config_state`, ≤ 256 KB, parse-only); Claude, ChatGPT and
-Grok go through From anywhere (`kind: remote`). **Sign-in (ruling 32):** while the switch is on, From anywhere polls
+Grok go through Connected apps (`kind: remote`). **Sign-in (ruling 32):** while the switch is on, Connected apps polls
 `GET /remote/oauth/requests` every 3 s (everything else every 30 s) and, while any wait, shows *A sign-in is waiting*
 above the reach card: a field for the code the person's own sign-in page shows (`SignInApprovalPanel`, owner 2026-12-02, the one approval
 component Settings, each provider's walkthrough and the notch embed, `.settings` or `.notch` style: the sign-in is

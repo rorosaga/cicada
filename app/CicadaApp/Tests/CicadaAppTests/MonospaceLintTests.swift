@@ -21,6 +21,9 @@ final class MonospaceLintTests: XCTestCase {
         "Views/Connect/RemoteAccessView.swift": "an HTTPS address the person pastes",
         "Views/Connect/SignInApprovalPanel.swift": "the sign-in code the person types or pastes",
         "ConnectorOffer/ConnectorFlowPanel.swift": "the HTTPS address the person pastes into the chat app",
+        "Views/Connect/Apps/ConnectedAppsView.swift": "the public address the person copies or types",
+        "Views/Connect/Apps/ConnectAppSheet.swift": "the address the person pastes into the app",
+        "Views/Connect/Apps/ReachStepsView.swift": "the public address, once it answers",
         "Views/Common/ReportProblemSheet.swift": "the problem report (versions, log lines) the person copies or sends",
     ]
     static let needles = ["design: .monospaced", "monoFont"]

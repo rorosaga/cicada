@@ -368,7 +368,7 @@ enum Copy {
     static let remoteFunnelFix = "Open Tailscale settings"
     static let remoteFunnelFailed = "That did not run. Try again."
     static let remoteShownOnce = "You won't see this again. Revoke any time."
-    static let remoteGeminiApp = "Using the Gemini app? It can't connect to outside memory yet. Use Gemini CLI, or bring your Gemini history in with the + on the Sleep page."
+    static let remoteGeminiApp = "Using the Gemini app? Connect it from \(settings) → Devices → \(ConnectApps.header): it signs in with a code, not a link."
 
     // MARK: Pointers
 

@@ -88,4 +88,18 @@ final class SignInApprovalPanelTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: rep)
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
     }
+
+    /// Gemini signs in registered, never named by its claim: only the person's following Gemini's walkthrough names it,
+    /// and never a verified app, whose own name stands.
+    func testOnlyGeminisWalkthroughNamesAnUnverifiedSignIn() throws {
+        let unverified = try Self.match(app: "other", host: "oauth-redirect.googleusercontent.com", verified: false)
+        XCTAssertEqual(SignInApprovalText.personNamed(expected: .gemini, found: unverified), .gemini)
+        XCTAssertEqual(SignInApprovalText.shownApp(expected: .gemini, found: unverified), .gemini)
+        XCTAssertEqual(SignInApprovalText.shownTitle(expected: .gemini, found: unverified), "Gemini")
+        XCTAssertNil(SignInApprovalText.personNamed(expected: .claude, found: unverified))
+        XCTAssertNil(SignInApprovalText.personNamed(expected: nil, found: unverified))
+        let claude = try Self.match(app: "claude", host: "claude.ai", verified: true)
+        XCTAssertNil(SignInApprovalText.personNamed(expected: .gemini, found: claude))
+        XCTAssertEqual(SignInApprovalText.shownApp(expected: .gemini, found: claude), .claude)
+    }
 }

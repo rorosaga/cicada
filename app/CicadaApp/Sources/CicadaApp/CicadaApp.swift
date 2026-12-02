@@ -647,9 +647,8 @@ struct CicadaApp: App {
         }
         connectorFlow.openSettings = { [appRouter] provider in
             appRouter.showMainWindow()
-            // The provider's own row (`SettingsRowID.connectApp`) once Settings draws it; until then the apps' card.
-            _ = provider
-            appRouter.openSettings(.devices, row: .fromAnywhere)
+            // The provider's own row in Connected apps; landing there opens its Connect sheet.
+            appRouter.openSettings(.devices, row: .connectApp(provider))
         }
         connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
         // The chat app's own site in the front tab (read only while an offer may show, ruling 77: never asked for).

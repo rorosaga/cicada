@@ -16,7 +16,7 @@ final class SettingsAnchorsTests: XCTestCase {
         .sleep: ["Views/Settings/SettingsSleepView.swift", "Views/Settings/ScenerySettings.swift",
                  "Views/Settings/MascotSettings.swift"],
         .devices: ["Views/Settings/DevicesSettingsView.swift", "Views/Settings/MemoryCopySetting.swift",
-                   "Views/Settings/RelaySection.swift"],
+                   "Views/Settings/RelaySection.swift", "Views/Connect/Apps/ConnectedAppsView.swift"],
         .privacy: ["Views/Settings/PrivacyView.swift", "Views/Settings/SearchFilesView.swift",
                    "Views/Settings/FadePaceCard.swift", "Views/Settings/AgentReadFoldersGroup.swift"],
     ]
@@ -48,7 +48,9 @@ final class SettingsAnchorsTests: XCTestCase {
         }
         let name = Self.swiftName[row.rawValue] ?? row.rawValue
         let text = try code(of: section)
-        return ["SettingsRow(.\(name),", "SettingsRow(.\(name))", "SettingsRowShell(.\(name))", ".settingsRow(.\(name))"]
+        // A row made from a value (`.connectApp(provider)`) is drawn as `.settingsRow(.connectApp(…))`.
+        return ["SettingsRow(.\(name),", "SettingsRow(.\(name))", "SettingsRowShell(.\(name))", ".settingsRow(.\(name))",
+                ".settingsRow(.\(name)("]
             .contains { text.contains($0) }
     }
 
