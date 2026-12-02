@@ -11,7 +11,9 @@ import pytest
 
 from api.config import Settings
 from api.scripts import read_fact_classes
-from api.services import claims as claims_mod, engine_select, entity_extractor, fact_class_pass as passes, markdown_parser, providers
+from api.services import (
+    claims as claims_mod, engine_schemas, engine_select, entity_extractor, fact_class_pass as passes, markdown_parser, providers,
+)
 from api.services.claims import Claim
 
 
@@ -194,3 +196,14 @@ def test_the_extraction_model_marks_every_fact_it_read_even_with_no_class():
                                                                                  "class_by": "model"}
     assert entity_extractor._fact_class_kwargs({}) == {"decay_class": None, "class_by": "model"}
     assert entity_extractor._fact_class_kwargs({"fact_class": "banana"}) == {"decay_class": None, "class_by": "model"}
+
+
+def test_a_finished_past_fact_is_evergreen_and_every_fact_gets_a_class():
+    """Owner 2026-12-02: what already happened stays true (a school completed, something founded, a past internship), so
+    the rule names it evergreen, and Stage 1 classes every fact it writes (the plan's schema requires the field)."""
+    assert "anything already finished" in passes.RULE
+    assert "a current role, home or course of study" in passes.RULE
+    for strict in (True, False):
+        schema = engine_schemas.extraction_schema(strict=strict)["properties"]
+        for part in ("relationships", "values"):
+            assert "fact_class" in schema[part]["items"]["required"]

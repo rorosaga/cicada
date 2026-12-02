@@ -353,8 +353,10 @@ read-time rule could not tell it from a model's word; nothing rewrites a bank): 
 after it, and the person can still set any class by hand.
 
 **A fact has its own class (ruling 94, ROR-129).** `Claim.decay_class` (`evergreen|durable|active|volatile`, omitted when
-unset) and `Claim.class_by` (`model|user`). The extraction model proposes one per relationship and per value (`fact_class`,
-any language, no word list; `decay_policy.fact_class_proposal`) and **may say evergreen for a fact**; a restatement carrying
+unset) and `Claim.class_by` (`model|user`). The extraction model gives one for every relationship and value (`fact_class`,
+any language, no word list; `decay_policy.fact_class_proposal`; required in the plan's schema) and **may say evergreen for a
+fact**: what is true for life, and anything already finished, because what happened stays true (a school completed,
+something founded, a past job or internship; owner 2026-12-02). A restatement carrying
 a class replaces a model's, never a person's (`claim_reconciler._merge_fact_class`). One resolver, `decay_policy.fact_class`:
 a media page's facts never fade; otherwise the fact's own class, else its page's, and **an evergreen page that is not media
 lends `active`** (the page never fades; its facts do). A fact that never fades keeps its clock at when it was said (the read

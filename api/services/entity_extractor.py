@@ -57,7 +57,7 @@ Output valid JSON with this exact structure:
       "target": "Entity Name B",
       "label": "specific relationship verb phrase",
       "evidence_quote": "the exact words from the transcript this relationship rests on (verbatim, at most 240 characters)",
-      "fact_class": "evergreen|durable|active|volatile   (optional; see FACT CLASS below)",
+      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)",
       "starts": "YYYY-MM-DD   (optional; see STARTS below)",
       "ends": "YYYY-MM-DD   (optional; see ENDS below)",
       "at": "Organisation Name   (optional; reports to / managed by / manages only; see AT below)"
@@ -69,7 +69,7 @@ Output valid JSON with this exact structure:
       "attribute": "what is measured, in a few plain words",
       "value": "the value as stated",
       "evidence_quote": "the exact words from the transcript that state the value (verbatim, at most 240 characters)",
-      "fact_class": "evergreen|durable|active|volatile   (optional; see FACT CLASS below)"
+      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)"
     }
   ]
 }
@@ -167,12 +167,15 @@ never makes the person, company, place or tool itself volatile.
   (bookmarks, saved media) and the user; an extraction may only propose
   durable|active|volatile.
 
-FACT CLASS (optional, per relationship and per value, in whatever language the conversation is in): how long
+FACT CLASS (every relationship and every value, in whatever language the conversation is in): how long
 THIS fact stays true, judged by what it means, never by a word in it. It is separate from the entity's class above:
-- evergreen: true for life once true (who someone's parent or sibling is, where they were born, their legal name, an
-  allergy). Use it sparingly, only when you are sure; the person can undo it.
-- durable: long-lived but can change (a degree, a long-held role or home, a lasting skill or taste).
-- active: the default. Omit the field when unsure.
+- evergreen: true for life once true (who someone's parent or sibling is, where they were born or grew up, their
+  legal name, an allergy), and anything already finished, because what happened stays true (a school or degree they
+  completed, something they founded, a place they studied or worked before, an internship they did, a background they
+  have). Use it only when you are sure; the person can undo it.
+- durable: long-lived but can change (a current role, home or course of study, a friendship, a lasting skill or
+  taste).
+- active: the default. Answer it when unsure.
 - volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task).
 
 WEBSITE (optional, company, tool or project ONLY): the entity's own official site:

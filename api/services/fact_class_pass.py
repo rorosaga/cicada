@@ -56,9 +56,12 @@ PROMPT_TOKENS = 1250
 
 #: The class rule — the same words as Stage 1's FACT CLASS (`entity_extractor`); a test keeps them equal.
 RULE = """\
-- evergreen: true for life once true (who someone's parent or sibling is, where they were born, their legal name, an
-  allergy). Use it sparingly, only when you are sure; the person can undo it.
-- durable: long-lived but can change (a degree, a long-held role or home, a lasting skill or taste).
+- evergreen: true for life once true (who someone's parent or sibling is, where they were born or grew up, their
+  legal name, an allergy), and anything already finished, because what happened stays true (a school or degree they
+  completed, something they founded, a place they studied or worked before, an internship they did, a background they
+  have). Use it only when you are sure; the person can undo it.
+- durable: long-lived but can change (a current role, home or course of study, a friendship, a lasting skill or
+  taste).
 - active: the default.
 - volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task)."""
 
