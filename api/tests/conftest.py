@@ -262,10 +262,18 @@ def _machine_online_and_awake(monkeypatch):
     """A Sleep run asks this machine whether it has a network and whether it slept (`machine_state`, 2026-11-03). No
     test may read the runner's own route table or a lid closed mid-suite: every test is online and awake unless it
     says otherwise (`test_sleep_offline.py`)."""
-    from api.services import machine_state, sleep_drain
+    import threading
+
+    from api.services import keep_awake, machine_state, sleep_drain
 
     monkeypatch.setattr(machine_state, "has_route", lambda: True)
     monkeypatch.setattr(machine_state, "slept_s", lambda since: 0.0)
+    # The wake watch is a real thread that outlives the test that booted the app: it would read a later test's faked
+    # sleep as a wake and refuse every scheduled run for two minutes ("only just woke"). A stand-in that is never
+    # started keeps `register` from starting it, and every test begins with no wake seen.
+    monkeypatch.setattr(keep_awake, "_wake_thread", threading.Thread(target=lambda: None, name="test-no-wake-watch"))
+    monkeypatch.setattr(keep_awake, "_last_woke", None)
+    monkeypatch.setattr(keep_awake, "_tick_mark", None)
     # A run that waits for the network waits in milliseconds here, never the shipped seconds and minutes.
     monkeypatch.setattr(sleep_drain, "OFFLINE_POLL_S", 0.001)
     monkeypatch.setattr(sleep_drain, "OFFLINE_WAIT_S", 0.01)
