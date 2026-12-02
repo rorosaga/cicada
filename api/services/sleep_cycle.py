@@ -4930,7 +4930,7 @@ def _mark_episodes_processed(episodes: list[dict]) -> int:
     that keeps growing can never keep one drain re-reading it. A dict without
     a ``revision`` (a caller that built it by hand) retires as before.
     """
-    from api.services import sensitive_flags
+    from api.services import episode_waiting, sensitive_flags
 
     retired = 0
     for ep in episodes:
@@ -4947,6 +4947,8 @@ def _mark_episodes_processed(episodes: list[dict]) -> int:
                 continue
             parsed.frontmatter["processed"] = True
             parsed.frontmatter["processed_by"] = "sleep"
+            # 2026-12-02: when Sleep read it, so a session that goes on waits from its new turns, not its start.
+            episode_waiting.stamp_read(parsed.frontmatter)
             # G95/G104: an episode edited in place says which body was consolidated — this one, now.
             episode_revision.mark_consolidated(parsed.frontmatter)
             sensitive_flags.mark_read(parsed.frontmatter)

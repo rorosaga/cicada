@@ -4443,6 +4443,9 @@ class EpisodeQueueItem(CamelModel):
     # this field, and for an episode whose body genuinely is empty.
     chars: int = 0
     processed: bool
+    #: 2026-12-02: a waiting episode's age is from its oldest unread part (`episode_waiting.waiting_since`); null for a
+    #: read one. The Sleep page's "oldest" reads it before `timestamp`.
+    waiting_since: Optional[str] = None
     # G114 R6: who flipped `processed` — "sleep" for a Sleep-cycle
     # consolidation, "agent" (or the harness name) for an agent's
     # `cicada_mark_processed`. Optional so an older app build keeps decoding,
@@ -4838,6 +4841,9 @@ class SleepQueueItem(CamelModel):
     attempts: int = 0
     batch: Optional[int] = None
     device: Optional[str] = None    # the machine it came from (an episode's `device`); None = this server
+    #: 2026-12-02: since when its unread part has waited (`episode_waiting.waiting_since`): a session Sleep read and that
+    #: went on waits from its first new turn, not its start. The age a client shows; `timestamp` stays the sort key.
+    waiting_since: Optional[str] = None
 
 
 class SleepKeptSource(CamelModel):
@@ -4859,6 +4865,8 @@ class SleepKept(CamelModel):
 
 class SleepQueueResponse(CamelModel):
     total: int
+    #: 2026-12-02: how many rows really wait (`sleep_queue.waiting`: every row but a filed one), so no client derives it.
+    waiting: int = 0
     offset: int = 0
     items: list[SleepQueueItem] = Field(default_factory=list)
     #: Ruling 80 (meaning changed from ruling 62's "kept for lookup"): the older saves Sleep has not read yet, waiting
@@ -4883,6 +4891,7 @@ class CaptureQueueItem(CamelModel):
     timestamp: str = ""
     state: str = "waiting"          # as `SleepQueueItem.state`
     origin: str = "unknown"
+    waiting_since: Optional[str] = None   # as `SleepQueueItem.waiting_since`
 
 
 class CaptureQueueResponse(CamelModel):

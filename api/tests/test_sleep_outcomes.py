@@ -292,7 +292,8 @@ def test_the_queue_serves_states_reasons_and_attempts_from_frontmatter_only(tmp_
     memory = seed_bank(tmp_path, ids)
     path = memory / "episodes" / f"{ids[0]}.md"
     parsed = markdown_parser.parse(path)
-    markdown_parser.write(path, {**parsed.frontmatter, "title": "A title"}, parsed.body)
+    # Filed by the run, so read (`processed`) — a filed id still waiting is one that went on since (2026-12-02).
+    markdown_parser.write(path, {**parsed.frontmatter, "title": "A title", "processed": True}, parsed.body)
     sleep_parked.park(memory, ids[5], "timed_out", 2)
     cfg = settings(memory, sleep_max_episodes_per_cycle=25)
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from api.models.schemas import SleepQueueItem
-from api.services import bank_index, episode_copy, history_index, sleep_drain, sleep_parked
+from api.services import bank_index, episode_copy, episode_waiting, history_index, sleep_drain, sleep_parked
 from api.services.sleep_cycle import _episode_sort_key, get_sleep_state, queue_origin
 
 
@@ -42,6 +42,7 @@ def collect(memory_path: Path, *, origin: str | None = None, state: str | None =
     rows: list[QueueRow] = []
     kept = 0
     own_device = episode_copy.own_device_id()
+    legacy = episode_waiting.legacy_reads(memory_path)
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter
         ep_id = str(fm.get("id", f.stem))
@@ -59,6 +60,10 @@ def collect(memory_path: Path, *, origin: str | None = None, state: str | None =
         st, reason, attempts = "waiting", None, 0
         if ds is not None and (ep_id in frozen or ep_id in ds.filed_ids):
             st, reason, attempts = sleep_drain.episode_state(ds, ep_id)
+            if st == "filed" and not processed:
+                # 2026-12-02: the run filed it, then the conversation went on (a capture set it back to waiting): it
+                # waits again, for its new part. "filed" is only ever a row Sleep has read and nothing came since.
+                st = "waiting"
         elif ep_id in parked:
             st, reason, attempts = "parked", parked[ep_id].get("reason"), int(parked[ep_id].get("attempts") or 0)
         if origin and o != origin:
@@ -72,9 +77,21 @@ def collect(memory_path: Path, *, origin: str | None = None, state: str | None =
                 attempts=attempts,
                 batch=ds.live.index if (ds is not None and ep_id in in_batch) else None,
                 device=episode_copy.wire_device(fm.get("device"), own_device),
+                waiting_since=episode_waiting.waiting_since(fm, legacy, full=lambda f=f: bank_index.with_turns(f)),
             ),
             device_id=(str(fm["device"]) if fm.get("device") else None),
             url=(str(fm.get("url") or fm.get("source_url") or "") or None),
         ))
     rows.sort(key=lambda r: _episode_sort_key({"timestamp": r.item.timestamp, "id": r.item.id}))
     return rows, kept
+
+
+#: A row's states that are not waiting: the run filed it and nothing came since. A filed row stays a row only so the
+#: Mac can show a run's progress; it is never counted as waiting, on the Mac (`SleepRunDetails`) or anywhere else.
+DONE_STATES = frozenset({"filed"})
+
+
+def waiting(rows: list[QueueRow]) -> list[QueueRow]:
+    """The rows that are really waiting for Sleep: every row but a filed one (2026-12-02: a finished run's filed rows
+    linger with its drain state, and the phone counted them, "59 waiting" beside the Mac's "9 to read")."""
+    return [r for r in rows if r.item.state not in DONE_STATES]

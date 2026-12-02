@@ -339,9 +339,11 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   full device's.
 - **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
   Sleep, as **counts**, never the memory's items — `{total, sources: [{origin, count, mine}], mine: [{id, title, url,
-  timestamp, state, origin}], kept, keptPerNight}`. The rows and the rules are `GET /sleep/queue`'s, one selection
-  (`sleep_queue.collect`: the older-saves pile is `kept`, what no model reads is no row, a read item only while the
-  running drain holds it as filed), so the phone and the Mac never disagree; `sources` is those rows grouped by
+  timestamp, waitingSince, state, origin}], kept, keptPerNight}`. The rows and the rules are `GET /sleep/queue`'s, one
+  selection (`sleep_queue.collect`: the older-saves pile is `kept`, what no model reads is no row), cut to the rows
+  that still WAIT (`sleep_queue.waiting`, 2026-12-02): a `filed` row a finished drain still lists is done and is no
+  count, the Mac's own rule (its Queue hides `filed`), so the phone and the Mac say the same number with the same
+  split; `sources` is those rows grouped by
   `sleep_cycle.queue_origin` (the key the Mac's Sleep page groups by), largest first, ties by key, `mine` the number of
   that source's rows the asking device sent (`device` stamp equal to its id); `mine[]` is the asking device's own waiting
   items, newest first, with the queue's `state` (`waiting | reading | read | filed | could_not_be_read | parked`).
@@ -876,6 +878,16 @@ never a value — and `effective`, the four values Sleep's pace and page
 writing turn on (`agentMaxConcurrency`, `sleepResolveConcurrency`, `summarySynthesisEnabled`, `pageArticlesEnabled`).
 The backend logs the same names once at startup. No Settings page shows them since 2026-10-22 (settings defaults,
 `app.md`): they are a developer's to read, here and in that log.
+
+**How long a waiting item has waited (2026-12-02).** A conversation Sleep read that went on afterwards is waiting again
+for its new turns only, so its age is not its `timestamp` (when it began) but `waitingSince`
+(`episode_waiting.waiting_since`): its first turn after Sleep last read it, else its last capture after that, else when
+it was read; one Sleep never read waits from its `timestamp`. When Sleep read it is `read_at`, stamped beside
+`processed: true` by the Sleep cycle and kept through a re-queue; an episode read before the stamp answers from the
+bank's last `Sleep cycle` commit (one `git log`, 30 days, on its own thread). `waitingSince` rides `GET /sleep/queue`
+rows, `GET /capture/queue`'s `mine[]` and `GET /sleep/episodes?processed=false` rows (shape `episodes-13`), and
+`sleep_debt` ("Overdue") ages from it. `GET /sleep/queue` also answers `waiting`, the count of its rows that are not
+`filed` (`total` still counts them, unchanged for old clients).
 
 **`GET /sleep/episodes` (2026-10-19)** answers a bare list of episode rows, as before. With no query it is every
 episode (the original shape, kept for any client still asking); `processed=false` is only the waiting ones — what the

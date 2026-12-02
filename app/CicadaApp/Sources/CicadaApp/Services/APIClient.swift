@@ -1554,10 +1554,16 @@ struct EpisodeQueueItem: Codable, Identifiable {
     var post: EpisodePostBrief? = nil
     /// notch_posts (2026-11-30) — when the person unsaved it after saving; nil while saved and from an older backend.
     var unsavedAt: String? = nil
+    /// episodes-13 (2026-12-02) — since when its unread part has waited: a session Sleep read and that went on waits
+    /// from its first new turn, not its start. The age the queue shows; nil from an older backend (then `timestamp`).
+    var waitingSince: String? = nil
+
+    /// The moment this episode's age counts from (`waitingSince`, else `timestamp`).
+    var waitedFrom: String { waitingSince ?? timestamp }
 
     enum CodingKeys: String, CodingKey {
         case id, timestamp, source, origin, title, preview, chars, processed, copyKind, copyValue, changedAt, site
-        case device, openKind, openValue, change, chat, meeting, post, unsavedAt
+        case device, openKind, openValue, change, chat, meeting, post, unsavedAt, waitingSince
     }
 
     init(from decoder: Decoder) throws {
@@ -1582,6 +1588,7 @@ struct EpisodeQueueItem: Codable, Identifiable {
         meeting = (try? c.decodeIfPresent(EpisodeMeetingBrief.self, forKey: .meeting)) ?? nil
         post = (try? c.decodeIfPresent(EpisodePostBrief.self, forKey: .post)) ?? nil
         unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
+        waitingSince = (try? c.decodeIfPresent(String.self, forKey: .waitingSince)) ?? nil
     }
 }
 
