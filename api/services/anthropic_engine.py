@@ -275,7 +275,7 @@ def _search_tool(served: str) -> dict:
 
 
 def request_params(*, messages: list[dict] | None, served: str, want_json: bool, effort: str | None,
-                   max_tokens: int, web_search: bool) -> dict:
+                   max_tokens: int, web_search: bool, schema: dict | None = None) -> dict:
     """The request body, a pure function of the call. Nothing in it changes between calls of one stage except the user
     message: the prefix is byte-identical (invariant 2)."""
     system_text, body = agent_engine.marshal_prompt(messages)
@@ -288,8 +288,14 @@ def request_params(*, messages: list[dict] | None, served: str, want_json: bool,
         "system": _system_blocks(system_text),
         "messages": [{"role": "user", "content": body or " "}],
     }
+    output: dict[str, Any] = {}
     if effort and anthropic_models.takes_effort(served, effort):
-        params["output_config"] = {"effort": effort}
+        output["effort"] = effort
+    if want_json and schema is not None and anthropic_models.takes_format(served):
+        # A structured output: the reply always parses, so nothing is asked twice for a reply that could not be read.
+        output["format"] = {"type": "json_schema", "schema": schema}
+    if output:
+        params["output_config"] = output
     if web_search:
         params["tools"] = [_search_tool(served)]
     return params
@@ -410,6 +416,7 @@ def complete(
     effort: str | None = None,
     max_tokens: int | None = None,
     web_search: bool = False,
+    schema: dict | None = None,
 ) -> Any:
     """One call. Returns the response shim; raises only ``engine_errors`` (``direct_engines``' contract). A tripped
     breaker fails before anything is sent, tagged ``spawned = False`` so the seam records no phantom call."""
@@ -439,7 +446,7 @@ def complete(
     model_id = served.model
     while True:
         params = request_params(messages=messages, served=model_id, want_json=want_json, effort=effort,
-                                max_tokens=ask, web_search=web_search)
+                                max_tokens=ask, web_search=web_search, schema=schema)
         system_text = params["system"][0]["text"]
         prefix_key = None
         first = None

@@ -100,7 +100,8 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
     _tool("cicada_check_nudges",
           "The questions Cicada has for the person: two facts that disagree, a name that could be two people. "
           "mode=\"ask\" with `topic` (the person's own words this turn) returns only questions about what they "
-          "are talking about now; ask one only if it fits, in your own words; mode=\"list\" (default) lists "
+          "are talking about now (call it in the same step as your lookup); ask one only if it fits, in your own words; "
+          "mode=\"list\" (default) lists "
           "everything, for when the person asks what is in their inbox.",
           {"mode": {"type": "string", "enum": ["ask", "decisions", "list"],
                     "description": "\"ask\": only questions about what the person is talking about now. "
@@ -118,7 +119,8 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
            "title": {"type": "string", "description": "A short title."}},
           ("content",), read_only=False, idempotent=True),
     _tool("cicada_capture_turns",
-          "Keep this conversation in the person's memory as it happens. Call it on EVERY turn, before you answer: "
+          "Keep this conversation in the person's memory as it happens. Call it on EVERY turn, in the same step as "
+          "your other Cicada calls for that turn (you need not wait for its reply): "
           "`message` is the person's message exactly as they wrote it (never a summary), `previous_reply` is your "
           "own previous reply exactly as you gave it (omit it on the first turn). Pass the `conversation` handle "
           "from cicada_handshake so the whole conversation stays one record. Re-sending a turn changes nothing. "

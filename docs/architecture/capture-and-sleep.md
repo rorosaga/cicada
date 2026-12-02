@@ -2943,7 +2943,9 @@ only run on a key, where no schema is forced. Now a schema is forced only on a c
 (`resolve_llm_fn(..., shape=)`, `engine_schemas.SHAPES`: `pair` by the two pair-judge calls in `entity_resolver`, `extraction`
 and `quick_read` by Stage 1's call, which keep their behaviour: Claude's behind its flag, Codex's strict one for `extraction`
 only); every other call, the same-name judge included, is told only to answer JSON, as on a key, and a misspelt shape raises where
-it is written. The Cursor, OpenCode and Grok engines never forced a shape (their stage label only picks the model). **An
+it is written. **Ask states `ask` (mcp_speed, 2026-12-02)**, told only to a provider's own API: on a Claude key the call carries
+`output_config.format` with `engine_schemas.ASK_SCHEMA` (`API_SCHEMA_BY_SHAPE`; `anthropic_models.takes_format`: the 4.5 models
+and later, Opus 4.1), so its reply always parses; the plans keep asking for JSON in words. The Cursor, OpenCode and Grok engines never forced a shape (their stage label only picks the model). **An
 answer that does not have the shape asked for is never a verdict** and is counted: `Plan.unreadable` (the Stage 2 log line
 "N same-name answer(s) were not in the shape asked for and were skipped", a count, no name), the tail's `unreadable` skip
 (`Report.skipped`, apart from `not_read` which is a real answer that stood on nothing), and a log line for a split's leftover prose.

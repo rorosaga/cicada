@@ -104,6 +104,48 @@ def test_effort_goes_only_to_a_model_that_takes_it(monkeypatch):
     assert stub.requests[-1]["output_config"] == {"effort": "low"}
 
 
+def test_an_answer_shape_the_api_is_told_comes_back_as_a_structured_output(monkeypatch):
+    """mcp_speed (2026-12-02): Ask states its shape, so a Claude key returns JSON that parses: a Sonnet answer that did
+    not was thrown away and asked again (12 s lost). A shape with no API schema, or no shape, is asked for in words."""
+    from api.services import engine_schemas
+
+    stub = StubAnthropic(answer=lambda b: '{"answer": "a", "confidence": 0.5, "used_entities": [], "gaps": []}')
+    stub.install(monkeypatch)
+    fn = providers.resolve_llm_fn(Settings(llm_mode="byok", litellm_model="anthropic/claude-sonnet-5-5"),
+                                  model="anthropic/claude-sonnet-5-5", completion=litellm.completion, stage="ask",
+                                  sink=[].append, bank="b", scope=SCOPE, shape="ask")
+    fn(messages=_msgs(), response_format={"type": "json_object"})
+    assert stub.requests[-1]["output_config"] == {"format": {"type": "json_schema",
+                                                             "schema": engine_schemas.ASK_SCHEMA}}
+    fn(messages=_msgs(), response_format={"type": "json_object"}, extra_body={"reasoning": {"enabled": False}})
+    assert stub.requests[-1]["output_config"]["effort"] == "low" and "format" in stub.requests[-1]["output_config"]
+    fn(messages=_msgs())                                             # no JSON asked for: no format
+    assert "output_config" not in stub.requests[-1]
+    _fn()(messages=_msgs(), response_format={"type": "json_object"})  # a stage with no API schema
+    assert "format" not in stub.requests[-1].get("output_config", {})
+
+
+def test_a_model_older_than_structured_outputs_is_asked_for_json_in_words():
+    from api.services import engine_schemas
+
+    for old in ("claude-3-7-sonnet-20250219", "claude-sonnet-4-20250514", "claude-opus-4-20250514"):
+        assert not anthropic_models.takes_format(old)
+        params = anthropic_engine.request_params(messages=_msgs(), served=old, want_json=True, effort=None,
+                                                 max_tokens=1000, web_search=False, schema=engine_schemas.ASK_SCHEMA)
+        assert "output_config" not in params and params["system"][0]["text"].endswith(agent_engine.JSON_ONLY_SUFFIX)
+    for current in ("claude-haiku-4-5", "claude-opus-4-1-20250805", "claude-sonnet-4-6", "claude-sonnet-5-5",
+                    "claude-opus-5-5", "claude-fable-5-2"):
+        assert anthropic_models.takes_format(current), current
+
+
+def test_the_ask_schema_is_closed_as_the_api_needs():
+    from api.services import engine_schemas
+
+    schema = engine_schemas.API_SCHEMA_BY_SHAPE["ask"]
+    assert schema["additionalProperties"] is False and set(schema["required"]) <= set(schema["properties"])
+    assert "used_conversations" not in schema["required"]   # left out, every conversation shown is cited, as before
+
+
 def test_a_key_is_never_read_from_the_sdks_own_chain_and_the_host_is_fixed(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://example.invalid")

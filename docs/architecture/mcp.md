@@ -2680,11 +2680,43 @@ a client is one line after a test.
 - **`cicada_capture_turns(message, previous_reply?, conversation)`** (`record` scope; on stdio, ruling 57 below). Not read-only, idempotent, not
   destructive and not open-world: an app that confirms writes (ChatGPT) asks the person, who can allow it always.
   `REMOTE_CONTRACT_VERSION` 12 puts "Capture every turn" first in the remote contract, only where the connection holds
-  the tool (R12 per scope set). What it writes and why it is never the person's own words: `capture-and-sleep.md`,
+  the tool (R12 per scope set). Since 20 (mcp_speed, 2026-12-02) it asks for the capture, and item 2 for
+  `cicada_check_nudges`, in the same step as the turn's other Cicada calls, not before them: see "Remote speed" below. What it writes and why it is never the person's own words: `capture-and-sleep.md`,
   "Hookless apps, through the remote connector". Its schema takes no zone: the listener reads the IANA `timezone` of
   the `openai/userLocation` hint ChatGPT puts in a call's `_meta` (only that field) so the episode id carries the
   person's day (ruling 34); claude.ai sends none, and its relayed ids take the server's zone.
 
+
+## Remote speed (mcp_speed, 2026-12-02)
+
+The owner asked why claude.ai and ChatGPT took so long to answer through the connector. Measured, real values redacted:
+
+- **The owner's own turn (ledger, 2026-12-02).** claude.ai: `cicada_handshake`, then 12 s, `cicada_capture_turns`, then
+  8 s, `cicada_check_nudges`, then 9 s, `cicada_ask` (7.1 s of it Ask's model): four client steps in a row before the answer.
+  ChatGPT's `cicada_ask` took 22 s: its first model reply (12.3 s) did not parse and was asked again (8.9 s). The backend
+  log holds that lost reply ten times since October.
+- **Funnel and TLS** (unauthenticated probes to the public address, no token): about 0.3 s a request on a new
+  connection (TLS about 0.2 s of it), 1.6 ms on the local listener. Not the cost.
+- **Cicada's own time, warm** (`benchmarks/perf/remote_turn.py`, the owner-scale synthetic bank with its vector index,
+  medians over 9): handshake under 1 ms, capture 3 ms, check_nudges 40 to 55 ms, recall 0.33 s (p95 0.7 s), Ask before its
+  model 1.2 s (p95 1.4 to 1.8 s), recall_detail 23 ms. A fresh process pays more on its first call (recall 3 s, Ask 11 s,
+  9 s of it the hold-back scan's first read), which `main._staged_warm` already pays at start-up.
+- **The tool list:** 38 tools, 46,000 characters on a full-scope connection (about 12k tokens a client reads each step).
+
+So the waits are the client's own steps and Ask's model. Two fixes:
+
+1. **One step, not three.** The remote contract (`REMOTE_CONTRACT_VERSION` 20), the desktop relay line
+   (`CONTRACT_VERSION` 29) and both tools' descriptions ask for `cicada_capture_turns` and `cicada_check_nudges` in the
+   same step as the turn's lookup (no reply needed first), where "before you answer" read as "first". Measured with
+   `claude -p` (Sonnet, the plan) as the client against a scratch connector with Ask's model held at 8 s
+   (`remote_serve.py`, `remote_client_steps.py`, 3 runs each): before, a median of 4 steps and check_nudges never called;
+   after, 3 steps every run with capture, ask and check_nudges in one. claude.ai's own client cannot be driven from here;
+   its next `remote_call` rows will show whether it batches now.
+2. **Ask's reply always parses on a Claude key** (the `ask` shape, `capture-and-sleep.md`), so no 8 to 12 s call is thrown away.
+
+Every `remote_call` row now carries `duration_ms` (`network.md`). Still open: Ask's own model call (7 to 12 s on Sonnet
+5.5 at its default effort, the 1,000 to 1,900 output tokens including its thinking) is the largest single wait left;
+a lower effort for Ask is a quality trade that needs `benchmarks/answer_eval.py --effort` first.
 
 ## Cicada's own agent (ruling 84, owner 2026-11-25)
 

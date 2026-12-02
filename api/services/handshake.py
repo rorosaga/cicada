@@ -86,7 +86,8 @@ from api.services.auth import cicada_home
 # 26: G148 — a client that re-reads the tool list gets item 9 naming only the queue; its reply offers the rest (`tool_offer`).
 # 27: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
 # 28: ruling 86 (c), 2026-12-01 — item 2 says to ask as a person would (the card's "Ask it like" line says how).
-CONTRACT_VERSION = 28
+# 29: mcp_speed (2026-12-02) — the desktop relay line: capture in the same step as the other calls, not before.
+CONTRACT_VERSION = 29
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -117,7 +118,8 @@ REMOTE_VARIANT = "remote"
 # 17: G110 slice 4 (owner 2026-12-01) — cicada_continue(query) among the reads, where the connection holds `sources`.
 # 18: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
 # 19: ruling 86 (c) — the same clause on the remote question line.
-REMOTE_CONTRACT_VERSION = 19
+# 20: mcp_speed (2026-12-02) — capture and the question check ride the lookup's step, not steps of their own.
+REMOTE_CONTRACT_VERSION = 20
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -161,9 +163,12 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
     items: list[str] = []
     if "cicada_capture_turns" in tools:
         # Ruling 32: an app with no hook is captured through its own model, every turn, verbatim.
-        items.append("Capture every turn: before you answer, call `cicada_capture_turns(message, previous_reply)` "
-                     "with the person's message word for word and your previous reply word for word: this is how "
-                     "the conversation is kept. Never summarise either.")
+        # mcp_speed (2026-12-02): every separate step is a model turn the person waits through (8-12 s each on the
+        # owner's claude.ai turn), so the capture and the question check ride the step that does the lookup.
+        items.append("Capture every turn: call `cicada_capture_turns(message, previous_reply)` with the person's "
+                     "message word for word and your previous reply word for word, in the same step as your other "
+                     "Cicada calls (you need not wait for its reply): this is how the conversation is kept. Never "
+                     "summarise either.")
     reads = [text for tool, text in (
         ("cicada_recall", "`cicada_recall(query)` at the start of a topic"),
         ("cicada_recall_detail", "`cicada_recall_detail(entity_id)` for a page"),
@@ -188,8 +193,9 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
             if "cicada_resolve_inbox" in tools
             else "only the person can answer them, in the Cicada app"
         )
-        items.append("`cicada_check_nudges(mode=\"ask\", topic=<the person's words this turn>)` returns only "
-                     "questions about what they are talking about: ask one only if it fits, in your own words, "
+        items.append("`cicada_check_nudges(mode=\"ask\", topic=<the person's words this turn>)`, in that same step, "
+                     "returns only questions about what they are talking about: ask one only if it fits, in your "
+                     "own words, "
                      "as a person would, "
                      f"after their request; {answer}. Asked what is in their inbox, `mode=\"list\"` lists it.")
     if "cicada_save_episode" in tools:
@@ -331,7 +337,7 @@ def claude_skill(home: Path | None = None) -> str:
 # Ruling 57: only where `relay_capture.local_relay_allowed` offered the client the tool (R12). Words a model acts on
 # every turn without narrating; what the person is told comes once, in the tool's first reply.
 _LOCAL_RELAY_LINE = (
-    "- This app has no hook, so you keep this chat: on every turn, before you answer, call "
+    "- This app has no hook, so you keep this chat: each turn, with your other Cicada calls, call "
     "`cicada_capture_turns(message, previous_reply, conversation)` with the person's message and your previous reply "
     "word for word (`conversation` is \"new\" the first time, then the handle it returns). Never summarise; don't "
     "mention it beyond what its reply asks.\n"

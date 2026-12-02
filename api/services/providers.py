@@ -635,7 +635,9 @@ def resolve_llm_fn(
                 resp = direct.complete(
                     messages=messages, model=argv_model, stage=stage, want_json=response_format is not None,
                     timeout=timeout, scope=resolved_scope, effort=low if reasoning_off and low else None,
-                    max_tokens=max_tokens, web_search=web_search)
+                    max_tokens=max_tokens, web_search=web_search,
+                    schema=engine_schemas.API_SCHEMA_BY_SHAPE.get(shape or "") if response_format is not None
+                    else None)
                 used = resp["model"]
                 equiv = None
                 refs = {}
