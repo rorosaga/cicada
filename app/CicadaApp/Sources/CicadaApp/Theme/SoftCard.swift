@@ -109,3 +109,50 @@ extension View {
         modifier(SoftCardRow(ground: ground, inset: inset, selected: selected, tone: tone))
     }
 }
+
+// MARK: - One grouped list (onboarding UX D6, owner 2026-12-03)
+
+/// A row inside a grouped block: the soft card's padding and its hover and selected fills, with no ring and no radius of
+/// its own, so a list of like things reads as one inset list (the system's grouped list) and not a stack of cards. The
+/// block (`softCardGroup`) owns the ring and clips the rows' fills to its corners.
+struct SoftGroupRow: ViewModifier {
+    var selected = false
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, CicadaTheme.spacingMD + CicadaTheme.scaled(2))
+            .padding(.vertical, CicadaTheme.spacingMD)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? CicadaTheme.bgSelected : hovering ? CicadaTheme.bgHover : Color.clear)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
+    }
+}
+
+/// The hairline between two rows of a grouped block, inset to the rows' text so it never cuts the marks' column.
+struct SoftGroupDivider: View {
+    var leading: CGFloat = 0
+    var body: some View {
+        Rectangle()
+            .fill(CicadaTheme.border)
+            .frame(height: 1)
+            .padding(.leading, leading)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// One row of a grouped block (see `SoftGroupRow`).
+    func softGroupRow(selected: Bool = false) -> some View {
+        modifier(SoftGroupRow(selected: selected))
+    }
+
+    /// The grouped block: the soft card's fill and ring as a `block`, with its rows clipped to its corners.
+    func softCardGroup() -> some View {
+        clipShape(CicadaTheme.shape(CicadaTheme.cornerRadius))
+            .softCard(ground: .page, shape: .block, inset: .none, fillsWidth: true)
+    }
+}

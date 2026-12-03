@@ -1,7 +1,8 @@
 import SwiftUI
 
-// G245 (ruling 78, plan 3.1) — the Sources root: one column of source cards, one shape for every source. DR-37 (an item
-// with words and a source is its own card), the 2026-11-23 soft-card line (`softCardRow`, the Sleep queue's look),
+// G245 (ruling 78, plan 3.1) — the Sources root: one column, one shape for every source. Since D6 (owner 2026-12-03,
+// DESIGN_RULES §9) each section is one grouped block with a source per row (`softCardGroup`, `softGroupRow`), not a card
+// per source; the 2026-11-23 soft-card line keeps the block's fill and ring,
 // DR-45 (tabs with counts), DR-46 (the in-page find), DR-52 (a real mark), DR-60/61 (a key never animates; a duration
 // lives in `CicadaMotion`), DR-81 (a section with nothing in it is not drawn).
 
@@ -40,8 +41,8 @@ enum SourcesRootScroll {
 /// could read, in the tertiary ink. The whole card opens the source; the one button on it (Connect, or the fix a
 /// needs-you card names) is outside that tap target, so a card never nests a button in a button.
 ///
-/// The card is `softCardRow(ground: .page)`: `sourceCardChrome` is the chrome of a card that holds cards, and this one
-/// holds none (critic app8).
+/// Since D6 (owner 2026-12-03) the card is a row of its section's grouped block (`softGroupRow`): the block owns the
+/// ring, the row only its hover and selected fills.
 struct SourceRootCard: View {
     let card: SourcesRoot.Card
     /// The card the arrows or the find are on: the selected-row fill, never the accent (DR-48).
@@ -91,7 +92,7 @@ struct SourceRootCard: View {
         // One height for every card, a one-line card (nothing specific to say under its name) centred in it like its
         // two-line neighbours.
         .frame(minHeight: CicadaTheme.scaled(RowMetrics.sourceCardContent))
-        .softCardRow(ground: .page, selected: highlighted)
+        .softGroupRow(selected: highlighted)
         .id(SourcesSelection.entry(card.id))
         .background(GeometryReader { geo in
             Color.clear.preference(key: SourceCardTops.self,
@@ -203,18 +204,29 @@ struct SourcesRootList: View {
 
     // MARK: Cards
 
+    /// The hairline starts under the names, past the row's padding, its 36 pt tile (`SourceLogoTile.Size.row`) and the
+    /// gap after it.
+    static var dividerInset: CGFloat {
+        CicadaTheme.spacingMD + CicadaTheme.scaled(2) + CicadaTheme.scaled(36) + CicadaTheme.scaled(14)
+    }
+
     private func column(_ shown: [SourcesRoot.Card]) -> some View {
         let groups = SourcesRoot.sections(shown, searching: state.searching)
         let lit = state.lit(cards)
         return VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                VStack(alignment: .leading, spacing: CicadaTheme.cardGap) {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                     if let label = group.label { SectionLabel(label).padding(.leading, CicadaTheme.spacingXS) }
-                    ForEach(group.cards) { card in
-                        SourceRootCard(card: card, highlighted: card.id == lit, now: now,
-                                   open: { open(.entry(card.id)) }, act: { act(card) },
-                                   busy: busy.contains(card.id))
+                    // D6 (owner 2026-12-03): the section is one grouped list, a hairline between its rows.
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(group.cards.enumerated()), id: \.element.id) { index, card in
+                            if index > 0 { SoftGroupDivider(leading: Self.dividerInset) }
+                            SourceRootCard(card: card, highlighted: card.id == lit, now: now,
+                                           open: { open(.entry(card.id)) }, act: { act(card) },
+                                           busy: busy.contains(card.id))
+                        }
                     }
+                    .softCardGroup()
                 }
             }
         }
@@ -224,13 +236,15 @@ struct SourcesRootList: View {
 /// Placeholder cards at the real size, no motion: a page that knows its shape draws it (never blank, DR-43).
 struct SourceCardSkeleton: View {
     var body: some View {
-        VStack(spacing: CicadaTheme.cardGap) {
-            ForEach(0..<6, id: \.self) { _ in
-                CicadaTheme.shape(CicadaTheme.radiusLarge)
-                    .fill(CicadaTheme.bgSelected)
-                    .frame(height: CicadaTheme.scaled(RowMetrics.sourceTile + 4))
+        // One grouped block of placeholder rows, as the root draws its sections (D6).
+        VStack(spacing: 0) {
+            ForEach(0..<6, id: \.self) { index in
+                if index > 0 { SoftGroupDivider(leading: SourcesRootList.dividerInset) }
+                Color.clear.frame(height: CicadaTheme.scaled(RowMetrics.sourceCardContent))
+                    .softGroupRow()
             }
         }
+        .softCardGroup()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Copy.Streams.readingSources)
     }
