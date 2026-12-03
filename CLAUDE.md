@@ -485,6 +485,8 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   by Accessibility: that control and its row, or its menu (77a), only, on a connected site (77b: or to offer it at a save click, kept on Yes), no word matched, any language;
   unknown layouts ask nothing, direction by record; 77e: a post no link names goes by its words, saved at once; 87: unsaved unread, never read; else marked; the front
   page offers only with Accessibility granted, never prompted (`app.md`, "A save inside a site").
+- **Chat text (ruling 96, widens G221):** Accessibility reads chats only in the Claude and ChatGPT apps and claude.ai,
+  chatgpt.com, gemini.google.com, opt-in, read-only; the person's bubble is theirs (`capture: window`), a reply the assistant's (`app.md`).
 - **Bookmarks (G191 v3, 2026-10-15):** the app removes a bookmark from the person's browser only on their click, after
   asking in words — Chrome through Apple Events (the Automation prompt only then, or from the Permissions row's own click, owner 2026-11-03), never Safari, never the backend; it
   sees Chrome's bookmark bubble from window bounds alone (no title, no permission), only after the person's own click,
@@ -560,9 +562,7 @@ The binding decisions live in [`docs/goals/TODO.md`](docs/goals/TODO.md), each r
 | Clarification queue over silent drops | Ask rather than guess or discard. Prevents cascading hallucination. **Dated exception: ruling 29 (the Sleep rail above).** |
 | MCP-native + export fallback | MCP for real-time, export for ChatGPT/Claude. Source-agnostic pipeline. |
 | SwiftUI + FastAPI | Native macOS feel. Python backend for the LLM/ML ecosystem. |
-| d3-force in WKWebView | Best graph-visualization ecosystem. Sufficient at personal scale (G109). |
 | Filesystem as single source of truth | No separate database. The API reads/writes the same files as Sleep. |
-| Decay class over a bare per-writer rate | A hardcoded float was invisible to the agent, fixed for the user, and decayed bookmarks that never become less true. |
 
 ## Installation & Setup
 

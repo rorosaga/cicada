@@ -20,6 +20,7 @@
 
 ## Current state and evidence
 
+- **2026-12-03 — ruling 96 recorded: Cicada may read chat text by Accessibility in the AI chat apps only (G255, widens G221; `docs/chat-window-reader-ruling`).** The Claude app first, opt-in and read-only; the person's bubble is their own words (`capture: window`), a reply the assistant's. Step 1 proved the Claude app readable (counts only); the reader, the backend door and the Sources row follow in their own PRs. The ChatGPT app waits for one foreground open.
 - **2026-12-02 — ruling 95 recorded: a paired phone reads every page, read-only (G91, G212; `phone-capture-detail`).** `GET /capture/pages/{page}` (prose, beliefs, Where to check, related), `GET /capture/mine/{episode}` (the phone's own capture in detail: words, reason, state, what it taught) and `GET /capture/devices` (names, dots, last seen). Revoking the phone on the Mac ends its reading at the next request. The phone app's detail views read them (cicada-app `phone-ui`).
 - **2026-12-01 — The Writer's light tier is on (ruling 85a, owner 2026-12-01; G122; `feat/writer-light-tier`).** A page only saves touched is written by the engine's light model, composed as Stage 5 would and checked by code; an invalid answer, a failed check or an error has the main model write the page again (`writer_tier.Live`, in the run's own scope and spending line). Every other page is the main model's, as before. The run's detail says how its pages were written (`GET /sleep/runs/{id}` `writer`: light, main, redone and why; one line under the run's pages in the app). On by default; `CICADA_SLEEP_WRITER_LIGHT_TIER=false` turns it off for an operator. The shadow stays for a night armed while the tier is off.
 - **2026-11-30 — The Writer's light tier, in shadow (ruling 85 step b2, G122; `feat/writer-tier-shadow`).** The tier rule by code (`writer_tier.tier`: the person's model for the owner's page, people, projects, a page holding the person's words or pins, a page any conversation reached in the run; the light model only for a page every new source of which is a save), the check by code (links, addresses and record lines kept, not cut under 60% of a page of 400+ characters), and a one-night measurement: `api/scripts/writer_shadow.py arm --bank <bank>` arms the next run; every page is written by the person's model exactly as before, and a save-only page is also written on the light model under the stage `merge_light`, composed as Stage 5 would, checked, thrown away and recorded as one row (ids, counts, enums) in `$CICADA_HOME/sleep/<bank>/writer-shadow.jsonl`; `report` prints the rows. Nothing the light model writes reaches a page (test). **Measured (the night of 2026-11-30, one run, 268 pages written):** 118 pages save-only (44%), 150 on the person's model (101 a conversation, 35 people, 9 reached earlier in the run, 5 projects); of the 118, 4 not compared (the run's own write was invalid), 98 light writes passed the check, 14 lost record lines where the main model lost the same lines on the same page (never the light model alone), 2 light answers were invalid where the main one was fine; prose agreement with the main write 0.86 on average (similarity, not a reading). Cost: 114 light calls, $0.26 (about $0.002 a page; a main page rewrite averaged about $0.034 that run). Found: the call cap counted per batch, not per night (114 calls against 100); fixed, a later batch counts the run's earlier rows (`_calls_made`). **Next:** the owner decides whether the light tier goes on for save-only pages (recommended, with the main model redoing a page whose light answer is invalid or fails the check).
@@ -4511,6 +4512,29 @@ A whole row moves to DONE only after its remaining implementation and required a
     the token is checked against the device store on every request, bearer and relay alike (no cache), so the next
     request after a revoke on the Mac is a 401 (`test_capture_detail.py::test_revoking_the_phone_ends_its_reading_at_once`).
     Ruling 51's full-device phone (G132 phase 4) is unchanged; this is reading over the paired token, not a replica.
+96. **Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only (owner, 2026-12-03,
+    via the coordinator: "i would favor the window reader if possible, and first i would support the website reader, if
+    the desktop apps are not possible. exports should be a one time thing if the person chooses to do this."; G255;
+    widens G221, whose Accessibility use was the save control under the person's click and its row).** **Only these:** the
+    Claude app, the ChatGPT app, and claude.ai, chatgpt.com and gemini.google.com in a browser; never another app, site or
+    window, never a private or incognito window; one allowlist table, held by a lint test. **Order:** the desktop apps
+    first, the Claude app above all; the websites through the same reader on the browser's tree if a desktop app proves
+    unreadable; a browser extension only if that also fails, and only after the coordinator sees it. **Opt-in** (a source
+    row, one Connect, its own off switch), **read-only** (never a click, a key or a send in the chat app), the reading in
+    the Mac app and never the backend, the words through the turn writer every hookless capture uses (`turn_capture`),
+    scrubbed like a transcript, shown in Chats and deletable there. **Whose words (coordinator, 2026-12-03, on the
+    recommendation):** the person's bubble is their own words, marked `capture: window`, because it is read verbatim from
+    what they typed with no model in between (heard, not relayed; rulings 32 and 57 cover only the model-relayed path); a
+    reply is the assistant's (`external:<app>`). **Exports stay a one-time starter** (ruling 58 holds): none is scheduled;
+    one the person chooses to import upgrades a window-captured episode in place. **Evidence (Step 1, 2026-12-03,
+    read-only, counts and shapes only):** the Claude app's tree is readable in the background (about 1,400 nodes, a full
+    read 70 to 150 ms, under 40 ms of the app's CPU); the person's turns and Claude's are told apart by structure, no
+    words matched; the window names the conversation (a session id, steady); the thread is windowed (35 to 43 rows at a
+    time: when a new turn arrived the oldest left the tree); a minimised or hidden Chromium window's tree is frozen until
+    it shows again; no value-changed notification fires while a reply streams. The ChatGPT app stayed on its splash when
+    launched in the background and is unproven until it is opened once in the foreground. **Revisit** when a vendor ships a
+    hook that reaches the Mac for a plain chat (the plugin spike of 2026-12-03 found none), which would replace the reader
+    for that app.
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
    amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
    owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links

@@ -1818,7 +1818,7 @@ fixtures, not yet run against the installed app.
 | Gemini CLI | `AfterAgent` in `~/.gemini/settings.json` | `prompt`, `prompt_response`, `stop_hook_active`, `session_id`; `transcript_path` format undocumented | Every session, per exchange (`turn_capture`); unverified |
 | Antigravity (G248) | `Stop` in the Cicada plugin's `hooks.json` (`~/.gemini/config/plugins/cicada`, installed by `agy plugin install`) | camelCase: `conversationId`, `transcriptPath` (JSONL, one step a line), `hookEventName`, `cwd`, `lastUserInput`; no reply field | Every conversation (G105's path: the backend reads the log under `~/.gemini`), verified on agy 1.5.18 |
 | T3 Code (G228) | none of its own: the harness it drives fires Cicada's hooks (Claude Code through the Agent SDK with the person's user settings; Codex's `app-server` with `~/.codex/hooks.json` in its "existing login" setup; Cursor's SDK with user settings) | the driving harness's payload; the host is read by the hook from its own launch chain (exec paths only) | Every thread, as its harness's one episode labelled `host: t3code` (below); Claude Code verified only as far as T3 Code's recorded SDK fixtures (SessionStart hooks fire), the rest unverified |
-| Claude app (desktop) | none; MCP only | — | Every turn its model relays through `cicada_capture_turns` on its local connection (ruling 57, below), stored as relayed; an export upgrades it |
+| Claude app (desktop) | none; MCP only | — | Connected (ruling 96, below): every turn read from its window, the person's bubble their own words. Else every turn its model relays through `cicada_capture_turns` on its local connection (ruling 57, below), stored as relayed; an export upgrades either |
 | Claude on the web and phone, ChatGPT, Grok | none; remote connector (G135) | — | Every turn its model relays through `cicada_capture_turns` (ruling 32, below), stored as relayed; an export upgrades it |
 | Windsurf (Cascade) | `pre_user_prompt`, `post_cascade_response` in `~/.codeium/windsurf/hooks.json` | `user_prompt`; `response`; `trajectory_id`, `execution_id` | Not yet: the same shape as Cursor, so it is a registry and an adapter on `/capture/turn` (G197) |
 | GitHub Copilot CLI | `userPromptSubmitted`, `agentStop` in `~/.copilot/hooks/` | `prompt`; the reply only inside `transcriptPath`, format undocumented | Not yet: the reply needs a transcript reader (G197) |
@@ -1886,6 +1886,20 @@ that episode in place — same file and id, re-queued, `evidence_kind` and `hook
 `upgraded_by` stamped — instead of adding a second copy. Two candidates, a short first message, another app or a date
 too far apart upgrade nothing (a second episode, as before). A later relay into an upgraded conversation stays in that
 one episode, marked as relayed (ruling 58, below).
+
+**The Claude app's window, read by the Mac app (ruling 96, owner 2026-12-03: "i would favor the window reader if
+possible, and first i would support the website reader, if the desktop apps are not possible. exports should be a one
+time thing if the person chooses to do this."; widens G221; G255).** In the app's unified Chat and Cowork experience a
+plain chat runs as a cloud session, so no plugin hook fires on the Mac (spike, 2026-12-03), and the relay below depends
+on a model choosing to call a tool (G105). Once the person connects the *Claude app* source, the Mac app reads the
+conversation from the window by Accessibility (`app.md`, "Chat text from the window") and posts each turn to
+`/capture/turn` as harness `claude-app`: one episode per conversation (keyed by the session id the window names), cleaned
+like a transcript, keyed turn ids so nothing repeats and a regenerated reply replaces its predecessor. **Whose words:**
+the person's bubble is their own (`capture: window`, read verbatim); a reply is the assistant's. **What it does not
+see:** turns never rendered while the window was visible (a long thread is windowed; a minimised or hidden window is
+frozen), turns said before a conversation was first seen (they are history, not live; the export's), attachments
+beyond their names. While the window reader is on, the local relay below is not offered to the Claude app, so one
+conversation is never kept twice. An export the person imports later upgrades the episode in place (ruling 58).
 
 **The Claude desktop app, on its local connection (ruling 57, owner 2026-11-04; amends ruling 32 and G105 for hookless apps
 only).** The app has no hook and keeps no chat history on disk for a claude.ai account (measured by counts on 2026-11-04,
