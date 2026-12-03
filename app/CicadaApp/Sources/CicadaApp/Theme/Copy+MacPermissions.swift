@@ -7,7 +7,7 @@ import Foundation
 extension Copy {
     enum MacPermissions {
         static let title = "A few permissions"
-        static let subline = "Each one lets me read a little more. Allow what you like; skip the rest."
+        static let subline = "Each one lets me read a little more."
         static let settingsTitle = "Permissions"
         static let allowed = "Allowed"
         static let allow = "Allow…"

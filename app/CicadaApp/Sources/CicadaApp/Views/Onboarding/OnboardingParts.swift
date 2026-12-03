@@ -43,7 +43,8 @@ struct OnboardingChoice<Content: View>: View {
                 .accessibilityHidden(true))
         let row = content(indicator)
             .padding(.vertical, CicadaTheme.spacingSM)
-            .frame(minHeight: CicadaTheme.scaled(144))
+            // Equal rows (ROR-118) at a two-line row's height, not twice it (onboarding UX 2026-12-03).
+            .frame(minHeight: CicadaTheme.scaled(76))
             .background(shape.fill(selected ? CicadaTheme.bgSelected : CicadaTheme.bgFocus))
             .overlay(shape.strokeBorder(selected ? CicadaTheme.textPrimary : CicadaTheme.ring(.strong),
                                         lineWidth: selected ? 2 : 1))

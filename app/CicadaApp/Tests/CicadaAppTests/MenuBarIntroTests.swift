@@ -49,10 +49,11 @@ final class MenuBarIntroTests: XCTestCase {
         manager.introduce(.instant, defaults: defaults)
         XCTAssertTrue(manager.isVisible)
         XCTAssertEqual(MenuBarIntro.phase(defaults), .done)
-        // Onboarding v3: the flight is Done's closing beat. Skip and Continue on the worm's step only move on to Done;
+        // Onboarding v3: the flight is Done's closing beat. Continue on the worm's step only moves on to Done (it asks
+        // nothing, so it has no Skip: onboarding UX 2026-12-03);
         // Open Cicada by pointer flies (when the worm's frame is known), ⏎ never does (DR-60).
         let view = try? source("Views/Onboarding/OnboardingView.swift")
-        XCTAssertTrue(view?.contains("onSkip: { go(.done, .pointer) }") == true, "Skip moves on, the worm waits")
+        XCTAssertTrue(view?.contains("onContinue: { go(.done, .pointer) }") == true, "Continue moves on, the worm waits")
         XCTAssertTrue(view?.contains("case .done: openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer")
                       == true, "⏎ on Done is the key's exit")
         XCTAssertEqual(OnboardingExit.openCicadaByKey.reveal(from: CGRect(x: 1, y: 1, width: 9, height: 9),

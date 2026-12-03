@@ -96,7 +96,7 @@ struct IntakeDoneCard: View {
                     Text(Copy.engineLabel(preview.manual.engine)).font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                 }
-                // "Reads all 318 waiting, oldest first, saving every 25. Follow along on the Sleep page." — what the
+                // "Reads all 318 waiting, oldest first. Follow along on the Sleep page." — what the
                 // click reads is everything waiting (minus parked), not just this import.
                 if let caption = sleepVM.door.readNowCaption {
                     Text(caption).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary)

@@ -337,7 +337,7 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
     }
     let count = ctx.debt?.unprocessedCount ?? 0
     if ctx.debt?.hasRunBefore == false {                                                         // T8 / T9
-        return SentenceTail(text: count > 0 ? Copy.SleepV5.firstNightTail(batchSize: ctx.batchSize, ctx.locale)
+        return SentenceTail(text: count > 0 ? Copy.SleepV5.firstNightTail
                                             : Copy.SleepV5.firstRunEmptyTail)
     }
     if case .hungry = ctx.mood, let hours = ctx.debt?.hoursSinceLastCycle, hours >= 48 {         // T10

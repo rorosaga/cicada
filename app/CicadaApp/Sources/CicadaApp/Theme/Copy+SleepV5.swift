@@ -33,9 +33,8 @@ extension Copy {
 
         // MARK: The sentence ladder (lead ≤ 40, tail ≤ 80, clock-free: every time arrives as words)
 
-        static func firstNightTail(batchSize: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "My first night. I'll read all of them, saving every \(count(batchSize, locale))."
-        }
+        /// Onboarding UX 2026-12-03: how often a run saves is a reading option, never a new person's first sentence.
+        static let firstNightTail = "My first night. I'll read all of them."
         static func sortingLead(_ done: Int, _ total: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Sorting \(count(done, locale)) of \(count(total, locale))."
         }
@@ -348,12 +347,19 @@ extension Copy {
         static func ownerBeliefsTitle(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Your page has \(count(n, locale)) \(n == 1 ? "belief" : "beliefs")"
         }
-        static func ownerBeliefsText(atStart: Int?, afterFirstBatch: Int?, firstBatch: Int,
+        /// `filed` is what the run read: a first batch that held all of it is "these N conversations", never "the first
+        /// 25" of a run that read three (onboarding UX 2026-12-03).
+        static func ownerBeliefsText(atStart: Int?, afterFirstBatch: Int?, firstBatch: Int, filed: Int? = nil,
                                      _ locale: Locale = .autoupdatingCurrent) -> String? {
             var parts: [String] = []
             if let atStart { parts.append(atStart == 0 ? "It had none when the run began." : "It had \(count(atStart, locale)) when the run began.") }
             if let after = afterFirstBatch, after > (atStart ?? 0) {
-                parts.append("\(count(after - (atStart ?? 0), locale)) came from the first \(conversations(firstBatch, locale)).")
+                let gained = count(after - (atStart ?? 0), locale)
+                if let filed, filed <= firstBatch {
+                    parts.append("\(gained) came from \(filed == 1 ? "this conversation" : "these \(conversations(filed, locale))").")
+                } else {
+                    parts.append("\(gained) came from the first \(conversations(firstBatch, locale)).")
+                }
             }
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }
@@ -483,6 +489,8 @@ extension Copy {
             default: "paused"
             }
         }
+        /// The Last cycle row's text under its "N new pages" title: only what the title does not already say.
+        static let ownerPageToo = "Your own page changed too."
         static func pagesSummary(created: Int, ownerTouched: Bool?, _ locale: Locale = .autoupdatingCurrent) -> String {
             ownerTouched == true ? "\(newPages(created, locale)) and your own page." : "\(newPages(created, locale))."
         }
@@ -524,11 +532,11 @@ extension Copy {
         }
         /// The paused header before the run's record has loaded: no count is better than a wrong one.
         static let pausedMenuPlain = "Paused"
-        static func readNowCaption(waiting: Int, batchSize: Int?, _ locale: Locale = .autoupdatingCurrent) -> String {
-            guard let batchSize, batchSize > 0 else {
-                return "Reads all \(count(waiting, locale)) waiting, oldest first. Follow along on the Sleep page."
-            }
-            return "Reads all \(count(waiting, locale)) waiting, oldest first, saving every \(count(batchSize, locale)). Follow along on the Sleep page."
+        /// Onboarding UX 2026-12-03: what the click reads, in words a new person has; how often it saves stays in the
+        /// reading options.
+        static func readNowCaption(waiting: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            waiting == 1 ? "Reads the one waiting. Follow along on the Sleep page."
+                : "Reads all \(count(waiting, locale)) waiting, oldest first. Follow along on the Sleep page."
         }
         static let pausedDoorCaption = "A run is paused. Continue it on the Sleep page."
     }
@@ -552,7 +560,7 @@ extension Copy {
     /// Every sentence the ladder can speak with sample numbers — the neutrality, "read and kept" and length lints
     /// read this list (`SleepV5RoomSentenceTests`, `SleepProviderNeutralLintTests`).
     static let sleepV5Sentences: [String] = [
-        SleepV5.firstNightTail(batchSize: 25), SleepV5.sortingLead(31, 86), SleepV5.sortingTail,
+        SleepV5.firstNightTail, SleepV5.sortingLead(31, 86), SleepV5.sortingTail,
         SleepV5.decidingLead(4, 12), SleepV5.decidingTail, SleepV5.filingLead,
         SleepV5.firstSaveTail(filed: 25, beliefs: 31), SleepV5.pausingLead, SleepV5.pausingTail, SleepV5.pausedLead,
         SleepV5.pausedByYouTail(filed: 74, frozen: 287), SleepV5.pausedReserveLead,
@@ -575,7 +583,7 @@ extension Copy {
         SleepV5.scheduledSpendClause("charged") ?? "", SleepV5.scheduledSpendClause("local") ?? "",
         SleepV5.scheduledNeverSpendsPlans, SleepV5.continueAfterResetUnavailableCaption, SleepV5.pausingTail,
         SleepV5.parkedText(1), SleepV5.pausedText(filed: 98, frozen: 287), SleepV5.pausedReserveText(batch: 5),
-        SleepV5.scheduledRunNote("charged") ?? "", SleepV5.readNowCaption(waiting: 318, batchSize: 25),
+        SleepV5.scheduledRunNote("charged") ?? "", SleepV5.readNowCaption(waiting: 318),
         SleepV5.pausedDoorCaption, SleepV5.continueOnSleepPage, SleepV5.reserveNotReported("weekly window"),
         SleepV5.groupTimes(readFor: "2 h 14 m", pausedFor: "4 h 37 m", parked: 1) ?? "",
         SleepV5.ownerBeliefsText(atStart: 0, afterFirstBatch: 31, firstBatch: 25) ?? "",

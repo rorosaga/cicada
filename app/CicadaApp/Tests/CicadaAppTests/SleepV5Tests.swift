@@ -333,7 +333,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
                      Copy.SleepV5.restartLead,
                      Copy.SleepV5.bankSwitchedLead, Copy.SleepV5.filedLead(286)]
         for lead in leads { XCTAssertLessThanOrEqual(lead.count, SentenceLine.maxLead, lead) }
-        let tails = [Copy.SleepV5.firstNightTail(batchSize: 25), Copy.SleepV5.sortingTail, Copy.SleepV5.decidingTail,
+        let tails = [Copy.SleepV5.firstNightTail, Copy.SleepV5.sortingTail, Copy.SleepV5.decidingTail,
                      Copy.SleepV5.firstSaveTail(filed: 25, beliefs: 31), Copy.SleepV5.pausingTail,
                      Copy.SleepV5.pausedByYouTail(filed: 74, frozen: 287),
                      Copy.SleepV5.continueWhenYouLike(filed: 98, frozen: 287),
@@ -384,8 +384,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
     }
 
     func test_theFirstNightSaysHowOftenItSaves() {
-        XCTAssertEqual(Copy.SleepV5.firstNightTail(batchSize: 10, V5Fixture.en),
-                       "My first night. I'll read all of them, saving every 10.")
+        XCTAssertEqual(Copy.SleepV5.firstNightTail, "My first night. I'll read all of them.")
     }
 
     func test_oneClockFormatterForEveryResetTime() {
@@ -863,12 +862,19 @@ final class SleepV5DoorsTests: XCTestCase {
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: nil).readNowCaption,
                        "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: 10).readNowCaption,
-                       "Reads all 318 waiting, oldest first, saving every 10. Follow along on the Sleep page.")
+                       "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
     }
 
     func test_readNowSaysWhatItReads() {
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: 25).readNowCaption,
-                       "Reads all 318 waiting, oldest first, saving every 25. Follow along on the Sleep page.")
+                       "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
+        XCTAssertEqual(SleepDoor(paused: nil, readable: 1, batchSize: 25).readNowCaption,
+                       "Reads the one waiting. Follow along on the Sleep page.")
+        // A run that read fewer than a batch says how many it read, never "the first 25".
+        XCTAssertEqual(Copy.SleepV5.ownerBeliefsText(atStart: 0, afterFirstBatch: 7, firstBatch: 25, filed: 3),
+                       "It had none when the run began. 7 came from these 3 conversations.")
+        XCTAssertEqual(Copy.SleepV5.ownerBeliefsText(atStart: 0, afterFirstBatch: 31, firstBatch: 25, filed: 86),
+                       "It had none when the run began. 31 came from the first 25 conversations.")
         XCTAssertEqual(SleepDoor(paused: (1, 9), readable: 8, batchSize: 25).readNowCaption,
                        "A run is paused. Continue it on the Sleep page.")
         XCTAssertNil(SleepDoor(paused: nil, readable: 0, batchSize: 25).readNowCaption)

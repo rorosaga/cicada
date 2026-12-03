@@ -24,7 +24,7 @@ extension Copy {
     static let importWispr = "Wispr Flow"
     static let importTickToBringIn = "Tick to bring it in"
     static let importCalendarMeta = "Every calendar on this Mac"
-    static let importCalendarIdle = "Asks macOS once for your calendars"
+    static let importCalendarIdle = "Your events"
     static let importNotesMeta = "Every folder"
     /// R-OB11 — Notes syncs on demand; the row never says "keeps up". A tick runs the backend's osascript read at
     /// once, which raises macOS's Automation prompt (api/services/notes_sync.py), so the line names that prompt the way
@@ -36,7 +36,7 @@ extension Copy {
     static let importWisprMetaDictation = "Meetings, notes and dictation"
     /// G154 — what a tick does: one macOS prompt; it fills in people Cicada already knows and never adds a page.
     static let importContactsMeta = "Fills in people Cicada already knows"
-    static let importContactsIdle = "Asks macOS once. Never a page per contact"
+    static let importContactsIdle = "Names and photos for the people you mention"
     /// G160 — what the sub-row reads; Chrome keeps no private window on disk, so none is ever read.
     static let importTabGroupsMeta = "Group names, colours, tab titles and links"
     static let importTabGroupsIdle = "Tick to bring them in. Never private windows"
@@ -161,7 +161,7 @@ extension Copy {
     static func agentsFirstCall(_ agent: String) -> String { "\(agent) just called me. It works." }
 
     /// Sources.
-    static let sourcesSubline = "Tick what I may read. I read nothing before you tick."
+    static let sourcesSubline = "Tick what I may read."
     static let sourcesDropFile = "Drop a file"
     static let sourcesHowToExport = "How to get an export"
     static let sourcesOn = "On"
