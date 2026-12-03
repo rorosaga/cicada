@@ -149,6 +149,9 @@ class Item:
     date: str | None = None
     #: An earlier import already brought this fact (:data:`ITEMS_KEY`); it is left out of the episode.
     known: bool = False
+    #: The same fact stood earlier in this answer: left out like a known one, but never "already in your memory"
+    #: (the 2026-12-03 rehearsal showed "4 already in your memory" on an empty memory).
+    repeated: bool = False
 
     @property
     def key(self) -> str:
@@ -302,11 +305,13 @@ def known_items(memory_path: Path) -> set[str]:
 
 def mark_known(parsed: Parsed, memory_path: Path) -> Parsed:
     """Mark facts an earlier import brought, and the person and project sections whose exact name a page holds."""
-    seen = known_items(memory_path)
+    earlier = known_items(memory_path)
+    in_answer: set[str] = set()
     for section in parsed.sections:
         for item in section.items:
-            item.known = item.key in seen
-            seen.add(item.key)   # the same fact twice in one answer is added once
+            item.repeated = item.key in in_answer   # the same fact twice in one answer is added once
+            item.known = item.repeated or item.key in earlier
+            in_answer.add(item.key)
     named = [s for s in parsed.sections if s.kind in ("person", "project")]
     names = id_utils.build_name_index(memory_path / "entities") if named else {}
     for section in named:
@@ -321,6 +326,8 @@ class Counts:
     facts: int = 0
     new: int = 0
     known: int = 0
+    #: Facts the answer itself repeats, added once; not counted in ``known``.
+    repeated: int = 0
     inferred: int = 0
     people: int = 0
     projects: int = 0
@@ -333,7 +340,8 @@ def counts(parsed: Parsed) -> Counts:
         fresh = [i for i in section.items if not i.known]
         out.facts += len(section.items)
         out.new += len(fresh)
-        out.known += len(section.items) - len(fresh)
+        out.repeated += sum(1 for i in section.items if i.repeated)
+        out.known += sum(1 for i in section.items if i.known and not i.repeated)
         out.inferred += sum(1 for i in fresh if i.basis == "inferred")
         if fresh:
             if section.kind == "person":

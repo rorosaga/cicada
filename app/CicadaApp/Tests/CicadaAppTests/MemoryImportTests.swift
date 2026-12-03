@@ -84,9 +84,11 @@ final class MemoryImportTests: XCTestCase {
         XCTAssertEqual(api.added.first?.2, false)
         guard case .added(let added) = model.phase else { return XCTFail("added") }
         XCTAssertEqual(added.facts, 2)
+        XCTAssertEqual(model.addedEpisodes, ["ep_2026-12-01_001"], "onboarding's Done counts it as brought in")
         await model.undo()
         XCTAssertEqual(api.undone, ["ep_2026-12-01_001"])
         XCTAssertEqual(model.phase, .undone(read: false))
+        XCTAssertTrue(model.addedEpisodes.isEmpty, "taken back, it is no longer brought in")
     }
 
     func testTheHeadlineSaysWhatIsNewOnce() {

@@ -56,6 +56,7 @@ class MemoryImportCounts(BaseModel):
     facts: int
     new: int
     known: int
+    repeated: int = 0
     inferred: int
     people: int
     projects: int

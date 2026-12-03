@@ -133,6 +133,10 @@ final class MemoryImportModel {
         didSet { if case .failed = phase { phase = .steps } }
     }
     private(set) var phase: Phase = .steps
+    /// Every import this model added and did not take back, across app switches (the phase resets on each): what
+    /// onboarding's Done counts as brought in, so it offers the first read (2026-12-03 rehearsal: two imports, and Done
+    /// still said "tonight").
+    private(set) var addedEpisodes: Set<String> = []
     var includeGuesses = true
 
     init(api: MemoryImportAPI = APIClient.shared) {
@@ -213,8 +217,10 @@ final class MemoryImportModel {
         guard let selected, case .preview(let preview) = phase else { return }
         phase = .adding(preview)
         do {
-            phase = .added(try await api.addMemoryImport(provider: selected.id, answer: answer,
-                                                         includeInferred: includeGuesses))
+            let added = try await api.addMemoryImport(provider: selected.id, answer: answer,
+                                                      includeInferred: includeGuesses)
+            if let id = added.episodeId { addedEpisodes.insert(id) }
+            phase = .added(added)
         } catch {
             phase = .failed(Copy.MemoryImport.couldNotAdd)
         }
@@ -224,6 +230,7 @@ final class MemoryImportModel {
         guard case .added(let added) = phase, let id = added.episodeId else { return }
         do {
             let undone = try await api.undoMemoryImport(episodeId: id)
+            addedEpisodes.remove(id)
             phase = .undone(read: undone.was == "read")
         } catch {
             phase = .failed(Copy.MemoryImport.couldNotUndo)
