@@ -51,7 +51,7 @@ final class SourcesDefaultsCalendarTests: XCTestCase {
         XCTAssertTrue(view.contains("consented: readingConsented)) { skip() }"),
                       "the foot's Skip goes through skip(), never advance()")
         let start = try XCTUnwrap(view.range(of: "private func skip() {"))
-        let body = String(view[start.upperBound...].prefix(400))
+        let body = String(view[start.upperBound...].prefix(700))
         let end = body.range(of: "\n    }")?.lowerBound ?? body.endIndex
         let skipBody = String(body[..<end])
         XCTAssertFalse(skipBody.contains("saveLists"), "Skip never sends the step's answer")

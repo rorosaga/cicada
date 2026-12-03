@@ -13,20 +13,40 @@ import SwiftUI
 /// It replaced the seven-step flow (Import, Agents, Skills, Who reads, Keep it running); `init(stored:)` maps every
 /// name either flow could have stored, so a person who quit mid-way on any build resumes on the nearest step.
 enum OnboardingPage: Int, CaseIterable, Comparable {
-    case welcome, intelligence, agents, permissions, sources, memory, savedLists, menuBar, done
+    // D2 (owner 2026-12-03, onboarding UX review): six steps, not nine. Permissions joined Sources as *Your Mac* (one
+    // page: what Cicada may read, then what macOS asks); Meet your bookworm's one line moved to Done's worm; Saved lists
+    // shows only once an agent is connected on this Mac, the one thing that reads them (`shown`).
+    case welcome, intelligence, agents, sources, memory, savedLists, done
 
-    static let stepCount = allCases.count
     static func < (a: OnboardingPage, b: OnboardingPage) -> Bool { a.rawValue < b.rawValue }
 
-    var step: Int { rawValue + 1 }
-    var next: OnboardingPage? { OnboardingPage(rawValue: rawValue + 1) }
-    var previous: OnboardingPage? { OnboardingPage(rawValue: rawValue - 1) }
-    /// Welcome and Done are the room over a card, and *Meet your bookworm* the big menu-bar worm over a card; the
-    /// working steps are the split frame, the room in its pane.
-    var isSplit: Bool { self != .welcome && self != .done && self != .menuBar }
-    /// The working steps carry a visible Skip (design-refs pattern 12): nothing on them is required. The worm's step
-    /// too — skipping it still puts the worm in the menu bar, without the flight.
-    var skippable: Bool { isSplit || self == .menuBar }
+    /// The steps this person walks, in order: Saved lists only with a local agent connected (it reads nothing until
+    /// one is, so the step would be an offer of nothing).
+    static func shown(agentConnected: Bool) -> [OnboardingPage] {
+        allCases.filter { $0 != .savedLists || agentConnected }
+    }
+
+    /// The step count the counter says: 6, or 7 with Saved lists.
+    static func stepCount(agentConnected: Bool) -> Int { shown(agentConnected: agentConnected).count }
+
+    /// This page's number among the shown steps (1-based).
+    func step(agentConnected: Bool) -> Int {
+        (Self.shown(agentConnected: agentConnected).firstIndex(of: self) ?? rawValue) + 1
+    }
+
+    func next(agentConnected: Bool) -> OnboardingPage? {
+        Self.shown(agentConnected: agentConnected).first { $0 > self }
+    }
+
+    func previous(agentConnected: Bool) -> OnboardingPage? {
+        Self.shown(agentConnected: agentConnected).last { $0 < self }
+    }
+
+    /// Welcome and Done are the room (or Done's worm) over a card; the working steps are the split frame, the room in
+    /// its pane.
+    var isSplit: Bool { self != .welcome && self != .done }
+    /// The working steps carry a visible Skip (design-refs pattern 12): nothing on them is required.
+    var skippable: Bool { isSplit }
 
     /// The name a step is stored under (`OnboardingState.savedStep`) — a word, never the raw value, so a reorder
     /// never moves a stored step.
@@ -35,29 +55,26 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
         case .welcome: "welcome"
         case .intelligence: "intelligence"
         case .agents: "agents"
-        case .permissions: "permissions"
         case .sources: "sources"
         case .memory: "memory"
         case .savedLists: "savedLists"
-        case .menuBar: "menuBar"
         case .done: "done"
         }
     }
 
     /// Hyrum mode B: every step name a build could have stored, mapped to the step that now holds its job. The
     /// seven-step flow's Import became Sources, Who reads became Intelligence, and Skills and Keep it running (gone
-    /// from onboarding; both live on in the Skills page and Settings → General) land on the step after them.
+    /// from onboarding; both live on in the Skills page and Settings → General) land on the step after them. D2: the
+    /// nine-step flow's Permissions is now part of Your Mac (`sources`), and Meet your bookworm lands on Done.
     init?(stored: String) {
         switch stored {
         case "welcome": self = .welcome
         case "intelligence", "whoReads": self = .intelligence
         case "agents": self = .agents
-        case "permissions": self = .permissions
-        case "sources", "import", "skills": self = .sources
+        case "sources", "import", "skills", "permissions": self = .sources
         case "memory": self = .memory
         case "savedLists": self = .savedLists
-        case "menuBar": self = .menuBar
-        case "done", "ready", "keepRunning": self = .done
+        case "done", "ready", "keepRunning", "menuBar": self = .done
         default: return nil
         }
     }
@@ -67,10 +84,8 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
     var roomMood: BookwormState {
         switch self {
         case .welcome: .awake
-        case .intelligence, .permissions, .sources, .memory, .savedLists: .reading
+        case .intelligence, .sources, .memory, .savedLists: .reading
         case .agents, .done: .happy
-        // No room on this step — the menu-bar worm itself is the picture; its mood is the illustration's.
-        case .menuBar: .happy
         }
     }
 }

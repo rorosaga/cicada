@@ -42,7 +42,8 @@ extension Copy {
     static let importTabGroupsIdle = "Tick to bring them in. Never private windows"
 
     // MARK: F-02 (Task 4)
-    static let importTitle = "Bring in what you have"
+    /// D2 (owner 2026-12-03): one page for what Cicada may read on this Mac and what macOS asks for it.
+    static let importTitle = "Your Mac"
     static let importTickHelp = "Tick to bring it in now"
     static let importUntickHelp = "Untick to stop keeping up. What came in stays."
     static let importDoneOnce = "Brought in. Sync again any time in \(settings) → \(integrations)."
@@ -91,7 +92,7 @@ extension Copy {
     static let onboardingContinue = "Continue"
     static let onboardingBack = "Back"
     static let onboardingOpenCicada = "Open Cicada"
-    static func onboardingStepOf(_ n: Int) -> String { "Step \(n) of \(OnboardingPage.stepCount)" }
+    static func onboardingStepOf(_ n: Int, of total: Int) -> String { "Step \(n) of \(total)" }
     static func onboardingComingIn(_ k: Int, locale: Locale = .autoupdatingCurrent) -> String {
         "\(UsageFormat.count(k, locale: locale)) still coming in"
     }
@@ -236,7 +237,7 @@ extension Copy {
          seeHowTitle, seeHowReplay, seeHowDone, seeHowClaudePath,
          seeHowChatGPTPath, seeHowGeminiPath, seeHowOpenPage("ChatGPT"), seeHowSteps(11), seeHowStepOf(11, 11),
          seeHowWhere(host: "takeout.google.com", path: seeHowGeminiPath), onboardingContinue, onboardingBack,
-         onboardingOpenCicada, onboardingStepOf(6), onboardingComingIn(4), welcomeTryTheDemo, readyTitle, onboardingSkip, intelTitle,
+         onboardingOpenCicada, onboardingStepOf(6, of: 6), onboardingComingIn(4), welcomeTryTheDemo, readyTitle, onboardingSkip, intelTitle,
          intelSubline, intelUsing("Claude plan"), intelRuns("Claude Code"), intelUseKey, intelUsePlan, intelMoreKeys, intelMoreKeysWhere, intelNothing, agentsTitle, agentsSubline,
          agentsConnect, agentsRun, agentsShowCommands, agentsDone, agentsNoneFound, agentsAnother, agentsPersonal,
          agentsPersonalNames, sourcesSubline, sourcesDropFile, sourcesHowToExport, sourcesOn,

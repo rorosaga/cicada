@@ -39,6 +39,11 @@ struct DonePage: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isImage)
                 .accessibilityLabel(Copy.MeetWorm.imageLabel)
+            // D2 (owner 2026-12-03): Meet your bookworm is no longer a step; its one line is the worm's here.
+            Text(Copy.MeetWorm.doneLine)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .multilineTextAlignment(.center)
             card
         }
     }
