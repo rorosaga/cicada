@@ -231,6 +231,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   the owner), 0 unreachable; every bundled PNG is 256 px except Instinct (64) and Warp (196), which their vendors still
   serve no larger, and a 256 px raster is ≥ 4.9× the 52 px the tile draws on Retina, so nothing was re-cut at 512.
 
+Why d3-force in a `WKWebView`: the best graph-visualization ecosystem, and sufficient at personal scale.
 **Ruling (G109, 2026-09-02) — d3-force stays.** Evaluated against sigma.js/ForceAtlas2, Pixi,
 cosmos, ngraph and d3-force-3d at ~1,900 nodes: the two G109 symptoms were three local bugs in how
 `graph.js` drove d3-force, not a library problem. The only flip trigger is an in-app p95 frame time
@@ -1776,6 +1777,31 @@ installed app's icon, else the bundled logo, else nothing — never a stand-in g
 is stored under (`SavedBookmarkLookup.origin(forChannel:)`), so a later trigger for another source (G221: X,
 Instagram, …) draws its own mark with no new wiring. It reads no `Store` (the notch's hosting view carries none).
 Test: `SaveWhyTests.testTheNotchShowsTheSourcesOwnMarkOrNothing`.
+
+**Chat text from the window (ruling 96, owner 2026-12-03, widens G221; G255).** The one Accessibility read of words
+the person did not click: the transcript of an AI chat, read where it is shown, so a chat the vendor gives no hook for
+is captured live, with no model in between. **Only these:** the Claude app (`com.anthropic.claudefordesktop`), the
+ChatGPT app (`com.openai.codex`), and claude.ai, chatgpt.com and gemini.google.com in a browser's active tab; never
+another app, site or window, and never a private or incognito window. One table holds the bundle ids and hosts, and a
+lint test keeps the reader to it. Opt-in: a source row with one Connect (asks for Accessibility when it is missing) and
+its own off switch. Read-only: never a click, a key or a value set in the chat app beyond the `AXManualAccessibility`
+flag every Chromium read here sets.
+
+*What the tree gives (measured on the Claude app, 2026-12-03, read-only, counts only).* The window's web area names the
+conversation (`claude.ai/epitaxy/session_…`, steady across a minute). The transcript is one container of rows in
+reading order: the person's turns are bubbles carrying the user-message background class, Claude's are message rows,
+its work steps are status-line rows (skipped), and the finished last reply carries the action bar. No message ids are
+exposed (DOM ids are React `useId` values). The thread is windowed: about 35 to 43 rows are in the tree at a time, so
+what is read is what is rendered, live turns as they arrive; older history is the one-time export's (ruling 58). A
+minimised or hidden window's tree is frozen until it shows again (proved on a scratch Chromium); a background window
+updates live. Change notifications are sparse (no value-changed events while a reply streams), so a read is triggered
+by the ones that come and by a slow poll while a chat window is visible. A full read costs the chat app under 40 ms.
+
+*Where the words go.* The app posts each turn to `/capture/turn` (`turn_capture`, harness `claude-app`): one episode
+per conversation, cleaned and scrubbed like a transcript, keyed turn ids so a re-render, scroll or reopen adds nothing
+and a regenerated reply replaces the one it regenerates. The person's bubble is their own words (`capture: window`;
+read verbatim, no model in between, so it is heard, not relayed); a reply is the assistant's (`external:<app>`). An
+export the person imports later upgrades the episode in place (`episode_staging`).
 
 **A save inside a site, noticed from the control the person clicked (G221 option B, ruling 77, 2026-11-23; owner: "if
 accessibility solves all this, it should be the one we implement, but also important to have it work on different

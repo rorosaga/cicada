@@ -319,6 +319,8 @@ person's *Suggest what to move*). The first cut took 3.0 s cold, 2.3 s of it imp
 byte-identical.
 
 ### Decay classes (G66)
+Why a class and not a bare per-writer rate: a hardcoded float was invisible to the agent, fixed for the person, and
+decayed bookmarks that never become less true (moved here from CLAUDE.md's decisions table, 2026-12-03).
 One resolver, `api/services/decay_policy.py`. `resolve(fm)` returns `(class, rate)`: an explicit
 `decay_class:` wins; otherwise inferred from `type` (`media` → evergreen, `skill` → durable, else
 active) so legacy pages keep working. An explicit numeric `decay_rate:` still wins for the three
