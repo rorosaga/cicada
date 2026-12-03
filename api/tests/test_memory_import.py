@@ -144,6 +144,18 @@ def test_a_number_in_an_imported_memory_is_redacted_like_a_chats(tmp_path):
     assert again.facts == 0 and len(_imports(bank)) == 1   # the same answer again is still known
 
 
+def test_a_dated_range_is_read_as_a_start_and_an_end_and_kept_as_written():
+    """Owner 2026-12-03: Gemini dates a line by a range, "(2025-12 to 2026-03)"; the range left the text undated."""
+    parsed = memory_import.parse("## profile: Pat\n- [stated] Studies data science (2025-12 to 2026-03)\n"
+                                 "- [stated] Works at Acme Example (2024 – present)\n- [stated] Bakes (2026-01)\n")
+    a, b, c = parsed.sections[0].items
+    assert (a.text, a.date, a.until) == ("Studies data science", "2025-12", "2026-03")
+    assert (b.text, b.date, b.until) == ("Works at Acme Example", "2024", "present")
+    assert (c.date, c.until) == ("2026-01", None)
+    body, _keys = memory_import.render(memory_import.PROVIDERS["gemini"], parsed, on="2026-12-03")
+    assert "- [stated] Studies data science (2025-12 to 2026-03)" in body and "(2026-01)" in body
+
+
 def test_pasting_again_adds_only_what_is_new(tmp_path):
     bank = _bank(tmp_path)
     p = memory_import.PROVIDERS["claude"]

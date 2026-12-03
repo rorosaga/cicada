@@ -147,6 +147,8 @@ class Item:
     text: str
     basis: str = "unmarked"
     date: str | None = None
+    #: The end of a stated range, "(2025-12 to 2026-03)" (Gemini's habit; owner 2026-12-03), or ``present``.
+    until: str | None = None
     #: An earlier import already brought this fact (:data:`ITEMS_KEY`); it is left out of the episode.
     known: bool = False
     #: The same fact stood earlier in this answer: left out like a known one, but never "already in your memory"
@@ -185,8 +187,12 @@ _HEADER = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
 _BOLD_HEADER = re.compile(r"^\s*\*\*(.+?)\*\*\s*:?\s*$")
 _BULLET = re.compile(r"^\s*(?:[-*•–]|\d{1,3}[.)])\s+(.*)$")
 _BASIS = re.compile(r"^\[\s*([A-Za-z ]+?)\s*\]\s*:?\s*")
-_DATE = re.compile(r"\s*[(\[]\s*(?:date\s*:?\s*|saved\s*:?\s*|as of\s+)?(\d{4}(?:-\d{2}(?:-\d{2})?)?)\s*[)\]]\s*\.?\s*$",
-                   re.IGNORECASE)
+_DAY = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
+#: A trailing date, or a range of two ("(2025-12 to 2026-03)", "(2024 – present)"): the start is the item's date.
+_DATE = re.compile(
+    r"\s*[(\[]\s*(?:date\s*:?\s*|saved\s*:?\s*|as of\s+)?(" + _DAY + r")"
+    r"(?:(?:\s*(?:to|until|through|\u2013|\u2014)\s*|\s+-\s+)(" + _DAY + r"|present|now|today))?\s*[)\]]\s*\.?\s*$",
+    re.IGNORECASE)
 _LEAD_DATE = re.compile(r"^\[?(\d{4}-\d{2}(?:-\d{2})?)\]?\s*[-–:]\s+")
 _MORE = re.compile(r"^\s*#{1,6}\s*more\s*:", re.IGNORECASE)
 
@@ -212,10 +218,10 @@ def _item(line: str) -> Item | None:
     if m and m.group(1).strip().lower() in _BASIS_ALIASES:
         basis = _BASIS_ALIASES[m.group(1).strip().lower()]
         text = text[m.end():]
-    date = None
+    date = until = None
     d = _DATE.search(text)
     if d:
-        date, text = d.group(1), text[:d.start()]
+        date, until, text = d.group(1), (d.group(2) or "").lower() or None, text[:d.start()]
     else:
         lead = _LEAD_DATE.match(text)
         if lead:
@@ -223,7 +229,7 @@ def _item(line: str) -> Item | None:
     text = text.strip().rstrip(";").strip()
     if not text:
         return None
-    return Item(text=text[:MAX_ITEM_CHARS], basis=basis, date=date)
+    return Item(text=text[:MAX_ITEM_CHARS], basis=basis, date=date, until=until)
 
 
 def _inside_fences(lines: list[str]) -> list[str]:
@@ -366,7 +372,7 @@ def render(p: Provider, parsed: Parsed, *, on: str, include_inferred: bool = Tru
             continue
         lines += ["", f"## {section.kind}: {section.title}"]
         for item in fresh:
-            lines.append(f"- [{item.basis}] {item.text}" + (f" ({item.date})" if item.date else ""))
+            lines.append(f"- [{item.basis}] {item.text}" + (f" ({item.date}{f' to {item.until}' if item.until else ''})" if item.date else ""))
             keys.append(item.key)
     return "\n".join(lines), keys
 

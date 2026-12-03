@@ -9,6 +9,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| owner 2026-12-03 | An imported memory's dates reach its claims: a dated range "(2025-12 to 2026-03)" parses, a month-only start or end reads as its first or last day, and a past job with a stated end is history dated that day, not the import's (finding 4) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | A person or project section of a memory pasted from another AI app makes a page, quiet until the person mentions it (D1) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | A memory pasted from another AI app scrubs phone numbers the way a chat does (its own `ai-memory` writer), so recall never serves one in clear (D2) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | Onboarding's saved-lists step starts unticked (D4); a yes from an earlier run keeps its lists | PR | this PR | 2026-12-03 |

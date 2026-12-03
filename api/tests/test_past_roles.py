@@ -146,6 +146,27 @@ def test_a_stated_start_dates_the_belief_and_a_past_tense_keeps_the_day_it_was_s
     assert by_target["initech-example"].valid_from == "2026-05-20", "nothing relative is stored"
 
 
+def test_a_past_tense_with_a_stated_end_is_history_dated_that_day_and_a_month_reads_as_its_days(tmp_path):
+    """Owner 2026-12-03 (onboarding rehearsal, finding 4): an imported "interned at Alpha from June 2025 to August 2025"
+    was kept as history dated the day of the import. A stated end dates a past tense as it dates an ending, and an
+    imported memory's month-only period is its first and last day."""
+    memory = _bank(tmp_path)
+    ep = "ep_2026-12-03_001"
+    rels = [{"source": "Bob Example", "target": "Acme Example", "label": "worked at", "ends": "2025-08"},
+            {"source": "Bob Example", "target": "Initech Example", "label": "left", "ends": "2024-02"},
+            {"source": "Bob Example", "target": "Globex Example", "label": "works at", "starts": "2026-01"},
+            {"source": "Bob Example", "target": "Uni Example", "label": "worked at", "ends": "2025-13"}]
+    claims = entity_extractor.entities_to_claims(
+        [{"episode_id": ep, "origin": "ai-memory",
+          "relationships": [{**r, "source_episode": ep, "source_episode_timestamp": "2026-12-03T10:00:00"}
+                            for r in rels]}], memory)
+    by_target = {c.object: c for c in claims}
+    assert by_target["acme-example"].valid_from == "2025-08-31", "a past tense dated the last day of the month it ended"
+    assert by_target["initech-example"].valid_from == "2024-02-29"
+    assert by_target["globex-example"].valid_from == "2026-01-01", "a month's start is its first day"
+    assert by_target["uni-example"].valid_from == "2026-12-03", "no such month: dated when it was said"
+
+
 # --- Stage 3 ------------------------------------------------------------------------------------------------------
 
 
