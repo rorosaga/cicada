@@ -81,7 +81,10 @@ final class SleepAtRestTests: XCTestCase {
             // inside the button's frame and its centre reads up to half that to the right. The words are exact.
             XCTAssertEqual(band.center, SleepLayout.contentWidth / 2, accuracy: index == 2 ? 9 : 3, "band \(index)")
         }
-        XCTAssertGreaterThanOrEqual(bands[2].bottom - bands[2].top, 26, "the controls are one row of buttons")
+        // D5 (owner 2026-12-03): the row's neutral buttons are system `.bordered` at the regular control size, a
+        // 24 pt frame whose ink is about 23 pt; a second row of them would pass 40.
+        XCTAssertGreaterThanOrEqual(bands[2].bottom - bands[2].top, 20, "the controls are a row of buttons")
+        XCTAssertLessThan(bands[2].bottom - bands[2].top, 40, "the controls are one row of buttons")
     }
 
     /// Rows of ink (in points) in a render through `NSHostingView`, against the page ground.

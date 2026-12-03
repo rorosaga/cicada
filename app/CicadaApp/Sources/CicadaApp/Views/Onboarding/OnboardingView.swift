@@ -288,8 +288,9 @@ struct OnboardingView: View {
                                                                     consented: readingConsented)) { skip() }
             }
             if page == .memory, memoryModel.holdsPrimary {
-                // Owner 2026-12-01: one primary per screen — the memory flow's own step button holds it meanwhile.
-                OnboardingLink(title: Copy.onboardingContinue) { advance(.pointer) }
+                // Owner 2026-12-01: one primary per screen — the memory flow's own step button holds it meanwhile. Still a
+                // button, never words that look like Skip (D5, owner 2026-12-03).
+                OnboardingOutlinedButton(title: Copy.onboardingContinue) { advance(.pointer) }
             } else {
                 PrimaryActionButton(title: page == .savedLists ? SavedListsStepModel.primaryTitle(savedTicks)
                                                                : Copy.onboardingContinue, large: true) { advance(.pointer) }

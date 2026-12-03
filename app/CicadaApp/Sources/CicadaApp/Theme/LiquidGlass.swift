@@ -55,23 +55,9 @@ enum LiquidGlass {
     /// `PrimaryActionInk`.
     static func primaryInkIsOnAccent(_ state: ControlActiveState) -> Bool { state == .key }
 
-    /// Track I T4 (R-IA16): whether the meadow pill draws system glass (macOS 26,
-    /// transparency allowed) or our opaque capsule.
-    static func meadowPillUsesGlass(reduceTransparency: Bool) -> Bool {
-        #if canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26, *) { return !reduceTransparency }
-        return false
-        #else
-        return false
-        #endif
-    }
-
-    /// On our capsule we draw the meadow plate, so `onMeadow` always reads; on
-    /// glass the plate goes when the window is not key — the rule
-    /// `PrimaryActionInk` measured for the accent plate (1.4:1 otherwise).
-    static func meadowInkIsOnMeadow(_ state: ControlActiveState, usesGlass: Bool) -> Bool {
-        !usesGlass || state == .key
-    }
+    /// The meadow pill is a system `.borderedProminent` (D5): its plate goes in a window that is not key, as the
+    /// accent one does, so `onMeadow` only while the window is key.
+    static func meadowInkIsOnMeadow(_ state: ControlActiveState) -> Bool { state == .key }
 }
 
 private struct LiquidGlassModifier<S: Shape>: ViewModifier {
@@ -137,16 +123,16 @@ struct LiquidGlassGroup<Content: View>: View {
     }
 }
 
-/// The page's one prominent action (plan R-M18): `.glassProminent` on 26,
-/// `.borderedProminent` before, accent-tinted, label through
-/// `primaryActionInk()`.
+/// The page's one prominent action (plan R-M18): the system `.borderedProminent`, accent-tinted, label through
+/// `primaryActionInk()`. Content never wears glass (D5, owner 2026-12-03: system buttons app-wide; glass stays chrome).
 struct PrimaryActionButton: View {
     let title: String
     var systemImage: String? = nil
     /// Hover and, for a reader with no pointer, the accessibility help; none when nil or when it only says the title.
     var help: String? = nil
-    /// Onboarding's one filled action (ROR-118 round 3): the large control size and a minimum width, so the way
-    /// forward is the heaviest thing on the screen. Left false, every other caller is unchanged.
+    /// Onboarding's one filled action (ROR-118 round 3): the large control size and a minimum width, so the way forward
+    /// is the heaviest thing on the screen. (`.extraLarge` lays out 36 pt but the system still draws a 28 pt plate.)
+    /// Left false, every other caller is the regular size.
     var large = false
     let action: () -> Void
 
@@ -156,52 +142,20 @@ struct PrimaryActionButton: View {
             Group {
                 if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
             }
-            // The glass style ignores the control size, so the large action is sized in its own label: 17 pt words,
-            // 14 pt over and under, 128 pt at least.
-            .font(large ? CicadaTheme.font(size: 17, weight: .medium) : nil)
-            .padding(.vertical, large ? CicadaTheme.scaled(5) : 0)
-            .padding(.horizontal, large ? CicadaTheme.scaled(10) : 0)
-            .frame(minWidth: large ? CicadaTheme.scaled(128) : nil)
+            .frame(minWidth: large ? CicadaTheme.scaled(96) : nil)
             .primaryActionInk()
         }
         .primaryActionStyle()
+        .controlSize(large ? .large : .regular)
         if let help = Tooltip.extra(help, label: title) { button.help(help) } else { button }
     }
 }
 
-/// The owner's "muted green pill" (design §7, D-4): `.glassProminent` tinted
-/// `meadow` on macOS 26, an opaque meadow capsule before — and on 26 under Reduce
-/// Transparency. Here, not in `MeadowPill.swift`, because `.glassProminent` lives
-/// in this file only (`LiquidGlassLintTests`).
+/// The owner's "muted green pill" (design §7, D-4), as a system control (D5, owner 2026-12-03): `.borderedProminent`
+/// tinted `meadow`. The colour is the owner's; the shape, press and disabled look are the system's.
 private struct MeadowPillStyleModifier: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
     func body(content: Content) -> some View {
-        #if canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26, *), LiquidGlass.meadowPillUsesGlass(reduceTransparency: reduceTransparency) {
-            content.buttonStyle(.glassProminent).tint(CicadaTheme.meadow)
-        } else {
-            content.buttonStyle(MeadowCapsuleButtonStyle())
-        }
-        #else
-        content.buttonStyle(MeadowCapsuleButtonStyle())
-        #endif
-    }
-}
-
-/// The opaque capsule: meadow fill, a 0.97 press (`CicadaPlainButtonStyle`'s dip).
-struct MeadowCapsuleButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, CicadaTheme.spacingLG)
-            .padding(.vertical, CicadaTheme.spacingSM)
-            .background(Capsule().fill(CicadaTheme.meadow.opacity(isEnabled ? 1 : 0.45)))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(CicadaMotion.press(reduceMotion: reduceMotion), value: configuration.isPressed)
+        content.buttonStyle(.borderedProminent).tint(CicadaTheme.meadow)
     }
 }
 
@@ -238,9 +192,6 @@ struct ChromeToolbarItem<Content: View>: ToolbarContent {
 /// time the person switched apps, or had Settings in front, which is exactly
 /// what this link opens. Forcing `controlActiveState = .key` brought the
 /// accent plate back, which pins the cause on the window's active state.
-/// Whether `.glassProminent` on 26 does the same is unverified (glass does
-/// not render in `cacheDisplay`); the rule is applied there too and the
-/// live check covers it.
 private struct PrimaryActionInk: ViewModifier {
     @Environment(\.controlActiveState) private var activeState
 
@@ -261,18 +212,6 @@ extension View {
     /// uses `primaryActionInk()`, never a bare `onAccent`.
     @ViewBuilder
     func primaryActionStyle() -> some View {
-        #if canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26, *) {
-            buttonStyle(.glassProminent).tint(CicadaTheme.accent)
-        } else {
-            borderedPrimaryAction()
-        }
-        #else
-        borderedPrimaryAction()
-        #endif
-    }
-
-    private func borderedPrimaryAction() -> some View {
         buttonStyle(.borderedProminent).tint(CicadaTheme.accent)
     }
 

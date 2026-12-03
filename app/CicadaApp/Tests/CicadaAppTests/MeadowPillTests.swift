@@ -2,22 +2,19 @@ import SwiftUI   // `ControlActiveState`
 import XCTest
 @testable import CicadaApp
 
-/// Track I T4 (R-IA16) — the one meadow pill. On the opaque capsule we draw the
-/// plate, so the ink is always `onMeadow`; on 26's glass the key-window rule
-/// `PrimaryActionInk` learned applies (a non-key window drops the plate).
+/// Track I T4 (R-IA16), D5 (owner 2026-12-03) — the one meadow pill is a system `.borderedProminent` tinted meadow.
+/// Its plate goes in a window that is not key (as the accent one does), so its ink is `onMeadow` only while key.
 final class MeadowPillTests: XCTestCase {
-    func testTheCapsuleAlwaysCarriesMeadowInk() {
-        for state in [ControlActiveState.key, .active, .inactive] {
-            XCTAssertTrue(LiquidGlass.meadowInkIsOnMeadow(state, usesGlass: false))
-        }
+    func testMeadowInkOnlyInAKeyWindow() {
+        XCTAssertTrue(LiquidGlass.meadowInkIsOnMeadow(.key))
+        XCTAssertFalse(LiquidGlass.meadowInkIsOnMeadow(.inactive))
+        XCTAssertFalse(LiquidGlass.meadowInkIsOnMeadow(.active))
     }
 
-    func testGlassUsesMeadowInkOnlyInAKeyWindow() {
-        XCTAssertTrue(LiquidGlass.meadowInkIsOnMeadow(.key, usesGlass: true))
-        XCTAssertFalse(LiquidGlass.meadowInkIsOnMeadow(.inactive, usesGlass: true))
-    }
-
-    func testReduceTransparencyNeverDrawsGlass() {
-        XCTAssertFalse(LiquidGlass.meadowPillUsesGlass(reduceTransparency: true))
+    func testThePillIsTheSystemProminentButton() throws {
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Theme/LiquidGlass.swift") })
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("content.buttonStyle(.borderedProminent).tint(CicadaTheme.meadow)"))
+        XCTAssertFalse(text.contains("MeadowCapsuleButtonStyle"), "D5: no hand-drawn capsule")
     }
 }
