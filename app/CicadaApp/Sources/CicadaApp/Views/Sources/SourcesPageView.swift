@@ -471,7 +471,13 @@ struct SourcesPageView: View {
                 },
                 startReader: { await starter.start($0) })
             let outcome = await SourceConnect.run(plan, entry: row.id, deps: deps)
-            if case .turnedOn = outcome { await reading.load(); await sourceStreams.refresh() }
+            switch outcome {
+            case .turnedOn: await reading.load(); await sourceStreams.refresh()
+            // A Connect that did not take (macOS refused access, a reader that could not start, a refused write) was
+            // silent here: the button stopped spinning and nothing said why. The source's page says it, with its fix.
+            case .failed: select(.entry(row.id))
+            case .openedPage: break
+            }
         }
     }
 
