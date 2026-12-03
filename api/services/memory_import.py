@@ -395,7 +395,7 @@ def draft(p: Provider, parsed: Parsed, *, now: datetime | None = None,
         source=SOURCE,
         origin=ORIGIN,
         body=body,
-        writer="import",
+        writer=ORIGIN,   # its own writer, so its numbers are scrubbed like a chat's (episode_scrub.PHONE_WRITERS)
         extra={"evidence_kind": "assistant", PROVIDER_KEY: p.id, ITEMS_KEY: keys},
     ), keys
 

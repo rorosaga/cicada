@@ -132,6 +132,18 @@ def test_an_import_is_one_untimed_episode_in_the_providers_words(tmp_path):
     assert not episode_time.counts_as_activity(fm)
 
 
+def test_a_number_in_an_imported_memory_is_redacted_like_a_chats(tmp_path):
+    """Owner 2026-12-03 (D2): recall served a phone number from an import in clear; the import scrubs like a chat."""
+    bank = _bank(tmp_path)
+    answer = "## profile: Verify Person\n- [stated] Their phone number is +1 555 010 1234\n- [stated] Bakes bread\n"
+    added = memory_import.add(bank, memory_import.PROVIDERS["claude"], memory_import.parse(answer), now=NOW)
+    assert added.facts == 2
+    [ep] = _imports(bank)
+    assert "555" not in ep.body and "Their phone number is [redacted]" in ep.body
+    again = memory_import.add(bank, memory_import.PROVIDERS["claude"], memory_import.parse(answer), now=NOW)
+    assert again.facts == 0 and len(_imports(bank)) == 1   # the same answer again is still known
+
+
 def test_pasting_again_adds_only_what_is_new(tmp_path):
     bank = _bank(tmp_path)
     p = memory_import.PROVIDERS["claude"]
