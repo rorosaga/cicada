@@ -671,7 +671,8 @@ struct CicadaApp: App {
     private func startChatFollowOffer() {
         chatFollowOffer.attach(presenter: chatFollowOfferPanel)
         chatFollowOffer.isReady = { [connectSuggest] in
-            connectSuggest.memoryKnown() && connectSuggest.setUp() && !connectSuggest.isDemo()
+            NotchSwitch.isOn(.standard) && connectSuggest.memoryKnown() && connectSuggest.setUp()
+                && !connectSuggest.isDemo()
         }
         chatFollowOffer.notchBusy = { [saveWhy, connectSuggest, connectorFlow] in
             saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing

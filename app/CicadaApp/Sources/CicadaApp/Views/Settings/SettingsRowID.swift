@@ -24,6 +24,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let openAtLogin = SettingsRowID("openAtLogin")
     // General → Startup → Show in menu bar (round-4 decision 6, R-HO16)
     static let showInMenuBar = SettingsRowID("showInMenuBar")
+    // General → Startup → Notch panels (owner 2026-12-03): one switch for every panel the notch opens on its own
+    static let notchPanels = SettingsRowID("notchPanels")
     // General → Startup → Suggest connecting apps (G231): the notch's connect suggestion, and its No list
     static let connectSuggest = SettingsRowID("connectSuggest")
     static let backgroundService = SettingsRowID("backgroundService")

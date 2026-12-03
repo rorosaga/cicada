@@ -44,6 +44,9 @@ extension Copy {
     // MARK: General → In the background (round-4 D3, G143)
     // No price, token or cost words here (the 2026-09-03 ruling, DR-59).
     static let openAtLogin = "Open Cicada at login"
+    /// Owner 2026-12-03 — the one switch for every notch panel (`NotchSwitch`).
+    static let notchPanels = "Show panels in the notch"
+    static let notchPanelsHelp = "Off, nothing opens in the notch by itself."
     /// R-OB18 — the quiet login start, split by the menu-bar switch so the sentence is always true.
     static func loginItemQuiet(menuBarVisible: Bool) -> String {
         menuBarVisible ? "Starts quietly: no window, just the bookworm in the menu bar."

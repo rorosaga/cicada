@@ -130,6 +130,9 @@ struct SaveWhyPrefs {
 
     let defaults: UserDefaults
 
+    /// Settings → General's switch for every notch panel (`NotchSwitch`).
+    var notchOn: Bool { NotchSwitch.isOn(defaults) }
+
     /// Off unless the person turned it on (G191 (7)).
     var enabled: Bool {
         get { defaults.object(forKey: Self.enabledKey) as? Bool ?? false }
