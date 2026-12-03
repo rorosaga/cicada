@@ -89,15 +89,22 @@ struct HomeView: View {
                             // title (DR-17): one line, the mock's words.
                             // ROR-118 round 3 — the worm greets over the headline: the page's one picture, small, on the
                             // window and never behind a word or a figure (DR-13), at rest or at its mood.
-                            HomeGreeter(state: mascotState)
-                                .id(Self.topAnchor)
-                                .padding(.top, CicadaTheme.scaled(HomeLayout.headlineTop(viewportHeight: viewport.size.height)))
-                                .padding(.bottom, CicadaTheme.scaled(HomeLayout.greeterGap))
-                            PageTitle(Copy.homeHeadline, fontSize: HomeLayout.headlineSize)
-                                .multilineTextAlignment(.center)
-                                .accessibilityAddTraits(.isHeader)
-                                .padding(.bottom, CicadaTheme.scaled(HomeLayout.headlineBottom))
+                            // D4 (owner 2026-12-03): while Find or Ask shows results the worm and the headline give
+                            // their room to the results, and the field rises to the room pages' title inset. The field
+                            // keeps its place in the tree (only its siblings above come and go), so its focus holds, and
+                            // the swap is instant like the blocks' (DR-60).
+                            if !showsResults {
+                                HomeGreeter(state: mascotState)
+                                    .id(Self.topAnchor)
+                                    .padding(.top, CicadaTheme.scaled(HomeLayout.headlineTop(viewportHeight: viewport.size.height)))
+                                    .padding(.bottom, CicadaTheme.scaled(HomeLayout.greeterGap))
+                                PageTitle(Copy.homeHeadline, fontSize: HomeLayout.headlineSize)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .padding(.bottom, CicadaTheme.scaled(HomeLayout.headlineBottom))
+                            }
                             fieldColumn(showsResults: showsResults)
+                                .padding(.top, showsResults ? CicadaTheme.scaled(HomeLayout.headlineTop) : 0)
                                 .frame(maxWidth: CicadaTheme.scaled(HomeLayout.fieldWidth))
                             if !showsResults {
                                 // Between the field and the end of the page, and only while the blocks show (R-IB6): the
