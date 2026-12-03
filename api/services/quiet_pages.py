@@ -46,6 +46,8 @@ WATCH_SOURCES = frozenset({"video-watch", "watch-history", "watch-history-month"
 #: save with no page of its own, so it carries no ``media_entity_id``. It is an import all the same — a page only a tab
 #: group named is quiet, and the group is no conversation for the 2+ rule or a person's own words (G245).
 TAB_GROUP_SOURCES = frozenset({"tab-group"})
+#: ``memory_import.SOURCE``: a memory the person pasted from another AI app (spelled here so this module imports nothing).
+MEMORY_IMPORT_SOURCE = "memory_import"
 #: Cicada's own reading, or an agent's on the person's behalf — never the person mentioning anything:
 #: ``check_record.SOURCE``, ``source_refresh.ORIGIN``, ``web_settle.SOURCE``, ``linkedin_people.PROFILE_SOURCE``.
 CHECK_SOURCES = frozenset({"source-check", "source-refresh", "web-check", "profile-read"})
@@ -71,6 +73,8 @@ def episode_kind(fm: dict | None) -> str | None:
     if fm.get(SAVE_KEY):
         return IMPORT
     source = str(fm.get("source") or "")
+    if source == MEMORY_IMPORT_SOURCE:
+        return IMPORT   # owner 2026-12-03 (D1): another AI app's memory makes a page, quiet until the person mentions it
     if source in TAB_GROUP_SOURCES:
         return IMPORT   # a saved group of tabs holds no page link (ruling 80, G245), but it is a save all the same
     if source in WATCH_SOURCES:
