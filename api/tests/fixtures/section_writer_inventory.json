@@ -543,6 +543,12 @@
       "disposition": "uninstrumented_guarded"
     },
     {
+      "function": "upgrade_window",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "append_relayed",
       "method": "write",
       "frontmatter": "fm",

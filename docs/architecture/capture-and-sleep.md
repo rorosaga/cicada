@@ -1893,13 +1893,23 @@ time thing if the person chooses to do this."; widens G221; G255).** In the app'
 plain chat runs as a cloud session, so no plugin hook fires on the Mac (spike, 2026-12-03), and the relay below depends
 on a model choosing to call a tool (G105). Once the person connects the *Claude app* source, the Mac app reads the
 conversation from the window by Accessibility (`app.md`, "Chat text from the window") and posts each turn to
-`/capture/turn` as harness `claude-app`: one episode per conversation (keyed by the session id the window names), cleaned
+`/capture/turn` as harness `claude-desktop` (the relay's own, ruling 57): one episode per conversation (keyed by the session id the window names), cleaned
 like a transcript, keyed turn ids so nothing repeats and a regenerated reply replaces its predecessor. **Whose words:**
 the person's bubble is their own (`capture: window`, read verbatim); a reply is the assistant's. **What it does not
 see:** turns never rendered while the window was visible (a long thread is windowed; a minimised or hidden window is
 frozen), turns said before a conversation was first seen (they are history, not live; the export's), attachments
 beyond their names. While the window reader is on, the local relay below is not offered to the Claude app, so one
 conversation is never kept twice. An export the person imports later upgrades the episode in place (ruling 58).
+**The backend's half (`window_capture`).** The switch is one file, `$CICADA_HOME/chat_window_switch.json`, written only by
+`PUT /sources/chat-window` (`{app, on}`, this Mac only; a device token is refused) and read by every process: while it
+is off `turn_capture` refuses this Mac's `claude-desktop` turns (`window_off`); while it is on
+`relay_capture.local_relay_allowed` answers no to the local server. A window episode records `capture: window` and
+`window: {app, first}` (the match key of the first person turn it holds). `episode_staging.window_for` matches a Claude
+export conversation to it when one of the export's person turns has that key, never one that began after the window
+episode; `upgrade_window` writes the export's body and keeps the window's turns the export lacks after it
+(`window.tail_at`), and later window turns append there as `user:`/`assistant:` (`turn_capture._after_import` with
+`key="window"`). The ruling-58 helpers (`has_relayed_tail`, `append_relayed`, `merge_relayed_tail`) take the record's
+key. Tests: `api/tests/test_window_capture.py`.
 
 **The Claude desktop app, on its local connection (ruling 57, owner 2026-11-04; amends ruling 32 and G105 for hookless apps
 only).** The app has no hook and keeps no chat history on disk for a claude.ai account (measured by counts on 2026-11-04,

@@ -155,6 +155,9 @@ HANDLED_ELSEWHERE = {
        "G218 (2026-10-28): closes or reopens only claims whose evidence is a traces-day digest, which a demo bank "
        "never receives; trace_memory.remove/undo write nothing in a demo bank (test_trace_routes.py)"
        for path in ("remove-from-memory", "remove-from-memory/undo")},
+    ("PUT", "/sources/chat-window"):
+        "ruling 96: a machine-wide switch ($CICADA_HOME/chat_window_switch.json), never a bank; the window's turns "
+        "arrive on /capture/turn, which refuses a demo bank (test_window_capture.py)",
     ("PUT", "/agent-methods"):
         "a machine-wide choice (~/.cicada/agent_methods.json); the skill page beside it is guarded by "
         "demo_guard inside skill_pages.ensure and reports `demo` without writing (test_agent_methods_rest.py)",

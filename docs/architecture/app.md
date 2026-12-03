@@ -1773,7 +1773,7 @@ minimised or hidden window's tree is frozen until it shows again (proved on a sc
 updates live. Change notifications are sparse (no value-changed events while a reply streams), so a read is triggered
 by the ones that come and by a slow poll while a chat window is visible. A full read costs the chat app under 40 ms.
 
-*Where the words go.* The app posts each turn to `/capture/turn` (`turn_capture`, harness `claude-app`): one episode
+*Where the words go.* The app posts each turn to `/capture/turn` (`turn_capture`, harness `claude-desktop`): one episode
 per conversation, cleaned and scrubbed like a transcript, keyed turn ids so a re-render, scroll or reopen adds nothing
 and a regenerated reply replaces the one it regenerates. The person's bubble is their own words (`capture: window`;
 read verbatim, no model in between, so it is heard, not relayed); a reply is the assistant's (`external:<app>`). An

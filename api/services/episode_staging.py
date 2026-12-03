@@ -429,6 +429,47 @@ def relay_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexE
     return near[0] if len(near) == 1 else None
 
 
+#: Ruling 96: an export source -> the app whose window-read episodes it may upgrade (``window_capture.APPS``).
+WINDOW_UPGRADES = {"claude": "claude"}
+
+
+def window_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntry]]:
+    """Window-read episodes not yet upgraded, by ``(app, match key of the first person turn they hold)``."""
+    out: dict[tuple[str, str], list[IndexEntry]] = {}
+    for f in bank_index.files(episodes_dir.parent, episodes_dir.name):
+        fm = f.frontmatter or {}
+        record = fm.get("window")
+        if not isinstance(record, dict) or record.get("upgraded_at") or not record.get("first") or not record.get("app"):
+            continue
+        out.setdefault((str(record["app"]), str(record["first"])), []).append(
+            IndexEntry(path=f.path, id=str(fm.get("id") or f.stem), fm=dict(fm)))
+    return out
+
+
+def window_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexEntry]]) -> IndexEntry | None:
+    """The ONE window-read episode this export conversation is (ruling 96), or ``None``. A window episode starts where
+    the person was first seen talking, often mid-conversation, so its first person turn is matched against every person
+    turn of the export, not only the first; never one that began before the export's conversation did."""
+    app = WINDOW_UPGRADES.get(draft.source)
+    started = _when(normalise_timestamp(draft.timestamp))
+    if app is None or started is None:
+        return None
+    from api.services.transcript_extract import clean_turn
+    from api.services.turn_capture import relay_match_key
+
+    found: list[IndexEntry] = []
+    for turn in draft.turns:
+        if turn.speaker != "user" or not (turn.text or "").strip():
+            continue
+        cleaned, _ = clean_turn("user", turn.text, first=True)
+        key = relay_match_key(cleaned.text if cleaned is not None else None)
+        for e in candidates.get((app, key), []) if key is not None else []:
+            t = _when(e.fm.get("timestamp"))
+            if t is not None and (t - started).total_seconds() >= -RELAY_WINDOW_S and e not in found:
+                found.append(e)
+    return found[0] if len(found) == 1 else None
+
+
 def stored_meta(values: dict) -> dict:
     """Writer frontmatter as it is stored: named secret shapes scrubbed from its strings, keys, paths and ids never
     touched (``episode_scrub.scrub_value``; review of #560). A writer that compares what it would write with what is
@@ -725,22 +766,78 @@ def upgrade_relay(path: Path, draft: EpisodeDraft, body: str, digest: str, stamp
     markdown_parser.write(path, fm, body)
 
 
-def has_relayed_tail(fm: dict | None) -> bool:
-    """Ruling 58: this upgraded episode holds later turns its model relayed after the imported part."""
-    relay = (fm or {}).get("relay")
+@_under_episode_lock
+def upgrade_window(path: Path, draft: EpisodeDraft, body: str, digest: str, stamps: list[dict], at: str) -> str:
+    """Ruling 96: the export's words replace a window-read episode's — same file, id and original timestamp, re-queued.
+    The window's turns the export does not hold (said after it was taken) stay after it, in order, still the person's
+    ``user:`` and the ``assistant:``'s, so nothing read live is lost (ruling 58's tail). Returns the new hash."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    held = [(t.speaker, _turn_key(t.text)) for t in draft.turns if (t.text or "").strip()]
+    at_held = 0
+    kept: list[evidence.TurnSpan] = []
+    for turn in evidence.turns(parsed.body):
+        if not turn.marker:
+            continue
+        speaker = "assistant" if turn.marker in ("assistant", "ai") else "user"
+        words = _turn_key(parsed.body[turn.content_start:turn.end])
+        found = next((i for i in range(at_held, len(held)) if held[i] == (speaker, words)), None)
+        if found is None:
+            kept.append(turn)
+        else:
+            at_held = found + 1
+    out = body
+    all_stamps = list(stamps)
+    for turn in kept:
+        out += "\n"
+        out += parsed.body[turn.start:turn.end]
+    for key in _RELAY_BODY_KEYS:
+        fm.pop(key, None)
+    record = {**(fm.get("window") or {}), "upgraded_at": at, "upgraded_by": draft.source, "imported_hash": digest}
+    if kept:
+        record["tail_at"] = len(body) + 1
+    fm["window"] = record
+    merged = content_hash(out)
+    fm["source"] = draft.source
+    fm["title"] = _title(draft) or fm.get("title", "Untitled")
+    fm["content_hash"] = merged
+    fm["source_id"] = draft.source_id
+    fm["source_updated_at"] = draft.source_updated_at
+    if draft.origin:
+        fm["origin"] = draft.origin
+    _apply_common(fm, draft, all_stamps, body)
+    markdown_parser.write(path, fm, out)
+    return merged
+
+
+def has_relayed_tail(fm: dict | None, key: str = "relay") -> bool:
+    """Ruling 58: this upgraded episode holds later turns after the imported part — relayed by its model (``relay``), or
+    read from its window (``window``, ruling 96)."""
+    relay = (fm or {}).get(key)
     return isinstance(relay, dict) and isinstance(relay.get("tail_at"), int) and bool(relay.get("imported_hash"))
 
 
-def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str, project: str | None = None) -> str:
+#: The records an upgraded episode's later turns are kept under: a relayed chat's, a window-read chat's (ruling 96).
+TAIL_KEYS = ("relay", "window")
+
+
+def tail_key(fm: dict | None) -> str | None:
+    """Which record holds this upgraded episode's later turns, or ``None`` when it has none."""
+    return next((k for k in TAIL_KEYS if has_relayed_tail(fm, k)), None)
+
+
+def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str, project: str | None = None,
+                   key: str = "relay") -> str:
     """Ruling 58 (owner, 2026-11-04): a chat continued after its one-time import keeps its later turns in the same episode,
     after the imported part, whose offsets never move. ``rows`` are ``{marker, speaker, text, ts}``, cleaned and scrubbed
     by the caller. Each person's turn carries its own ``relayed [...]:`` marker, so it reads as the relaying model's words
     (`evidence._marker`) beside the imported part's ``user:`` lines; no episode-wide ``evidence_kind`` could say both. Any
     line that would open a turn is quoted. A revision of itself (``revised``), re-queued, so Sleep reads only what grew
-    (`episode_revision`). The caller holds the episode lock. Returns the new ``content_hash``."""
+    (`episode_revision`). The caller holds the episode lock. Returns the new ``content_hash``. ``key`` ``window``
+    (ruling 96): a window-read chat's later turns, each the person's own ``user:`` or the ``assistant:``'s."""
     fm = dict(fm)
-    relay = dict(fm.get("relay") or {})
-    if not has_relayed_tail(fm):
+    relay = dict(fm.get(key) or {})
+    if not has_relayed_tail(fm, key):
         relay["imported_hash"] = str(fm.get("content_hash") or content_hash(body))     # what is here, a removal included
         relay["tail_at"] = len(body) + 1
     if project:
@@ -754,7 +851,7 @@ def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str
             stamps.append({"offset": len(out), "ts": row["ts"], "speaker": row["speaker"]})
         out += f"{row['marker']}: {evidence.quote_markers(row['text'])}"
     digest = content_hash(out)
-    fm["relay"] = relay
+    fm[key] = relay
     fm["content_hash"] = digest
     fm["last_turn_at"] = at
     if isinstance(fm.get("turn_count"), int):
@@ -772,10 +869,11 @@ def _turn_key(text: str) -> str:
 
 
 def relayed_tail(fm: dict, body: str) -> list[evidence.TurnSpan]:
-    """The later relayed turns of an upgraded episode, with offsets into ``body``."""
-    if not has_relayed_tail(fm):
+    """The later relayed (or window-read) turns of an upgraded episode, with offsets into ``body``."""
+    key = tail_key(fm)
+    if key is None:
         return []
-    return [t for t in evidence.turns(body) if t.start >= fm["relay"]["tail_at"] and t.marker]
+    return [t for t in evidence.turns(body) if t.start >= fm[key]["tail_at"] and t.marker]
 
 
 @_under_episode_lock
@@ -785,6 +883,7 @@ def merge_relayed_tail(path: Path, draft: EpisodeDraft, export_body: str, digest
     never kept twice. In order, so a repeated "yes" is matched to its own place. Returns the new ``content_hash``."""
     parsed = markdown_parser.parse(path)
     fm = dict(parsed.frontmatter)
+    key = tail_key(fm) or ("window" if isinstance(fm.get("window"), dict) and fm["window"].get("upgraded_at") else "relay")
     fm[REVISED_KEY] = revision_record(fm)
     held = [(t.speaker, _turn_key(t.text)) for t in draft.turns if (t.text or "").strip()]
     at = 0
@@ -806,13 +905,13 @@ def merge_relayed_tail(path: Path, draft: EpisodeDraft, export_body: str, digest
         if (stamp := old_stamps.get(turn.start)) is not None and len(all_stamps) < MAX_TURN_STAMPS:
             all_stamps.append({**stamp, "offset": len(out)})
         out += parsed.body[turn.start:turn.end]
-    relay = {**(fm.get("relay") or {}), "imported_hash": digest, "upgraded_by": draft.source}
+    relay = {**(fm.get(key) or {}), "imported_hash": digest, "upgraded_by": draft.source}
     if kept:
         relay["tail_at"] = len(export_body) + 1
     else:
         relay.pop("tail_at", None)
     merged = content_hash(out)
-    fm["relay"] = relay
+    fm[key] = relay
     fm["title"] = _title(draft) or fm.get("title", "Untitled")
     fm["content_hash"] = merged
     fm["source_updated_at"] = draft.source_updated_at
@@ -1310,6 +1409,7 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
 
     writer = "import"
     relays: dict[tuple[str, str], list[IndexEntry]] | None = None
+    windows: dict[tuple[str, str], list[IndexEntry]] | None = None
     for draft in drafts:
         writer = draft.writer
         # G235: the person took text out of this conversation; a source sending it again never brings it back.
@@ -1385,6 +1485,21 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                     _mark(result, "updated", sid, entry, episodes_dir)
                     _report(progress, "updated")
                     continue
+            if entry is None and draft.source in WINDOW_UPGRADES:
+                if windows is None:
+                    windows = window_candidates(episodes_dir)
+                read = window_for(draft, windows)
+                if read is not None:
+                    merged = upgrade_window(read.path, draft, body, digest, stamps, now) if write else digest
+                    for bucket in windows.values():
+                        if read in bucket:
+                            bucket.remove(read)
+                    known_hashes.add(merged)
+                    entry = IndexEntry(path=read.path, id=read.id, fm={"content_hash": merged})
+                    index[sid] = entry
+                    _mark(result, "updated", sid, entry, episodes_dir)
+                    _report(progress, "updated")
+                    continue
             if entry is None:
                 path = (write_new(draft, episodes_dir, body, digest, stamps, date_counts) if write
                         else _planned_path(episodes_dir, draft, date_counts))
@@ -1397,9 +1512,9 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                 _report(progress, "created")
                 continue
             # Ruling 58: what an export is compared with is what an export wrote, never the later turns after it.
-            tail = has_relayed_tail(entry.fm)
+            tail = tail_key(entry.fm)
             same_body = entry.fm.get("content_hash") in (digest, legacy) or (
-                tail and entry.fm["relay"]["imported_hash"] in (digest, legacy))
+                tail is not None and entry.fm[tail]["imported_hash"] in (digest, legacy))
             same_meta = (entry.fm.get("evidence_kind") == draft.extra.get("evidence_kind")
                          and not entry.fm.get("source_deleted_at"))
             redated = draft.redate and _moved(entry.fm.get("timestamp"), draft.timestamp)
