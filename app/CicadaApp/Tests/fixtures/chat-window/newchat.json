@@ -1,0 +1,6 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXWebArea", "url": "https://claude.ai/new", "children": [
+  {"role": "AXGroup", "children": [{"role": "AXHeading", "children": [{"role": "AXStaticText", "value": "Synthetic welcome"}]},
+   {"role": "AXTextArea"}]}
+ ]}
+]}

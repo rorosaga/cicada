@@ -1,0 +1,19 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXWebArea", "url": "https://claude.ai/epitaxy/session_SYNTHETIC0000000000000004", "children": [
+  {"role": "AXGroup", "children": [
+   {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+    {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "The tail of an older synthetic reply whose prompt has scrolled away."}]},
+    {"role": "AXToolbar", "children": [{"role": "AXButton"}]}]},
+   {"role": "AXGroup", "classes": ["group/bubble"], "children": [
+    {"role": "AXGroup", "classes": ["whitespace-pre-wrap"], "children": [{"role": "AXStaticText", "value": "Older synthetic question one."}]}]},
+   {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+    {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "Older synthetic answer one."}]},
+    {"role": "AXToolbar", "children": [{"role": "AXButton"}]}]},
+   {"role": "AXGroup", "classes": ["group/bubble"], "children": [
+    {"role": "AXGroup", "classes": ["whitespace-pre-wrap"], "children": [{"role": "AXStaticText", "value": "Older synthetic question two."}]}]},
+   {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+    {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "Older synthetic answer two."}]},
+    {"role": "AXToolbar", "children": [{"role": "AXButton"}]}]}
+  ]}
+ ]}
+]}
