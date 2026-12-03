@@ -39,7 +39,12 @@ final class FeedLayoutPinTests: XCTestCase {
         XCTAssertFalse(row.contains(#"systemImage: "plus""#))
         XCTAssertFalse(row.contains(#"KeyboardShortcut("n", modifiers: .command)"#))
         let page = try source("Views/Sleep/SleepView.swift")
-        XCTAssertFalse(page.contains(".opacity(0)"), "no hidden zero-size button")
+        // The hidden Add was a zero-size ⌘N button. D1 (2026-12-03) put one hidden button on All nights on purpose: Esc
+        // back to Home (`.cancelAction`, only while nothing is open), so the pin is on the Add's key, not on any hidden
+        // button.
+        XCTAssertFalse(page.contains(#"keyboardShortcut("n""#), "no hidden Add (⌘N)")
+        XCTAssertEqual(page.components(separatedBy: ".opacity(0)").count - 1, 1, "only D1's Esc-to-Home is hidden")
+        XCTAssertTrue(page.contains(".keyboardShortcut(.cancelAction)"))
         XCTAssertFalse(page.contains("AddSourceSheet("), "G245: Sleep owns no add sheet; the Sources page has its own Add")
     }
 }
