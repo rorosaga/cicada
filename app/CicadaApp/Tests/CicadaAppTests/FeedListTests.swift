@@ -34,14 +34,14 @@ final class FeedListTests: XCTestCase {
     func testTheEyebrowSaysWhereYouAre() {
         let items = [item("a"), item("b"), item("c", type: "bookmark")]
         // Say it once (2026-10-19): the tab row beside it names the list and its count, the View menu the kind.
-        XCTAssertEqual(FeedEyebrow.text(total: 3, kind: nil, visible: items, openId: nil, searching: false), "Sources")
+        XCTAssertEqual(FeedEyebrow.text(total: 3, kind: nil, visible: items, openId: nil, searching: false), "Sleep")
         XCTAssertEqual(FeedEyebrow.text(total: 3, kind: .bookmark, visible: [items[2]], openId: nil, searching: false),
-                       "Sources")
+                       "Sleep")
         XCTAssertEqual(FeedEyebrow.text(total: 3, kind: nil, visible: items, openId: items[1].id, searching: false),
-                       "Sources")
+                       "Sleep")
         XCTAssertEqual(FeedEyebrow.text(total: 3, kind: nil, visible: [items[0]], openId: nil, searching: true),
-                       "Sources · 1 match")
-        XCTAssertEqual(FeedEyebrow.text(total: 0, kind: nil, visible: [], openId: nil, searching: false), "Sources",
+                       "Sleep · 1 match")
+        XCTAssertEqual(FeedEyebrow.text(total: 0, kind: nil, visible: [], openId: nil, searching: false), "Sleep",
                        "R-DL18 — nothing indexed: never '0 items'")
     }
 

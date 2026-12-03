@@ -72,7 +72,7 @@ final class HomeFrontDoorTests: XCTestCase {
     func testHomeIsOrderedByThePersonsState() throws {
         let firstWeek = HomeArrangement.of(setupVisible: true, graduated: false)
         XCTAssertEqual(firstWeek, .firstWeek)
-        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .needsYou],
+        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .today],
                        "setup leads the first week, under the tour offer onboarding asked for (never off-screen)")
 
         // Returning: graduated, or no card at all — what is waiting on the person leads, setup is last.
@@ -288,54 +288,5 @@ final class HomeFrontDoorTests: XCTestCase {
             XCTAssertFalse(text.contains("$"), text)
             XCTAssertFalse(text.contains("!"), text)
         }
-    }
-
-    /// D1 (owner 2026-12-03): Home and Sleep are one front door. Last night then Tonight under Needs you in both
-    /// arrangements; Tonight is the Sleep page's own column read from the same page model; the Sleep page is All
-    /// nights, off the rail, ⌘5 kept; the machine chips live in Settings → Devices.
-    func testHomeCarriesLastNightAndTonightAndSleepIsAllNights() throws {
-        for arrangement in [HomeArrangement.firstWeek, .returning] {
-            let order = arrangement.order
-            let last = try XCTUnwrap(order.firstIndex(of: .lastRead))
-            let tonight = try XCTUnwrap(order.firstIndex(of: .tonight))
-            XCTAssertEqual(tonight, last + 1, "what changed, then what is next")
-            XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: .needsYou)), last)
-        }
-        let blocks = try source("Views/Home/HomeSleepBlocks.swift")
-        XCTAssertTrue(blocks.contains("SleepRoomColumn(page: page"), "Tonight is the Sleep page's column, not a copy")
-        XCTAssertTrue(blocks.contains("RunCardView(card: card, isOpen: false"), "Last night is the run's own card")
-        let sleep = try source("Views/Sleep/SleepView.swift")
-        XCTAssertTrue(sleep.contains("SleepPageModel.live("), "one recipe for the page model")
-        XCTAssertFalse(sleep.contains("MachineChipsView("), "the chips moved to Settings → Devices")
-        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("inSettings: true"))
-        XCTAssertFalse(AppTab.sleep.onRail)
-        XCTAssertEqual(AppTab.sleep.title, "All nights")
-        XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
-        XCTAssertFalse(try source("Views/Home/HomeView.swift").contains("LastReadSection("), "Last night replaced it")
-    }
-
-    /// D1 review (coordinator 2026-12-03): the label over the newest read is always true of it — "Last night" only for an
-    /// overnight read (6 PM the day before to 10 AM), else "Last read"; the run bar's one name is "Read now"; the minor
-    /// index warning no longer colours the sentence; Tonight's words sit at the card's text inset.
-    func testTheSleepBlocksSayWhatIsTrue() throws {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
-        let now = ISO8601DateFormatter().date(from: "2026-12-03T19:30:00Z")!
-        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-03T18:21:00Z", now: now, calendar: cal), "Last read")
-        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-03T03:00:00Z", now: now, calendar: cal), "Last night")
-        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-02T22:00:00Z", now: now, calendar: cal), "Last night")
-        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-02T15:00:00Z", now: now, calendar: cal), "Last read")
-        XCTAssertEqual(HomeLastNight.label(ranAt: nil, now: now, calendar: cal), "Last read")
-        XCTAssertEqual(Copy.consolidateNow, "Read now")
-        XCTAssertEqual(Copy.SleepV5.consolidateAll(0), "Read now")
-        for file in try ThemeTokenTests.swiftSources() {
-            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
-            for line in lines where line.range(of: #""[^"]*Consolidate[^"]*""#, options: .regularExpression) != nil
-                && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-                XCTFail("one name, Read now: \(file.lastPathComponent): \(line)")
-            }
-        }
-        XCTAssertFalse(try source("Views/Sleep/RoomSentence.swift").contains("Finished with a warning"))
-        XCTAssertTrue(try source("Views/Home/HomeSleepBlocks.swift").contains("textInset: RunCardView.padding"))
     }
 }

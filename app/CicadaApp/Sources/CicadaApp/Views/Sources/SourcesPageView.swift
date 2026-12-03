@@ -10,12 +10,9 @@ import SwiftUI
 struct SourcesPageView: View {
     /// Entity chip → the app's existing entity navigation, threaded from `ContentView` like Ask citations.
     var onSelectEntity: ((String) -> Void)?
-    /// D1b — Saved or Videos chosen in the root's library block; `SourcesHost` shows the list.
-    var onOpenLibrary: (SleepTab) -> Void
 
-    init(onSelectEntity: ((String) -> Void)? = nil, onOpenLibrary: @escaping (SleepTab) -> Void = { _ in }) {
+    init(onSelectEntity: ((String) -> Void)? = nil) {
         self.onSelectEntity = onSelectEntity
-        self.onOpenLibrary = onOpenLibrary
         let run = SourceReaderRun()
         _readerRun = State(initialValue: run)
         _check = State(initialValue: SourceStreamCheckModel(deps: .live(runReader: { try await run.run($0) })))
@@ -24,7 +21,6 @@ struct SourcesPageView: View {
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
     @Environment(ContributorsViewModel.self) private var contributorsVM
-    @Environment(FeedViewModel.self) private var feedVM
     @Environment(ProvenanceRouter.self) private var provenance
     @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,11 +164,7 @@ struct SourcesPageView: View {
                                       hasLoaded: store.sourcesOverview.value != nil || store.channels.value != nil,
                                       onOpen: { select($0) }, onSelectEntity: onSelectEntity, state: $rootState,
                                       onOpenByKey: { openByKey($0) }, onAct: { act($0, catalog: catalog) },
-                                      busy: working, topCard: $rootTopCard,
-                                      library: SourcesLibraryBlock(
-                                          saved: feedVM.items.count,
-                                          videos: feedVM.items.filter { FeedKind.of($0) == .video }.count,
-                                          open: onOpenLibrary))
+                                      busy: working, topCard: $rootTopCard)
                     .focused($focus, equals: .list)
             } else {
                 SourcesListColumn(cards: narrow, style: plan.listStyle,

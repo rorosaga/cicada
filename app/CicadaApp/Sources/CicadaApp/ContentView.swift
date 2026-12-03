@@ -499,7 +499,7 @@ struct ContentView: View {
             router.pendingClustersEntity = id
             withAnimation(CicadaMotion.standard(reduceMotion: reduceMotion)) { selectedTab = .clusters }
         case .feedItem(let id):
-            // R-DL16 — a saved item opens in Sources › Saved's detail column, not a sheet.
+            // R-DL16 — a saved item opens in Sleep › Saved's detail column, not a sheet.
             if store.sources.value?.contains(where: { $0.mediaEntityId == id }) == true {
                 router.routeToSavedItem(id)
             } else {
@@ -663,7 +663,7 @@ struct ContentView: View {
             // An entity chip on a source page's conversation row navigates the
             // same way an Ask citation does (G123): land on the node, then
             // show its card.
-            SourcesHost { entityId in
+            SourcesPageView { entityId in
                 withAnimation(CicadaMotion.standard(reduceMotion: reduceMotion)) { selectedTab = .graph }
                 graphVM.revealEntity(id: entityId)
             }

@@ -153,7 +153,7 @@ enum Copy {
     /// TODO.md ruling 4 — a scheduled cycle passes `user_triggered=False`
     /// and never spends plan quota — stated rather than hidden.
     static let aboutCicadaSleep =
-        "Consolidation is not automatic. Sleep runs when you press Read now on Home, or on the schedule you pick in \(settingsSleep): nightly, every few hours, or after an import. "
+        "Consolidation is not automatic. Sleep runs when you press Read now on the Sleep page, or on the schedule you pick in \(settingsSleep): nightly, every few hours, or after an import. "
         + "A scheduled cycle never spends your plan quota."
 
     // MARK: Shared action verbs
@@ -340,7 +340,7 @@ enum Copy {
     static let sleepSubtitle = "Fold what's waiting into the graph."
     /// The Sleep page's list of what it read (the Details disclosure until the Sleep redesign, 2026-10-16, which also
     /// retired the "Sleep Cycle" title: the page opens on its eyebrow). Home's links to a read name it.
-    static let sleepDetails = "All nights"
+    static let sleepDetails = "Past sleeps"
     static let inboxSubtitle = "Questions waiting on you."
     static let agentsSubtitle = "Wire any MCP agent into this Mac's memory."
     static let plansAndKeysSubtitle = "What Cicada bills against, and how it signs in."

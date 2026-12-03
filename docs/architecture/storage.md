@@ -1594,7 +1594,7 @@ Round 4 (C2–C4):
   `video: true` (`channel_items` shape `g161-6`) and asks `GET /sources/saved/{media_entity_id}/still`: the id is the
   one THAT page's own URL names (`channel_items.media_video_id` — only a page `is_saved_link_page` admits, the site-icon
   route's predicate; never an id a request names), served by the same `ensure_video_still` fetch and cache as a watched video's, so a video watched
-  and saved is asked once. Same gate, same rail; 404 = no picture. Sources › Saved/Videos and the entity card already
+  and saved is asked once. Same gate, same rail; 404 = no picture. Sleep › Saved/Videos and the entity card already
   draw a video page's stored preview (`/entities/{id}/preview`, the same YouTube still pin).
   A day's videos come from `GET /sources/watch-history/days/{episode}` (`channel_items.watched_day`: title, channel,
   times, the provider's watch URL, the id, and the saved page when the person also saved it — read from the day's own

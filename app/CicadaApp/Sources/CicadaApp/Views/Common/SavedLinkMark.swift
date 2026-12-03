@@ -43,7 +43,7 @@ enum SavedLinkMarkModel {
     /// backend, a conversation, a captured page) keeps the mark it had.
     static func applies(site: String?) -> Bool { nonEmpty(site) != nil }
 
-    /// A Sources › Saved or Videos row (`MediaFeedItem`): its page is the door.
+    /// A Sleep › Saved or Videos row (`MediaFeedItem`): its page is the door.
     static func mark(_ item: MediaFeedItem) -> Mark? {
         guard applies(site: item.siteKey) else { return nil }
         return mark(site: item.siteKey, host: item.site, title: item.title.isEmpty ? item.url : item.title,

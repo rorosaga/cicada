@@ -322,14 +322,14 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         let text = vendor.flatMap { !$0.isEmpty && $0.count <= SentenceLine.maxTail ? $0 : nil }
             ?? (keyLimit ? Copy.SleepV5.keyLimitTail
                 : vendor == nil ? "Stopped at your plan's limit: the rest wait."
-                              : "Stopped at your plan's limit: the reset time is in All nights.")
+                              : "Stopped at your plan's limit: the reset time is in Past sleeps.")
         return SentenceTail(text: text, tone: .warning, action: .openDetails(.lastCycle))
     }
     if ctx.capped {                                                                              // T5
         return SentenceTail(text: "The rest wait for the next cycle.", action: .openDetails(.lastCycle))
     }
-    // T6 retired (D1 review, 2026-12-03): the index warning (search by meaning not updated) is minor, so the sentence
-    // no longer says it in warning colours; All nights' last cycle still lists it.
+    // T6 retired (coordinator review, 2026-12-03): the index warning (search by meaning not updated) is minor, so the
+    // sentence no longer says it in warning colours; Past sleeps' last cycle still lists it.
     if ctx.recentCycleCommit != nil {                                                             // T7
         return SentenceTail(text: "See what changed ›", action: .whatChanged)
     }

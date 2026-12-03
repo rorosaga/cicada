@@ -265,7 +265,7 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
   `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
-  `GET /capture/queue`, `GET /capture/devices` and `GET /capture/last-night` (`auth.CAPTURE_ROUTES`, exact paths), plus
+  `GET /capture/queue` and `GET /capture/devices` (`auth.CAPTURE_ROUTES`, exact paths), plus
   `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
@@ -333,10 +333,6 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
-- **`GET /capture/last-night`** (D1, owner 2026-12-03, the phone's Tonight tab): the newest Sleep read as
-  `{run: {ranAt, conversations, created, updated, pages: [{id, name, change}]}}`, `run: null` before the first read;
-  the counts are the run's items' (`sleep_consolidated.build`, the Mac's Last night card), the pages new first and at
-  most 8 (`capture.LAST_NIGHT_PAGES`), names only of pages the phone already reads (ruling 95), never a conversation.
 - **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
   connected, cut to `{id, name, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy, revoked,
   queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Track I part b (design §5.5, R-IB22) — the text twin of an export reminder, at the head of Sources › Saved (the
+/// Track I part b (design §5.5, R-IB22) — the text twin of an export reminder, at the head of Sleep › Saved (the
 /// Feed's list, where it stood until the Feed folded into Sleep, 2026-10-16): it needs no notification permission, so
 /// a person who said no to notifications still sees who they are waiting on. Home's Getting started shows the same
 /// waits only while its card is up and no chat was dropped yet; this strip is where a graduated person still sees one,

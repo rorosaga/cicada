@@ -36,11 +36,10 @@ final class NavRailTests: XCTestCase {
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {
         XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Inbox")
-        // D1 (owner 2026-12-03): a read in progress shows on Home's cell; Sleep is All nights, off the rail.
-        XCTAssertEqual(RailItem.tooltipTitle(.home, busy: true), "Home · reading")
+        XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · reading")
         XCTAssertEqual(RailItem.accessibilityLabel(.home, count: 6, busy: false), "Home, 6 pending",
                        "ruling 48 (2): the pending count moved to Home")
-        XCTAssertEqual(RailItem.accessibilityLabel(.home, count: 0, busy: true), "Home, reading")
+        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, reading")
         XCTAssertEqual(RailItem.accessibilityLabel(.graph, count: 0, busy: false), "Graph")
     }
 

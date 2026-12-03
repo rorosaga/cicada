@@ -116,9 +116,10 @@ final class SleepRunStripTests: XCTestCase {
         XCTAssertNil(Self.line(try Self.finished()), "the object goes once the window for its link has")
     }
 
-    /// D1 review (2026-12-03): the index warning is minor, so a just-finished run's note stays the way to what changed;
-    /// All nights' last cycle still lists the warning.
+    /// The index warning (T6) and the cap (T5) outrank the way to what changed (T7) in the sentence's tail. A run that just
+    /// finished keeps the pointer to Past sleeps in its note: the object never swallows a warning.
     func test_aJustFinishedRunKeepsTheWayToWhatChangedOverAMinorWarning() throws {
+        // Coordinator review (2026-12-03): the index warning is minor; Past sleeps' last cycle still lists it.
         let warned = try XCTUnwrap(Self.line(Self.finished(indexWarning: "The search index is out of date."), finished: true))
         XCTAssertEqual(warned.kind, .finished)
         XCTAssertEqual(warned.note?.action, .whatChanged)
