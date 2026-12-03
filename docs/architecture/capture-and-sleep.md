@@ -1086,7 +1086,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   never crowds its new rows out (#502 review B1); the cursor moves past every row seen, and a full batch that left it
   where it was stops with "its newest messages couldn't be reached" rather than spinning. An @mention in any chat
   (stored as the number) is posted as that person's name, else "@someone"; the backend neutralises any left, and every
-  chat writer's words (`episode_scrub.PHONE_WRITERS`: Messages, WhatsApp, Telegram) pass a phone rule — `+`-prefixed,
+  chat writer's words (`episode_scrub.PHONE_WRITERS`: Messages, WhatsApp, Telegram, a saved picture, and a memory pasted from another AI app, owner 2026-12-03) pass a phone rule — `+`-prefixed,
   `@`-mention, `tel:`/`wa.me/`, a bracketed area code and the North American dotted form. **False negatives over lost
   words** (#502 re-check): the scrub runs before storage, so an unbracketed grouped number ("555 010 1234") and a bare
   digit run are left alone — the same shapes are timestamps, year lists, ranges, prices, SKUs, room lists and ids (ruling 55, behind its switch: the person's own number kept as a token, `storage.md`). FSEvents on the container, 3 s debounce,

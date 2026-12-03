@@ -48,6 +48,7 @@ WRITERS = frozenset({
     "imessage",  # G179: a ticked Messages conversation's words, both sides
     "whatsapp",  # G179 (2026-10-28): a ticked WhatsApp chat's words, every speaker
     "telegram-chats",  # ruling 47a: a ticked Telegram chat's words, every speaker
+    "ai-memory",  # owner 2026-12-03 (D2): a memory pasted from another AI app (`memory_import`)
     "watch-history",  # G71 (2026-10-16): a watched video's title and channel, one day's episode
     "linkedin-connections",  # 2026-10-16: a connection's name, company and position; a profile read's quotes
     "reminders",  # G219: a reminder's title and notes, from the lists the person ticked
@@ -343,8 +344,10 @@ def record(writer: str, count: int, *, bank: str | None = None) -> None:
 
 #: The writers whose words are a texted conversation — where a phone number is a person's contact detail, never content
 #: to keep (2026-10-28, #502 review B2: a WhatsApp group's @mention is the member's number). Every chat source.
-#: A saved picture is often a screenshot of a chat, so its text is scrubbed like one (``saved_images``).
-PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats", "saved-image"})
+#: A saved picture is often a screenshot of a chat, so its text is scrubbed like one (``saved_images``). A memory pasted
+#: from another AI app is that app's words about the person, so a number in it is redacted the way a chat's other
+#: speaker's is, and recall never serves it in clear (owner 2026-12-03, D2).
+PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats", "saved-image", "ai-memory"})
 
 # What counts as a phone number, chosen to leave years, prices, dates, times, versions, ids and IP addresses alone:
 #  1. ``+`` then 7–15 digits with optional space, hyphen, dot or bracket separators — the international form (E.164 is

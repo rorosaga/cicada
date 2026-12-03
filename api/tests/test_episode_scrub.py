@@ -85,7 +85,7 @@ def test_only_chat_writers_scrub_phones():
     for writer in episode_scrub.PHONE_WRITERS:
         assert episode_scrub.scrub_for(line, writer) == ("ring [redacted]", 1)
     assert episode_scrub.scrub_for(line, "import") == (line, 0)
-    assert {"imessage", "whatsapp"} <= episode_scrub.PHONE_WRITERS
+    assert {"imessage", "whatsapp", "ai-memory"} <= episode_scrub.PHONE_WRITERS
 
 
 SECRET_EXTRA = "ghp_" + "Q1w2E3r4T5y6U7i8O9p0A1s2D3"
