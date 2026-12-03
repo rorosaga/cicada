@@ -35,7 +35,7 @@ struct ProjectAttachCandidate: Identifiable, Equatable, Sendable {
 }
 
 /// Owner 2026-11-04 — New project's picker, and the project page's Add, over the pages already in memory: the graph's
-/// nodes, with what Sleep › Saved knows about each saved link (its site, its kind). Nothing new is made here.
+/// nodes, with what Sources › Saved knows about each saved link (its site, its kind). Nothing new is made here.
 enum ProjectAttachModel {
     /// Rows shown with nothing typed: the most recently mentioned pages.
     static let recentLimit = 8

@@ -53,7 +53,7 @@ enum AppTab: String, CaseIterable {
         guard let raw, !raw.isEmpty else { return .home }
         if let tab = AppTab(rawValue: raw) { return tab }
         switch raw {
-        case "Feed", "Capture": return .sleep   // the Sleep redesign (2026-10-16): the Feed is Sleep's Saved tab
+        case "Feed", "Capture": return .sources   // the Feed is Saved, in Sources' library (D1b, 2026-12-03)
         case "Activity", "Contributors", "Usage": return .sources   // G124: Activity → Sources
         // Looks on pages (owner 2026-10-20): the board went; its looks live on their pages, and Clusters filters to
         // the pages that have them.

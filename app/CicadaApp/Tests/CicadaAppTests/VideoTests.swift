@@ -631,10 +631,13 @@ final class SleepVideoRowTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("VideosWaitingRow.swift").path))
         let list = try String(contentsOf: root.appendingPathComponent("StudyListCard.swift"), encoding: .utf8)
         XCTAssertFalse(list.contains("VideosWaitingRow("), "Waiting no longer repeats the video queue")
+        // D1b (2026-12-03): the Videos list and its watch run live in Sources' library.
+        let library = try String(contentsOf: root.deletingLastPathComponent().appendingPathComponent("Sources/SavedLibraryView.swift"),
+                                 encoding: .utf8)
+        XCTAssertTrue(library.contains("VideosStrip(summary:"), "the Videos tab carries the watch run's door")
         let page = try String(contentsOf: root.appendingPathComponent("SleepView.swift"), encoding: .utf8)
-        XCTAssertTrue(page.contains("VideosStrip(summary:"), "the Videos tab carries the watch run's door")
-        XCTAssertEqual(SleepTab.visible(waitingHasRows: true, saved: 3, videos: 0), [.waiting, .saved, .pastReads],
-                       "no Videos tab while no video is saved")
+        XCTAssertFalse(page.contains("VideosStrip("), "All nights no longer draws the video queue")
+        XCTAssertEqual(SleepTab.library(videos: 0), [.saved], "no Videos tab while no video is saved")
     }
 }
 
@@ -731,10 +734,10 @@ final class VideoRowLintTests: XCTestCase {
         XCTAssertTrue(card.contains("pinnedFooter"), "the footer sits outside the scrolling body")
         XCTAssertFalse(card.contains("footer(disabled: true)") || card.contains("footer(disabled: false)"),
                        "no footer inside the scrolling body")
-        let page = try source("Views/Sleep/SleepView.swift")
+        let page = try source("Views/Sources/SavedLibraryView.swift")
         XCTAssertTrue(page.contains("VideoRunCard("))
         XCTAssertNil(page.range(of: #"ScrollView \{\s*VideoRunCard"#, options: .regularExpression),
-                     "the Sleep page never wraps the run card in a second scroll view")
+                     "the library never wraps the run card in a second scroll view")
     }
 
     func testAVideosWhyAndSavedFromShareARowWhenTheyFit() throws {

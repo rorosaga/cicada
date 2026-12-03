@@ -37,7 +37,7 @@ final class SidebarTabTests: XCTestCase {
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: false, alreadyShown: false), "a click meant Skills")
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: true, alreadyShown: true), "never again")
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .sleep, commandHeld: true, alreadyShown: false))
-        XCTAssertEqual(Copy.feedMovedHint, "The Feed is now part of Sleep (⌘5) → Saved.")
+        XCTAssertEqual(Copy.feedMovedHint, "The Feed is now Saved, in Sources (⌘7).")
     }
 
     /// Raw values ARE the persisted identity. A surviving tab must never
@@ -147,8 +147,8 @@ final class SidebarTabTests: XCTestCase {
     /// silently show the wrong thing. G124: Activity itself retired into
     /// Sources, taking the two G68 aliases with it.
     func testRetiredTabsFallBackToWhereTheirContentWent() {
-        XCTAssertEqual(AppTab.restored(from: "Capture"), .sleep)
-        XCTAssertEqual(AppTab.restored(from: "Feed"), .sleep, "the Feed is Sleep's Saved tab (2026-10-16)")
+        XCTAssertEqual(AppTab.restored(from: "Capture"), .sources)
+        XCTAssertEqual(AppTab.restored(from: "Feed"), .sources, "the Feed is Saved, in Sources' library (D1b)")
         XCTAssertEqual(AppTab.restored(from: "Activity"), .sources)
         XCTAssertEqual(AppTab.restored(from: "Contributors"), .sources)
         XCTAssertEqual(AppTab.restored(from: "Usage"), .sources)

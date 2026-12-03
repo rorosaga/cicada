@@ -56,7 +56,8 @@ enum FeedEyebrow {
                      tab: String = Copy.SleepTabs.saved) -> String {
         // Say it once (owner 2026-10-19) — the tab row rides beside this eyebrow with the list's name and count, and
         // the View menu's label names the kind: the eyebrow says the page, and find's matches (said nowhere else).
-        Eyebrow.text(Copy.SleepTabs.page, searching ? Copy.Lists.matches(visible.count) : "")
+        // D1b (2026-12-03): the lists live in Sources' library, so the eyebrow names Sources.
+        Eyebrow.text(Copy.sources, searching ? Copy.Lists.matches(visible.count) : "")
     }
 }
 

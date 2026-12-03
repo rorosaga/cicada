@@ -82,51 +82,26 @@ final class SleepLayoutTests: XCTestCase {
 
 /// The page's tabs (DESIGN §3.4, §3.5): which show, which opens, and where a choice falls back.
 final class SleepTabTests: XCTestCase {
-    func test_waitingHidesAtZeroAndVideosOnlyWithAVideo() {
-        XCTAssertEqual(SleepTab.visible(waitingHasRows: true, saved: 7, videos: 6), [.waiting, .saved, .videos, .pastReads])
-        XCTAssertEqual(SleepTab.visible(waitingHasRows: false, saved: 3, videos: 0), [.saved, .pastReads])
-        // Owner 2026-10-16 — a fresh page shows no "Waiting 0 · Saved 0": a zero count hides its tab.
-        XCTAssertEqual(SleepTab.visible(waitingHasRows: false, saved: 0, videos: 0), [.pastReads])
-        XCTAssertEqual(SleepTab.resolve(chosen: .saved, waitingHasRows: false, saved: 0, videos: 0), .pastReads)
-        // R-IB22 — an export being waited on heads Saved; with nothing saved it still keeps the tab up.
-        XCTAssertEqual(SleepTab.visible(waitingHasRows: false, saved: 0, exportWaiting: true, videos: 0),
-                       [.saved, .pastReads])
-        XCTAssertEqual(SleepTab.resolve(chosen: .saved, waitingHasRows: false, saved: 0, exportWaiting: true, videos: 0),
-                       .saved)
+    /// D1b (owner 2026-12-03): All nights draws Queue and History; Saved and Videos are Sources' library.
+    func test_allNightsShowsQueueAndHistoryAndTheLibrarySavedAndVideos() {
+        XCTAssertEqual(SleepTab.nights(waitingHasRows: true), [.waiting, .pastReads])
+        XCTAssertEqual(SleepTab.nights(waitingHasRows: false), [.pastReads], "a zero queue hides its tab")
+        XCTAssertEqual(SleepTab.library(videos: 6), [.saved, .videos])
+        XCTAssertEqual(SleepTab.library(videos: 0), [.saved], "Saved always (its empty state, R-IB22's strip); Videos only with a video")
     }
 
     func test_thePageOpensOnWaitingWhileAnythingWaitsElsePastReads() {
-        XCTAssertEqual(SleepTab.resolve(chosen: nil, waitingHasRows: true, saved: 3, videos: 0), .waiting)
-        XCTAssertEqual(SleepTab.resolve(chosen: nil, waitingHasRows: false, saved: 3, videos: 0), .pastReads)
+        XCTAssertEqual(SleepTab.resolve(chosen: nil, waitingHasRows: true), .waiting)
+        XCTAssertEqual(SleepTab.resolve(chosen: nil, waitingHasRows: false), .pastReads)
     }
 
     func test_aChoiceWinsWhileItsTabShowsAndFallsBackWhenItHides() {
-        XCTAssertEqual(SleepTab.resolve(chosen: .saved, waitingHasRows: true, saved: 3, videos: 0), .saved)
-        XCTAssertEqual(SleepTab.resolve(chosen: .videos, waitingHasRows: true, saved: 3, videos: 0), .waiting,
-                       "the last video went: the page's own tab, never an undrawn list")
-        XCTAssertEqual(SleepTab.resolve(chosen: .waiting, waitingHasRows: false, saved: 3, videos: 2), .pastReads)
-    }
-
-    /// 2026-11-24 - Saved and Videos fold into the trailing ⋯ menu; a list a hand-off opened is on the row, selected,
-    /// until the person leaves it, so nothing is unreachable and nothing is hidden while it is open.
-    func test_savedAndVideosFoldIntoTheMoreMenuUnlessOneIsOpen() {
-        let all = SleepTabRow.tabs([.waiting, .saved, .videos, .pastReads], waiting: 4, saved: 7, videos: 3)
-        func ids(_ tabs: [TextTab<SleepTab>]) -> [SleepTab] { tabs.compactMap(\.id) }
-        let atRest = SleepTabRow.fold(all, selected: .waiting)
-        XCTAssertEqual(ids(atRest.inline), [.waiting, .pastReads])
-        XCTAssertEqual(ids(atRest.folded), [.saved, .videos])
-        XCTAssertEqual(ids(SleepTabRow.fold(all, selected: .pastReads).folded), [.saved, .videos])
-        let saved = SleepTabRow.fold(all, selected: .saved)
-        XCTAssertEqual(ids(saved.inline), [.waiting, .saved, .pastReads], "the open list keeps the row's order")
-        XCTAssertEqual(ids(saved.folded), [.videos])
-        XCTAssertEqual(saved.inline.compactMap(\.count), [4, 7], "its count rides along")
-        let videos = SleepTabRow.fold(all, selected: .videos)
-        XCTAssertEqual(ids(videos.inline), [.waiting, .videos, .pastReads])
-        XCTAssertEqual(ids(videos.folded), [.saved])
-        // Nothing to fold: no menu (an empty `folded` draws nothing).
-        let two = SleepTabRow.tabs([.waiting, .pastReads], waiting: 4, saved: 0, videos: 0)
-        XCTAssertTrue(SleepTabRow.fold(two, selected: .waiting).folded.isEmpty)
-        XCTAssertEqual(SleepTab.allCases.filter(\.isSleepList), [.waiting, .pastReads])
+        XCTAssertEqual(SleepTab.resolve(chosen: .pastReads, waitingHasRows: true), .pastReads)
+        XCTAssertEqual(SleepTab.resolve(chosen: .waiting, waitingHasRows: false), .pastReads)
+        XCTAssertEqual(SleepTab.resolve(chosen: .saved, waitingHasRows: true), .waiting, "never a library list here")
+        XCTAssertEqual(SleepTab.resolveLibrary(chosen: .videos, videos: 2), .videos)
+        XCTAssertEqual(SleepTab.resolveLibrary(chosen: .videos, videos: 0), .saved, "the last video went: back to Saved")
+        XCTAssertEqual(SleepTab.resolveLibrary(chosen: nil, videos: 3), .saved)
     }
 
     func test_onlyTheSavedListsHaveFind() {
@@ -135,8 +110,8 @@ final class SleepTabTests: XCTestCase {
 
     func test_theTabsCarryTheirCountsAndPastSleepsNone() {
         let tabs = SleepTabRow.tabs([.waiting, .saved, .videos, .pastReads], waiting: 42, saved: 318, videos: 6)
-        // 2026-11-24: Queue and Past sleeps are the page's two lists; Saved and Videos fold into the ⋯ menu (`fold`).
-        XCTAssertEqual(tabs.map(\.label), ["Queue", "Saved", "Videos", "Past sleeps"])
+        // D1b (2026-12-03): Queue and History are All nights'; Saved and Videos the library's in Sources.
+        XCTAssertEqual(tabs.map(\.label), ["Queue", "Saved", "Videos", "History"])
         XCTAssertEqual(tabs.map(\.count), [42, 318, 6, nil])
         XCTAssertEqual(SavedViewMenu.label(kind: nil), "View")
         XCTAssertEqual(SavedViewMenu.label(kind: .paper), "View · Papers")

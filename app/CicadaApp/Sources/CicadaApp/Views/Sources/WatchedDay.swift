@@ -140,7 +140,7 @@ enum WatchedDayText {
     }
 }
 
-/// Where a watched video opens: the saved item's own page when the person also saved it (Sleep › Saved), else the
+/// Where a watched video opens: the saved item's own page when the person also saved it (Sources › Saved), else the
 /// provider's own watch page in the browser — the link target every other link uses (`LinkOpen`).
 enum WatchedVideoRoute: Equatable {
     case saved(String)

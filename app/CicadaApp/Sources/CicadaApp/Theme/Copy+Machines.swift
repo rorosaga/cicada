@@ -59,7 +59,7 @@ extension Copy {
         static let updatingHelp = "This computer starts its updater the next time it checks in, within about a minute"
         static let updateFailed = "Couldn't ask this computer to update."
         static let showQueue = "Show its queue"
-        static let showQueueHelp = "Narrow Queue and Past sleeps to what this machine captured"
+        static let showQueueHelp = "Narrow Queue and History to what this machine captured"
         static func nobodyUpdates(_ n: Int) -> String {
             n == 1 ? "A computer runs a newer version than this one, so this one's updater may have stalled."
                    : "\(n) computers run a newer version than this one, so this one's updater may have stalled."

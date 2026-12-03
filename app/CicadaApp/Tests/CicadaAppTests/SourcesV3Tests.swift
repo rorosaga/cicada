@@ -137,7 +137,7 @@ final class SourcesV3Tests: XCTestCase {
     func testASavedRowOpensWhereASavedItemOpensToday() {
         let item = ChannelItem(kind: .media, id: "media-one", title: "One", day: "2026-10-19")
         XCTAssertEqual(CapturedItemRoute.of(item, interactive: true), .feed(mediaEntityId: "media-one"),
-                       "Sleep › Saved's detail, the established landing (R-DL16)")
+                       "Sources › Saved's detail, the established landing (R-DL16)")
     }
 
     // MARK: 3 · Clicking Sources again returns to the root
