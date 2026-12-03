@@ -51,7 +51,7 @@ final class EnginesPageTests: XCTestCase {
     func testManualNeverClaimsARun() {
         XCTAssertEqual(SleepScheduleText.detail(mode: "manual", nextSleepAt: "2026-09-23T15:00:00Z",
                                                 now: now, calendar: utc, locale: en),
-                       "Only when you press Consolidate now.")
+                       "Only when you press Read now.")
     }
 
     func testNextRunNamesTodayTomorrowOrTheWeekday() {

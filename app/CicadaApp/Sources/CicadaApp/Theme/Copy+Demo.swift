@@ -60,7 +60,7 @@ extension Copy {
             + "stands, what's planned and its backlog."
         static let sleepTitle = "Sleep turns the day into memory"
         static let sleepBody = "Cicada reads what came in and files it away, on its schedule or when you press "
-            + "Consolidate. Nothing is read until one of those happens."
+            + "Read now. Nothing is read until one of those happens."
 
         // Home's offer (seam 3) and the replays.
         static let offerTitle = "Take a quick tour?"

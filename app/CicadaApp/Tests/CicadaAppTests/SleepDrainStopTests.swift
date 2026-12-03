@@ -110,7 +110,7 @@ final class SleepDrainStopTests: XCTestCase {
         XCTAssertEqual(rows[0].text, drain.stop?.sentence)
         // The wire's `batches` is the plan (3) and one was dropped: the stopped row never counts batches.
         XCTAssertEqual(rows[1].title, "Where it stopped")
-        XCTAssertEqual(rows[1].text, "6 of 7 filed stay filed; the rest wait for the next Consolidate.")
+        XCTAssertEqual(rows[1].text, "6 of 7 filed stay filed; the rest wait for the next read.")
         XCTAssertFalse(rows[1].text.contains("batch"))
         XCTAssertTrue(lastCycleSectionIsVisible(pageError: nil, cancelled: false, capped: false, indexWarning: nil,
                                                 drain: drain))
@@ -208,7 +208,7 @@ final class SleepDrainStopTests: XCTestCase {
         c.drain = drain
         let line = roomSentence(c)
         XCTAssertFalse(try XCTUnwrap(line.tail).contains("…"))
-        XCTAssertTrue(try XCTUnwrap(line.tail).contains("Past sleeps"))
+        XCTAssertTrue(try XCTUnwrap(line.tail).contains("All nights"))
         XCTAssertEqual(line.action, .openDetails(.lastCycle))
     }
 

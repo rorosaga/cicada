@@ -43,7 +43,7 @@ actor PictureGate {
 }
 
 /// Sources v4 (owner 2026-10-19): "remove the graph and just put what the source is. Avoid repetition" — one header,
-/// a "Consolidate now · N waiting" control only when something waits, faces on the root rows, Messages by chat, a
+/// a "Read now · N waiting" control only when something waits, faces on the root rows, Messages by chat, a
 /// watched day that opens to its videos, and conversations whose find lives in the list header. Pure where it can be,
 /// pinned at the source where it cannot.
 @MainActor
@@ -197,9 +197,9 @@ final class SourcesV4Tests: XCTestCase {
     }
 
     func testConsolidateSaysWhenOtherSourcesWaitToo() {
-        XCTAssertEqual(SourceDetailText.consolidate(waiting: 2, total: 2, running: false), "Consolidate now · 2 waiting")
+        XCTAssertEqual(SourceDetailText.consolidate(waiting: 2, total: 2, running: false), "Read now · 2 waiting")
         XCTAssertEqual(SourceDetailText.consolidate(waiting: 2, total: 340, running: false),
-                       "Consolidate now · 2 here, 340 in all", "a read takes everything waiting, and says so")
+                       "Read now · 2 here, 340 in all", "a read takes everything waiting, and says so")
         XCTAssertNil(SourceDetailText.consolidate(waiting: 0, total: 340, running: false))
         let head = try? source("Views/Sources/SourceDetailHead.swift")
         XCTAssertTrue(head?.contains("await sleepVM.refreshStatus()") == true, "the run state is kept fresh")

@@ -20,6 +20,8 @@ extension Copy {
     static let homeLastRead = "Last time Cicada read"
     /// D1 (owner 2026-12-03): Home's two Sleep blocks and the way to the rest.
     static let homeLastNight = "Last night"
+    /// D1 review: the same block's label when the newest read was not overnight.
+    static let homeLastReadLabel = "Last read"
     static let homeTonight = "Tonight"
     static let homeAllNights = "All nights"
     static let homeQueue = "What waits"
@@ -162,7 +164,7 @@ extension Copy {
     }
 
     static let welcomeHomeLabels: [String] = [
-        homeHeadline, homeFieldPrompt, homeToday, homeNeedsYou, homeLastRead, homeLastNight, homeTonight, homeAllNights,
+        homeHeadline, homeFieldPrompt, homeToday, homeNeedsYou, homeLastRead, homeLastNight, homeLastReadLabel, homeTonight, homeAllNights,
         homeQueue,
         homeCapturedHelp, homeLoading, homeNothingCapturedToday, homeNothingWaiting, homeNothingNeedsYou,
         homeNothingReadYet, homeNothingChanged, homeShowOnGraph("alpha-project"), homeOpenSleep, homeSaveLink,

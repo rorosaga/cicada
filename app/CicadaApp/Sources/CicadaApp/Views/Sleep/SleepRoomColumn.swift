@@ -39,6 +39,9 @@ struct SleepRoomColumn: View {
     /// ROR-118 round 6 - only the notes (a refused night's line, the automatic continue's promise, parked conversations),
     /// drawn by the page under the room's row so the block beside the room never grows past the room.
     var notesOnly = false
+    /// Home's Tonight (D1 review, 2026-12-03): the run bar spans the block like the Last read card above it, and the
+    /// words sit at that card's text inset. Zero on All nights.
+    var textInset: CGFloat = 0
 
     var body: some View {
         if notesOnly { notes.padding(.top, CicadaTheme.spacingSM).frame(maxWidth: .infinity, alignment: .leading) }
@@ -75,12 +78,13 @@ struct SleepRoomColumn: View {
         VStack(alignment: leading ? .leading : .center, spacing: CicadaTheme.spacingMD) {
             // R-Z5 — the one slot the worm speaks in; an answer replaces the status here (R-Z7).
             statusSlot(leading: leading)
+                .padding(.leading, textInset)
             // Leading (the page's own layout, below 720 pt of column): the run bar, which holds the schedule.
             SleepControlRow(consolidateEnabled: page.consolidateEnabled, queuedCount: page.queuedCount, page: page,
                             leading: leading, room: room)
                 .accessibilitySortPriority(RoomA11yOrder.control)
                 .tourAnchor(.consolidate)
-            notes
+            notes.padding(.leading, textInset)
             if !leading { centredWhisper.accessibilitySortPriority(RoomA11yOrder.whisper) }
         }
         .frame(maxWidth: SleepLayout.contentWidth)

@@ -142,7 +142,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
             context.lastEngine = "codex-cli"
             let line = roomSentence(context)
             XCTAssertEqual(line.lead, "Reading stopped.")
-            XCTAssertEqual(line.tail, "See what needs a fix in Past sleeps, then try again.")
+            XCTAssertEqual(line.tail, "See what needs a fix in All nights, then try again.")
             XCTAssertEqual(line.action, .openDetails(.lastCycle))
             XCTAssertEqual(LastCycleRow.rows(pageError: diagnosis, cancelled: false, capped: false,
                                              indexWarning: nil, status: nil).first?.text, diagnosis)
@@ -845,7 +845,7 @@ final class SleepV5RunDetailTests: XCTestCase {
 final class SleepV5DoorsTests: XCTestCase {
     func test_theMenuBarSaysAllAndNeverContinues() {
         let idle = SleepDoor(paused: nil, readable: 287, batchSize: 25)
-        XCTAssertEqual(idle.menuItemTitle, "Consolidate now: all 287")
+        XCTAssertEqual(idle.menuItemTitle, "Read now: all 287")
         XCTAssertNil(idle.menuHeader)
         let paused = SleepDoor(paused: (98, 287), readable: 189, batchSize: 25)
         XCTAssertEqual(paused.menuItemTitle, "Continue on the Sleep page…")
@@ -886,7 +886,7 @@ final class SleepV5DoorsTests: XCTestCase {
         let debt = try JSONDecoder().decode(SleepDebtInfo.self, from: Data(body.utf8))
         XCTAssertEqual(debt.readable, 7)
         XCTAssertEqual(SleepDoor(paused: nil, readable: debt.readable, batchSize: 25).menuItemTitle,
-                       "Consolidate now: all 7")
+                       "Read now: all 7")
     }
 
     /// Only the Sleep page's Continue resumes a paused run: one call site passes `continueRun: true`, and every door

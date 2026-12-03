@@ -53,8 +53,8 @@ struct HomeTonight: View {
                                 }
                             },
                             onSelectEntity: { router?.routeToEntity($0) },
-                            openDetails: openDetails, leading: true)
-                .padding(.horizontal, CicadaTheme.scaled(10))
+                            openDetails: openDetails, leading: true, textInset: RunCardView.padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await engineVM.load() }
@@ -73,6 +73,16 @@ struct HomeLastNight: View {
     @Binding var selectedTab: AppTab
     let openPage: (String) -> Void
 
+    /// D1 review (2026-12-03): "Last night" only when the read was overnight — from 6 PM the day before to 10 AM today
+    /// — and "Last read" otherwise, so the label is always true of the card under it.
+    static func label(ranAt: String?, now: Date = .now, calendar: Calendar = .autoupdatingCurrent) -> String {
+        guard let date = ranAt.flatMap({ InboxAge.date($0) }) else { return Copy.homeLastReadLabel }
+        let today = calendar.startOfDay(for: now)
+        guard let from = calendar.date(byAdding: .hour, value: -6, to: today),
+              let until = calendar.date(byAdding: .hour, value: 10, to: today) else { return Copy.homeLastReadLabel }
+        return date >= from && date < until && now >= date ? Copy.homeLastNight : Copy.homeLastReadLabel
+    }
+
     /// The newest run's card, if a read ever ran (decay and inbox commits are never a card).
     static func newest(_ history: [SleepHistoryEntry]) -> RunCardModel? { RunCardModel.cards(history).first }
 
@@ -81,7 +91,8 @@ struct HomeLastNight: View {
             // The card is its own surface (the run card's chrome), so the block is its label row over it, never a card
             // in a card.
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(HomeLayout.labelGap)) {
-                HomeSleepLabel(title: Copy.homeLastNight, linkTitle: Copy.homeAllNights, action: openAllNights)
+                HomeSleepLabel(title: Self.label(ranAt: sleepVM.history.first { $0.kind == "sleep" }?.date),
+                               linkTitle: Copy.homeAllNights, action: openAllNights)
                 RunCardView(card: card, isOpen: false, items: sleepVM.consolidated[card.key],
                             itemsFailed: sleepVM.consolidatedFailed.contains(card.key),
                             runDetail: nil, cycleDetail: nil, showsUsage: false,

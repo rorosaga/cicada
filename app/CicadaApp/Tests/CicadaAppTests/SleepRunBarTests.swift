@@ -23,7 +23,7 @@ final class SleepRunBarTests: XCTestCase {
         XCTAssertEqual(RunBarLevel.allCases.map(\.schedule), [true, false, false, false])
         XCTAssertEqual(RunBarLevel.allCases.map(\.primaryIsShort), [false, false, true, true])
         XCTAssertEqual(RunBarLevel.allCases.map(\.engineIsShort), [false, false, false, true])
-        XCTAssertEqual(Copy.SleepPage.consolidateShort, "Consolidate")
+        XCTAssertEqual(Copy.SleepPage.consolidateShort, "Read")
         XCTAssertTrue(Copy.consolidateNow.hasPrefix(Copy.SleepPage.consolidateShort), "the short word is the long one's start")
     }
 

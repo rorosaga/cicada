@@ -24,13 +24,13 @@ final class FixWaveTests: XCTestCase {
 
     // MARK: H1 — one trigger, one count
 
-    /// `SleepQueueCard` is now the page's sole "Consolidate now" control
+    /// `SleepQueueCard` is now the page's sole "Read now" control
     /// (spec §2.8/§2.9 — "one voice"). `SleepView`'s own progress-card
     /// button must be gone entirely, not just disabled differently.
     func testSleepViewNoLongerDefinesItsOwnConsolidateButton() throws {
         let text = try sourceFile("Views/Sleep/SleepView.swift")
         XCTAssertFalse(text.contains("Copy.consolidateNow"),
-                       "SleepView must not re-declare a second Consolidate now control — SleepQueueCard is the sole trigger")
+                       "SleepView must not re-declare a second Read now control — SleepQueueCard is the sole trigger")
         XCTAssertFalse(text.contains("sleepVM.triggerManually()"),
                        "SleepView must not call triggerManually() directly any more")
     }

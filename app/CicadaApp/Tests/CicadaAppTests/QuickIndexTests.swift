@@ -32,7 +32,7 @@ final class QuickIndexTests: XCTestCase {
     func testSettingsActionsAndBanksReflectTheirState() {
         // The page first (D6: Intelligence).
         XCTAssertEqual(ids(index.query("intelligence"), .settings).first, SettingsSection.intelligence.rawValue)
-        XCTAssertEqual(index.query("consolidate").rows.first { $0.key.kind == .action }?.title, "Consolidate now")
+        XCTAssertEqual(index.query("consolidate").rows.first { $0.key.kind == .action }?.title, "Read now")
         XCTAssertEqual(index.query("beta").rows.first { $0.key.kind == .bank }?.destination, .bank(name: "beta-bank"))
         XCTAssertTrue(index.query("switch to default").rows.filter { $0.key.kind == .bank }.isEmpty,
                       "the active bank is not offered")
@@ -52,7 +52,7 @@ final class QuickIndexTests: XCTestCase {
         let recents = [FindRowKey(kind: .entity, id: "bob-example"), FindRowKey(kind: .entity, id: "gone")]
         let empty = index.emptyState(recents: recents)
         XCTAssertEqual(empty.groups[.recent]?.map(\.key.id), ["bob-example"], "an id that no longer resolves is dropped")
-        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Consolidate now", "Answer 1 question"])
+        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Read now", "Answer 1 question"])
         var quiet = FindFixtures.inputs()
         quiet.unprocessed = 0
         quiet.inbox = []
