@@ -208,7 +208,7 @@ final class SleepDrainStopTests: XCTestCase {
         c.drain = drain
         let line = roomSentence(c)
         XCTAssertFalse(try XCTUnwrap(line.tail).contains("…"))
-        XCTAssertTrue(try XCTUnwrap(line.tail).contains("All nights"))
+        XCTAssertTrue(try XCTUnwrap(line.tail).contains("Past sleeps"))
         XCTAssertEqual(line.action, .openDetails(.lastCycle))
     }
 

@@ -70,7 +70,7 @@ struct ChannelSourceView: View {
             Text("No saved items from this source yet.")
                 .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textTertiary)
         } else {
-            // R-DL16 — a source's saved item opens in Sources › Saved's detail column ("Open in Saved").
+            // R-DL16 — a source's saved item opens in Sleep › Saved's detail column ("Open in Saved").
             let now = Date.now
             LazyVStack(spacing: CicadaTheme.scaled(RowMetrics.twoLineGap)) {
                 ForEach(items) { item in

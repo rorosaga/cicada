@@ -72,7 +72,7 @@ final class SayItOnceTests: XCTestCase {
     func testTheWaitingTabAlwaysCountsAndTheEyebrowDoesNot() {
         let tabs = SleepTabRow.tabs([.waiting, .saved, .pastReads], waiting: 23, saved: 7, videos: 0)
         XCTAssertEqual(tabs.map(\.count), [23, 7, nil], "pinned under the titlebar, the tab is where the total stays")
-        XCTAssertEqual(SleepEyebrow.text(waiting: 23, lastSleepAt: nil, now: .now), "All nights")
+        XCTAssertEqual(SleepEyebrow.text(waiting: 23, lastSleepAt: nil, now: .now), "Sleep")
     }
 
     // MARK: Past nights — the day once, what no row recorded once

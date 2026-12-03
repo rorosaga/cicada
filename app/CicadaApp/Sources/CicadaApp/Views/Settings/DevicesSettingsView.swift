@@ -130,29 +130,9 @@ struct DevicesSettingsView: View {
     /// The two G132 cards' models, read with the page (on appear and every 30 s), so a card shows once its read lands.
     @State private var copyModel = MemoryCopyModel()
     @State private var relayModel = RelayModel()
-    @Environment(SleepViewModel.self) private var sleepVM
-    @Environment(AppRouter.self) private var router
-    @Environment(Store.self) private var store
 
     var body: some View {
         SettingsPage(section: .devices) {
-            // D1 (owner 2026-12-03): the machine chips left the Sleep page for here: each machine's light, version,
-            // Update, Caffeinate's mug on the main one, and "Show its queue", which opens All nights narrowed to it.
-            if !sleepVM.machines.isEmpty {
-                SettingsGroupCard {
-                    MachineChipsView(machines: sleepVM.machines, selected: nil,
-                                     canManage: MachinesStrip.isMainHere(sleepVM.machines),
-                                     add: { pairing = true },
-                                     select: { machine in router.routeToSleepMachine(machine?.id) },
-                                     update: { machine in Task { await sleepVM.requestUpdate(machine) } },
-                                     updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed,
-                                     vm: sleepVM,
-                                     openGitHub: { router.routeToSourceDetail("github") },
-                                     openKeysSettings: { _ = router.openSettings(.intelligence, row: .plansAndKeys) },
-                                     inSettings: true)
-                        .padding(CicadaTheme.spacingMD)
-                }
-            }
             SettingsGroupCard {
                 TimelineView(.everyMinute) { context in
                     VStack(alignment: .leading, spacing: 0) {
@@ -231,16 +211,6 @@ struct DevicesSettingsView: View {
                 await refresh()
             }
         }
-        // D1 — the chips' own poll, which the Sleep page ran while they lived there; a failed poll keeps the last answer.
-        .task {
-            while !Task.isCancelled {
-                await sleepVM.loadMachines()
-                let syncing = sleepVM.machines.contains { $0.catchUp?.isReading == true }
-                    || MachinesStrip.hasOpenPress(sleepVM.machines)
-                try? await Task.sleep(for: .seconds(syncing ? CicadaTiming.machinePollWhileSyncing : CicadaTiming.machinePoll))
-            }
-        }
-        .onChange(of: store.devicesTick) { _, _ in Task { await sleepVM.loadMachines(clearingProblem: false) } }
         .sheet(isPresented: $pairing) {
             PairDeviceSheet { paired in pairing = false; justPaired = paired; Task { await refresh() } }
         }

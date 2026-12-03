@@ -117,13 +117,11 @@ final class AppRouterTests: XCTestCase {
         }
     }
 
-    /// G162 — the video picker's hand-off lands on Sources' library (its Videos tab, D1b), read-then-clear.
-    func testRouteToVideosStagesTheLibraryAndThePickerOnce() {
+    /// G162 — the video picker's hand-off lands on Sleep (its Videos tab), read-then-clear.
+    func testRouteToVideosStagesSleepAndThePickerOnce() {
         let router = AppRouter()
         router.routeToVideos(choose: true)
-        XCTAssertEqual(router.pendingTab, .sources)
-        XCTAssertEqual(router.consumeLibrary(), .videos)
-        XCTAssertNil(router.consumeLibrary(), "read-then-clear")
+        XCTAssertEqual(router.pendingTab, .sleep)
         XCTAssertTrue(router.consumeVideoChooser())
         XCTAssertFalse(router.consumeVideoChooser())
     }
@@ -131,8 +129,7 @@ final class AppRouterTests: XCTestCase {
     func testRouteToSavedItemStagesTheItemAndTheTab() {
         let router = AppRouter()
         router.routeToSavedItem("media-example")
-        XCTAssertEqual(router.pendingTab, .sources, "Sources › Saved holds a saved item since D1b (2026-12-03)")
-        XCTAssertEqual(router.pendingLibrary, .saved)
+        XCTAssertEqual(router.pendingTab, .sleep, "Sleep › Saved holds a saved item since 2026-10-16")
         XCTAssertEqual(router.consumeSavedItem(), "media-example")
         XCTAssertNil(router.consumeSavedItem(), "read-then-clear")
         router.routeToClustersEntity("alpha-project")

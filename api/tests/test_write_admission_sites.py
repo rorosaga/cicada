@@ -985,7 +985,6 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "GET /contributors/top-entities": (NONE, "reads commits"),
     "GET /sleep/history/{commit}": (NONE, "reads a commit"),
     "GET /sleep/history/{commit}/items": (NONE, "reads a commit's file list and the bank's names"),
-    "GET /capture/last-night": (OUTSIDE, "the newest run's items for a paired phone (D1): reads its commits' file lists and the bank's names; the same remembered classification outside every bank"),
     "GET /sleep/runs/{drain_id}/items": (OUTSIDE, "reads its batch commits' file lists and the bank's names; remembers each commit's classification outside every bank (`commit_changes`, derived and disposable)"),
     "GET /sleep/runs/{drain_id}/pages/{entity_id}/change": (OUTSIDE, "reads two versions of a page from git; the same remembered classification outside every bank"),
     "GET /sleep/history/{commit}/pages/{entity_id}/change": (OUTSIDE, "reads two versions of a page from git; the same remembered classification outside every bank"),

@@ -119,7 +119,7 @@ extension Copy {
             }
         }
         static let readingStoppedLead = "Reading stopped."
-        static let readingStoppedTail = "See what needs a fix in All nights, then try again."
+        static let readingStoppedTail = "See what needs a fix in Past sleeps, then try again."
         static func continueToTryAgain(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Continue to try again. \(filedOf(filed, frozen, locale))."
         }
@@ -294,7 +294,7 @@ extension Copy {
             usd == usd.rounded() ? "$\(Int(usd))" : "$" + String(format: "%.2f", usd)
         }
         static let spendHelp = "Sleep runs only. A run stops here and files what it read, about one read over at most."
-        static let keyLimitTail = "Stopped at your API key's limit. Details in All nights."
+        static let keyLimitTail = "Stopped at your API key's limit. Details in Past sleeps."
         static func reserveChoice(_ pct: Int) -> String { "\(pct)% of the window" }
         static func reserveValue(_ pct: Int, windows: [String]) -> String {
             guard !windows.isEmpty else { return "\(pct)% of each window it reports" }

@@ -37,7 +37,7 @@ final class SidebarTabTests: XCTestCase {
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: false, alreadyShown: false), "a click meant Skills")
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: true, alreadyShown: true), "never again")
         XCTAssertFalse(FeedMovedHint.shouldShow(tab: .sleep, commandHeld: true, alreadyShown: false))
-        XCTAssertEqual(Copy.feedMovedHint, "The Feed is now Saved, in Sources (⌘7).")
+        XCTAssertEqual(Copy.feedMovedHint, "The Feed is now part of Sleep (⌘5) → Saved.")
     }
 
     /// Raw values ARE the persisted identity. A surviving tab must never
@@ -62,17 +62,13 @@ final class SidebarTabTests: XCTestCase {
     func testHiddenPagesLeaveTheRailAndNoDigitMoves() {
         XCTAssertTrue(PageSwitches.projectsPage, "ruling 45 (2026-10-27): back on with the redesign")
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false),
-                       [.home, .graph, .clusters, .skills, .sources, .agents, .chats])
+                       [.home, .graph, .clusters, .skills, .sleep, .sources, .agents, .chats])
         XCTAssertEqual(AppTab.shown(tracesPage: true).suffix(2), [.traces, .chats])
         XCTAssertEqual(AppTab.shown(tracesPage: false),
-                       [.home, .graph, .clusters, .skills, .sources, .projects, .agents, .chats],
+                       [.home, .graph, .clusters, .skills, .sleep, .sources, .projects, .agents, .chats],
                        "the switch brings Projects back where it was")
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false).map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘7", "⌘9", ""])
-        // D1 (owner 2026-12-03): All nights has no cell and keeps ⌘5.
-        XCTAssertFalse(AppTab.sleep.onRail)
-        XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
-        XCTAssertEqual(AppTab.sleep.railCell, .home)
+                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘7", "⌘9", ""])
     }
 
     /// Every door to a hidden page lands where its content is now: a stored "Projects" selection, a ⌘K row, a hand-off.
@@ -147,8 +143,8 @@ final class SidebarTabTests: XCTestCase {
     /// silently show the wrong thing. G124: Activity itself retired into
     /// Sources, taking the two G68 aliases with it.
     func testRetiredTabsFallBackToWhereTheirContentWent() {
-        XCTAssertEqual(AppTab.restored(from: "Capture"), .sources)
-        XCTAssertEqual(AppTab.restored(from: "Feed"), .sources, "the Feed is Saved, in Sources' library (D1b)")
+        XCTAssertEqual(AppTab.restored(from: "Capture"), .sleep)
+        XCTAssertEqual(AppTab.restored(from: "Feed"), .sleep, "the Feed is Sleep's Saved tab (2026-10-16)")
         XCTAssertEqual(AppTab.restored(from: "Activity"), .sources)
         XCTAssertEqual(AppTab.restored(from: "Contributors"), .sources)
         XCTAssertEqual(AppTab.restored(from: "Usage"), .sources)
@@ -187,8 +183,7 @@ final class SidebarTabTests: XCTestCase {
             XCTAssertTrue(index < 9 || tab == .traces || tab == .chats, "\(tab.rawValue) has no ⌘ slot")
             XCTAssertFalse(tab.icon.isEmpty, tab.rawValue)
             XCTAssertFalse(tab.icon.hasSuffix(".fill"), "DR-53: outline glyphs")
-            // D1: All nights keeps the raw value "Sleep" so a stored selection restores.
-            XCTAssertEqual(tab.title, tab == .sleep ? "All nights" : tab.rawValue, "the label and the identity must agree")
+            XCTAssertEqual(tab.title, tab.rawValue, "the label and the identity must agree")
         }
     }
 
