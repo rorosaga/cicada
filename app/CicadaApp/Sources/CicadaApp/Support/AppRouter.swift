@@ -160,6 +160,19 @@ final class AppRouter {
         activateMainWindow()
     }
 
+    /// D1 (owner 2026-12-03) — Settings → Devices' "Show its queue": All nights narrowed to that machine.
+    var pendingSleepMachine: String?
+
+    func routeToSleepMachine(_ machineId: String?) {
+        pendingSleepMachine = machineId
+        routeToSleep()
+    }
+
+    func consumeSleepMachine() -> String? {
+        defer { pendingSleepMachine = nil }
+        return pendingSleepMachine
+    }
+
     /// Home's first-read failure opens the diagnosis instead of promising a retry.
     var pendingSleepDetails: DetailsSection?
 

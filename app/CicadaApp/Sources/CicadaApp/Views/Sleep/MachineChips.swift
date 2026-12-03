@@ -23,6 +23,9 @@ struct MachineChipsView: View {
     let vm: SleepViewModel
     let openGitHub: () -> Void
     let openKeysSettings: () -> Void
+    /// D1 — drawn in Settings → Devices: the page's own title names them and its *Pair a device* adds one, so the row
+    /// has no heading and no add of its own.
+    var inSettings = false
 
     @State private var open: String?
     /// The machine whose Details sheet is open (2026-12-01: everything the popover leaves out, each thing once).
@@ -31,6 +34,7 @@ struct MachineChipsView: View {
     var body: some View {
         if !machines.isEmpty {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                if !inSettings {
                 HStack(spacing: CicadaTheme.spacingSM) {
                     Text(Copy.Machines.devices)
                         .font(CicadaTheme.metaMediumFont)
@@ -41,6 +45,7 @@ struct MachineChipsView: View {
                         // DR-75: a page adds through one labelled button, never a bare +.
                         PageAddButton(title: Copy.Machines.addDevice, help: Copy.Machines.addDeviceHelp, action: add)
                     }
+                }
                 }
                 // Names first; when the row cannot hold them (a narrow column, many machines) lights and counts, the
                 // selected chip and the main one keeping their words — every chip's name is in its `.help` and its

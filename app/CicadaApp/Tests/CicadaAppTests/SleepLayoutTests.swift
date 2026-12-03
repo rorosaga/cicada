@@ -147,9 +147,9 @@ final class SleepTabTests: XCTestCase {
     func test_theEyebrowSaysWhenItLastReadAndNeverTheQueue() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let twoHours = ISO8601DateFormatter().string(from: now.addingTimeInterval(-2 * 3_600))
-        XCTAssertEqual(SleepEyebrow.text(waiting: 42, lastSleepAt: twoHours, now: now), "Sleep · last read 2 h ago")
-        XCTAssertEqual(SleepEyebrow.text(waiting: 0, lastSleepAt: nil, now: now), "Sleep")
-        XCTAssertEqual(SleepEyebrow.text(waiting: 1_200, lastSleepAt: nil, now: now), "Sleep")
+        XCTAssertEqual(SleepEyebrow.text(waiting: 42, lastSleepAt: twoHours, now: now), "All nights · last read 2 h ago")
+        XCTAssertEqual(SleepEyebrow.text(waiting: 0, lastSleepAt: nil, now: now), "All nights")
+        XCTAssertEqual(SleepEyebrow.text(waiting: 1_200, lastSleepAt: nil, now: now), "All nights")
         XCTAssertEqual(SleepEyebrow.ago(now.addingTimeInterval(-30), now: now), "just now")
         XCTAssertEqual(SleepEyebrow.ago(now.addingTimeInterval(-12 * 60), now: now), "12 min ago")
         XCTAssertEqual(SleepEyebrow.ago(now.addingTimeInterval(-3 * 86_400), now: now), "3 days ago")
@@ -296,7 +296,7 @@ final class SleepLivenessTests: XCTestCase {
     func test_lastReadIsInTheTitleAndTheScheduleSentenceIsTheHelp() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let twoHours = ISO8601DateFormatter().string(from: now.addingTimeInterval(-2 * 3_600))
-        XCTAssertEqual(SleepEyebrow.text(waiting: 0, lastSleepAt: twoHours, now: now), "Sleep · last read 2 h ago")
+        XCTAssertEqual(SleepEyebrow.text(waiting: 0, lastSleepAt: twoHours, now: now), "All nights · last read 2 h ago")
         XCTAssertEqual(whisperLine(scheduleText: "x", nextRunText: "y", lampLit: false), Copy.lampOffSentence)
         XCTAssertEqual(whisperLine(scheduleText: "Nightly", nextRunText: "Next run 3:00", lampLit: true),
                        "Nightly · Next run 3:00")

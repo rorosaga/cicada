@@ -4,7 +4,7 @@ extension Copy {
     /// The Sleep redesign (2026-10-16) — the page's eyebrow and its four lists. Provider-neutral (owner, 2026-09-30):
     /// nothing here names who reads.
     enum SleepTabs {
-        static let page = "Sleep"
+        static let page = "All nights"
         static let waiting = "Queue"
         static let saved = "Saved"
         static let videos = "Videos"

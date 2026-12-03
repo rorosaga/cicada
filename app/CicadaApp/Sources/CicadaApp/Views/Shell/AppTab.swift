@@ -81,7 +81,9 @@ enum AppTab: String, CaseIterable {
 
     /// The label the user sees. Identical to `rawValue` since G68 — the two
     /// renamed pages (Plans & keys, Agents) are Settings tabs now, not rows.
-    var title: String { rawValue }
+    /// D1 (owner 2026-12-03): the Sleep page is *All nights*, Home's sub-view; its raw value stays "Sleep" so a stored
+    /// selection restores.
+    var title: String { self == .sleep ? Copy.SleepTabs.page : rawValue }
 }
 
 extension AppTab {
@@ -106,6 +108,9 @@ enum PageSwitches {
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
     /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it.
     static let inboxOnRail = false
+    /// D1 (owner 2026-12-03, onboarding UX review) — Home and Sleep merged: Home carries Last night and Tonight, and the
+    /// Sleep page is *All nights*, opened from Last night or ⌘5, with no cell of its own. `true` brings the moon back.
+    static let sleepOnRail = false
 }
 
 extension AppTab {
@@ -119,7 +124,16 @@ extension AppTab {
     /// full grouped list is a Home sub-view ("All N questions", Esc back). The page stays a destination — ⌘K, the menu
     /// bar, a notification and Home's own links still land on it — but it draws no cell, and ⌘6 is left unused (DR-22:
     /// no other digit moves).
-    var onRail: Bool { self != .inbox || PageSwitches.inboxOnRail }
+    var onRail: Bool {
+        switch self {
+        case .inbox: PageSwitches.inboxOnRail
+        case .sleep: PageSwitches.sleepOnRail
+        default: true
+        }
+    }
+
+    /// D1 — a page off the rail that keeps its ⌘ digit: All nights stays ⌘5 (the Inbox's ⌘6 stays unused, ruling 48).
+    var keepsKeyOffRail: Bool { self == .sleep }
 
     /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell.
     var railCell: AppTab { onRail ? self : .home }

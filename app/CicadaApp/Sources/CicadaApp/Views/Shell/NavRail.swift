@@ -52,6 +52,19 @@ struct NavRail: View {
             Spacer(minLength: CicadaTheme.spacingLG)
             foot
         }
+        // D1 — a page with no cell that keeps its ⌘ digit (All nights, ⌘5): the key alone, no cell drawn.
+        .background {
+            ForEach(AppTab.allCases.filter { !$0.onRail && $0.keepsKeyOffRail }, id: \.self) { tab in
+                if let key = RailItem.key(for: tab) {
+                    Button { Instant.run { selectedTab = tab } } label: { EmptyView() }
+                        .keyboardShortcut(KeyboardShortcut(key, modifiers: .command))
+                        .buttonStyle(.cicadaPlain)
+                        .frame(width: 0, height: 0)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
         .padding(.top, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.scaled(ShellMetrics.railInset))
         .padding(.bottom, CicadaTheme.spacingMD)
@@ -69,7 +82,8 @@ struct NavRail: View {
     private func cell(_ tab: AppTab) -> some View {
         // Ruling 48 (2): the pending count moved to Home with the questions.
         let count = tab == .home ? inboxCount : 0
-        let busy = tab == .sleep && isSleeping
+        // D1 (owner 2026-12-03): Sleep lives on Home now, so a read in progress shows on Home's cell.
+        let busy = tab == .home && isSleeping
         let selected = selectedTab.railCell == tab
         Button {
             // Sources v3 — the page already showing: tell it, so it can return to its root (a tab bar's re-tap).
