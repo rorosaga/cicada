@@ -115,13 +115,9 @@ struct HomeView: View {
                                         HiddenPostsNote.dismiss(bank: store.bank)
                                         hiddenPostsRecord = HiddenPostsNote.load(bank: store.bank)
                                     }
-                                    ForEach(Array(arrangement.order.enumerated()), id: \.element) { index, id in
-                                        // ROR-118 — Today and Last read are one quiet group when they sit together.
+                                    ForEach(arrangement.order, id: \.self) { id in
                                         block(id, today: today, gettingStartedVisible: gettingStartedVisible,
-                                              graduated: graduated, empty: empty, tipShown: tipShown,
-                                              joinsToday: id == .lastRead && index > 0 && arrangement.order[index - 1] == .today,
-                                              takesLastRead: id == .today && index + 1 < arrangement.order.count
-                                                  && arrangement.order[index + 1] == .lastRead)
+                                              graduated: graduated, empty: empty, tipShown: tipShown)
                                     }
                                 }
                                 .onChange(of: HiddenPostsStrip.hidden(in: store), initial: true) { _, now in
@@ -211,18 +207,17 @@ struct HomeView: View {
     /// One block of the column, by id — `HomeArrangement` owns the order, this owns nothing but the mapping.
     @ViewBuilder
     private func block(_ id: HomeBlockID, today: Date, gettingStartedVisible: Bool, graduated: Bool,
-                       empty: HomeEmptiness, tipShown: Bool, joinsToday: Bool, takesLastRead: Bool) -> some View {
+                       empty: HomeEmptiness, tipShown: Bool) -> some View {
         let mode = empty.mode(setupCardShown: gettingStartedVisible)
-        // ROR-118 round 4 — Last read under Today is the status line's last segment, one line, never a second block.
-        let oneLine = mode == .blocks && !empty.todayEmpty && !empty.lastReadNever
         switch id {
         case .setup:
             GettingStartedCard(selectedTab: $selectedTab, seeHow: $seeHow, graduated: graduated)
         case .today:
             switch mode {
             case .blocks:
+                // D1: Last night and Tonight say when Cicada read and what waits, so Today is what came in.
                 TodaySection(today: today, gettingStartedVisible: gettingStartedVisible, empty: empty.todayEmpty,
-                             includesLastRead: takesLastRead && oneLine, selectedTab: $selectedTab)
+                             includesLastRead: false, selectedTab: $selectedTab)
             case .one:
                 HomeEmptyBlock()   // review #8 — one block says it once, where Today would be
             case .hidden:
@@ -234,17 +229,25 @@ struct HomeView: View {
                 ForEach(inboxVM.decisions) { item in
                     DecisionCard(item: item, answer: { _ = inboxVM.answer($0, $1) })
                 }
-                NeedsYouSection(empty: empty.needsYouEmpty, selectedTab: $selectedTab,
+                // D1 (owner 2026-12-03): Needs you shows only when something does; no "nothing right now" row.
+                if !empty.needsYouEmpty {
+                NeedsYouSection(empty: false, selectedTab: $selectedTab,
                                 answerIsPrimary: !gettingStartedVisible,
                                 openPage: { open(.entity(id: $0)) },
                                 startCatchup: { startCatchup($0) },
                                 startAnswer: { startCatchup($0, leadsWithContext: true) })
+                }
             }
         case .readingSites:
             ReadingSitesSection()
         case .lastRead:
-            if mode == .blocks && !(joinsToday && oneLine) {
-                LastReadSection(empty: empty.lastReadNever, selectedTab: $selectedTab)
+            // D1 — the newest read as its All nights card; nothing until a read has run.
+            HomeLastNight(selectedTab: $selectedTab, openPage: { open(.entity(id: $0)) })
+        case .tonight:
+            // D1 — what waits and Read now. The first week's setup card carries the first read's row, so Tonight
+            // starts once a read has run (said once).
+            if !(gettingStartedVisible && !(sleepVM.status?.debt.hasRunBefore ?? false)) {
+                HomeTonight(selectedTab: $selectedTab)
             }
         case .tour:
             // Seam 3 — onboarding's "Open Cicada" asked for the tour's offer; Home asks once.
@@ -264,8 +267,8 @@ struct HomeView: View {
                                             lastSleepAt: store.status.value?.lastSleepAt)
         return HomeEmptiness(captured: HomeFigures.today(store.sourcesOverview.value, today: today).captured,
                              waiting: store.status.value?.episodes.unprocessed,
-                             showsWaiting: HomeLayout.showsWaitingInToday(gettingStartedVisible: gettingStartedVisible,
-                                                                          hasRunBefore: hasRunBefore),
+                             // D1: Tonight says what waits, so Today never counts it again.
+                             showsWaiting: false,
                              needsYou: store.visibleInbox.count,
                              inboxLoaded: store.inbox.value != nil,
                              lastReadNever: lastRead == .never)

@@ -18,6 +18,11 @@ extension Copy {
     static let homeToday = "Today"
     static let homeNeedsYou = "Needs you"
     static let homeLastRead = "Last time Cicada read"
+    /// D1 (owner 2026-12-03): Home's two Sleep blocks and the way to the rest.
+    static let homeLastNight = "Last night"
+    static let homeTonight = "Tonight"
+    static let homeAllNights = "All nights"
+    static let homeQueue = "What waits"
     /// ROR-118 (round 1) — the first words of Home's last-read row, which has no label above it.
     static let homeLastReadShort = "Last read"
     /// Round 5 — the word before the pictures of the pages the read touched.
@@ -157,7 +162,8 @@ extension Copy {
     }
 
     static let welcomeHomeLabels: [String] = [
-        homeHeadline, homeFieldPrompt, homeToday, homeNeedsYou, homeLastRead,
+        homeHeadline, homeFieldPrompt, homeToday, homeNeedsYou, homeLastRead, homeLastNight, homeTonight, homeAllNights,
+        homeQueue,
         homeCapturedHelp, homeLoading, homeNothingCapturedToday, homeNothingWaiting, homeNothingNeedsYou,
         homeNothingReadYet, homeNothingChanged, homeShowOnGraph("alpha-project"), homeOpenSleep, homeSaveLink,
         costModelPlan, costModelLocal, costModelKey, engineKeySaved, engineAddKey, engineConnectLead, welcomeWillRead,

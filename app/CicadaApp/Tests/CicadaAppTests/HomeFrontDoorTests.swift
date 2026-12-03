@@ -72,7 +72,7 @@ final class HomeFrontDoorTests: XCTestCase {
     func testHomeIsOrderedByThePersonsState() throws {
         let firstWeek = HomeArrangement.of(setupVisible: true, graduated: false)
         XCTAssertEqual(firstWeek, .firstWeek)
-        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .today],
+        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .needsYou],
                        "setup leads the first week, under the tour offer onboarding asked for (never off-screen)")
 
         // Returning: graduated, or no card at all — what is waiting on the person leads, setup is last.
@@ -288,5 +288,29 @@ final class HomeFrontDoorTests: XCTestCase {
             XCTAssertFalse(text.contains("$"), text)
             XCTAssertFalse(text.contains("!"), text)
         }
+    }
+
+    /// D1 (owner 2026-12-03): Home and Sleep are one front door. Last night then Tonight under Needs you in both
+    /// arrangements; Tonight is the Sleep page's own column read from the same page model; the Sleep page is All
+    /// nights, off the rail, ⌘5 kept; the machine chips live in Settings → Devices.
+    func testHomeCarriesLastNightAndTonightAndSleepIsAllNights() throws {
+        for arrangement in [HomeArrangement.firstWeek, .returning] {
+            let order = arrangement.order
+            let last = try XCTUnwrap(order.firstIndex(of: .lastRead))
+            let tonight = try XCTUnwrap(order.firstIndex(of: .tonight))
+            XCTAssertEqual(tonight, last + 1, "what changed, then what is next")
+            XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: .needsYou)), last)
+        }
+        let blocks = try source("Views/Home/HomeSleepBlocks.swift")
+        XCTAssertTrue(blocks.contains("SleepRoomColumn(page: page"), "Tonight is the Sleep page's column, not a copy")
+        XCTAssertTrue(blocks.contains("RunCardView(card: card, isOpen: false"), "Last night is the run's own card")
+        let sleep = try source("Views/Sleep/SleepView.swift")
+        XCTAssertTrue(sleep.contains("SleepPageModel.live("), "one recipe for the page model")
+        XCTAssertFalse(sleep.contains("MachineChipsView("), "the chips moved to Settings → Devices")
+        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("inSettings: true"))
+        XCTAssertFalse(AppTab.sleep.onRail)
+        XCTAssertEqual(AppTab.sleep.title, "All nights")
+        XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
+        XCTAssertFalse(try source("Views/Home/HomeView.swift").contains("LastReadSection("), "Last night replaced it")
     }
 }

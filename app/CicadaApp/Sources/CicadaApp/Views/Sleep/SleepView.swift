@@ -230,11 +230,9 @@ struct SleepView: View {
     /// never outlives the visit it was asked in.
     @State private var room = RoomModel()
     /// G212 — the machine the page is narrowed to (nil: every machine's); the machines themselves are
-    /// `sleepVM.machines`, polled while the page shows. 2026-11-24: the chips in the title row set it, and it narrows
-    /// the Queue and Past sleeps alike.
+    /// `sleepVM.machines`, polled while the page shows. It narrows the Queue and Past sleeps alike; since D1 the chips
+    /// that set it live in Settings → Devices (`AppRouter.routeToSleepMachine`).
     @State private var openMachine: String?
-    /// The + on the Devices row opens the pairing sheet Settings → Devices uses (never a second pairing).
-    @State private var pairingDevice = false
 
     private static let tabsAnchor = "sleep.tabs"
     private static let topAnchor = "sleep.top"
@@ -274,6 +272,16 @@ struct SleepView: View {
         // From a leaf, not the page (DS-3c final review): a publisher on the page's if/else rebuilt every column on each
         // flip of `findOpen`. Only a list of saved items has a find.
         .background { Color.clear.publishesPageFind(enabled: !findOpen && tab.hasFind) { findOpen = true } }
+        // D1 (owner 2026-12-03): All nights is Home's sub-view, so Esc on the page itself goes back to Home. Only while
+        // nothing is open (a detail, the Reader, the run, the find field own Esc then): a key equivalent is seen before
+        // any view's own Esc, so the button exists only when it is the one answer.
+        .background {
+            if !inRun && feedVM.openItem == nil && !provenance.isPresented && !findOpen {
+                Button("") { escape() }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
         .onChange(of: findOpen) { _, isOpen in if !isOpen { feedVM.searchText = "" } }
         // I4 — a mood change resets the ladder: an answer about the state that just ended is no longer true, and any
         // feed line about a moment that has passed (Z-B11). On the page, not the room: the room may have scrolled away.
@@ -285,10 +293,11 @@ struct SleepView: View {
         .onAppear {
             // A search left from the last visit would keep filtering with no field on screen (§5.5).
             feedVM.searchText = ""
-            consumeDetailsRoute(); consumeLanding(); consumeVideoChooser()
+            consumeDetailsRoute(); consumeLanding(); consumeVideoChooser(); consumeMachine()
             feedVM.reconcile()
         }
         .onChange(of: appRouter.pendingSleepDetails) { _, _ in consumeDetailsRoute() }
+        .onChange(of: appRouter.pendingSleepMachine) { _, _ in consumeMachine() }
         // Say it once — Sleep clicked again in the rail: the room, the list its state chooses, nothing open.
         .onRailReselect(.sleep, router: appRouter) { popToRoot() }
         .onChange(of: appRouter.pendingSavedItem) { _, _ in consumeLanding() }
@@ -488,7 +497,6 @@ struct SleepView: View {
                     // Reader narrows it — and the lazy stack then kept the old room under that id beside the new one:
                     // the top block drew twice, both copies live.
                     Color.clear.frame(height: 0).id(Self.topAnchor)
-                    devicesRow(gutter: plan.gutter)
                     if !SleepLayout.roomBeside(columnWidth: columnWidth) {
                         eyebrowRow(page, gutter: plan.gutter)
                             .id("sleep.title")
@@ -532,26 +540,6 @@ struct SleepView: View {
         .environment(\.episodeMachineName, { [machines = sleepVM.machines, filtered = selectedMachine != nil] in
             filtered ? nil : MachinesStrip.originName(of: $0, in: machines)
         })
-    }
-
-    /// The Devices row (owner 2026-11-30): its heading with a + that pairs through Settings → Devices' sheet, a chip per
-    /// machine. Drawn once the machines are known, even for one, because the + needs a home.
-    private func devicesRow(gutter: CGFloat) -> some View {
-        MachineChipsView(machines: sleepVM.machines, selected: selectedMachine?.id,
-                         canManage: MachinesStrip.isMainHere(sleepVM.machines),
-                         add: { pairingDevice = true },
-                         select: { machine in Instant.run { openMachine = machine?.id } },
-                         update: { machine in Task { await sleepVM.requestUpdate(machine) } },
-                         updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed,
-                         vm: sleepVM,
-                         // GitHub connects on its own source's page; keys on Settings' Plans & keys.
-                         openGitHub: { appRouter.routeToSourceDetail("github") },
-                         openKeysSettings: { _ = appRouter.openSettings(.intelligence, row: .plansAndKeys) })
-            .padding(.horizontal, gutter)
-            .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
-            .sheet(isPresented: $pairingDevice) {
-                PairDeviceSheet { _ in pairingDevice = false; Task { await sleepVM.loadMachines() } }
-            }
     }
 
     /// The page's eyebrow (DR-25, DR-26 — the first item, where the title used to be), with the staleness chip at its
@@ -825,6 +813,11 @@ struct SleepView: View {
         focus = .list
     }
 
+    /// D1 — Settings → Devices' "Show its queue" narrows the page to that machine (the chips moved there).
+    private func consumeMachine() {
+        if let id = appRouter.consumeSleepMachine() { Instant.run { openMachine = id } }
+    }
+
     private func escape() {
         // DR-28 — in the run: the Reader first, then leave the run.
         if inRun {
@@ -838,7 +831,10 @@ struct SleepView: View {
             case .closeDetail:
                 feedVM.columns.close()
                 focus = .list
-            case .none: break
+            case .none:
+                // D1 (owner 2026-12-03): All nights is Home's sub-view, so Esc with nothing open goes back to Home.
+                appRouter.pendingTabByKey = true
+                appRouter.pendingTab = .home
             }
         }
     }
@@ -924,17 +920,7 @@ struct SleepView: View {
     }
 
     private func resolvePage(now: Date = .now) -> SleepPageModel {
-        SleepPageModel.resolve(
-            status: sleepVM.status, sse: store.sleepEvent, queued: sleepVM.queuedEpisodes,
-            schedule: sleepVM.schedule,
-            enginePreview: SleepEnginePreviewSource.current(chooser: engineVM.response, page: sleepVM.enginePreview),
-            history: sleepVM.history,
-            storeStatus: store.status.value,
-            queueLoad: StudyListCard.loadState(status: store.status.value,
-                                               isLoading: store.status.isEmpty && store.status.isRefreshing,
-                                               error: store.domainErrors[.status]),
-            justFinishedAt: justFinishedAt, intakeInFlight: store.intakeInFlight,
-            paused: sleepVM.pausedRun, batchSize: sleepVM.batchSize, pausing: sleepVM.isCancelling, now: now)
+        SleepPageModel.live(sleepVM: sleepVM, engineVM: engineVM, store: store, justFinishedAt: justFinishedAt, now: now)
     }
 
     /// The one error the page has to tell, if there is one — `lastError`

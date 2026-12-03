@@ -52,6 +52,9 @@ def _note(client, token, text, nid):
 
 def test_the_routes_are_a_capture_tokens_and_nothing_wider():
     assert ("GET", "/capture/devices") in auth.CAPTURE_ROUTES
+    assert ("GET", "/capture/last-night") in auth.CAPTURE_ROUTES
+    assert not auth.capture_route("GET", "/sleep/history")
+    assert not auth.capture_route("GET", "/sleep/runs/abc/items")
     assert auth.capture_route("GET", "/capture/mine/ep_2026-12-02_001")
     assert not auth.capture_route("POST", "/capture/mine/ep_2026-12-02_001")
     assert not auth.capture_route("GET", "/capture/mine/ep_x/../../entities")
@@ -171,3 +174,19 @@ def test_revoking_the_phone_ends_its_reading_at_once(server):
     assert gone.status_code == 401
     assert "Alpha Project" not in gone.text
     assert client.get("/capture/devices", headers=_auth(token)).status_code == 401
+
+
+def test_last_night_is_readable_by_a_phone(server):
+    """D1 (owner 2026-12-03): the phone's Tonight tab asks for the newest read: when, the counts and the pages it
+    changed by id and name. The route answers the phone's own token; the Sleep routes still refuse it."""
+    client, master, _memory = server
+    _, token = _pair(client, master, "Phone A")
+    r = client.get("/capture/last-night", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    run = r.json()["run"]
+    if run is not None:   # the synthetic bank may or may not carry a Sleep commit
+        assert set(run) == {"ranAt", "conversations", "created", "updated", "pages"}
+        assert len(run["pages"]) <= 8
+        for page in run["pages"]:
+            assert set(page) == {"id", "name", "change"} and page["change"] in {"new", "updated"}
+    assert client.get("/sleep/history", headers=_auth(token)).status_code == 403

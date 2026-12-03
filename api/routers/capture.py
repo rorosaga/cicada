@@ -1080,6 +1080,43 @@ async def capture_devices(request: Request, settings: Settings = Depends(get_set
     return {"devices": rows}
 
 
+#: How many changed pages the phone's "Last night" line names; the counts are whole.
+LAST_NIGHT_PAGES = 8
+
+
+@router.get("/capture/last-night")
+async def capture_last_night(settings: Settings = Depends(get_settings)):
+    """The newest Sleep read for a paired phone's Tonight tab (D1, owner 2026-12-03): when it ran, how many
+    conversations it read, how many pages it made and updated, and up to :data:`LAST_NIGHT_PAGES` of those pages by id
+    and name, new first. The Mac's Home shows the same read as its Last night card (one source: the run's items,
+    ``sleep_consolidated.build``). Names only of pages the phone may already read (ruling 95); never a conversation's
+    title or words. ``{"run": null}`` before the first read."""
+    from api.services import git_service, sleep_consolidated
+
+    history = await git_service.get_sleep_history(settings.memory_path, limit=15)
+    newest = next((e for e in history if e.kind == "sleep"), None)
+    if newest is None:
+        return {"run": None}
+    if newest.drain_id and (commits := sleep_consolidated.run_commits(settings.memory_path, newest.drain_id)):
+        start, end = sleep_consolidated.run_window(settings.memory_path, newest.drain_id)
+    else:
+        commits = [newest.commit_hash]
+        start, end = sleep_consolidated.cycle_window(newest.date, newest.duration_ms)
+    settles, steps = await sleep_consolidated.window(settings.memory_path, start, end)
+    items = await sleep_consolidated.build(settings.memory_path, commits, settles, steps)
+    pages = [{"id": p.id, "name": p.display_name or p.name or p.id, "change": change}
+             for change, group in (("new", items.created), ("updated", items.updated))
+             for p in group if not p.gone][:LAST_NIGHT_PAGES]
+    counts = items.counts or {}
+    return {"run": {
+        "ranAt": newest.date,
+        "conversations": counts.get("conversations", len(items.conversations)),
+        "created": counts.get("created", len(items.created)),
+        "updated": counts.get("updated", len(items.updated)),
+        "pages": pages,
+    }}
+
+
 #: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
 QUEUE_ORIGIN_MAX = 40
 

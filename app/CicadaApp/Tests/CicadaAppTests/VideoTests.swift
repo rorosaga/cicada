@@ -539,7 +539,7 @@ final class VideoRunModelTests: XCTestCase {
         let model = VideoRunModel()
         model.begin(summary: m.summary)
         XCTAssertEqual(model.mode, .progress, "an unfinished hand-off reopens its progress (G-1)")
-        XCTAssertEqual(model.eyebrow(summary: m.summary), "Sleep · Videos · Watch run · 2 of 5 recorded")
+        XCTAssertEqual(model.eyebrow(summary: m.summary), "All nights · Videos · Watch run · 2 of 5 recorded")
     }
 
     func testAboveTenTheMeterIsOneBarAndTheRowsAreGrouped() {

@@ -727,6 +727,19 @@ sentence. `WikiArticle` draws no `##` section with nothing under it (DR-81). The
 came from* ("transcript", `ProvenanceContributor.role`), outside "Written by". The sheet's header gains *Open page*
 once the file has one. Tests: `MediaPageModelTests`.
 
+**Home and Sleep merged (D1, owner 2026-12-03, onboarding UX review; DESIGN_RULES §9 2026-12-03).** Home carries
+two blocks from the Sleep page under Needs you: **Last night** (`HomeLastNight`), the newest read as its closed Past
+sleeps card (`RunCardView`, its items from `SleepViewModel.loadConsolidated`), whose head and *All nights* link open
+All nights' Past sleeps; and **Tonight** (`HomeTonight`), the room's sentence or the run's one object over the run bar
+(`SleepRoomColumn`, leading, no room), so Read now, Pause and Continue, the engine and the schedule are on Home. Both
+read one `SleepPageModel.live`, the recipe the Sleep page uses. Tonight waits while the first week's setup card still
+carries the first read's row. Needs you draws nothing when nothing waits, and Today no longer counts what waits. The
+Sleep page is **All nights**: off the rail (`PageSwitches.sleepOnRail`), still ⌘5 (`AppTab.keepsKeyOffRail`, a key with
+no cell), Home's cell selected while it shows, Esc with nothing open back to Home; a read in progress marks Home's
+cell. Its Devices row moved to Settings → Devices (`MachineChipsView(inSettings:)`), where "Show its queue" opens All
+nights narrowed to the machine (`AppRouter.routeToSleepMachine`). The phone's Tonight tab reads the same newest read
+through `GET /capture/last-night` (`api.md`).
+
 **Home (G108; Direction D, DS-3b; F-09, round 4).** The front door at ⌘1. The painted band is gone (off since G189(a),
 2026-10-06; retired with every painting on 2026-10-16, owner: "Remove it from everywhere"), so the first content is
 "What would you like to remember?" as a `PageTitle` at 34 pt (`HomeLayout.headlineSize`), under the study room's worm (`HomeGreeter`, the room's sprite in the menu bar's mood with a reading worm for waiting conversations, never a badge; round 3 — round 4 draws it at a whole 3 points per art pixel, `HomeLayout.greeterCell`, cropped to the pixels every mood draws, `greeterInk`, so it is crisp and its transparent margin does not push the headline down), the pair starting 17 % of the viewport down, 24 to 140 pt (`HomeLayout.headlineTop(viewportHeight:)`; ROR-118 rounds 1-3) — then the palette's own `FindPanelBody` in `.page` placement in a 640 pt block — the one column every block and row below shares — its type 17 pt and 6 pt taller than the palette's, raised on the input ring (`HomeLeadField`; round 5: dark `bgButton`, a step above the card under it, itself a step above the ground, so the three layers separate and the field still leads) with a Find / Ask switch (`FindModeSwitch`: a recessed trough, the active word raised and primary; the palette keeps `TextTabs`): a second

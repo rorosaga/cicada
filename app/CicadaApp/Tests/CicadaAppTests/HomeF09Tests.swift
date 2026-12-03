@@ -108,6 +108,7 @@ final class HomeF09Tests: XCTestCase {
         XCTAssertFalse(sections.contains("bubble.left"), "no chat bubble on Home")
         XCTAssertFalse(sections.contains("struct CatchupBlock"), "the second card is gone: nothing says the same thing twice")
         XCTAssertFalse(sections.contains("OriginMark(origin: chip.mark, size: CicadaTheme.scaled(14))"))
-        XCTAssertTrue(try source("Views/Home/HomeView.swift").contains("LastReadSection("), "R-HO13 — Last read stays")
+        // D1 (owner 2026-12-03): Last read became Last night, the newest read's card (R-HO13's row, kept on Home).
+        XCTAssertTrue(try source("Views/Home/HomeView.swift").contains("HomeLastNight("), "R-HO13 — Last read stays, as Last night")
     }
 }
