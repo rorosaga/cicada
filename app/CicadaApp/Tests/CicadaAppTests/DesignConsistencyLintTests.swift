@@ -80,8 +80,11 @@ final class DesignConsistencyLintTests: XCTestCase {
     /// sit over a page (capture, intake, connections); a page itself uses NeutralButton or PrimaryActionButton.
     func testNoPageUsesTheNativeBorderedButton() throws {
         let sheetDirs = ["/Views/Settings/", "/Views/Capture/Sheets/", "/Views/Intake/", "/Views/Connections/"]
+        // D5 (owner 2026-12-03): the shared kinds are system buttons inside; a page reaches them only through these.
+        let kinds = ["/Views/Common/NeutralButton.swift", "/Views/Onboarding/OnboardingParts.swift"]
         var offenders: [String] = []
-        for file in try viewSources() where !sheetDirs.contains(where: { file.path.contains($0) }) {
+        for file in try viewSources()
+        where !sheetDirs.contains(where: { file.path.contains($0) }) && !kinds.contains(where: { file.path.hasSuffix($0) }) {
             for (n, line) in try lines(file)
             where line.contains(".buttonStyle(.bordered)") || line.contains(".buttonStyle(.borderedProminent)") {
                 offenders.append("\(file.lastPathComponent):\(n)")

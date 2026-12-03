@@ -3,7 +3,7 @@ import SwiftUI
 /// Track I T4 (design §7, R-IA16) — the one meadow pill: the intake panel's
 /// Import and the done card's Read now (part b adds the Welcome's Start).
 /// Everywhere else the primary action stays `accent` (`PrimaryActionButton`).
-/// It lifts on hover because it starts something.
+/// A system button (D5): no lift of its own.
 struct MeadowPill: View {
     let title: String
     var systemImage: String? = nil
@@ -11,11 +11,9 @@ struct MeadowPill: View {
     let action: () -> Void
 
     @Environment(\.controlActiveState) private var activeState
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var ink: Color {
-        let glass = LiquidGlass.meadowPillUsesGlass(reduceTransparency: reduceTransparency)
-        return LiquidGlass.meadowInkIsOnMeadow(activeState, usesGlass: glass) ? CicadaTheme.onMeadow : CicadaTheme.textPrimary
+        LiquidGlass.meadowInkIsOnMeadow(activeState) ? CicadaTheme.onMeadow : CicadaTheme.textPrimary
     }
 
     var body: some View {
@@ -26,12 +24,11 @@ struct MeadowPill: View {
                 } else if let systemImage {
                     Image(systemName: systemImage)
                 }
-                Text(title).font(CicadaTheme.font(size: 14, weight: .semibold))
+                Text(title)
             }
             .foregroundStyle(ink)
         }
         .meadowPillStyle()
-        .hoverLift(scale: 1.02, lift: 1)
         .disabled(isBusy)
         .accessibilityLabel(title)
     }

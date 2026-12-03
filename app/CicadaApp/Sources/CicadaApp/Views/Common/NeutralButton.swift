@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// DR-40 — the neutral button: `bgButton` plus a resting ring, `textPrimary` in 13 medium (12 compact),
-/// 28 or 32 pt, `cornerRadiusSmall`. Resume, Retry, Submit, Merge, Got it, Keep, Archive, Undo. The
+/// DR-40 — the neutral button: the system `.bordered` button (D5, owner 2026-12-03: system buttons app-wide), the
+/// large control size (compact: regular), the nearest system sizes to the old 32 and 28 pt. Resume, Retry, Submit, Merge, Got it, Keep, Archive, Undo. The
 /// Inbox has no primary action, so every answer control that is a button is this one (DR-7: "Keep",
 /// "Got it", "Archive" are neutral). It replaces the pre-DS-2 Inbox action button, whose `color`
 /// parameter was the P2 problem in one argument.
 struct NeutralButton: View {
     enum Size {
         case compact, regular
+        /// The quiet (text) button's height; a bordered one takes the system control size below.
         var height: CGFloat { self == .compact ? 28 : 32 }
+        var controlSize: ControlSize { self == .compact ? .regular : .large }
     }
 
     /// DR-41 — disabled keeps its label, dims to 45 %, and says why in `.help`.
@@ -36,15 +38,26 @@ struct NeutralButton: View {
 
     // `body` is split into `label` and `helpText`: as one expression it took the type checker most of a second in a
     // release build.
+    @ViewBuilder
     var body: some View {
-        Button(action: action) { label }
-        .buttonStyle(.cicadaPlain)
-        .keyboardShortcut(shortcut)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? Self.disabledOpacity : 1)
-        .help(helpText)
-        .onHover { hovering = $0 }
-        .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        if quiet {
+            Button(action: action) { quietLabel }
+            .buttonStyle(.cicadaPlain)
+            .keyboardShortcut(shortcut)
+            .disabled(isDisabled)
+            .opacity(isDisabled ? Self.disabledOpacity : 1)
+            .help(helpText)
+            .onHover { hovering = $0 }
+            .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        } else {
+            // The system draws the bezel, the press, the hover and the disabled look (D5).
+            Button(action: action) { words }
+            .buttonStyle(.bordered)
+            .controlSize(size.controlSize)
+            .keyboardShortcut(shortcut)
+            .disabled(isDisabled)
+            .help(helpText)
+        }
     }
 
     /// Say it once (2026-12-01): only what the title does not already say, never its key.
@@ -52,8 +65,8 @@ struct NeutralButton: View {
         Tooltip.extra(isDisabled ? (disabledHelp ?? help) : help, label: title) ?? ""
     }
 
-    private var label: some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
+    private var words: some View {
+        HStack(spacing: CicadaTheme.spacingXS) {
             if let leading { leading }
             if let systemImage {
                 Image(systemName: systemImage).font(CicadaTheme.icon(.inline))
@@ -66,14 +79,17 @@ struct NeutralButton: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
             }
         }
-        .font(CicadaTheme.font(size: size == .compact && !quiet ? 12 : 13, weight: .medium))
-        .foregroundStyle(quiet && !hovering ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
+    }
+
+    /// The quiet one is DR-40's text button at this button's height and type.
+    private var quietLabel: some View {
+        words
+        .font(CicadaTheme.font(size: 13, weight: .medium))
+        .foregroundStyle(hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
         .padding(.horizontal, CicadaTheme.scaled(size == .compact ? 10 : 12))
         .frame(height: CicadaTheme.scaled(size.height))
         .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
-            .fill(quiet ? (hovering && !isDisabled ? CicadaTheme.bgSelected : Color.clear)
-                        : (hovering && !isDisabled ? CicadaTheme.bgButtonHover : CicadaTheme.bgButton)))
-        .ringedUnless(quiet, in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+            .fill(hovering && !isDisabled ? CicadaTheme.bgSelected : Color.clear))
     }
 }
 
