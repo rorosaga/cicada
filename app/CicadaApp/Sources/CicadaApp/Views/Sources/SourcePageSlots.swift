@@ -682,3 +682,75 @@ struct ConnectorSlot: View {
         }
     }
 }
+
+// MARK: - An AI chat app's window (ruling 96, G255)
+
+/// An AI chat app whose window Cicada may read: Connect asks for Accessibility when it is missing, then turns the
+/// reader on; on, the footer's Disconnect turns it off. The backend holds the switch (`/sources/chat-window`).
+struct ChatWindowSlot: View {
+    let slot: SourceSlot
+    let app: ChatWindowApp
+    var notInstalled = false
+    @Environment(Store.self) private var store
+    @State private var busy = false
+    @State private var note: String?
+
+    private var on: Bool { ChatWindowSwitchState.shared.isOn(app) }
+
+    var body: some View {
+        switch slot {
+        case .connect:
+            if notInstalled {
+                EmptyView()
+            } else if !on {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.SourceLayout.connect(app.name),
+                                                               isDisabled: busy) { connect() },
+                                  line: note, lineIsAttention: note != nil)
+            } else if !AXIsProcessTrusted() {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.ChatWindow.allow) { ask(thenTurnOn: false) },
+                                  line: Copy.ChatWindow.needsAccessibility, lineIsAttention: true)
+            }
+        case .footer:
+            if on, !notInstalled {
+                SourcePageFooter(actions: [.disconnect(app.name, isDisabled: busy) { set(false) }], note: note)
+            }
+        }
+    }
+
+    private func connect() {
+        if AXIsProcessTrusted() { set(true) } else { ask(thenTurnOn: true) }
+    }
+
+    /// The one way Cicada asks for Accessibility: the drag helper over System Settings, never a prompting API.
+    private func ask(thenTurnOn: Bool) {
+        PermissionDragHelper.present(kind: .accessibility, place: .sources, openAtOnce: true) {
+            if thenTurnOn { set(true) } else { ChatWindowSwitchState.shared.changed?() }
+        }
+    }
+
+    private func set(_ value: Bool) {
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                try await ChatWindowSwitchState.shared.set(app, on: value)
+                note = nil
+                await store.refresh([.channels, .sources])
+            } catch {
+                note = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// The apps read here, by catalogue id: on while their switch is on.
+    static func on() -> [String: Bool] {
+        Dictionary(uniqueKeysWithValues: ChatWindowApps.reading.map { ($0.channel, ChatWindowSwitchState.shared.isOn($0)) })
+    }
+
+    /// An app turned on while Accessibility is off waits on the person.
+    static func waitingOnAccess() -> [String: String] {
+        guard !AXIsProcessTrusted() else { return [:] }
+        return Dictionary(uniqueKeysWithValues: ChatWindowApps.reading.filter { ChatWindowSwitchState.shared.isOn($0) }
+            .map { ($0.channel, Copy.ChatWindow.needsAccessibility) })
+    }
+}

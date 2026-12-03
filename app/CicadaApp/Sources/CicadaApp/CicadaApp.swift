@@ -711,6 +711,7 @@ struct CicadaApp: App {
                         browsers: browsers, notes: notes, traces: traces, reminders: reminders)
             .merging([AppleBooksReader.channel: books.enabled, VoiceMemosReader.channel: voiceMemos.enabled,
                       GoogleBooksKeyModel.id: GoogleBooksKeyModel.shared.connected]) { _, new in new }
+            .merging(ChatWindowSlot.on()) { _, new in new }
     }
 
     /// What the window's `.onAppear` runs (unchanged; moved out of `body` for the type checker).
@@ -814,7 +815,11 @@ struct CicadaApp: App {
         siteSaves.start()
         // Ruling 96 — off until the backend says the person turned it on; refreshed whenever the switch moves.
         chatWindows.isOn = { ChatWindowSwitchState.shared.isOn($0) }
-        ChatWindowSwitchState.shared.changed = { [chatWindows] in chatWindows.refresh() }
+        ChatWindowSwitchState.shared.changed = { [chatWindows] in
+            // Off forgets what was seen: turned on again, the window's turns so far are history, never sent late.
+            if !ChatWindowApps.reading.contains(where: ChatWindowSwitchState.shared.isOn) { chatWindows.forget() }
+            chatWindows.refresh()
+        }
         chatWindows.start()
         Task { await ChatWindowSwitchState.shared.load() }
         NotificationCenter.default.addObserver(forName: SiteSaveSwitches.changed, object: nil, queue: .main) {

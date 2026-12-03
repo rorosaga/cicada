@@ -47,3 +47,11 @@ extension Copy {
         static let chooseFile = "Choose a file…"
     }
 }
+
+extension Copy {
+    /// Ruling 96 (G255): an AI chat app's window, read by Accessibility.
+    enum ChatWindow {
+        static let needsAccessibility = "Needs Accessibility"
+        static let allow = "Allow"
+    }
+}

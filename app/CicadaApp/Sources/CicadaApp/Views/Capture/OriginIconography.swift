@@ -472,6 +472,8 @@ enum OriginIconography {
         case "wispr-flow": "com.electron.wispr-flow"
         // G95 — the Hex row is offered only when Hex is here (or has a folder), so its own icon is the mark.
         case "hex": "anomaly.hex"
+        // Ruling 96 (G255): a conversation read from the Claude app's window opens the app itself.
+        case "claude-desktop": ChatWindowApps.reading.first { $0.harness == origin }?.bundleId
         // Owner 2026-11-23 — a meeting's call app wears its own icon when it is on this Mac (`MeetingApp`); Google Meet
         // runs in a browser, so its mark is always the bundled one.
         case "zoom": "us.zoom.xos"

@@ -1797,6 +1797,12 @@ plus a read every 5 s while the app is in front and every 20 s while it is not; 
 `ChatWindowSwitchState` holds the backend's switch (`GET /sources/chat-window`). Tests: `ChatWindowReaderTests` on
 hand-written synthetic trees in `Tests/fixtures/chat-window/` (a plain chat, a code block, a long folded bubble,
 a windowed thread, a new chat, a private chat; edits, regenerations, streaming, retries built from them).
+*On Sources (`ChatWindowSlot`).* One fixed catalogue row per app read (`ChatWindowApp.channel`, `chat-window-claude`)
+under Conversations; it also claims the app's harness overview row (`harness:claude-desktop`), so what came in shows on
+it. Connected while the switch is on (`ChatWindowSlot.on()` feeds the readers that are on here); *Needs Accessibility*
+while on without the permission; Off with nothing to connect when the app is not on this Mac. Connect asks for
+Accessibility through `PermissionDragHelper` (never a prompting API) and turns the switch on once granted; turning it
+off forgets the ledger, so turned on again, what the window showed is history. DESIGN_RULES §9 2026-12-03.
 
 **A save inside a site, noticed from the control the person clicked (G221 option B, ruling 77, 2026-11-23; owner: "if
 accessibility solves all this, it should be the one we implement, but also important to have it work on different
