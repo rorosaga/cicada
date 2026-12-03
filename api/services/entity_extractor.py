@@ -1,6 +1,7 @@
 """Stage 1: Entity & Relationship Extraction via litellm."""
 
 import asyncio
+import calendar
 import contextlib
 import hashlib
 import re
@@ -593,6 +594,9 @@ def memory_import_note(episode: dict) -> str | None:
             f"pasted in. All of it is {who}'s account, never the person's own words. A \"[stated]\" line reports what "
             f"the person told {who}; an \"[inferred]\" line is {who}'s guess (confidence below 0.5); an "
             "\"[unmarked]\" line is either. A date in parentheses is when that fact was learned or true, never today. "
+            "When a line's own words say when something began or ended and only the month is given (\"from June 2025 "
+            "to August 2025\"), give STARTS and ENDS as YYYY-MM; a job, school or role that ended keeps its ending "
+            "label (\"previously worked at\", \"studied at\") with ENDS. "
             "It may be outdated and is lower trust: a conversation's own statement wins.]\n\n")
 
 
@@ -1726,12 +1730,21 @@ def _claim_date(timestamp: str | None, episode_id: str) -> str:
 
 
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_MONTH = re.compile(r"(\d{4})-(\d{2})")
 
 
-def _stated_day(raw) -> str | None:
-    """A relationship's ``ends`` as an ISO day, or ``None``: only an absolute date that exists — nothing relative is
-    stored (W7, 2026-10-23); the prompt resolves "a week from today" against the conversation's day."""
+def _stated_day(raw, *, end: bool = False) -> str | None:
+    """A relationship's ``starts`` or ``ends`` as an ISO day, or ``None``: only an absolute date that exists — nothing
+    relative is stored (W7, 2026-10-23); the prompt resolves "a week from today" against the conversation's day. A month
+    alone ("2025-06", owner 2026-12-03: an imported memory states periods by the month) is its first day, or its last
+    as an ``end``."""
     text = str(raw or "").strip()
+    month = _ISO_MONTH.fullmatch(text)
+    if month:
+        y, m = int(month.group(1)), int(month.group(2))
+        if not (1 <= m <= 12 and 1900 <= y <= 2100):
+            return None
+        return date(y, m, calendar.monthrange(y, m)[1] if end else 1).isoformat()
     if not _ISO_DAY.fullmatch(text):
         return None
     try:
@@ -1810,7 +1823,7 @@ def entities_to_claims(
             valid_from = _claim_date(rel.get("source_episode_timestamp"), ep)
             # W7 (2026-10-23): a stated day. On an ending ("left", "dropped") it is the day it ended, so the
             # belief it closes closes then, not on the day it was said; on any other label it is a stated end.
-            ends = _stated_day(rel.get("ends"))
+            ends = _stated_day(rel.get("ends"), end=True)
             expected_end = None
             hit = endings(raw_label)
             starts = _stated_day(rel.get("starts"))
@@ -1819,7 +1832,9 @@ def entities_to_claims(
                 # ending or a past tense, whose record is history dated when it was said.
                 valid_from = starts
             if ends:
-                if hit is not None and hit.mode == predicates.ENDING_OVER:
+                if hit is not None:
+                    # An ending ("left") and a past state ("worked at") alike are history dated the day it ended, when
+                    # that day is said (owner 2026-12-03: an imported past job was dated the day of the import).
                     valid_from = ends
                 elif hit is None and (not valid_from or ends >= valid_from):
                     expected_end = ends
