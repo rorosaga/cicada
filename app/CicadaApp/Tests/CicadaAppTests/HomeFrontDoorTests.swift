@@ -313,4 +313,29 @@ final class HomeFrontDoorTests: XCTestCase {
         XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
         XCTAssertFalse(try source("Views/Home/HomeView.swift").contains("LastReadSection("), "Last night replaced it")
     }
+
+    /// D1 review (coordinator 2026-12-03): the label over the newest read is always true of it — "Last night" only for an
+    /// overnight read (6 PM the day before to 10 AM), else "Last read"; the run bar's one name is "Read now"; the minor
+    /// index warning no longer colours the sentence; Tonight's words sit at the card's text inset.
+    func testTheSleepBlocksSayWhatIsTrue() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-03T19:30:00Z")!
+        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-03T18:21:00Z", now: now, calendar: cal), "Last read")
+        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-03T03:00:00Z", now: now, calendar: cal), "Last night")
+        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-02T22:00:00Z", now: now, calendar: cal), "Last night")
+        XCTAssertEqual(HomeLastNight.label(ranAt: "2026-12-02T15:00:00Z", now: now, calendar: cal), "Last read")
+        XCTAssertEqual(HomeLastNight.label(ranAt: nil, now: now, calendar: cal), "Last read")
+        XCTAssertEqual(Copy.consolidateNow, "Read now")
+        XCTAssertEqual(Copy.SleepV5.consolidateAll(0), "Read now")
+        for file in try ThemeTokenTests.swiftSources() {
+            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            for line in lines where line.range(of: #""[^"]*Consolidate[^"]*""#, options: .regularExpression) != nil
+                && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                XCTFail("one name, Read now: \(file.lastPathComponent): \(line)")
+            }
+        }
+        XCTAssertFalse(try source("Views/Sleep/RoomSentence.swift").contains("Finished with a warning"))
+        XCTAssertTrue(try source("Views/Home/HomeSleepBlocks.swift").contains("textInset: RunCardView.padding"))
+    }
 }

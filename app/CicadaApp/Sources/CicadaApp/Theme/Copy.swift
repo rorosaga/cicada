@@ -97,7 +97,7 @@ enum Copy {
     static let whenIRead = "When I read"
     static let lampOn = "The lamp is on."
     static let lampOff = "The lamp is off."
-    static let lampOffExplainer = "I read only when you press Consolidate now."
+    static let lampOffExplainer = "I read only when you press Read now."
     /// The Sleep page's schedule sentence with the lamp off — the one place the page says it (owner 2026-10-16).
     static let lampOffSentence = "The lamp is off. I read when you ask."
     static let lampHint = "Opens the schedule"
@@ -153,7 +153,7 @@ enum Copy {
     /// TODO.md ruling 4 — a scheduled cycle passes `user_triggered=False`
     /// and never spends plan quota — stated rather than hidden.
     static let aboutCicadaSleep =
-        "Consolidation is not automatic. Sleep runs when you press Consolidate on the Sleep page, or on the schedule you pick in \(settingsSleep): nightly, every few hours, or after an import. "
+        "Consolidation is not automatic. Sleep runs when you press Read now on Home, or on the schedule you pick in \(settingsSleep): nightly, every few hours, or after an import. "
         + "A scheduled cycle never spends your plan quota."
 
     // MARK: Shared action verbs
@@ -162,8 +162,8 @@ enum Copy {
     // "Running…" while the queue card said "Consolidate now" / "Sleeping…"
     // for the identical POST.
 
-    static let consolidateNow = "Consolidate now"
-    static let consolidating = "Consolidating…"
+    static let consolidateNow = "Read now"
+    static let consolidating = "Reading…"
     /// Ruling 80 (owner 2026-11-24: saving is already a reason): the older saves Sleep has not read yet, the same words
     /// on the Sleep and Sources pages, with the pace the backend sends (`keptPerNight`, never a number written here).
     /// Nil when none wait.
@@ -285,7 +285,7 @@ enum Copy {
     /// still reading), never "nothing is lost". (The one-line captions under the controls retired 2026-11-26.)
     static let cancelDrainExplainer =
         "Stops at the next safe point, never mid-write. Batches already filed stay filed and the rest stay "
-        + "queued for the next Consolidate. A batch that has not started filing is dropped, so its reading "
+        + "queued for the next read. A batch that has not started filing is dropped, so its reading "
         + "is done again next time."
     /// A bank switch is refused while Consolidate reads: the run is pinned to its bank. The server's own
     /// sentence is shown when it sent one; this is the fallback (`BankSwitchFailure`).

@@ -244,7 +244,7 @@ final class SourcesPageTests: XCTestCase {
     /// now · N waiting" at the top, shown only while this source has something waiting (the backend's count).
     func testTheConsolidateControlShowsOnlyWhileSomethingWaits() {
         XCTAssertNil(SourceDetailText.consolidate(waiting: 0, running: false), "nothing waiting, no control")
-        XCTAssertEqual(SourceDetailText.consolidate(waiting: 2, running: false), "Consolidate now · 2 waiting")
+        XCTAssertEqual(SourceDetailText.consolidate(waiting: 2, running: false), "Read now · 2 waiting")
         XCTAssertEqual(SourceDetailText.consolidate(waiting: 0, running: true), Copy.consolidating,
                        "a running read says so even after this source's queue emptied")
     }

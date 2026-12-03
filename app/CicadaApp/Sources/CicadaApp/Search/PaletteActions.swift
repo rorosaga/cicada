@@ -21,7 +21,7 @@ enum PaletteActions {
         } else if inputs.unprocessed > 0 {
             // The Sleep page's own gate (`SleepPageModel.consolidateEnabled`,
             // R-A7): nothing queued, nothing to run.
-            add("consolidate", "Consolidate now", keywords: ["sleep", "run", "consolidate"],
+            add("consolidate", Copy.consolidateNow, keywords: ["sleep", "run", "read", "consolidate"],
                 symbol: "moon.zzz", destination: .action(.consolidate), order: 0)
         }
         // Owner 2026-10-26 — only the pages the rail shows; each with its own ⌘ digit, which never moves (DR-22).
@@ -60,7 +60,7 @@ enum PaletteActions {
         var rows: [FindRow] = []
         if !inputs.isSleeping && inputs.unprocessed > 0 {
             rows.append(FindRow(key: FindRowKey(kind: .action, id: "suggest.consolidate"), group: .suggested,
-                                title: "Consolidate now", detail: "New memories are waiting to be read",
+                                title: Copy.consolidateNow, detail: "New memories are waiting to be read",
                                 mark: .symbol("moon.zzz"), destination: .action(.consolidate)))
         }
         if !inputs.inbox.isEmpty {

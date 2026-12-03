@@ -209,7 +209,7 @@ extension Copy {
         /// A stopped person-started run (G163): earlier batches are filed and stay so; the batch that was
         /// still reading is dropped and read again next time, so this never says "nothing was lost".
         static func cancelledDrainText(filed: Int, frozen: Int, locale: Locale = .autoupdatingCurrent) -> String {
-            "Stopped at a safe point: \(UsageFormat.count(filed, locale: locale)) of \(UsageFormat.count(frozen, locale: locale)) filed stay filed; the rest wait for the next Consolidate."
+            "Stopped at a safe point: \(UsageFormat.count(filed, locale: locale)) of \(UsageFormat.count(frozen, locale: locale)) filed stay filed; the rest wait for the next read."
         }
         /// Nothing was filed yet: the batch that was reading is dropped, so its reads are paid again.
         static func cancelledDrainNoneText() -> String {
@@ -223,7 +223,7 @@ extension Copy {
         static func stoppedText(filed: Int, frozen: Int, locale: Locale = .autoupdatingCurrent) -> String {
             guard filed > 0 else { return "Nothing was filed; the batch being read is dropped and read again next time." }
             let count = { (n: Int) in UsageFormat.count(n, locale: locale) }
-            return "\(count(filed)) of \(count(frozen)) filed stay filed; the rest wait for the next Consolidate."
+            return "\(count(filed)) of \(count(frozen)) filed stay filed; the rest wait for the next read."
         }
         static func drainText(filed: Int, frozen: Int, batches: Int, requeued: Int,
                               locale: Locale = .autoupdatingCurrent) -> String {
@@ -233,7 +233,7 @@ extension Copy {
             return text
         }
         static let pausedTitle = "Paused at your plan's limit"
-        static let pausedFallback = "The rest wait for the next Consolidate."
+        static let pausedFallback = "The rest wait for the next read."
         static func capTitle(_ cap: Int, locale: Locale = .autoupdatingCurrent) -> String {
             "Episode cap reached (\(UsageFormat.count(cap, locale: locale)))"
         }

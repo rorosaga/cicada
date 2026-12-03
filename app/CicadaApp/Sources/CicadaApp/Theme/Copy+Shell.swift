@@ -13,7 +13,7 @@ extension Copy {
     /// Lower-case: it follows a comma or a middle dot ("Sleep · consolidating"). NOT
     /// `consolidating` — `Copy.swift:146` already declares that name ("Consolidating…"), and a
     /// second `static let consolidating` in an extension is a redeclaration error.
-    static let railConsolidating = "consolidating"
+    static let railConsolidating = "reading"
 
     // The command bar (DR-23) and its one memory-bank selector (DR-24). "Project" is G141's word
     // now, so a bank is a "memory bank" everywhere the shell names it (R-DS19).

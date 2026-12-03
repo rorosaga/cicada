@@ -18,7 +18,7 @@ enum SleepScheduleText {
 
     static func detail(mode: String, nextSleepAt: String?, now: Date = Date(),
                        calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
-        if mode == "manual" { return "Only when you press Consolidate now." }
+        if mode == "manual" { return "Only when you press Read now." }
         if let next = StatusSnapshot.parseDate(nextSleepAt, naiveTimeZone: calendar.timeZone) {
             return "Next run: \(relative(next, now: now, calendar: calendar, locale: locale))"
         }

@@ -119,7 +119,7 @@ extension Copy {
             }
         }
         static let readingStoppedLead = "Reading stopped."
-        static let readingStoppedTail = "See what needs a fix in Past sleeps, then try again."
+        static let readingStoppedTail = "See what needs a fix in All nights, then try again."
         static func continueToTryAgain(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Continue to try again. \(filedOf(filed, frozen, locale))."
         }
@@ -163,7 +163,7 @@ extension Copy {
         static func continueHelp(_ engine: String) -> String { "Continues this run on \(engine)." }
         static let continueHelpGeneric = "Continues this run on the engine you chose."
 
-        static let endRunHelp = "Forgets this pause. Nothing waiting changes, and Consolidate now starts a new run."
+        static let endRunHelp = "Forgets this pause. Nothing waiting changes, and Read now starts a new run."
         static let continueFailed = "Couldn't continue the run. Nothing changed."
         static let startFailed = "Couldn't start reading. Nothing changed; try again in a moment."
         static let engineUnread = "Couldn't read which engine is set."
@@ -294,7 +294,7 @@ extension Copy {
             usd == usd.rounded() ? "$\(Int(usd))" : "$" + String(format: "%.2f", usd)
         }
         static let spendHelp = "Sleep runs only. A run stops here and files what it read, about one read over at most."
-        static let keyLimitTail = "Stopped at your API key's limit. Details in Past sleeps."
+        static let keyLimitTail = "Stopped at your API key's limit. Details in All nights."
         static func reserveChoice(_ pct: Int) -> String { "\(pct)% of the window" }
         static func reserveValue(_ pct: Int, windows: [String]) -> String {
             guard !windows.isEmpty else { return "\(pct)% of each window it reports" }
@@ -524,7 +524,7 @@ extension Copy {
         // MARK: Doors
 
         static func consolidateAll(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            n > 0 ? "Consolidate now: all \(count(n, locale))" : Copy.consolidateNow
+            n > 0 ? "Read now: all \(count(n, locale))" : Copy.consolidateNow
         }
         static let continueOnSleepPage = "Continue on the Sleep page…"
         static func pausedMenuTitle(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
