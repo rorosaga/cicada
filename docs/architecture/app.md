@@ -855,8 +855,12 @@ never blank.
 **Onboarding v2 (G92, G217, ruling 36; 2026-10-22; replaces G145's seven pages).** Six steps of one verb each in
 one full-window layer, raised by `FirstRunGate` (unknown is never empty; never over the demo) or by the one door,
 `OnboardingState.reset` + `AppRouter.requestFirstRun` (Settings → General's *Run setup again*, the demo's *Finish setting
-up*): **Welcome · Intelligence · Agents · Sources · Meet your bookworm · Done** (`OnboardingPage`; the worm's step since
-2026-10-23, below). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
+up*): **Welcome · Who reads (Intelligence) · Agents · Your Mac · Your memory · Done**, plus *Saved lists* before Done only
+while an agent is connected on this Mac (`OnboardingPage.shown(agentConnected:)`; D2, owner 2026-12-03, DESIGN_RULES §9:
+nine steps became six — the Permissions step is Your Mac's lower half (`PermissionsSection`, under the source tiles),
+*Meet your bookworm* is gone and Done's worm says its one line (`Copy.MeetWorm.doneLine`); a stored `permissions` resumes
+on Your Mac and a stored `menuBar` on Done. The step descriptions below that name the Permissions step or Meet your
+bookworm describe what those parts did before D2). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
 card (`OnboardingRoom`, the one illustration, DR-13; the worm's mood per step); the three working steps are the split
 frame — the room in its `bgPane` pane, the column with the step segments and "k still coming in" ("Step n of N" is the segments' accessibility label only
 since D3, 2026-12-03), *Set up later*, and a foot of

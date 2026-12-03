@@ -49,11 +49,10 @@ final class MenuBarIntroTests: XCTestCase {
         manager.introduce(.instant, defaults: defaults)
         XCTAssertTrue(manager.isVisible)
         XCTAssertEqual(MenuBarIntro.phase(defaults), .done)
-        // Onboarding v3: the flight is Done's closing beat. Continue on the worm's step only moves on to Done (it asks
-        // nothing, so it has no Skip: onboarding UX 2026-12-03);
+        // Onboarding v3: the flight is Done's closing beat (D2, 2026-12-03: there is no worm step before it any more);
         // Open Cicada by pointer flies (when the worm's frame is known), ⏎ never does (DR-60).
         let view = try? source("Views/Onboarding/OnboardingView.swift")
-        XCTAssertTrue(view?.contains("onContinue: { go(.done, .pointer) }") == true, "Continue moves on, the worm waits")
+        XCTAssertFalse(view?.contains("MenuBarStep(") == true, "no worm step")
         XCTAssertTrue(view?.contains("case .done: openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer")
                       == true, "⏎ on Done is the key's exit")
         XCTAssertEqual(OnboardingExit.openCicadaByKey.reveal(from: CGRect(x: 1, y: 1, width: 9, height: 9),
@@ -165,89 +164,16 @@ final class MenuBarIntroTests: XCTestCase {
     }
 }
 
-/// The step's words, and the number it explains: the badge's own source.
+/// D2 (owner 2026-12-03): Meet your bookworm is no longer a step; Done's worm says its one line, in plain words.
 final class MenuBarStepTests: XCTestCase {
-    func testTheStepExplainsWhatTheBadgeReallyCounts() {
-        XCTAssertEqual(Copy.MeetWorm.title, "Meet your bookworm")
-        // Onboarding v3: the worm speaks for itself, and points at the real item on a rerun.
-        XCTAssertEqual(Copy.MeetWorm.subline, "I'll live in your menu bar.")
-        XCTAssertEqual(Copy.MeetWorm.sublineShown, "That's me, up in your menu bar.")
-        XCTAssertEqual(Copy.MeetWorm.number, "My number counts conversations waiting to become memory.")
-        XCTAssertEqual(Copy.MeetWorm.goesDown, "When I sleep, I read them and it goes down.")
-        XCTAssertTrue(Copy.waitingForSleep(3).contains("conversations waiting"),
-                      "the same noun the menu bar's tooltip uses")
-        for line in [Copy.MeetWorm.title, Copy.MeetWorm.subline, Copy.MeetWorm.sublineShown, Copy.MeetWorm.number,
-                     Copy.MeetWorm.goesDown] {
-            for jargon in ["episode", "consolidat", "badge", "queue", "readable", "Sleep cycle"] {
-                XCTAssertFalse(line.localizedCaseInsensitiveContains(jargon), "\(line) says \(jargon)")
-            }
+    func testDonesWormSaysWhereItLivesAndWhatItsNumberCounts() throws {
+        XCTAssertEqual(Copy.MeetWorm.doneLine, "I live in your menu bar. My number counts what waits to be read.")
+        for jargon in ["episode", "consolidat", "badge", "queue", "readable", "Sleep cycle"] {
+            XCTAssertFalse(Copy.MeetWorm.doneLine.localizedCaseInsensitiveContains(jargon), jargon)
         }
-    }
-
-    /// The number is `StatusSnapshot.waitingForSleep` — what the badge draws (`deriveBookwormState`) — never the inbox.
-    func testTheNumberIsTheBadgesOwnSourceNotTheInbox() throws {
-        var snapshot = StatusSnapshot(
-            sleep: .init(status: "idle", stage: 0, totalStages: 5, cycleId: nil, error: nil),
-            inbox: .init(total: 190, byKind: [:]),
-            episodes: .init(unprocessed: 9, lastIngestedAt: ISO8601DateFormatter().string(from: Date()), readable: 3),
-            lastSleepAt: nil, nextSleepAt: nil)
-        XCTAssertEqual(deriveBookwormState(snapshot, justFinishedAt: nil), .curious(count: 3))
-        XCTAssertEqual(MenuBarStepModel.target(waiting: snapshot.waitingForSleep), 3)
-        XCTAssertEqual(MenuBarStepModel.caption(waiting: snapshot.waitingForSleep), "3 waiting now")
-        snapshot.episodes.readable = nil
-        XCTAssertEqual(MenuBarStepModel.target(waiting: snapshot.waitingForSleep), 9, "an older backend's unprocessed")
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first {
-            $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift")
-        })
-        let view = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(view.contains("MenuBarStep(waiting: store.status.value?.waitingForSleep"),
-                      "the step reads the badge's number, never the inbox")
-    }
-
-    func testWithNothingWaitingItCountsAnExampleAndSaysSo() {
-        for waiting in [nil, 0, -2] as [Int?] {
-            XCTAssertEqual(MenuBarStepModel.target(waiting: waiting), MenuBarStepModel.exampleCount)
-            XCTAssertEqual(MenuBarStepModel.caption(waiting: waiting), Copy.MeetWorm.example)
-            XCTAssertTrue(MenuBarStepModel.isExample(waiting: waiting))
-        }
-        XCTAssertEqual(MenuBarStepModel.caption(waiting: 1_204), "1,204 waiting now".replacingOccurrences(
-            of: ",", with: Locale.autoupdatingCurrent.groupingSeparator ?? ","))
-    }
-
-    func testTheCountGoesUpOneByOneThenInEvenJumpsAndAlwaysLandsOnItsNumber() {
-        XCTAssertEqual(MenuBarStepModel.countSteps(to: 12), Array(1...12))
-        XCTAssertEqual(MenuBarStepModel.countSteps(to: 1), [1])
-        XCTAssertEqual(MenuBarStepModel.countSteps(to: 0), [])
-        for target in [25, 99, 100, 133, 2_104] {
-            let steps = MenuBarStepModel.countSteps(to: target)
-            XCTAssertEqual(steps.last, target)
-            XCTAssertLessThanOrEqual(steps.count, CicadaMotion.wormCountMaxSteps)
-            XCTAssertEqual(steps, steps.sorted())
-            XCTAssertEqual(Set(steps).count, steps.count, "strictly increasing")
-            XCTAssertGreaterThanOrEqual(steps.first ?? 0, 1)
-        }
-    }
-
-    /// One loop: nothing waiting, up to the number (held), Sleep's five dots, and round again.
-    func testTheLoopShowsTheNumberGoingUpThenSleepTakingItAway() {
-        let beats = MenuBarStepModel.beats(target: 12)
-        XCTAssertEqual(beats.first?.state, .happy)
-        XCTAssertEqual(beats.dropFirst().prefix(12).map(\.state), (1...12).map { BookwormState.curious(count: $0) })
-        XCTAssertEqual(beats[12].hold, CicadaMotion.wormCountHold, "it holds on the number")
-        XCTAssertEqual(beats.suffix(5).map(\.state), (1...5).map { BookwormState.sleeping(stage: $0) })
-        XCTAssertTrue(beats.allSatisfy { $0.hold > 0 })
-        XCTAssertEqual(MenuBarStepModel.still(target: 12), .curious(count: 12), "Reduce Motion holds on the number")
-    }
-
-    /// The worm is the menu bar's own sprite (the small sheet with its badge), at a whole number of points per pixel.
-    func testTheBigWormIsTheMenuBarsSpriteScaledByWholePixels() {
-        let size = BookwormSize.resolve(pointSize: MenuBarStep.wormPointSize, uiScale: 1, latticeCell: nil, set: .small)
-        XCTAssertEqual(size.set, .small)
-        XCTAssertEqual(size.pixelScale, 8)
-        XCTAssertEqual(size.size, CGSize(width: 144, height: 144))
-        XCTAssertEqual(BookwormSize.resolve(pointSize: 144, uiScale: 1, latticeCell: nil).set, .room,
-                       "without the override a big worm is the room sheet")
-        let zoomed = BookwormSize.resolve(pointSize: MenuBarStep.wormPointSize, uiScale: 1.4, latticeCell: nil, set: .small)
-        XCTAssertEqual(zoomed.pixelScale, zoomed.pixelScale.rounded())
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/DonePage.swift") })
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("Text(Copy.MeetWorm.doneLine)"))
+        XCTAssertFalse(OnboardingPage.allCases.map(\.storedName).contains("menuBar"), "no worm step")
+        XCTAssertEqual(OnboardingPage(stored: "menuBar"), .done, "a stored worm step resumes on Done")
     }
 }

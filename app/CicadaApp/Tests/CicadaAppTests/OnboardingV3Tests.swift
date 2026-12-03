@@ -526,13 +526,8 @@ final class OnboardingV3WormTests: XCTestCase {
         XCTAssertFalse(plain.contains("pose"), "an ordinary frame's key is unchanged")
     }
 
-    /// On a rerun the real item is already up there: the step points at it and asks it to say hello.
-    func testTheStepAsksTheRealWormToReact() throws {
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first {
-            $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift")
-        })
-        let view = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(view.contains("if next == .menuBar { menuBar?.greet() }"))
+    /// D2: with no worm step, a first run's worm says hello on landing, after Done's flight.
+    func testTheRealWormSaysHelloOnLanding() throws {
         let manager = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("MenuBarManager.swift") })
         XCTAssertTrue(try String(contentsOf: manager, encoding: .utf8).contains("self?.greet()"),
                       "a first run's worm says it on landing")
@@ -581,21 +576,20 @@ final class OnboardingV3ExitTests: XCTestCase {
         }
     }
 
-    /// The window closing on any path still introduces the worm, and Skip on the worm's step never strands it.
+    /// The window closing on any path still introduces the worm (D2: there is no worm step to skip).
     func testTheCatchAllAndSkipStillStand() throws {
         let content = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("/ContentView.swift") })
         XCTAssertTrue(try String(contentsOf: content, encoding: .utf8).contains("if !showing { menuBar?.introduce(.instant) }"))
-        XCTAssertTrue(OnboardingPage.menuBar.skippable)
-        XCTAssertEqual(OnboardingPage.menuBar.next, .done)
+        XCTAssertFalse(OnboardingPage.allCases.map(\.storedName).contains("menuBar"))
     }
 
     /// Hyrum: no step id or stored name moved, so a saved step resumes where it did. *Saved lists* (2026-10-26) and
     /// *Permissions* (2026-11-03) and *Bring your memory* (2026-12-01) add new names; every earlier one is unchanged.
     func testSavedProgressStillResumes() {
         XCTAssertEqual(OnboardingPage.allCases.map(\.storedName),
-                       ["welcome", "intelligence", "agents", "permissions", "sources", "memory", "savedLists", "menuBar",
-                        "done"])
-        for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .menuBar), ("done", .done),
+                       ["welcome", "intelligence", "agents", "sources", "memory", "savedLists", "done"])
+        // D2: the two retired steps' names resume on the step that holds their job now.
+        for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .done), ("permissions", .sources), ("done", .done),
                                ("import", .sources), ("whoReads", .intelligence), ("ready", .done)] {
             XCTAssertEqual(OnboardingPage(stored: stored), page, stored)
         }
@@ -623,7 +617,7 @@ final class OnboardingV3WordsTests: XCTestCase {
             XCTAssertNotEqual(letters, letters.uppercased(), "no ALL CAPS: \(line)")
         }
         XCTAssertTrue(Copy.sourcesSubline.hasPrefix("Tick what I may read"), "first person")
-        XCTAssertTrue(Copy.MeetWorm.number.hasPrefix("My number"))
+        XCTAssertTrue(Copy.MeetWorm.doneLine.contains("My number"))
         XCTAssertEqual(Copy.doneTitle, "That's it. I'll take it from here.", "the flow's one wink")
     }
 

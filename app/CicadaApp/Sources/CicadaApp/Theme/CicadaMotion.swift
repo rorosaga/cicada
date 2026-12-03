@@ -366,21 +366,11 @@ extension CicadaMotion {
 
 // MARK: - Meet the bookworm (onboarding, owner 2026-10-23)
 
-/// The onboarding step that shows the menu-bar worm big (`MenuBarStep`) and its flight into the menu bar
-/// (`MenuBarFlight`). Like See how's camera, a demonstration at reading pace — a dated DR-61 exception (DESIGN_RULES §9,
-/// 2026-10-23): the count is the lesson and the flight shows *where it went*, not a transition between two layouts.
-/// Under Reduce Motion the count is drawn at its end and the flight is a fade of the status item (DR-66); ⏎ never
-/// animates (DR-60). The sprite's own frames keep their sheet timings (ruling 18).
+/// The menu-bar worm's flight from Done into the menu bar (`MenuBarFlight`): a dated DR-61 exception (DESIGN_RULES §9,
+/// 2026-10-23) that shows *where it went*, not a transition between two layouts. Under Reduce Motion the flight is a
+/// fade of the status item (DR-66); ⏎ never animates (DR-60). The sprite's own frames keep their sheet timings (ruling
+/// 18). D2 (2026-12-03): the counting step that also lived here is gone with Meet your bookworm.
 extension CicadaMotion {
-    /// One step of the count going up: twelve steps read as "things arriving" in about two seconds.
-    static let wormCountTick: TimeInterval = 0.18
-    /// The pause before the count starts (the worm with nothing waiting), and after it lands on its number.
-    static let wormCountRest: TimeInterval = 1.2
-    static let wormCountHold: TimeInterval = 2.4
-    /// One stage dot of the illustrated Sleep that takes the number back down.
-    static let wormSleepTick: TimeInterval = 0.4
-    /// The count never takes more steps than this: a large number lands in evenly spaced jumps.
-    static let wormCountMaxSteps = 24
 
     /// The worm shrinking and flying from the step to its place in the menu bar: long enough to follow with the eye.
     static let wormFlightDuration: TimeInterval = 0.7

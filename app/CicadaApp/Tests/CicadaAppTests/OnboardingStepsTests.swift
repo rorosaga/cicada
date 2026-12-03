@@ -299,16 +299,16 @@ final class OnboardingStepsTests: XCTestCase {
         let intelligence = words(frame + [Copy.intelTitle, Copy.intelSubline,
                                           Copy.intelUsing("Claude plan"), Copy.intelRuns("Claude Code"),
                                           Copy.intelUseKey])
-        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline])
+        // D2: Your Mac carries the permissions' heading and line too.
+        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline, Copy.MacPermissions.title,
+                                     Copy.MacPermissions.subline])
         let memory = words(frame + [Copy.MemoryImport.title, Copy.MemoryImport.onboardingSubline,
                                     Copy.MemoryImport.copy, Copy.MemoryImport.openStep("ChatGPT"),
                                     Copy.MemoryImport.pasteStep("ChatGPT"), Copy.MemoryImport.advanced])
-        let done = words([Copy.doneTitle, Copy.doneLead, Copy.doneReadNow, Copy.onboardingBack,
+        // D2: Done's worm carries Meet your bookworm's one line.
+        let done = words([Copy.MeetWorm.doneLine, Copy.doneTitle, Copy.doneLead, Copy.doneReadNow, Copy.onboardingBack,
                           Copy.onboardingOpenCicada])
-        let worm = words([Copy.MeetWorm.title, Copy.MeetWorm.subline, Copy.MeetWorm.number, Copy.MeetWorm.goesDown,
-                          Copy.MeetWorm.example, Copy.onboardingBack, Copy.onboardingSkip, Copy.onboardingContinue])
         for (name, n) in [("welcome", welcome), ("intelligence", intelligence), ("sources", sources), ("memory", memory),
-                          ("worm", worm),
                           ("done", done)] {
             XCTAssertLessThan(n, 40, "\(name): \(n) words")
         }
@@ -320,6 +320,6 @@ final class OnboardingStepsTests: XCTestCase {
         let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift") })
         let view = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(view.contains("Text(Copy.onboardingStepOf"), "never drawn")
-        XCTAssertTrue(view.contains(".accessibilityLabel(Copy.onboardingStepOf(page.step))"), "VoiceOver still hears it")
+        XCTAssertTrue(view.contains(".accessibilityLabel(Copy.onboardingStepOf(page.step(agentConnected: agentConnected), of: total))"), "VoiceOver still hears it")
     }
 }

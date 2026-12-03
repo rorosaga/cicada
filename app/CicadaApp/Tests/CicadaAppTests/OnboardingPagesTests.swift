@@ -5,24 +5,30 @@ import XCTest
 /// Onboarding v2 (2026-10-22) — six steps since *Meet your bookworm* (owner 2026-10-23), one frame, a visible Skip on
 /// the working steps and the worm's, and the keyboard never animates.
 final class OnboardingPagesTests: XCTestCase {
+    /// D2 (owner 2026-12-03): six steps — Permissions joined Sources as Your Mac, Meet your bookworm's line is Done's
+    /// worm's, and Saved lists shows only once an agent is connected on this Mac (seven then).
     func testSixStepsInTheFlowsOrderWithTheSplitFrameAndSkipOnTheWorkingSteps() {
-        XCTAssertEqual(OnboardingPage.allCases, [.welcome, .intelligence, .agents, .permissions, .sources, .memory,
-                                                    .savedLists, .menuBar, .done])
-        XCTAssertEqual(OnboardingPage.allCases.map(\.step), [1, 2, 3, 4, 5, 6, 7, 8, 9])
-        XCTAssertEqual(OnboardingPage.agents.next, .permissions, "one step asks for every permission (owner 2026-11-03)")
-        XCTAssertEqual(OnboardingPage.permissions.next, .sources, "before the sources it unlocks")
-        XCTAssertEqual(OnboardingPage.stepCount, OnboardingPage.allCases.count)
-        XCTAssertEqual(OnboardingPage.welcome.next, .intelligence)
-        XCTAssertEqual(OnboardingPage.sources.next, .memory, "another AI app's memory follows Sources (owner 2026-12-01)")
-        XCTAssertEqual(OnboardingPage.memory.next, .savedLists, "then the saved lists (owner 2026-10-26)")
-        XCTAssertEqual(OnboardingPage.savedLists.next, .menuBar, "the worm's step follows what comes in")
-        XCTAssertEqual(OnboardingPage.menuBar.next, .done)
-        XCTAssertEqual(OnboardingPage.done.previous, .menuBar)
-        XCTAssertNil(OnboardingPage.done.next)
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.isSplit), [.intelligence, .agents, .permissions, .sources,
-                                                                   .memory, .savedLists])
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.skippable), [.intelligence, .agents, .permissions, .sources,
-                                                                     .memory, .savedLists, .menuBar])
+        XCTAssertEqual(OnboardingPage.shown(agentConnected: false), [.welcome, .intelligence, .agents, .sources, .memory,
+                                                                     .done])
+        XCTAssertEqual(OnboardingPage.shown(agentConnected: true), [.welcome, .intelligence, .agents, .sources, .memory,
+                                                                    .savedLists, .done])
+        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: false), 6)
+        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: true), 7)
+        XCTAssertEqual(OnboardingPage.shown(agentConnected: false).map { $0.step(agentConnected: false) },
+                       [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(OnboardingPage.done.step(agentConnected: true), 7)
+        XCTAssertEqual(OnboardingPage.agents.next(agentConnected: false), .sources, "Your Mac asks and reads on one page")
+        XCTAssertEqual(OnboardingPage.welcome.next(agentConnected: false), .intelligence)
+        XCTAssertEqual(OnboardingPage.sources.next(agentConnected: false), .memory,
+                       "another AI app's memory follows Your Mac (owner 2026-12-01)")
+        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: false), .done, "no agent: no saved-lists step")
+        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: true), .savedLists)
+        XCTAssertEqual(OnboardingPage.savedLists.next(agentConnected: true), .done)
+        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: false), .memory)
+        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: true), .savedLists)
+        XCTAssertNil(OnboardingPage.done.next(agentConnected: true))
+        XCTAssertEqual(OnboardingPage.allCases.filter(\.isSplit), [.intelligence, .agents, .sources, .memory, .savedLists])
+        XCTAssertEqual(OnboardingPage.allCases.filter(\.skippable), [.intelligence, .agents, .sources, .memory, .savedLists])
     }
 
     /// Hyrum mode B — every step name either flow could have stored maps to a step that exists, and each new step
@@ -34,10 +40,10 @@ final class OnboardingPagesTests: XCTestCase {
         XCTAssertEqual(OnboardingPage(stored: "skills"), .sources)
         XCTAssertEqual(OnboardingPage(stored: "keepRunning"), .done)
         XCTAssertEqual(OnboardingPage(stored: "ready"), .done)
-        XCTAssertEqual(OnboardingPage(stored: "menuBar"), .menuBar)
+        XCTAssertEqual(OnboardingPage(stored: "menuBar"), .done, "D2: the worm's step resumes on Done")
         XCTAssertEqual(OnboardingPage(stored: "savedLists"), .savedLists)
         XCTAssertEqual(OnboardingPage(stored: "memory"), .memory)
-        XCTAssertEqual(OnboardingPage(stored: "permissions"), .permissions)
+        XCTAssertEqual(OnboardingPage(stored: "permissions"), .sources, "D2: Permissions is part of Your Mac")
         XCTAssertEqual(OnboardingPage(stored: "sources"), .sources, "a stored Sources stays on Sources, never moves")
         XCTAssertEqual(OnboardingPage(stored: "done"), .done, "a step stored before the worm's step still lands on Done")
         XCTAssertNil(OnboardingPage(stored: "3"), "a raw number is never a step")
@@ -51,7 +57,6 @@ final class OnboardingPagesTests: XCTestCase {
         XCTAssertEqual(OnboardingPage.welcome.roomMood, .awake)
         XCTAssertEqual(OnboardingPage.intelligence.roomMood, .reading)
         XCTAssertEqual(OnboardingPage.sources.roomMood, .reading)
-        XCTAssertEqual(OnboardingPage.permissions.roomMood, .reading)
         XCTAssertEqual(OnboardingPage.agents.roomMood, .happy)
         XCTAssertEqual(OnboardingPage.done.roomMood, .happy)
         XCTAssertEqual(OnboardingRoomLayout.paneCell(windowWidth: 1440, scale: 1), 5, "112 columns at 5 pt, every prop whole")
