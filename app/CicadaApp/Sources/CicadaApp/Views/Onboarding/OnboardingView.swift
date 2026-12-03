@@ -59,7 +59,7 @@ struct OnboardingView: View {
     @State private var allowRequested: Set<FoundItemID> = []
     @State private var pageShownAt = Date()
     /// *Saved lists* (owner 2026-10-26): pre-ticked from the person's reading settings (an off they chose stays off).
-    @State private var savedTicks: Set<SavedListItem> = Set(SavedListItem.allCases)
+    @State private var savedTicks: Set<SavedListItem> = []   // owner 2026-12-03: the lists start unticked
     /// Agent reading is already allowed (a rerun): only then do the ticks describe lists that are on.
     @State private var readingConsented = false
     @State private var savedFailure: String?
