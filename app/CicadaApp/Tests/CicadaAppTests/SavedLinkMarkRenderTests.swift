@@ -4,7 +4,7 @@ import XCTest
 @testable import CicadaApp
 
 /// Owner 2026-10-20 — the PR's before/after, rendered offscreen (an `NSHostingView` in a never-shown window, never the
-/// running app). Sleep › Saved rows and Sleep › Waiting rows of synthetic saved links and one conversation. "Before" is
+/// running app). Sources › Saved rows and Sleep › Waiting rows of synthetic saved links and one conversation. "Before" is
 /// the same rows as an older backend serves them (no site named), which draws exactly the old mark — the browser's;
 /// "after" names the site. Two sites' icons are synthetic squares primed into `SiteIconStore` so nothing is asked of a
 /// backend; a family's bundled mark and a monogram show the fallback rungs. Skipped unless `SITE_MARKS_RENDER_DIR`

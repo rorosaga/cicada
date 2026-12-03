@@ -683,7 +683,7 @@ the Feed's junk filter only when it is such a wall or an agent already read it (
 contacted, not even for its favicon; a 404 is retried once with `www.`, only a site the surfaced list holds is served, and the
 service is told the site's name (the registrable domain, never a saved subdomain), under `CICADA_ALLOW_LOGO_FETCH`.
 **The app half (G166).** `VersionVector.mapping["reading"] = [.sources]`, so an agent's outcome (an ask-store write, no
-bank write) refreshes Sleep › Saved over SSE; `MediaFeedItem.read` (`MediaReadState`, decoded leniently — an older backend, or
+bank write) refreshes Sources › Saved over SSE; `MediaFeedItem.read` (`MediaReadState`, decoded leniently — an older backend, or
 a value this build cannot read, drops the block and never the row). **Reading in your browser** (a sheet from the Sources page's
 header since D6, `ReadingInBrowserSheet` around `ReadingWebView`; `ReadingAgentModel`; not a Store domain — fetched when it opens and
 answered by every write) has three groups. *With an agent*: "Let an agent read pages for you" — **on by default behind the
@@ -709,7 +709,7 @@ ring monogram), its wall in words (`wallWords`), measured counts and one switch 
 reading is off still shows on, says "Allowed · agent reading is off" and can be turned off; a paused site's pages "wait
 until you sign in", never "queued"); a site switched on while the sheet is
 unacknowledged raises the sheet, whose one line says the site rides the same call, and a paused site ("your agent wasn't
-signed in") offers Try again. The **saved item's detail column** (Sleep › Saved, the Feed's until 2026-10-16)
+signed in") offers Try again. The **saved item's detail column** (Sources › Saved, the Feed's until 2026-10-16)
 gains a Read section (`FeedReadSection`, words and controls from the pure `ReadWords`): "Waiting for your agent",
 "Read by <agent> · <day>", "Needs you to sign in to <site>" with **Open in browser** (the person signs in themselves; the
 app opens an http(s) link and nothing else) and **Ask again**, and "Ask an agent" (`POST /reading/asks`, which copies the

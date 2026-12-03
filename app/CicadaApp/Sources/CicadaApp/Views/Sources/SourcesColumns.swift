@@ -118,6 +118,8 @@ struct SourcesOverviewColumn: View {
     /// The card at the top edge of the scrolled root, kept by the page: the root is not drawn while a source is open, and
     /// comes back at the same place (Esc and the close button return to where the person was).
     var topCard: Binding<String?> = .constant(nil)
+    /// D1b — Saved and Videos above the connections (hidden while find narrows the list).
+    var library: SourcesLibraryBlock? = nil
     /// Whether the scroll position may be reported: not before the saved place is restored.
     @State private var tracking = false
 
@@ -130,6 +132,7 @@ struct SourcesOverviewColumn: View {
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
                     // G166 exploring — the run's one line of progress, Stop and Copy for an agent, while a run exists.
                     if exploreCache.showsCard { ExploreRunCard().frame(maxWidth: textCap, alignment: .leading) }
+                    if let library, !state.wrappedValue.searching { library }
                     if !hasLoaded {
                         SourceCardSkeleton()
                     } else {

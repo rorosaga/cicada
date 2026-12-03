@@ -4,7 +4,8 @@ import Foundation
 /// grammar (DR-45). Details retired: its four sections and the Feed became these tabs.
 ///
 /// - **Waiting** — what Sleep has not read yet (Details › What's waiting); the tab reads "Queue" (2026-11-24).
-/// - **Saved** — everything that came in (the Feed's list, its sort and kind filter, its detail column).
+/// - **Saved** — everything that came in (the Feed's list, its sort and kind filter, its detail column). In Sources'
+///   library since D1b (2026-12-03), with Videos.
 /// - **Videos** — the Feed's Videos list and its watch run; drawn only while a video is saved (one queue, one place).
 /// - **Past reads** — "Past sleeps" on the page (2026-11-24): Last cycle, the Readout and Past nights (ruling 12's one home for prices on this page).
 enum SleepTab: String, CaseIterable, Hashable {
@@ -19,33 +20,33 @@ enum SleepTab: String, CaseIterable, Hashable {
         }
     }
 
-    /// The tabs on screen, in order. A count of zero hides its tab (DR-45; owner 2026-10-16, "Waiting 0 · Saved 0" on a
-    /// fresh page): Waiting while nothing waits (unless a run's own block, a parked conversation or a queue that could
-    /// not be read still has something to say there), Saved while nothing is saved, Videos while none is. Past reads
-    /// always shows — it carries no count, and the page needs one list. An export the person is waiting on keeps Saved
-    /// up with no item saved (`exportWaiting`): its strip heads Saved, and for a person past Getting started it is the
-    /// one place in the window to see it, stop it or drop the export on it (R-IB22).
-    static func visible(waitingHasRows: Bool, saved: Int, exportWaiting: Bool = false, videos: Int) -> [SleepTab] {
-        allCases.filter { tab in
-            switch tab {
-            case .waiting: waitingHasRows
-            case .saved: saved > 0 || exportWaiting
-            case .videos: videos > 0
-            case .pastReads: true
-            }
-        }
+    /// All nights' tabs, in order (D1b, owner 2026-12-03: Saved and Videos are sources, so they live in Sources' library,
+    /// `library(videos:)`). Queue hides while nothing waits (unless a run's own block, a parked conversation or a queue
+    /// that could not be read still has something to say there); Past reads always shows — the page needs one list.
+    static func nights(waitingHasRows: Bool) -> [SleepTab] {
+        waitingHasRows ? [.waiting, .pastReads] : [.pastReads]
     }
 
-    /// The tab the page opens on: Waiting while anything waits, Past reads when nothing does (§3.5).
+    /// The library's tabs in Sources (D1b): Saved always — its empty state says how things arrive, and an export the
+    /// person waits on heads it (R-IB22) — and Videos only while a video is saved (one queue, one place).
+    static func library(videos: Int) -> [SleepTab] {
+        videos > 0 ? [.saved, .videos] : [.saved]
+    }
+
+    /// The tab All nights opens on: Queue while anything waits, Past reads when nothing does (§3.5).
     static func preferred(waitingHasRows: Bool) -> SleepTab { waitingHasRows ? .waiting : .pastReads }
 
-    /// The person's choice wins while its tab is on screen; a choice whose tab hid (the queue emptied, the last video
-    /// went) falls back to the preferred tab rather than to a list that is not drawn.
-    static func resolve(chosen: SleepTab?, waitingHasRows: Bool, saved: Int, exportWaiting: Bool = false,
-                        videos: Int) -> SleepTab {
-        let shown = visible(waitingHasRows: waitingHasRows, saved: saved, exportWaiting: exportWaiting, videos: videos)
-        if let chosen, shown.contains(chosen) { return chosen }
+    /// The person's choice wins while its tab is on screen; a choice whose tab hid (the queue emptied) falls back to the
+    /// preferred tab rather than to a list that is not drawn.
+    static func resolve(chosen: SleepTab?, waitingHasRows: Bool) -> SleepTab {
+        if let chosen, nights(waitingHasRows: waitingHasRows).contains(chosen) { return chosen }
         return preferred(waitingHasRows: waitingHasRows)
+    }
+
+    /// The library's tab: the choice while it is drawn (the last video went: back to Saved).
+    static func resolveLibrary(chosen: SleepTab?, videos: Int) -> SleepTab {
+        if let chosen, library(videos: videos).contains(chosen) { return chosen }
+        return .saved
     }
 
     /// Every old Details section lands on the tab that holds it now (DESIGN §3.6): What's waiting → Waiting; Last
@@ -53,10 +54,6 @@ enum SleepTab: String, CaseIterable, Hashable {
     static func holding(_ section: DetailsSection) -> SleepTab {
         section == .waiting ? .waiting : .pastReads
     }
-
-    /// The lists that are about Sleep itself — the queue and what it did. Saved and Videos are the Sources redesign's
-    /// (owner 2026-11-24): they fold into the tab row's `⋯` menu.
-    var isSleepList: Bool { self == .waiting || self == .pastReads }
 
     /// Find (⌘F) searches a list of saved items; Waiting and Past reads have none to search.
     var hasFind: Bool { self == .saved || self == .videos }

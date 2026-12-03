@@ -15,8 +15,5 @@ extension Copy {
         /// `.help` keep the full words).
         static let consolidateShort = "Read"
 
-        /// The tab row's trailing menu: what is not a Sleep list folds in here (Saved, Videos).
-        static let moreHelp = "Saved and videos"
-        static let moreAccessibility = "More lists"
     }
 }

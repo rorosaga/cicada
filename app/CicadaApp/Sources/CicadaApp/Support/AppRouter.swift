@@ -93,22 +93,41 @@ final class AppRouter {
         activateMainWindow()
     }
 
-    /// R-DL16 — a saved item opened from the palette or a source's page lands in Sleep › Saved's detail column (DR-30's
-    /// landing rule), by media entity id — the key both of them hold.
+    /// R-DL16 — a saved item opened from the palette or a source's page lands in Sources › Saved's detail column (DR-30's
+    /// landing rule; D1b moved the list from Sleep, 2026-12-03), by media entity id — the key both of them hold.
     var pendingSavedItem: String?
+
+    /// D1b — which of Sources' library lists a hand-off opens (`.saved` or `.videos`); `SourcesHost` takes it, then the
+    /// library takes the item or the picker itself.
+    var pendingLibrary: SleepTab?
 
     func routeToSavedItem(_ mediaEntityId: String) {
         closeSettings()
-        pendingTab = .sleep
+        pendingTab = .sources
+        pendingLibrary = .saved
         pendingSavedItem = mediaEntityId
         activateMainWindow()
     }
 
-    /// G191 v3 — a row of the menu bar's bookmark history: the app comes forward on that bookmark's page in Sleep ›
+    /// D1b — Sources' library with nothing open (the palette's "Saved", Home's links).
+    func routeToLibrary(_ tab: SleepTab = .saved) {
+        closeSettings()
+        pendingTab = .sources
+        pendingLibrary = tab
+        activateMainWindow()
+    }
+
+    func consumeLibrary() -> SleepTab? {
+        defer { pendingLibrary = nil }
+        return pendingLibrary
+    }
+
+    /// G191 v3 — a row of the menu bar's bookmark history: the app comes forward on that bookmark's page in Sources ›
     /// Saved's detail column, opening the window when it was closed (the Store is warm either way).
     func routeToBookmark(_ mediaEntityId: String) {
         closeSettings()
-        pendingTab = .sleep
+        pendingTab = .sources
+        pendingLibrary = .saved
         pendingSavedItem = mediaEntityId
         showMainWindow()
     }
@@ -119,13 +138,14 @@ final class AppRouter {
         return pendingSavedItem
     }
 
-    /// G162 — anything that asks for the video picker: Sleep's Videos tab, with the picker open. `true` stages the
+    /// G162 — anything that asks for the video picker: the library's Videos tab (Sources, D1b), with the picker open. `true` stages the
     /// picker; the Sleep page consumes it once it is on screen, like `pendingSavedItem`.
     var pendingVideoChooser = false
 
     func routeToVideos(choose: Bool) {
         closeSettings()
-        pendingTab = .sleep
+        pendingTab = .sources
+        pendingLibrary = .videos
         pendingVideoChooser = choose
         activateMainWindow()
     }

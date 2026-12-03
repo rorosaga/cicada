@@ -195,7 +195,7 @@ struct ProjectsPage: View {
         return ok ? w.result : nil
     }
 
-    /// Every page in memory New project can attach (the graph's nodes, with Sleep › Saved's word on each saved link).
+    /// Every page in memory New project can attach (the graph's nodes, with Sources › Saved's word on each saved link).
     private var attachCandidates: [ProjectAttachCandidate] {
         let key = "\(store.bank)|\(store.graph.loadedAt?.timeIntervalSince1970 ?? 0)|"
             + "\(store.sources.loadedAt?.timeIntervalSince1970 ?? 0)"

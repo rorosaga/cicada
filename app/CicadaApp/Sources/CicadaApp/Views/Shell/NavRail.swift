@@ -56,9 +56,10 @@ struct NavRail: View {
         .background {
             ForEach(AppTab.allCases.filter { !$0.onRail && $0.keepsKeyOffRail }, id: \.self) { tab in
                 if let key = RailItem.key(for: tab) {
-                    Button { Instant.run { selectedTab = tab } } label: { EmptyView() }
+                    // A text label, never `EmptyView()`: SwiftUI registers no key equivalent for a button that draws
+                    // nothing (the D1 key never fired; the review of D1b found it).
+                    Button("") { Instant.run { selectedTab = tab } }
                         .keyboardShortcut(KeyboardShortcut(key, modifiers: .command))
-                        .buttonStyle(.cicadaPlain)
                         .frame(width: 0, height: 0)
                         .opacity(0)
                         .accessibilityHidden(true)

@@ -404,7 +404,7 @@ facts passes `shape: .block` for `cornerRadius`), `bgFocus` on the page or `bgOp
 (`ground: .nested`), the resting ring going strong under the pointer, `bgSelected` for the open item, never a shadow;
 `tone` is `OriginCard`'s plain / current (accent) / past (faded). `softCardRow` is the same with its own eased hover.
 `PageCardSurface`, `originCardChrome` (`OriginCard`, `EpisodeCard`, `ChatCard`) and every former `bgFocus` + ring spelling in
-`Views/` forward to it, and `SoftCardTests` fails a view that spells the pair again. `FeedListRow` (Sleep › Saved and
+`Views/` forward to it, and `SoftCardTests` fails a view that spells the pair again. `FeedListRow` (Sources › Saved and
 Videos, a source's items) is a card at the wide and triage widths — two lines of the title, then `[site mark] Article · site ·
 Saved 21 Nov` with relevance and age at the trailing edge, no chevron, a real mark or nothing — and a dense row only in the
 titles column. Left as rows (DR-37 as amended): the Inbox's grouped question table, the find palette, Clusters' lists of
@@ -739,6 +739,17 @@ no cell), Home's cell selected while it shows, Esc with nothing open back to Hom
 cell. Its Devices row moved to Settings → Devices (`MachineChipsView(inSettings:)`), where "Show its queue" opens All
 nights narrowed to the machine (`AppRouter.routeToSleepMachine`). The phone's Tonight tab reads the same newest read
 through `GET /capture/last-night` (`api.md`).
+
+**Saved and Videos are Sources' library (D1b, owner 2026-12-03: "they are Sources"; DESIGN_RULES §9 2026-12-03).** All
+nights draws only Queue and History (`SleepTab.nights`); the Saved and Videos lists, their detail column, find, the View
+menu, the export strip (R-IB22) and the video watch run (G162) moved whole into `SavedLibraryView`. The Sources tab is
+`SourcesHost`: the root (`SourcesPageView`), whose top block *Your library* (`SourcesLibraryBlock`, the root's own grouped
+rows; Saved always, Videos only while one is saved) opens a list in place of the root; the eyebrow's *All sources*, Esc
+with nothing open and Sources clicked again in the rail go back. Every hand-off that opened Saved or Videos on the Sleep
+page — `routeToSavedItem`, `routeToBookmark`, `routeToVideos` — now stages `pendingTab = .sources` and
+`pendingLibrary`, which the host takes before the library takes the item or the picker; a hand-off to a source's own page
+closes the library. A stored "Feed" tab restores to Sources. The `⋯` menu that folded Saved and Videos on the Sleep tab
+row is gone with them.
 
 **Home (G108; Direction D, DS-3b; F-09, round 4).** The front door at ⌘1. The painted band is gone (off since G189(a),
 2026-10-06; retired with every painting on 2026-10-16, owner: "Remove it from everywhere"), so the first content is
@@ -2050,7 +2061,7 @@ is a picture, the title, the newest answer's reasons and words (else the site) a
 capture's thumbnail when Cicada holds one (`captureThumb`, `/explore/captures/…/thumb` from the bank), else the stored
 preview (`/entities/{id}/preview`, fetched once by the backend under its gates), else a monogram — both through
 `StoredPreview` with the bearer; never a URL the page names (`PictureURL.parse` admits `/explore/captures/` as an API
-path). A row opens the app on that bookmark's page: Sleep › Saved's detail (`AppRouter.routeToBookmark` → `pendingSavedItem`,
+path). A row opens the app on that bookmark's page: Sources › Saved's detail (`AppRouter.routeToBookmark` → `pendingSavedItem`,
 the window opened if closed) — the saved item's established landing (R-DL16), a Store domain in memory, showing the
 link itself; the entity page is one click on. There `BookmarkReasonsSection` lists every answer newest first ("Saved
 again 15 Oct, 12:00 · said …"), each editable with the same toggles and words (`SavedWhyWrite` → `PUT /sources/saved-why`,
@@ -2949,7 +2960,7 @@ the website's logo … Clicking again on Sources takes me back to the main Sourc
   surface that draws a saved link draws `SavedLinkMark` (`Views/Common/SavedLinkMark.swift`), from one pure rule,
   `SavedLinkMarkModel`: the site the backend named (`siteKey` / `site`, `reading_hosts.mark_key`) → `SiteIcon`, asked by
   the item's media id or, before Sleep made its page, its episode id; else the family's bundled mark; else the site's
-  monogram. Drawn by Sources' saved rows, Sleep › Saved and Videos rows, Sleep › Waiting rows of a saved link (a
+  monogram. Drawn by Sources' saved rows, Sources › Saved and Videos rows, Sleep › Waiting rows of a saved link (a
   conversation, note or file keeps its source's mark), an open saved item's eyebrow, the Reader's header for a
   saved link, and the ⌘K palette's conversation row of a saved link (review of #372: the search hit carries `site`,
   recorded by the search index from the episode's own frontmatter; `FindMark.savedLink`, asked by the episode id). Where it was saved from stays in words: the open item's "Saved from" line keeps the browser's mark beside
@@ -3061,7 +3072,7 @@ pending from that category, as a small notification."*
 - **YouTube history by day** (`WatchedDayRow`, sharing `InPlaceDisclosureRow` with chats): one row per watched day — the day said once ("Today", a weekday, "Oct
   3") and "12 videos" — opening in place to that day's videos (read then, `ChannelItemsCache.refreshDay` over
   `GET /sources/watch-history/days/{episode}`, emptied on a bank switch): the still, the title, the channel and when it
-  was watched on this Mac's clock, laid out lazily so a still is asked only as its row comes on screen; a click opens the saved item in Sleep › Saved when the person also saved it, else
+  was watched on this Mac's clock, laid out lazily so a still is asked only as its row comes on screen; a click opens the saved item in Sources › Saved when the person also saved it, else
   the provider's own watch page in the browser (`WatchedVideoRoute`, `LinkOpen`'s target). Month summaries are not
   listed. Stills: `storage.md`, "A watched or saved YouTube video's still".
 - **Sleep is not a source.** The owner's `origin:sleep` row ("1 capture", empty) was the citation episode a web check
@@ -3145,7 +3156,7 @@ query of any request naming `q`, `query`, `focus` or `code` (`api/main.py` `_RED
 by `test_main_access_log`). The app cuts a search at 200 code points, whole characters only — the backend's count. It ETags over
 `sources`+`episodes`+`entities`+`photos` with the shape, channel, page and query in `extra`, and is **not** a Store domain: `ChannelItemsCache`
 keeps it in memory, revalidates when the list opens or the channels move, and empties on a bank switch. A row opens its
-episode in the Reader, a saved item in Sleep › Saved, a person in Clusters.
+episode in the Reader, a saved item in Sources › Saved, a person in Clusters.
 **Speed (2026-10-29):** a list reads only its own source. `channel_items` keeps the episode headers by origin,
 `source_id` family, id, chat and folder, the media pages by origin (`bank_index.derived`, rebuilt when that folder's
 cached headers change), the url index by its file's stamp, and each built row by the identity of the header it came
@@ -3155,8 +3166,8 @@ in-process, stream open): an empty source 86 → 1.4 ms p95, one item 90 → 1.4
 97 → 8.4; Sources page open (`/sources/overview`) 399 → 90, `/sources/channels` 93 → 9; every list's rows identical.
 
 **Clusters and Sleep's saved lists (Direction D, DS-3c; the Feed folded into Sleep 2026-10-16).** Clusters is a list
-page in progressive columns, and the Feed's list lives on as the Sleep page's Saved and Videos tabs (below, and the
-Sleep page): an eyebrow row with
+page in progressive columns, and the Feed's list lives on as Saved and Videos in Sources' library (D1b, above; it was
+the Sleep page's tabs until 2026-12-03): an eyebrow row with
 text tabs (`AdaptiveTextTabs`: with counts, then without, then a menu, so a tab is never clipped; the Inbox's kinds use
 `OverflowTextTabs` instead, below), the list, a
 detail column, and the Reader as the third column (each list page hosts its own: `AppTab.hostsOwnReader`).
@@ -3197,7 +3208,7 @@ the start or end of a longer name — "Claude" is not named by "Claude Code"; in
 - **A saved item's detail column** shows `MediaPreview` (a video plays at the column's width), "Why it's saved"
   (the page's own words, then the pages it is about, known ids only), and "Saved from" (the origin's mark, name,
   folder and day, or `[ no source recorded ]`). The palette's saved-item row, ⌘B's bookmark rows and a source page's
-  items land there through `AppRouter.routeToSavedItem` / `routeToBookmark` (Sleep, the Saved tab, the item open), and
+  items land there through `AppRouter.routeToSavedItem` / `routeToBookmark` (Sources' library, the Saved tab, the item open), and
   the preview sheet is gone. The one-shot import's `+` (with ⌘N) is an icon on the tab row (`SleepTabRow`) and opens the
   unchanged `AddSourceSheet`, whose root hosts the one `IntakePanel`; the Sources page' "Import in Sleep →"
   stages a tile there (`AppRouter.routeToAddSource`). **Include watch history (G71, 2026-10-16):** a drop whose sniff
@@ -3289,7 +3300,7 @@ the demo scenario's real wire, `app/CicadaApp/Tests/fixtures/projects-demo.json`
   Other, drawn only when the matches span two kinds), *Recent* (the most recently mentioned pages) while nothing is
   typed, and rows of `ProjectAttachRow`: one leading slot as wide as a media page's 3:2 well holding the page's
   picture, else its source's mark (a saved link's site, GitHub for a repository), then the name and where it came
-  from. The candidates are `ProjectAttachModel.candidates` over the graph's nodes and Sleep › Saved's items (the owner,
+  from. The candidates are `ProjectAttachModel.candidates` over the graph's nodes and Sources › Saved's items (the owner,
   facets, hubs and dropped pages left out). The draft (`ProjectDraft`) lives on the page: Esc and × close and keep it,
   Cancel forgets it, a bank switch clears it. Create is ONE `ProjectChange.create(name:description:pages:)` → `POST
   /projects` with `pages`: the server makes the page and attaches everything in one person commit (a repository joins
@@ -3506,7 +3517,7 @@ picture that is there now (`LooksFrameBook`: the detail's picture when the look 
 the open look, Space on a focused picture, Esc — opens and closes in one frame (`LooksZoom.style`, read from the
 current event; DR-60); Reduce Motion only fades (`CicadaMotion.fade`, DR-66). While it shows, Esc is the overlay's,
 not the detail column's. Tested in `LooksPolishTests`; the review renders add `looks-enlarged-*.png`.
-**Save its look** (`Views/Looks/SaveLookAction.swift`): a neutral compact button in a saved web link's detail (Sleep › Saved)
+**Save its look** (`Views/Looks/SaveLookAction.swift`): a neutral compact button in a saved web link's detail (Sources › Saved)
 (`SaveLook.offers`: a link or bookmark over http(s), not a video or a paper) and a context-menu item on a ⌘B bookmark
 row. One click posts `POST /explore/look`; the answer's hand-off prompt is copied through `AppPasteboard` and a toast
 says it is queued for the person's agent (the "Ask an agent" pattern); a refusal shows the server's sentence. A picture dropped anywhere on the page or pasted (⌘V, `onPasteCommand` — never `NSPasteboard.general`) is

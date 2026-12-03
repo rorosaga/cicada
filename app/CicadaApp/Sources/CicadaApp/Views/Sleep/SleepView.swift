@@ -179,11 +179,8 @@ struct SleepView: View {
     @Environment(Store.self) private var store
     /// The Feed's model since it folded into Sleep's Saved and Videos tabs (2026-10-16): the rows, the sort, the kind,
     /// find's text and the open item.
-    @Environment(FeedViewModel.self) private var feedVM
     /// G162 — the video states the rows, the strip and the watch run read.
-    @Environment(VideoStateCache.self) private var videoCache
     /// R-IB22 — an export the person is waiting on keeps Saved up while nothing is saved: its strip heads that tab.
-    @Environment(ExportWaitStore.self) private var exportWaits
     @Environment(ProvenanceRouter.self) private var provenance
     /// G229 — this Mac's sync after it was closed (the tracker's answer is fresher than the strip's poll).
     @Environment(AwaySyncTracker.self) private var awaySync: AwaySyncTracker?
@@ -219,12 +216,9 @@ struct SleepView: View {
     /// A tail link, a spine or a hand-off asked for the lists: scroll the tab row to the top once it is drawn.
     @State private var scrollToTabs = false
     /// DR-46 — find over the selected list of saved items.
-    @State private var findOpen = false
     /// R-DL16 — bumps when a hand-off lands on a saved item, so the list scrolls it into view.
-    @State private var landingToken = 0
     @FocusState private var focus: ListFocus?
     /// G162 — the watch run: the picker and its card take the list and the detail while it is on.
-    @State private var run = VideoRunModel()
     /// Track Z Z5 — the room's interaction state (gaze, perk, the answer
     /// ladder). Page-local `@State`: a tab switch tears it down, so an answer
     /// never outlives the visit it was asked in.
@@ -269,20 +263,16 @@ struct SleepView: View {
 
             columns(page, tab: tab)
         }
-        // From a leaf, not the page (DS-3c final review): a publisher on the page's if/else rebuilt every column on each
-        // flip of `findOpen`. Only a list of saved items has a find.
-        .background { Color.clear.publishesPageFind(enabled: !findOpen && tab.hasFind) { findOpen = true } }
         // D1 (owner 2026-12-03): All nights is Home's sub-view, so Esc on the page itself goes back to Home. Only while
         // nothing is open (a detail, the Reader, the run, the find field own Esc then): a key equivalent is seen before
         // any view's own Esc, so the button exists only when it is the one answer.
         .background {
-            if !inRun && feedVM.openItem == nil && !provenance.isPresented && !findOpen {
+            if !provenance.isPresented {
                 Button("") { escape() }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }
-        .onChange(of: findOpen) { _, isOpen in if !isOpen { feedVM.searchText = "" } }
         // I4 — a mood change resets the ladder: an answer about the state that just ended is no longer true, and any
         // feed line about a moment that has passed (Z-B11). On the page, not the room: the room may have scrolled away.
         .onChange(of: page.mood.caseName) { _, _ in room.dismissSlot() }
@@ -292,20 +282,12 @@ struct SleepView: View {
         content
         .onAppear {
             // A search left from the last visit would keep filtering with no field on screen (§5.5).
-            feedVM.searchText = ""
-            consumeDetailsRoute(); consumeLanding(); consumeVideoChooser(); consumeMachine()
-            feedVM.reconcile()
+            consumeDetailsRoute(); consumeMachine()
         }
         .onChange(of: appRouter.pendingSleepDetails) { _, _ in consumeDetailsRoute() }
         .onChange(of: appRouter.pendingSleepMachine) { _, _ in consumeMachine() }
         // Say it once — Sleep clicked again in the rail: the room, the list its state chooses, nothing open.
         .onRailReselect(.sleep, router: appRouter) { popToRoot() }
-        .onChange(of: appRouter.pendingSavedItem) { _, _ in consumeLanding() }
-        .onChange(of: appRouter.pendingVideoChooser) { _, _ in consumeVideoChooser() }
-        .onChange(of: feedVM.items.map(\.id)) { _, _ in feedVM.reconcile() }
-        .onChange(of: videoRows.map(\.id)) { _, ids in run.reconcile(present: Set(ids)) }
-        // G162 — the video states the rows, the strip and the run read (a 304 costs nothing).
-        .task { await videoCache.refresh() }
         // 2026-11-30 — a machine's link changed (`event: devices`): ask `/devices/status` at once; the poll below stays
         // as the fallback.
         .onChange(of: store.devicesTick) { _, _ in Task { await sleepVM.loadMachines(clearingProblem: false) } }
@@ -451,32 +433,15 @@ struct SleepView: View {
     /// the watch run) open, the room has scrolled away: the tab row rides the eyebrow, the list is the triage column
     /// and the item the detail. The Reader is the trailing column in both.
     private func columns(_ page: SleepPageModel, tab: SleepTab) -> some View {
-        let open = hasDetail(tab)
-        return ProgressiveColumns(panel: "sleep", hasDetail: open, hasTrailing: provenance.isPresented,
-                                  navWidth: ShellMetrics.navWidth(labelled: labelledSidebar),
-                                  wideTriage: inRun ? VideoRunLayout.pickerWidth : nil) { plan in
-            if open { openEyebrow(page, tab: tab, plan: plan) }
+        // D1b (2026-12-03): Saved and Videos moved to Sources' library, so nothing here opens a detail column; the
+        // Reader still opens beside the lists.
+        ProgressiveColumns(panel: "sleep", hasDetail: false, hasTrailing: provenance.isPresented,
+                           navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { _ in
+            EmptyView()
         } list: { plan in
-            if open {
-                openList(tab, plan: plan)
-            } else {
-                browse(page, tab: tab, plan: plan)
-            }
-        } detail: { plan in
-            if inRun {
-                // Not in a ScrollView: the card scrolls its own body and keeps its footer pinned (VideoRunLarge).
-                VideoRunCard(model: run, rows: videoRows, padding: plan.cardPadding, onLeave: { leaveRun() })
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, plan.gutter)
-                    .padding(.bottom, CicadaTheme.scaled(72))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .focusable()
-                    .focusEffectDisabled()
-                    .onExitCommand { escape() }
-                    .focused($focus, equals: .detail)
-            } else if let item = feedVM.openItem {
-                itemDetail(item, tab: tab, plan: plan)
-            }
+            browse(page, tab: tab, plan: plan)
+        } detail: { _ in
+            EmptyView()
         } trailing: { _ in
             ReaderColumn().focused($focus, equals: .reader)
         }
@@ -533,7 +498,7 @@ struct SleepView: View {
                 }
             }
         }
-        .listKeys(move: { move($0, in: tab) }, enter: { false }, escape: { escape() })
+        .listKeys(move: { _ in }, enter: { false }, escape: { escape() })
         .focused($focus, equals: .list)
         // A card says the machine it came from while every machine shows and there are two or more. Set once for the whole
         // page, so the Queue's cards and the room's pile popover (a different branch of the tree) say it the same way.
@@ -561,11 +526,7 @@ struct SleepView: View {
     private func stickyTabRow(_ page: SleepPageModel, tab: SleepTab, gutter: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             SleepTabRow(tabs: tabRowTabs(page), selected: tab, select: { selectTab($0) },
-                        findOpen: $findOpen)
-            if findOpen && tab.hasFind {
-                PageFindRow(text: Binding(get: { feedVM.searchText }, set: { feedVM.searchText = $0 }),
-                            isOpen: $findOpen, prompt: Copy.Lists.findFeed)
-            }
+                        findOpen: .constant(false))
             Divider().background(CicadaTheme.border)
         }
         .padding(.top, CicadaTheme.spacingSM)
@@ -577,7 +538,6 @@ struct SleepView: View {
     /// The selected list at the page's width (STATE 0).
     @ViewBuilder
     private func listContent(_ page: SleepPageModel, tab: SleepTab, plan: ColumnPlan) -> some View {
-        let rowInset = ListInsets.of(.wide).leading
         switch tab {
         case .waiting:
             let machine = selectedMachine
@@ -594,29 +554,6 @@ struct SleepView: View {
                              onSeeOwnerPage: ownerEntityId.map { id in { onSelectEntity?(id) } })
                 .padding(.horizontal, plan.gutter)
                 .padding(.top, CicadaTheme.spacingSM)
-        case .saved:
-            if !searching {
-                // R-IB22 — the exports the person is waiting on, where the Feed showed them: Home's Getting started
-                // drops them once it graduates, and the menu bar's line cannot be stopped or dropped on.
-                ExportWaitStrip()
-                    .padding(.horizontal, rowInset + CicadaTheme.scaled(10))
-                    .padding(.top, CicadaTheme.spacingSM)
-            }
-            FeedRowsContent(items: feedVM.visible, style: .wide, searching: searching, now: .now,
-                            openId: feedVM.columns.openId, open: { open($0) })
-                .padding(.horizontal, rowInset)
-                .padding(.bottom, CicadaTheme.scaled(RowMetrics.twoLineGap))
-        case .videos:
-            if !searching && !videoCache.isGone {
-                // G162 — the watch run's door (the Feed's Videos strip).
-                VideosStrip(summary: videoCache.summary, choose: { beginRun() })
-                    .padding(.horizontal, rowInset + CicadaTheme.scaled(10))
-                    .padding(.vertical, CicadaTheme.spacingSM)
-            }
-            FeedRowsContent(items: visibleVideos, style: .wide, searching: searching, now: .now,
-                            openId: feedVM.columns.openId, open: { open($0) })
-                .padding(.horizontal, rowInset)
-                .padding(.bottom, CicadaTheme.scaled(RowMetrics.twoLineGap))
         case .pastReads:
             SleepPastReads(page: page, liveness: liveness, pageError: pageError, status: sleepVM.status,
                            history: sleepVM.history, details: sleepVM.details, expanded: sleepVM.expanded,
@@ -635,89 +572,15 @@ struct SleepView: View {
                 // The Queue's column: the cards line up with its source cards (owner 2026-11-24).
                 .padding(.horizontal, plan.gutter)
                 .padding(.top, CicadaTheme.spacingSM)
+        case .saved, .videos:
+            // D1b: Sources' library draws these (`SavedLibraryView`); All nights never shows their tabs.
+            EmptyView()
         }
     }
 
     /// Beside an open item: the eyebrow says where the list is, the tabs and the tools ride it (DR-25).
-    @ViewBuilder
-    private func openEyebrow(_ page: SleepPageModel, tab: SleepTab, plan: ColumnPlan) -> some View {
-        if inRun {
-            // G162 — the run's eyebrow: "Sleep · Videos · Choosing · 5 selected" or "… · Watch run · 2 of 5 recorded",
-            // the picker's tabs (the page's tabs give way — never two tab groups), and one ×.
-            EyebrowRow(eyebrow: run.eyebrow(summary: videoCache.summary), horizontalPadding: CicadaTheme.spacingXL) {
-                HStack(spacing: CicadaTheme.spacingXS) {
-                    TextTabs(tabs: run.tabs(videoRows),
-                             selection: Binding(get: { run.mode == .choosing ? run.tab : nil },
-                                                set: { t in Instant.run { run.chooseTab(t ?? run.tab) } }))
-                        .accessibilityLabel(Copy.Videos.tabsLabel)
-                    IconButton(systemName: "xmark", help: Copy.Videos.leaveChoosing) { leaveRun() }
-                        .padding(.leading, CicadaTheme.spacingSM)
-                }
-            }
-        } else {
-            EyebrowRow(eyebrow: openEyebrowText(tab), horizontalPadding: CicadaTheme.spacingXL) {
-                SleepTabRow(tabs: tabRowTabs(page), selected: tab, select: { selectTab($0) }, findOpen: $findOpen)
-            }
-        }
-    }
-
-    private func openEyebrowText(_ tab: SleepTab) -> String {
-        tab == .videos
-            ? FeedEyebrow.text(total: videoItems.count, kind: nil, visible: visibleVideos, openId: feedVM.columns.openId,
-                               searching: searching, tab: Copy.SleepTabs.videos)
-            : feedVM.eyebrow(searching: searching)
-    }
-
-    @ViewBuilder
-    private func openList(_ tab: SleepTab, plan: ColumnPlan) -> some View {
-        if inRun {
-            VideoRunList(model: run, rows: videoRows, style: plan.listStyle, escape: { escape() })
-                .focused($focus, equals: .list)
-        } else {
-            FeedListColumn(style: plan.listStyle, findOpen: $findOpen, searching: searching, landingToken: landingToken,
-                           items: listItems(tab), open: { open($0) }, move: { move($0, in: tab) },
-                           focusDetail: { focus = .detail }, escape: { escape() })
-                .focused($focus, equals: .list)
-        }
-    }
-
-    private func itemDetail(_ item: MediaFeedItem, tab: SleepTab, plan: ColumnPlan) -> some View {
-        ScrollView {
-            FeedItemDetail(item: item, padding: plan.cardPadding,
-                           hiddenListCount: plan.listHidden ? listItems(tab).count : nil,
-                           onShowList: { showList() }, onClose: { closeItem() })
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, plan.gutter)
-                .padding(.bottom, CicadaTheme.scaled(72))
-        }
-        .id(item.id)
-        .focusable()
-        .focusEffectDisabled()
-        .onExitCommand { escape() }
-        .focused($focus, equals: .detail)
-    }
-
     // MARK: The lists' state
 
-    private var inRun: Bool { run.mode != .browse }
-    private var videoRows: [VideoRow] { VideoRunModel.rows(items: feedVM.items, states: videoCache.items) }
-    private var searching: Bool { findOpen && !QuickMatch.tokens(feedVM.searchText).isEmpty }
-    /// Every saved video, whatever Saved's View menu narrows to.
-    private var videoItems: [MediaFeedItem] { feedVM.items.filter { FeedKind.of($0) == .video } }
-    /// The saved videos find leaves, in the order drawn.
-    private var visibleVideos: [MediaFeedItem] { feedVM.filteredItems.filter { FeedKind.of($0) == .video } }
-
-    /// The rows ↑/↓ walk on a tab of saved items.
-    private func listItems(_ tab: SleepTab) -> [MediaFeedItem] {
-        switch tab {
-        case .saved: feedVM.visible
-        case .videos: visibleVideos
-        case .waiting, .pastReads: []
-        }
-    }
-
-    /// The machine the page is narrowed to — only while there are two or more machines and the chosen one is still
-    /// listed (one machine has nothing to choose between; a machine that dropped off the list narrows nothing).
     private var selectedMachine: MachineStatus? {
         guard sleepVM.machines.count > 1 else { return nil }
         return sleepVM.machines.first { $0.id == openMachine }
@@ -741,75 +604,35 @@ struct SleepView: View {
         return waitingCount > 0 || page.parkedCount > 0 || showsRunBlock(page)
     }
 
-    private var exportWaiting: Bool { !exportWaits.active(bank: store.bank).isEmpty }
-
     private func currentTab(_ page: SleepPageModel) -> SleepTab {
-        SleepTab.resolve(chosen: chosenTab, waitingHasRows: waitingHasRows(page), saved: feedVM.items.count,
-                         exportWaiting: exportWaiting, videos: videoItems.count)
+        SleepTab.resolve(chosen: chosenTab, waitingHasRows: waitingHasRows(page))
     }
 
     /// The Waiting tab keeps its count everywhere (review of #363): the tab row is pinned, so once the room scrolls
     /// away it is the one place the waiting total is still on screen (ROR-118 round 3 dropped it; round 4 takes it back).
     private func tabRowTabs(_ page: SleepPageModel) -> [TextTab<SleepTab>] {
-        SleepTabRow.tabs(SleepTab.visible(waitingHasRows: waitingHasRows(page), saved: feedVM.items.count,
-                                          exportWaiting: exportWaiting, videos: videoItems.count),
-                         waiting: queueTabCount, saved: feedVM.items.count, videos: videoItems.count)
-    }
-
-    /// The detail column is open while the watch run is on, or while a saved item is open on a tab of saved items —
-    /// never under Waiting or Past reads (a tab switch closes the item, `selectTab`).
-    private func hasDetail(_ tab: SleepTab) -> Bool {
-        inRun || (tab.hasFind && feedVM.openItem != nil)
+        SleepTabRow.tabs(SleepTab.nights(waitingHasRows: waitingHasRows(page)), waiting: queueTabCount, saved: 0,
+                         videos: 0)
     }
 
     // MARK: Paths (R-DL8, DR-28, DR-60)
 
-    /// A tab is navigation: it closes the open item, the run and find, and never animates (DR-60, DR-61).
+    /// A tab is navigation: it closes the Reader and never animates (DR-60, DR-61).
     private func selectTab(_ tab: SleepTab) {
         Instant.run {
-            if inRun { run.leave() }
             if provenance.isPresented { provenance.close() }
-            feedVM.columns.close()
-            findOpen = false
             chosenTab = tab
         }
     }
 
-    /// The root is the room over the tab its state chooses (`chosenTab == nil`): the watch run, the open item, the
-    /// Reader and find all close, and the page scrolls back to the top.
+    /// The root is the room over the tab its state chooses (`chosenTab == nil`): the Reader closes, and the page
+    /// scrolls back to the top.
     private func popToRoot() {
         appRouter.popToRoot(reduceMotion: reduceMotion) {
-            if inRun { run.leave() }
             if provenance.isPresented { provenance.close() }
-            feedVM.columns.close()
-            findOpen = false
             chosenTab = nil
         }
         toTop &+= 1
-        focus = .list
-    }
-
-    private func open(_ item: MediaFeedItem) {
-        let change = {
-            feedVM.columns.open(item.id)
-            if provenance.isPresented { provenance.close() }
-        }
-        if feedVM.columns.openId == nil {
-            withAnimation(CicadaMotion.columns(reduceMotion: reduceMotion)) { change() }
-        } else {
-            Instant.run { change() }
-        }
-        focus = .list
-    }
-
-    /// DR-68 — ↑/↓ open the neighbour in place on a tab of saved items; Waiting and Past reads have no row to open.
-    private func move(_ delta: Int, in tab: SleepTab) {
-        guard tab.hasFind else { return }
-        Instant.run {
-            guard let next = feedVM.columns.neighbour(delta, in: listItems(tab).map(\.id)) else { return }
-            feedVM.columns.open(next)
-            if provenance.isPresented { provenance.close() }
-        }
         focus = .list
     }
 
@@ -818,38 +641,15 @@ struct SleepView: View {
         if let id = appRouter.consumeSleepMachine() { Instant.run { openMachine = id } }
     }
 
+    /// The Reader first; with nothing open, back to Home (D1, owner 2026-12-03: All nights is Home's sub-view).
     private func escape() {
-        // DR-28 — in the run: the Reader first, then leave the run.
-        if inRun {
-            Instant.run { if provenance.isPresented { provenance.close() } else { run.leave() } }
-            focus = .list
-            return
-        }
         Instant.run {
-            switch feedVM.columns.escape(readerOpen: provenance.isPresented) {
-            case .closeReader: provenance.close()
-            case .closeDetail:
-                feedVM.columns.close()
-                focus = .list
-            case .none:
-                // D1 (owner 2026-12-03): All nights is Home's sub-view, so Esc with nothing open goes back to Home.
+            if provenance.isPresented {
+                provenance.close()
+            } else {
                 appRouter.pendingTabByKey = true
                 appRouter.pendingTab = .home
             }
-        }
-    }
-
-    private func closeItem() {
-        withAnimation(CicadaMotion.columns(reduceMotion: reduceMotion)) {
-            provenance.close()
-            feedVM.columns.close()
-        }
-        focus = .list
-    }
-
-    private func showList() {
-        withAnimation(CicadaMotion.columns(reduceMotion: reduceMotion)) {
-            if provenance.isPresented { provenance.close() } else { feedVM.columns.close() }
         }
     }
 
@@ -860,51 +660,7 @@ struct SleepView: View {
         }
     }
 
-    // MARK: The watch run (G162)
-
-    /// The Videos strip's *Choose videos…*: the picker, or the run's progress while a hand-off still has videos to
-    /// record.
-    private func beginRun() {
-        Instant.run {
-            if provenance.isPresented { provenance.close() }
-            feedVM.columns.close()
-            findOpen = false
-            run.begin(summary: videoCache.summary)
-        }
-        focus = .list
-    }
-
-    private func leaveRun() {
-        Instant.run { run.leave() }
-        focus = .list
-    }
-
     // MARK: Hand-offs (each consumer reads then clears, so a second firing is a no-op)
-
-    /// R-DL16 / DR-30 — a landed item opens in Saved, every kind shown, scrolled into view; a keyboard-free path, so
-    /// it never animates.
-    private func consumeLanding() {
-        guard let id = appRouter.consumeSavedItem() else { return }
-        Instant.run {
-            if inRun { run.leave() }
-            findOpen = false
-            chosenTab = .saved
-            if feedVM.land(mediaEntityId: id) { landingToken &+= 1 }
-        }
-    }
-
-    /// Anything that asks for the video picker: the Videos tab with the picker open.
-    private func consumeVideoChooser() {
-        guard appRouter.consumeVideoChooser() else { return }
-        Instant.run {
-            chosenTab = .videos
-            if provenance.isPresented { provenance.close() }
-            feedVM.columns.close()
-            findOpen = false
-            run.beginChoosing()
-        }
-        Task { await videoCache.refresh() }
-    }
 
     /// Track Z Z1 — the page, resolved once per body (§9). Every reader below
     /// takes its numbers from this value, so the room, the queue and the
