@@ -31,6 +31,7 @@ import SwiftUI
 struct SettingsGeneralView: View {
     @AppStorage(ThemeStore.defaultsKey) private var appearanceRaw: String = AppearancePreference.defaultChoice.rawValue
     @AppStorage(MenuBarPreference.defaultsKey) private var showsMenuBar = true
+    @AppStorage(NotchSwitch.key) private var notchPanels = true
     @Environment(Store.self) private var store
     @Environment(LoginItemService.self) private var loginItems
     @Environment(BackendAgentService.self) private var backendAgent
@@ -122,6 +123,14 @@ struct SettingsGeneralView: View {
                     Toggle(Copy.showInMenuBar, isOn: $showsMenuBar)
                         .toggleStyle(.switch)
                         .labelsHidden()
+                }
+                // Owner 2026-12-03 — one switch for every panel the notch opens on its own (`NotchSwitch`).
+                SettingsDivider()
+                SettingsRow(.notchPanels, title: Copy.notchPanels) {
+                    Toggle(Copy.notchPanels, isOn: $notchPanels)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .help(Copy.notchPanelsHelp)
                 }
                 // G231 — the notch's connect suggestion, and the apps the person said No to.
                 ConnectSuggestSettingRow()

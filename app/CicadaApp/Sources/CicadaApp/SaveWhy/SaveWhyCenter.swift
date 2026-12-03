@@ -338,7 +338,7 @@ final class SaveWhyCenter {
     /// Chrome showed its bookmark bubble (`BookmarkBubbleWatcher`): open the question now, pending — before Chrome
     /// has written the file. The four fixed reasons stand in when the backend's options are not in hand yet.
     func bubbleSeen(channel: String, frame: CGRect? = nil) {
-        guard prefs.enabled else { return }
+        guard prefs.enabled, prefs.notchOn else { return }
         if isShowing {
             if onSaved, state?.channel == channel {
                 // The star again on the saved page it is open for: the same panel, with this bubble's frame.
@@ -430,7 +430,7 @@ final class SaveWhyCenter {
         // A save inside a site is asked about because the person connected that site: the bookmark switch, which a
         // site's Yes never turns on, does not gate it (found 2026-11-24: "Saving on X will ask why" could be false).
         SaveWhyPolicy.decide(.init(
-            enabled: site || prefs.enabled, live: live, result: result, now: now(), lastAsked: prefs.lastAsked,
+            enabled: (site || prefs.enabled) && prefs.notchOn, live: live, result: result, now: now(), lastAsked: prefs.lastAsked,
             mutedHosts: prefs.mutedHosts, writing: !ours && state?.isWriting == true, lastURL: prefs.lastURL,
             lastAddedAt: prefs.lastAddedAt,
             witnessed: result.fresh.first.map { Self.browserInFront(channel: $0.channel, front: frontBundleId()) } ?? true))

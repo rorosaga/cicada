@@ -430,6 +430,27 @@ final class SaveWhyTests: XCTestCase {
         XCTAssertEqual(SaveWhyPreview.browsers.map(\.channel), ["chrome-bookmarks", "safari-bookmarks"])
     }
 
+    /// Owner 2026-12-03: with the switch for every notch panel off, a fresh bookmark is not asked about and the
+    /// question's rate limit is not spent; the bookmark itself is synced as before.
+    @MainActor
+    func testTheNotchSwitchHoldsTheQuestionBack() async {
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
+        let prefs = SaveWhyPrefs(defaults: defaults)
+        prefs.enabled = true
+        defaults.set(false, forKey: NotchSwitch.key)
+        let center = SaveWhyCenter(prefs: prefs, api: FakeSavedWhyAPI(), presenter: FakePresenter(),
+                                   now: { [now] in now })
+        center.bubbleSeen(channel: "chrome-bookmarks")
+        XCTAssertFalse(center.isShowing)
+        await center.noticed(result([fresh()]), live: true)
+        XCTAssertEqual(center.lastDecision, .skip(.off))
+        XCTAssertFalse(center.isShowing)
+        XCTAssertNil(prefs.lastAsked)
+        defaults.set(true, forKey: NotchSwitch.key)
+        await center.noticed(result([fresh()]), live: true)
+        XCTAssertTrue(center.isShowing)
+    }
+
     @MainActor
     func testTheCenterMutesASiteForGood() async {
         let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!

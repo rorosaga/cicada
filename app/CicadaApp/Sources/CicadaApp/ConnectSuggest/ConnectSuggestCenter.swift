@@ -17,6 +17,9 @@ struct ConnectSuggestStore {
         nonmutating set { defaults.set(newValue, forKey: Self.enabledKey) }
     }
 
+    /// The offer's own switch, under Settings → General's switch for every notch panel (`NotchSwitch`).
+    var active: Bool { enabled && NotchSwitch.isOn(defaults) }
+
     var memory: ConnectSuggestMemory {
         get {
             guard let data = defaults.data(forKey: Self.memoryKey),
@@ -189,7 +192,7 @@ final class ConnectSuggestCenter {
         guard pendingPid == app.pid, frontmostPid() == app.pid else { return }
         pendingPid = nil
         let context = ConnectSuggestPolicy.Context(
-            now: now(), enabled: store.enabled, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
+            now: now(), enabled: store.active, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
             status: status(target.entryId), appLaunchedAt: app.launchedAt, cicadaLaunchedAt: launchedAt,
             saveWhyOpen: saveWhyOpen(), showing: state != nil)
         let decision = ConnectSuggestPolicy.decide(target, memory: store.memory, context: context)
@@ -213,7 +216,7 @@ final class ConnectSuggestCenter {
                trigger: ConnectSuggestPolicy.Trigger = .entered) -> Bool {
         let target = ConnectSuggestApps.site(site.key)
         let context = ConnectSuggestPolicy.Context(
-            now: now(), enabled: store.enabled, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
+            now: now(), enabled: store.active, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
             status: connected ? .connected : status(site.key), appLaunchedAt: nil, cicadaLaunchedAt: launchedAt,
             saveWhyOpen: saveWhyOpen(), showing: state != nil)
         let decision = ConnectSuggestPolicy.decide(target, memory: store.memory, context: context, trigger: trigger)
@@ -235,7 +238,7 @@ final class ConnectSuggestCenter {
     func offer(connector provider: ConnectProvider, connected: Bool?, pid: pid_t, bundleId: String) -> Bool {
         let target = ConnectSuggestApps.connector(provider)
         let context = ConnectSuggestPolicy.Context(
-            now: now(), enabled: store.enabled, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
+            now: now(), enabled: store.active, memoryKnown: memoryKnown(), setUp: setUp(), isDemo: isDemo(),
             status: connected.map { $0 ? .connected : .off }, appLaunchedAt: nil, cicadaLaunchedAt: launchedAt,
             saveWhyOpen: saveWhyOpen(), showing: state != nil)
         let decision = ConnectSuggestPolicy.decide(target, memory: store.memory, context: context)
@@ -283,7 +286,7 @@ final class ConnectSuggestCenter {
     /// connected read at all. Never in a demo memory, before setup, with the switch off, or for a site the memory
     /// says not to offer.
     func listens(site key: String) -> Bool {
-        store.enabled && memoryKnown() && setUp() && !isDemo()
+        store.active && memoryKnown() && setUp() && !isDemo()
             && (status(key).map { $0 == .off } ?? true)     // a source the page shows as set up is never offered
             && ConnectSuggestPolicy.listens(ConnectSuggestApps.site(key), memory: store.memory, now: now())
     }

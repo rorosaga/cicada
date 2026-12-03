@@ -719,6 +719,27 @@ final class ConnectSuggestTests: XCTestCase {
         }
     }
 
+    /// Owner 2026-12-03: Settings → General's switch for every notch panel holds the offer back before it is
+    /// recorded, so turning it on again finds the day's offer unspent; no unconnected site is read meanwhile.
+    @MainActor
+    func testTheNotchSwitchHoldsTheOfferBackWithoutSpendingIt() async throws {
+        let clock = Clock(t0)
+        let (center, presenter) = center(clock: clock, front: { self.whatsAppPid })
+        let site = try XCTUnwrap(SiteSaveSite.named("github"))
+        center.store.defaults.set(false, forKey: NotchSwitch.key)
+        XCTAssertTrue(center.enabled, "the offer's own switch is untouched")
+        XCTAssertFalse(center.listens(site: "github"))
+        center.offer(site: site, connected: false, pid: 7, bundleId: "com.google.Chrome")
+        XCTAssertNil(center.state)
+        XCTAssertEqual(presenter.shows, 0)
+        XCTAssertEqual(center.store.memory, ConnectSuggestMemory(), "nothing recorded as offered")
+        center.store.defaults.set(true, forKey: NotchSwitch.key)
+        XCTAssertTrue(center.listens(site: "github"))
+        center.offer(site: site, connected: false, pid: 7, bundleId: "com.google.Chrome")
+        XCTAssertNotNil(center.state)
+        XCTAssertEqual(presenter.shows, 1)
+    }
+
     /// A click whose direction nothing settled brings the offer but promises no save; a refusal about the moment
     /// leaves the page's own offer for the next look.
     @MainActor

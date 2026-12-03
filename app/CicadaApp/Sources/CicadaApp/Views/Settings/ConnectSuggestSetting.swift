@@ -5,6 +5,8 @@ import SwiftUI
 struct ConnectSuggestSettingRow: View {
     /// Optional, so a page rendered without the app's center (a test, a preview) draws no card rather than trapping.
     @Environment(ConnectSuggestCenter.self) private var center: ConnectSuggestCenter?
+    /// Under the switch for every notch panel: off there, this one has nothing to say.
+    @AppStorage(NotchSwitch.key) private var notchPanels = true
 
     var body: some View {
         if let center { row(center) }
@@ -19,6 +21,7 @@ struct ConnectSuggestSettingRow: View {
                                                                        set: { center.enabled = $0 }))
                     .toggleStyle(.switch)
                     .labelsHidden()
+                    .disabled(!notchPanels)
                     .help(Copy.ConnectSuggest.settingDetail)
             } below: {
                 let declined = center.declined
