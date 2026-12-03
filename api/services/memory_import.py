@@ -191,7 +191,7 @@ _DAY = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
 #: A trailing date, or a range of two ("(2025-12 to 2026-03)", "(2024 – present)"): the start is the item's date.
 _DATE = re.compile(
     r"\s*[(\[]\s*(?:date\s*:?\s*|saved\s*:?\s*|as of\s+)?(" + _DAY + r")"
-    r"(?:(?:\s*(?:to|until|through|–|—)\s*|\s+-\s+)(" + _DAY + r"|present|now|today))?\s*[)\]]\s*\.?\s*$",
+    r"(?:(?:\s*(?:to|until|through|\u2013|\u2014)\s*|\s+-\s+)(" + _DAY + r"|present|now|today))?\s*[)\]]\s*\.?\s*$",
     re.IGNORECASE)
 _LEAD_DATE = re.compile(r"^\[?(\d{4}-\d{2}(?:-\d{2})?)\]?\s*[-–:]\s+")
 _MORE = re.compile(r"^\s*#{1,6}\s*more\s*:", re.IGNORECASE)
