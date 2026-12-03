@@ -329,12 +329,17 @@ struct OnboardingView: View {
         await sleepVM.load()
     }
 
+    /// Something came in during setup: a ticked source, a dropped export, or a memory pasted from another AI app.
+    private func brought(_ snapshots: [SetupRowSnapshot]) -> Bool {
+        DoneLine.brought(snapshots) || !memoryModel.addedEpisodes.isEmpty
+    }
+
     /// Done's one line (`DoneLine`) from the real schedule, both previews and what is still coming in — a rerun after
     /// a schedule was chosen reads that schedule, and a first run is never told "tonight" on a manual schedule.
     private func doneLine(_ snapshots: [SetupRowSnapshot]) -> String {
         let honesty = HonestyInputs.from(schedule: sleepVM.schedule, response: engineVM.response,
                                          connections: store.connections.value ?? [])
-        return DoneLine.line(brought: DoneLine.brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response),
+        return DoneLine.line(brought: brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response),
                              scheduleLoaded: sleepVM.scheduleLoaded, honesty: honesty,
                              nowKey: DoneLine.nowKey(engineVM.response))
     }
@@ -533,7 +538,7 @@ struct OnboardingView: View {
         guard !busy else { return }
         menuBar?.introduce(exit.reveal(from: frame, reduceMotion: reduceMotion))
         // Owner 2026-10-22: once right after onboarding when the person brought something in — a run they started.
-        if DoneLine.readsNow(brought: DoneLine.brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response)) {
+        if DoneLine.readsNow(brought: brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response)) {
             let vm = sleepVM
             Task { await vm.triggerManually() }
         }

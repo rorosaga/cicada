@@ -106,6 +106,17 @@ def test_counts_and_pages_already_held(tmp_path):
     assert parsed.sections[2].page is None
 
 
+def test_a_fact_the_answer_repeats_is_added_once_and_never_called_already_in_memory(tmp_path):
+    """The 2026-12-03 rehearsal: an empty memory's preview said "4 already in your memory" for lines the answer repeated."""
+    bank = _bank(tmp_path)
+    answer = "## profile: Profile\n- [stated] Lives in Alpha City\n- [stated] Lives in Alpha City.\n- [stated] Bakes bread\n"
+    c = memory_import.counts(memory_import.mark_known(memory_import.parse(answer), bank))
+    assert (c.facts, c.new, c.known, c.repeated) == (3, 2, 0, 1)
+    memory_import.add(bank, memory_import.PROVIDERS["claude"], memory_import.parse(answer))
+    c = memory_import.counts(memory_import.mark_known(memory_import.parse(answer), bank))
+    assert (c.new, c.known, c.repeated) == (0, 2, 1)
+
+
 def test_an_import_is_one_untimed_episode_in_the_providers_words(tmp_path):
     bank = _bank(tmp_path)
     added = memory_import.add(bank, memory_import.PROVIDERS["chatgpt"], memory_import.parse(ANSWER), now=NOW)
