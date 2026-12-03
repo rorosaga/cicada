@@ -623,7 +623,8 @@ struct OnboardingView: View {
     }
 }
 
-/// "Step n of 5 · k still coming in" and Set up later (R-OB1). The segments link to any page already reached, never
+/// "k still coming in" and Set up later (R-OB1). D3 (owner 2026-12-03): the segments say where the person is, so "Step n of
+/// N" is no longer drawn; it stays the segments' accessibility label. The segments link to any page already reached, never
 /// past Get started (`OnboardingNav.canJump`). Below the titlebar band, never in it (R-OB23).
 private struct OnboardingTopbar: View {
     let page: OnboardingPage
@@ -650,13 +651,14 @@ private struct OnboardingTopbar: View {
                     .buttonStyle(.cicadaPlain)
                     .disabled(!OnboardingNav.canJump(to: p, furthest: furthest, ownerSaved: ownerSaved))
                     .accessibilityLabel(Copy.onboardingStepOf(p.step))
+                    .accessibilityAddTraits(p == page ? .isSelected : [])
                 }
             }
-            Text(Copy.onboardingStepOf(page.step)).font(CicadaTheme.font(size: 15, weight: .medium))
-                .foregroundStyle(CicadaTheme.textSecondary)
+            // D3: the group reads "Step n of N" to VoiceOver, the one place the words remain.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Copy.onboardingStepOf(page.step))
             if comingIn > 0 {
                 // DR-43 (round 3, 2026-10-20): what is still arriving is said in words alone, never a spinner beside them.
-                Text("·").font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                 Text(Copy.onboardingComingIn(comingIn)).font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary).monospacedDigit()
             }

@@ -858,7 +858,8 @@ one full-window layer, raised by `FirstRunGate` (unknown is never empty; never o
 up*): **Welcome · Intelligence · Agents · Sources · Meet your bookworm · Done** (`OnboardingPage`; the worm's step since
 2026-10-23, below). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
 card (`OnboardingRoom`, the one illustration, DR-13; the worm's mood per step); the three working steps are the split
-frame — the room in its `bgPane` pane, the column with "Step n of 6 · k still coming in", *Set up later*, and a foot of
+frame — the room in its `bgPane` pane, the column with the step segments and "k still coming in" ("Step n of N" is the segments' accessibility label only
+since D3, 2026-12-03), *Set up later*, and a foot of
 Back, a visible **Skip** and the one primary Continue (⏎ never animates).
 **UI climb rounds 1-3 (ROR-118; round 3 amends what follows where it says so):** the pane is the original room art, cropped (round 6) and centred on the page ground
 (`OnboardingRoom(fill:)`: round 4: columns 0-111 of the lattice at 5 pt a cell, 560 pt at 1x (39% of a 1440 pt window), so the lamp, window, plant, worm, clock and mug are all whole — `OnboardingRoomLayout.paneCell`,

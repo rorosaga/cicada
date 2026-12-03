@@ -293,7 +293,8 @@ final class OnboardingStepsTests: XCTestCase {
         }
         let welcome = words([Copy.welcomeHello("Verify"), Copy.welcomeLine, Copy.welcomeEditName,
                              Copy.onboardingContinue, Copy.welcomeTryTheDemo, Copy.welcomeSetUpLater])
-        let frame = [Copy.onboardingStepOf(2), Copy.welcomeSetUpLater, Copy.onboardingBack, Copy.onboardingSkip,
+        // D3 (owner 2026-12-03): "Step n of N" is no longer drawn (the segments' accessibility label only).
+        let frame = [Copy.welcomeSetUpLater, Copy.onboardingBack, Copy.onboardingSkip,
                      Copy.onboardingContinue]
         let intelligence = words(frame + [Copy.intelTitle, Copy.intelSubline,
                                           Copy.intelUsing("Claude plan"), Copy.intelRuns("Claude Code"),
@@ -311,5 +312,14 @@ final class OnboardingStepsTests: XCTestCase {
                           ("done", done)] {
             XCTAssertLessThan(n, 40, "\(name): \(n) words")
         }
+    }
+
+    /// D3 (owner 2026-12-03, amends R-OB1): the topbar's segments say where the person is; "Step n of N" stays only as
+    /// their accessibility label, never drawn text.
+    func testTheStepCounterIsTheSegmentsLabelNotText() throws {
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift") })
+        let view = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(view.contains("Text(Copy.onboardingStepOf"), "never drawn")
+        XCTAssertTrue(view.contains(".accessibilityLabel(Copy.onboardingStepOf(page.step))"), "VoiceOver still hears it")
     }
 }
