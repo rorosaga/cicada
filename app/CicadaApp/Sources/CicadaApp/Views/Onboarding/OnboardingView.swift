@@ -359,7 +359,6 @@ struct OnboardingView: View {
                 MenuBarStep(waiting: store.status.value?.waitingForSleep,
                             shownInMenuBar: menuBar?.introPhase == .done && menuBar?.isVisible == true, busy: busy,
                             onBack: { go(.savedLists, .pointer) },
-                            onSkip: { go(.done, .pointer) },
                             onContinue: { go(.done, .pointer) })
             } else {
                 DonePage(line: doneLine(snapshots), reveal: reveal, waiting: store.status.value?.waitingForSleep,

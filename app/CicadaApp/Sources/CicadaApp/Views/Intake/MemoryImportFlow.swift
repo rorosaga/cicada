@@ -97,7 +97,7 @@ struct MemoryImportFlow: View {
             }
             TextEditor(text: $model.answer)
                 .focused($editorFocused)
-                .cicadaEditor(isFocused: editorFocused, prompt: "## profile: Profile\n- [stated] …",
+                .cicadaEditor(isFocused: editorFocused, prompt: "",
                               isEmpty: model.answer.isEmpty, minHeight: 120)
                 .frame(maxHeight: CicadaTheme.scaled(220))
                 .padding(.leading, CicadaTheme.scaled(Self.stepIndent))

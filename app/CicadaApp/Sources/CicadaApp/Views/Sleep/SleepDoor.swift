@@ -40,6 +40,6 @@ struct SleepDoor: Equatable {
     var readNowCaption: String? {
         if isPaused { return Copy.SleepV5.pausedDoorCaption }
         guard let readable, readable > 0 else { return nil }
-        return Copy.SleepV5.readNowCaption(waiting: readable, batchSize: batchSize)
+        return Copy.SleepV5.readNowCaption(waiting: readable)
     }
 }

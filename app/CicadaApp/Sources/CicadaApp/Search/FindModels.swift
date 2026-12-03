@@ -36,7 +36,7 @@ enum FindGroupID: Int, CaseIterable, Comparable, Sendable {
         case .ask: ""
         case .topHit: "Top hit"
         case .recent: "Recent"
-        case .entities: "Entities"
+        case .entities: "Pages"
         case .conversations: "Conversations"
         case .beliefs: "Beliefs"
         case .sources: "Sources & papers"

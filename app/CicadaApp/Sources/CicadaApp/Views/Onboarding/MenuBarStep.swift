@@ -10,7 +10,7 @@ import SwiftUI
 /// own frames keep their sheet timings (ruling 18). It is the menu-bar item itself, shown big, not a second
 /// illustration: no room on this step, no word on the art, every word on the card (DR-13). The card is ringed, never
 /// shadowed (DR-9, DR-10). Under Reduce Motion the worm holds on its number (DR-66). Since onboarding v3 (2026-10-24)
-/// the worm speaks for itself, and the flight is Done's closing beat: Continue, ⏎ and Skip all go on to Done, where the
+/// the worm speaks for itself, and the flight is Done's closing beat: Continue and ⏎ go on to Done (no Skip: the step asks nothing, onboarding UX 2026-12-03), where the
 /// same worm waits over the card. On a rerun the real menu-bar worm is already up there, so the step says "That's me"
 /// and the real item says hello while the step talks about it (`MenuBarManager.greet`). DR-17 (the onboarding headline),
 /// DR-21 (the count in words beside the badge), DR-40, DR-61's dated exception (`CicadaMotion.wormCount…`).
@@ -21,7 +21,6 @@ struct MenuBarStep: View {
     var shownInMenuBar = false
     let busy: Bool
     let onBack: () -> Void
-    let onSkip: () -> Void
     let onContinue: () -> Void
 
     /// Eight points per art pixel at 1×: 144 pt.
@@ -54,7 +53,6 @@ struct MenuBarStep: View {
             HStack(spacing: CicadaTheme.spacingMD) {
                 OnboardingLink(title: Copy.onboardingBack, leadingChevron: true, action: onBack)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                OnboardingLink(title: Copy.onboardingSkip, action: onSkip).disabled(busy)
                 PrimaryActionButton(title: Copy.onboardingContinue, large: true, action: onContinue)
                     .disabled(busy)
             }

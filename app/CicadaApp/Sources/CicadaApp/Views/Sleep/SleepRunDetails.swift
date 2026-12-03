@@ -40,7 +40,8 @@ extension LastCycleRow {
                 rows.append(LastCycleRow(kind: .owner, title: Copy.SleepV5.ownerBeliefsTitle(owner.beliefs, locale),
                                          text: Copy.SleepV5.ownerBeliefsText(atStart: owner.atStart,
                                                                              afterFirstBatch: owner.afterFirstBatch,
-                                                                             firstBatch: drain.batchSize, locale) ?? ""))
+                                                                             firstBatch: drain.batchSize,
+                                                                             filed: drain.filed, locale) ?? ""))
             }
         }
         if let paused {
@@ -71,8 +72,7 @@ extension LastCycleRow {
         if let detail, detail.state == "finished" {
             if let created = detail.pages?.created, created > 0 {
                 rows.append(LastCycleRow(kind: .pages, title: Copy.SleepV5.newPages(created, locale),
-                                         text: Copy.SleepV5.pagesSummary(created: created,
-                                                                         ownerTouched: detail.pages?.ownerTouched, locale)))
+                                         text: detail.pages?.ownerTouched == true ? Copy.SleepV5.ownerPageToo : ""))
             }
             if let asked = detail.questionsRaised, asked > 0 {
                 rows.append(LastCycleRow(kind: .questions, title: Copy.SleepV5.questionsForYou(asked, locale), text: ""))

@@ -80,7 +80,7 @@ final class RoomSentenceTests: XCTestCase {
         // P9: a bank that has never consolidated is not "overdue" — T8 says why.
         let firstNight = roomSentence(ctx(.hungry, debt: debt(12, hasRunBefore: false, rested: 10)))
         XCTAssertEqual(firstNight.lead, "12 to read.")
-        XCTAssertEqual(firstNight.tail, "My first night. I'll read all of them, saving every 25.")
+        XCTAssertEqual(firstNight.tail, "My first night. I'll read all of them.")
     }
 
     /// Z-P6 — the design's table has no row for `.reading` with nothing
@@ -133,7 +133,7 @@ final class RoomSentenceTests: XCTestCase {
 
     func test_T8_T9_theFirstNight() {
         XCTAssertEqual(roomSentence(ctx(.reading, debt: debt(3, hasRunBefore: false))).tail,
-                       "My first night. I'll read all of them, saving every 25.")
+                       "My first night. I'll read all of them.")
         XCTAssertEqual(roomSentence(ctx(.happy, debt: debt(0, hasRunBefore: false))).tail,
                        Copy.SleepV5.firstRunEmptyTail)
         XCTAssertNotEqual(roomSentence(ctx(.happy, debt: nil)).tail, Copy.SleepV5.firstRunEmptyTail,
