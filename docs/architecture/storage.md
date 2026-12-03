@@ -2772,6 +2772,10 @@ never a claims fence and never a `pending_store` line: Sleep stays the authority
 capture").
 
 ### SQLite FTS5 (lexical index, G136)
+
+*Why FTS5 beside sqlite-vec (moved from CLAUDE.md's decisions table, 2026-12-03).* Type-as-you-go needs words, not
+meanings: a derived lexical index answers a prefix without an embedding call, and finds aliases, claims and
+conversation text by what they say.
 `api/services/search_index.py`. One `search_index.db` per bank, **beside `vector_index.db` and never
 inside it**: entity names + aliases + prose, every claim (superseded ones kept as history), episode
 titles + 600-character passages that tile the evidence text exactly, media/paper metadata, inbox

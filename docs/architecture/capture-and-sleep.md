@@ -5776,3 +5776,13 @@ same link makes its page (`existing_hash` treats a page-less row as no page); a 
 items: a bookmark, tab group or saved link keeps its media page.
 
 ---
+
+**The person's Delete (ruling 97, `episode_delete`).** One confirm on a Chats row or a Sleep waiting card (the phone's
+capture detail too). `sensitive_flags.keep_older` commits the files as they are and checks `HEAD`; then each episode
+keeps only `KEPT` (who and when) plus `deleted: {at, by, read}`, with an empty body and the empty body's hash. An unread
+one gets `processed: true`, `processed_by: deleted` and is never read; a read one keeps `processed` and gets no
+`revised` record, so Sleep never treats it as a revision and what it taught stays (`source_spans.removed_at` returns the
+day, `deleted()` says it was the person's, and every door words it "deleted by the person"). `.awake/<id>.json` goes;
+`sensitive_flags.forget_in_indexes` rebuilds the word index and deletes the vector passages. Nothing brings it back:
+`episode_staging.stage` skips a draft for a deleted episode, and `transcript_capture.write_session` / `turn_capture`
+answer status `deleted` (no write, no awake read) for a session that goes on. Tests: `api/tests/test_episode_delete.py`.

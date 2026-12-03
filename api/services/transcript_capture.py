@@ -42,7 +42,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (
-    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_ids, episode_staging, episode_title, evidence, markdown_parser,
+    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence, markdown_parser,
     sensitive_flags, session_stats, telemetry,
 )
 from api.services.transcript_extract import HARNESSES, Conversation, extract
@@ -866,6 +866,10 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
 
     if existing is not None:
         stored = stored if stored is not None else markdown_parser.parse(existing)
+        # Ruling 97: the person deleted this conversation; what it says next is not kept in it.
+        if episode_delete.is_deleted(stored.frontmatter):
+            _record(harness, session_id, "unchanged", conv, bank, event=hook_event)
+            return CaptureResult("deleted", None, 0, 0, conv.summary)
         # G235: text the person took out stays out, though the transcript still says it.
         sensitive_flags.reapply_conversation(conv, stored.frontmatter)
     body = _body(conv)

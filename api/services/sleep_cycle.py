@@ -4879,6 +4879,8 @@ def episode_headers(memory_path: Path, processed: bool | None = None) -> list[ba
             continue   # ruling 62: a queued save a run has not yet indexed waits for nothing; no row, no count
         if f.frontmatter.get(evidence.LOCKED_NOTE_KEY):
             continue   # G234: a retired locked note is no read to list
+        if f.frontmatter.get("deleted"):
+            continue   # ruling 97: the person deleted it; its words are gone, so no row in either list
         out.append(f)
     out.sort(key=lambda f: _episode_sort_key({"timestamp": str(f.frontmatter.get("timestamp", "") or ""),
                                               "id": str(f.frontmatter.get("id", f.stem))}))

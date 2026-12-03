@@ -196,6 +196,8 @@ struct PageBlocks: Codable, Equatable {
             var conversationId: String?
             /// G104 slice 3 — every conversation this reference holds was removed from its source (kept as evidence).
             var sourceRemoved: Bool?
+            /// Ruling 97 — the person deleted every one: their words are gone, what they taught stays.
+            var sourceDeleted: Bool?
             /// G244 — an agent edited a source this reference holds (ruling 76); the server's `editedBy`.
             var editedBy: CorrectedBy?
 

@@ -28,6 +28,11 @@ extension Copy {
         static let markAgents = "Move to agent chats"
         static let markMine = "Move to my chats"
         static let open = "Open"
+        static let delete = "Delete…"
+        static let deleteTitle = "Delete this chat?"
+        static let deleteConfirm = "Delete"
+        static let deleteMessage = "Its words leave your memory. What Cicada already learned from it stays."
+        static let deleteFailed = "That chat wasn't deleted. Try again."
 
         static func day(_ d: ChatsModel.Day) -> String {
             switch d {

@@ -879,11 +879,19 @@ def _keep_older_versions(memory_path: Path, reaches: list[Reach]) -> None:
     """Commit what these conversations, and those holding the same value, say now, before a word changes: one still waiting
     for Sleep was never committed, so git would otherwise hold no copy at all. The owner's ruling: git is local, history
     keeps it. Verified against ``HEAD``; anything less refuses, and nothing has been written."""
+    keep_older(memory_path, [p.relative_to(memory_path).as_posix() for r in reaches for p in (r.path, *r.echoes)])
+
+
+def keep_older(memory_path: Path, rels: list[str]) -> None:
+    """Commit these bank-relative files as they are now, verified against ``HEAD``, before a word of them changes; else
+    :class:`RemovalRefused` and nothing has been written. Shared by this removal and the person's Delete of a
+    conversation (``episode_delete``, ruling 97)."""
     from api.services import git_service
 
+    memory_path = Path(memory_path)
     if not (memory_path / ".git").exists():
         raise RemovalRefused("This memory has no history to keep the older version in.")
-    rels = list(dict.fromkeys(p.relative_to(memory_path).as_posix() for r in reaches for p in (r.path, *r.echoes)))
+    rels = list(dict.fromkeys(rels))
     if not rels:
         return
     day = date.today().isoformat()

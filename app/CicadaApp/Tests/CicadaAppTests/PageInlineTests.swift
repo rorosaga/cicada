@@ -229,6 +229,16 @@ final class PageInlineTests: XCTestCase {
 
     // MARK: References: no numbers, no repeats
 
+    /// Ruling 97: a chat the person deleted says so, never "kept as evidence" (its words are gone).
+    func testADeletedChatsReferenceSaysItWasDeleted() throws {
+        let json = #"{"markers":[],"refs":[{"n":1,"kind":"conversation","title":"","sourceRemoved":true,"sourceDeleted":true},{"n":2,"kind":"conversation","title":"Kept","sourceRemoved":true}]}"#
+        let c = try JSONDecoder().decode(PageBlocks.Citations.self, from: Data(json.utf8))
+        let rows = PageWords.referenceRows(c.refs, today: ISODay("2026-12-03")!, locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(rows.map(\.deleted), [true, false])
+        XCTAssertEqual(rows.map(\.removed), [true, true])
+        XCTAssertFalse(Copy.Provenance.sourceDeleted.contains("evidence"))
+    }
+
     func testTheSameSourceListedTwiceIsOneRow() {
         func ref(_ n: Int, title: String, origin: String = "chatgpt-export", first: String = "2026-09-21") -> PageBlocks.Citations.Ref {
             PageBlocks.Citations.Ref(n: n, kind: "conversation", title: title, origin: origin, harness: nil,

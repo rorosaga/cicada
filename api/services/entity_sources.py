@@ -50,6 +50,7 @@ def gather_entity_sources(memory_path: Path, entity_id: str, *, mode: str = "chu
             "source_id": sid,
             # G104 slice 3: the tombstone's stamp, so a reader can say the source behind it was removed.
             "source_deleted_at": eppar.frontmatter.get("source_deleted_at"),
+            "deleted": eppar.frontmatter.get("deleted"),   # ruling 97
             "conversation": convs.get(sid) if convs else None,
         })
     return {"entity_id": entity_id, "episodes": episodes, "degraded": degraded}

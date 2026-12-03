@@ -364,6 +364,24 @@ final class SleepViewModel {
     /// rather than waiting on this function's own `/sleep/status` round-trip
     /// — a scheduled run that started while the app was closed becomes live
     /// the instant this view appears, not one network round-trip later.
+    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of conversations waiting to be read,
+    /// after one confirm. The rows leave at once; their words leave the memory and they are never read. A refusal puts
+    /// the rows back and answers false, so the card can say so.
+    func deleteWaiting(_ ids: [String]) async -> Bool {
+        guard !ids.isEmpty else { return true }
+        let before = episodes
+        episodes.removeAll { ids.contains($0.id) }
+        do {
+            for id in ids { try await APIClient.shared.deleteWaitingEpisode(id: id) }
+            await load()
+            return true
+        } catch {
+            episodes = before
+            await load()
+            return false
+        }
+    }
+
     func load() async {
         loadToken &+= 1
         let token = loadToken

@@ -54,6 +54,22 @@ final class ChatsModel {
         mark(row) { $0.role = role; $0.roleBy = "person" } send: { try await $0.markChat(id: row.id, role: role) }
     }
 
+    /// Ruling 97: the person's Delete, after the page's one confirm. The row leaves at once; a refusal puts it back.
+    func delete(_ row: ChatRow) {
+        let before = (chats, archived)
+        chats.removeAll { $0.id == row.id }
+        archived.removeAll { $0.id == row.id }
+        Task {
+            do {
+                try await api.deleteChat(id: row.id)
+                await load()
+            } catch {
+                (chats, archived) = before
+                toast = Copy.ChatList.deleteFailed
+            }
+        }
+    }
+
     /// Optimistic: the list changes at once; a refusal puts it back and says so.
     private func mark(_ row: ChatRow, _ change: (inout ChatRow) -> Void,
                       send: @escaping (APIClient) async throws -> ChatMarkAnswer) {

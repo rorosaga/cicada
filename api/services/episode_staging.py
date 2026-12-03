@@ -71,8 +71,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from api.services import (agent_turns, bank_index, episode_ids, episode_scrub, evidence, history_index, markdown_parser,
-                          sensitive_flags, turn_extras)
+from api.services import (agent_turns, bank_index, episode_delete, episode_ids, episode_scrub, evidence, history_index,
+                          markdown_parser, sensitive_flags, turn_extras)
 
 #: Keys of one ``turns`` sidecar entry (R-PB4) — the coordination contract, exactly.
 #: Round 4 C1 adds ``model``/``effort``: written on an agent turn only, only when the
@@ -1416,6 +1416,12 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
         known = index.get(draft.source_id) if draft.source_id else None
         if known is None and draft.replaces:
             known = next((index[s] for s in draft.replaces if s in index), None)   # the episode it takes over
+        # Ruling 97: the person deleted this conversation; a source sending it again never brings it back.
+        if known is not None and episode_delete.is_deleted(known.fm):
+            result.skipped += 1
+            result.verdicts.append("skipped")
+            _report(progress, "skipped")
+            continue
         if known is not None and sensitive_flags.removed_kinds(known.fm):
             draft = sensitive_flags.reapply_draft(draft, known.fm)
         body, stamps, n = render(draft)
