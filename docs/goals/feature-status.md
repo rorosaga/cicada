@@ -9,6 +9,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| owner 2026-12-03 | A person or project section of a memory pasted from another AI app makes a page, quiet until the person mentions it (D1) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | A memory pasted from another AI app scrubs phone numbers the way a chat does (its own `ai-memory` writer), so recall never serves one in clear (D2) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | Onboarding's saved-lists step starts unticked (D4); a yes from an earlier run keeps its lists | PR | this PR | 2026-12-03 |
 | owner 2026-10-22 | A memory pasted from another AI app during onboarding counts as brought in: Done says it reads now and Open Cicada starts the one read (it said "tonight" and started nothing); the import preview's "already in your memory" counts only what an earlier import brought, never a line the answer repeats (onboarding rehearsal 2026-12-03) | verified-in-app | this PR | 2026-12-03 |

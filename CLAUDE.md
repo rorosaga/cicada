@@ -297,7 +297,7 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
   project with no page gets, over this rule counted across the spellings the judge joins (the person's own located words
   clear it, a repository alone never), one `concept` page recording what Sleep read, which a start makes the project in
   place (`capture-and-sleep.md`). What is said about a
-  name with no page yet is held (`pending_store`), never lost. A page only an import made, a book with nothing marked included (ruling 64), is quiet — dimmed, never
+  name with no page yet is held (`pending_store`), never lost. A page only an import made (an unmarked book, 64; an AI memory's person or project section makes one, 12-03) is quiet — dimmed, never
   asked about — until the person mentions it, derived on read (`quiet_pages`).
   **Ruling 42 (2026-10-27):** one conversation is enough for a specific event, program or application the person
   — or a harness agent, for them — acted on (applied, registered, filled its form), measured on the conversation; the

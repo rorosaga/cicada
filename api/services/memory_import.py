@@ -445,3 +445,44 @@ def undo(memory_path: Path, episode_id: str) -> str | None:
     was_read = bool(fm.get("processed"))
     episode_staging.stage([], episodes_dir, deleted_source_ids=[sid])
     return "read" if was_read else "unread"
+
+
+# --- What a section makes (owner 2026-12-03, D1) --------------------------------------------------------------------
+
+#: A section kind that is enough for a page: a person or a project the other app keeps a section on. The page is quiet
+#: (`quiet_pages`: an AI-memory import is an import) until the person mentions it, as an imported book is (ruling 64).
+PAGE_KINDS = ("person", "project")
+_HEAD_RE = re.compile(r"^## (person|project): (.+?)\s*$", re.M)
+
+
+def _fold_name(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", folded).split())
+
+
+def section_heads(body: str) -> dict[str, str]:
+    """``{folded title: kind}`` for every person and project section an import's stored body holds."""
+    return {_fold_name(m.group(2)): m.group(1) for m in _HEAD_RE.finditer(body or "") if _fold_name(m.group(2))}
+
+
+def heads_section(memory_path, episode_ids, entity: dict) -> bool:
+    """True when one of ``episode_ids`` is an AI-memory import with a person or project section titled with this
+    entity's name or one of its aliases (folded; a person's first name alone never counts), of a kind that fits: a
+    person section only for a person, a project section for anything else (ruling 56: never a project page)."""
+    if memory_path is None:
+        return False
+    from api.services import bank_index
+    kind = str(entity.get("type") or "").lower()
+    names = {_fold_name(n) for n in [entity.get("name"), *(entity.get("aliases") or [])] if n}
+    names |= {_fold_name(re.sub(r"\s*\([^)]*\)\s*$", "", str(entity.get("name") or "")))}
+    names.discard("")
+    if not names:
+        return False
+    for episode_id in sorted({str(e).split("#", 1)[0] for e in episode_ids or () if str(e).startswith("ep_")}):
+        entry = bank_index.file(Path(memory_path), "episodes", f"{episode_id}.md")
+        if entry is None or entry.frontmatter.get("source") != SOURCE:
+            continue
+        for title, section_kind in section_heads(entry.body()).items():
+            if title in names and (section_kind == "person") == (kind == "person"):
+                return True
+    return False

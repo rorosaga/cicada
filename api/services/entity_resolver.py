@@ -15,7 +15,7 @@ from loguru import logger
 from thefuzz import fuzz
 
 from api.config import Settings
-from api.services import (agent_engine, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
+from api.services import (agent_engine, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
                           project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
@@ -769,6 +769,10 @@ async def resolve(
                 >= settings.sleep_promotion_threshold
                 or one_conversation_rungs
                 or applied is not None
+                # Owner 2026-12-03 (D1): a person or project section another AI app keeps is enough for a page, which
+                # stays quiet until the person mentions it (`quiet_pages`), as an imported book does (ruling 64).
+                or memory_import.heads_section(getattr(settings, "memory_path", None), heard_now | heard_before,
+                                               entity)
             )
             card = None if ambiguous_match else _card_for(entity, siblings, waiting_cards, person_keys, episode_kind,
                                                           memory_path=Path(settings.memory_path))
