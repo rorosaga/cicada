@@ -327,12 +327,14 @@ enum SavedListItem: String, CaseIterable, Identifiable {
     enum Family { case youtube, saved }
 }
 
-/// The step's rules (owner 2026-10-26, ruling 39's dated line): every list pre-ticked except one the person turned off
-/// before (an off is never overridden); the one button's answer is the consent — the ticked lists on with the first-use
+/// The step's rules (owner 2026-10-26, ruling 39's dated line; owner 2026-12-03: the lists start unticked): nothing is
+/// ticked until the person ticks it, unless they already said yes on an earlier run, when the lists they kept on stay
+/// ticked (an off is never overridden); the one button's answer is the consent — the ticked lists on with the first-use
 /// acknowledgement in the same call, the unticked ones recorded off, so no later default turns them on.
 enum SavedListsStepModel {
     static func initialTicks(_ settings: ReadingSettingsResponse?) -> Set<SavedListItem> {
-        Set(SavedListItem.allCases.filter { !turnedOff($0, settings) })
+        guard let settings, settings.agentEnabled, settings.ackCurrent else { return [] }
+        return Set(SavedListItem.allCases.filter { !turnedOff($0, settings) })
     }
 
     static func turnedOff(_ item: SavedListItem, _ settings: ReadingSettingsResponse?) -> Bool {

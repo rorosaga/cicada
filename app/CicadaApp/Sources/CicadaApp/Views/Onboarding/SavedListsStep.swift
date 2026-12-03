@@ -2,9 +2,9 @@ import SwiftUI
 
 /// Onboarding, step 5 (owner 2026-10-26: "maybe when first onboarding you ask the user 'Do you want an agent to go through
 /// your saved posts?'"; ruling 39's dated line). Every list the person's own agent can keep current from their signed-in
-/// browser, pre-ticked (an off they chose before stays unticked), one plain line on how and on the sites' terms, and the
+/// browser, unticked until the person ticks it (owner 2026-12-03; a yes from an earlier run keeps its lists), one plain line on how and on the sites' terms, and the
 /// foot's one primary — whose answer is the consent (`SavedListsStepModel.write`, sent by `OnboardingView`). Nothing is
-/// read before that button; Skip changes nothing. A departure from "nothing is pre-ticked" dated in DESIGN_RULES §9.
+/// read before that button; Skip changes nothing.
 /// DR-5 (no accent here), DR-20, DR-38, DR-48, DR-52 (each platform's own mark), DR-70.
 struct SavedListsStep: View {
     @Binding var ticked: Set<SavedListItem>

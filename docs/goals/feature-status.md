@@ -9,6 +9,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| owner 2026-12-03 | Onboarding's saved-lists step starts unticked (D4); a yes from an earlier run keeps its lists | PR | this PR | 2026-12-03 |
 | owner 2026-10-22 | A memory pasted from another AI app during onboarding counts as brought in: Done says it reads now and Open Cicada starts the one read (it said "tonight" and started nothing); the import preview's "already in your memory" counts only what an earlier import brought, never a line the answer repeats (onboarding rehearsal 2026-12-03) | verified-in-app | this PR | 2026-12-03 |
 | [G245](memory-evolution.md#g245) | A Sources card's Connect that does not take (macOS refused access, a reader that could not start, a refused write) opens the source's page, which says why and shows the fix; it used to stop spinning with nothing said (onboarding rehearsal 2026-12-03) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | One switch for every notch panel (Settings → General → Show panels in the notch): off, the ask-why question, the connect offer and the follow-this-chat offer never open; nothing is recorded as asked, so turning it back on loses nothing; a chat to follow stays an Inbox question | PR | this PR | 2026-12-03 |

@@ -6,9 +6,12 @@ import XCTest
 final class SourcesDefaultsCalendarTests: XCTestCase {
     // MARK: Saved lists step
 
-    func testEveryListIsPreTickedUnlessThePersonTurnedItOff() {
-        XCTAssertEqual(SavedListsStepModel.initialTicks(nil), Set(SavedListItem.allCases))
+    func testTheListsStartUntickedAndAnEarlierYesKeepsItsLists() {
+        XCTAssertEqual(SavedListsStepModel.initialTicks(nil), [], "owner 2026-12-03: nothing pre-ticked")
         var settings = ReadingSettingsResponse()
+        XCTAssertEqual(SavedListsStepModel.initialTicks(settings), [], "no yes yet: nothing ticked")
+        settings.agentEnabled = true
+        settings.ackCurrent = true
         settings.savedListsOff = ["instagram": true]
         settings.youtubeListsOff = YouTubeListSwitches(watchLater: false, history: true)
         XCTAssertEqual(SavedListsStepModel.initialTicks(settings),
