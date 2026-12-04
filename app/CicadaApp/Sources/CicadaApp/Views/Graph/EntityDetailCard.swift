@@ -237,6 +237,16 @@ struct EntityDetailCard: View {
         .onChange(of: entity.blocks, initial: true) { _, blocks in
             CitationDetailCache.shared.track(entity.id, blocks: blocks)
         }
+        // Ruling 98: a conversation was deleted (from this page or another): read the page, its citations and its
+        // sources again, so nothing here still names words that are gone.
+        .onChange(of: router.deletedSerial) { _, _ in
+            CitationDetailCache.shared.forget(entity.id)
+            provenanceCache?.forgetSpans()
+            Task {
+                await graphVM.reloadEntity(id: entity.id)
+                await loadProvenance()
+            }
+        }
         .onChange(of: entity.id) { _, _ in
             provenanceAskedFor = nil
             provenanceState = .loading

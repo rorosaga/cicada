@@ -15,7 +15,6 @@ struct ChatsPage: View {
     @State private var showAllPeople = false
     static let peopleShown = 6
     @State private var renaming: ChatRow?
-    @State private var deleting: ChatRow?
     @State private var newTitle = ""
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -87,7 +86,6 @@ struct ChatsPage: View {
                 showArchived = false
                 showAllPeople = false
                 renaming = nil
-                deleting = nil
             }
         }
         .onChange(of: showArchived) { _, open in if open { Task { await model.loadArchived() } } }
@@ -98,14 +96,6 @@ struct ChatsPage: View {
             TextField("", text: $newTitle)
             Button(Copy.ChatList.save) { if let row = renaming { model.rename(row, newTitle) }; renaming = nil }
             Button(Copy.ChatList.cancel, role: .cancel) { renaming = nil }
-        }
-        // Ruling 97: one confirm, then the chat's words leave the memory.
-        .confirmationDialog(Copy.ChatList.deleteTitle, isPresented: Binding(get: { deleting != nil },
-                                                                           set: { if !$0 { deleting = nil } })) {
-            Button(Copy.ChatList.deleteConfirm, role: .destructive) { if let row = deleting { model.delete(row) }; deleting = nil }
-            Button(Copy.ChatList.cancel, role: .cancel) { deleting = nil }
-        } message: {
-            Text(Copy.ChatList.deleteMessage)
         }
     }
 
@@ -141,7 +131,10 @@ struct ChatsPage: View {
         }
         Button(row.archived ? Copy.ChatList.unarchive : Copy.ChatList.archive) { model.setArchived(row, !row.archived) }
         Divider()
-        Button(Copy.ChatList.delete, role: .destructive) { deleting = row }
+        // Ruling 98: the shared confirm, two choices, `ContentView` presents it.
+        Button(Copy.ChatList.delete, role: .destructive) {
+            router?.requestDelete(.chat(id: row.id) { forget in try await model.delete(row, forget: forget) })
+        }
     }
 }
 

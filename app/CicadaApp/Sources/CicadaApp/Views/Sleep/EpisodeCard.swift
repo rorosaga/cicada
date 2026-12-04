@@ -203,10 +203,9 @@ struct EpisodeCard: View {
     @Environment(\.episodeMachineName) private var machineName
     @Environment(SleepViewModel.self) private var sleepVM: SleepViewModel?
     @State private var hovering = false
-    /// Ruling 97: the one confirm before a waiting conversation is deleted.
-    @State private var confirmingDelete = false
-    /// Ruling 97: only what still waits is deleted here; a read one is deleted from Chats.
-    private var deletable: Bool { showsState && !item.processed }
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
+    /// Ruling 98: a conversation Sleep already read is deleted here too (Chats is hidden).
+    private var deletable: Bool { showsState }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One Sleep already read is faded until the pointer is on it; a kept save never is.
@@ -266,14 +265,8 @@ struct EpisodeCard: View {
             Button(Copy.SleepDetailsWords.copyAction(kind), action: copy)
             if deletable {
                 Divider()
-                Button(Copy.SleepDetailsWords.delete, role: .destructive) { confirmingDelete = true }
+                Button(Copy.SleepDetailsWords.delete, role: .destructive) { deleteConversation() }
             }
-        }
-        .confirmationDialog(Copy.SleepDetailsWords.deleteTitle, isPresented: $confirmingDelete) {
-            Button(Copy.SleepDetailsWords.deleteConfirm, role: .destructive) { deleteWaiting() }
-            Button(Copy.ChatList.cancel, role: .cancel) {}
-        } message: {
-            Text(Copy.SleepDetailsWords.deleteMessage)
         }
         .accessibilityLabel(EpisodeRowText.cardLabel(item, target: target, showsState: showsState,
                                                      machine: machineName(item)))
@@ -343,12 +336,14 @@ struct EpisodeCard: View {
     }
 
     /// The person caused it, so the words are announced as well as shown.
-    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): its words leave the memory and it is never read.
-    private func deleteWaiting() {
+    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): its words leave the memory and it is never read. Ruling 98:
+    /// the shared confirm, two choices.
+    private func deleteConversation() {
         guard let sleepVM else { return }
-        Task {
-            if await !sleepVM.deleteWaiting([item.id]) { store?.toast = Copy.SleepDetailsWords.deleteFailed }
-        }
+        let id = item.id
+        appRouter?.requestDelete(.sleepRows([id], allWaiting: !item.processed) { forget in
+            try await sleepVM.deleteEpisodes([id], forget: forget)
+        })
     }
 
     private func copy() {

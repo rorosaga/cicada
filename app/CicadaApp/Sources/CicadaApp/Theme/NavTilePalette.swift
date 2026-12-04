@@ -71,6 +71,7 @@ enum NavTilePalette {
         case .agents: agents
         case .traces: traces
         case .chats: chats
+        case .recentlyDeleted: traces   // never drawn: it has no tile, only a glyph at the foot (ruling 98)
         }
     }
 

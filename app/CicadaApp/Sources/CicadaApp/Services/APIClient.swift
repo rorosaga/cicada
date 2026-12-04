@@ -3519,17 +3519,74 @@ actor APIClient {
     }
 
     /// Ruling 97: the person's Delete of a chat, after one confirm (`DELETE /chats/{id}`): every conversation under it
-    /// loses its words.
-    func deleteChat(id: String) async throws {
-        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
-        _ = try await delete("/chats/\(safe)")
+    /// loses its words. Ruling 98: `forget` is the second choice, which also removes what only they taught.
+    func deleteChat(id: String, forget: Bool = false) async throws {
+        _ = try await delete("/chats/\(pathSafe(id))" + (forget ? "?forget=true" : ""))
     }
 
     /// Ruling 97: the person's Delete of a conversation waiting in Sleep's queue (`DELETE /sleep/episodes/{id}`): it
-    /// is never read.
-    func deleteWaitingEpisode(id: String) async throws {
-        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
-        _ = try await delete("/sleep/episodes/\(safe)")
+    /// is never read. Ruling 98: `forget` also removes what only it taught (one read before and waiting again).
+    func deleteWaitingEpisode(id: String, forget: Bool = false) async throws {
+        _ = try await delete("/sleep/episodes/\(pathSafe(id))" + (forget ? "?forget=true" : ""))
+    }
+
+    // MARK: Recently Deleted (ruling 98)
+
+    private func pathSafe(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+    }
+
+    /// `POST /recently-deleted/preview`: what "Delete and forget what it taught" would also remove for these
+    /// conversations, counts only; nothing is written.
+    func forgetPreview(episodes: [String]) async throws -> ForgetPreview {
+        try await post("/recently-deleted/preview", body: ["episodes": episodes])
+    }
+
+    /// `GET /chats/{id}/forget`: the same dry run for every conversation under a chat row.
+    func forgetPreview(chat id: String) async throws -> ForgetPreview {
+        try await get("/chats/\(pathSafe(id))/forget")
+    }
+
+    /// `GET /sleep/episodes/{id}/forget`: the same dry run for a conversation waiting in Sleep's queue.
+    func forgetPreview(waitingEpisode id: String) async throws -> ForgetPreview {
+        try await get("/sleep/episodes/\(pathSafe(id))/forget")
+    }
+
+    /// `POST /recently-deleted`: the person's Delete of conversations from wherever the app shows one (a page's
+    /// sources, a fact's citation, a search result). 409 while Sleep writes: the sentence is in the error.
+    func deleteConversations(episodes: [String], forget: Bool) async throws {
+        _ = try await post("/recently-deleted", body: ["episodes": episodes, "forget": forget]) as Data
+    }
+
+    /// `GET /recently-deleted`.
+    func recentlyDeleted() async throws -> RecentlyDeletedList {
+        try await get("/recently-deleted")
+    }
+
+    /// `POST /recently-deleted/{id}/restore`: 409 with a sentence when a file changed since and it cannot merge.
+    func restoreDeleted(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/restore") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/confirm`: the person's OK on an agent's request, run as their Delete.
+    func confirmDeletion(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/confirm") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/dismiss`: drop an agent's request.
+    func dismissDeletion(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/dismiss") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/delete-now` (202): this entry leaves everywhere Cicada keeps a copy, in the
+    /// background; `GET /recently-deleted` carries its step.
+    func deleteNow(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/delete-now") as Data
+    }
+
+    /// `POST /recently-deleted/empty` (202): Delete All.
+    func emptyRecentlyDeleted() async throws {
+        _ = try await post("/recently-deleted/empty") as Data
     }
 
     func setChatPinned(source: String, id: String, pinned: Bool) async throws {

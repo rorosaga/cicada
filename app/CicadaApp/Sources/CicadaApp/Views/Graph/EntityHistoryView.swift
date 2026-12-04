@@ -14,6 +14,7 @@ import SwiftUI
 // is first shown (one `git log -p`, `page_history`), and "Older changes" the next 30.
 
 struct EntityHistoryView: View {
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     let entityId: String
     /// The page's conversations by session id (`ProvenanceSummary.episodeByConversation`), for each row's
     /// "Show in conversation".
@@ -122,6 +123,13 @@ struct EntityHistoryView: View {
                 if inside { hovered = id } else if hovered == id { hovered = nil }
             }
             .onTapGesture { pinned = pinned == id ? nil : id }
+            // Ruling 98: a change's conversations can be deleted from here, with the same two choices.
+            .contextMenu {
+                let ids = HistoryConversation.episodes(sessions: entry.sessions, openEpisode: openEpisode)
+                if !ids.isEmpty {
+                    Button(Copy.RecentlyDeleted.delete, role: .destructive) { appRouter?.requestDelete(.episodes(ids)) }
+                }
+            }
             .focusable()
             .onKeyPress(.return) { pinned = pinned == id ? nil : id; return .handled }
             .popover(isPresented: Binding(get: { hovered == id || pinned == id },

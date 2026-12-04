@@ -454,6 +454,12 @@ enum HistoryConversation {
         case choose
     }
 
+    /// Ruling 98: the conversations a history row's change came from that are in this bank, once each, which Delete
+    /// may be offered on.
+    static func episodes(sessions: [String], openEpisode: [String: String]) -> [String] {
+        ConversationDeleteRequest.deletable(sessions.map { openEpisode[$0] })
+    }
+
     static func action(sessions: [String], openEpisode: [String: String]) -> Action {
         guard !sessions.isEmpty else { return .none }
         let episodes = sessions.compactMap { openEpisode[$0] }

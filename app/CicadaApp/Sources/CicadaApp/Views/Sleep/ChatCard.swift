@@ -96,8 +96,7 @@ struct ChatCard: View {
     @Environment(ProvenanceRouter.self) private var reader: ProvenanceRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SleepViewModel.self) private var sleepVM: SleepViewModel?
-    /// Ruling 97: the one confirm before the chat's waiting conversations are deleted.
-    @State private var confirmingDelete = false
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
 
     static let face: CGFloat = 30
 
@@ -154,26 +153,18 @@ struct ChatCard: View {
         .accessibilityLabel(([title] + ChatGroups.meta(group) + (waiting ? [EpisodeChange.new.spoken] : []))
             .joined(separator: ", "))
         .contextMenu {
-            if waiting {
-                Button(Copy.SleepDetailsWords.delete, role: .destructive) { confirmingDelete = true }
-            }
-        }
-        .confirmationDialog(Copy.SleepDetailsWords.deleteTitle, isPresented: $confirmingDelete) {
-            Button(Copy.SleepDetailsWords.deleteConfirm, role: .destructive) { deleteWaiting() }
-            Button(Copy.ChatList.cancel, role: .cancel) {}
-        } message: {
-            Text(Copy.SleepDetailsWords.deleteMessage)
+            Button(Copy.SleepDetailsWords.delete, role: .destructive) { deleteConversations() }
         }
     }
 
     /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): the chat's sittings that still wait lose their words and are
-    /// never read; one already read stays (Chats deletes those).
-    private func deleteWaiting() {
+    /// never read. Ruling 98: the sittings Sleep already read can be deleted here too, and the confirm has two choices.
+    private func deleteConversations() {
         guard let sleepVM else { return }
-        let ids = group.waiting.map(\.id)
-        Task {
-            if await !sleepVM.deleteWaiting(ids) { store?.toast = Copy.SleepDetailsWords.deleteFailed }
-        }
+        let ids = group.sittings.map(\.id)
+        appRouter?.requestDelete(.sleepRows(ids, allWaiting: group.waiting.count == ids.count) { forget in
+            try await sleepVM.deleteEpisodes(ids, forget: forget)
+        })
     }
 
     /// The chat's waiting messages, one conversation, in the Reader.

@@ -364,21 +364,21 @@ final class SleepViewModel {
     /// rather than waiting on this function's own `/sleep/status` round-trip
     /// — a scheduled run that started while the app was closed becomes live
     /// the instant this view appears, not one network round-trip later.
-    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of conversations waiting to be read,
-    /// after one confirm. The rows leave at once; their words leave the memory and they are never read. A refusal puts
-    /// the rows back and answers false, so the card can say so.
-    func deleteWaiting(_ ids: [String]) async -> Bool {
-        guard !ids.isEmpty else { return true }
+    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of conversations in Sleep's lists,
+    /// after the shared confirm. The rows leave at once; their words leave the memory and a waiting one is never read. A
+    /// refusal puts the rows back and rethrows, so the sheet can say why. Ruling 98: `forget` is the second choice,
+    /// and the deletion is one entry in Recently Deleted.
+    func deleteEpisodes(_ ids: [String], forget: Bool) async throws {
+        guard !ids.isEmpty else { return }
         let before = episodes
         episodes.removeAll { ids.contains($0.id) }
         do {
-            for id in ids { try await APIClient.shared.deleteWaitingEpisode(id: id) }
+            try await APIClient.shared.deleteConversations(episodes: ids, forget: forget)
             await load()
-            return true
         } catch {
             episodes = before
             await load()
-            return false
+            throw error
         }
     }
 
