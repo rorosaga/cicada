@@ -168,6 +168,13 @@ async def resolve_and_prune(
             rereads += 1
         elif job is not None:
             jobs.append(job)
+    # The Writer shadow (`lazy_articles`, measurement only): the pages this batch calls the Writer for, and which a
+    # "write only when read" rule would have skipped. Ids only, outside the bank; changes nothing here.
+    if jobs:
+        from api.services import lazy_articles
+
+        await asyncio.to_thread(lazy_articles.log_night, getattr(settings, "memory_path", None), jobs,
+                                night=date.fromisoformat(cycle_day))
     finished = total_pages - len(jobs)
     progress.update(finished)
     if progress_callback is not None and finished:

@@ -133,6 +133,11 @@ def _active(memory_path: Path) -> str | None:
     return bank_key(memory_path)
 
 
+def active_key(memory_path: Path) -> str | None:
+    """The bank key when this process may count for ``memory_path`` (every gate above), else None."""
+    return _active(memory_path)
+
+
 #: ``path -> (checked at, is a demo)``: `demo_guard.is_demo` reads two files, and this runs on every inbox read.
 _DEMO: dict[str, tuple[float, bool]] = {}
 _DEMO_TTL_S = 30.0
@@ -229,6 +234,10 @@ def count(memory_path: Path, page_id: str, surface: str, *, today: date | None =
     except Exception as exc:  # noqa: BLE001 - a count never reaches the read
         logger.warning(f"page reads: count skipped ({type(exc).__name__})")
         return False
+    # The Writer shadow's half (`lazy_articles`): a read of a page it logged, by day. Its own store, its own guard.
+    from api.services import lazy_articles
+
+    lazy_articles.note_read(key, pid, day, "opened" if weight >= OPENED else "shown")
     try:
         wrote = False
         with _db(key, create=True) as conn:
@@ -301,6 +310,35 @@ def table(memory_path: Path, *, today: date | None = None, live: set[str] | froz
         if k is not None and _corrupt(exc):
             _discard(k)
         return {}
+
+
+def last_read(memory_path: Path, *, today: date | None = None) -> dict[str, tuple[str, float]] | None:
+    """``{page id: (last day read, r)}`` from the days BEFORE today, for the Writer shadow (`lazy_articles`), which
+    measures and changes nothing. A page whose only row is today's reads as read today when it was read before (its
+    earlier day is folded into the count), else is left out. ``None`` when the counter is off for this bank (so a
+    reader can tell "nothing was read" from "nothing is counted"); ``{}`` when it is on and empty. Never raises."""
+    try:
+        key = _active(memory_path)
+        if key is None:
+            return None
+        day = today or date.today()
+        out: dict[str, tuple[str, float]] = {}
+        with _db(key, create=False) as conn:
+            if conn is None:
+                return out
+            for page, value, row_day, weight in conn.execute("SELECT page, value, day, weight FROM reads"):
+                try:
+                    gap = (day - date.fromisoformat(str(row_day))).days
+                except ValueError:
+                    continue
+                if gap > 0:
+                    out[str(page)] = (str(row_day), (float(value) + float(weight)) * _decay(gap))
+                elif float(value) > 0:
+                    out[str(page)] = (day.isoformat(), float(value))
+        return out
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"page reads: last read skipped ({type(exc).__name__})")
+        return None
 
 
 def _digest(rows: dict[str, float]) -> str:

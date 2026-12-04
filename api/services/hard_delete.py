@@ -485,6 +485,9 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
 
     def reads() -> None:
         out["pageReads"] += page_reads.forget_pages(memory_path, pages)
+        from api.services import lazy_articles
+
+        out["pageReads"] += lazy_articles.forget_pages(memory_path, pages)
 
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.
