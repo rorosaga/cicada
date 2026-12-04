@@ -722,6 +722,9 @@ days: 30}`, requests first. `POST /recently-deleted/{id}/restore` (409 with a se
 same places; nothing written), `POST .../confirm` (an agent's request, run as the person's Delete) and `POST
 .../dismiss`. Every Delete answer gains `entry` and `masked` (how many waiting conversations were masked). Demo banks
 refuse every write.
+`POST /recently-deleted/{id}/delete-now` and `POST /recently-deleted/empty` (Delete All) answer 202 and run the hard
+delete in the background (409 while Sleep writes or one already runs). `GET /recently-deleted` then carries
+`emptying: {step, entries, running}` and `problem` (a sentence, or null).
 
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,

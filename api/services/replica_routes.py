@@ -356,6 +356,8 @@ ROUTES: dict[str, str] = {
     "POST /recently-deleted/{entry_id}/restore": FORWARD,
     "POST /recently-deleted/{entry_id}/confirm": FORWARD,
     "POST /recently-deleted/{entry_id}/dismiss": FORWARD,
+    "POST /recently-deleted/{entry_id}/delete-now": FORWARD,
+    "POST /recently-deleted/empty": FORWARD,
     "DELETE /capture/mine/{episode_id}": FORWARD,
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,

@@ -339,6 +339,11 @@ async def lifespan(app: FastAPI):
     # serves the frontmatter fallback and says `indexState: building`).
     # G235 (sensitive hold) and ruling 70 (question order) warm in the same staged pass.
     asyncio.get_running_loop().create_task(_staged_warm(settings.memory_path))
+    # Ruling 98 (2): Recently Deleted empties by itself 30 days after a deletion (and an emptying a stop cut short
+    # carries on), outside Sleep's window.
+    from api.services import hard_delete
+
+    asyncio.get_running_loop().create_task(hard_delete.schedule(lambda: get_settings().memory_path))
 
     entities_count = len(list((settings.memory_path / "entities").glob("*.md")))
     episodes_count = len(list((settings.memory_path / "episodes").glob("*.md")))

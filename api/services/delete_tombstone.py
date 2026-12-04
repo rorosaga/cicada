@@ -162,6 +162,15 @@ def index(memory_path: Path) -> Index | None:
     return found
 
 
+def entries_index(memory_path: Path, entries: list[str]) -> Index | None:
+    """The tombstone of these entries alone (the hard delete masks the older versions of what they masked)."""
+    wanted = set(entries)
+    items = [i for i in _load(memory_path)["items"] if isinstance(i, dict) and i.get("h") and i.get("entry") in wanted]
+    if not items:
+        return None
+    return Index(frozenset(str(i["h"]) for i in items), max(int(i.get("n") or 1) for i in items), _key())
+
+
 def distinctive(memory_path: Path, name: str, *, exclude: set[str] = frozenset()) -> bool:
     """Ruling 98 (C): long enough, and rare in the bank (the lexical index, words only; no model)."""
     words = fold(name)
@@ -314,6 +323,38 @@ def _shift(spans: list[tuple[int, int, int]]):
             delta += n - (e - s)
         return offset + delta
     return at
+
+
+def mask_document(text: str, idx: Index | None) -> str | None:
+    """A whole episode file (an older version, from git) with every turn naming a tombstoned thing masked, as
+    :func:`sweep` masks the file on disk: the body, the title, the turn offsets, the content hash. ``None`` when
+    nothing in it names one."""
+    from api.services import episode_staging, markdown_parser, sensitive_flags
+
+    if idx is None:
+        return None
+    split = markdown_parser.split_frontmatter(text)
+    if split is None:
+        body, spans = mask_text(text, idx)
+        return body if spans else None
+    try:
+        fm = markdown_parser.load_yaml(split[0].strip()) or {}
+    except Exception:  # noqa: BLE001 - an unreadable header: the body alone, the header as it was
+        fm = None
+    body = split[1].strip()
+    new_body, spans = mask_text(body, idx)
+    if not isinstance(fm, dict):
+        return f"---{split[0]}---\n\n{new_body}\n" if spans else None
+    title_hit = bool(fm.get("title")) and idx.names(str(fm.get("title")))
+    if not spans and not title_hit:
+        return None
+    if spans:
+        shift = _shift(spans)
+        fm = {k: sensitive_flags._shift_offsets(v, shift) for k, v in fm.items()}  # noqa: SLF001
+        fm["content_hash"] = episode_staging.content_hash(new_body)
+    if title_hit:
+        fm["title"] = MARK
+    return markdown_parser._render(fm, new_body).decode("utf-8")  # noqa: SLF001 - the one page encoder
 
 
 def mask_loaded(memory_path: Path, episodes: list[dict]) -> int:

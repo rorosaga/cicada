@@ -241,8 +241,14 @@ async def get_status(settings: Settings = Depends(get_settings)):
     memory_path = _published_bank(settings)
     await _fresh_primer(memory_path, settings)
     tick = await sync_ticker.current(memory_path, settings, max_age=SHARED_TICK_SECONDS)
-    return await run_in_threadpool(sync_status.frame, memory_path, settings, get_sleep_state(), tick.debt,
-                                   bank_id=_bank_id(), bank=_bank_name())
+    frame = await run_in_threadpool(sync_status.frame, memory_path, settings, get_sleep_state(), tick.debt,
+                                    bank_id=_bank_id(), bank=_bank_name())
+    if isinstance(frame, dict):
+        from api.services import hard_delete
+
+        # Ruling 98 (2): how many times an emptying rewrote this history; a copy behind it copies the home again.
+        frame["purged"] = hard_delete.generation(memory_path)
+    return frame
 
 
 def _bank_name() -> str | None:

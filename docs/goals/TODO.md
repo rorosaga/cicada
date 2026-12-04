@@ -26,7 +26,7 @@
   `DELETE /chats/{id}?forget=true`, `GET /chats/{id}/forget`); Recently Deleted, the tombstone mask, `cicada_forget`,
   the hard delete and the app follow in their own PRs. Step 2 (`recently-deleted`): Recently Deleted with Restore,
   the tombstone and its mask at capture and before Sleep reads, `cicada_forget`, and `POST /recently-deleted` for a
-  Delete from anywhere the app shows a conversation.
+  Delete from anywhere the app shows a conversation. Step 3 (`hard-delete`): emptying Recently Deleted (Delete Now, Delete All, by itself after 30 days) is a hard delete: history rewritten with the tip tree unchanged, old objects pruned, stores outside the bank cleaned, replicas copy again on the home's purge counter.
 
 - **2026-12-03 — ruling 97 recorded: the person deletes a conversation from Chats and from Sleep's waiting queue (Mac
   and phone).** Its words leave the bank, git keeping the older version; unread, never read; read, what it taught stays

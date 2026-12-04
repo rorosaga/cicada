@@ -353,7 +353,8 @@ def bootstrap() -> Path:
             bank_registry.activate_bank(root, slug)
         seq = int(headers.get("X-Cicada-Seq") or headers.get("x-cicada-seq") or 0)
         _write_marker(target, {"home": _host(), "bankId": bank_id, "seq": seq, "sha": head,
-                               "appliedAt": time.time(), "previous": previous})
+                               "appliedAt": time.time(), "previous": previous,
+                               "purged": int(frame.get("purged") or 0)})
         _index_after(target, changed=None)
         timings["bootstrapMs"] = round((time.perf_counter() - t0) * 1000, 1)
         _set(status="following", seq=seq, sha=head, bank_id=bank_id, applied_at=time.time(), last_apply=timings,
@@ -442,7 +443,7 @@ def apply_once(*, rewrite: bool = False) -> dict:
             bundle, headers, timings = _fetch_pack(have, folder)
         except HomeError as exc:
             if exc.status == 404 and (exc.body or {}).get("code") == "unknown_base" and not rewrite:
-                return _reconcile(mp, folder, exc)
+                return _copy_again_if_purged(mp) or _reconcile(mp, folder, exc)
             raise
         seq = int(headers.get("X-Cicada-Seq") or headers.get("x-cicada-seq") or marker.get("seq") or 0)
         if bundle is None:
@@ -458,7 +459,7 @@ def apply_once(*, rewrite: bool = False) -> dict:
                 out = git_service.fast_forward_sync(mp, bundle, expect=headers.get("X-Cicada-Head") or None,
                                                     rewrite=rewrite)
         except git_service.NotFastForward as exc:
-            return _reconcile(mp, folder, exc, bundle=bundle)
+            return _copy_again_if_purged(mp) or _reconcile(mp, folder, exc, bundle=bundle)
         timings["applyMs"] = round((time.perf_counter() - t0) * 1000, 1)
         timings["files"] = len(out["changed"]) + len(out["removed"])
         timings["ftsMs"] = round(_index_after(mp, changed=out["changed"]), 1)
@@ -669,6 +670,30 @@ def _reconcile(mp: Path, folder: Path, exc: Exception, *, bundle: Path | None = 
     _set(status="following", seq=seq, sha=head, home_seq=seq, applied_at=time.time(), last_contact=time.time())
     _flush_outbox()
     return {"setAside": summary}
+
+
+def _copy_again_if_purged(mp: Path) -> dict | None:
+    """Ruling 98 (2): the home emptied Recently Deleted and rewrote its history. This copy still holds the old one, so
+    it is thrown away whole — its objects, its set-aside refs, its indexes — and the home is copied again. Never a
+    reconcile: that would set the old history aside and keep it. ``None`` when the home did not purge."""
+    status, _h, frame = request("GET", "/sync/status")
+    if status != 200 or not isinstance(frame, dict):
+        return None
+    home_gen = int(frame.get("purged") or 0)
+    marker = read_marker(mp) or {}
+    if home_gen <= int(marker.get("purged") or 0):
+        return None
+    from api.services import replica_guard, sleep_local
+
+    with MODE_LOCK, replica_guard.applying():
+        _still_a_copy()
+        shutil.rmtree(mp, ignore_errors=True)
+        shutil.rmtree(sleep_local.bank_dir(mp, create=False) / "changes", ignore_errors=True)
+    target = bootstrap()
+    _write_marker(target, {**(read_marker(target) or {}), "purged": max(home_gen, int((read_marker(target) or {})
+                                                                                  .get("purged") or 0))})
+    logger.info(f"replica: the home emptied Recently Deleted; copied again (generation {home_gen})")
+    return {"copiedAgain": home_gen}
 
 
 def _first_parent_count(mp: Path) -> int:

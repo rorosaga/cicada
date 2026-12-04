@@ -92,6 +92,9 @@ IS_WRITING_HOMES = {
 
 #: Where a stale answer is enough — nothing below writes a page on it.
 PROBE_SITES = {
+    "api/routers/recently_deleted.py": "Delete Now's and Delete All's early 409 before the background emptying starts "
+                                       "(hard_delete.empty takes the admission itself, for its whole run)",
+    "api/services/hard_delete.py": "the daily pass skips a turn while Sleep writes; the emptying it starts admits itself",
     "api/routers/maintenance.py": "the dedup sweep's and the long networked jobs' early 409s (each merge admits "
                                   "itself; enrich-links and verify-sites are disclosed), and the derived search index",
     "api/routers/embeddings.py": "the search model choice — a derived index, never a page",
@@ -565,7 +568,10 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /recently-deleted/preview": (NONE, None),
     "POST /recently-deleted/{entry_id}/restore": (ADMITTED, None),
     "POST /recently-deleted/{entry_id}/confirm": (ADMITTED, None),
-    "POST /recently-deleted/{entry_id}/dismiss": (OUTSIDE, None),               # ruling 97: commits the older version, then the delete
+    "POST /recently-deleted/{entry_id}/dismiss": (OUTSIDE, None),
+    # Ruling 98 (2): the hard delete runs in the background and holds admission (and the git writer lock) for its run.
+    "POST /recently-deleted/{entry_id}/delete-now": (PER_WRITE, "api.services.hard_delete.empty"),
+    "POST /recently-deleted/empty": (PER_WRITE, "api.services.hard_delete.empty"),               # ruling 97: commits the older version, then the delete
     "DELETE /sleep/episodes/{episode_id}": (ADMITTED, None),
     "DELETE /capture/mine/{episode_id}": (ADMITTED, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
@@ -818,6 +824,9 @@ TOOLS: dict[str, tuple[str, str | None]] = {
 
 #: `write_admission.holding()` is the in-hold question: each site and what holds the bank around it.
 HOLDING_SITES = {
+    "api/services/hard_delete.py": "empty(): the hard delete holds the admission shared, the page lock and the git "
+                                   "writer lock for its whole run (history rewrite, prune, stores, publish), refused "
+                                   "while Sleep holds the pages",
     "api/services/state_dictionary.py": "refresh_admitted(): the `_state.md` refresh after the undo routes, the inbox "
                                         "tidy and the web sweep — inside its own run_admitted() transaction, skipped "
                                         "while Sleep holds the pages (GET /state's pattern)",
