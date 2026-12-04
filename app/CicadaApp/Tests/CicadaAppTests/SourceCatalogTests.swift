@@ -448,4 +448,22 @@ extension SourceCatalogTests {
             XCTAssertEqual(status(id, read: [id]), .connected, id)
         }
     }
+
+    /// Ruling 96 (G255): the Claude app is one row under Conversations, Off until its reader is on here; what its
+    /// conversations brought in (the harness's overview row) shows on it and never on a second row.
+    func testTheClaudeAppIsOneConversationsRowThatReadsConnectedOnlyWhileItsReaderIsOn() {
+        let app = ChatWindowApps.reading[0]
+        let harness = SourceOverview(id: "harness:claude-desktop", label: "Claude Desktop", kind: .harness,
+                                     harness: "claude-desktop")
+        let entries = SourceCatalog.entries(browsers: [], wisprPresent: false, overview: [harness])
+        XCTAssertEqual(entries.filter { $0.id == app.channel }.map(\.group), [.conversations])
+        XCTAssertFalse(entries.contains { $0.overviewId == harness.id }, "the harness row folds into the app's")
+        let off = SourceCatalog.rows(entries: entries, channels: [], overview: [harness], readableSites: [])
+        XCTAssertEqual(row(app.channel, in: off)?.status, .off)
+        let on = SourceCatalog.rows(entries: entries, channels: [], overview: [harness], readableSites: [],
+                                    localReaders: [app.channel: true])
+        XCTAssertEqual(row(app.channel, in: on)?.status, .connected)
+        let entry = entries.first { $0.id == app.channel }!
+        XCTAssertEqual(SourceCatalog.overviewRow(for: entry, in: [harness])?.id, harness.id)
+    }
 }

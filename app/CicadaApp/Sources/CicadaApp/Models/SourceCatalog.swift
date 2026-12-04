@@ -374,6 +374,13 @@ enum SourceCatalog {
                                             verb: .connect(Copy.Catalog.addFolder)))
         let exports = all.firstIndex { $0.group == .exports } ?? all.endIndex
         all.insert(contentsOf: recorders, at: exports)
+        // Ruling 96 (G255): an AI chat app whose window the person may let Cicada read. Its row also speaks for the
+        // app's own harness row, so what the app's conversations brought in shows on it, never on a second row.
+        all.append(contentsOf: ChatWindowApps.reading.map { app in
+            SourceCatalogEntry(id: app.channel, group: .conversations, category: .agents, title: app.name,
+                               origin: app.harness, channels: [app.channel, "harness:" + app.harness],
+                               verb: .connect(Copy.Catalog.connect))
+        })
         let claimed = Set(all.flatMap(\.channels))
         for row in overview where row.kind == .harness && !claimed.contains(row.id)
             && !claimed.contains(row.channelId ?? "") {

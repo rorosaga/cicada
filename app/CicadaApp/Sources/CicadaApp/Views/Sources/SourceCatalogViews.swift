@@ -652,6 +652,8 @@ struct SourceCatalogDetail: View {
         case TelegramChats.channel: TelegramSlot(slot: .connect)
         case AppleNotesWatcher.channel: NotesSlot(slot: .connect)
         case LocalSourceWatcher.wisprChannel: WisprSlot(slot: .connect, notInstalled: row.notInstalled)
+        case let id where ChatWindowApps.app(channel: id) != nil:
+            ChatWindowSlot(slot: .connect, app: ChatWindowApps.app(channel: id)!, notInstalled: row.notInstalled)
         case "folders": FolderSlot(slot: .connect, meetings: nil, hasFolders: !mine.isEmpty)
         case SourceCatalog.hexId: FolderSlot(slot: .connect, meetings: SourceCatalog.hexId, hasFolders: !mine.isEmpty)
         case SourceCatalog.meetingFoldersId: FolderSlot(slot: .connect, meetings: "", hasFolders: !mine.isEmpty)
@@ -922,6 +924,8 @@ struct SourceCatalogDetail: View {
         case TelegramChats.channel: TelegramSlot(slot: .footer)
         case AppleNotesWatcher.channel: NotesSlot(slot: .footer)
         case LocalSourceWatcher.wisprChannel: WisprSlot(slot: .footer, notInstalled: row.notInstalled)
+        case let id where ChatWindowApps.app(channel: id) != nil:
+            ChatWindowSlot(slot: .footer, app: ChatWindowApps.app(channel: id)!, notInstalled: row.notInstalled)
         case "folders": FolderSlot(slot: .footer, meetings: nil, hasFolders: !mine.isEmpty)
         case SourceCatalog.hexId: FolderSlot(slot: .footer, meetings: SourceCatalog.hexId, hasFolders: !mine.isEmpty)
         case SourceCatalog.meetingFoldersId: FolderSlot(slot: .footer, meetings: "", hasFolders: !mine.isEmpty)

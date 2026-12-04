@@ -78,11 +78,11 @@ struct SourcesPageView: View {
                                   readableSites: reading.readableSites, localReaders: localReaders,
                                   savedListsOn: reading.savedListsOn, localAgent: agents.connectedLocally,
                                   savedListsRead: reading.savedListsRead,
-                                  checked: chatChecks, notInstalled: localSources.missingApps,
+                                  checked: chatChecks, notInstalled: localSources.missingApps.union(ChatWindowApps.missing),
                                   waitingOn: LocalReaders.waitingOnAccess(
                                       calendar: calendarReader, contacts: contactsReader, reminders: remindersReader,
                                       books: appleBooksReader, messages: messagesWatcher, whatsApp: whatsApp,
-                                      voiceMemos: voiceMemosReader),
+                                      voiceMemos: voiceMemosReader).merging(ChatWindowSlot.waitingOnAccess()) { a, _ in a },
                                   suggested: suggested, browserReads: reading.settings?.browserReads ?? [:],
                                   watch: { browserWatcher?.state(for: $0) })
     }
@@ -132,6 +132,7 @@ struct SourcesPageView: View {
             .merging([AppleBooksReader.channel: appleBooksReader?.enabled ?? false,
                       VoiceMemosReader.channel: voiceMemosReader?.enabled ?? false,
                       GoogleBooksKeyModel.id: GoogleBooksKeyModel.shared.connected]) { _, new in new }
+            .merging(ChatWindowSlot.on()) { _, new in new }
     }
 
     var body: some View {
