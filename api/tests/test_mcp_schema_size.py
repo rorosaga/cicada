@@ -17,7 +17,10 @@ FOLLOW_CHAT = 546
 #: Raised with a reason (2026-11-30): G252's `cicada_github`, the owner's ask that agents read the repositories, issues
 #: and pull requests of the GitHub he connected; one tool for all seven reads rather than seven (800 characters).
 GITHUB = 800
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB
+#: Raised with a reason (2026-12-04): ruling 98 (D)'s `cicada_forget`, the owner's ask that an agent asked to delete
+#: something files it for the person to confirm and that the request itself is never remembered (400 characters).
+FORGET = 400
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET
 
 
 def test_the_tool_list_stays_small():

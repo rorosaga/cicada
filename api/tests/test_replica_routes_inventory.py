@@ -36,7 +36,8 @@ def test_the_classes_follow_their_rules():
         assert r[key] == replica_routes.CAPTURE
     # A credential for a source the home holds is never sent across.
     assert all(cls == replica_routes.REFUSE for key, cls in r.items() if "/credentials" in key)
-    assert replica_routes.GET_FROM_HOME == {"GET /sleep/status"}
+    # Ruling 98: Recently Deleted's list is the home's (its entries live outside the bank, on the home).
+    assert replica_routes.GET_FROM_HOME == {"GET /sleep/status", "GET /recently-deleted"}
 
 
 def test_every_tool_row_says_where_it_runs_on_a_copy():

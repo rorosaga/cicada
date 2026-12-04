@@ -123,13 +123,9 @@ async def delete_chat(chat_id: str, forget: bool = False, settings: Settings = D
     stems = [stem for _t, stem, _fm, _p in chat["episodes"]]
 
     def work() -> dict:
-        from api.services import episode_forget
+        from api.services import recently_deleted
 
-        plan = episode_forget.plan(memory_path, stems) if forget else None
-        out = episode_delete.delete(memory_path, stems)
-        if plan is not None:
-            out["forgotten"] = episode_forget.apply(memory_path, plan)
-            out["forgotten"].pop("paths", None)
+        out = recently_deleted.delete(memory_path, stems, forget=forget)
         # The row's own marks go too: a title the person gave it is words of theirs about it.
         if chat_shelf.set_marks(memory_path, chat_id, pinned=False, archived=False, title="", role=""):
             commit(memory_path, git_service.build_commit_message(

@@ -959,7 +959,10 @@ async def delete_my_capture(episode_id: str, request: Request, settings: Setting
     if not fm or fm.get("device") != device.id or fm.get("deleted"):
         raise HTTPException(status_code=404, detail="No such capture")
     try:
-        out = await asyncio.to_thread(episode_delete.delete, memory_path, [episode_id], by=f"device:{device.id}")
+        from api.services import recently_deleted
+
+        out = await asyncio.to_thread(recently_deleted.delete, memory_path, [episode_id], forget=False,
+                                      by=f"device:{device.id}")
     except episode_delete.DeleteRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"id": episode_id, **out}

@@ -872,6 +872,10 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
             return CaptureResult("deleted", None, 0, 0, conv.summary)
         # G235: text the person took out stays out, though the transcript still says it.
         sensitive_flags.reapply_conversation(conv, stored.frontmatter)
+    # Ruling 98 (4): a turn naming something the person deleted is masked before it is stored, every recapture again.
+    from api.services import delete_tombstone
+
+    delete_tombstone.mask_turns(conv.turns, memory_path)
     body = _body(conv)
     content_hash = hashlib.sha256(body.encode()).hexdigest()[:12]
     now = episode_ids.utc_now_iso()

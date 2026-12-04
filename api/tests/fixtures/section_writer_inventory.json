@@ -285,6 +285,14 @@
       "disposition": "uninstrumented_guarded"
     }
   ],
+  "services/delete_tombstone.py": [
+    {
+      "function": "sweep",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/demo_bank.py": [
     {
       "function": "_write_scenario_ownership",

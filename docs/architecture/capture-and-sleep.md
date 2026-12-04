@@ -5804,3 +5804,26 @@ conversation, goes. A file no rule touches comes back byte for byte (a cheap tex
 commits the files as they are (`keep_older`), writes, re-stamps a changed ledger, commits as the person
 (`chats/forgotten`), rebuilds the word index and deletes the vector passages naming a removed page. Counts only, in
 every answer. Tests: `api/tests/test_episode_forget.py`.
+
+**Recently Deleted (ruling 98 (2), `recently_deleted`).** Every Delete — the routes above, `POST /recently-deleted` from
+anywhere the app shows a conversation, and the phone's — goes through `recently_deleted.delete`, which leaves one entry
+in `$CICADA_HOME/recently_deleted/<bank key>.json` (0600, outside every bank): ids, the deletion's own commits (the
+`chats/deleted` commit per conversation and the `chats/forgotten` commit), the forget's plan, counts, and the first
+conversation's title and day for the list. It expires 30 days after. **Restore** undoes exactly those commits, file by
+file, by a three-way merge of each file's current text with the change undone (`git merge-file`, as `git revert` would),
+so what was written since stays; a file that cannot merge cleanly refuses the whole restore with nothing written. It
+commits as the person (`recently-deleted/restored`) and withdraws the entry's tombstone. An agent's `cicada_forget`
+files a `requested` entry instead; the person's Delete runs it under the same id, Dismiss drops it and its tombstone.
+
+**The tombstone and its mask (ruling 98 (4), (A)-(C), `delete_tombstone`).** A delete tombstones its conversations'
+ids, a forget also its removed pages' ids and distinctive names (four characters or more, held by at most three read
+conversations), as BLAKE2b keyed hashes of the folded words in `$CICADA_HOME/tombstones/<bank key>.json`, the key beside
+them (0600); never a name in the clear. A turn that names one (whole words, one to six) is replaced by `[a turn about
+something the person deleted]` under its speaker marker — a paragraph where a capture has no turns — on every path
+that builds a body: `transcript_capture` (every recapture again), `turn_capture`, `episode_staging.stage` before the
+render and hash (so a source re-sending the same words hashes as unchanged), and `mcp_tools.save_episode`; Sleep runs
+`mask_loaded` on each batch before it reads, after G235's re-apply. When a delete is filed, `sweep` masks the
+conversations still waiting to be read, moves their turn offsets and content hash, and commits
+(`recently-deleted/masked`); a forget then plans again, so a waiting request to forget — or an agent's session about it
+— never keeps the page alive. The tombstone outlives the emptying (A); Restore and Dismiss withdraw an entry's hashes,
+and a turn already masked stays masked. Tests: `api/tests/test_recently_deleted.py`.

@@ -558,7 +558,14 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /decisions/{item_id}/close": (ADMITTED, None),
     # G253: the person's marks on a chat, one bank file, committed alone, 409 while Sleep reads.
     "POST /chats/{chat_id}": (ADMITTED, None),
-    "DELETE /chats/{chat_id}": (ADMITTED, None),               # ruling 97: commits the older version, then the delete
+    "DELETE /chats/{chat_id}": (ADMITTED, None),
+    # Ruling 98: a Delete from anywhere, Restore and an agent's request confirmed commit in the bank; the preview reads;
+    # a dismissed request writes only Recently Deleted's file and the tombstone, outside every bank.
+    "POST /recently-deleted": (ADMITTED, None),
+    "POST /recently-deleted/preview": (NONE, None),
+    "POST /recently-deleted/{entry_id}/restore": (ADMITTED, None),
+    "POST /recently-deleted/{entry_id}/confirm": (ADMITTED, None),
+    "POST /recently-deleted/{entry_id}/dismiss": (OUTSIDE, None),               # ruling 97: commits the older version, then the delete
     "DELETE /sleep/episodes/{episode_id}": (ADMITTED, None),
     "DELETE /capture/mine/{episode_id}": (ADMITTED, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
@@ -796,6 +803,8 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_export_requests": (OUTSIDE, None),
     # G251: one chat-follow question in the inbox and the follow state, committed alone, in one hold.
     "cicada_follow_chat": (ADMITTED, "follow_chat"),
+    # Ruling 98 (D): a delete request outside the bank and a mask of waiting conversations, committed alone, in one hold.
+    "cicada_forget": (ADMITTED, "forget"),
     # Owner 2026-12-01: one decision question in the inbox (or its close), committed alone, in one hold.
     "cicada_ask_decision": (ADMITTED, "ask_decision"),
     # G252: reads the person's GitHub; writes only its access log outside every bank (and a renewed token, the backend's).

@@ -278,6 +278,10 @@ def _after_import(memory_path: Path, path: Path, stored, posted: list[Posted], r
     cleaned = [(p, clean_turn(p.speaker, p.text, first=False, ts=now)[0]) for p in posted]
     # G235: text the person took out stays out, though the app's model still says it, and a re-send still reads as one.
     sensitive_flags.reapply_conversation(SimpleNamespace(turns=[t for _, t in cleaned if t is not None]), fm)
+    # Ruling 98 (4): a turn naming something the person deleted is masked before it is stored.
+    from api.services import delete_tombstone
+
+    delete_tombstone.mask_turns([t for _, t in cleaned if t is not None], memory_path)
     rows: list[dict] = []
     new_reply = False
     for p, turn in cleaned:

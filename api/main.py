@@ -27,6 +27,7 @@ from api.routers import (
     capture,
     chat_follow as chat_follow_routes,
     chats as chats_routes,
+    recently_deleted as recently_deleted_routes,
     chat_sources,
     claims,
     clarifications,
@@ -530,6 +531,7 @@ app.include_router(chat_sources.router, tags=["chat-sources"])
 app.include_router(chat_follow_routes.router, tags=["chat-follow"])
 app.include_router(decisions_routes.router, tags=["decisions"])
 app.include_router(chats_routes.router, tags=["chats"])
+app.include_router(recently_deleted_routes.router, tags=["recently-deleted"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])

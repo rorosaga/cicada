@@ -612,6 +612,19 @@ TOOLS = [
         },
     },
     {
+        # Ruling 98 (D): an agent files a delete; the person confirms it in the app. Local only.
+        "name": "cicada_forget",
+        "description": "Ask the person to delete conversations (by `ep_` id) and, unless forget is false, forget what only they taught. It waits for their OK in the app; never confirm it for them.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "conversations": {"type": "array", "items": {"type": "string"}},
+                "forget": {"type": "boolean"},
+            },
+            "required": ["conversations"],
+        },
+    },
+    {
         # ROR-126: the exports the person said yes to. Stdio only; the queue lives outside every bank.
         "name": "cicada_export_requests",
         "description": "The chat exports the person said yes to having you request, one provider at a time, in their own signed-in browser. With no `done`, lists what is waiting and each provider's export page. With `done`, reports each: requested once you asked the provider, or manual when a sign-in, captcha or changed page stopped you (never sign in for them, never open their email). It changes only the request list.",
@@ -1824,6 +1837,8 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
                                       arguments.get("recommend"), arguments.get("why"),
                                       arguments.get("expires_in_hours"), arguments.get("close"),
                                       arguments.get("outcome"))
+    elif name == "cicada_forget":
+        return mcp_tools.forget(_ctx(), arguments.get("conversations") or [], arguments.get("forget", True) is not False)
     elif name == "cicada_follow_chat":
         return mcp_tools.follow_chat(_ctx(), arguments.get("person", ""), arguments.get("source", ""),
                                      arguments.get("reason", ""))

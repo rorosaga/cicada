@@ -91,6 +91,8 @@ NEVER_REMOTE = frozenset({"cicada_pending", "cicada_mark_processed", "cicada_rep
                           "cicada_export_requests",
                           # G251: asking to read the person's chat with someone — a local agent's ask only.
                           "cicada_follow_chat",
+                          # Ruling 98 (D): asking to delete conversations — a local agent's ask only.
+                          "cicada_forget",
                           # G252: reading the person's GitHub through their connection — local agents in its first
                           # slice; which remote scope may read a private repository's code is the owner's to decide.
                           "cicada_github",

@@ -7219,6 +7219,10 @@ def save_episode(ctx: ToolContext, content: str, title: str | None) -> str:
     # R-N3 / R-LS6: an agent-saved note is scrubbed like every other writer,
     # before the hash so the dedup key describes the stored text.
     content = episode_scrub.scrub_body(content, writer="mcp", bank=memory_path.name)
+    # Ruling 98 (4): a passage naming something the person deleted is masked before it is stored.
+    from api.services import delete_tombstone
+
+    content = delete_tombstone.mask_text(content, delete_tombstone.index(memory_path))[0]
     content_hash = hashlib.sha256(content.encode()).hexdigest()[:12]
 
     # G183(c): read the bank's episode text without blocking capture. Under
@@ -8372,6 +8376,34 @@ def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
             "never": f"The person said never for {hit.name} on {label}. Don't ask again.",
             "declined": f"The person said not now for {hit.name} on {label}, recently. Don't ask again yet.",
             }.get(state, f"Nothing new to ask about {hit.name} on {label}.")
+
+
+@_holding_pages
+def forget(ctx: ToolContext, conversations, forget_taught: bool = True) -> str:
+    """``cicada_forget`` (ruling 98 (D)): an agent asks the person to delete conversations — and, by default, to forget
+    what only they taught. Nothing is deleted: the request waits in Recently Deleted for the person's Delete or Dismiss
+    in the app. Filing it masks the waiting conversations' turns that name what would be forgotten, this one included,
+    so the request never feeds memory (ruling 98 (4))."""
+    from api.services import demo_guard, recently_deleted
+
+    memory_path = ctx.memory_path()
+    if ctx.sleep_running():
+        return EDIT_SLEEPING
+    if demo_guard.is_demo(memory_path):
+        return "Nothing asked: this is a demo memory."
+    raw = conversations if isinstance(conversations, list) else [conversations]
+    ids = [str(c).strip() for c in raw if str(c or "").strip().startswith("ep_")][:50]
+    if not ids:
+        return ("Nothing asked: name the conversations by their `ep_` ids (from `cicada_recall` or `cicada_sources`).")
+    out = recently_deleted.request(memory_path, ids, forget=bool(forget_taught), by=ctx.author or "agent")
+    if out.get("already"):
+        return "Already waiting for the person's OK in Recently Deleted. Don't ask again."
+    if not out.get("requested"):
+        return "Nothing asked: none of those is a conversation that is still there."
+    what = "deleted, and what only they taught forgotten" if forget_taught else "deleted"
+    return (f"Asked: {out['requested']} conversation(s) wait in Recently Deleted for the person to confirm they should be "
+            f"{what}. Nothing is deleted until they do; never confirm or repeat it for them. Turns that name it are "
+            "masked, so this request is not remembered.")
 
 
 def export_requests(ctx: ToolContext, done: list | None = None) -> str:

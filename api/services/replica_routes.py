@@ -350,6 +350,12 @@ ROUTES: dict[str, str] = {
     "POST /chats/{chat_id}": FORWARD,
     "DELETE /chats/{chat_id}": FORWARD,                  # ruling 97: the person's Delete, a bank write the home makes
     "DELETE /sleep/episodes/{episode_id}": FORWARD,
+    # Ruling 98: Recently Deleted lives on the home (its entries and tombstones outside the bank, its commits in it).
+    "POST /recently-deleted": FORWARD,
+    "POST /recently-deleted/preview": FORWARD,
+    "POST /recently-deleted/{entry_id}/restore": FORWARD,
+    "POST /recently-deleted/{entry_id}/confirm": FORWARD,
+    "POST /recently-deleted/{entry_id}/dismiss": FORWARD,
     "DELETE /capture/mine/{episode_id}": FORWARD,
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
@@ -361,7 +367,7 @@ ROUTES: dict[str, str] = {
 
 #: GETs a replica answers from the home (Sleep's own status — §3a: the home's run, not this copy's idle one).
 #: Caffeinate's status is not one: a copy answers it itself, "set on the main machine" (``keep_awake.snapshot``).
-GET_FROM_HOME = frozenset({"GET /sleep/status"})
+GET_FROM_HOME = frozenset({"GET /sleep/status", "GET /recently-deleted"})
 
 
 def classify(method: str, path_template: str) -> str | None:
