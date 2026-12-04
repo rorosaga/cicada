@@ -3247,7 +3247,11 @@ turn regroups without parsing any page's claims (2026-12-04: a `_state.md` rebui
 `git log` walk per git head (`top_written_entities`, `consumption_stats._commit_days`); `telemetry.read_events`
 parses each ledger once and then only the bytes appended (a shorter file or changed first bytes re-reads it from the
 top; a line still being written waits for its newline); `state_dictionary.refresh` lists each folder once
-(`shared_scans`). None changes a wire shape. Not done: paging `/claims` (the entity card groups and counts contested
+(`shared_scans`); `graph_builder._read_page` keeps, per page file at its stamp, what the graph reads of the page (its
+summary, content hash, and per claim only the validity window, observer, context, predicate, object and id, plus
+`quiet_pages.claim_marks`), asking again on every build whether each fact is current today and whether a cited episode
+is a conversation, so a rebuild after one page changed parses that page alone (2026-12-04: 4.3 → 1.9 s on a 4,700-page
+bank; the parsed claims themselves, ~3.6 KB each, are not kept). None changes a wire shape. Not done: paging `/claims` (the entity card groups and counts contested
 keys over every claim, so a first-N page would need the card changed too), and the whole-bank payloads (`/graph`
 14.9 MB, `/sleep/episodes` 5.8 MB, `/sources` 4.0 MB — already compressed on the wire).
 

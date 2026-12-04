@@ -406,11 +406,22 @@ def is_current(claim, *, now: date | None = None) -> bool:
     An entry ``claim_recovery`` put back is history by its marker alone (G148),
     even if a hand edit cleared its ``valid_to``.
     """
-    if _field(claim, "valid_to") is not None or _field(claim, "superseded_by") or _field(claim, "recovered_by"):
+    return in_window(current_window(claim), now=now)
+
+
+def current_window(claim) -> tuple[bool, date | None, date | None]:
+    """``(closed, began, end)``: what :func:`is_current` reads of a claim, so a caller that keeps it per page version
+    (``graph_builder``) asks the same question on a later day without the claim (speed 2026-12-04)."""
+    closed = bool(_field(claim, "valid_to") is not None or _field(claim, "superseded_by") or _field(claim, "recovered_by"))
+    return closed, _day(_field(claim, "valid_from")), _day(stated_end(claim))
+
+
+def in_window(window: tuple[bool, date | None, date | None], *, now: date | None = None) -> bool:
+    """:func:`is_current` over a :func:`current_window`."""
+    closed, began, end = window
+    if closed:
         return False
     today = now or current_day()
-    began = _day(_field(claim, "valid_from"))
-    end = _day(stated_end(claim))
     return (began is None or began <= today) and (end is None or today <= end)
 
 

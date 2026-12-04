@@ -1333,7 +1333,10 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   also withheld when it alone is over 16 KiB, and a page whose older claims live in its ledger sends its frontmatter
   alone (its prose is `markdownContent`; owner page 2026-10-14: 490 KB → ~275 KB on a synthetic page of the measured
   shape). The card's decay pace reads only the page's own conversations' `source:` lines (`episode_time.untimed_among`,
-  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. A client
+  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. What the
+  pass read is kept per episode file at its stamp (2026-12-04; it was kept per state of the folder, which every captured
+  turn moves, so a big page re-read all its conversations on each open while one ran: the card after a turn 0.7 → 0.35 s
+  on a 5 MB synthetic owner page). A client
   never treats that head as the file, and never substitutes a reconstruction when `/raw` fails (`RawFile`).
   Neither is a Store domain: no ETag, no `VersionVector` mapping.
 - `GET /entities/{id}/history/{commit}/diff` — a file's FIRST commit has no parent, so `git show`
@@ -1538,9 +1541,12 @@ get-url` under `GET /contributors` (about 70 ms, scales with the process, not th
 to 55 s to the first answers with the warm-ups beside them). The cache is now written every two minutes while it changes,
 and at shutdown, to `$CICADA_HOME/cache/headers/<hash of the bank's path>.pickle` (0700 folder, 0600 file, outside every
 bank and git), and a cold folder takes a header from it **only when the file's `(mtime_ns, size)` is the one recorded**,
-the same stamp rule the cache itself keeps. Two other per-file caches ride in the same file through `keep()`:
-`project_timeline`'s turn times and `sensitive_hold`'s per-conversation offsets (a kind and two numbers, never a value);
-each checks the stamp on use. Every part carries a hash of the source files that computed it, so an upgrade that changes
+the same stamp rule the cache itself keeps. Other per-file caches ride in the same file through `keep()`:
+`project_timeline`'s turn times, `sensitive_hold`'s per-conversation offsets (a kind and two numbers, never a value),
+`source_spans`' held offsets for the conversations the inbox cites (keyed on the conversation's body hash; offsets
+only), and `graph_builder`'s page reads (a page's summary line and its facts' fields: the same kind of bank data as the
+headers, 2026-12-04); each checks its stamp or hash on use. The shutdown save is forced, since these fill after the
+headers settle. No conversation text is kept: the inbox's cut excerpts stay in memory. Every part carries a hash of the source files that computed it, so an upgrade that changes
 the parser or a finder drops what the older code made. The unpickler takes builtins and `datetime` types only; a
 missing, refused or old snapshot is a cold start, never an error; deleting a bank deletes its snapshot. Off under pytest
 unless `CICADA_HEADER_SNAPSHOT` is set. Measured on a synthetic 8,800-file bank, the four first reads after a restart all

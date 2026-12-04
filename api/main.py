@@ -449,7 +449,7 @@ async def lifespan(app: FastAPI):
     finally:
         loop_watchdog.stop()
         header_snapshot.stop_saver()
-        await asyncio.to_thread(header_snapshot.save_all)
+        await asyncio.to_thread(header_snapshot.save_all, force=True)
         await asyncio.to_thread(local_spool.stop)
         home_move.stop_peer_watch()
         replica_guard.thaw()
