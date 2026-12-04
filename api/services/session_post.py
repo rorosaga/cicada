@@ -2,7 +2,7 @@
 
 The transcript rail, amended: a Claude Code or Codex session is read **on the machine it lives on, by Cicada's own
 extractor** (``transcript_extract``), and only what the extractor keeps crosses the wire — scrubbed, code stripped,
-capped (16k for the first person message, 2k for every other turn, the session cap with its head, tail and marker).
+capped (16k a turn, ruling 99; the session cap with its head, tail and marker).
 The server never opens a path a remote client names; it re-checks what arrived (:func:`from_wire`) and writes it with
 the same writer, under the same locks, as a session it read itself (``transcript_capture.capture_posted``), so ids are
 minted on the server and one session stays one episode (G104).
