@@ -652,7 +652,10 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /sync/jobs-allowed": (OUTSIDE, None),   # G252: $CICADA_HOME/sync, never a bank
     "PUT /devices/{device_id}/read": (OUTSIDE, None),   # ruling 89: the main machine's stop, $CICADA_HOME/sync
     "POST /devices/{device_id}/update": (OUTSIDE, None),   # 2026-11-30: a press kept as a time, in $CICADA_HOME/sync   # 2026-11-30: a device's version and counts, in $CICADA_HOME/sync
-    "POST /devices/reach/serve": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
+    "POST /devices/reach/serve": (OUTSIDE, None),
+    "POST /devices/tailnet/on": (OUTSIDE, None),   # ruling 51g: the node's switch and sign-in, in $CICADA_HOME/tailnet
+    "POST /devices/tailnet/off": (OUTSIDE, None),
+    "POST /devices/tailnet/logout": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank
     "POST /devices": (OUTSIDE, None),
     "DELETE /devices/{device_id}": (OUTSIDE, None),
