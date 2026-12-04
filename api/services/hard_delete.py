@@ -433,16 +433,7 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
             out["telemetryLines"] += _filter_lines(f, needle)
 
     def reads() -> None:
-        key = page_reads.bank_key(memory_path)
-        db = page_reads.path_for(key) if key else None
-        if db is None or not db.is_file() or not pages:
-            return
-        with sqlite3.connect(str(db), timeout=30) as conn:
-            cur = conn.executemany("DELETE FROM reads WHERE page = ?", [(p,) for p in sorted(pages)])
-            out["pageReads"] += max(cur.rowcount, 0)
-        with sqlite3.connect(str(db), timeout=30) as conn:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            conn.execute("VACUUM")
+        out["pageReads"] += page_reads.forget_pages(memory_path, pages)
 
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.

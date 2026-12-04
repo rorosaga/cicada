@@ -377,6 +377,8 @@ ALLOWED = {
     "api/services/question_order.py": "the order's reader",
     "api/services/ask_service.py": "counts the pages an answer read",
     "api/routers/banks.py": "wipes a deleted bank's counter",
+    "api/services/hard_delete.py": "ruling 98: wipes the rows of pages a hard delete removed (`forget_pages`); never "
+                                   "reads, counts or serves a count",
     "api/services/described_landing.py": "orders which held facts Sleep reads first (the pages read most), as the "
                                          "question order does; a count is never stored, logged or served",
     "api/services/source_edits.py": "G244: names its held-record file by the bank's id (`page_reads.bank_key`, the id alone), "
@@ -510,3 +512,15 @@ def test_the_resolution_row_carries_the_impact_bucket_taken_before_the_resolver_
     fm = dict(markdown_parser.parse(bank / "inbox" / "inbox-001.md").frontmatter)
     assert inbox_service._impact_bucket(settings, fm) in ("high", "mid", "low")
     assert inbox_service._impact_bucket(settings, {"kind": "no-such-kind"}) in ("high", "mid", "low", None)
+
+
+def test_a_hard_delete_wipes_only_the_removed_pages_rows(bank, monkeypatch):
+    """Ruling 98 (2): `forget_pages` drops the named pages' rows and keeps the rest."""
+    for page_id in ("alpha-project", "beta-notes"):
+        assert page_reads.count(bank, page_id, "app", today=TODAY)
+    assert page_reads.forget_pages(bank, ["alpha-project"]) == 1
+    import sqlite3
+
+    db = page_reads.path_for(page_reads.bank_key(bank))
+    with sqlite3.connect(str(db)) as conn:
+        assert {r[0] for r in conn.execute("SELECT page FROM reads")} == {"beta-notes"}
