@@ -72,6 +72,16 @@ func main() {
 		}
 		fmt.Fprintln(w, "approved")
 	})
+	// A browser opening a sign-in link (the phone's sign-in sheet, the Mac's browser) gets a page, as Tailscale's
+	// would show; testcontrol itself has none for it and panics on an unhandled request.
+	mux.HandleFunc("GET /auth/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">`+
+			`<body style="font:17px -apple-system,sans-serif;margin:48px 24px;color:#1d1d1f">`+
+			`<h2 style="margin:0 0 12px">Scratch tailnet</h2>`+
+			`<p style="color:#6a6b70">Sign-in waits for approval on this computer: <code>POST /scratch/approve</code>.</p>`+
+			`<p style="color:#6a6b70">No Tailscale account is involved.</p>`)
+	})
 	mux.Handle("/", control)
 	srv := httptest.NewServer(mux)
 	control.HTTPTestServer = srv
