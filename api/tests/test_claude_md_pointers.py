@@ -1,8 +1,9 @@
-"""CLAUDE.md points, it does not explain (text audit 2026-12-04).
+"""CLAUDE.md and the rails point, they do not explain (text audit 2026-12-04).
 
-CLAUDE.md names the module or file that holds each rail (`episode_scrub`, `docs/architecture/storage.md`) instead of
-describing it, so the pointer must stay true: every backticked file path resolves in the tree, and every backticked
-snake_case name is a name the code still uses. A rename that leaves CLAUDE.md pointing at nothing fails here.
+CLAUDE.md and ``docs/architecture/rails.md`` name the module or file that holds each rail (`episode_scrub`,
+`docs/architecture/storage.md`) instead of describing it, so the pointer must stay true: every backticked file path
+resolves in the tree, and every backticked snake_case name is a name the code still uses. A rename that leaves either
+pointing at nothing fails here.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CLAUDE = ROOT / "CLAUDE.md"
+TEXTS = (ROOT / "CLAUDE.md", ROOT / "docs" / "architecture" / "rails.md")
 CODE_DIRS = ("api", "mcp", "app/CicadaApp/Sources", "scripts", "plugins", "clients", "benchmarks")
 CODE_EXT = {".py", ".swift", ".sh", ".js", ".ts", ".json", ".plist", ".toml", ".yml", ".yaml"}
 BASES = ("", "docs", "docs/architecture", "docs/goals", "docs/design", "api/tests", "api/services")
@@ -42,19 +43,23 @@ def _resolves(rel: str) -> bool:
     return any((ROOT / base / rel).exists() for base in BASES)
 
 
+def _text() -> str:
+    return "\n".join(p.read_text(encoding="utf-8") for p in TEXTS)
+
+
 def test_every_file_claude_md_names_exists():
-    text = CLAUDE.read_text(encoding="utf-8")
+    text = _text()
     missing = sorted({f for f in FILE_RE.findall(text) if f not in NOT_IN_TREE and not _resolves(f)})
-    assert missing == [], f"CLAUDE.md names files that are not in the tree: {missing}"
+    assert missing == [], f"CLAUDE.md or rails.md names files that are not in the tree: {missing}"
 
 
 def test_every_snake_case_name_claude_md_points_at_is_still_in_the_code():
     words = _code_words()
-    text = CLAUDE.read_text(encoding="utf-8")
+    text = _text()
     dangling = sorted({n for n in NAME_RE.findall(text) if n not in words})
-    assert dangling == [], f"CLAUDE.md points at names no code uses any more: {dangling}"
+    assert dangling == [], f"CLAUDE.md or rails.md points at names no code uses any more: {dangling}"
 
 
 def test_the_lint_reads_the_pointers_it_exists_for():
-    text = CLAUDE.read_text(encoding="utf-8")
+    text = _text()
     assert len(set(NAME_RE.findall(text))) >= 20 and len(set(FILE_RE.findall(text))) >= 5

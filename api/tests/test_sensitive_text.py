@@ -132,9 +132,9 @@ def test_strip_values_is_exact_whole_token_and_case_sensitive():
 def test_this_repository_talking_about_passwords_raises_no_password_alarm():
     """Real code talk: the docs and the code of a project that discusses tokens and passwords all day."""
     alarms = Counter()
-    for rel in ("CLAUDE.md", "docs/architecture/capture-and-sleep.md", "docs/architecture/network.md",
-                "docs/architecture/mcp.md", "docs/goals/working-method.md", "api/services/episode_scrub.py",
-                "api/services/auth.py"):
+    for rel in ("CLAUDE.md", "docs/architecture/rails.md", "docs/architecture/capture-and-sleep.md",
+                "docs/architecture/network.md", "docs/architecture/mcp.md", "docs/goals/working-method.md",
+                "api/services/episode_scrub.py", "api/services/auth.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         for line in text.splitlines():
             for ctx in (st.Context("person", True), st.Context("agent", True)):
