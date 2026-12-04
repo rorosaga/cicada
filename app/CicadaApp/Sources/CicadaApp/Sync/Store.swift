@@ -56,6 +56,10 @@ final class Store {
     /// invalidations. `entity(_:)` compares both across its fetch, so a late answer never repopulates the memo.
     @ObservationIgnored private var entityGeneration = 0
     @ObservationIgnored private var entityInvalidations: [String: Int] = [:]
+    /// Speed 2026-12-04: the body a page had when it was last read, kept through an invalidation (a Sleep or graph push
+    /// re-hashed it) so a reopen draws it at once while `entity(_:)` reads the fresh one; dropped with the bank. Never
+    /// returned by `entity(_:)`, only by `peekEntity(_:)`, whose callers always read after it.
+    @ObservationIgnored private var lastSeenEntities: [String: Entity] = [:]
 
     /// Inbox item ids hidden by an optimistic `InboxResolve` (§5.4). An id is
     /// dropped only once a refreshed snapshot no longer contains it — if a 304
@@ -264,6 +268,7 @@ final class Store {
         // switch would render under the new bank's node of the same name.
         entities.removeAll()
         entityLRU.removeAll()
+        lastSeenEntities.removeAll()
         entityGeneration += 1   // audit A03: an entity read still in flight belongs to the bank it started in
         // A latched failure belongs to the bank it happened in — carrying it
         // into a freshly-hydrated bank that hasn't even attempted a fetch yet
@@ -768,14 +773,29 @@ final class Store {
                 continue
             }
             entities[id] = entity
+            lastSeenEntities[id] = nil
             touchEntity(id)
             return entity
         }
         return nil
     }
 
+    /// What to draw now for a page, with no wait: its memoised body, else the body it had when last read (possibly
+    /// behind a change; the caller reads `entity(_:)` next and swaps the answer in). Nil: this page was never read here.
+    func peekEntity(_ id: String) -> Entity? {
+        entities[id] ?? lastSeenEntities[id]
+    }
+
+    /// Start reading a page the person is about to open (a row under the pointer), so the open draws it at once.
+    func prefetchEntity(_ id: String) {
+        guard entities[id] == nil, entityReads[id] == nil else { return }
+        Task { _ = await entity(id) }
+    }
+
     /// Drop a cached entity so the next read refetches (post-mutation).
     func invalidateEntity(_ id: String) {
+        if let held = entities[id] { lastSeenEntities[id] = held }
+        trimLastSeen()
         entities[id] = nil
         entityLRU.removeAll { $0 == id }
         entityInvalidations[id, default: 0] += 1
@@ -784,9 +804,20 @@ final class Store {
     /// Drop every cached body — used when the whole graph snapshot is replaced
     /// (a full push), where per-id invalidation can't tell what changed.
     func invalidateAllEntities() {
+        lastSeenEntities.merge(entities) { _, newer in newer }
+        trimLastSeen()
         entities.removeAll()
         entityLRU.removeAll()
         entityGeneration += 1
+    }
+
+    /// The last-seen copies stay as few as the memo's: past its limit any of them go (a page without one opens on its
+    /// graph stub, as before).
+    private func trimLastSeen() {
+        guard lastSeenEntities.count > entityCacheLimit else { return }
+        for key in lastSeenEntities.keys.prefix(lastSeenEntities.count - entityCacheLimit) {
+            lastSeenEntities[key] = nil
+        }
     }
 
     private func touchEntity(_ id: String) {
@@ -795,6 +826,7 @@ final class Store {
         while entityLRU.count > entityCacheLimit {
             let evicted = entityLRU.removeFirst()
             entities[evicted] = nil
+            lastSeenEntities[evicted] = nil
         }
     }
 }

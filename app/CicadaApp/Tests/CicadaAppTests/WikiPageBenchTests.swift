@@ -61,6 +61,35 @@ final class WikiPageBenchTests: XCTestCase {
         XCTAssertLessThan(drawn, 600)
     }
 
+    /// Speed 2026-12-04: an article up to `WikiPageView.eagerCharacters` is drawn whole (no lazy stack, so no estimated
+    /// heights moving the scroll content); the whole of one that size must still draw within an open's budget.
+    @MainActor
+    func testAnArticleDrawnWholeAtTheEagerLimitIsCheap() {
+        CicadaTheme.uiScale = 1
+        var prose = ""
+        for line in WikiPageFixture.prose.split(separator: "\n", omittingEmptySubsequences: false) {
+            if prose.count + line.count + 1 > WikiPageView.eagerCharacters { break }
+            prose += line + "\n"
+        }
+        let article = WikiArticle.build(prose)
+        let blocks = WikiPageView.blocks(article.rows, related: [:])
+        XCTAssertFalse(WikiPageView.drawsLazily(blocks), "an article at the limit is drawn whole")
+        let longer = WikiArticle.build(WikiPageFixture.prose)
+        XCTAssertTrue(WikiPageView.drawsLazily(WikiPageView.blocks(longer.rows, related: [:])), "an owner-sized one is lazy")
+        let cache = WikiArticleCache()
+        let key = WikiArticleCache.Key(markdown: prose, dropping: [])
+        _ = cache.article(key)
+        let drawn = layout("article at the eager limit, whole", ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(blocks, id: \.first.anchor) { block in
+                    PageRun(rows: block.rows, entityId: nil, citations: nil, related: [:], index: .empty)
+                }
+            }
+        })
+        // Generous for a debug build on a loaded machine (the lazy first screen's own budget is 600).
+        XCTAssertLessThan(drawn, 600)
+    }
+
     @MainActor
     func testPrintWhereTheOwnerPagesTimeWent() throws {
         guard ProcessInfo.processInfo.environment["CICADA_APP_BENCH"] == "1" else {

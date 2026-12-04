@@ -71,6 +71,12 @@ enum CicadaMotion {
     /// across a dense graph opens nothing), and within `hoverCardWarmWindow` of a card closing the next opens at once,
     /// as the rail's tooltips do. Hover delays, not animations.
     static let hoverCardOpenDelay: TimeInterval = 0.1
+    /// Speed 2026-12-04: an open page says it is being read only when the read takes longer than this; most land
+    /// sooner and draw with no loading line at all. A wait, not an animation.
+    static let loadingLineDelay: TimeInterval = 0.3
+    /// Speed 2026-12-04: the pointer resting on a list row this long starts reading its page, so a click opens it
+    /// whole (a sweep across the list reads nothing). A hover delay, not an animation.
+    static let prefetchHoverDelay: TimeInterval = 0.12
     static let hoverCardWarmWindow: TimeInterval = 0.3
 
     /// A Settings landing keeps its row on screen this long while the page's late cards arrive (Agents' setup steps,

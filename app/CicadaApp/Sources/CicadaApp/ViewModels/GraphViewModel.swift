@@ -665,8 +665,13 @@ final class GraphViewModel {
     /// main-actor hop needed — the whole VM is already @MainActor.
     private func applySelection(id: String) {
         let id = ClaimContext.cardTarget(for: id, in: nodes)
-        if let existing = entities.first(where: { $0.id == id }) {
-            selectedEntity = existing
+        // Speed 2026-12-04: a page read before draws whole at once (the Store's copy), never the stub's "Reading the
+        // page…"; the read below still runs and swaps in what changed since.
+        let node = entities.first(where: { $0.id == id })
+        if let seen = store.peekEntity(id) {
+            selectedEntity = Self.keepingNodeMarks(seen, node: node)
+        } else if let node {
+            selectedEntity = node
         }
         Task {
             await loadFullEntity(id: id)
@@ -706,13 +711,10 @@ final class GraphViewModel {
     /// False when the full body could not be read (the card then says so, with a retry — never a spinner forever).
     @discardableResult
     func loadFullEntity(id: String) async -> Bool {
-        guard var fullEntity = await store.entity(id) else { return false }
+        guard let read = await store.entity(id) else { return false }
+        var fullEntity = read
         if let idx = entities.firstIndex(where: { $0.id == id }) {
-            // A media page's kind, origin and channel come with the graph's node, not with the page: opening the page must
-            // not take its mark away from Clusters' row (G246: a list's page lost the site's mark the moment it opened).
-            fullEntity.mediaKind = fullEntity.mediaKind ?? entities[idx].mediaKind
-            fullEntity.origin = fullEntity.origin ?? entities[idx].origin
-            fullEntity.mediaChannel = fullEntity.mediaChannel ?? entities[idx].mediaChannel
+            fullEntity = Self.keepingNodeMarks(read, node: entities[idx])
             entities[idx] = fullEntity
             // The body just grew from the node summary to the full page, and
             // Clusters searches it (G136 S5) — refold on the next keystroke
@@ -723,6 +725,17 @@ final class GraphViewModel {
             selectedEntity = fullEntity
         }
         return true
+    }
+
+    /// A media page's kind, origin and channel come with the graph's node, not with the page: opening the page must not
+    /// take its mark away from Clusters' row (G246: a list's page lost the site's mark the moment it opened).
+    static func keepingNodeMarks(_ page: Entity, node: Entity?) -> Entity {
+        guard let node else { return page }
+        var page = page
+        page.mediaKind = page.mediaKind ?? node.mediaKind
+        page.origin = page.origin ?? node.origin
+        page.mediaChannel = page.mediaChannel ?? node.mediaChannel
+        return page
     }
 
     /// Drop the memoised body and re-read it, so a write through `APIClient`

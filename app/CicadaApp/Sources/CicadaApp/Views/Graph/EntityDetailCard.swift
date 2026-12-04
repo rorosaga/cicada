@@ -806,7 +806,7 @@ struct EntityDetailCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else if isStub {
                 // The full page is on its way, said in words (it lands in well under a second); a failed read says so.
-                SectionLoading(text: Copy.Graph.readingPage)
+                SectionLoading(text: Copy.Graph.readingPage, after: CicadaMotion.loadingLineDelay)
             } else {
                 // DR-80 — the article carries the beliefs: each cited line ends with its sources' markers.
                 WikiPageView(key: articleKey, entityId: isStub ? nil : entity.id, citations: blocks?.citations)

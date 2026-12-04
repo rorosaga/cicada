@@ -28,21 +28,17 @@ struct WikiPageView: View {
         })
         let blocks = Self.blocks(article.rows, related: related)
         WholePointWidth {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // Identified by the first row's scroll anchor, so the card can scroll a lazy block into view (`anchor`).
-                ForEach(blocks, id: \.first.anchor) { block in
-                    Group {
-                        if block.isText {
-                            PageRun(rows: block.rows, entityId: entityId, citations: citations,
-                                    related: related, index: index)
-                        } else {
-                            WikiRowView(row: block.first, entityId: entityId, related: related[block.first.id],
-                                        relatedSlot: slot, index: index)
-                        }
-                    }
-                    .padding(.top, block.first.id == 0 ? 0 : WikiRowView.gap(above: block.first,
-                                                                              after: article.rows[block.first.id - 1],
-                                                                              cards: related))
+            // Speed 2026-12-04 (owner: "pages leave an empty space when scrolling"): a lazy stack nested in the card's
+            // stack estimates the heights of the rows it has not drawn; at the owner's 80 % and window it never settled
+            // (a layout loop at 95 % CPU) and left the content hundreds of points below the tabs. An article of
+            // ordinary length is drawn whole, so its height never moves; only a very long one (`drawsLazily`) is lazy.
+            if Self.drawsLazily(blocks) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    rows(blocks, article: article, related: related, slot: slot, index: index)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    rows(blocks, article: article, related: related, slot: slot, index: index)
                 }
             }
         }
@@ -53,6 +49,40 @@ struct WikiPageView: View {
             guard let entityId, Self.linksTheWeb(article) else { return }
             await LinkFactsCache.shared.refresh(entityId)
         }
+    }
+
+    /// The article's blocks, one view each, for either stack.
+    @ViewBuilder
+    private func rows(_ blocks: [PageBlock], article: WikiArticle, related: [Int: RelatedCardModel],
+                      slot: CGFloat, index: PageLinkIndex) -> some View {
+        // Identified by the first row's scroll anchor, so the card can scroll a lazy block into view (`anchor`).
+        ForEach(blocks, id: \.first.anchor) { block in
+            Group {
+                if block.isText {
+                    PageRun(rows: block.rows, entityId: entityId, citations: citations,
+                            related: related, index: index)
+                } else {
+                    WikiRowView(row: block.first, entityId: entityId, related: related[block.first.id],
+                                relatedSlot: slot, index: index)
+                }
+            }
+            .padding(.top, block.first.id == 0 ? 0 : WikiRowView.gap(above: block.first,
+                                                                      after: article.rows[block.first.id - 1],
+                                                                      cards: related))
+        }
+    }
+
+    /// Past this much text an article is drawn lazily: laying it all out at once would cost the open more than the stack's
+    /// estimates cost the scroll (`WikiPageBenchTests.testAnArticleDrawnWholeAtTheEagerLimitIsCheap` times the limit).
+    static let eagerCharacters = 60_000
+
+    static func drawsLazily(_ blocks: [PageBlock]) -> Bool {
+        var characters = 0
+        for block in blocks {
+            for row in block.rows { characters += row.text.characters.count }
+            if characters > eagerCharacters { return true }
+        }
+        return false
     }
 
     /// A text row's markers: the sources of the line that ends inside it (a heading, a code block or a card has none).
@@ -237,7 +267,9 @@ enum MentionIcon {
     }
 }
 
-/// Lays its one child out at the proposed width rounded down to a whole point (the article's `LazyVStack`).
+/// Lays its one child out at the proposed width rounded down to a whole point (the article's stack; since 2026-12-04 a
+/// plain one for an article of ordinary length, because this alone did not stop the lazy one's layout loop at the
+/// owner's size, `docs/architecture/app.md`).
 ///
 /// Measured on the app's text-size setting (2026-11-24, scratch app, a page with Key Facts, prose and Related cards):
 /// without it, a page at 130 % drew a blank Content tab and at 80 % a blank band of several hundred points above the first line

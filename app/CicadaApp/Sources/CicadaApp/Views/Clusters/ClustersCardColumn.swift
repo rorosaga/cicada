@@ -24,9 +24,11 @@ struct ClustersCardColumn: View {
     @State private var navTask: Task<Void, Never>?
 
     /// The pushed page, else this page as the graph last read it in full (a write on the page re-reads it there,
-    /// `GraphViewModel.reloadEntity`), else the body this column read, else the list's stub.
+    /// `GraphViewModel.reloadEntity`), else the body this column read, else the Store's copy from an earlier open
+    /// (speed 2026-12-04: a seen page draws whole at once while the read below lands), else the list's stub.
     private var displayEntity: Entity {
-        nav.pushed ?? graphVM.entities.first(where: { $0.id == entity.id && !$0.isStub }) ?? fullEntity ?? entity
+        nav.pushed ?? graphVM.entities.first(where: { $0.id == entity.id && !$0.isStub }) ?? fullEntity
+            ?? store.peekEntity(entity.id) ?? entity
     }
 
     var body: some View {

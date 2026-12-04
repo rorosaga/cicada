@@ -361,7 +361,12 @@ re-layout**, so d3 node positions survive a Sleep cycle or a live edit.
 
 **A late answer never lands in the wrong place** (audit 2026-10-02 A03/A05/A06). `Store.entity(_:)` compares the
 bank and an invalidation generation across its fetch: an answer from a bank the person has since left is dropped
-(nil, nothing memoised), and one that started before `invalidateEntity`/`invalidateAllEntities` is fetched again. The
+(nil, nothing memoised), and one that started before `invalidateEntity`/`invalidateAllEntities` is fetched again.
+**A page read before opens whole at once (speed 2026-12-04).** An invalidation keeps the body the page had as a
+last-seen copy (bounded like the memo, dropped with the bank); `Store.peekEntity(_:)` hands the graph's selection and
+Clusters' column the memoised body, else that copy, on the first frame, and `entity(_:)` still reads and swaps in what
+changed. A row the pointer rests on reads its page ahead (`prefetchesPage`, `CicadaMotion.prefetchHoverDelay`), and the
+card says "Reading the page…" only when a read takes longer than `CicadaMotion.loadingLineDelay`. The
 entity card's sources are card-local, so their writes run through a card-local `SourceWriteQueue`, one at a time in
 the order made — a failure rolls back only its own change and a slow answer never overwrites a newer one; the card's
 list outlives an entity switch, so a write touches it only while the card is still on that entity (`isCurrent`). A
@@ -2806,7 +2811,13 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   when the person selects in another run. **The stack of runs is laid out at a whole point of width** (`WholePointWidth`
   around the article's `LazyVStack`, 2026-11-24): without it a rich page (Key Facts, prose and Related cards) drew a blank
   Content tab at 130 % and a blank band above the first line at 80 % (the owner's size), because the lazy stack's content
-  sat hundreds of points below the top; 100 % and 120 % drew. It stays lazy. A heading's links are quiet, never chips. `PageBeliefSentences` uses the same
+  sat hundreds of points below the top; 100 % and 120 % drew. **An article of ordinary length is drawn whole
+  (2026-12-04):** on a copy of the owner's memory at the owner's 80 % text size and 883 x 782 window, a person page with In short,
+  Where to check and a long article still opened with a band of about 350 points under the tabs, and the app sat at
+  95 % CPU in a layout loop (the lazy stack, `WholePointWidth` and the page's text views re-measuring each other, never
+  settling). Up to `WikiPageView.eagerCharacters` (60,000, all but 54 of 10,271 pages) the runs sit in a plain stack whose
+  height never moves: the same page drew from the top and the app idled at under 1 %. Only a longer article stays lazy
+  (the owner's 800,000-character project page drew correctly). A heading's links are quiet, never chips. `PageBeliefSentences` uses the same
   engine. **The keyboard (verified 2026-11-24):** the key-view loop does not reach a view that lives inside text (a SwiftUI
   `.focusable()` chip was never a Tab stop), so the text view owns Tab for what is in it — `PageStop`s in reading order,
   chips, quiet links and clusters: arriving by Tab lands on the first (Shift-Tab, the last), Tab and Shift-Tab move
