@@ -21,6 +21,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import markdown_parser
+from api.services.fresh_flight import FreshFlight
 
 parse_count = 0
 _lock = threading.Lock()
@@ -130,9 +131,39 @@ def _scan(directory: Path) -> dict[str, tuple[int, int]]:
     if memo is not None:
         key = str(directory)
         if key not in memo:
-            memo[key] = _scan_uncached(directory)
+            memo[key] = _scan_shared(directory)
         return memo[key]
-    return _scan_uncached(directory)
+    return _scan_shared(directory)
+
+
+#: Speed 2026-12-04: one walk of a folder at a time, shared by every caller that arrived before it started
+#: (`fresh_flight`). Twenty requests at once used to walk the same 11,000 files twenty times side by side.
+_SCANS: FreshFlight = FreshFlight()
+
+
+def _scan_shared(directory: Path) -> dict[str, tuple[int, int]]:
+    """The folder's listing from a walk that started after the caller asked: as exact as walking it alone (the
+    caller's own write is in it), but concurrent callers share one walk. A walk that finds the same files as the one
+    before hands back that listing object, so everything keyed on a listing's identity (its fingerprint, the parse
+    cache's reconciliation) answers without hashing or comparing ~10,000 stamps again."""
+    key = str(directory)
+
+    def walk() -> dict[str, tuple[int, int]]:
+        return _same_as_before(key, _scan_uncached(directory))
+
+    return _SCANS.run(key, walk)[0]
+
+
+def _same_as_before(key: str, listing: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
+    """``listing``, or the previous walk's listing when nothing (pages nor ledgers) moved between the two."""
+    with _lock:
+        seen = _LEDGERS.get(key) or []
+        if len(seen) >= 2 and seen[-1][0] is listing:
+            before, before_ledgers = seen[-2]
+            if before == listing and before_ledgers == seen[-1][1]:
+                seen.pop()
+                return before
+    return listing
 
 
 def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
@@ -330,7 +361,8 @@ def stamps(memory_path: Path, subdir: str, *, fresh: bool = False) -> dict[str, 
     a :func:`shared_scans` memo: a caller that compares the listing with state read LATER than the memo
     (the FTS index's stamps) must never hold a listing older than that state."""
     directory = Path(memory_path) / subdir
-    return dict(_scan_uncached(directory) if fresh else _scan(directory))
+    # `fresh` is still shared: a walk that started after this call is at least as new as anything read before it.
+    return dict(_scan_shared(directory) if fresh else _scan(directory))
 
 
 def listing(memory_path: Path, subdir: str) -> dict[str, tuple[int, int]]:

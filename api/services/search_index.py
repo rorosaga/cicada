@@ -227,6 +227,13 @@ class _BankState:
     generation: str | None = None
     checked_at: float = float("-inf")
     worker: threading.Thread | None = None
+    #: Speed 2026-12-04: one freshness walk per bank at a time; a caller that finds one running serves the index as
+    #: it is instead of walking the bank beside it.
+    checking: threading.Lock = field(default_factory=threading.Lock)
+    #: The bank watcher's mark (`_watch_mark`) read before the last walk that found the index current, and when that
+    #: walk ran: while the mark holds, nothing in the bank moved and the walk is not repeated.
+    watch_mark: tuple | None = None
+    walked_at: float = float("-inf")
 
 
 _STATES: dict[str, _BankState] = {}
@@ -864,38 +871,70 @@ def ensure_fresh(
         if _AS_IS.get() and not wait:
             _spawn(memory_path, state)
             return "stale"
-        if _read_generation(db) != state.generation:
-            # Another process wrote the index since these stamps were loaded: its rows, not this
-            # process's memory of them, are what the diff must compare with (a row someone deleted
-            # is re-indexed, never trusted as present). Loaded BEFORE `_diff` lists the files.
-            loaded, generation = _load_state(db)
-            if loaded is not None:
-                state.stamps, state.generation = loaded, generation
-        changed, removed = _diff(memory_path, state.stamps)
-        if not changed and not removed:
-            state.checked_at = time.monotonic()
-            return "ready"
-        if not wait and len(changed) + len(removed) > INLINE_REFRESH_LIMIT:
-            _spawn(memory_path, state)
-            return "stale"
-        # Never queue a keystroke behind a build: a busy lock means "serve
-        # what is there" (the builder will leave it fresh).
-        if not state.lock.acquire(blocking=wait):
-            return "stale"
+        if not state.checking.acquire(blocking=wait):
+            return "stale"   # another caller is walking the bank for this check right now: never a second walk beside it
         try:
-            changed, removed = _diff(memory_path, state.stamps)
-            if changed or removed:
-                _refresh(memory_path, state, changed, removed)
-            else:
-                state.checked_at = time.monotonic()
+            return _check(memory_path, state, db, wait)
         finally:
-            state.lock.release()
-        return "ready"
+            state.checking.release()
     except Exception as exc:
         if _raise:
             raise
         logger.warning(f"search_index: freshness check failed ({type(exc).__name__}: {exc})")
         return "unavailable"
+
+
+def _watch_mark(memory_path: Path) -> tuple | None:
+    """What says nothing in the bank moved: the running bank watcher's identity and event count, and this process's
+    own write count (`local_writes`, so a write here never waits on the OS to report it). ``None`` without a watcher."""
+    from api.services import bank_watch, local_writes
+
+    watch = bank_watch.running(memory_path)
+    if watch is None:
+        return None
+    return watch.generation, watch.seq, local_writes.current()
+
+
+def _check(memory_path: Path, state: _BankState, db: Path, wait: bool) -> str:
+    """The walk half of :func:`ensure_fresh`, under ``state.checking``."""
+    from api.services import bank_watch
+
+    mark = _watch_mark(memory_path)   # read BEFORE anything is listed: a change during the walk moves it
+    if (mark is not None and mark == state.watch_mark and time.monotonic() - state.walked_at < bank_watch.FALLBACK_S
+            and _read_generation(db) == state.generation):
+        # Speed 2026-12-04: no file event, no write here and no other process's index write since the last walk
+        # found the index current: the bank is as that walk saw it (`sync_ticker`'s rule for the stream's walk).
+        state.checked_at = time.monotonic()
+        return "ready"
+    if _read_generation(db) != state.generation:
+        # Another process wrote the index since these stamps were loaded: its rows, not this
+        # process's memory of them, are what the diff must compare with (a row someone deleted
+        # is re-indexed, never trusted as present). Loaded BEFORE `_diff` lists the files.
+        loaded, generation = _load_state(db)
+        if loaded is not None:
+            state.stamps, state.generation = loaded, generation
+    changed, removed = _diff(memory_path, state.stamps)
+    if not changed and not removed:
+        state.checked_at = time.monotonic()
+        state.watch_mark, state.walked_at = mark, state.checked_at
+        return "ready"
+    if not wait and len(changed) + len(removed) > INLINE_REFRESH_LIMIT:
+        _spawn(memory_path, state)
+        return "stale"
+    # Never queue a keystroke behind a build: a busy lock means "serve
+    # what is there" (the builder will leave it fresh).
+    if not state.lock.acquire(blocking=wait):
+        return "stale"
+    try:
+        changed, removed = _diff(memory_path, state.stamps)
+        if changed or removed:
+            _refresh(memory_path, state, changed, removed)
+        else:
+            state.checked_at = time.monotonic()
+            state.watch_mark, state.walked_at = mark, state.checked_at
+    finally:
+        state.lock.release()
+    return "ready"
 
 
 def rebuild(memory_path: Path) -> int:
