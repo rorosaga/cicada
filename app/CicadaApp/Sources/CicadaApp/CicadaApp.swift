@@ -247,7 +247,10 @@ struct CicadaApp: App {
             probe: BackendWatch.liveProbe(),
             noteSilence: { answer in onServer ? false : BackendSilence.note(answer, home: runtime.cicadaHome) },
             publish: { [store] in store.reach = $0 },
-            isRetrying: { [backend] in backend.restartPending },
+            // A backend that ended itself (`BackendRestartMark`) is being started again by launchd: say so.
+            isRetrying: { [backend] in
+                backend.restartPending || (!onServer && BackendRestartMark.isRecent(home: runtime.cicadaHome))
+            },
             restart: { [backend, backendAgent] in
                 guard !onServer else { return }
                 if FileManager.default.fileExists(atPath: BackendAgentPolicy.plistURL().path), await backendAgent.kickstart() { return }

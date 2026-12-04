@@ -4629,6 +4629,11 @@ when the backend itself is fine) instead of their empty states; Sleep's away-syn
 dressed as a cycle failure wait for the backend; the entity card says its beliefs "couldn't be read" with *Try again* instead
 of "No beliefs recorded"; a search the backend refused (401) or failed (5xx) says so in the palette's footer; and a Store
 domain's failure is `Copy.Reach.readFailed(domain)` in plain nouns, never the domain's name.
+**A backend that ended itself (2026-12-04).** The backend's watchdog (`loop_watchdog`, `api.md`) ends a backend whose
+event loop has stopped answering for 90 s, and launchd starts it again. On its way out it writes `backend-restart.json` in
+`CICADA_HOME`. While that mark is under three minutes old (`BackendRestartMark`), a local backend that is not answering
+counts as restarting: the strip says "Starting Cicada's memory again…" with no button, rather than "stopped answering",
+and clears when the stream is back. A hang now ends in 90 to 100 s instead of lasting until someone kills it.
 
 **Installing and updating a release (G182 phase 5).** Testers install with
 `curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash`: it reads the

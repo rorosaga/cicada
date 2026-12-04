@@ -1542,6 +1542,16 @@ dumps sent to the live backend while about twenty worker threads were busy ended
 the dump. The signal now runs a Python handler on the main thread that reads `sys._current_frames()` and writes with
 `os.write`: a loop spinning in Python answers at once, a main thread inside one long C call answers when it returns.
 `faulthandler` stays for a real crash only. `test_stack_dump.py` sends forty dumps to sixteen churning threads.
+**A stuck loop ends itself (2026-12-04, `loop_watchdog`).** The same day the live backend listened for 47 minutes and
+answered nothing, one thread at 95 % CPU and no log line, and launchd saw a running process, so nothing restarted it.
+A thread outside the loop now asks it every 5 s to run one callback. A loop that does not run it within
+`CICADA_LOOP_WATCHDOG_S` seconds (default 90, `0` off; off under pytest unless set), nor a fresh one within 10 s more,
+is stuck. The thread then writes the stacks the signal would (under the interpreter lock), writes
+`CICADA_HOME/backend-restart.json` (`at`, `silent_s`: never a path or a bank's word), takes each bank's git writer lock
+for up to 20 s in all so a commit in flight finishes, and exits with code 75. launchd's `KeepAlive` and the unit's
+`Restart=always` start it again. The second ask is for sleep: a timed wait can end the moment the Mac wakes. A C call
+that holds the interpreter lock for the whole stall stops the thread too. The app reads the mark (`app.md`, "A backend that ended itself").
+`test_loop_watchdog.py` runs a real process whose loop blocks.
 
 **`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
 changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a
