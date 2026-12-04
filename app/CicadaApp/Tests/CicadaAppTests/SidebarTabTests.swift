@@ -61,13 +61,17 @@ final class SidebarTabTests: XCTestCase {
     /// keep their digits (DR-22) — ⌘8 simply opens nothing while Projects is away.
     func testHiddenPagesLeaveTheRailAndNoDigitMoves() {
         XCTAssertTrue(PageSwitches.projectsPage, "ruling 45 (2026-10-27): back on with the redesign")
+        // Chats is hidden (owner 2026-12-03, `PageSwitches.chatsPage`); its switch brings it back last, digitless.
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false),
-                       [.home, .graph, .clusters, .skills, .sleep, .sources, .agents, .chats])
-        XCTAssertEqual(AppTab.shown(tracesPage: true).suffix(2), [.traces, .chats])
+                       [.home, .graph, .clusters, .skills, .sleep, .sources, .agents])
+        XCTAssertEqual(AppTab.shown(tracesPage: true).suffix(2), [.agents, .traces])
+        XCTAssertEqual(AppTab.shown(tracesPage: true, chatsPage: true).suffix(2), [.traces, .chats])
         XCTAssertEqual(AppTab.shown(tracesPage: false),
-                       [.home, .graph, .clusters, .skills, .sleep, .sources, .projects, .agents, .chats],
+                       [.home, .graph, .clusters, .skills, .sleep, .sources, .projects, .agents],
                        "the switch brings Projects back where it was")
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false).map { RailItem.shortcut(for: $0) },
+                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘7", "⌘9"])
+        XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false, chatsPage: true).map { RailItem.shortcut(for: $0) },
                        ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘7", "⌘9", ""])
     }
 
@@ -80,7 +84,8 @@ final class SidebarTabTests: XCTestCase {
         XCTAssertEqual(AppTab.restored(from: "Projects").landing(tracesPage: false, projectsPage: false), .clusters)
         XCTAssertEqual(AppTab.restored(from: "Projects").landing(tracesPage: false), .projects)
         XCTAssertEqual(AppTab.restored(from: "Traces").landing(tracesPage: false), .sources)
-        for tab in AppTab.allCases where tab != .projects && tab != .traces {
+        XCTAssertEqual(AppTab.chats.landing(tracesPage: false), .home, "Chats is hidden (owner 2026-12-03)")
+        for tab in AppTab.allCases where tab != .projects && tab != .traces && tab != .chats {
             XCTAssertEqual(tab.landing(tracesPage: false), tab)
         }
     }
