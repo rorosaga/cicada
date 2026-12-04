@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// G212 — *Pair a device*: a one-time code from `POST /devices/pairing`, drawn here as a QR (CoreImage, correction
-/// level M, inside a ring — never a shadow, DR-9) beside the code itself for typing (DR-19: it is copied, so mono), a
+/// level H with the pixel bookworm's head in the middle, ruling 51g; inside a ring — never a shadow, DR-9) beside the code itself for typing (DR-19: it is copied, so mono), a
 /// countdown, and a poll every 2 s until the other device redeems it (`POST /pair` on that device). Paired closes the
 /// sheet; expired offers a new code; closing while it waits cancels the code (`DELETE /devices/pairing/{id}`). The
 /// master token's alone — a server's client never shows the button (`DevicesPageModel.canManage`).
@@ -173,7 +173,11 @@ enum PairingPayload {
     }
 }
 
-/// A QR drawn on this Mac with CoreImage — no service sees the code.
+/// A QR drawn on this Mac with CoreImage, no service sees the code. Ruling 51g (owner 2026-12-04: "i want our qr code
+/// to have the cicada bookworm head pixelated version in the middle of the qr"): error correction H, the pixel
+/// bookworm's head (`bookworm-small`, frame 0, the menu bar's own sprite) on a white square in the middle. H recovers
+/// 30% of the symbol; the square covers under 10% of it, finder patterns untouched, and `PairingQRTests` decodes every
+/// drawn code with Vision, at the sheet's size and smaller.
 struct PairingQRImage: View {
     let payload: String
 
@@ -186,13 +190,82 @@ struct PairingQRImage: View {
     }
 
     static func image(_ payload: String) -> NSImage? {
+        guard let cg = PairingQRArt.render(payload, head: PairingQRArt.head()) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}
+
+/// The pairing QR's pixels, pure (tested): CoreImage's modules at level H, then the head in the middle.
+enum PairingQRArt {
+    /// Pixels per module. Whole pixels so every module and every sprite pixel stays square.
+    static let modulePixels = 8
+    /// The middle square's side as a share of the symbol's side (quiet zone excluded): under 10% of its area.
+    static let headShare = 0.30
+
+    /// The pixel bookworm's head: frame 0 of the menu bar's sprite sheet (18 × 18).
+    static func head(in bundle: Bundle = .cicadaResources) -> CGImage? {
+        SpriteSheets.sheet(named: "bookworm-small", in: bundle)?.frameImage(0)
+    }
+
+    /// The symbol's module matrix at level H, true for dark, with CoreImage's quiet zone around it.
+    static func modules(_ payload: String) -> [[Bool]]? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(payload.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
-        let rep = NSCIImageRep(ciImage: output)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+        filter.correctionLevel = "H"
+        guard let output = filter.outputImage else { return nil }
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        guard let cg = context.createCGImage(output, from: output.extent) else { return nil }
+        let w = cg.width, h = cg.height
+        var bytes = [UInt8](repeating: 0, count: w * h)
+        guard let gray = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return nil }
+        gray.interpolationQuality = .none
+        gray.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // Row 0 of `bytes` is the image's top row (a bitmap context's memory runs top-down).
+        return (0..<h).map { y in (0..<w).map { x in bytes[y * w + x] < 128 } }
+    }
+
+    /// The finished code: modules, a white square of whole modules in the middle (centred), the head in it.
+    static func render(_ payload: String, head: CGImage?) -> CGImage? {
+        guard let grid = modules(payload) else { return nil }
+        let n = grid.count, px = modulePixels, side = n * px
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        for (row, line) in grid.enumerated() {
+            for (col, dark) in line.enumerated() where dark {
+                // CoreGraphics counts y from the bottom.
+                ctx.fill(CGRect(x: col * px, y: (n - 1 - row) * px, width: px, height: px))
+            }
+        }
+        guard let head else { return ctx.makeImage() }
+        let clear = clearModules(symbolModules: n - 2 * quietModules(grid))
+        let origin = (n - clear) / 2
+        let box = CGRect(x: origin * px, y: origin * px, width: clear * px, height: clear * px)
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(box)
+        // The head at a whole multiple of its own pixels, as large as fits inside the square with a module's margin.
+        let room = (clear - 2) * px
+        let scale = max(1, room / max(head.width, head.height))
+        let w = head.width * scale, h = head.height * scale
+        ctx.draw(head, in: CGRect(x: Int(box.midX) - w / 2, y: Int(box.midY) - h / 2, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    /// How many whole modules the middle square spans: at least 7, of the symbol's parity so it centres exactly.
+    static func clearModules(symbolModules: Int) -> Int {
+        var clear = max(7, Int((Double(symbolModules) * headShare).rounded()))
+        if clear % 2 != symbolModules % 2 { clear += 1 }
+        return clear
+    }
+
+    /// CoreImage's quiet zone, in modules: the light rows above the first dark module.
+    static func quietModules(_ grid: [[Bool]]) -> Int {
+        grid.firstIndex(where: { $0.contains(true) }) ?? 0
     }
 }

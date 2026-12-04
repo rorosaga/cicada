@@ -4844,6 +4844,17 @@ actor APIClient {
         try await post("/devices/reach/serve", body: ["action": action.rawValue])
     }
 
+    /// Ruling 51g: Cicada's own tailnet node (`GET /devices/tailnet`), the master token's alone.
+    func fetchTailnet() async throws -> TailnetNode {
+        try await get("/devices/tailnet", timeout: Self.refreshTimeout)
+    }
+
+    /// `POST /devices/tailnet/on|off|logout`: the person's Connect, Turn off and Sign out. `on` answers with the
+    /// sign-in link while the node needs one.
+    func tailnet(_ action: TailnetAction) async throws -> TailnetNode {
+        try await post("/devices/tailnet/\(action.rawValue)", body: [:], timeout: 30)
+    }
+
     func pairingState(_ id: String) async throws -> PairingAnswer {
         try await get("/devices/pairing/\(encodedID(id))", timeout: Self.refreshTimeout)
     }

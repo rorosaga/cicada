@@ -156,6 +156,46 @@ struct DeviceStatusRow: Decodable, Equatable, Identifiable {
 
 /// `GET /devices/reach` (G212, 2026-10-29): where this Mac stands on the person's own overlay, the one next step, and
 /// — with `check=true` — whether its served address answers the way a phone would see it.
+/// Ruling 51g (G132): Cicada's own Tailscale node, as `GET /devices/tailnet` says it.
+struct TailnetNode: Decodable, Equatable {
+    /// `missing` | `disabled` | `off` | `starting` | `needs_login` | `running`.
+    var state: String = "off"
+    /// The person turned it on (the switch the backend keeps).
+    var on: Bool = false
+    var hostname: String?
+    /// Tailscale's sign-in page while `needs_login`.
+    var authUrl: String?
+    var dnsName: String?
+    /// The HTTPS address that reaches this Mac's Cicada, once `https` is `available`.
+    var url: String?
+    /// `pending` | `available` | `off` (`httpsError`: MagicDNS or HTTPS is off for the tailnet).
+    var https: String = "off"
+    var httpsError: String?
+    /// The Tailscale account the node signed in with, shown on the person's own screen only.
+    var login: String?
+
+    enum CodingKeys: String, CodingKey { case state, on, hostname, authUrl, dnsName, url, https, httpsError, login }
+    init(state: String = "off", on: Bool = false, hostname: String? = nil, authUrl: String? = nil, dnsName: String? = nil,
+         url: String? = nil, https: String = "off", httpsError: String? = nil, login: String? = nil) {
+        self.state = state; self.on = on; self.hostname = hostname; self.authUrl = authUrl; self.dnsName = dnsName
+        self.url = url; self.https = https; self.httpsError = httpsError; self.login = login
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? "off"
+        on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? false
+        hostname = try c.decodeIfPresent(String.self, forKey: .hostname)
+        authUrl = try c.decodeIfPresent(String.self, forKey: .authUrl)
+        dnsName = try c.decodeIfPresent(String.self, forKey: .dnsName)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        https = try c.decodeIfPresent(String.self, forKey: .https) ?? "off"
+        httpsError = try c.decodeIfPresent(String.self, forKey: .httpsError)
+        login = try c.decodeIfPresent(String.self, forKey: .login)
+    }
+}
+
+enum TailnetAction: String { case on, off, logout }
+
 struct DeviceReach: Decodable, Equatable {
     /// `missing` | `not-running` | `logged-out` | `stopped` | `running`.
     var tailscale: String = "missing"
