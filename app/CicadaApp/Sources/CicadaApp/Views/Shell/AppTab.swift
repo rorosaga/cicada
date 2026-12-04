@@ -106,13 +106,21 @@ enum PageSwitches {
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
     /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it.
     static let inboxOnRail = false
+    /// Owner 2026-12-03: "also id hide the chats page for now, i dont want it loading in the app right now, maybe keep
+    /// the code but lets not use it". Off: no rail cell, no ⌘K row, and a stored selection or hand-off lands on Home
+    /// (`AppTab.landing`), so `ChatsPage` is never built and `GET /chats` is never asked. Capture is untouched; Delete
+    /// stays on Sleep's queue. `true` brings the page back; nothing else changes.
+    static let chatsPage = false
 }
 
 extension AppTab {
     /// The rail's cells and ⌘K's "Go to" rows, in `allCases` order — so a hidden page leaves its ⌘ digit unused
     /// rather than moving another page's (DR-22).
-    static func shown(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage) -> [AppTab] {
-        allCases.filter { $0.onRail && $0.landing(tracesPage: tracesPage, projectsPage: projectsPage) == $0 }
+    static func shown(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage,
+                      chatsPage: Bool = PageSwitches.chatsPage) -> [AppTab] {
+        allCases.filter {
+            $0.onRail && $0.landing(tracesPage: tracesPage, projectsPage: projectsPage, chatsPage: chatsPage) == $0
+        }
     }
 
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail: its questions live on Home and on each page, and the
@@ -125,11 +133,14 @@ extension AppTab {
     var railCell: AppTab { onRail ? self : .home }
 
     /// Where a selection of this page lands: itself, or — for a hidden page — the page that holds its content now
-    /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is).
-    func landing(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage) -> AppTab {
+    /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is; Chats → Home, since
+    /// nothing else holds its list).
+    func landing(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage,
+                 chatsPage: Bool = PageSwitches.chatsPage) -> AppTab {
         switch self {
         case .projects where !projectsPage: .clusters
         case .traces where !tracesPage: .sources
+        case .chats where !chatsPage: .home
         default: self
         }
     }

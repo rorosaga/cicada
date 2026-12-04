@@ -658,7 +658,9 @@ struct ContentView: View {
         case .inbox:
             InboxPage()
         case .chats:
-            ChatsPage()
+            // Hidden (owner 2026-12-03, `PageSwitches.chatsPage`): `landing` already sends the selection Home; this
+            // keeps the page, and its list fetch, from ever being built for the one frame before that lands.
+            if PageSwitches.chatsPage { ChatsPage() }
         case .sources:
             // An entity chip on a source page's conversation row navigates the
             // same way an Ask citation does (G123): land on the node, then

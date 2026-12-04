@@ -3283,6 +3283,8 @@ the start or end of a longer name — "Claude" is not named by "Claude Code"; in
   The Reader's header for a watch record and each `media` turn's fidelity are built from the episode's `watch` block.
   Every string is in `Copy+Videos.swift`, and `VideoCopyNeutralityTests` fails on a provider or model name.
 
+**The Chats page is hidden (owner 2026-12-03, verbatim: *"also id hide the chats page for now, i dont want it loading in the app right now, maybe keep the code but lets not use it"*).** `PageSwitches.chatsPage` is off: the rail and ⌘K draw no Chats row, and a stored selection or any hand-off lands on Home (`AppTab.landing`). `ContentView` builds `ChatsPage` only behind the switch, so `ChatsModel` and its `GET /chats` never run. Capture is unaffected: the hooks, the relayed turns and the chat readers keep recording, and Delete stays on Sleep's queue. The page's code and tests stay; setting the switch to `true` brings it back (`ChatsPageHiddenTests`).
+
 **Hidden (owner 2026-10-26) until the G222 redesign.** `PageSwitches.projectsPage` is off: the rail draws no Projects
 cell (⌘8 opens nothing; no other digit moved), ⌘K has no *Go to Projects* and a project's row opens its page on the
 graph, the tour skips its Projects stop (`TourStop.shown`), `routeToProject` / `routeToBacklogItem` open the project's
