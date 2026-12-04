@@ -118,10 +118,30 @@ def _group(memory_path: Path) -> dict[str, dict]:
     304 (2026-11-09). Callers read the groups and never change them."""
     if not (memory_path / "episodes").exists():
         return {}
-    return bank_index.derived_over(memory_path, ("episodes", "entities"), "conversation_groups", _build_groups)
+
+    def build(episode_files, entity_files):
+        # Speed 2026-12-04: the pages' half of the join is kept over `entities/` alone, so a captured turn (which
+        # moves only `episodes/`) no longer re-parses every page's claims: 1.3 of 1.7 s of each `_state.md` rebuild on
+        # an 8,800-file bank, once per turn while a conversation runs. Read here, after this build's own listing, so
+        # it is never older than the generations the groups are kept under.
+        links = bank_index.derived(memory_path, "entities", "conversation_links", _entity_links)
+        return _build_groups(episode_files, entity_files, links=links)
+
+    return bank_index.derived_over(memory_path, ("episodes", "entities"), "conversation_groups", build)
 
 
-def _build_groups(episode_files, entity_files) -> dict[str, dict]:
+def _entity_links(entity_files) -> list[tuple[str, tuple, frozenset[str]]]:
+    """Each page's ``(id, source_episodes, every session its claims were written in)``: what ties a page to a
+    conversation, read once per state of ``entities/``."""
+    out = []
+    for f in entity_files:
+        fm = f.frontmatter
+        sessions = frozenset(sid for claim in parse_claims(f.body()) for sid in claim.all_session_ids())
+        out.append((str(fm.get("id") or f.stem), tuple(fm.get("source_episodes", []) or []), sessions))
+    return out
+
+
+def _build_groups(episode_files, entity_files, *, links=None) -> dict[str, dict]:
     groups: dict[str, dict] = {}
     episode_conversation: dict[str, str] = {}
 
@@ -147,11 +167,9 @@ def _build_groups(episode_files, entity_files) -> dict[str, dict]:
         )
         group["episodes"].append((str(fm.get("timestamp") or ""), episode_id, fm))
 
-    for f in entity_files:
-        fm = f.frontmatter
-        entity_id = str(fm.get("id") or f.stem)
+    for entity_id, source_episodes, claim_sessions in (links if links is not None else _entity_links(entity_files)):
         entity_conversations: set[str] = set()
-        for ep_id in fm.get("source_episodes", []) or []:
+        for ep_id in source_episodes:
             conversation_id = episode_conversation.get(ep_id)
             if conversation_id:
                 entity_conversations.add(conversation_id)
@@ -164,15 +182,14 @@ def _build_groups(episode_files, entity_files) -> dict[str, dict]:
         # it here, but only to a conversation that already has an episode
         # group (never manufacture a phantom conversation row from a claim
         # alone).
-        for claim in parse_claims(f.body()):
-            # PR #20 round-2 review fix: a claim reinforced by a LATER
-            # conversation restating the same fact carries every writing
-            # session in `session_ids` (claim_reconciler._reinforce), not
-            # just the first writer's scalar `session_id` — credit all of
-            # them, via Claim.all_session_ids()'s back-compat merge.
-            for sid in claim.all_session_ids():
-                if sid in groups:
-                    entity_conversations.add(sid)
+        # PR #20 round-2 review fix: a claim reinforced by a LATER
+        # conversation restating the same fact carries every writing
+        # session in `session_ids` (claim_reconciler._reinforce), not
+        # just the first writer's scalar `session_id` — credit all of
+        # them, via Claim.all_session_ids()'s back-compat merge.
+        for sid in claim_sessions:
+            if sid in groups:
+                entity_conversations.add(sid)
         for conversation_id in entity_conversations:
             groups[conversation_id]["entity_ids"].add(entity_id)
 

@@ -3240,7 +3240,10 @@ page and conversation headers first, alone, and only then starts the search mode
 Process-local, disposable, never a second source of truth: `GET /entities/{id}/claims` and `/provenance` keep the
 last answer per page, valid while `entities/` and `episodes/` (and, for provenance, the git head and the day) stand —
 the same stamp the provenance ETag already used; `session_stats._group` (conversation groups) is kept by
-`bank_index.derived_over` per state of `episodes/` + `entities/`; `git_service.head_memo` keeps a whole-history
+`bank_index.derived_over` per state of `episodes/` + `entities/`, and its pages' half (each page's source episodes and
+the sessions its claims were written in, `session_stats._entity_links`) per state of `entities/` alone, so a captured
+turn regroups without parsing any page's claims (2026-12-04: a `_state.md` rebuild under capture churn 1.7 → 0.5 s,
+`/state` 1.5–3.4 → 0.5–0.9 s on an 8,800-file bank); `git_service.head_memo` keeps a whole-history
 `git log` walk per git head (`top_written_entities`, `consumption_stats._commit_days`); `telemetry.read_events`
 parses each ledger once and then only the bytes appended (a shorter file or changed first bytes re-reads it from the
 top; a line still being written waits for its newline); `state_dictionary.refresh` lists each folder once
