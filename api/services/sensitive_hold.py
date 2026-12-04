@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,6 +62,22 @@ def forget() -> None:
         _banks.clear()
     with _holding_lock:
         _holding.clear()
+
+
+def _entries_of(bank: str) -> dict[str, tuple]:
+    """For `header_snapshot`: each conversation's stamp and the offsets and kinds of its hits, never a value."""
+    with _lock:
+        return {name: (e.stamp, e.held, e.left) for name, e in (_banks.get(bank) or {}).items()}
+
+
+def _seed_entries(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: `on_record` reads a conversation again when its stamp moved."""
+    with _lock:
+        entries = _banks.setdefault(bank, {})
+        for name, row in data.items():
+            if isinstance(name, str) and isinstance(row, tuple) and len(row) == 3:
+                stamp, held, left = row
+                entries.setdefault(name, _Entry(tuple(stamp), tuple(held), tuple(left)))
 
 
 def _read(f) -> _Entry:
@@ -231,3 +248,15 @@ def hold_texts(texts, memory_path):
     an index finds does not change with how a line happens to read. A text this cannot read goes as a mark alone."""
     marks, left = _known(memory_path)
     return [_read_or_close(t, marks, left, by_itself=False) for t in texts] if marks else texts
+
+
+def _keep_across_restarts() -> None:
+    """Speed 2026-12-04: a restart read every conversation again before the first engine call. Kept in
+    `header_snapshot`, only while this module and the finders it uses are the code that made it."""
+    from api.services import header_snapshot, sensitive_flags, sensitive_text
+
+    header_snapshot.keep("sensitive_hold.entries", _entries_of, _seed_entries,
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_flags, sensitive_text, authorship))
+
+
+_keep_across_restarts()

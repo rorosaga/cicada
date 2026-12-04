@@ -24,6 +24,7 @@ from __future__ import annotations
 import bisect
 import json
 import os
+import sys
 import re
 import threading
 from collections import Counter, OrderedDict
@@ -39,7 +40,8 @@ from api.models.schemas import (
     TimelineFact, TimelineItem, TimelineParticipant, TimelineQuote, TimelineWindow,
 )
 from api.services import (
-    bank_index, claim_expiry, entity_body, episode_time, evidence, inbox_context, project_birth, project_ownership,
+    bank_index, claim_expiry, entity_body, episode_time, evidence, header_snapshot, inbox_context, project_birth,
+    project_ownership,
     project_sections, project_state, search_index, session_stats, turn_authorship, when,
 )
 from api.services.claim_reconciler import is_human
@@ -168,6 +170,26 @@ def _turn_times(f: bank_index.IndexedFile, text: Callable[[], str | None]) -> _T
                 _TURN_TIMES.clear()
             _TURN_TIMES[key] = (f.mtime_ns, f.size, value)
     return value
+
+
+def _turn_times_of(bank: str) -> dict[str, tuple]:
+    prefix = bank.rstrip(os.sep) + os.sep
+    with _CLAIMS_LOCK:
+        return {k: v for k, v in _TURN_TIMES.items() if k.startswith(prefix)}
+
+
+def _seed_turn_times(bank: str, data: dict) -> None:
+    """Back from `header_snapshot` after a restart. Safe as it stands: `_turn_times` uses an entry only at its stamp."""
+    prefix = bank.rstrip(os.sep) + os.sep
+    with _CLAIMS_LOCK:
+        for k, v in data.items():
+            if isinstance(k, str) and k.startswith(prefix) and isinstance(v, tuple) and len(v) == 3:
+                _TURN_TIMES.setdefault(k, v)
+
+
+# Speed 2026-12-04: kept across a restart (times and offsets only, never text).
+header_snapshot.keep("project_timeline.turn_times", _turn_times_of, _seed_turn_times,
+                     header_snapshot.code_mark(sys.modules[__name__], evidence))
 
 
 def _turn_ts(times: _TurnTimes | None, start: int) -> str | None:

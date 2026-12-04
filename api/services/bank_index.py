@@ -20,7 +20,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import markdown_parser
+from api.services import header_snapshot, markdown_parser
 from api.services.fresh_flight import FreshFlight
 
 parse_count = 0
@@ -264,6 +264,7 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
     # file itself: 22 s to the first `/status` and 45 s to `/graph` on a 9,000-page memory, ~10 s of work alone.
     # The ones that wait find the cache filled and parse nothing.
     guard = _parse_guard(key) if len(to_parse) > _PARSE_GUARD_MIN else contextlib.nullcontext()
+    cold = len(to_parse) > _PARSE_GUARD_MIN
     with guard:
         if len(to_parse) > _PARSE_GUARD_MIN:
             with _lock:
@@ -273,7 +274,10 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         for name, mtime_ns, size in to_parse:
             path = directory / name
             try:
-                fm, has_turns = markdown_parser.header(path)
+                # Speed 2026-12-04: a header the last run parsed at this very stamp is not parsed again
+                # (`header_snapshot`; a restart re-parsed ~21,000 headers, 17 s, on the owner's memory).
+                kept = header_snapshot.take(memory_path, subdir, name, mtime_ns, size) if cold else None
+                fm, has_turns = kept if kept is not None else markdown_parser.header(path)
             except Exception as exc:  # malformed file: skip, never crash a caller
                 logger.warning(f"bank_index: skipping malformed {path}: {exc}")
                 with _lock:
@@ -317,6 +321,24 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         if exact and gen == mine:
             _LISTED[key] = (current, gen)
         return entries, gen
+
+
+def snapshot(memory_path: Path) -> tuple[tuple, dict[str, dict[str, tuple]]]:
+    """For ``header_snapshot``: the bank's folder generations and ``{subdir: {name: (mtime_ns, size, frontmatter,
+    has_turns)}}``. The frontmatter dicts are the cache's own (shared, never mutated by a reader)."""
+    bank = str(memory_path)
+    with _lock:
+        keys = sorted(k for k in _cache if k[0] == bank)
+        gens = tuple((k[1], _GEN.get(k)) for k in keys)
+        entries = {k[1]: {n: (f.mtime_ns, f.size, f.frontmatter, f.has_turns) for n, f in _cache[k].items()}
+                   for k in keys}
+    return gens, entries
+
+
+def banks() -> list[str]:
+    """Every bank this process has cached headers for."""
+    with _lock:
+        return sorted({k[0] for k in _cache})
 
 
 def derived(memory_path: Path, subdir: str, name: str, build):

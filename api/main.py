@@ -432,12 +432,19 @@ async def lifespan(app: FastAPI):
 
     loop_watchdog.start()
 
+    # Speed 2026-12-04: the parsed page headers are kept across a restart (`header_snapshot`).
+    from api.services import header_snapshot
+
+    header_snapshot.start_saver()
+
     gc_tuning.freeze_after_start()
 
     try:
         yield
     finally:
         loop_watchdog.stop()
+        header_snapshot.stop_saver()
+        await asyncio.to_thread(header_snapshot.save_all)
         await asyncio.to_thread(local_spool.stop)
         home_move.stop_peer_watch()
         replica_guard.thaw()
