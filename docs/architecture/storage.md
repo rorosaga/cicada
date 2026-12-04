@@ -134,7 +134,12 @@ media type and door with enough saves became a hub. `id_utils.provenance_tags` n
 the page holds. `write_media_entity` no longer writes list tags; media-type and origin tags stay on the page (readers
 filter by them), but the hub tier (`hub_builder._topic_tags`) gathers no page by any provenance tag, so a bank's list
 and provenance hubs go at its next Sleep. A tag the person or Sleep wrote for meaning — any tag on a non-media page,
-any other tag on a media one — still makes its hub. An existing bank is repaired by `python -m
+any other tag on a media one — still makes its hub. **One topic is one hub (owner 2026-12-04, "clean these up"):**
+`hub_builder.tag_keys` folds a tag's spellings into one key (`Python` and `python`; `agents` into `agent` only when
+`agent` is a tag too, so `robotics` alone is never cut short), named as its pages spell it most (`topic_title`: `AI`,
+`Open source`); a tag that repeats a type hub (`tool`, `company`, `contact`… `TYPE_WORDS`) or says how a page arrived
+(`bookmark`, `saved`… `NOT_TOPICS`) on any page makes none. The retired files go at the next Sleep through the tier's
+own stale-file pass. An existing bank is repaired by `python -m
 api.scripts.repair_list_hubs --bank <path>` (dry run: counts only — pages to untag, tag hubs on disk, and those the
 regenerated tier drops by kind, `list_hubs`, `provenance_hubs`, `other_hubs`, or adds, `hubs_to_add`; `--apply`:
 strips only list tags, never `folder:`, `collections:`, the body or claims, regenerates the hub tier through
