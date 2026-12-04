@@ -38,9 +38,16 @@ struct SettingsDemoTourGroup: View {
             .disabled(busy)
         } label: {
             HStack(spacing: CicadaTheme.spacingMD) {
-                Text(Copy.Demo.settingsGroup)
-                    .font(CicadaTheme.font(size: 15, weight: .medium))
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(Copy.Demo.settingsGroup)
+                        .font(CicadaTheme.font(size: 15, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                    // Settings polish (2026-12-04): the row read as a value with no label; its line names the menu.
+                    Text(inDemo ? Copy.Demo.settingsGroupDetailInDemo : Copy.Demo.settingsGroupDetail)
+                        .font(CicadaTheme.captionFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: CicadaTheme.scaled(16))
                 Image(systemName: "chevron.up.chevron.down")
                     .font(CicadaTheme.font(size: 12, weight: .semibold))

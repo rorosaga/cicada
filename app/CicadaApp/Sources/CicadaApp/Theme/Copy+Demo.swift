@@ -20,6 +20,9 @@ extension Copy {
 
         // Settings → General.
         static let settingsGroup = "Getting started"
+        /// Settings polish (2026-12-04): the row says what its menu holds, so the demo memory is findable from it.
+        static let settingsGroupDetail = "Run setup again, the checklist, the tour, or the demo memory."
+        static let settingsGroupDetailInDemo = "You're in the demo memory. Setup, the checklist, the tour, or back to yours."
         static let demoTitle = "Demo memory"
         static let demoDetail = "Made-up memories with pictures, a video and a project, to try things safely. "
             + "Your own memory stays exactly as it is."

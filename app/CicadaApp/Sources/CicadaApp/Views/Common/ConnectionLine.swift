@@ -31,7 +31,7 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
                     if statusBelowName, let status {
                         StatusDot(word: status.word, on: status.on)
                     } else if let detail, !detail.isEmpty {
-                        Text(detail)
+                        Text(CodeSpans.attributed(detail))
                             .font(CicadaTheme.captionFont.monospacedDigit())
                             .foregroundStyle(CicadaTheme.textTertiary)
                             .lineLimit(detailLines)
@@ -85,4 +85,31 @@ final class ProviderDirectory {
 
     /// `/providers` names the local engine `ollama`; `/connections` calls it `ollama-local`.
     nonisolated static func connectionId(_ id: String) -> String { id == "ollama" ? "ollama-local" : id }
+}
+
+/// Settings polish (onboarding UX review, 2026-12-03) — a backend line names a command in backticks ("Run `grok login`."),
+/// the CLI's and the agents' markdown. The app draws each matched pair as code (SF Mono, `inlinePresentationIntent
+/// .code`) and never shows a backtick; an unmatched one stays as typed. Only backticks: a stray `*` or `_` in a line is
+/// never read as emphasis.
+enum CodeSpans {
+    static func attributed(_ text: String) -> AttributedString {
+        let parts = text.components(separatedBy: "`")
+        guard parts.count >= 3 else { return AttributedString(text) }
+        var out = AttributedString()
+        for (index, part) in parts.enumerated() {
+            let isCode = index % 2 == 1
+            // An odd number of backticks leaves the last opener unpaired: keep it and its tail as typed.
+            if isCode && index == parts.count - 1 {
+                out += AttributedString("`" + part)
+                continue
+            }
+            var run = AttributedString(part)
+            if isCode { run.inlinePresentationIntent = .code }
+            out += run
+        }
+        return out
+    }
+
+    /// The words alone, for VoiceOver and tests.
+    static func plain(_ text: String) -> String { String(attributed(text).characters) }
 }
