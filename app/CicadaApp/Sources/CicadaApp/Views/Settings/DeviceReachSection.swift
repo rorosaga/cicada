@@ -20,6 +20,16 @@ struct DeviceReachSection: View {
     /// When the backend has no reach route (an older one), the section draws nothing.
     @State private var unavailable = false
 
+    private func checkAgain(flush: Bool) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            TextButton(title: checking ? Copy.DevicesPage.Reach.checking : Copy.DevicesPage.Reach.check,
+                       inline: true, flushLeading: flush) { Task { await load() } }
+                .disabled(checking)
+                .accessibilityIdentifier("devices.reach.check")
+            if checking { ProgressView().controlSize(.small) }
+        }
+    }
+
     var body: some View {
         if !unavailable {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
@@ -38,6 +48,7 @@ struct DeviceReachSection: View {
                     if let action = DeviceReachText.action(reach) {
                         // Owner 2026-10-29, "Yes, one click": the command above (or, to stop, the one the dialog
                         // names) is exactly what runs — the backend builds it, the app sends only the action.
+                        // Settings polish (2026-12-04): Check again sits on the same row, so the two share one edge.
                         HStack(spacing: CicadaTheme.spacingSM) {
                             if action == .serve {
                                 NeutralButton(title: Copy.DevicesPage.Reach.runIt, size: .compact) {
@@ -51,6 +62,7 @@ struct DeviceReachSection: View {
                                     .accessibilityIdentifier("devices.reach.stop")
                             }
                             if running { ProgressView().controlSize(.small) }
+                            checkAgain(flush: false)
                         }
                     }
                     if let outcome {
@@ -71,12 +83,9 @@ struct DeviceReachSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                HStack(spacing: CicadaTheme.spacingSM) {
-                    TextButton(title: checking ? Copy.DevicesPage.Reach.checking : Copy.DevicesPage.Reach.check,
-                               inline: true) { Task { await load() } }
-                        .disabled(checking)
-                        .accessibilityIdentifier("devices.reach.check")
-                    if checking { ProgressView().controlSize(.small) }
+                if reach.flatMap(DeviceReachText.action) == nil {
+                    // Alone, its words line up with the captions' edge rather than sitting a hover-inset in.
+                    checkAgain(flush: true)
                 }
             }
             .padding(CicadaTheme.spacingMD)
