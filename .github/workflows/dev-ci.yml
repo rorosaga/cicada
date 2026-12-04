@@ -55,7 +55,7 @@ jobs:
           cache-dependency-path: tailnet/go.sum
 
       - name: Vet and test the node
-        run: cd tailnet && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./...
+        run: cd tailnet && T="$(cat build-tags)" && CGO_ENABLED=0 go vet -tags "$T" ./... && CGO_ENABLED=0 go test -tags "$T" -count=1 ./...
 
   # The whole backend suite, split so no shard takes long: under 9 minutes, about what a PR waits for swift-lint. A bug
   # two merges make together shows on the second PR or on the push to dev. The default run leaves out the `bench` budgets.

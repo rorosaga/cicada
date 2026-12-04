@@ -3375,12 +3375,19 @@ A whole row moves to DONE only after its remaining implementation and required a
     keeps f exactly. **g3 — Admission by tailnet identity, the token on top.** The node serves the backend's HTTP API
     on its HTTPS name (forwarded to loopback, the shape of the person's own `tailscale serve`; the backend still binds
     127.0.0.1) and the door's port, and admits only untagged devices of the Tailscale user who signed it in (a WhoIs on
-    every connection, before a byte reaches the backend); every request still carries its device token. The node never
+    every connection, before a byte reaches the backend); every request still carries its device token. **Its one OS
+    socket is WireGuard's UDP socket on every interface**, the stated exception to 51f's "never a wildcard": Tailscale's
+    code binds it so (the Tailscale app opens the same), it answers only packets sealed with the keys of the person's own
+    tailnet, and a narrower bind would send every byte through the relays; the peer API's host listener is compiled out,
+    so no TCP port opens on any interface. The node never
     funnels: the connector's public address stays ruling 59's, behind the person's own Tailscale app. **g4 — One QR
     scan.** The pairing QR stays `{v: 1, url, code}` (the url is the node's HTTPS name), read by the phone app's own
     scanner, never a deep link (ruling 32), drawn at error correction H with the pixel bookworm's head in its centre.
     **g5 — The accepted trade:** Tailscale's hosted coordination server sees node names, public keys and endpoints, and
-    its DERP relays carry traffic they cannot read (WireGuard, end to end); a person who wants neither runs Headscale
+    its DERP relays carry traffic they cannot read (WireGuard, end to end). **Not** accepted, so compiled out of the node
+    (`tailnet/build-tags`, a Go test fails a build without them) and switched off: Tailscale's log upload, router port
+    mapping (UPnP, NAT-PMP, PCP) and the peer API; a scratch tailnet in tests reaches nothing outside this computer
+    (measured 2026-12-04: 60 s of `lsof` on a signed-in node, only loopback). A person who wants neither runs Headscale
     and names it under Advanced (`https://` only). Free on Tailscale's Personal plan (tailscale.com/pricing, read
     2026-12-04: personal use, 6 users, unlimited user devices). **Built (2026-12-04):** the home's node
     (`tailnet/`, `tailnet_node`, `/devices/tailnet`, the QR's url); the Mac app's row, the phone's node and the copies

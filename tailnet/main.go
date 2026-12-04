@@ -58,7 +58,8 @@ type config struct {
 	scratchTLS bool   // a scratch tailnet only (a loopback control server): a self-signed certificate
 }
 
-// quiet is ruling 51g's line on what the node tells Tailscale: coordination and relays only. No log upload (Tailscale's
+// quiet is ruling 51g's line on what the node tells Tailscale: coordination and relays only. Log upload, the peer API
+// and router port mapping are compiled out (tailnet/build-tags); these switches hold even in a build without them. No log upload (Tailscale's
 // "no logs, no support" mode, which makes its log transport a no-op) and no port mapping on the person's router (UPnP,
 // NAT-PMP, PCP: ruling 51f's "away from home" item, behind its own switch, off). Set before the node starts.
 func quiet() {

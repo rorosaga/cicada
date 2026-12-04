@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"tailscale.com/envknob"
+	"tailscale.com/feature/buildfeatures"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
@@ -233,6 +234,14 @@ func TestAnotherUserIsClosedBeforeTheBackend(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		t.Fatalf("a device of another user got an answer: %q", body)
+	}
+}
+
+// The node is built with tailnet/build-tags; run the tests with them too (make test-tailnet, CI).
+func TestBuiltWithoutLogUploadPeerAPIOrPortMapping(t *testing.T) {
+	if buildfeatures.HasLogTail || buildfeatures.HasPeerAPIServer || buildfeatures.HasPortMapper {
+		t.Fatalf("built without tailnet/build-tags: log upload %v, peer API %v, port mapping %v",
+			buildfeatures.HasLogTail, buildfeatures.HasPeerAPIServer, buildfeatures.HasPortMapper)
 	}
 }
 

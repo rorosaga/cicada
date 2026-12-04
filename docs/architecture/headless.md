@@ -817,10 +817,21 @@ HTTPS is off for the tailnet).
 - **What it serves.** The backend's HTTP API on its HTTPS name (`:443`, Tailscale's certificate), bytes forwarded to
   `127.0.0.1:<port>`, the shape of the person's own `tailscale serve`: the backend still binds loopback and still asks
   every request for its token. And the door's port, forwarded to the loopback door (sealed frames, pairing keys).
-  Nothing else; it never funnels.
+  Nothing else; it never funnels. Its one OS socket is WireGuard's UDP socket, on every interface as Tailscale binds
+  it, answering only packets sealed with the person's tailnet's keys (the stated exception to the door's "never a
+  wildcard"; ruling 51g, g3). No TCP port opens on any interface.
+- **What it tells Tailscale.** Coordination (node name, keys, endpoints) and, without a direct path, relayed WireGuard
+  it cannot read. Log upload, the peer API and router port mapping are compiled out (`tailnet/build-tags`, which
+  `make tailnet`, `make test-tailnet`, CI and `build-backend.sh` all read; a Go test fails a build without them) and
+  switched off at start.
 - **Who it lets in.** Only untagged devices of the Tailscale user who signed it in, decided by a WhoIs on every
   connection before a byte reaches the backend: another user's device, a tagged device and a device shared in from
   another tailnet are closed. Tested on Tailscale's in-memory control server (`make test-tailnet`).
+- **A scratch tailnet, for development.** `tailnet/cmd/scratch-control` runs Tailscale's test control server and a relay
+  on loopback (no Tailscale account, no auth key; `POST /scratch/approve?url=<authUrl>` stands in for the person's
+  sign-in); `tailnet/cmd/scratch-device` joins it as a phone and pairs by a QR's payload. With
+  `CICADA_TAILNET_SCRATCH_TLS=1` and a loopback control server the node serves a self-signed certificate (refused for
+  any other control server), which is how verify-cicada drives the row end to end.
 - **Its name.** `cicada-mac` / `cicada-server` (`CICADA_TAILNET_HOSTNAME`), never the computer's own name: with HTTPS
   on, a node's name is published in the certificate logs.
 - **Its state.** `$CICADA_HOME/tailnet/` (0700, outside every bank): the node key, `on.json` (the switch, a control
