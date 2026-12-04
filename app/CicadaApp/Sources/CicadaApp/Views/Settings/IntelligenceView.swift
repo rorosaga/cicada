@@ -241,7 +241,9 @@ struct OwnToolRow: View {
             } else if let command = Self.oneClickSignIn(tool) {
                 // Owner 2026-12-01 ("one click connect"): the tool's own sign-in, in a terminal, on one click — the
                 // tool signs the person in through its own page; Cicada never sees or holds the credential.
-                TextButton(title: Copy.Intelligence.signIn, inline: true) {
+                // Settings polish (2026-12-04): every Sign in is the same bordered compact button as a plan's and
+                // Add key; Sign out and Remove stay quiet text, so what adds and what takes away read differently.
+                NeutralButton(title: Copy.Intelligence.signIn, size: .compact) {
                     TerminalLauncher.launch(command: command, cwd: nil)
                 }
             }
