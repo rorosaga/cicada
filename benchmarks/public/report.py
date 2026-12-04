@@ -126,6 +126,32 @@ def summarize(run_dir: Path) -> dict:
                            "per_right": round(sum(spent) / right) if right else None,
                            "door_chars_p50": _quantile([a["door_chars"] for a in ans if "door_chars" in a], 0.5),
                            "door_chars_p95": _quantile([a["door_chars"] for a in ans if "door_chars" in a], 0.95)}
+        loops = [a for a in ans if "tool_calls" in a and not a.get("error")]
+        if loops:
+            # A loop path (agent_loop): how many tool calls it made, which, and what the plan call cost at list price.
+            per_q = [int(a["tool_calls"] or 0) for a in loops]
+            costs = [float(a["cost_usd"] or 0) for a in loops]
+            tools: dict[str, int] = defaultdict(int)
+            for a in loops:
+                for t in a.get("tools") or []:
+                    tools[t] += 1
+            block["loop"] = {"n": len(loops), "tool_calls_mean": round(sum(per_q) / len(per_q), 2),
+                             "tool_calls_p50": _quantile(per_q, 0.5), "tool_calls_max": max(per_q),
+                             "capped": sum(1 for a in loops if a.get("tool_calls_refused")),
+                             "no_call": sum(1 for c in per_q if c == 0), "tools": dict(sorted(tools.items())),
+                             "cost_usd": round(sum(costs), 4),
+                             "cost_usd_per_right": round(sum(costs) / right, 5) if right else None}
+        small = {k: [a[k] for a in ans if a.get(k) is not None] for k in ("rerank_ms", "pick_ms", "search_ms")}
+        if any(small.values()):
+            block["small_model_ms"] = {k: {"p50": _quantile(v, 0.5), "p95": _quantile(v, 0.95)} for k, v in small.items()
+                                       if v}
+        picks = [a for a in ans if "picks" in a]
+        if picks:
+            block["picker"] = {"n": len(picks), "quotes": sum(a["picks"] for a in picks),
+                               "quotes_exact": sum(a["picks_exact"] for a in picks),
+                               "abstained": sum(1 for a in picks if a.get("abstained")),
+                               "unparsed": sum(1 for a in picks if a.get("unparsed")),
+                               "answer_turn_quoted": sum(1 for a in picks if a.get("picked_turns"))}
         secs = sorted(a["seconds"] for a in ans if a.get("seconds") is not None)
         block["answer_seconds_p50"] = secs[len(secs) // 2] if secs else None
         block["answer_seconds_p95"] = secs[min(len(secs) - 1, int(0.95 * len(secs)))] if secs else None
@@ -283,6 +309,17 @@ def render(s: dict) -> str:
                          f"per right answer {cost['per_right'] or 0:,}"
                          + (f" · door chars p50 {cost['door_chars_p50']:,} p95 {cost['door_chars_p95']:,}"
                             if cost.get("door_chars_p50") is not None else ""))
+        lp = b.get("loop")
+        if lp:
+            lines.append(f"    loop: tool calls mean {lp['tool_calls_mean']} p50 {lp['tool_calls_p50']} max "
+                         f"{lp['tool_calls_max']} · capped {lp['capped']} · none {lp['no_call']} · list price "
+                         f"${lp['cost_usd']} (${lp['cost_usd_per_right']} per right) · {lp['tools']}")
+        if b.get("small_model_ms"):
+            lines.append("    ms: " + " · ".join(f"{k} p50 {v['p50']} p95 {v['p95']}" for k, v in b["small_model_ms"].items()))
+        pk = b.get("picker")
+        if pk:
+            lines.append(f"    picker: {pk['quotes_exact']}/{pk['quotes']} quotes verbatim · abstained {pk['abstained']} · "
+                         f"unparsed {pk['unparsed']} · an answer turn quoted on {pk['answer_turn_quoted']}/{pk['n']}")
         rv = b.get("retrieval")
         if rv and rv.get("n"):
             lines.append(f"    answer turn in the prompt: {rv['answer_turn_shown']}/{rv['answer_turn_marked']} "
