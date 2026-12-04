@@ -30,7 +30,7 @@ list is what a reviewer checks:
 6. **The orchestrator verifies again** before merging: `make test-crucial` and the touched files, by hand, with the
    real numbers quoted in the PR. The full suites run once before each release.
 7. **Docs move with the code.** The area's doc in `docs/architecture/` for how a subsystem works (updated in the
-   same PR that makes it wrong), `CLAUDE.md` only when a *rail* changes — one or two lines pointing at the doc; it is
+   same PR that makes it wrong), `docs/architecture/rails.md` only when a *rail* changes — one or two lines pointing at the doc; it is
    loaded into every session and `test_claude_md_size.py` fails above 60,000 characters (2026-10-01: it had grown to
    203,000 by carrying every feature's detail) — the `G` row marked shipped with what stays open, `TODO.md` for state.
    A stale handoff is worse than none, because it is trusted.
@@ -93,7 +93,7 @@ test by test). So the work runs in tiers, plus the benchmarks:
   run Sleep end to end, which any change inside `sleep_cycle` can break. Its blind spot is a test that drives a
   subprocess (`_stdio_server`, a hook, a second backend): CI's crucial tier on the PR and the whole suite on the push to
   `dev` still catch those. Never the whole backend suite, never `swift test` unfiltered. One run at a time.
-- **Daily / before a PR:** `make test-crucial` — the tests that guard CLAUDE.md's rails, ~20 s of tests in all.
+- **Daily / before a PR:** `make test-crucial` — the tests that guard the rails (`docs/architecture/rails.md`), ~20 s of tests in all.
   The lists are `api/tests/crucial.txt` (the `crucial` pytest marker is put on what it names, so `pytest -m crucial`
   selects the same set) and `app/CicadaApp/Tests/crucial-tests.txt` (joined into one `--filter` regex), each grouped
   by the rail a test guards. `test_crucial_tier.py` fails when a line names a test that no longer exists, and pins the
@@ -121,7 +121,7 @@ tests call `build`). An expensive fixture bank is built once per module and copi
 `_template`). A fake HTTP server polls at 10 ms (`serve_forever(poll_interval=0.01)`): the default 0.5 s is paid on
 every `shutdown()`. Checks that mirror each other across connectors, registries or writers are one parametrized test.
 
-**Joining the tier.** A test joins when it is the strongest guard of a rail CLAUDE.md states and no listed test already
+**Joining the tier.** A test joins when it is the strongest guard of a rail `rails.md` states and no listed test already
 guards it — one strong test per rail, not a file's worth. A new rail adds its line in the same PR. A test leaves only
 with the rail. Speed is a tiebreak, never the reason.
 

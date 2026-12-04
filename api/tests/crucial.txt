@@ -222,7 +222,7 @@ test_release_build.py::test_signing_is_inside_out_and_never_deep
 test_release_version_check.py::test_an_untagged_version_not_greater_than_the_latest_tag_fails_loudly
 test_fetch_embedding_model.py::test_the_release_build_and_the_checkout_share_one_copy_of_the_pins
 
-## CLAUDE.md stays under its size limit, every architecture doc exists, and every pointer it holds resolves
+## CLAUDE.md stays a short map under its limit, every architecture doc exists, and every pointer it and rails.md hold resolves
 test_claude_md_size.py
 test_claude_md_pointers.py
 

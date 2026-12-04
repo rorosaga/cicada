@@ -1,7 +1,7 @@
 # The companion app
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 The user-facing management layer for inspecting and curating the graph — it makes the system
