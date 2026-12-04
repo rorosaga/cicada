@@ -493,6 +493,18 @@ def _no_plan_override_env(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
+# The caller's routing switches (text audit 2026-12-04): an agent Cicada spawns runs with CICADA_CAPTURE and
+# CICADA_RECALL off, and a client machine sets CICADA_API_BASE; with them in the shell 209 tests failed for reasons
+# that had nothing to do with the change, and agents spent their runs proving it. A test that wants one sets it.
+CALLER_ROUTING_ENV = ("CICADA_API_BASE", "CICADA_CAPTURE", "CICADA_RECALL")
+
+
+@pytest.fixture(autouse=True)
+def _no_caller_routing_env(monkeypatch):
+    for key in CALLER_ROUTING_ENV:
+        monkeypatch.delenv(key, raising=False)
+
+
 _FAKE_CLI = r'''#!@PYTHON@
 """A stand-in vendor CLI for hermetic tests: it records what it was given
 and prints a recorded stream. It can never reach a vendor."""
