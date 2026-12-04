@@ -702,6 +702,13 @@ answers `{apps: {<app>: {on, at}}}` for every app ruling 96 lets the Mac app rea
 windows). While an app is off, `POST /capture/turn` refuses this Mac's turns under its harness (`window_off`, 400); a
 device's are its own computer's to allow.
 
+**The person's Delete (ruling 97; `episode_delete`).** `DELETE /chats/{id}` (every conversation under the row, and the
+row's own marks), `DELETE /sleep/episodes/{id}` (one conversation, from Sleep's waiting cards) and `DELETE
+/capture/mine/{id}` (a device's own capture only: any other is 404; the one `DELETE` a capture-only token may make,
+`auth.CAPTURE_ROUTE_PATTERNS`). Each answers `{id, deleted, read, unread, committed}`, counts only; 404 for no such
+row, 409 while Sleep holds the pages or when the older version could not be committed (then nothing changed). Demo
+banks refuse. A deleted episode is gone from `GET /chats`, every queue and `GET /capture/mine/{id}`.
+
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1

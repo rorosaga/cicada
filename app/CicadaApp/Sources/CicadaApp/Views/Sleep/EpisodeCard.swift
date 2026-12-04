@@ -201,7 +201,12 @@ struct EpisodeCard: View {
     @Environment(Store.self) private var store: Store?
     @Environment(ProvenanceRouter.self) private var reader: ProvenanceRouter?
     @Environment(\.episodeMachineName) private var machineName
+    @Environment(SleepViewModel.self) private var sleepVM: SleepViewModel?
     @State private var hovering = false
+    /// Ruling 97: the one confirm before a waiting conversation is deleted.
+    @State private var confirmingDelete = false
+    /// Ruling 97: only what still waits is deleted here; a read one is deleted from Chats.
+    private var deletable: Bool { showsState && !item.processed }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One Sleep already read is faded until the pointer is on it; a kept save never is.
@@ -259,6 +264,16 @@ struct EpisodeCard: View {
                 Button(label) { openOriginal(opens) }
             }
             Button(Copy.SleepDetailsWords.copyAction(kind), action: copy)
+            if deletable {
+                Divider()
+                Button(Copy.SleepDetailsWords.delete, role: .destructive) { confirmingDelete = true }
+            }
+        }
+        .confirmationDialog(Copy.SleepDetailsWords.deleteTitle, isPresented: $confirmingDelete) {
+            Button(Copy.SleepDetailsWords.deleteConfirm, role: .destructive) { deleteWaiting() }
+            Button(Copy.ChatList.cancel, role: .cancel) {}
+        } message: {
+            Text(Copy.SleepDetailsWords.deleteMessage)
         }
         .accessibilityLabel(EpisodeRowText.cardLabel(item, target: target, showsState: showsState,
                                                      machine: machineName(item)))
@@ -328,6 +343,14 @@ struct EpisodeCard: View {
     }
 
     /// The person caused it, so the words are announced as well as shown.
+    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): its words leave the memory and it is never read.
+    private func deleteWaiting() {
+        guard let sleepVM else { return }
+        Task {
+            if await !sleepVM.deleteWaiting([item.id]) { store?.toast = Copy.SleepDetailsWords.deleteFailed }
+        }
+    }
+
     private func copy() {
         AppPasteboard.copy(EpisodeRowAction.copyValue(item))
         let message = Copy.SleepDetailsWords.copied(kind)

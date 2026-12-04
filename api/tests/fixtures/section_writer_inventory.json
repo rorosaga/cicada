@@ -515,6 +515,14 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/episode_delete.py": [
+    {
+      "function": "delete",
+      "method": "write",
+      "frontmatter": "emptied(fm, at=at, by=by)",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/episode_ids.py": [
     {
       "function": "create_episode",

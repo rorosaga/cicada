@@ -207,6 +207,8 @@ when a *rail* changes (an invariant, a ruling, a boundary), in one or two lines 
 - **Every writer scrubs, every source-keyed writer stages through one module** (`episode_scrub`, `episode_staging`:
   hash over the scrubbed body, edits in place with `processed: false` and a `revised` record Sleep reads as a revision
   (2026-11-03), deletions tombstoned, never unlinked).
+- **The person's Delete (ruling 97):** one confirm on a chat or waiting conversation: its words leave the bank (git keeps
+  the older version); unread is never read, read keeps what it taught (`episode_delete`).
 - **Meetings are conversations (G95):** a recorder's transcript (Hex's Markdown folder, any
   folder of transcripts) is an episode Sleep consolidates — one per meeting, its own date, through the folder stager;
   unlike a `media_files` recording. Only a line the recorder labels `You`/`Me` is the person's (52a); every other is
@@ -555,13 +557,12 @@ The binding decisions live in [`docs/goals/TODO.md`](docs/goals/TODO.md), each r
 |---|---|
 | Markdown over Neo4j | Same relational power at personal scale. Zero infrastructure. Portable. The LLM is the query engine. |
 | sqlite-vec over LEANN/FAISS | Stored (not recomputed) vectors give single-lookup latency with no cloud dependency; the index is derived and disposable. |
-| FTS5 beside sqlite-vec | Type-as-you-go needs words, not meanings: a derived lexical index answers a prefix without an embedding call, and finds aliases, claims and conversation text by what they say. |
 | Batch over real-time consolidation | Conversations don't end cleanly. Batch sees patterns across a full day. Clean evaluation. |
 | Entity promotion over upfront extraction | Avoids polluting the graph with noise from single mentions. |
 | Temporal decay as an active signal | Absence of mention is informative. No other system does this. |
 | Clarification queue over silent drops | Ask rather than guess or discard. Prevents cascading hallucination. **Dated exception: ruling 29 (the Sleep rail above).** |
 | MCP-native + export fallback | MCP for real-time, export for ChatGPT/Claude. Source-agnostic pipeline. |
-| SwiftUI + FastAPI | Native macOS feel. Python backend for the LLM/ML ecosystem. |
+| SwiftUI + FastAPI | Native macOS feel; Python for the LLM/ML ecosystem. |
 | Filesystem as single source of truth | No separate database. The API reads/writes the same files as Sleep. |
 
 ## Installation & Setup

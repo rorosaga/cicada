@@ -50,7 +50,7 @@ from types import SimpleNamespace
 from loguru import logger
 
 from api.services import (
-    agent_catalog, continuity_sessions, demo_guard, episode_ids, evidence, markdown_parser, sensitive_flags,
+    agent_catalog, continuity_sessions, demo_guard, episode_delete, episode_ids, evidence, markdown_parser, sensitive_flags,
 )
 from api.services import transcript_capture as tc
 from api.services.transcript_extract import (
@@ -415,6 +415,9 @@ def capture_turns(
     with tc._lock, episode_ids.episode_lock(episodes_dir):
         existing = tc._find_session_episode(episodes_dir, harness, sid)
         stored = markdown_parser.parse(existing) if existing is not None else None
+        if stored is not None and episode_delete.is_deleted(stored.frontmatter):
+            tc._record(harness, sid, "unchanged", None, bank, None, event=hook_event)
+            return tc.CaptureResult("deleted", None, 0, 0, {})   # ruling 97: deleted, and later turns stay out
         if relay is not None and stored is not None and isinstance(stored.frontmatter.get(RELAY_KEY), dict) \
                 and stored.frontmatter[RELAY_KEY].get("upgraded_at"):
             return _after_import(memory_path, existing, stored, posted, relay, said_at=said_at)

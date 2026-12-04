@@ -256,6 +256,8 @@ extension Copy.Provenance {
     static let notInBank = "No longer in this bank"
     /// G104 slice 3 — a quiet note beside a citation whose source was removed from where it came from.
     static let sourceRemoved = "Removed from its source, kept as evidence"
+    /// Ruling 97: a chat the person deleted.
+    static let sourceDeleted = "Deleted, what it taught is kept"
     /// G244 (ruling 76) — a quiet note beside a citation whose words an agent edited in their source. The words stay
     /// their speaker's; this only names the editor. The model is left out when it was not known.
     static func correctedBy(_ harness: String, model: String? = nil) -> String {

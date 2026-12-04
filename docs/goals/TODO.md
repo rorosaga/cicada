@@ -20,6 +20,10 @@
 
 ## Current state and evidence
 
+- **2026-12-03 — ruling 97 recorded: the person deletes a conversation from Chats and from Sleep's waiting queue (Mac
+  and phone).** Its words leave the bank, git keeping the older version; unread, never read; read, what it taught stays
+  and says it was deleted (`episode_delete`).
+
 - **2026-12-03 — ruling 96 recorded: Cicada may read chat text by Accessibility in the AI chat apps only (G255, widens G221; `docs/chat-window-reader-ruling`).** The Claude app first, opt-in and read-only; the person's bubble is their own words (`capture: window`), a reply the assistant's. Step 1 proved the Claude app readable (counts only); the reader, the backend door and the Sources row follow in their own PRs. The ChatGPT app waits for one foreground open.
 - **2026-12-02 — ruling 95 recorded: a paired phone reads every page, read-only (G91, G212; `phone-capture-detail`).** `GET /capture/pages/{page}` (prose, beliefs, Where to check, related), `GET /capture/mine/{episode}` (the phone's own capture in detail: words, reason, state, what it taught) and `GET /capture/devices` (names, dots, last seen). Revoking the phone on the Mac ends its reading at the next request. The phone app's detail views read them (cicada-app `phone-ui`).
 - **2026-12-01 — The Writer's light tier is on (ruling 85a, owner 2026-12-01; G122; `feat/writer-light-tier`).** A page only saves touched is written by the engine's light model, composed as Stage 5 would and checked by code; an invalid answer, a failed check or an error has the main model write the page again (`writer_tier.Live`, in the run's own scope and spending line). Every other page is the main model's, as before. The run's detail says how its pages were written (`GET /sleep/runs/{id}` `writer`: light, main, redone and why; one line under the run's pages in the app). On by default; `CICADA_SLEEP_WRITER_LIGHT_TIER=false` turns it off for an operator. The shadow stays for a night armed while the tier is off.
@@ -4535,6 +4539,20 @@ A whole row moves to DONE only after its remaining implementation and required a
     launched in the background and is unproven until it is opened once in the foreground. **Revisit** when a vendor ships a
     hook that reaches the Mac for a plain chat (the plugin spike of 2026-12-03 found none), which would replace the reader
     for that app.
+97. **The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue (owner,
+    2026-12-03, via the coordinator, verbatim: "yes 100% also in sleep queue", approving the recommendation of the
+    ruling-96 work; G255).** **One confirm**, then the conversation's words leave the bank (`episode_delete`): the
+    episode keeps only who and when and a `deleted` record, its body and title gone. **Git keeps the older version**:
+    the files are committed as they are first (`sensitive_flags.keep_older`, as G235's Remove), history is never
+    rewritten. **Unread** (still waiting): it leaves every queue and is never read. **Read**: what Sleep taught from it
+    stays; no `revised` record is written, so ruling 75's cascade never withdraws it, and each citation says it was
+    deleted by the person (`source_spans.removed_at` / `deleted`), never "kept as evidence". The derived indexes forget
+    its words at once; a source that sends it again is skipped (`episode_staging.stage`) and a session that goes on is
+    not captured into it (`transcript_capture`, `turn_capture`: status `deleted`). **Where:** Chats' menu (every
+    conversation under the row, and the row's own marks), the Mac's Sleep waiting cards (`DELETE /sleep/episodes/{id}`),
+    and the phone's capture detail, which its Sleep tab opens (`DELETE /capture/mine/{id}`, the phone's own captures
+    only). **Revisit** if the person asks for a deleted conversation's later turns to be kept, or for history itself to
+    be rewritten.
 90. **Cicada picks its own "Where to check" links; nobody approves them (owner, 2026-12-01, via the coordinator; G61, G208;
    amends ruling 36 D5, ruling 29's `named_account` settle for links, and ruling 40's "a proposal in that review").** The
    owner, on a page showing "4 suggested links · Review" with *Use this / Not this* for each: "i dont see why cheat sheet links

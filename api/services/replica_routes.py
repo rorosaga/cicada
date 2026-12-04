@@ -348,6 +348,9 @@ ROUTES: dict[str, str] = {
     "POST /decisions/{item_id}/close": FORWARD,
     # G253: the person's marks on a chat live in the memory.
     "POST /chats/{chat_id}": FORWARD,
+    "DELETE /chats/{chat_id}": FORWARD,                  # ruling 97: the person's Delete, a bank write the home makes
+    "DELETE /sleep/episodes/{episode_id}": FORWARD,
+    "DELETE /capture/mine/{episode_id}": FORWARD,
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
     "POST /sources/chat-follow/{key}/stop": FORWARD,

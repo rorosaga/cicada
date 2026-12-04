@@ -258,6 +258,8 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
 #: (`GET /capture/pages/{page}`); that supersedes the capture-only line of ruling 38 / G212 for reads, never for
 #: writes. Revoking the phone ends it at once: every request checks the token against the store first.
 CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
+                          # Ruling 97: a phone deletes only what it sent (the route answers 404 for any other).
+                          ("DELETE", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
                           ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")))
 
 

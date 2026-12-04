@@ -938,6 +938,33 @@ def _own_words(body: str) -> str:
     return text if len(text) <= MINE_TEXT_MAX else text[: MINE_TEXT_MAX - 1].rstrip() + "…"
 
 
+@router.delete("/capture/mine/{episode_id}", dependencies=[Depends(refuse_capture_into_demo)])
+@write_admission.route(refuse=lambda: HTTPException(409, "Sleep is reading the memory; try again in a minute."))
+async def delete_my_capture(episode_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """Ruling 97 (owner 2026-12-03, "also in sleep queue"): the phone's Delete of a capture it sent, after one confirm.
+    Its words leave the bank (git keeps the older version); waiting, it is never read; read, what Sleep taught stays.
+    **Only the asking device's own capture**: any other answers 404, as in :func:`my_capture`. Counts only."""
+    from pathlib import Path
+
+    from api.services import bank_index, episode_delete
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to delete.")
+    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such capture")
+    memory_path = Path(settings.memory_path)
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    fm = dict(entry.frontmatter or {}) if entry is not None else {}
+    if not fm or fm.get("device") != device.id or fm.get("deleted"):
+        raise HTTPException(status_code=404, detail="No such capture")
+    try:
+        out = await asyncio.to_thread(episode_delete.delete, memory_path, [episode_id], by=f"device:{device.id}")
+    except episode_delete.DeleteRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"id": episode_id, **out}
+
+
 @router.get("/capture/mine/{episode_id}")
 async def my_capture(episode_id: str, request: Request, settings: Settings = Depends(get_settings)):
     """One capture the asking device sent, in detail, for the phone's own detail view (2026-12-02): what it is, its
@@ -959,7 +986,7 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
     def read() -> dict | None:
         entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
         fm = dict(entry.frontmatter or {}) if entry is not None else {}
-        if not fm or fm.get("device") != device.id:
+        if not fm or fm.get("device") != device.id or fm.get("deleted"):
             return None
         try:
             body = markdown_parser.parse(memory_path / "episodes" / f"{episode_id}.md", ledger=False).body or ""

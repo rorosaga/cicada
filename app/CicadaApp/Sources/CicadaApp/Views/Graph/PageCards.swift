@@ -117,7 +117,8 @@ struct ReferenceCard: View {
     private var line: AttributedString {
         var who = AttributedString(row.who)
         who.foregroundColor = CicadaTheme.textSecondary
-        var gone = AttributedString(row.removed ? " · \(Copy.Provenance.sourceRemoved)" : "")
+        var gone = AttributedString(row.deleted ? " · \(Copy.Provenance.sourceDeleted)"
+                                    : row.removed ? " · \(Copy.Provenance.sourceRemoved)" : "")
         gone.foregroundColor = CicadaTheme.textTertiary   // G104 slice 3: quiet, after the title, never in its place
         var edited = AttributedString(row.edited.map { " · \($0)" } ?? "")   // G244: the same quiet place
         edited.foregroundColor = CicadaTheme.textTertiary

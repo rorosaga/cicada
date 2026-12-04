@@ -87,3 +87,34 @@ async def mark_chat(chat_id: str, body: ShelfBody, settings: Settings = Depends(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"id": chat_id, "changed": changed}
+
+
+@router.delete("/chats/{chat_id}", dependencies=[Depends(refuse_capture_into_demo)])
+@write_admission.route(refuse=_busy)
+async def delete_chat(chat_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 97 (owner 2026-12-03): the person's Delete of a chat, after one confirm in the app. Every conversation
+    under the row loses its words (``episode_delete``): git keeps the older version; one Sleep has not read is never
+    read, and what Sleep taught from one it read stays, its citations saying it was deleted. Counts only."""
+    from api.services import episode_delete, git_service
+    from api.services.chat_follow import commit
+
+    memory_path = settings.memory_path
+    chat = chat_list.index(memory_path)["chats"].get(chat_id)
+    if chat is None:
+        raise HTTPException(404, "No such chat.")
+    stems = [stem for _t, stem, _fm, _p in chat["episodes"]]
+
+    def work() -> dict:
+        out = episode_delete.delete(memory_path, stems)
+        # The row's own marks go too: a title the person gave it is words of theirs about it.
+        if chat_shelf.set_marks(memory_path, chat_id, pinned=False, archived=False, title="", role=""):
+            commit(memory_path, git_service.build_commit_message(
+                "Chats marked", [f"{chat_shelf.FILE}: updated (trigger: {episode_delete.TRIGGER})"], authors=["user"]),
+                [chat_shelf.FILE])
+        return out
+
+    try:
+        out = await run_in_threadpool(work)
+    except episode_delete.DeleteRefused as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": chat_id, **out}

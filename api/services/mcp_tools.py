@@ -3667,10 +3667,13 @@ def _removed_sources_line(memory_path: Path, path: Path, page_text: str) -> str 
 
     try:
         removed: dict[str, str] = {}
+        by_person: set[str] = set()   # ruling 97: deleted by the person, its words gone
         for ep_id in dict.fromkeys(_EPISODE_MENTION.findall(page_text)):
             indexed = bank_index.file(memory_path, "episodes", f"{ep_id}.md")
             if indexed is not None and (day := source_spans.removed_at(indexed.frontmatter)):
                 removed[ep_id] = day
+                if source_spans.deleted(indexed.frontmatter):
+                    by_person.add(ep_id)
         if not removed:
             return None
         rows: list[tuple[str, set[str]]] = []
@@ -3684,7 +3687,8 @@ def _removed_sources_line(memory_path: Path, path: Path, page_text: str) -> str 
             return None
         ids = ", ".join(f"`{cid}`" for cid, _ in rows[:_REMOVED_LINE_IDS])
         more = f" and {len(rows) - _REMOVED_LINE_IDS:,} more" if len(rows) > _REMOVED_LINE_IDS else ""
-        gone = "; ".join(f"`{ep}`: {source_spans.removed_sentence(day)}" for ep, day in removed.items()
+        gone = "; ".join(f"`{ep}`: {source_spans.removed_sentence(day, deleted=ep in by_person)}"
+                         for ep, day in removed.items()
                          if any(ep in eps for _, eps in rows))
         return f"{len(rows):,} claim(s) cite a conversation removed from its source ({ids}{more}). {gone}"
     except Exception:  # noqa: BLE001 — a derived line never fails a page read
@@ -3770,8 +3774,9 @@ def sources(ctx: ToolContext, entity_id: str) -> str:
     parts = [f"**Sources for `{entity_id}`** ({len(eps)} episode(s)):"]
     for e in eps:
         # G104 slice 3: a conversation removed from its source is kept as evidence, and says so in the same words.
-        gone = source_spans.removed_at({"source_deleted_at": e.get("source_deleted_at")})
-        note = f"{source_spans.removed_sentence(gone)}\n" if gone else ""
+        marks = {"source_deleted_at": e.get("source_deleted_at"), "deleted": e.get("deleted")}
+        gone = source_spans.removed_at(marks)
+        note = f"{source_spans.removed_sentence(gone, deleted=source_spans.deleted(marks))}\n" if gone else ""
         parts.append(f"\n### episode {e['id']}\n{note}{(e.get('chunk') or '').strip()[:max_chars]}")
     return "\n".join(parts)
 
@@ -3828,7 +3833,7 @@ def _episode_read(ctx: ToolContext, episode_id: str) -> str | Reply:
     head = [f"**Conversation `{episode_id}`** · {day}" + (f" · {title}" if title else "")]
     head.append(f"With: {who}." if who else "With: nobody else is named on this record (the person's own capture).")
     if (gone := source_spans.removed_at(fm)):
-        head.append(source_spans.removed_sentence(gone))
+        head.append(source_spans.removed_sentence(gone, deleted=source_spans.deleted(fm)))
     if (st := history_index.save_state(fm)) in ("waiting", "no-words"):
         head.append(saved_words.head_line(st))   # ruling 80: what happens to it
     elif not fm.get("processed"):

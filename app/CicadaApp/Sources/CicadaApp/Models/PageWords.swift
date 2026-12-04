@@ -91,6 +91,8 @@ enum PageWords {
         let title: String?
         let when: String?
         let removed: Bool
+        /// Ruling 97: the person deleted it (its words are gone), as against a source that went.
+        var deleted = false
         /// G244: a quiet note when an agent edited the source (the quote is never changed).
         var edited: String? = nil
     }
@@ -107,7 +109,8 @@ enum PageWords {
             let key = [mark, who, title ?? "", when ?? ""].joined(separator: "\u{1F}")
             guard seen.insert(key).inserted else { continue }
             rows.append(ReferenceRow(id: key, markKey: mark, who: who, title: title, when: when,
-                                     removed: ref.sourceRemoved == true, edited: ref.editedBy?.note))
+                                     removed: ref.sourceRemoved == true, deleted: ref.sourceDeleted == true,
+                                     edited: ref.editedBy?.note))
         }
         return rows
     }

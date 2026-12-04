@@ -67,6 +67,8 @@ class _Ref:
     last: str | None = None
     #: G104 slice 3: how many of ``episodes`` were removed from their source (tombstoned, kept as evidence).
     removed: int = 0
+    #: Ruling 97: how many of those the person deleted (their words gone).
+    deleted: int = 0
     #: G244: the newest agent edit of a source file this reference holds (`source_spans.edited_by`), if any.
     edited_by: tuple | None = None   # (harness, model, at)
 
@@ -162,6 +164,7 @@ class _Sources:
             ref.episodes.append(doc_id)
             if source_spans.removed_at(fm) is not None:
                 ref.removed += 1
+                ref.deleted += source_spans.deleted(fm)
             if (editor := source_spans.edited_by(fm)) is not None and (ref.edited_by is None
                                                                        or (editor.at or "") > (ref.edited_by[2] or "")):
                 ref.edited_by = (editor.harness, editor.model, editor.at)
@@ -304,6 +307,8 @@ def _ref_dict(ref: _Ref) -> dict:
            "sourceKind": ref.source_kind}
     if ref.source_removed:
         out["sourceRemoved"] = True   # G104 slice 3: absent means "still there", as every older client reads it
+        if ref.deleted == len(ref.episodes):
+            out["sourceDeleted"] = True   # ruling 97: the person deleted every one; absent otherwise
     if ref.edited_by is not None:   # G244 (ruling 76): absent means no agent edited it
         harness, model, at = ref.edited_by
         out["editedBy"] = {"harness": harness, "model": model, "at": at}
@@ -433,7 +438,8 @@ def ref_words(ref: dict) -> str:
     when = " – ".join(dict.fromkeys(d[:10] for d in (ref.get("first"), ref.get("last")) if d))
     where = ", ".join(b for b in (ref.get("harness") or ref.get("origin"), when) if b)
     title = f' "{ref["title"]}"' if ref.get("title") else ""
-    gone = " (source removed, kept as evidence)" if ref.get("sourceRemoved") else ""
+    gone = (" (deleted by the person; what it taught is kept)" if ref.get("sourceDeleted")
+            else " (source removed, kept as evidence)" if ref.get("sourceRemoved") else "")
     editor = ref.get("editedBy")
     gone += f" (edited by {source_spans.editor_words(editor)})" if editor else ""
     return f"[{ref['n']}] {ref['kind']}{title}" + (f" ({where})" if where else "") + gone

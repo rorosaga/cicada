@@ -558,6 +558,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /decisions/{item_id}/close": (ADMITTED, None),
     # G253: the person's marks on a chat, one bank file, committed alone, 409 while Sleep reads.
     "POST /chats/{chat_id}": (ADMITTED, None),
+    "DELETE /chats/{chat_id}": (ADMITTED, None),               # ruling 97: commits the older version, then the delete
+    "DELETE /sleep/episodes/{episode_id}": (ADMITTED, None),
+    "DELETE /capture/mine/{episode_id}": (ADMITTED, None),
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),

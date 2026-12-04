@@ -72,6 +72,8 @@ from api.services import (
     sync_service,
 )
 from api.services import sleep_queue as sleep_queue_service
+from api.services import write_admission
+from api.routers.capture import refuse_capture_into_demo as _refuse_in_demo
 from api.services.connections.registry import get_registry
 from api.services.sleep_cycle import (
     queue_origin,
@@ -817,3 +819,24 @@ async def put_sleep_engine(body: SleepEngineChoice, settings: Settings = Depends
         raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
     sleep_engine_prefs.validate_and_write(body, reg)
     return await sleep_engine_prefs.build_response(settings, reg)
+
+
+
+def _sleep_busy() -> HTTPException:
+    return HTTPException(409, "Sleep is reading the memory; try again in a minute.")
+
+
+@router.delete("/sleep/episodes/{episode_id}", dependencies=[Depends(_refuse_in_demo)])
+@write_admission.route(refuse=_sleep_busy)
+async def delete_waiting_episode(episode_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of a conversation waiting in Sleep's
+    queue, after one confirm. Its words leave the bank (git keeps the older version) and it is never read. Counts only."""
+    from api.services import episode_delete
+
+    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+        raise HTTPException(404, "No such conversation.")
+    try:
+        out = await run_in_threadpool(episode_delete.delete, settings.memory_path, [episode_id])
+    except episode_delete.DeleteRefused as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": episode_id, **out}

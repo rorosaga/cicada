@@ -61,8 +61,19 @@ def removed_at(fm: dict | None) -> str | None:
     """G104 slice 3: the day the source this document came from was removed (``source_deleted_at``, the tombstone
     ``episode_staging`` stamps), or ``None``. A tombstone keeps the words and every claim they taught; this is only the
     one derived fact a citation says about them, read each time and never written to a page."""
+    from api.services import episode_delete
+
+    if (deleted := episode_delete.deleted_at(fm)) is not None:
+        return deleted   # ruling 97: the person deleted it; its words are gone, what it taught stays
     at = (fm or {}).get("source_deleted_at")
     return (str(at)[:10] or None) if at else None
+
+
+def deleted(fm: dict | None) -> bool:
+    """Ruling 97: the person deleted this conversation (its words are gone), as against a source that went (kept)."""
+    from api.services import episode_delete
+
+    return episode_delete.is_deleted(fm)
 
 
 def contributions(fm: dict | None) -> list[dict]:
@@ -107,8 +118,10 @@ def corrected_by(fm: dict | None, start: int, end: int) -> SourceCorrection | No
     return None
 
 
-def removed_sentence(day: str) -> str:
+def removed_sentence(day: str, *, deleted: bool = False) -> str:
     """The single wording, on every door that says it (``cicada_sources``, ``cicada_recall_detail``)."""
+    if deleted:
+        return f"Deleted by the person on {day}; its words are gone and what it taught is kept."
     return f"Removed from its source on {day}; kept as evidence."
 
 

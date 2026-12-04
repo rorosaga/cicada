@@ -3518,6 +3518,20 @@ actor APIClient {
         return try await post("/chats/\(safe)", body: body)
     }
 
+    /// Ruling 97: the person's Delete of a chat, after one confirm (`DELETE /chats/{id}`): every conversation under it
+    /// loses its words.
+    func deleteChat(id: String) async throws {
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        _ = try await delete("/chats/\(safe)")
+    }
+
+    /// Ruling 97: the person's Delete of a conversation waiting in Sleep's queue (`DELETE /sleep/episodes/{id}`): it
+    /// is never read.
+    func deleteWaitingEpisode(id: String) async throws {
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        _ = try await delete("/sleep/episodes/\(safe)")
+    }
+
     func setChatPinned(source: String, id: String, pinned: Bool) async throws {
         guard ["whatsapp", "telegram", "messages"].contains(source) else { throw APIError.serverUnreachable }
         let _: ChatPinAnswer = try await put("/sources/\(source)/settings",
