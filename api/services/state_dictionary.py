@@ -74,6 +74,7 @@ from loguru import logger
 
 from api.services import bank_index, episode_scrub, inbox_service, markdown_parser, sensitive_flags, session_stats, sync_service
 from api.services.claims import strip_claims_block
+from api.services.fresh_flight import FreshFlight
 from api.services.hub_builder import _one_line_summary
 from api.services.skill_tag import is_agent_skill
 
@@ -844,7 +845,35 @@ def refresh(
     read, never git. ``connected_ids``
     defaults to the registry's cache (``cached_connected_ids``). Returns
     ``{"written", "reason", "path"}``; never raises on a normal bank.
+
+    Speed 2026-12-04: callers that arrive together share one refresh (`fresh_flight`): one that started after a caller
+    arrived answers it, so every caller still gets a refresh that saw what was written before it asked, and only the
+    caller that ran it is told it ``written`` (so only that one commits).
     """
+    if today is not None or now is not None or repo_resolver is not None or connected_ids is not None:
+        return _refresh(memory_path, settings, force=force, today=today, now=now, repo_resolver=repo_resolver,
+                        connected_ids=connected_ids)
+    result, shared = _REFRESHES.run((str(Path(memory_path)), force),
+                                    lambda: _refresh(memory_path, settings, force=force))
+    if shared:
+        return {"written": False, "reason": "shared", "path": result.get("path")}
+    return result
+
+
+#: One `_state.md` refresh per (bank, force) at a time (`refresh`).
+_REFRESHES: FreshFlight = FreshFlight()
+
+
+def _refresh(
+    memory_path: Path,
+    settings=None,
+    *,
+    force: bool = False,
+    today: date | None = None,
+    now: datetime | None = None,
+    repo_resolver: RepoResolver | None = None,
+    connected_ids: list[str] | None = None,
+) -> dict:
     memory_path = Path(memory_path)
     path = state_path(memory_path)
     from api.services import replica_guard

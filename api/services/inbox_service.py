@@ -42,6 +42,7 @@ from api.services import (
     telemetry,
     which_one_file,
 )
+from api.services.fresh_flight import FreshFlight
 from api.services.id_utils import resolve_entity_file, sanitize_id
 from api.services.inbox_generator import fold_claims
 from api.services.sleep_refusal import SleepWriting
@@ -726,21 +727,31 @@ def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[Inb
     (G98). All three are derived at read from one shared
     :class:`inbox_context.InboxContext`, never stored.
     """
-    today = str(date.today())
-    # One listing per directory for the whole read (and for the route's ETag around it): the inputs key, the context's
-    # indices and `page_use` see the same scan.
-    with bank_index.shared_scans():
-        key = _built_inputs(memory_path, today)
-        slot = (str(memory_path), include_deferred)
+    slot = (str(memory_path), include_deferred)
+
+    def read() -> list[InboxItem]:
+        today = str(date.today())
+        # One listing per directory for the whole read (and for the route's ETag around it): the inputs key, the
+        # context's indices and `page_use` see the same scan.
+        with bank_index.shared_scans():
+            key = _built_inputs(memory_path, today)
+            with _BUILT_LOCK:
+                hit = _BUILT.get(slot)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            with search_index.one_reader(memory_path):
+                items = _build_inbox(memory_path, today=today, include_deferred=include_deferred)
         with _BUILT_LOCK:
-            hit = _BUILT.get(slot)
-        if hit is not None and hit[0] == key:
-            return list(hit[1])
-        with search_index.one_reader(memory_path):
-            items = _build_inbox(memory_path, today=today, include_deferred=include_deferred)
-    with _BUILT_LOCK:
-        _BUILT[slot] = (key, items)
-    return list(items)
+            _BUILT[slot] = (key, items)
+        return items
+
+    # Speed 2026-12-04: readers that arrive together share one read (`fresh_flight`): four state refreshes and the
+    # app's `GET /inbox` used to rebuild the same 800 cards side by side after every captured turn.
+    return list(_READS.run(slot, read)[0])
+
+
+#: One inbox read per (bank, include_deferred) at a time, shared by every caller that arrived before it started.
+_READS: FreshFlight = FreshFlight()
 
 
 #: Speed 2026-10-29: the built list per (bank, include_deferred), with the inputs it was built from. ``GET /inbox`` at
@@ -785,6 +796,7 @@ def reset_built() -> None:
     with _BUILT_LOCK:
         _BUILT.clear()
         _COUNTS.clear()
+    _READS.forget()
 
 
 def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> list[InboxItem]:

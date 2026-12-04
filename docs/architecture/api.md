@@ -1416,6 +1416,19 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   also makes the next tick walk at once, so the gate reopens within a second. Another process's write reaches the
   watcher within its debounce (~0.4 s); until then a request sees what the stream sees. Owner's bank copy, load ≈ 20:
   `GET /inbox` 304 p95 68 → 1.1 ms, 200 p95 65 → 5.2 ms with the gate open.
+- **Reads that arrive together share one run (2026-12-04, `fresh_flight`).** On 2026-12-04 the live backend (10,000
+  pages, 11,000 conversations, ten agents' hooks, the app and a second device) answered `GET /projects` in 28 s, then
+  153 s: every caller walked the bank itself and several rebuilt the inbox and `_state.md` side by side, so twenty
+  worker threads fought over one interpreter. The rule now: **a caller is answered by a run that started no earlier
+  than it arrived** (as exact as running alone; its own earlier write is in it); one run per key at a time, at most one
+  queued. It covers a folder's walk (`bank_index._scan_shared`; a walk that finds the same files hands back the same
+  listing object, so its fingerprint and the parse cache answer by identity), the inbox build (`load_inbox`) and the
+  state refresh (`state_dictionary.refresh`, where only the caller that ran it commits). Never a result older than
+  the call: an allowance of a few seconds for `GET /state` served a new ETag over an old body and was taken out.
+  `search_index.ensure_fresh` walks for at most one caller at a time (another gets `stale`, the index as it is) and not
+  at all while the bank watcher, this process's writes and the index's generation all stand where its last walk found
+  the index current. Owner-scale synthetic bank under capture churn, twenty concurrent readers: see the PR for numbers.
+  `test_read_stampede.py` fails when concurrent reads walk once per caller again.
 - **The tick walks the bank on a file-change event or every 10 s (2026-10-16, owner decision 2).** `bank_watch` keeps
   one watcher per bank — `watchfiles` (already installed by `uvicorn[standard]`): FSEvents on macOS, inotify on Linux —
   over the bank and its machine-local Sleep folder, counting reported changes except git's own (`.git/`) and the index
@@ -1523,6 +1536,12 @@ attach a debugger to a person's backend, so the process answers a signal itself:
 Python stack (file, line and function names, never a value) to `backend.err.log` and changes nothing else; it works while
 the loop is blocked, because `faulthandler` writes from the handler in C (`stack_dump`, installed at start). That night's
 cause was not found before the restart: the next time, send the signal first.
+**Amended 2026-12-04: the signal's dump reads the stacks under the interpreter lock.** `faulthandler`'s all-threads dump
+walks other threads' frames from a C handler without the lock, which Python documents as unsafe: the third of three
+dumps sent to the live backend while about twenty worker threads were busy ended in a segmentation fault, mid-line of
+the dump. The signal now runs a Python handler on the main thread that reads `sys._current_frames()` and writes with
+`os.write`: a loop spinning in Python answers at once, a main thread inside one long C call answers when it returns.
+`faulthandler` stays for a real crash only. `test_stack_dump.py` sends forty dumps to sixteen churning threads.
 
 **`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
 changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a

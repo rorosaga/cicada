@@ -424,7 +424,7 @@ async def lifespan(app: FastAPI):
 
     from api.services import gc_tuning, stack_dump
 
-    # `kill -USR1 <pid>` writes every thread's Python stack to this log, even while the event loop is blocked.
+    # `kill -USR1 <pid>` writes every thread's Python stack to this log, even while the event loop spins (`stack_dump`).
     stack_dump.install()
 
     gc_tuning.freeze_after_start()
