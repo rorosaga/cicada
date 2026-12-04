@@ -246,6 +246,16 @@ func TestConfigRefusesNonLoopbackTargets(t *testing.T) {
 	if c.check() == nil {
 		t.Error("a non-loopback door accepted")
 	}
+	for _, control := range []string{"", "https://controlplane.tailscale.com", "https://headscale.example.com"} {
+		c := config{dir: "d", socket: "s", apiTarget: "127.0.0.1:8000", scratchTLS: true, controlURL: control}
+		if c.check() == nil {
+			t.Errorf("a self-signed certificate allowed with control %q", control)
+		}
+	}
+	c = config{dir: "d", socket: "s", apiTarget: "127.0.0.1:8000", scratchTLS: true, controlURL: "http://127.0.0.1:5555"}
+	if err := c.check(); err != nil {
+		t.Errorf("a scratch tailnet on loopback refused: %v", err)
+	}
 }
 
 func TestSignInGivesALinkThenServes(t *testing.T) {

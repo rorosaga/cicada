@@ -115,13 +115,38 @@ def _write_switch(data: dict) -> None:
     os.replace(tmp, path)
 
 
+SCRATCH_TLS_ENV = "CICADA_TAILNET_SCRATCH_TLS"
+
+
+def _loopback_host(host: str | None) -> bool:
+    import ipaddress
+
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
 def control_url_ok(url: str) -> bool:
-    """A Headscale (or other control server) address the person named under Advanced: ``https://`` only."""
+    """A Headscale (or other control server) address the person named under Advanced: ``https://``, or ``http://`` to
+    this computer itself (a scratch tailnet, ``tailnet/cmd/scratch-control``)."""
     from urllib.parse import urlparse
 
     p = urlparse(url)
-    return (p.scheme == "https" and bool(p.hostname) and not p.username and not p.password and not p.query
-            and not p.fragment)
+    if not p.hostname or p.username or p.password or p.query or p.fragment:
+        return False
+    return p.scheme == "https" or (p.scheme == "http" and _loopback_host(p.hostname))
+
+
+def scratch_tls(control: str, environ=os.environ) -> bool:
+    """A self-signed certificate for the node's name, for a scratch tailnet on this computer only (the program refuses
+    it with any other control server as well)."""
+    from urllib.parse import urlparse
+
+    on = (environ.get(SCRATCH_TLS_ENV) or "").strip().lower() in ("1", "on", "true")
+    return on and bool(control) and _loopback_host(urlparse(control).hostname)
 
 
 # --- the child ------------------------------------------------------------------------------------------------------
@@ -164,6 +189,8 @@ def start(port: int, *, environ=os.environ) -> str | None:
         control = str(sw.get("controlUrl") or "")
         if control and control_url_ok(control):
             args += ["--control-url", control]
+            if scratch_tls(control, environ):
+                args.append("--scratch-tls")
         env = {k: v for k, v in environ.items() if not k.startswith("TS_")}   # never an auth key from the shell
         log = open(d / "node.log", "ab")                                       # noqa: SIM115 — the child keeps it
         try:

@@ -17,14 +17,22 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +53,7 @@ type config struct {
 	doorTarget string // 127.0.0.1:<door port>
 	apiPort    int    // 443 in production
 	plainAPI   bool   // tests only: the testcontrol has no certificates
+	scratchTLS bool   // a scratch tailnet only (a loopback control server): a self-signed certificate
 }
 
 func main() {
@@ -55,6 +64,7 @@ func main() {
 	flag.StringVar(&c.socket, "socket", "", "control socket path")
 	flag.StringVar(&c.apiTarget, "api", "", "the backend's loopback address, host:port")
 	flag.IntVar(&c.doorPort, "door-port", 0, "the sync door's port (0: none)")
+	flag.BoolVar(&c.scratchTLS, "scratch-tls", false, "scratch tailnets only: serve HTTPS with a self-signed certificate")
 	flag.Parse()
 	c.apiPort = 443
 	if c.doorPort > 0 {
@@ -86,7 +96,22 @@ func (c config) check() error {
 	if c.doorTarget != "" && !isLoopback(c.doorTarget) {
 		return errors.New("the door must be on loopback")
 	}
+	if c.scratchTLS && !loopbackURL(c.controlURL) {
+		return errors.New("--scratch-tls is for a scratch tailnet on this computer only")
+	}
 	return nil
+}
+
+func loopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	if u.Hostname() == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	return ip != nil && ip.IsLoopback()
 }
 
 func isLoopback(hostport string) bool {
@@ -205,6 +230,8 @@ func (n *node) openListeners() error {
 	addr := fmt.Sprintf(":%d", n.c.apiPort)
 	if n.c.plainAPI {
 		api, err = n.srv.Listen("tcp", addr)
+	} else if n.c.scratchTLS {
+		api, err = n.scratchTLSListener(addr)
 	} else {
 		api, err = n.srv.ListenTLS("tcp", addr)
 	}
@@ -396,4 +423,37 @@ func (n *node) serveControl() error {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// scratchTLSListener serves HTTPS with a certificate made here for the node's own name: a scratch tailnet's control
+// server issues none. Allowed only when the control server is on this computer (config.check).
+func (n *node) scratchTLSListener(addr string) (net.Listener, error) {
+	st, err := n.lc.StatusWithoutPeers(context.Background())
+	if err != nil || st.Self == nil {
+		return nil, errors.New("no node name yet")
+	}
+	name := strings.TrimSuffix(st.Self.DNSName, ".")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: name},
+		DNSNames:     []string{name},
+		NotBefore:    time.Now().Add(-time.Minute),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return nil, err
+	}
+	ln, err := n.srv.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}}), nil
 }

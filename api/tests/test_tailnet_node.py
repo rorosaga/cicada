@@ -137,10 +137,21 @@ def test_off_keeps_the_sign_in_and_log_out_signs_out(fake):
     assert tailnet_node.start(8000) == "off"
 
 
-def test_a_control_server_must_be_https():
+def test_a_control_server_must_be_https_or_this_computer():
     assert tailnet_node.control_url_ok("https://headscale.example.com")
-    for bad in ("http://headscale.example.com", "https://u:p@h.example.com", "https://h.example.com/?x=1", "h.example"):
+    assert tailnet_node.control_url_ok("http://127.0.0.1:5555")          # a scratch tailnet
+    for bad in ("http://headscale.example.com", "http://192.168.1.2:80", "https://u:p@h.example.com",
+                "https://h.example.com/?x=1", "h.example"):
         assert not tailnet_node.control_url_ok(bad)
+
+
+def test_a_self_signed_certificate_only_for_a_scratch_tailnet_here(monkeypatch):
+    monkeypatch.setenv(tailnet_node.SCRATCH_TLS_ENV, "1")
+    assert tailnet_node.scratch_tls("http://127.0.0.1:5555")
+    assert not tailnet_node.scratch_tls("https://headscale.example.com")
+    assert not tailnet_node.scratch_tls("")
+    monkeypatch.delenv(tailnet_node.SCRATCH_TLS_ENV)
+    assert not tailnet_node.scratch_tls("http://127.0.0.1:5555")
 
 
 def test_disabled_and_missing_are_said(fake, monkeypatch):
@@ -208,6 +219,6 @@ def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monk
     assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["via"] == "serve"
 
 
-def test_a_plain_http_control_server_is_refused(server):
+def test_a_plain_http_control_server_elsewhere_is_refused(server):
     client, auth = server
     assert client.post("/devices/tailnet/on", json={"controlUrl": "http://h.example"}, headers=auth).status_code == 400
