@@ -162,10 +162,11 @@ def index(memory_path: Path) -> Index | None:
     return found
 
 
-def entries_index(memory_path: Path, entries: list[str]) -> Index | None:
-    """The tombstone of these entries alone (the hard delete masks the older versions of what they masked)."""
-    wanted = set(entries)
-    items = [i for i in _load(memory_path)["items"] if isinstance(i, dict) and i.get("h") and i.get("entry") in wanted]
+def settled_index(memory_path: Path, waiting) -> Index | None:
+    """The tombstone of every deletion the person confirmed: an agent's request still ``waiting`` for their OK never
+    rewrites history (its Dismiss must leave everything as it was)."""
+    skip = set(waiting or ())
+    items = [i for i in _load(memory_path)["items"] if isinstance(i, dict) and i.get("h") and i.get("entry") not in skip]
     if not items:
         return None
     return Index(frozenset(str(i["h"]) for i in items), max(int(i.get("n") or 1) for i in items), _key())

@@ -190,3 +190,46 @@ def test_a_masked_session_s_older_versions_are_masked_too(bank, home, monkeypatc
     hard_delete.empty(bank, [entry])
     assert WORD not in _every_object(bank)
     assert b"plan the garden beds" in _every_object(bank)
+
+
+def _session(b: Path, eid: str, *texts: str) -> None:
+    """A work session recaptured once per text, each version committed: its turns about the topic leave the window."""
+    from api.services import episode_staging
+
+    for body in texts:
+        markdown_parser.write(b / "episodes" / f"{eid}.md",
+                              {"id": eid, "timestamp": "2026-11-21T09:00:00Z", "source": "claude-code",
+                               "processed": True, "content_hash": episode_staging.content_hash(body)}, body)
+        _commit(b, f"Capture {eid}")
+    bank_index.invalidate()
+
+
+def test_a_session_whose_turns_about_it_left_the_window_loses_them_from_history_too(bank, home):  # noqa: F811
+    _session(bank, "ep_2026-11-21_001", "user: the zorblex kettle again\n\nuser: and the garden beds plan\n",
+             "user: only the garden beds plan now\n")
+    entry = recently_deleted.delete(bank, [GONE], forget=True)["entry"]
+    assert recently_deleted.load(bank)[0]["masked"] == []           # the tip names nothing: nothing to mask there
+    hard_delete.empty(bank, [entry])
+    assert WORD not in _every_object(bank)
+    assert b"only the garden beds plan now" in _every_object(bank)
+
+
+def test_delete_all_with_nothing_listed_masks_a_version_an_earlier_emptying_let_through(bank, home):  # noqa: F811
+    hard_delete.empty(bank, [recently_deleted.delete(bank, [GONE], forget=True)["entry"]])
+    _session(bank, "ep_2026-11-22_001", "user: that zorblex kettle\n", "user: nothing about it now\n")
+    assert WORD in _every_object(bank)
+    got = hard_delete.empty(bank)
+    assert got["emptied"] == 0 and got["blobsReplaced"] >= 1 and got["objectsLeft"] == 0
+    assert WORD not in _every_object(bank)
+    assert b"nothing about it now" in _every_object(bank)
+    before = history_purge.refs(bank)
+    assert hard_delete.empty(bank) == {"emptied": 0}               # nothing left: history untouched
+    assert history_purge.refs(bank) == before
+
+
+def test_an_agent_s_waiting_request_never_rewrites_an_older_version(bank, home):  # noqa: F811
+    _session(bank, "ep_2026-11-23_001", "user: that zorblex kettle\n", "user: nothing about it now\n")
+    recently_deleted.request(bank, [GONE], forget=True, by="claude-code")
+    before = history_purge.refs(bank)
+    assert hard_delete.empty(bank) == {"emptied": 0}
+    assert history_purge.refs(bank) == before and WORD in _every_object(bank)

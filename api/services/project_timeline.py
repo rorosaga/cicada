@@ -174,8 +174,10 @@ def _turn_times(f: bank_index.IndexedFile, text: Callable[[], str | None]) -> _T
 
 def _turn_times_of(bank: str) -> dict[str, tuple]:
     prefix = bank.rstrip(os.sep) + os.sep
+    listed = bank_index.listing(Path(bank), "episodes")   # only a conversation the bank still holds, as read
     with _CLAIMS_LOCK:
-        return {k: v for k, v in _TURN_TIMES.items() if k.startswith(prefix)}
+        return {k: v for k, v in _TURN_TIMES.items()
+                if k.startswith(prefix) and tuple(listed.get(os.path.basename(k)) or ()) == tuple(v[:2])}
 
 
 def _seed_turn_times(bank: str, data: dict) -> None:

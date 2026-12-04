@@ -211,9 +211,12 @@ def _read_page(f, fm: dict, body: str) -> _PageRead:
 def _page_reads_of(bank: str) -> dict:
     """For `header_snapshot`: this bank's page reads as plain tuples (the snapshot holds builtins and dates only)."""
     prefix = os.path.join(bank, "entities") + os.sep
+    # Only a page the bank still holds, at the version read: a removed page's words never reach the disk again.
+    listed = bank_index.listing(Path(bank), "entities")
     with _PAGE_READS_LOCK:
         return {k: (m, n, r.summary, r.content_hash, r.facts, r.marks)
-                for k, (m, n, r) in _PAGE_READS.items() if k.startswith(prefix)}
+                for k, (m, n, r) in _PAGE_READS.items()
+                if k.startswith(prefix) and tuple(listed.get(os.path.basename(k)) or ()) == (m, n)}
 
 
 def _seed_page_reads(bank: str, data: dict) -> None:

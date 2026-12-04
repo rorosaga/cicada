@@ -724,7 +724,8 @@ same places; nothing written), `POST .../confirm` (an agent's request, run as th
 refuse every write.
 `POST /recently-deleted/{id}/delete-now` and `POST /recently-deleted/empty` (Delete All) answer 202 and run the hard
 delete in the background (409 while Sleep writes or one already runs). `GET /recently-deleted` then carries
-`emptying: {step, entries, running}` and `problem` (a sentence, or null).
+`emptying: {step, entries, running}` and `problem` (a sentence, or null). Delete All with nothing listed masks any older
+version of a conversation that still names something deleted (`capture-and-sleep.md`, "Emptying is a hard delete").
 
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,

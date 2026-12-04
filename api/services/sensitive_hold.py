@@ -66,8 +66,9 @@ def forget() -> None:
 
 def _entries_of(bank: str) -> dict[str, tuple]:
     """For `header_snapshot`: each conversation's stamp and the offsets and kinds of its hits, never a value."""
+    listed = bank_index.listing(Path(bank), "episodes")   # only a conversation the bank still holds
     with _lock:
-        return {name: (e.stamp, e.held, e.left) for name, e in (_banks.get(bank) or {}).items()}
+        return {name: (e.stamp, e.held, e.left) for name, e in (_banks.get(bank) or {}).items() if name in listed}
 
 
 def _seed_entries(bank: str, data: dict) -> None:
