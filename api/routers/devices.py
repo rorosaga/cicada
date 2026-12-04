@@ -155,12 +155,21 @@ def _pair_url(raw: str | None) -> str | None:
 @router.post("/devices/pairing", status_code=201)
 async def create_pairing(req: PairingCreateRequest, request: Request, settings: Settings = Depends(get_settings)):
     """A one-time code. ``qr`` stays exactly ``{v: 1, url, code}`` (the phone app decodes it). With no ``url`` given,
-    the backend fills it with this machine's tailnet address for the backend's port when — and only when — the
+    the backend fills it with Cicada's own tailnet node's HTTPS address when the node serves (ruling 51g,
+    ``tailnet_node``), else with this machine's tailnet address for the backend's port when — and only when — the
     person's own ``tailscale serve`` already proves one (``reach.tailnet_backend``: one bounded, read-only ServeConfig
     read, the one `GET /remote/status` makes); otherwise ``url`` is null and ``reach`` says what the person would run.
     A funnelled backend port is never put in a QR (G181: the backend has no public port)."""
     url = _pair_url(req.url)
     reach_info = None
+    if url is None:
+        # Ruling 51g: Cicada's own tailnet node first (its HTTPS name serves the backend to the person's devices only).
+        from api.services import tailnet_node
+
+        node_url = await run_in_threadpool(tailnet_node.url)
+        if node_url:
+            url = node_url
+            reach_info = {"tailscale": "node", "url": url, "public": False, "serveCommand": None, "via": "node"}
     if url is None:
         from api.remote import reach
 
@@ -168,7 +177,8 @@ async def create_pairing(req: PairingCreateRequest, request: Request, settings: 
         # A backend port that is also funnelled is open to the internet: no address goes in a QR until it is closed.
         url = None if found.public else found.url
         reach_info = {"tailscale": found.tailscale, "url": url, "public": found.public,
-                      "serveCommand": None if found.url else reach.serve_command(settings.port)}
+                      "serveCommand": None if found.url else reach.serve_command(settings.port),
+                      "via": "serve" if url else None}
     try:
         pairing, code = await run_in_threadpool(lambda: device_tokens.store().create_pairing(kind=req.kind))
     except ValueError as exc:
@@ -527,3 +537,45 @@ async def device_reach_serve(body: ReachServeBody, request: Request, settings: S
         answer["check"] = await run_in_threadpool(
             lambda: reach.self_check(answer["url"], version=request.app.version, bank_id=_active_bank_id(settings)))
     return {**result, "reach": answer}
+
+
+# --- Cicada's own tailnet node (G132, ruling 51g) ----------------------------------------------------------------------
+# Under `/devices`, so the master token's alone (`auth.MASTER_ONLY_PREFIXES`): a paired device never turns it on or off.
+
+
+class TailnetOnRequest(BaseModel):
+    #: A Headscale (or other control server) the person named under Advanced; ``""`` goes back to Tailscale's own.
+    controlUrl: str | None = Field(None, max_length=300)
+
+
+@router.get("/devices/tailnet")
+async def get_tailnet():
+    from api.services import tailnet_node
+
+    return await run_in_threadpool(tailnet_node.status)
+
+
+@router.post("/devices/tailnet/on")
+async def tailnet_on(req: TailnetOnRequest | None = None, settings: Settings = Depends(get_settings)):
+    """The person's *Connect*: starts Cicada's node; its answer carries ``authUrl`` while it needs a sign-in."""
+    from api.services import tailnet_node
+
+    control = (req.controlUrl if req else None)
+    if control and not tailnet_node.control_url_ok(control.strip()):
+        raise HTTPException(status_code=400, detail="Use the https:// address of your control server.")
+    return await run_in_threadpool(
+        lambda: tailnet_node.turn_on(settings.port, control_url=control.strip() if control is not None else None))
+
+
+@router.post("/devices/tailnet/off")
+async def tailnet_off():
+    from api.services import tailnet_node
+
+    return await run_in_threadpool(tailnet_node.turn_off)
+
+
+@router.post("/devices/tailnet/logout")
+async def tailnet_logout():
+    from api.services import tailnet_node
+
+    return await run_in_threadpool(tailnet_node.log_out)

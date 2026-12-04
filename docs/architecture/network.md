@@ -1075,6 +1075,25 @@ starts the group again: a new mailbox rooted in the taker's key, the same device
 signed take-over record; a device follows it only when that record verifies against the registry, outranks the record
 it holds and names the device whose relay key sent the notice.
 
+### Cicada's own tailnet node (ruling 51g, G132, 2026-12-04 — the home's node built)
+
+The person's own tailnet is the default route (owner 2026-12-04), joined by `cicada-tailnet`, a Tailscale node Cicada
+embeds (`tsnet`); the whole description, its routes and files are in [`headless.md`](headless.md), "Cicada's own tailnet
+node". What it means for the network rails:
+
+- **What leaves this computer.** The node speaks to Tailscale's coordination server (node name, public keys,
+  endpoints) and, when no direct path exists, through Tailscale's DERP relays, which carry WireGuard traffic they cannot
+  read. This is the accepted trade of ruling 51g; the person may name their own Headscale instead (`https://` only).
+  Nothing is sent before the person's *Connect*, and nothing about the memory ever goes to either.
+- **No new public door.** The node's listeners exist only on the tailnet, inside the node (no OS socket, no port on
+  any interface), so the door's binding rule (never a wildcard, a public or global address, nor a carrier's 100.64/10)
+  is untouched. The node never funnels; ruling 59's funnel stays the person's own Tailscale app's, on their click.
+- **Identity before bytes.** A WhoIs on every connection admits only untagged devices of the user who signed the node
+  in; the backend's token and a phone's key binding stay on top (ruling 28, G212).
+- **Its certificate.** The HTTPS name is Tailscale's (Let's Encrypt via the tailnet), so the tailnet must have MagicDNS
+  and HTTPS on; until then `GET /devices/tailnet` answers `https: off` with Tailscale's own reason. Turning HTTPS on
+  publishes the node's name in certificate logs, which is why the node is never named for the computer.
+
 ### The route list and the home-network door (ruling 51f, G132 phase 3b slice 1 — built; on while a memory is shared)
 
 Owner, 2026-11-03: *"yes i think we should copy t3 code … if we can make it all run nicely and for free awesome"*; no

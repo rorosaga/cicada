@@ -107,6 +107,12 @@ jobs:
           path: ~/Library/Caches/cicada-release
           key: cicada-release-${{ hashFiles('scripts/release/inputs.env') }}
 
+      - name: Go for the tailnet node (ruling 51g)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+
       - name: Build the app with its backend
         env:
           CICADA_BUILD_NUMBER: ${{ steps.v.outputs.build }}

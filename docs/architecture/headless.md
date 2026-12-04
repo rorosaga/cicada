@@ -228,7 +228,8 @@ run dir, never the scratch backend's environment; `cv cleanup` deletes the file 
 
 **A phone or another machine pairs by code (G212, 2026-10-22):** `cicada device pair [--kind capture|full]` (or the
 app's QR) shows a one-time code; the device trades it once at `POST /pair` for its own token — a phone's is
-capture-only (`api.md`, "A phone is capture-only"). The QR names this machine's tailnet address for the backend only
+capture-only (`api.md`, "A phone is capture-only"). The QR names Cicada's own tailnet node's HTTPS address when the
+node serves (ruling 51g, "Cicada's own tailnet node" below); else this machine's tailnet address for the backend only
 when the person already serves the backend port to their tailnet themselves, e.g. `tailscale serve --bg --https=8443
 8000` — tailnet only, never funnel; the backend still binds 127.0.0.1 and Cicada runs no tunnel command except that
 one serve and its off, on the person's click (below), and the connector's own funnel and its off (ruling 59, `network.md`).
@@ -802,9 +803,38 @@ another machine is the person's tailnet or the relay. Details, the measured numb
 [`network.md`](network.md), "One transport". `GET /sync/transport` shows the path the last request took, the counts,
 the last fallback's time and the bind.
 
+## Cicada's own tailnet node (G132 ruling 51g, 2026-12-04 — the home's node built)
+
+Owner 2026-12-04: *"i think we should go with tailscale as default."* The person's own tailnet is the first route, joined
+by a Tailscale node Cicada embeds, so no Tailscale app is needed: `cicada-tailnet` (`tailnet/`, Go on `tsnet`), a child
+of the backend (`api/services/tailnet_node.py`). On the person's *Connect* (`POST /devices/tailnet/on`, the master
+token's alone) it starts and asks Tailscale for a sign-in link (`authUrl`), which the person opens and signs in with
+their own Tailscale account; from then on it starts with the backend until *Turn off* (`/off`, keeps the sign-in) or
+*Sign out* (`/logout`). `GET /devices/tailnet` says the state in words: `missing`, `disabled`, `off`, `starting`,
+`needs_login`, `running`, and `https` (`pending`, `available` with `url`, or `off` with `httpsError` when MagicDNS or
+HTTPS is off for the tailnet).
+
+- **What it serves.** The backend's HTTP API on its HTTPS name (`:443`, Tailscale's certificate), bytes forwarded to
+  `127.0.0.1:<port>`, the shape of the person's own `tailscale serve`: the backend still binds loopback and still asks
+  every request for its token. And the door's port, forwarded to the loopback door (sealed frames, pairing keys).
+  Nothing else; it never funnels.
+- **Who it lets in.** Only untagged devices of the Tailscale user who signed it in, decided by a WhoIs on every
+  connection before a byte reaches the backend: another user's device, a tagged device and a device shared in from
+  another tailnet are closed. Tested on Tailscale's in-memory control server (`make test-tailnet`).
+- **Its name.** `cicada-mac` / `cicada-server` (`CICADA_TAILNET_HOSTNAME`), never the computer's own name: with HTTPS
+  on, a node's name is published in the certificate logs.
+- **Its state.** `$CICADA_HOME/tailnet/` (0700, outside every bank): the node key, `on.json` (the switch, a control
+  server the person named), `ctl.sock` (0600, the backend's only way to talk to it), `node.log`. An auth key in the
+  backend's environment never reaches it (every `TS_*` variable is dropped). `CICADA_TAILNET=off` keeps it shut (the
+  suite sets it).
+- **Headscale.** `controlUrl` (`https://` only) on `/on` names the person's own control server instead of Tailscale's.
+- **Where it comes from.** `make tailnet` (and `install.sh` when Go is there) builds `tailnet/bin/cicada-tailnet`; the
+  release app carries it in its backend's `bin/` (`build-backend.sh`, from the pinned `go.sum`).
+
 ## The route list and the home-network door (G132 ruling 51f — built; on while a memory is shared)
 
-Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
+**Amended by ruling 51g (2026-12-04): the tailnet comes first, by Cicada's own node (above); everything below stays
+as the fallback.** Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
 on server, so only phone and their mac, and i want that to work perfectly"*. A copy (and the phone, for now a capture
 device) keeps an ordered list of routes to its home and uses the first that answers: the home's **door** on the LAN,
 the door on a tailnet when Tailscale already runs, the configured address, the relay only if set under Advanced — and
