@@ -368,6 +368,30 @@ def forget_bank(bank_id: str | None) -> None:
         logger.warning(f"page reads: wipe skipped ({type(exc).__name__})")
 
 
+def forget_pages(memory_path: Path, pages) -> int:
+    """Ruling 98 (2): the rows of pages a hard delete removed leave the counter, and the file is vacuumed so no free
+    page keeps them. Returns how many rows went. Never raises."""
+    key = bank_key(Path(memory_path))
+    wanted = sorted({str(p) for p in pages or () if p})
+    if not key or not wanted or not path_for(key).is_file():
+        return 0
+    try:
+        with _db(key, create=False) as conn:
+            if conn is None:
+                return 0
+            gone = sum(max(conn.execute("DELETE FROM reads WHERE page = ?", (p,)).rowcount, 0) for p in wanted)
+        with _db(key, create=False) as conn:
+            if conn is not None:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("VACUUM")
+        with _LOCK:
+            _PRUNED.pop(key, None)
+        return gone
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"page reads: forget skipped ({type(exc).__name__})")
+        return 0
+
+
 def reset() -> None:
     """Forget every in-process memo (tests)."""
     with _LOCK:

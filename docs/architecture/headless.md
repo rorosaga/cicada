@@ -494,7 +494,9 @@ each removed one unlinked, then `update-ref HEAD <new> <old>` and the index brou
 meaning index catches up in the background from the changed episode stems only (`index_episode_stems`; a changed
 entity page runs the hash-skipping sync). Offline it backs off 1 s doubling to 60 s. A 401/403 (a revoked device)
 stops it at once: status `revoked`, nothing more fetched or sent. A rewritten home (409 `history_rewritten`) or a
-head that does not descend stops it (`home_rewritten`, `diverged`) and says so; only the person's "Copy again"
+head that does not descend stops it (`home_rewritten`, `diverged`) and says so — unless the home's `purged` counter
+(ruling 98, an emptied Recently Deleted) is past the copy's: then the copy is thrown away whole and made again, so the
+old history cannot come back; otherwise only the person's "Copy again"
 (`POST /sync/replica/recopy`) writes the home's tree over the copy. Only seqs, counts and timings are logged.
 
 **Writes are transactions** (`tx_outbox`, `$CICADA_HOME/spool/tx/`, 0700/0600, oldest first). Three doors:

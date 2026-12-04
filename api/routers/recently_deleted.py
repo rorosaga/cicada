@@ -69,8 +69,39 @@ def _busy() -> HTTPException:
 async def list_recently_deleted(settings: Settings = Depends(get_settings)) -> dict:
     from api.services import recently_deleted
 
+    from api.services import hard_delete
+
     rows = await run_in_threadpool(recently_deleted.rows, settings.memory_path)
-    return {"entries": rows, "days": recently_deleted.DAYS}
+    return {"entries": rows, "days": recently_deleted.DAYS, "emptying": hard_delete.state(settings.memory_path),
+            "problem": hard_delete.last_problem(settings.memory_path)}
+
+
+def _start_emptying(settings: Settings, ids: list[str] | None) -> dict:
+    from api.services import hard_delete, recently_deleted
+
+    if write_admission.probe():
+        raise _busy()
+    if ids is not None:
+        known = {e.get("id") for e in recently_deleted.load(settings.memory_path) if e.get("state") == "deleted"}
+        if not set(ids) & known:
+            raise HTTPException(404, "It is no longer in Recently Deleted.")
+    if not hard_delete.start(settings.memory_path, ids):
+        raise HTTPException(409, "Recently Deleted is already being emptied.")
+    return {"emptying": True}
+
+
+@router.post("/recently-deleted/{entry_id}/delete-now", status_code=202,
+             dependencies=[Depends(refuse_capture_into_demo)])
+async def delete_now(entry_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """The person's Delete Now: this entry leaves everywhere Cicada keeps a copy, its history included (ruling 98
+    (2)). Runs in the background; ``GET /recently-deleted`` shows its step."""
+    return _start_emptying(settings, [entry_id])
+
+
+@router.post("/recently-deleted/empty", status_code=202, dependencies=[Depends(refuse_capture_into_demo)])
+async def delete_all(settings: Settings = Depends(get_settings)) -> dict:
+    """The person's Delete All: every deletion in Recently Deleted (never an agent's waiting request)."""
+    return _start_emptying(settings, None)
 
 
 @router.post("/recently-deleted/{entry_id}/restore", dependencies=[Depends(refuse_capture_into_demo)])

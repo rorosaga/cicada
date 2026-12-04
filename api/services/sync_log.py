@@ -2,7 +2,8 @@
 
 **The sequence number** of a commit is its position on the first-parent chain from the root commit (the root is 1).
 It is derived from the history alone — no trailer, nothing written into the bank — so it is the same on every device
-that holds the same history, and it only grows: no bank writer rewrites history (no amend, rebase, reset of a ref,
+that holds the same history, and it only grows: no bank writer rewrites history but the hard delete (ruling 98,
+``history_purge``, which republishes with :func:`publish_from_here` and raises the purge counter) (no amend, rebase, reset of a ref,
 force), and every ref move a writer makes is a fast-forward child (``git_service._commit_kept_apart_sync``).
 
 **The sidecar** ``$CICADA_HOME/sync/<bank key>/log.db`` (sqlite, 0600) maps ``seq → sha, first parent, commit time``.
