@@ -273,6 +273,9 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     from api.services import saved_posts
 
     saved_posts.forget(held_path)   # G246: the records derived from its files (outside every bank) go with it
+    from api.services import header_snapshot
+
+    header_snapshot.forget(held_path)   # its parsed headers (outside every bank) go with it
     logger.info(f"Moved bank '{name}' to the trash")
     data = bank_registry.list_banks(root)
     return BankTrashResponse(
