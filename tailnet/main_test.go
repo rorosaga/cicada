@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
@@ -232,6 +233,16 @@ func TestAnotherUserIsClosedBeforeTheBackend(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		t.Fatalf("a device of another user got an answer: %q", body)
+	}
+}
+
+func TestQuietTurnsOffLogUploadAndPortMapping(t *testing.T) {
+	quiet()
+	if !envknob.NoLogsNoSupport() {
+		t.Error("log upload still on")
+	}
+	if !envknob.Bool("TS_DISABLE_PORTMAPPER") {
+		t.Error("router port mapping still on")
 	}
 }
 

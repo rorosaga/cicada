@@ -40,6 +40,8 @@ import (
 	"time"
 
 	"tailscale.com/client/local"
+	"tailscale.com/envknob"
+	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 )
 
@@ -56,7 +58,17 @@ type config struct {
 	scratchTLS bool   // a scratch tailnet only (a loopback control server): a self-signed certificate
 }
 
+// quiet is ruling 51g's line on what the node tells Tailscale: coordination and relays only. No log upload (Tailscale's
+// "no logs, no support" mode, which makes its log transport a no-op) and no port mapping on the person's router (UPnP,
+// NAT-PMP, PCP: ruling 51f's "away from home" item, behind its own switch, off). Set before the node starts.
+func quiet() {
+	envknob.SetNoLogsNoSupport()
+	envknob.Setenv("TS_DISABLE_PORTMAPPER", "true")
+	logtail.Disable()
+}
+
 func main() {
+	quiet()
 	var c config
 	flag.StringVar(&c.dir, "dir", "", "state directory (0700)")
 	flag.StringVar(&c.hostname, "hostname", "cicada", "this device's name on the tailnet")

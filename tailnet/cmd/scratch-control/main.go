@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"tailscale.com/envknob"
+	"tailscale.com/logtail"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tstest/integration"
@@ -46,6 +48,10 @@ func (w testingTB) Errorf(format string, args ...any) { fmt.Fprintf(os.Stderr, f
 func main() {
 	requireAuth := flag.Bool("require-auth", true, "a new node needs a sign-in link approved")
 	flag.Parse()
+	// A scratch tailnet never reaches Tailscale: no log upload, no router port mapping (as the node itself).
+	envknob.SetNoLogsNoSupport()
+	envknob.Setenv("TS_DISABLE_PORTMAPPER", "true")
+	logtail.Disable()
 	netns.SetEnabled(false)
 	t := &tb{}
 	derpMap := integration.RunDERPAndSTUN(testingTB{t: t}, logger.Discard, "127.0.0.1")

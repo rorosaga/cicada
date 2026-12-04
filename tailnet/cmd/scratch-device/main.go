@@ -21,7 +21,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"tailscale.com/envknob"
 	"tailscale.com/ipn/store/mem"
+	"tailscale.com/logtail"
 	"tailscale.com/net/netns"
 	"tailscale.com/tsnet"
 )
@@ -31,6 +33,10 @@ func main() {
 	qr := flag.String("qr", "", "the pairing QR's payload")
 	name := flag.String("name", "Scratch Phone", "the name this device pairs under")
 	flag.Parse()
+	// A scratch tailnet never reaches Tailscale: no log upload, no router port mapping (as the node itself).
+	envknob.SetNoLogsNoSupport()
+	envknob.Setenv("TS_DISABLE_PORTMAPPER", "true")
+	logtail.Disable()
 	u, err := url.Parse(*control)
 	if err != nil || net.ParseIP(u.Hostname()) == nil || !net.ParseIP(u.Hostname()).IsLoopback() {
 		fail("--control must be a scratch control server on this computer")
