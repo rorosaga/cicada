@@ -30,9 +30,10 @@ Trigger scope (spec §7, fix round 1 H1/H2; ruling 4): ``resolve_llm_mode``/``re
 ``user_triggered`` flag — ``POST /sleep/trigger`` passes ``True`` (the default), the nightly cron
 (``sleep_scheduler._run_if_idle``) passes ``False``. On a scheduled cycle a plan rung (a Settings-chosen ``agent`` or
 ``codex``, Auto's plan rungs, the Claude toggle) opens only through the person's switch (ruling 4b, below). With it off
-the schedule never touches a plan's probe; it gets the local model, a key the person chose, or — 2026-10-19 — no engine
-(``SCHEDULE_DEGRADED``), never a metered key by itself. An explicit ``CICADA_LLM_MODE=agent|codex|local`` still wins on
-a scheduled cycle: deliberate dotfile configuration, unaffected by who pressed Run.
+the schedule never touches a plan's probe; it gets a model on this machine or a key the person chose, or —
+2026-10-19 — no engine (``SCHEDULE_DEGRADED``), never a metered key by itself. An explicit
+``CICADA_LLM_MODE=agent|codex|local`` still wins on a scheduled cycle: deliberate dotfile configuration, unaffected by
+who pressed Run.
 
 Ruling 4 covers BOTH plans (spec Decision 3, R-E20), through one tuple: ``SUBSCRIPTION_MODES``.
 
@@ -81,8 +82,7 @@ CLI_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: to a metered key by itself). Never stamped on a call: every call from such a copy refuses first.
 NO_ENGINE_LABEL = "none"
 #: Why a resolved Auto has no engine (a person-started run, or a scheduled one whose plan is open).
-NO_ENGINE = ("no Sleep engine chosen: no plan is signed in, the local model isn't running, and an API key is used "
-             "only when you choose it")
+NO_ENGINE = "No engine for Sleep yet. Sign in to a plan, or choose a key or a local model in Settings → Intelligence."
 #: The engine label of an UNRESOLVED Auto (a ``Settings`` no one resolved): never "litellm" — it reads with no key
 #: until resolved, and a call built from it refuses (``UNRESOLVED_AUTO``).
 AUTO_LABEL = "auto"

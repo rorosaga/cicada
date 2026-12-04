@@ -98,11 +98,12 @@ test by test). So the work runs in tiers, plus the benchmarks:
   selects the same set) and `app/CicadaApp/Tests/crucial-tests.txt` (joined into one `--filter` regex), each grouped
   by the rail a test guards. `test_crucial_tier.py` fails when a line names a test that no longer exists, and pins the
   rails that are numbers (the 1,800-token handshake, the ToS rail's 4 s / 512 KB).
-- **Before a release:** `make test` — every backend and Swift test, benchmarks included (`-o addopts=""`), once, by
-  the coordinator.
+- **Before a release:** `make test` — every backend and Swift test but the benchmarks (`-m 'not bench'`, as CI's
+  shards), once, by the coordinator; `make test-bench` on a quiet machine apart (2026-12-04: under a full suite's load
+  the `bench` stopwatches hung or failed by design).
 - **Benchmarks (`bench` marker):** a wall-clock budget (search, the SessionStart route, hook recall, the project list,
   the inbox at the owner's scale, a slow registry) or a benchmark-harness run. They flake on a busy Mac, so
-  `api/pyproject.toml`'s addopts (`-m 'not bench'`) leaves them out of every default run, a bare `pytest` on their
+  `api/pyproject.toml`'s addopts (`-m 'not bench'`) leaves them out of every default run, CI and `make test`, a bare `pytest` on their
   file included; `make test-bench` (`-m bench`) runs them alone on a quiet machine. A later `-m` replaces the addopts,
   so `-m crucial` selects exactly the crucial list, and `conftest.py` refuses a crucial line that names a `bench` test:
   a rail's guard asserts behaviour, never a stopwatch. A new wall-clock assertion is `@pytest.mark.bench` (the old
