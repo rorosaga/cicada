@@ -3907,7 +3907,7 @@ def _turn_window(ctx: ToolContext, episode_id: str, fm: dict, body: str, day: st
         head.append(source_spans.removed_sentence(gone, deleted=source_spans.deleted(fm)))
     if not fm.get("processed"):
         head.append("Not yet read by Sleep.")
-    data = {"episode_id": episode_id, "actor": who, "turns": win.total}
+    data = {"episode_id": episode_id, "actor": who, "turn_count": win.total}
     if not win.turns:
         head.append(f"It has {win.total} turn(s); turn {win.first} is past the last.")
         return Reply("\n".join(head), data=data)
