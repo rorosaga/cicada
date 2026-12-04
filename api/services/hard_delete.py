@@ -439,6 +439,10 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.
         shutil.rmtree(sleep_local.bank_dir(memory_path, create=False) / "changes", ignore_errors=True)
         derived_store.forget(memory_path)
+        # The page headers kept across a restart hold the removed pages' frontmatter: a cache, so it goes whole.
+        from api.services import header_snapshot
+
+        header_snapshot.forget(memory_path)
         # The continuity index is derived from the captured conversations: it goes, and is built again on use.
         (home / "continuity" / f"{continuity_sessions.bank_file_id(memory_path)}{continuity.INDEX_SUFFIX}").unlink(
             missing_ok=True)

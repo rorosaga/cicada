@@ -131,7 +131,13 @@ def test_stores_outside_the_bank_lose_its_lines_and_follow_the_new_commit_ids(lo
     old = _git(b, "rev-parse", "HEAD~3").decode().strip()
     runs = sleep_local.bank_dir(b) / "runs.json"
     runs.write_text(json.dumps({"runs": [{"commit": old}]}))
+    from api.services import header_snapshot
+
+    snap = header_snapshot.path_for(b)
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_bytes(b"zorblex frontmatter")
     hard_delete.empty(b, [entry])
+    assert not snap.exists()
     assert (logs / "backend.err.log").read_text() == "ok line\n"
     assert "zorblex" not in (home / "telemetry" / "events-2026-11.jsonl").read_text()
     assert "garden-beds" in (home / "telemetry" / "events-2026-11.jsonl").read_text()
