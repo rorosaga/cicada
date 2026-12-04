@@ -1011,6 +1011,16 @@ struct CicadaApp: App {
             appRouter.requestPalette()
         }
         menuBarManager.onOpenQuestions = { [appRouter] in appRouter.showPage(.home) }
+        // Owner 2026-12-04 (Rex's menu): Settings… ⌘, and, in a release build, Check for Updates…, which looks as the
+        // app menu's item does (the person's own click) and opens Settings → General so the answer shows beside Version.
+        menuBarManager.onOpenSettings = { [appRouter] in appRouter.showSettings() }
+        menuBarManager.updates = { [updates, appRouter] in
+            guard updates.isActive else { return nil }
+            return (checking: updates.state == .checking, check: {
+                appRouter.showSettings(.general, row: .appVersion)
+                Task { @MainActor in await updates.check(userInitiated: true) }
+            })
+        }
         // R-HO16 — the switch, applied at launch too.
         menuBarManager.setVisible(menuBarVisible)
 

@@ -332,6 +332,12 @@ final class AppRouter {
         return activateMainWindow()
     }
 
+    /// The menu bar's *Settings…* (owner 2026-12-04): the panel, in a window opened first when none is (the app living
+    /// in the menu bar), as ⌘, does from the app menu.
+    func showSettings(_ section: SettingsSection? = nil, row: SettingsRowID? = nil) {
+        if !openSettings(section, row: row) { showMainWindow() }
+    }
+
     /// D6 — a retired Settings page's new home: a row in the panel, or the sidebar page it became (Settings closes).
     func open(_ home: SettingsHome) {
         switch home {

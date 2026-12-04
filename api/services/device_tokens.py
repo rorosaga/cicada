@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS devices (
 #: routes of a device that may become the home; addresses only, outside every bank, never in the telemetry ledger.
 _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TEXT"), ("copy_seq", "INTEGER"),
                  ("copy_at", "TEXT"), ("is_self", "INTEGER NOT NULL DEFAULT 0"), ("relay_ed", "TEXT"),
-                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"))
+                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"), ("icon", "TEXT"))
 #: G212 (owner 2026-10-29): a **key-bound** device's token works only with a proof signed by the device's own key
 #: (``device_proof``, RFC 9449's shape). ``key_thumbprint`` is that public key's RFC 7638 thumbprint — a hash of a
 #: public key, never a secret — set at pairing (the redeem carried a proof) or once by the device itself
@@ -129,6 +129,9 @@ class Device:
     relay_x: str | None = None
     copy_head: str | None = None
     door: str | None = None
+    #: The picture the person chose for this device in Settings > Devices (one of :data:`ICONS`); None = the default
+    #: :func:`default_icon` picks. Carried in the registry, so every device of the group shows the same one.
+    icon: str | None = None
 
     @property
     def active(self) -> bool:
@@ -142,7 +145,41 @@ class Device:
         # The thumbprint itself stays here: the wire says only whether the device is bound, and since when.
         return {"id": self.id, "name": self.name, "createdAt": self.created_at, "revokedAt": self.revoked_at,
                 "lastUsedAt": self.last_used_at, "useCount": self.use_count, "active": self.active,
-                "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at}
+                "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at,
+                "icon": resolved_icon(self.icon, kind=self.kind, name=self.name)}
+
+
+#: The pictures a device can carry (owner 2026-12-04: "use the icons that rex uses for computer, machines"): Rex's
+#: Edit Host picker, in its order, then a phone and a tablet for the paired phones. SF Symbols names, so the Mac app
+#: and the phone draw the same symbol; never a free string on the wire.
+ICONS = ("globe", "server.rack", "cloud", "macbook", "macmini", "macstudio", "desktopcomputer", "iphone", "ipad")
+
+
+def clean_icon(raw: str | None) -> str | None:
+    """One of :data:`ICONS`, or None for "the default"; ``ValueError`` for anything else."""
+    if raw is None or raw == "":
+        return None
+    if raw not in ICONS:
+        raise ValueError("Pick one of the listed pictures.")
+    return raw
+
+
+def default_icon(*, kind: str = "full", name: str = "") -> str:
+    """The picture a device shows until the person picks one: a phone's capture token is a phone (a tablet when its
+    name says so); a computer is read from the words of the name it was given, else a MacBook, the common case."""
+    words = (name or "").casefold()
+    if kind == "capture":
+        return "ipad" if "ipad" in words else "iphone"
+    for hint, icon in (("ipad", "ipad"), ("iphone", "iphone"), ("phone", "iphone"), ("mini", "macmini"),
+                       ("studio", "macstudio"), ("imac", "desktopcomputer"), ("server", "server.rack"),
+                       ("cloud", "cloud"), ("vps", "cloud")):
+        if hint in words:
+            return icon
+    return "macbook"
+
+
+def resolved_icon(chosen: str | None, *, kind: str = "full", name: str = "") -> str:
+    return chosen if chosen in ICONS else default_icon(kind=kind, name=name)
 
 
 def _now() -> str:
@@ -184,7 +221,8 @@ def _row(row: sqlite3.Row) -> Device:
                   relay_ed=row["relay_ed"] if "relay_ed" in keys else None,
                   relay_x=row["relay_x"] if "relay_x" in keys else None,
                   copy_head=row["copy_head"] if "copy_head" in keys else None,
-                  door=row["door"] if "door" in keys else None)
+                  door=row["door"] if "door" in keys else None,
+                  icon=row["icon"] if "icon" in keys and row["icon"] in ICONS else None)
 
 
 #: Stores whose schema this process already made or migrated, by path — so the auth gate, which opens the store on
@@ -350,7 +388,7 @@ class DeviceStore:
         undone; ``is_self`` is this computer's own row only (``me``). Returns how many rows it took."""
         cols = ("id", "name", "token_hash", "created_at", "revoked_at", "last_used_at", "use_count", "kind",
                 "key_thumbprint", "key_bound_at", "sign_jwk", "address", "copy_bank_id", "copy_seq", "copy_at",
-                "relay_ed", "relay_x", "copy_head", "door")
+                "relay_ed", "relay_x", "copy_head", "door", "icon")
         taken = 0
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -401,6 +439,20 @@ class DeviceStore:
                 db.execute("UPDATE devices SET last_used_at=?, use_count=use_count+1 WHERE id=?", (_now(), device_id))
         except sqlite3.Error:
             pass
+
+    def relabel(self, device_id: str, *, name: str | None = None, icon: str | None = None,
+                set_icon: bool = False) -> Device:
+        """The person's Edit sheet (owner 2026-12-04): a new name, a new picture, or both. ``KeyError`` for an unknown
+        or revoked device, ``ValueError`` for an empty name or a picture not in :data:`ICONS`. ``set_icon`` tells
+        "back to the default" (``icon=None``) from "picture untouched"."""
+        device = self.get(device_id) if ID_RE.match(device_id or "") else None
+        if device is None or not device.active:
+            raise KeyError(device_id)
+        clean = clean_name(name) if name is not None else device.name
+        chosen = clean_icon(icon) if set_icon else device.icon
+        with self._db() as db:
+            db.execute("UPDATE devices SET name=?, icon=? WHERE id=?", (clean, chosen, device_id))
+        return self.get(device_id)
 
     def revoke(self, device_id: str) -> Device:
         if not ID_RE.match(device_id or "") or self.get(device_id) is None:

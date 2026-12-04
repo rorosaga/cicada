@@ -1097,8 +1097,8 @@ async def phone_page(entity_id: str, request: Request, settings: Settings = Depe
 
 #: What the phone's Devices screen shows of each device: who it is and whether it is there. Never its keys, its setup,
 #: what it is reading or what it holds (`device_status` sends those to a full device).
-CAPTURE_DEVICE_FIELDS = ("id", "name", "role", "kind", "current", "connected", "linkState", "how", "lastSeenAt",
-                         "home", "keepsCopy", "revoked", "queue")
+CAPTURE_DEVICE_FIELDS = ("id", "name", "icon", "role", "kind", "current", "connected", "linkState", "how",
+                         "lastSeenAt", "home", "keepsCopy", "revoked", "queue")
 
 
 @router.get("/capture/devices")

@@ -659,6 +659,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank
     "POST /devices": (OUTSIDE, None),
     "DELETE /devices/{device_id}": (OUTSIDE, None),
+    "PATCH /devices/{device_id}": (OUTSIDE, None),   # 2026-12-04: a device's name and picture (devices.db, this_machine.json), no bank
     # G132 phase 1: the publishing switch ($CICADA_HOME/sync/settings.json) and "publish from here" (the log's sidecar).
     "PUT /sync/publish": (OUTSIDE, None),
     "POST /sync/publish/from-here": (OUTSIDE, None),

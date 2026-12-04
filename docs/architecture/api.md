@@ -235,7 +235,12 @@ token: each device gets its own **named, hashed, revocable** token (`device_toke
 `$CICADA_HOME/devices/devices.db`, 0700/0600, sha256 only, `cic_dev_<id>_<secret>`, no expiry, revocation immediate).
 Issuing is the person's act on the server (`POST /devices` answers `sameName`, the active devices already called that,
 for the client to warn about): `cicada device add <name>` (person-only) or `POST /devices` with the master
-token, which answers the token once (201); `GET /devices` lists (no token), `DELETE /devices/{id}` revokes. A device
+token, which answers the token once (201); `GET /devices` lists (no token), `DELETE /devices/{id}` revokes, and
+`PATCH /devices/{id} {name?, icon?}` (owner 2026-12-04, the Mac's Edit sheet after Rex's Edit Host) renames a device or
+changes its picture, `this` for the server's own row (kept in `devices/this_machine.json`, which also names it to the
+group); `icon` is one of `device_tokens.ICONS` (Rex's host pictures `globe`, `server.rack`, `cloud`, `macbook`,
+`macmini`, `macstudio`, `desktopcomputer`, then `iphone`, `ipad`; `null` = the default), 400 off the list, and every
+`/devices/status` and `/capture/devices` row carries the resolved `icon`, so the phone draws the same. A device
 token opens every route but `/devices*` and the `POST`/`PUT`/`PATCH` writes under `/remote` (403: minting, rotating
 or turning on a G135 connector would leave a credential that outlives the device's revocation; a device may still read
 and revoke) and `auth.require_token` puts the device on `request.state.device` — the
@@ -334,8 +339,8 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
 - **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
-  connected, cut to `{id, name, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy, revoked,
-  queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
+  connected, cut to `{id, name, icon, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy,
+  revoked, queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
   full device's.
 - **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
   Sleep, as **counts**, never the memory's items — `{total, sources: [{origin, count, mine}], mine: [{id, title, url,

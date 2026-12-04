@@ -249,6 +249,15 @@ final class MenuBarManager: NSObject {
     static let keepAwakeTag = 9_103
     /// Tags the separator that closes the status block: traces and the keep-awake group are inserted after it.
     static let statusEndTag = 9_104
+    /// Owner 2026-12-04 (Rex's menu): *Settings…* ⌘, opens the in-app panel, the window first when none is open.
+    @ObservationIgnored var onOpenSettings: (() -> Void)? {
+        didSet { if statusItem != nil { rebuildMenu() } }
+    }
+    /// G182 — *Check for Updates…*: a release build's alone (nil in a developer build, so the item is not shown);
+    /// `checking` greys it while a look is under way. Read as the menu is built or opened.
+    @ObservationIgnored var updates: (() -> (checking: Bool, check: () -> Void)?)?
+    /// Tags the update item so a menu open can grey it without a rebuild.
+    static let updatesTag = 9_105
 
     // MARK: - Setup
 
@@ -525,6 +534,27 @@ final class MenuBarManager: NSObject {
         more.submenu = moreMenu
         menu.addItem(more)
 
+        // Owner 2026-12-04 (Rex's menu): the version, which copies itself for a report, then About, Check for
+        // Updates… and Settings… ⌘, — the items every Mac menu bar app has — then Quit.
+        menu.addItem(NSMenuItem.separator())
+        let version = Self.secondaryLine(Copy.MenuBarMore.version(Self.versionWords(AppVersion.current())))
+        version.isEnabled = true
+        version.action = #selector(copyVersionAction)
+        version.target = self
+        version.toolTip = Copy.MenuBarMore.copyVersion
+        version.setAccessibilityHelp(Copy.MenuBarMore.copyVersion)
+        menu.addItem(version)
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(actionItem(Copy.MenuBarMore.about, #selector(aboutAction), key: ""))
+        if let look = updates?() {
+            let item = actionItem(Copy.Updates.menuItem, #selector(checkForUpdatesAction), key: "")
+            item.tag = Self.updatesTag
+            item.isEnabled = !look.checking
+            menu.addItem(item)
+        }
+        if onOpenSettings != nil {
+            menu.addItem(actionItem(Copy.settingsMenuItem, #selector(openSettingsAction), key: ","))
+        }
         menu.addItem(NSMenuItem.separator())
         menu.addItem(actionItem(Copy.MenuBar.quitCicada, #selector(quitApp), key: "q"))
 
@@ -555,6 +585,9 @@ final class MenuBarManager: NSObject {
     /// Swaps the lines that must be true when the menu opens, not when it was last built: the export reminders
     /// (before the status block's end), then the traces block and the keep-awake group (after it).
     fileprivate func refreshLiveItems(in menu: NSMenu) {
+        if let item = menu.items.first(where: { $0.tag == Self.updatesTag }) {
+            item.isEnabled = updates?()?.checking == false
+        }
         let tags: Set<Int> = [Self.exportWaitTag, Self.traceTag, Self.keepAwakeTag]
         for item in menu.items where tags.contains(item.tag) { menu.removeItem(item) }
         guard let end = menu.items.firstIndex(where: { $0.tag == Self.statusEndTag }) else { return }
@@ -707,6 +740,36 @@ final class MenuBarManager: NSObject {
 
     @objc private func quitApp() {
         NSApplication.shared.terminate(nil)
+    }
+
+    @objc private func openSettingsAction() { onOpenSettings?() }
+
+    @objc private func checkForUpdatesAction() { updates?()?.check() }
+
+    /// The system's About panel, brought forward over whatever is in front (a menu bar app is not the active app).
+    @objc private func aboutAction() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    /// Rex's version row: a click copies what a report needs, and the header says so until the menu is built again.
+    @objc private func copyVersionAction() {
+        AppPasteboard.board.clearContents()
+        AppPasteboard.board.setString(Self.versionInfo(AppVersion.current(),
+                                                       os: ProcessInfo.processInfo.operatingSystemVersionString),
+                                      forType: .string)
+        flashHeader(Copy.MenuBarMore.copiedVersion)
+    }
+
+    /// "0.8.2 (2723)", or "development build" for a bundle-less run.
+    nonisolated static func versionWords(_ version: AppVersion) -> String {
+        guard let short = version.short else { return Copy.MenuBarMore.developmentBuild }
+        return version.build.map { "\(short) (\($0))" } ?? short
+    }
+
+    /// What *Copy Version Info* puts on the clipboard: the app's version and the macOS it runs on, nothing personal.
+    nonisolated static func versionInfo(_ version: AppVersion, os: String) -> String {
+        Copy.MenuBarMore.versionInfo(versionWords(version), os: os)
     }
 
     /// Reads a URL off the clipboard and posts it to the media/sources ingest

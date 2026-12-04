@@ -4752,6 +4752,13 @@ actor APIClient {
         return try decoder.decode(Answer.self, from: data).device
     }
 
+    /// `PATCH /devices/{id}` (owner 2026-12-04, the Edit sheet): a new name and picture for a device, or for this
+    /// machine's own row with `deviceId` nil. The master token's alone. Answers what the row now shows.
+    func relabelDevice(id deviceId: String?, name: String, icon: String) async throws -> DeviceLabel {
+        let path = deviceId.map { "/devices/\(encodedID($0))" } ?? "/devices/this"
+        return try await patch(path, body: ["name": name, "icon": icon])
+    }
+
     // MARK: - One memory on every device (G132 phase 1): share, keep a copy
 
     /// `GET /sync/publish` — whether this computer, the home, shares its memory with the person's other computers.
@@ -5634,7 +5641,7 @@ extension APIClient {
         return try await post(route.path, body: route.body)
     }
 
-    /// The PATCH twin of `put` — `PATCH /projects/{id}/milestones/{slug}` is the one PATCH the app sends.
+    /// The PATCH twin of `put`: `PATCH /projects/{id}/milestones/{slug}` and `PATCH /devices/{id}` (the Edit sheet).
     private func patch<T: Decodable>(_ path: String, body: [String: Any]) async throws -> T {
         var request = makeRequest(path, method: "PATCH")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

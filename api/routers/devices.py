@@ -90,6 +90,41 @@ async def revoke_device(device_id: str):
     return {"device": device.wire(), "text": REVOKE_TEXT}
 
 
+#: The id that names this machine's own row (``id: null`` in ``GET /devices/status``); never a device id (8 characters).
+THIS_MACHINE = "this"
+
+
+class DeviceLabel(BaseModel):
+    """The Edit sheet (owner 2026-12-04, after Rex's Edit Host): a name, a picture, or both. A field left out is kept;
+    ``icon: null`` goes back to the default picture."""
+    name: str | None = Field(None, min_length=1, max_length=200)
+    icon: str | None = Field(None, max_length=40)
+
+
+@router.patch("/devices/{device_id}")
+async def relabel_device(device_id: str, body: DeviceLabel):
+    """Rename a device or change its picture (one of ``device_tokens.ICONS``, the symbols Rex's host picker uses), or
+    this machine's own row with ``this``. Saved here, outside every bank, so the Mac's Settings, the Sleep page and the
+    phone all show the same. The master token's alone (``/devices`` writes, ``auth.MASTER_ONLY_PREFIXES``). Answers
+    the row's new ``name`` and ``icon``; 400 for an empty name or a picture not on the list, 404 for no such device."""
+    from api.services import device_status
+
+    set_icon = "icon" in body.model_fields_set
+
+    def work():
+        if device_id == THIS_MACHINE:
+            return device_status.set_this_machine(name=body.name, icon=body.icon, set_icon=set_icon)
+        device = device_tokens.store().relabel(device_id, name=body.name, icon=body.icon, set_icon=set_icon)
+        return {"name": device.name, "icon": device.wire()["icon"]}
+
+    try:
+        return await run_in_threadpool(work)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such device.") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
 #: G132 phase 3b: what revoking means, in words the Devices page shows beside its confirmation.
 REVOKE_TEXT = ("This device can no longer read or change your memory, and nothing new reaches it. Revoking cannot "
                "take back the copy it already holds.")
