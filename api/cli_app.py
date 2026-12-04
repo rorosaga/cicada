@@ -1634,6 +1634,25 @@ def cmd_timeline(boot, args) -> Result:
     return Result(text=str(mcp_tools.timeline(ctx, args.since)), data=None, warnings=_warn(boot))
 
 
+def cmd_conversation_search(boot, args) -> Result:
+    """G257: the stored conversations searched turn by turn — the MCP tool's body over the pinned bank (on a client,
+    the server's). Read-only; the query is never logged."""
+    from api.services import cli_map, mcp_tools
+
+    arguments = {k: v for k, v in (("query", args.query), ("since", args.since), ("until", args.until),
+                                   ("source", args.source), ("speaker", args.speaker), ("limit", args.limit))
+                 if v is not None}
+    if getattr(boot, "client", False):
+        return Result(text=str(door(boot, "cicada_search_conversations", arguments)), data=None, warnings=_warn(boot))
+    path = boot.pin.path
+    ctx = mcp_tools.ToolContext(memory_path=lambda: path, session_id="", harness="unknown", read_surface="cli",
+                                available=cli_map.exposed_tools())
+    reply = mcp_tools.search_conversations(ctx, arguments.get("query", ""), arguments.get("since"),
+                                           arguments.get("until"), arguments.get("source"), arguments.get("speaker"),
+                                           arguments.get("limit"))
+    return Result(text=str(reply), data=getattr(reply, "data", None), warnings=_warn(boot))
+
+
 def cmd_linkedin_connections(boot, args) -> Result:
     """G245 (ruling 78 (c)): who the person connected with on LinkedIn, newest first, in a date range — the MCP tool's body,
     read from the directory outside every bank at this moment (on a client, the server's) and written nowhere."""
@@ -1989,6 +2008,7 @@ COMMANDS = {
     "bank list": cmd_bank_list, "bank use": cmd_bank_use, "bank create": cmd_bank_create,
     "bank rename": cmd_bank_rename, "bank delete": cmd_bank_delete,
     "timeline": cmd_timeline, "linkedin connections": cmd_linkedin_connections,
+    "conversation search": cmd_conversation_search,
     "skills check": cmd_skills_check, "skills add": cmd_skills_add, "skills install": cmd_skills_install,
     "skills update": cmd_skills_update, "skills update-all": cmd_skills_update_all, "skills on": cmd_skills_on,
     "skills off": cmd_skills_off, "skills refresh": cmd_skills_refresh, "skills remove": cmd_skills_remove,

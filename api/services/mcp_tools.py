@@ -3748,15 +3748,38 @@ def _watch_history_line(memory_path: Path, fm: dict, entity_id: str) -> str | No
 EPISODE_READ_MAX = 12_000
 
 
-def sources(ctx: ToolContext, entity_id: str) -> str:
+def _turn_number(raw, name: str) -> tuple[int | None, str | None]:
+    """A ``from_turn``/``to_turn`` value: ``(number, None)``, ``(None, None)`` when absent, or ``(None, refusal)``."""
+    if raw is None or raw == "":
+        return None, None
+    if isinstance(raw, bool) or not isinstance(raw, int) and not (isinstance(raw, str) and raw.strip().isdigit()):
+        return None, f"Invalid arguments: `{name}` must be a whole number from 1."
+    value = int(raw)
+    if value < 1:
+        return None, f"Invalid arguments: `{name}` must be a whole number from 1."
+    return value, None
+
+
+def sources(ctx: ToolContext, entity_id: str, from_turn=None, to_turn=None) -> str:
     """Render the source episode chunks behind an entity (chunks mode) — or, given an episode id Cicada printed
-    (``ep_<day>_<n>``, lean reads 2026-10-27), that one conversation (:func:`_episode_read`)."""
+    (``ep_<day>_<n>``, lean reads 2026-10-27), that one conversation (:func:`_episode_read`). ``from_turn`` /
+    ``to_turn`` (G257) read a window of that conversation's turns instead; without them the reply is unchanged."""
+    first, problem = _turn_number(from_turn, "from_turn")
+    last, problem2 = _turn_number(to_turn, "to_turn")
+    if problem or problem2:
+        return Reply(problem or problem2, code="invalid_arguments")
+    windowed = first is not None or last is not None
+    if windowed and first is not None and last is not None and last < first:
+        return Reply("Invalid arguments: `to_turn` must not be before `from_turn`.", code="invalid_arguments")
     if episode_ids.EPISODE_ID_RE.match(str(entity_id or "").strip()):
         from api.services.id_utils import bank_file
 
         page = bank_file(ctx.memory_path() / "entities", str(entity_id).strip())
         if page is None or not page.exists():
-            return _episode_read(ctx, str(entity_id).strip())
+            return _episode_read(ctx, str(entity_id).strip(), window=(first, last) if windowed else None)
+    if windowed:
+        return Reply("Invalid arguments: `from_turn` and `to_turn` read a conversation's turns: pass an episode id "
+                     "(ep_<date>_<n>) as `entity_id`.", code="invalid_arguments")
     try:
         from api.services.entity_sources import gather_entity_sources
         bundle = gather_entity_sources(ctx.memory_path(), entity_id, mode="chunks")
@@ -3781,7 +3804,7 @@ def sources(ctx: ToolContext, entity_id: str) -> str:
     return "\n".join(parts)
 
 
-def _episode_read(ctx: ToolContext, episode_id: str) -> str | Reply:
+def _episode_read(ctx: ToolContext, episode_id: str, window: tuple[int | None, int | None] | None = None) -> str | Reply:
     """One stored conversation by its id: who was on the other side (``episode_actor``), its day and title, then its
     words as stored — already scrubbed by every writer, the dropped-middle marker labelled as Cicada's note (gate B2).
 
@@ -3827,6 +3850,8 @@ def _episode_read(ctx: ToolContext, episode_id: str) -> str | Reply:
         ask = " Ask about what it holds with `cicada_ask`." if ctx.can("cicada_ask") and not ctx.is_cli else ""
         return Reply(f"`{episode_id}` · {day} is {saved_words.not_a_save(what)}.{ask}",
                      data={"episode_id": episode_id, "index_only": kind})
+    if window is not None:
+        return _turn_window(ctx, episode_id, fm, parsed.body, day, window)
     body = evidence.label_gaps(parsed.body, evidence.gap_ranges(fm, parsed.body)).strip()
     who = episode_actor.actor(fm)
     title = " ".join(str(fm.get("title") or "").split())
@@ -3846,6 +3871,132 @@ def _episode_read(ctx: ToolContext, episode_id: str) -> str | Reply:
                 if ctx.can("cicada_continue") and not ctx.is_cli else "")
         body = cut.rstrip() + f"\n… (the first {len(cut):,} of {len(body):,} characters.{more})"
     return Reply("\n".join(head) + "\n\n" + body, data={"episode_id": episode_id, "actor": who})
+
+
+def _turn_label(turn) -> str:
+    """A window line's speaker: ``person``, ``agent``, or ``other`` with the label the record gives (a meeting's
+    speaker, a media item)."""
+    if turn.speaker != "other":
+        return turn.speaker
+    if turn.role == "speaker":
+        label = (turn.marker or "").split(":", 1)[-1].strip()
+        return f"other ({label})" if label else "other"
+    return f"other ({turn.role})" if turn.role and turn.role != "page" else "other"
+
+
+def _turn_window(ctx: ToolContext, episode_id: str, fm: dict, body: str, day: str,
+                 span: tuple[int | None, int | None]) -> Reply:
+    """``cicada_sources(ep, from_turn, to_turn)`` (G257): a window of one conversation's turns, numbered as
+    ``cicada_search_conversations`` numbers them, under the same header as the whole read. Never a row the search
+    hides (``conversation_search.excluded``); a remote read keeps R-R28's characters (``ctx.sources_limit``)."""
+    from api.services import conversation_search, evidence
+
+    why = conversation_search.excluded(fm)
+    if why is not None:
+        if why == "deleted":
+            return Reply(f"`{episode_id}` was deleted by the person: its words are no longer kept.",
+                         data={"episode_id": episode_id, "excluded": why})
+        return Reply(f"`{episode_id}` is not a conversation (a {'feed item' if why == 'feed' else 'saved item'}), so it "
+                     "has no turns to read.", data={"episode_id": episode_id, "excluded": why})
+    win = conversation_search.window(fm, body, span[0], span[1])
+    who = episode_actor.actor(fm)
+    title = " ".join(str(fm.get("title") or "").split())
+    head = [f"**Conversation `{episode_id}`** · {day}" + (f" · {title}" if title else "")]
+    head.append(f"With: {who}." if who else "With: nobody else is named on this record (the person's own capture).")
+    if (gone := source_spans.removed_at(fm)):
+        head.append(source_spans.removed_sentence(gone, deleted=source_spans.deleted(fm)))
+    if not fm.get("processed"):
+        head.append("Not yet read by Sleep.")
+    data = {"episode_id": episode_id, "actor": who, "turns": win.total}
+    if not win.turns:
+        head.append(f"It has {win.total} turn(s); turn {win.first} is past the last.")
+        return Reply("\n".join(head), data=data)
+    _, max_chars = ctx.sources_limit
+    limit = max_chars if ctx.is_remote else EPISODE_READ_MAX
+    lines: list[str] = []
+    used = 0
+    shown_last = win.first - 1
+    gaps = evidence.gap_ranges(fm, body)
+    for t in win.turns:
+        words = evidence.label_gaps(body[t.content_start:t.end], tuple(
+            (g0 - t.content_start, g1 - t.content_start) for g0, g1 in gaps
+            if t.content_start <= g0 < g1 <= t.end)).strip()
+        line = f"[{t.n}] {_turn_label(t)}" + (f" · {t.day}" if t.day else "") + f": {words}"
+        if lines and used + len(line) > limit:
+            break
+        if not lines and len(line) > limit:
+            line = line[:limit].rstrip() + " …"
+        lines.append(line)
+        used += len(line) + 1
+        shown_last = t.n
+    head.append(f"Turns {win.first}–{shown_last} of {win.total}.")
+    own = ""
+    if shown_last < win.total and not ctx.is_cli:
+        own = (f"\n_Turn {shown_last + 1} on: `cicada_sources(entity_id=\"{episode_id}\", from_turn={shown_last + 1})`._"
+               if ctx.can("cicada_sources") else "")
+    data.update(first=win.first, last=shown_last)
+    segments = [("data", "\n".join(head) + "\n\n" + "\n".join(lines))]
+    if own:
+        segments.append(("own", own))
+    return Reply.framed(segments, data=data)
+
+
+def search_conversations(ctx: ToolContext, query: str, since=None, until=None, source=None, speaker=None,
+                         limit=None) -> Reply:
+    """``cicada_search_conversations`` (G257): the stored conversations searched turn by turn, best first — each hit a
+    turn with its conversation's id, its number, the day it was said, the source and who spoke, and about 200
+    characters around the match (``conversation_search``). Read-only, no model, the query never logged; remote only
+    with the ``sources`` scope (the person's verbatim words), at most ``REMOTE_MAX_LIMIT`` hits."""
+    from api.services import conversation_search as cs
+
+    q = " ".join(str(query or "").split())
+    if not q:
+        return Reply("query is required: what to look for in the conversations.", code="invalid_arguments")
+    for name, value in (("since", since), ("until", until)):
+        if value in (None, ""):
+            continue
+        try:
+            date.fromisoformat(str(value).strip()[:10])
+            if len(str(value).strip()) != 10:
+                raise ValueError
+        except ValueError:
+            return Reply(f"Invalid arguments: `{name}` must be a date (YYYY-MM-DD).", code="invalid_arguments")
+    if since not in (None, "") and until not in (None, "") and str(until).strip() < str(since).strip():
+        return Reply("Invalid arguments: `until` must not be before `since`.", code="invalid_arguments")
+    if speaker not in (None, "") and speaker not in cs.SPEAKERS:
+        return Reply("Invalid arguments: `speaker` must be person, agent or other.", code="invalid_arguments")
+    cap = cs.REMOTE_MAX_LIMIT if ctx.is_remote else cs.MAX_LIMIT
+    if limit in (None, ""):
+        rows = cs.DEFAULT_LIMIT
+    elif isinstance(limit, bool) or not isinstance(limit, int) and not (isinstance(limit, str) and limit.strip().isdigit()):
+        return Reply("Invalid arguments: `limit` must be a whole number from 1 to 50.", code="invalid_arguments")
+    else:
+        rows = int(limit)
+        if not 1 <= rows <= cs.MAX_LIMIT:
+            return Reply("Invalid arguments: `limit` must be a whole number from 1 to 50.", code="invalid_arguments")
+    rows = min(rows, cap)
+    try:
+        hits = cs.search(ctx.memory_path(), q, since=since or None, until=until or None, source=source or None,
+                         speaker=speaker or None, limit=rows)
+    except Exception as exc:  # noqa: BLE001 - G199: the class, never the message
+        _log_failure("cicada_search_conversations", exc)
+        return Reply(f"Could not search the conversations ({type(exc).__name__}).", code="error")
+    data = {"hits": [h.wire() for h in hits]}
+    if not hits:
+        return Reply("No conversation turn matches." + (" Try without the filters, or other words."
+                                                        if since or until or source or speaker else " Try other words."),
+                     data=data)
+    lines = [f"- {h.id} · turn {h.turn} · {h.date or 'undated'} · {h.source} · {h.speaker}: {h.text}" for h in hits]
+    own = f"{len(hits)} turn(s), best first.\n"
+    if ctx.can("cicada_sources") and not ctx.is_cli:
+        tail = ("\n_Read around a hit: `cicada_sources(entity_id=\"<id>\", from_turn=<turn - 2>, "
+                "to_turn=<turn + 2>)`._")
+    else:
+        tail = ""
+    segments = [("own", own), ("data", "\n".join(lines))]
+    if tail:
+        segments.append(("own", tail))
+    return Reply.framed(segments, data=data)
 
 
 def timeline(ctx: ToolContext, since=None) -> str:

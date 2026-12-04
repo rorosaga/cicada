@@ -41,10 +41,11 @@ it).
 | `cicada skills list` | Agent skills on this Mac, per agent, with updates and requests. |
 | `cicada skills propose <action> <reason>` | Ask the person to install or update a skill (on/off/refresh apply at once if you're trusted). |
 | `cicada skills create <skill> <description> <body>` | Draft a skill for a workflow; held until the person publishes it. |
+| `cicada conversation search "<query>"` | Search the stored conversations turn by turn (ranked hits with id, turn, date, source, speaker). |
 | `cicada status` | Which memory this command uses, and whether the app's backend agrees. |
 | `cicada commands` | Every command, and the MCP tool each one mirrors. |
 
-- **Options:** get: `--start`, `--include`, `--from`, `--count`, `--line-numbers`; project: `--since`, `--tz`; continue: `--session`, `--before`, `--query`; save: `--title`; timeline: `--since`; linkedin connections: `--since`, `--until`, `--limit`; page undo: `--reason`; page split: `--reason`, `--sentences`, `--claim`, `--source`, `--episode`, `--references`, `--name`, `--page-type`, `--preview`; skills propose: `--source`, `--skill`, `--agent`; skills create: `--reason`. `get` also takes `<entity-id>:<start>[:<end>]`; `save` reads the
+- **Options:** get: `--start`, `--include`, `--from`, `--count`, `--line-numbers`; project: `--since`, `--tz`; continue: `--session`, `--before`, `--query`; save: `--title`; timeline: `--since`; linkedin connections: `--since`, `--until`, `--limit`; page undo: `--reason`; page split: `--reason`, `--sentences`, `--claim`, `--source`, `--episode`, `--references`, `--name`, `--page-type`, `--preview`; skills propose: `--source`, `--skill`, `--agent`; skills create: `--reason`; conversation search: `--since`, `--until`, `--source`, `--speaker`, `--limit`. `get` also takes `<entity-id>:<start>[:<end>]`; `save` reads the
   text from stdin when it is `-`.
 - **`--json`** (before or after the command) prints one envelope: `{schema, command, ok, code, bank, data,
   text, warnings, version}`. `text` is what the matching MCP tool says; `data` is the structured part.
@@ -90,6 +91,12 @@ This file only adds the traversal notes below.
 4. Before answering that something is not in memory, open the top entity with
    `cicada_recall_detail`. State only facts the tools returned — never fill
    gaps with general knowledge.
+5. When recall and Ask miss it, search the conversations themselves:
+   `cicada_search_conversations(query)` returns ranked turns (`<id> · turn <n> ·
+   <date> · <source> · <speaker>`), filterable by `since`, `until`, `source` and
+   `speaker` (person, agent, other). Read around a hit with
+   `cicada_sources(entity_id="ep_…", from_turn=<n - 2>, to_turn=<n + 2>)`, and
+   search again with other words if it was not there.
 
 ## Grounding
 - Before answering that something is not in memory, open the top entity with

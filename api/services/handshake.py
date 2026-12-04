@@ -173,6 +173,7 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
         ("cicada_recall", "`cicada_recall(query)` at the start of a topic"),
         ("cicada_recall_detail", "`cicada_recall_detail(entity_id)` for a page"),
         ("cicada_sources", "`cicada_sources(entity_id)` for an `ep_…` conversation"),
+        ("cicada_search_conversations", "`cicada_search_conversations(query)` to search conversations turn by turn"),
         ("cicada_continue", "`cicada_continue(query)` to pick up a conversation from a coding agent"),
         ("cicada_timeline", "`cicada_timeline(since)` for what changed recently"),
         ("cicada_project", "`cicada_project(project)` for where a project stands"),

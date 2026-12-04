@@ -71,6 +71,8 @@ TOOL_SCOPE: dict[str, str | None] = {
     # adds the Claude desktop app's local connection; every other stdio client has a hook (G105) and is not offered it.
     "cicada_capture_turns": "record",
     "cicada_sources": "sources",
+    # G257 (2026-12-04): the stored conversations searched turn by turn — the person's verbatim words, so `sources`.
+    "cicada_search_conversations": "sources",
     # Owner 2026-12-01 ("pick up the same conversation … on my claude desktop app or claude ai"): G110 slice 4 decided.
     # A Claude Code, Codex or Antigravity session is read by its id or found by topic; it returns the person's verbatim
     # words, so it sits with `cicada_sources` under `sources`. No folder is matched and no current conversation guessed.
@@ -126,7 +128,7 @@ WRITE_TOOLS = frozenset({"cicada_save_episode", "cicada_capture_turns", "cicada_
 READ_TOOLS = frozenset({"cicada_recall", "cicada_open_hub", "cicada_recall_detail", "cicada_get_perspective",
                         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources",
                         "cicada_ask", "cicada_backlog", "cicada_reading_queue", "cicada_video_queue",
-                        "cicada_continue"})
+                        "cicada_continue", "cicada_search_conversations"})
 
 TOKEN_RE = re.compile(r"^cic_rc_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
 #: G213: an agent token — a connector row made for an agent that speaks HTTP, not MCP (`auth == "api"`). It opens the

@@ -85,6 +85,36 @@ a read; no schema, CLI row or `/v1` operation changed (a page id still reads as 
 named like an episode id still wins). A stdio read returns up to `EPISODE_READ_MAX` (12,000 characters) and names
 `cicada_continue(session=<id>)` for the rest — only where that stdio-only tool is held.
 
+**Search the conversations, read a window of turns (G257, 2026-12-04).** Recall and Ask hand an agent one prompt
+Cicada assembled; when the answer sits in a conversation that prompt did not quote, the agent can now look again.
+`cicada_search_conversations(query, since?, until?, source?, speaker?, limit)` (`conversation_search.search`) returns
+ranked hits, each **a turn**: its conversation's `id`, its `turn` number (from 1, the dropped-middle marker no turn),
+the `date` it was said (locally, ruling 34), the `source` (the episode's `source`, else `harness`, else `origin`), the
+`speaker` (`person` for the person's own turn, `agent` for an assistant's, `other` for anyone or anything else, read
+from the turn's role as Ask and the claim spans read it: a relayed or agent-saved episode's turns are `agent`) and
+about 200 characters around the match. Two legs, rank-fused as recall fuses them: the word index's passages (bm25 over
+the query's subject words, any of them may match, the rarer weigh more) and the vector index's episode chunks (each
+located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding most of the
+query's words first, so one long conversation gives several hits. `limit` defaults to 10, at most 50 (20 on a remote
+connection); a filter widens the pool each leg reads (80 → 300). Lines are `- <id> · turn <n> · <date> · <source> ·
+<speaker>: <text>`, fenced as stored words; the same hits ride `data.hits` for the command line
+(`cicada conversation search`). No model, no write, the query never logged, no SQL exposed.
+`cicada_sources(entity_id, from_turn?, to_turn?)` reads turns `from_turn`..`to_turn` of an episode, numbered as the
+search numbers them: one end alone reads 10, at most 50 a read, cut at a turn under `EPISODE_READ_MAX` (remote:
+R-R28's 1,000 characters), each `[n] <speaker> · <day>: <words>`, then Cicada's own pointer to the next turn. Without
+the two arguments the reply is byte for byte what it was; with them on a page id the call is refused (`invalid_arguments`).
+**What neither shows** (`conversation_search.excluded`, one predicate for both): a retired locked note (G234), a deleted
+conversation (rulings 97, 98: "was deleted by the person"), an index-only record (`history_index.kind`: a watched day,
+a month's summary, a trace, reading or listening day, a save in the pile, another service's record — these keep their
+one-line answer from the whole read), a feed item, any save (ruling 80: a save's words are its author's; recall has its
+own saved block) and a book scan. A turn a tombstone masked is only the mark and is never a hit. **As stored (ruling
+60):** a value G235 holds back from engines is read like recall reads it; Remove takes it out of the body and both
+indexes. **Remote:** both tools sit under the `sources` scope (the person's verbatim words). The remote contract names the
+search where the connection holds it (R12: `query` is a schema property); the stdio primer does not, because the line
+left the state block too little of the 1,800 tokens (`test_agent_methods`): the tool's description and the skill's
+step 5 teach it there.
+Tests: `test_search_conversations.py` (each exclusion on both legs, the window's numbering and limits, every door).
+
 **Who was on the other side (2026-10-27).** `episode_actor.actor(fm)` names it from the episode's own fields, never
 guessed: `a Claude Code session (id <session>, resumable, model <m>)` (resumable for Claude Code and Codex), `an
 agent's saved note from a … session`, `Claude, relayed through the remote connector` (ruling 32), `Claude Desktop, relayed by its model` (ruling 57), `<name> (an AI
