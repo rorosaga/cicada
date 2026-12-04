@@ -197,11 +197,13 @@ def _extras(bank: str) -> dict[str, object]:
     return out
 
 
-def save_all() -> None:
+def save_all(*, force: bool = False) -> None:
+    """Every bank this process has read. ``force`` at shutdown: the kept caches fill after the headers settle, so a
+    bank whose files stood still since the last save would otherwise leave them behind."""
     from api.services import bank_index
 
     for bank in bank_index.banks():
-        save(Path(bank))
+        save(Path(bank), force=force)
 
 
 def start_saver() -> bool:

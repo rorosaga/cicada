@@ -48,3 +48,31 @@ def test_a_fact_past_its_stated_end_leaves_the_overlay_on_a_later_day_though_its
     monkeypatch.setattr(graph_builder, "current_day", lambda: date(2026, 12, 11))
     graph_builder.reset_cache()   # the whole-graph cache is keyed on the files; the page's own read is kept
     assert {n.id: n for n in graph_builder.build_graph(tmp_path).nodes}["alpha-project"].observers == []
+
+
+def test_after_a_restart_the_first_build_parses_no_page_that_did_not_move(tmp_path, monkeypatch):
+    from api.services import bank_index, header_snapshot
+
+    monkeypatch.setenv("CICADA_HEADER_SNAPSHOT", "1")
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    bank = (tmp_path / "memory").resolve()
+    for i in range(40):
+        _page(bank, f"alpha-{i}", [Claim(id=f"c{i}", text="t", subject=f"alpha-{i}", predicate="uses",
+                                           object="beta-tool", observer="agent", context="work")])
+    header_snapshot.reset(); bank_index.invalidate(); graph_builder.reset_cache()
+    with graph_builder._PAGE_READS_LOCK:
+        graph_builder._PAGE_READS.clear()
+    before = graph_builder.build_graph(bank).model_dump_json()
+    assert header_snapshot.save(bank, force=True)
+    # A new process: nothing parsed, nothing kept.
+    header_snapshot.reset(); bank_index.invalidate(); graph_builder.reset_cache()
+    with graph_builder._PAGE_READS_LOCK:
+        graph_builder._PAGE_READS.clear()
+    parsed: list[int] = []
+    real = graph_builder.parse_claims
+    monkeypatch.setattr(graph_builder, "parse_claims", lambda body: parsed.append(1) or real(body))
+    try:
+        assert graph_builder.build_graph(bank).model_dump_json() == before
+        assert parsed == []
+    finally:
+        header_snapshot.reset(); bank_index.invalidate()

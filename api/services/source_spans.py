@@ -155,10 +155,32 @@ def kind_of(doc_id: str, fm: dict | None) -> str:
 
 # ---- what may not be drawn (G235) -------------------------------------------------------------------------------------
 
-_HELD_CAP = 256
+#: 2026-12-04: 256 held fewer conversations than the owner's inbox cites (423 to 800 cards), so a cold build kept only
+#: the last few; an entry is a key and a few offsets.
+_HELD_CAP = 8192
 _held_lock = threading.Lock()
 #: (document, body hash, what the person left) -> the confident hits' offsets. Offsets only, never a value (ruling 60).
 _HELD: OrderedDict[tuple, tuple[tuple[int, int], ...]] = OrderedDict()
+
+
+def _held_of(bank: str) -> dict:
+    """For `header_snapshot`: this bank's conversations' held offsets (ids, hashes and offsets, never a value)."""
+    try:
+        ids = {name[:-3] for name in bank_index.listing(Path(bank), "episodes")}
+    except Exception:  # noqa: BLE001
+        return {}
+    with _held_lock:
+        return {k: v for k, v in _HELD.items() if k[0] in ids}
+
+
+def _seed_held(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: an entry is keyed on its conversation's body hash."""
+    with _held_lock:
+        for key, ranges in data.items():
+            if isinstance(key, tuple) and len(key) == 3 and isinstance(ranges, tuple) and key not in _HELD:
+                _HELD[key] = ranges
+        while len(_HELD) > _HELD_CAP:
+            _HELD.popitem(last=False)
 
 
 def forget() -> None:
@@ -408,3 +430,17 @@ def for_source(memory_path: Path, doc_id: str) -> SourceSpans | None:
     groups.sort(key=lambda g: (g.spans[0].at is None, g.spans[0].at.start if g.spans[0].at else 0, g.page))
     return SourceSpans(source=doc_id, source_kind=kind_of(doc_id, source.fm), hash=evidence.body_hash(source.text),
                        length=len(source.text), groups=groups)
+
+
+def _keep_across_restarts() -> None:
+    """Speed 2026-12-04: a restart ran the sensitive-text finder over every conversation the inbox cites again (a third
+    of a cold inbox build). Kept in `header_snapshot`, only while this module and the finders are the code that made it."""
+    import sys
+
+    from api.services import header_snapshot, sensitive_flags, sensitive_text
+
+    header_snapshot.keep("source_spans.held", _held_of, _seed_held,
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_text, sensitive_flags, evidence))
+
+
+_keep_across_restarts()

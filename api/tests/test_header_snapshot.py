@@ -159,3 +159,35 @@ def test_the_sensitive_hold_keeps_offsets_only_and_reads_a_moved_conversation_ag
     finally:
         sensitive_hold._read = real
     assert reads == ["2026-11-01-003.md"], "only the conversation that moved is read again"
+
+
+def test_held_offsets_come_back_after_a_restart_for_this_banks_conversations_only(tmp_path, snap):
+    from api.services import source_spans
+
+    bank = _bank(tmp_path, pages=40)
+    (bank / "episodes").mkdir()
+    markdown_parser.write(bank / "episodes" / "2026-11-01-001.md", {"id": "2026-11-01-001"}, "user: hello\n")
+    source_spans.forget()
+    source_spans._HELD[("2026-11-01-001", "hash-a", "")] = ((3, 9),)
+    source_spans._HELD[("2026-11-02-777", "hash-b", "")] = ((1, 2),)   # another bank's conversation
+    bank_index.files(bank, "entities")
+    assert header_snapshot.save(bank)
+    _restart()
+    source_spans.forget()
+    bank_index.files(bank, "entities")
+    assert dict(source_spans._HELD) == {("2026-11-01-001", "hash-a", ""): ((3, 9),)}
+    source_spans.forget()
+
+
+def test_a_forced_save_writes_what_filled_after_the_headers_settled(tmp_path, snap):
+    seen: list = []
+    header_snapshot.keep("test.late", lambda b: list(seen), lambda b, d: None, "m")
+    try:
+        bank = _bank(tmp_path)
+        bank_index.files(bank, "entities")
+        assert header_snapshot.save(bank)
+        seen.append("late")
+        assert not header_snapshot.save(bank), "nothing moved: a timed save skips"
+        assert header_snapshot.save(bank, force=True)
+    finally:
+        header_snapshot._KEPT.pop("test.late", None)

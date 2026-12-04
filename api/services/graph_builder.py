@@ -208,6 +208,36 @@ def _read_page(f, fm: dict, body: str) -> _PageRead:
     return read
 
 
+def _page_reads_of(bank: str) -> dict:
+    """For `header_snapshot`: this bank's page reads as plain tuples (the snapshot holds builtins and dates only)."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    with _PAGE_READS_LOCK:
+        return {k: (m, n, r.summary, r.content_hash, r.facts, r.marks)
+                for k, (m, n, r) in _PAGE_READS.items() if k.startswith(prefix)}
+
+
+def _seed_page_reads(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: `_read_page` uses an entry only at its file's stamp."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    with _PAGE_READS_LOCK:
+        for key, row in data.items():
+            if not (isinstance(key, str) and key.startswith(prefix) and isinstance(row, tuple) and len(row) == 6):
+                continue
+            mtime_ns, size, summary, hash_, facts, marks = row
+            _PAGE_READS.setdefault(key, (mtime_ns, size, _PageRead(summary, hash_, facts, marks)))
+
+
+def _keep_across_restarts() -> None:
+    """Speed 2026-12-04: the first `/graph` after a restart parsed every page's claims. Kept in `header_snapshot` beside
+    the headers (the same kind of bank data: a page's summary line and its facts' fields), only under this code."""
+    import sys
+
+    from api.services import claim_contexts, claims, header_snapshot, promotion
+
+    header_snapshot.keep("graph_builder.page_reads", _page_reads_of, _seed_page_reads,
+                         header_snapshot.code_mark(sys.modules[__name__], claims, quiet_pages, promotion, claim_contexts))
+
+
 def _claims_loader(body: str):
     """``same_name.prime``'s claims for one page, read only if another page shares its title."""
     def load():
@@ -966,3 +996,6 @@ dir_mtime = _dir_mtime
 file_mtime = _mtime
 inbox_mtime = _inbox_mtime
 inbox_stamp = _inbox_stamp
+
+
+_keep_across_restarts()
