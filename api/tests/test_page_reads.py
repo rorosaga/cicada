@@ -381,6 +381,9 @@ ALLOWED = {
                                    "reads, counts or serves a count",
     "api/services/described_landing.py": "orders which held facts Sleep reads first (the pages read most), as the "
                                          "question order does; a count is never stored, logged or served",
+    "api/services/lazy_articles.py": "the Writer shadow (measurement only): which pages a lazy-article rule would skip "
+                                     "and whether they were read within a week; ids and days in its own store, never "
+                                     "served, changes nothing Sleep writes",
     "api/services/source_edits.py": "G244: names its held-record file by the bank's id (`page_reads.bank_key`, the id alone), "
                                     "never reads, counts or serves a count",
 }

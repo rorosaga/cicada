@@ -2938,6 +2938,18 @@ last day, that day's weight)`: no query, no text, no timestamp beyond a day, no 
   removed by hand leaves its small file (known and left); a replica copy kept on disk after leaving replica mode is
   never counted. Rows for pages the person deletes go with the daily prune (no page-delete route exists).
 
+**The Writer shadow (G256, 2026-12-04; `api/services/lazy_articles.py`): measurement only.** Would writing a page's
+article only when it is read lose much? For seven nights per memory, Stage 3 logs each page it calls the Writer for
+(night, run id, create or update) and which of three rules would have skipped it, read from the page-read counter as it
+stood before the night: `never_read`, `unread_30d`, `faint` (a decayed count under half an opened day). The counter's
+choke point (`page_reads.count`) and the recall hook's route then record, by day, any read of a logged page within seven
+days of the last night: `opened`, `shown`, or `hook` (its own column: the counter never counts the hook, but the hook's
+note carries the page's summary, which is cut from the article). `$CICADA_HOME/lazy-articles/<bank id>.db`, ids, days
+and enums only, the counter's gates and privacy line (outside every bank and git, never served; deleted with its bank,
+its pages' rows gone on a hard delete). It changes nothing Sleep writes and stops by itself; deleting the file starts a
+new measurement. `api/scripts/lazy_articles_readout.py --bank <path>` prints the miss rate per rule. Acting on it would
+amend ruling 70 and is the owner's call.
+
 **Feedback events (G113):** every inbox resolution emits a `resolution` event (`stage: feedback`,
 `refs` = item id, kind, predicate, entity id, action label, `verdict: agreed|overruled|neutral`,
 winner/loser claim ids, the extractor's confidence and model, and since vision item 10 the question's `asks` shape

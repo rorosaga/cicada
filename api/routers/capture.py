@@ -552,6 +552,12 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
         result = hook_recall.Injection.none("error")
     latency_ms = int((time.perf_counter() - started) * 1000)
     hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank)
+    if bank and result.injected:
+        # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
+        from api.services import lazy_articles
+
+        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(settings.memory_root, bank),
+                                list(result.injected))
     return {"additionalContext": result.text, "injected": list(result.injected),
             "reason": result.reason, "latencyMs": latency_ms, "shown": hook_recall.shown_line(result)}
 
