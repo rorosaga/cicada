@@ -190,6 +190,7 @@ struct ClusterRow: View {
             }
         }
         .listRowSurface(height: ListRowSurface.height(style), selected: selected)
+        .prefetchesPage(entity.id)
     }
 
     private var name: some View {

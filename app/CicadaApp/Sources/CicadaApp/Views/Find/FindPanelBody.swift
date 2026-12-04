@@ -25,6 +25,7 @@ struct FindPanelBody: View {
 
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(Store.self) private var store: Store?
 
     /// R-IB6 — the palette always shows its rows; a page shows only its field until
     /// there is something to show (the first keystroke, or Ask). Design H2: the
@@ -140,6 +141,12 @@ struct FindPanelBody: View {
             .onChange(of: model.selection) { _, key in
                 guard let key else { return }
                 proxy.scrollTo(key)
+                // Speed 2026-12-04: the selected page row (the top hit as results land, or an arrow's) is read ahead,
+                // so ⏎ opens it whole.
+                switch model.results.row(for: key)?.destination {
+                case .entity(let id)?, .entityInClusters(let id)?: store?.prefetchEntity(id)
+                default: break
+                }
                 if let text = model.selectionAnnouncement { AccessibilityNotification.Announcement(text).post() }
             }
         }

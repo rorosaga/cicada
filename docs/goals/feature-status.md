@@ -9,6 +9,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G115](memory-evolution.md#g115) | Pages open whole and stay put (owner 2026-12-04: "pages leave an empty space when scrolling", "sometimes show loading when opening"): an article of ordinary length is drawn in a plain stack (the lazy one looped at the owner's size and left a band of ~350 pt under the tabs, reproduced on a copy of the owner's memory and gone after); a page read before opens from the Store's copy on the first frame while the fresh read lands; a row under the pointer and the palette's selected page are read ahead; "Reading the page…" only after 300 ms | PR | this PR | 2026-12-04 |
 | owner 2026-12-03 | An imported memory's dates reach its claims: a dated range "(2025-12 to 2026-03)" parses, a month-only start or end reads as its first or last day, and a past job with a stated end is history dated that day, not the import's (finding 4) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | A person or project section of a memory pasted from another AI app makes a page, quiet until the person mentions it (D1) | PR | this PR | 2026-12-03 |
 | owner 2026-12-03 | A memory pasted from another AI app scrubs phone numbers the way a chat does (its own `ai-memory` writer), so recall never serves one in clear (D2) | PR | this PR | 2026-12-03 |

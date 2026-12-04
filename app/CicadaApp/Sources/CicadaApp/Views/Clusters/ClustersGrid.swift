@@ -724,6 +724,7 @@ struct ClusterNameRow: View {
         .help(ClustersModel.line(entity, links: store.links) ?? "")
         .accessibilityLabel(Copy.Lists.entityRow(type: entity.type.label, name: entity.shownName, open: false))
         .accessibilityValue(entity.quiet ? Copy.Lists.quiet : "")
+        .prefetchesPage(entity.id)
         .padding(.horizontal, CicadaTheme.scaled(8))
         // Media: every row the same two-line height with its title on the top line, so the first lines of neighbours
         // share one baseline whether a title wraps or not.
