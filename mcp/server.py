@@ -738,7 +738,7 @@ TOOLS = [
     },
     {
         "name": "cicada_sources",
-        "description": "The source conversation chunks that produced an entity, or, given an episode id Cicada printed (ep_<date>_<n>), that one conversation: who the person was talking to and what was said. `from_turn`/`to_turn`: a window of its turns. Use it to verify a fact against what the person actually said, or to show provenance.",
+        "description": "The source conversation chunks that produced an entity, or, given an episode id Cicada printed (ep_<date>_<n>), that one conversation: who the person was talking to and what was said. `from_turn`/`to_turn`: a window of turns. Use it to verify a fact against what the person actually said, or to show provenance.",
         "inputSchema": {
             "type": "object",
             "properties": {"entity_id": {"type": "string",
