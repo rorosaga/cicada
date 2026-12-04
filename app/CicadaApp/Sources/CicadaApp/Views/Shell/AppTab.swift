@@ -46,6 +46,9 @@ enum AppTab: String, CaseIterable {
     /// agents' folded, with the decisions waiting on them on top. Appended so no shortcut moves (DR-22); no ⌘ digit.
     /// The second way in: agents raise what waits on the person in conversation first.
     case chats = "Chats"
+    /// Ruling 98 (owner 2026-12-04) — Recently Deleted, drawn at the sidebar's foot above the gear as Photos has it, not
+    /// among the pages: no ⌘ digit, not in ⌘K's "Go to" rows (`onRail` is false). Appended so no shortcut moves (DR-22).
+    case recentlyDeleted = "Recently Deleted"
 
     /// Decodes a persisted selection, mapping every retired tab to whichever
     /// page inherited its content. Anything unrecognised falls back to Home.
@@ -76,6 +79,7 @@ enum AppTab: String, CaseIterable {
         case .agents: "powerplug"   // looks pass 2026-10-23: `cable.connector` is a solid glyph among outlines (DR-53)
         case .traces: "timeline.selection"
         case .chats: "bubble.left.and.bubble.right"
+        case .recentlyDeleted: "trash"
         }
     }
 
@@ -127,10 +131,11 @@ extension AppTab {
     /// full grouped list is a Home sub-view ("All N questions", Esc back). The page stays a destination — ⌘K, the menu
     /// bar, a notification and Home's own links still land on it — but it draws no cell, and ⌘6 is left unused (DR-22:
     /// no other digit moves).
-    var onRail: Bool { self != .inbox || PageSwitches.inboxOnRail }
+    var onRail: Bool { self != .recentlyDeleted && (self != .inbox || PageSwitches.inboxOnRail) }
 
     /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell.
-    var railCell: AppTab { onRail ? self : .home }
+    /// Recently Deleted keeps its own, at the foot.
+    var railCell: AppTab { onRail || self == .recentlyDeleted ? self : .home }
 
     /// Where a selection of this page lands: itself, or — for a hidden page — the page that holds its content now
     /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is; Chats → Home, since

@@ -15,6 +15,7 @@ struct EvidenceChip: View {
     let subjectId: String?
 
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     @Environment(\.evidenceDocIndex) private var index
     @State private var chipHovered = false
     @State private var previewHovered = false
@@ -42,6 +43,16 @@ struct EvidenceChip: View {
                         previewHovered = inside
                         if !inside { pointer(inside: false) }
                     }
+            }
+            // Ruling 98: the conversation a belief's words came from can be deleted from its chip.
+            .contextMenu {
+                let ids = model.kind == .page ? [] : ConversationDeleteRequest.deletable([model.episode])
+                if !ids.isEmpty {
+                    Button(Copy.RecentlyDeleted.delete, role: .destructive) {
+                        showPreview = false
+                        appRouter?.requestDelete(.episodes(ids))
+                    }
+                }
             }
             .accessibilityLabel(EvidenceLabel.accessibility(model, meta: meta, opens: target != nil && router != nil))
             .accessibilityAction(named: Copy.Provenance.previewQuote) { showPreview = true }

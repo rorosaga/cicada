@@ -297,6 +297,24 @@ final class AppRouter {
         activateMainWindow()
     }
 
+    // MARK: Ruling 98 — Delete, wherever a conversation shows
+
+    /// The Delete confirm `ContentView` presents (one sheet for every place a conversation shows: a page's sources, a
+    /// fact's citation, a search result, Chats, Sleep's waiting cards). Set by `requestDelete`.
+    var deleteRequest: ConversationDeleteRequest?
+    /// Counts the Deletes that went through, so a page showing what the conversation taught reads itself again.
+    private(set) var deletedSerial = 0
+
+    func requestDelete(_ request: ConversationDeleteRequest) {
+        var request = request
+        let inner = request.done
+        request.done = { [weak self] in
+            inner()
+            self?.deletedSerial &+= 1
+        }
+        deleteRequest = request
+    }
+
     // MARK: DR-33 — the Settings panel (R-DS21 … R-DS24)
 
     /// Whether the panel covers the main window. `ContentView` draws it; the shell goes inert

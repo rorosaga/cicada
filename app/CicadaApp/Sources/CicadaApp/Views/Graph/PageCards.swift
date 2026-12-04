@@ -93,6 +93,7 @@ struct RelatedCard: View {
 /// One line of References: the source's mark, who and where and what it is called, its day. A card, not a numbered row.
 struct ReferenceCard: View {
     let row: PageWords.ReferenceRow
+    @Environment(AppRouter.self) private var router: AppRouter?
 
     var body: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
@@ -110,6 +111,12 @@ struct ReferenceCard: View {
             }
         }
         .pageCard()
+        // Ruling 98: Delete, with the same two choices, wherever a conversation shows (Chats is hidden).
+        .contextMenu {
+            if !row.episodeIds.isEmpty, !row.deleted {
+                Button(Copy.RecentlyDeleted.delete, role: .destructive) { router?.requestDelete(.episodes(row.episodeIds)) }
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 

@@ -54,19 +54,18 @@ final class ChatsModel {
         mark(row) { $0.role = role; $0.roleBy = "person" } send: { try await $0.markChat(id: row.id, role: role) }
     }
 
-    /// Ruling 97: the person's Delete, after the page's one confirm. The row leaves at once; a refusal puts it back.
-    func delete(_ row: ChatRow) {
+    /// Ruling 97: the person's Delete, after the shared confirm (`ConversationDeleteSheet`). The row leaves at once; a
+    /// refusal puts it back and rethrows, so the sheet can say why. Ruling 98: `forget` is the second choice.
+    func delete(_ row: ChatRow, forget: Bool) async throws {
         let before = (chats, archived)
         chats.removeAll { $0.id == row.id }
         archived.removeAll { $0.id == row.id }
-        Task {
-            do {
-                try await api.deleteChat(id: row.id)
-                await load()
-            } catch {
-                (chats, archived) = before
-                toast = Copy.ChatList.deleteFailed
-            }
+        do {
+            try await api.deleteChat(id: row.id, forget: forget)
+            await load()
+        } catch {
+            (chats, archived) = before
+            throw error
         }
     }
 

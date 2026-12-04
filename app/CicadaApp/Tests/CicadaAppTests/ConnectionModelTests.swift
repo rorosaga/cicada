@@ -155,7 +155,7 @@ final class ConnectionModelTests: XCTestCase {
     /// Agents is the ninth cell, ⌘9. G218's Traces page (2026-10-26) is appended after it as the tenth, with no ⌘ key
     /// (⌘0 is Actual Size), so no existing shortcut moved (DR-22).
     func testTheAgentsPageIsTheNinthCellAndNoShortcutMoved() {
-        XCTAssertEqual(AppTab.allCases.suffix(3), [.agents, .traces, .chats])   // G253: Chats appended after Traces
+        XCTAssertEqual(AppTab.allCases.suffix(4), [.agents, .traces, .chats, .recentlyDeleted])   // G253: Chats appended after Traces; ruling 98: Recently Deleted last
         XCTAssertEqual(RailItem.digit(for: .agents), 9)
         XCTAssertEqual(RailItem.shortcut(for: .agents), "⌘9")
         XCTAssertEqual(RailItem.digit(for: .projects), 8)

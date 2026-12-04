@@ -181,10 +181,6 @@ extension Copy {
     enum SleepDetailsWords {
         /// Ruling 97: deleting a conversation that waits to be read.
         static let delete = "Delete…"
-        static let deleteTitle = "Delete this before it's read?"
-        static let deleteConfirm = "Delete"
-        static let deleteMessage = "Its words leave your memory and it's never read."
-        static let deleteFailed = "That wasn't deleted. Try again."
         /// Owner 2026-10-05 — a click on a queued row copies what Sleep would read, and says what it copied.
         static func copied(_ kind: String?) -> String {
             switch kind {

@@ -75,7 +75,7 @@ enum SettingsIndex {
         .engineChoice, .plansAndKeys, .sleepUsePlan, .engineOverage, .engineAutoClaude,
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
         .devicesList, .memoryHome, .devicesConnection, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
-        .memoryLocation, .banks, .bankExport, .bankDelete, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
+        .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
         .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
         .agentNotes, .agentReadFolders, .permissions,
     ]
@@ -182,6 +182,8 @@ enum SettingsIndex {
         SettingsEntry(.banks, .privacy, Copy.banksTitle, keywords: ["bank", "memories", "workspaces"]),
         SettingsEntry(.bankExport, .privacy, Copy.bankExportTitle, keywords: ["backup", "download", "zip", "take out", "copy"]),
         SettingsEntry(.bankDelete, .privacy, Copy.bankDeleteTitle, keywords: ["remove", "erase", "trash"]),
+        SettingsEntry(.recentlyDeleted, .privacy, Copy.RecentlyDeleted.settingsTitle,
+                      keywords: ["deleted", "trash", "restore", "forget", "conversation", "remove", Copy.RecentlyDeleted.title]),
         // Search & memory's row (D6). Hidden keywords keep every technical word the old rows carried.
         SettingsEntry(.searchMeaning, .privacy, Copy.SearchFiles.runsHere,
                       keywords: ["meaning", "semantic", "embedding", "embeddings", "model", "vectors", "sharper",

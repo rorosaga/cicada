@@ -112,6 +112,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let banks = SettingsRowID("banks")
     static let bankExport = SettingsRowID("bankExport")
     static let bankDelete = SettingsRowID("bankDelete")
+    /// Ruling 98: a way to Recently Deleted that does not need the sidebar.
+    static let recentlyDeleted = SettingsRowID("recentlyDeleted")
     static let telemetry = SettingsRowID("telemetry")
     static let outboundConnectors = SettingsRowID("outboundConnectors")
     static let outboundFeeds = SettingsRowID("outboundFeeds")

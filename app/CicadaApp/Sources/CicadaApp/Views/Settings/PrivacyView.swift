@@ -16,6 +16,7 @@ import UniformTypeIdentifiers   // `UTType.zip` for the save panel
 struct PrivacyView: View {
     @Environment(Store.self) private var store
     @Environment(ConnectionsViewModel.self) private var connectionsVM
+    @Environment(AppRouter.self) private var router: AppRouter?
     @State private var memoryRoot: String?
     @State private var remoteLine: String?
     @State private var pendingDelete: MemoryBank?
@@ -77,6 +78,12 @@ struct PrivacyView: View {
                     }
                     .fixedSize()
                     .disabled(deletable.isEmpty)
+                }
+                SettingsDivider()
+                // Ruling 98: conversations the person deleted wait here for a while, and can be put back.
+                SettingsRow(.recentlyDeleted, title: Copy.RecentlyDeleted.settingsTitle,
+                            detail: Copy.RecentlyDeleted.settingsDetail) {
+                    Button(Copy.RecentlyDeleted.open) { router?.routeToPage(.recentlyDeleted) }
                 }
             }
             // D6: Search & memory's one row — search runs on this Mac, and the sharper-model download.

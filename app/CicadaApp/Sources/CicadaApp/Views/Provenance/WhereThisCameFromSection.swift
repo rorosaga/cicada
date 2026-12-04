@@ -41,6 +41,7 @@ struct WhereThisCameFromSection: View {
     var showsConversationsSentence = true
 
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     @State private var showAll = false
     /// Rows hover by fill, never a lift (DR-48, DS-3a).
     @State private var hoveredRow: String?
@@ -224,6 +225,13 @@ struct WhereThisCameFromSection: View {
         .buttonStyle(.cicadaPlain)
         .onHover { inside in hoveredRow = inside ? row.id : (hoveredRow == row.id ? nil : hoveredRow) }
         .disabled(!row.available || router == nil)
+        // Ruling 98: a page's sources can be deleted from here, with the same two choices.
+        .contextMenu {
+            let ids = ConversationDeleteRequest.deletable(row.episodeIds + [row.episodeId])
+            if row.available, !ids.isEmpty {
+                Button(Copy.RecentlyDeleted.delete, role: .destructive) { appRouter?.requestDelete(.episodes(ids)) }
+            }
+        }
         .accessibilityLabel([title, ProvenanceSummary.placeName(harness: row.harness, origin: row.origin),
                              day ?? "", Copy.Provenance.beliefs(row.claimCount)]
                                 .filter { !$0.isEmpty }.joined(separator: ", ")

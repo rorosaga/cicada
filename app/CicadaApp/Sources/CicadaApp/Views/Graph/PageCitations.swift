@@ -245,6 +245,7 @@ struct CitationSourceRow: View {
     let entityId: String
     let key: CiteKey
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase = .loading
 
@@ -279,6 +280,18 @@ struct CitationSourceRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: key) { await load() }
+        // Ruling 98: where a fact cites its conversation, that conversation can be deleted, with the same two choices.
+        .contextMenu {
+            if case .loaded(let d) = phase, d.kind == "conversation", !d.isSourceDeleted {
+                let ids = ConversationDeleteRequest.deletable([d.episodeId])
+                if !ids.isEmpty {
+                    Button(Copy.RecentlyDeleted.delete, role: .destructive) {
+                        dismiss()   // the popover closes; the confirm is the window's
+                        appRouter?.requestDelete(.episodes(ids))
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder

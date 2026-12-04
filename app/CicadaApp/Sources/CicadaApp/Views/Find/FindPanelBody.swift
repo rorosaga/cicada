@@ -26,6 +26,7 @@ struct FindPanelBody: View {
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Store.self) private var store: Store?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
 
     /// R-IB6 — the palette always shows its rows; a page shows only its field until
     /// there is something to show (the first keystroke, or Ask). Design H2: the
@@ -201,6 +202,17 @@ struct FindPanelBody: View {
         }
         if let verb = FindRowText.secondaryVerb(row.secondary) {
             Button(verb) { if let destination = model.activate(row.key, secondary: true) { run(destination) } }
+        }
+        // Ruling 98: a conversation the search found can be deleted from here, with the same two choices; the search
+        // runs again so the row is gone.
+        if case .conversation(let target) = row.destination {
+            let ids = ConversationDeleteRequest.deletable([target.span.doc])
+            if !ids.isEmpty {
+                Divider()
+                Button(Copy.RecentlyDeleted.delete, role: .destructive) {
+                    appRouter?.requestDelete(.episodes(ids) { model.setQuery(model.query) })
+                }
+            }
         }
     }
 

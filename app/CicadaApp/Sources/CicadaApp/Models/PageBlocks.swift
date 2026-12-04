@@ -402,8 +402,12 @@ struct PageCitationDetail: Codable, Equatable {
     var lines: Int?
     /// G104 slice 3 — the source behind this reference was removed; what it taught stays.
     var sourceRemoved: Bool?
+    /// Ruling 97 — the person deleted the conversation behind this reference: its words are gone, what it taught stays.
+    var sourceDeleted: Bool?
     /// G244 — an agent edited the source behind this reference (ruling 76); the server's `editedBy`.
     var editedBy: CorrectedBy?
+
+    var isSourceDeleted: Bool { sourceDeleted == true }
 
     /// The popover's correction note: the located span's when its words were changed, else the reference's own record.
     var correctionNote: String? { (span?.correctedBy ?? editedBy)?.note }

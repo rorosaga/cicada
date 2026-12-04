@@ -65,6 +65,15 @@ struct NavRail: View {
         .accessibilityLabel(Copy.pages)
     }
 
+    /// ROR snappy: a click fades the page (`pageFade`); the key holds ⌘ and lands in one frame (DR-60).
+    private func switchTo(_ tab: AppTab) {
+        if NSEvent.modifierFlags.contains(.command) {
+            Instant.run { selectedTab = tab }
+        } else {
+            withAnimation(CicadaMotion.pageFade(reduceMotion: reduceMotion)) { selectedTab = tab }
+        }
+    }
+
     @ViewBuilder
     private func cell(_ tab: AppTab) -> some View {
         // Ruling 48 (2): the pending count moved to Home with the questions.
@@ -76,12 +85,7 @@ struct NavRail: View {
             if RailReselect.isReselect(current: selectedTab, tapped: tab) {
                 router?.reselect(tab, byKey: NSEvent.modifierFlags.contains(.command))
             }
-            // ROR snappy: a click fades the page (`pageFade`); the key holds ⌘ and lands in one frame (DR-60).
-            if NSEvent.modifierFlags.contains(.command) {
-                Instant.run { selectedTab = tab }
-            } else {
-                withAnimation(CicadaMotion.pageFade(reduceMotion: reduceMotion)) { selectedTab = tab }
-            }
+            switchTo(tab)
             // ⌘ map A — the key and the click share this action; only the key holds ⌘ while it runs.
             if FeedMovedHint.shouldShow(tab: tab, commandHeld: NSEvent.modifierFlags.contains(.command),
                                         alreadyShown: feedMovedHintShown) {
@@ -109,8 +113,15 @@ struct NavRail: View {
 
     /// The gear alone (owner 2026-10-26: the light/dark toggle left the side panel for Settings → General → Appearance,
     /// which offers System too).
+    ///
+    /// Ruling 98: Recently Deleted sits above it, a glyph in the rail and a labelled row in the sidebar, as Photos has it.
     private var foot: some View {
-        RailGear(needsAttention: needsAttention)
+        VStack(alignment: labelled ? .leading : .center, spacing: CicadaTheme.spacingXS) {
+            RailRecentlyDeleted(selected: selectedTab == .recentlyDeleted, labelled: labelled) {
+                switchTo(.recentlyDeleted)
+            }
+            RailGear(needsAttention: needsAttention)
+        }
     }
 }
 
@@ -230,6 +241,46 @@ private struct RailFootGlyph: View {
             .frame(width: CicadaTheme.scaled(ShellMetrics.railCell), height: CicadaTheme.scaled(ShellMetrics.railCell))
             .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(hovering ? CicadaTheme.bgRailHover : Color.clear))
             .contentShape(Rectangle())
+    }
+}
+
+/// Ruling 98 — Recently Deleted's cell at the foot: the trash glyph at the rail's pitch (as the gear), or in the
+/// labelled sidebar a row with its name. Selected is `bgSelected` and a `textPrimary` label, hover `bgRailHover` (DR-22).
+private struct RailRecentlyDeleted: View {
+    let selected: Bool
+    let labelled: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var ink: Color { selected || hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: CicadaTheme.scaled(ShellMetrics.navTileGap)) {
+                Image(systemName: AppTab.recentlyDeleted.icon)
+                    .font(CicadaTheme.icon(.railFoot))
+                    .foregroundStyle(ink)
+                    .iconHover(hovering: hovering)
+                    .frame(width: CicadaTheme.scaled(labelled ? ShellMetrics.navTile : ShellMetrics.railCell),
+                           height: CicadaTheme.scaled(labelled ? ShellMetrics.navTile : ShellMetrics.railCell))
+                if labelled {
+                    Text(AppTab.recentlyDeleted.title).font(CicadaTheme.rowFont).foregroundStyle(ink).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, labelled ? CicadaTheme.scaled(12) : 0)
+            .frame(width: labelled ? nil : CicadaTheme.scaled(ShellMetrics.railCell),
+                   height: CicadaTheme.scaled(labelled ? ShellMetrics.sidebarRow : ShellMetrics.railCell))
+            .frame(maxWidth: labelled ? .infinity : nil, alignment: .leading)
+            .background(CicadaTheme.shape(labelled ? CicadaTheme.cornerRadius : CicadaTheme.cornerRadiusSmall)
+                .fill(selected ? CicadaTheme.bgSelected : (hovering ? CicadaTheme.bgRailHover : Color.clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .help(Copy.RecentlyDeleted.sidebarHelp)
+        .accessibilityLabel(Copy.RecentlyDeleted.title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .onHover { hovering = $0 }
     }
 }
 

@@ -25,7 +25,8 @@ final class SayItOnceTests: XCTestCase {
             (.agents, "Views/Agents/AgentsSidebarPage.swift"), (.traces, "Views/Traces/TracesPage.swift"),
             (.chats, "Views/Chats/ChatsPage.swift"),
         ]
-        XCTAssertEqual(Set(pages.map(\.0)), Set(AppTab.allCases), "every rail cell has a root to return to")
+        XCTAssertEqual(Set(pages.map(\.0)), Set(AppTab.allCases.filter { $0 != .recentlyDeleted }),
+                       "every rail cell has a root to return to (Recently Deleted, ruling 98, is the sidebar's foot, a flat list with no root)")
         for (tab, path) in pages {
             let text = try source(path)
             XCTAssertTrue(text.contains(".onRailReselect(.\(tab.rawValue.lowercased())"), "\(path) hears its reselect")
