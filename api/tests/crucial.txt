@@ -94,7 +94,7 @@ test_cli_engines.py::test_cicadas_own_mcp_server_offers_nothing_inside_an_engine
 test_cli_engines.py::test_a_grok_model_that_is_not_xais_own_is_never_offered_or_called
 test_cli_engines.py::test_a_chosen_cli_engine_resolves_with_its_models_and_ruling_4_on_schedules
 
-## Ruling 31: the default is Auto — a plan, else a local model — never a metered key nobody chose
+## Ruling 31 (amended by 36 D1): the default is Auto — a plan, else no engine — never a metered key nobody chose
 test_engine_select.py::test_the_default_install_never_falls_to_a_metered_key
 test_engine_select.py::test_a_resolved_no_engine_copy_refuses_every_call_before_it_is_made
 test_plan_first_inbox.py::test_a_run_with_no_engine_stops_before_stage_one_and_spends_nothing
@@ -222,8 +222,12 @@ test_release_build.py::test_signing_is_inside_out_and_never_deep
 test_release_version_check.py::test_an_untagged_version_not_greater_than_the_latest_tag_fails_loudly
 test_fetch_embedding_model.py::test_the_release_build_and_the_checkout_share_one_copy_of_the_pins
 
-## CLAUDE.md stays under its size limit and every architecture doc exists
+## CLAUDE.md stays under its size limit, every architecture doc exists, and every pointer it holds resolves
 test_claude_md_size.py
+test_claude_md_pointers.py
+
+## Events (G141): only progress.py builds a happened or milestone claim
+test_event_claims_one_writer.py
 
 ## Where to check (ruling 90): Cicada adopts only what the record backs, holds the rest unseen, never adopts on co-occurrence, and asks nothing
 test_where_to_check.py::test_an_account_that_is_not_the_pages_name_is_held_quietly_never_drawn_never_asked
