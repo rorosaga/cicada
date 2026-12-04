@@ -523,6 +523,20 @@
       "disposition": "uninstrumented_guarded"
     }
   ],
+  "services/episode_forget.py": [
+    {
+      "function": "apply",
+      "method": "write_document",
+      "frontmatter": "new",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "apply",
+      "method": "write_document",
+      "frontmatter": "_render(fm, body)",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/episode_ids.py": [
     {
       "function": "create_episode",

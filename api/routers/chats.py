@@ -89,12 +89,30 @@ async def mark_chat(chat_id: str, body: ShelfBody, settings: Settings = Depends(
     return {"id": chat_id, "changed": changed}
 
 
+@router.get("/chats/{chat_id}/forget")
+async def forget_preview(chat_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 98: what Delete's second choice would also remove — counts only, nothing written (the dry run)."""
+    from api.services import episode_forget
+
+    memory_path = settings.memory_path
+    chat = chat_list.index(memory_path)["chats"].get(chat_id)
+    if chat is None:
+        raise HTTPException(404, "No such chat.")
+    stems = [stem for _t, stem, _fm, _p in chat["episodes"]]
+
+    def read() -> dict:
+        return episode_forget.summary(memory_path, episode_forget.plan(memory_path, stems))
+
+    return {"id": chat_id, **(await run_in_threadpool(read))}
+
+
 @router.delete("/chats/{chat_id}", dependencies=[Depends(refuse_capture_into_demo)])
 @write_admission.route(refuse=_busy)
-async def delete_chat(chat_id: str, settings: Settings = Depends(get_settings)) -> dict:
+async def delete_chat(chat_id: str, forget: bool = False, settings: Settings = Depends(get_settings)) -> dict:
     """Ruling 97 (owner 2026-12-03): the person's Delete of a chat, after one confirm in the app. Every conversation
     under the row loses its words (``episode_delete``): git keeps the older version; one Sleep has not read is never
-    read, and what Sleep taught from one it read stays, its citations saying it was deleted. Counts only."""
+    read, and what Sleep taught from one it read stays, its citations saying it was deleted. ``forget=true`` (ruling
+    98, Delete's second choice) also removes what only these conversations taught (``episode_forget``). Counts only."""
     from api.services import episode_delete, git_service
     from api.services.chat_follow import commit
 
@@ -105,7 +123,13 @@ async def delete_chat(chat_id: str, settings: Settings = Depends(get_settings)) 
     stems = [stem for _t, stem, _fm, _p in chat["episodes"]]
 
     def work() -> dict:
+        from api.services import episode_forget
+
+        plan = episode_forget.plan(memory_path, stems) if forget else None
         out = episode_delete.delete(memory_path, stems)
+        if plan is not None:
+            out["forgotten"] = episode_forget.apply(memory_path, plan)
+            out["forgotten"].pop("paths", None)
         # The row's own marks go too: a title the person gave it is words of theirs about it.
         if chat_shelf.set_marks(memory_path, chat_id, pinned=False, archived=False, title="", role=""):
             commit(memory_path, git_service.build_commit_message(

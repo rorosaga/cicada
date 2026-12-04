@@ -826,17 +826,44 @@ def _sleep_busy() -> HTTPException:
     return HTTPException(409, "Sleep is reading the memory; try again in a minute.")
 
 
+@router.get("/sleep/episodes/{episode_id}/forget")
+async def forget_waiting_preview(episode_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 98: what Delete's second choice would also remove for this conversation — counts only, nothing written."""
+    from api.services import episode_forget
+
+    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+        raise HTTPException(404, "No such conversation.")
+
+    def read() -> dict:
+        return episode_forget.summary(settings.memory_path, episode_forget.plan(settings.memory_path, [episode_id]))
+
+    return {"id": episode_id, **(await run_in_threadpool(read))}
+
+
 @router.delete("/sleep/episodes/{episode_id}", dependencies=[Depends(_refuse_in_demo)])
 @write_admission.route(refuse=_sleep_busy)
-async def delete_waiting_episode(episode_id: str, settings: Settings = Depends(get_settings)) -> dict:
+async def delete_waiting_episode(episode_id: str, forget: bool = False,
+                                 settings: Settings = Depends(get_settings)) -> dict:
     """Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of a conversation waiting in Sleep's
-    queue, after one confirm. Its words leave the bank (git keeps the older version) and it is never read. Counts only."""
+    queue, after one confirm. Its words leave the bank (git keeps the older version) and it is never read.
+    ``forget=true`` (ruling 98) also removes what only it taught: one read before and waiting again taught something.
+    Counts only."""
     from api.services import episode_delete
 
     if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
         raise HTTPException(404, "No such conversation.")
+    def work() -> dict:
+        from api.services import episode_forget
+
+        plan = episode_forget.plan(settings.memory_path, [episode_id]) if forget else None
+        out = episode_delete.delete(settings.memory_path, [episode_id])
+        if plan is not None:
+            out["forgotten"] = episode_forget.apply(settings.memory_path, plan)
+            out["forgotten"].pop("paths", None)
+        return out
+
     try:
-        out = await run_in_threadpool(episode_delete.delete, settings.memory_path, [episode_id])
+        out = await run_in_threadpool(work)
     except episode_delete.DeleteRefused as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"id": episode_id, **out}
