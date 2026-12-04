@@ -426,12 +426,18 @@ async def lifespan(app: FastAPI):
 
     # `kill -USR1 <pid>` writes every thread's Python stack to this log, even while the event loop spins (`stack_dump`).
     stack_dump.install()
+    # 2026-12-04: a loop that stops answering for 90 s writes its stacks and exits, so launchd starts it again
+    # (`loop_watchdog`; the live backend once listened for 47 minutes and answered nothing).
+    from api.services import loop_watchdog
+
+    loop_watchdog.start()
 
     gc_tuning.freeze_after_start()
 
     try:
         yield
     finally:
+        loop_watchdog.stop()
         await asyncio.to_thread(local_spool.stop)
         home_move.stop_peer_watch()
         replica_guard.thaw()

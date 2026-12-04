@@ -185,3 +185,32 @@ final class BackendWatchTests: XCTestCase {
         XCTAssertFalse(FindServerPhase.isFailure(URLError(.cancelled)))
     }
 }
+
+/// 2026-12-04: the backend's watchdog leaves `backend-restart.json` as it ends a stuck backend (`loop_watchdog`).
+final class BackendRestartMarkTests: XCTestCase {
+    private let now = ISO8601DateFormatter().date(from: "2026-12-04T13:10:00Z")!
+
+    private func mark(_ at: String) -> Data { Data(#"{"at": "\#(at)", "silent_s": 95}"#.utf8) }
+
+    func testAMarkFromTheLastMinutesSaysTheBackendIsStartingAgain() {
+        XCTAssertTrue(BackendRestartMark.isRecent(mark("2026-12-04T13:09:00+00:00"), now: now))
+    }
+
+    func testAnOldMarkIsHistory() {
+        XCTAssertFalse(BackendRestartMark.isRecent(mark("2026-12-04T12:50:00+00:00"), now: now))
+    }
+
+    func testNoMarkOrABrokenOneIsNoRestart() {
+        XCTAssertFalse(BackendRestartMark.isRecent(Data("not json".utf8), now: now))
+        XCTAssertFalse(BackendRestartMark.isRecent(Data(#"{"silent_s": 95}"#.utf8), now: now))
+        XCTAssertFalse(BackendRestartMark.isRecent(home: URL(fileURLWithPath: "/nonexistent-cicada-home"), now: now))
+    }
+
+    func testTheMarkReadFromItsFileInTheHome() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try mark("2026-12-04T13:09:30+00:00").write(to: home.appendingPathComponent(BackendRestartMark.fileName))
+        XCTAssertTrue(BackendRestartMark.isRecent(home: home, now: now))
+    }
+}
