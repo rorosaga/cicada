@@ -3058,6 +3058,7 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
 HEARD_IN = {"claude-code": "you talked to Claude about", "claude-export": "you talked to Claude about",
             "codex": "you talked to Codex about", "cursor": "you talked to Cursor about",
             "gemini-cli": "you talked to Gemini about", "antigravity": "you talked to Antigravity about",
+            "claude-desktop": "you talked to Claude about",
             "chatgpt-export": "you talked to ChatGPT about",
             "gemini-export": "you talked to Gemini about",
             # The origins those sources really write (#527 review): Apple Notes `apple-notes`, the Telegram bot's

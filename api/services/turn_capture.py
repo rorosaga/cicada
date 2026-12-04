@@ -57,8 +57,9 @@ from api.services.transcript_extract import (
     _NOTE_LINE_RE, SESSION_CAP_CHARS, Conversation, Gap, Turn, clean_turn, window,
 )
 
-#: Harnesses whose hooks post turns. Each must also be in ``episode_title.PRODUCT``.
-HARNESSES = ("cursor", "gemini-cli")
+#: Harnesses whose hooks post turns. Each must also be in ``episode_title.PRODUCT``. ``claude-desktop``'s turns are read
+#: from the Claude app's window by the Mac app (ruling 96, ``window_capture``), refused while the person's switch is off.
+HARNESSES = ("cursor", "gemini-cli", "claude-desktop")
 STATE_KEY = "hook_turns"
 #: A hook-supplied turn id (Cursor's ``generation_id``): an opaque token, bounded.
 _TURN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -254,13 +255,16 @@ def _relayed_marker(relay: dict) -> str:
     return f"relayed [{known.label if known is not None else 'app'}]"
 
 
-def _after_import(memory_path: Path, path: Path, stored, posted: list[Posted], relay: dict, *,
-                  said_at: str | None) -> tc.CaptureResult:
+def _after_import(memory_path: Path, path: Path, stored, posted: list[Posted], relay: dict | None, *,
+                  said_at: str | None, key: str = RELAY_KEY) -> tc.CaptureResult:
     """Ruling 58 (owner, 2026-11-04): a chat continued after its one-time import keeps its later turns in the same
     episode (one conversation for every count, G104): the imported part stays the person's own, each later turn is
     marked as relayed, never theirs (`episode_staging.append_relayed`). The handle still finds this episode by its
     session. Idempotent like every turn writer: a reply the episode already holds is not added, and a message that is the
-    last person's turn with no new reply is a re-send, even of one the export brought."""
+    last person's turn with no new reply is a re-send, even of one the export brought.
+
+    ``key`` ``window`` (ruling 96, ``relay`` None): a window-read chat continued after its import; its later person turns
+    are the person's own ``user:``, read verbatim, never marked as relayed."""
     from api.services import episode_staging as staging
 
     fm, body = stored.frontmatter, stored.body
@@ -270,7 +274,7 @@ def _after_import(memory_path: Path, path: Path, stored, posted: list[Posted], r
     words = [(t, staging._turn_key(body[t.content_start:t.end])) for t in spans if t.marker]
     replies = {w for t, w in words if t.marker in ("assistant", "ai")}
     person = [w for t, w in words if t.role == "user" or t.marker.startswith("relayed")]
-    marker = _relayed_marker(relay)
+    marker, speaker = (_relayed_marker(relay), "relayed") if relay is not None else ("user", "user")
     cleaned = [(p, clean_turn(p.speaker, p.text, first=False, ts=now)[0]) for p in posted]
     # G235: text the person took out stays out, though the app's model still says it, and a re-send still reads as one.
     sensitive_flags.reapply_conversation(SimpleNamespace(turns=[t for _, t in cleaned if t is not None]), fm)
@@ -279,23 +283,24 @@ def _after_import(memory_path: Path, path: Path, stored, posted: list[Posted], r
     for p, turn in cleaned:
         if turn is None:
             continue
-        key = staging._turn_key(turn.text)
+        said = staging._turn_key(turn.text)
         if p.speaker == "assistant":
-            if key not in replies:
+            if said not in replies:
                 new_reply = True
                 rows.append({"marker": "assistant", "speaker": "assistant", "text": turn.text, "ts": now})
-        elif new_reply or not person or key != person[-1]:
-            rows.append({"marker": marker, "speaker": "relayed", "text": turn.text, "ts": now})
+        elif new_reply or not person or said != person[-1]:
+            rows.append({"marker": marker, "speaker": speaker, "text": turn.text, "ts": now})
     if not rows:
         return tc.CaptureResult("unchanged", episode_id, 0, 0, {})
-    grown = len(body) - fm[RELAY_KEY]["tail_at"] if staging.has_relayed_tail(fm) else 0
+    grown = len(body) - fm[key]["tail_at"] if staging.has_relayed_tail(fm, key) else 0
     if grown + sum(len(r["text"]) for r in rows) > SESSION_CAP_CHARS:
         return tc.CaptureResult("capped", episode_id, 0, 0, {})
     before = tc._bytes_if(memory_path, path)
-    staging.append_relayed(path, fm, body, rows, at=now, project=relay.get("project"))
+    staging.append_relayed(path, fm, body, rows, at=now, project=relay.get("project") if relay is not None else None,
+                           key=key)
     if before is not None:
         tc.capture_commit.note_written(memory_path, path, before=before)
-    logger.info(f"capture: updated {episode_id} after its import with {len(rows)} relayed turns, re-queued")
+    logger.info(f"capture: updated {episode_id} after its import with {len(rows)} later turns, re-queued")
     return tc.CaptureResult("updated", episode_id, 0, 0, {})
 
 
@@ -388,6 +393,12 @@ def capture_turns(
         return _refuse(harness, session_id, bank, "demo_bank", hook_event)
     if harness not in HARNESSES and relay is None:
         return _refuse(harness, session_id, bank, "bad_harness", hook_event)
+    from api.services import window_capture
+
+    window_app = window_capture.app_of(harness) if relay is None else None
+    # The switch is this Mac's: a turn another computer's app read from its own window is that computer's to allow.
+    if window_app is not None and device is None and not window_capture.enabled(window_app):
+        return _refuse(harness, session_id, bank, window_capture.REFUSAL, hook_event)
     sid = (session_id or "").strip()
     if not tc._SESSION_ID_RE.match(sid):
         return _refuse(harness, session_id, bank, "bad_session_id", hook_event)
@@ -407,6 +418,8 @@ def capture_turns(
         if relay is not None and stored is not None and isinstance(stored.frontmatter.get(RELAY_KEY), dict) \
                 and stored.frontmatter[RELAY_KEY].get("upgraded_at"):
             return _after_import(memory_path, existing, stored, posted, relay, said_at=said_at)
+        if window_app is not None and stored is not None and window_capture.upgraded(stored.frontmatter):
+            return _after_import(memory_path, existing, stored, posted, None, said_at=said_at, key=window_capture.KEY)
         if stored is not None:
             state = _load(stored)
             if state is None:
@@ -457,6 +470,8 @@ def capture_turns(
                      **extra}
         if relay is None:
             extra.update(tc.host_extra(host) or {})
+        if window_app is not None:
+            extra.update(window_capture.episode_extra(window_app, next((t.text for t in kept if t.role == "user"), None)))
         result = tc.write_session(memory_path, harness=harness, session_id=sid, conv=conv, existing=existing,
                                   cwd=cwd, bank=bank, effort=None, bank_paths=bank_paths if use_registry else None,
                                   hook_event=hook_event, registry_workspace=registry_workspace,

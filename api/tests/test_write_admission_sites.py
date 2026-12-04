@@ -530,6 +530,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /sources/contacts-local/waiting": (MARKED, None),
     "POST /people/numbers/reveal": (NONE, None),   # ruling 55: reads the vault, a POST so a token stays out of a URL
     "PUT /people/numbers/switch": (OUTSIDE, None),
+    "PUT /sources/chat-window": (OUTSIDE, None),    # ruling 96: $CICADA_HOME/chat_window_switch.json, never the bank
     "POST /people/numbers/new-vault": (OUTSIDE, None),
     # G154: the Contacts page's faces, outside every bank and read by no match; its forget is the same forget.
     "PUT /sources/contacts-local/book": (OUTSIDE, None),

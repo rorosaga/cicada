@@ -98,6 +98,7 @@ from api.services import (
     sync_state,
     tab_groups,
     watch_history,
+    window_capture,
     wispr_flow,
     write_admission,
 )
@@ -515,6 +516,35 @@ def set_numbers_switch(req: _NumbersSwitch, request: Request, settings: Settings
     _this_mac_only(request)
     record = phone_numbers.set_enabled(req.on)
     return {**record, "problem": phone_numbers.problem(settings.memory_path)}
+
+
+class _ChatWindowSwitch(CamelModel):
+    app: str
+    on: bool
+
+
+def _chat_window_here(request: Request) -> None:
+    """Ruling 96: the window read is this Mac's; a device token, another computer's app, sets its own."""
+    if request_device(request) is not None:
+        raise HTTPException(status_code=403, detail="Each computer turns on reading its own chat windows.")
+
+
+@router.get("/sources/chat-window")
+def chat_window_switch(request: Request):
+    """Whether the app reads each AI chat app's window on this Mac (ruling 96, `window_capture`)."""
+    _chat_window_here(request)
+    return {"apps": window_capture.state()}
+
+
+@router.put("/sources/chat-window")
+def set_chat_window_switch(req: _ChatWindowSwitch, request: Request):
+    """The person's Connect or off switch for one chat app's window (`window_capture.set_enabled`): the file every
+    process reads, so the backend refuses that app's window turns while it is off and the local relay steps aside while
+    it is on. Recorded as what this route knows: the API token asked."""
+    _chat_window_here(request)
+    if req.app not in window_capture.APPS:
+        raise HTTPException(status_code=422, detail="Not an app whose window Cicada reads.")
+    return window_capture.set_enabled(req.app, req.on)
 
 
 @router.post("/people/numbers/new-vault")

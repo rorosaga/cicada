@@ -126,7 +126,8 @@ ROUTES: dict[str, str] = {
     "PUT /skills/kinds": LOCAL,
     "PUT /skills/{name}/agents/{agent}": LOCAL,
     "PUT /settings/editors": LOCAL,
-    "PUT /agents/browser": LOCAL,   # ROR-162: this computer's own agent browser switch, outside every bank
+    "PUT /agents/browser": LOCAL,
+    "PUT /sources/chat-window": LOCAL,   # ruling 96: this Mac's own switch for reading a chat app's window, no bank   # ROR-162: this computer's own agent browser switch, outside every bank
     "POST /agent-requests": LOCAL,                        # per device, labelled with the device (coordinator call 6)
     # --- reads computed here (an answer, a preview, a search) — they write nothing -------------------------------------
     "POST /ask": LOCAL,

@@ -47,7 +47,7 @@ step to `dev`.
 
 1. **Ruling** (this PR): ruling 96 in `TODO.md`, G255, the rail line in `CLAUDE.md`, `app.md` and
    `capture-and-sleep.md`, this plan.
-2. **Backend door**: harness `claude-app` in `turn_capture.HARNESSES` and every harness table that must know it (titles,
+2. **Backend door**: harness `claude-desktop` (the relay's, ruling 57) in `turn_capture.HARNESSES` and every harness table that must know it (titles,
    authorship, catalog); `capture: window` and `window.first` on the episode; the window reader's switch stored by the
    backend (`/capture/window-reader` GET/PUT) and read by `relay_capture.local_relay_allowed`; the export upgrade
    (ruling 8). Tests in `api/tests/test_window_capture.py`.

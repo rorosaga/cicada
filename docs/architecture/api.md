@@ -695,6 +695,13 @@ the node's `contentHash` only when true, so a lit node's hash is unchanged; `GET
 `saved-why-2`, G191 v3: items gained `savedWhyHistory`, `lastSavedAt` and `captureThumb`). Neither moved a component,
 so `VersionVector` was unchanged by those — but G191 v3 also folds the `captures` component into `/sources`' ETag (a
 new site capture gives a bookmark's row its thumbnail), so `VersionVector` maps `captures` → `.sources`.
+**Reading a chat app's window (ruling 96, G255; `local_sources`, `window_capture`).** `GET /sources/chat-window`
+answers `{apps: {<app>: {on, at}}}` for every app ruling 96 lets the Mac app read (today `claude`). `PUT
+/sources/chat-window` `{app, on}` sets one switch in `$CICADA_HOME/chat_window_switch.json` and answers the record
+(`{app, on, at, by}`); an app it does not know is 422, a device token 403 (each computer turns on reading its own
+windows). While an app is off, `POST /capture/turn` refuses this Mac's turns under its harness (`window_off`, 400); a
+device's are its own computer's to allow.
+
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1

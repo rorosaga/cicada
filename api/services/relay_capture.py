@@ -71,10 +71,14 @@ def local_relay_allowed(client_name: str | None, harness: str | None, *, env=Non
     ``claude-ai`` is still told apart by the session id it injects (``session_identity``), and any session a harness
     named for itself counts the same: a second copy of a hook-captured turn is the failure this exists to prevent. An
     unknown or unnamed client is not offered it. ``CICADA_CAPTURE=off`` in the server's environment is the capture
-    switch every hook already answers to. ``env={}`` for a caller whose environment is another machine's (the door)."""
-    from api.services import handshake
+    switch every hook already answers to. ``env={}`` for a caller whose environment is another machine's (the door).
+    Ruling 96: while this Mac reads the Claude app's window (``window_capture``), its local server is not offered the
+    relay, so one conversation is never kept twice; another machine's door is not this Mac's window."""
+    from api.services import handshake, window_capture
 
     if handshake.variant_for(client_name) != "desktop" or str(harness or "unknown").strip().lower() != "unknown":
+        return False
+    if env is None and window_capture.enabled("claude"):
         return False
     env = os.environ if env is None else env
     named = session_identity.parse(env)
