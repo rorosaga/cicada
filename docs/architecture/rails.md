@@ -71,10 +71,10 @@ work, update both.
 - **Capture never depends on a model calling a tool where a hook exists (G105; ruling 57 for the apps with none).** Claude Code, Codex and Antigravity sessions are captured by the
   harness's own Stop hook; the backend reads a transcript only when it resolves under the harness root and
   names its session id. Only the person's turns and the agent's final reply are kept, plus each agent
-  turn's model and effort, hashed marks of who typed (ruling 92), capped after scrubbing (G110 A2).
+  turn's model and effort, hashed marks of who typed (ruling 92), capped after scrubbing at 16k a turn (G110 A2, ruling 99).
   Cursor and Gemini CLI hooks post the turn's own words to `/capture/turn` (no transcript read). **One episode per session** (G104). Cicada's own `claude -p` / `codex exec` spawns run with
   `CICADA_CAPTURE=off` and `CICADA_RECALL=off` (separate switches, `mcp.md`). Stop is the trigger; PreCompact and SessionEnd run the same hook as an idempotent
-  flush (G110 gate A). Over the session cap the head and the latest turns are kept (gate B2). Recall is the same move (G149): the
+  flush (G110 gate A). A session is kept whole up to 1M characters, Sleep its compaction; over that cap the head and the latest turns are kept (gate B2, ruling 99). Recall is the same move (G149): the
   SessionStart/UserPromptSubmit hooks inject Cicada's note; a note the harness records as a separate non-person record
   is never captured, and one that arrives inside the person's own text is kept, counted and disclosed (G110 gate C).
   **Apps with no hook** relay each turn through `cicada_capture_turns`, by default (rulings 32, 57): claude.ai, ChatGPT
