@@ -1,41 +1,17 @@
 # CLAUDE.md
 
-**Cicada**: a personal memory for AI agents. Capture (Awake) writes raw episodes with no model; a nightly batch (Sleep)
-consolidates them into a git-versioned markdown knowledge graph, served over MCP. Why it exists and the design
-principles: [`docs/goals/mission.md`](docs/goals/mission.md).
+**Cicada**: personal memory for AI agents. Awake captures raw episodes, no model; Sleep consolidates them into a
+git-versioned markdown graph served over MCP. Why: [`docs/goals/mission.md`](docs/goals/mission.md).
 
-## Before you change something
-
-- **The rails are binding:** [`docs/architecture/rails.md`](docs/architecture/rails.md), one section per area. Read the
-  section for the area you touch; `api/tests/crucial.txt` names the tests that guard each one.
-- **A ruling is binding** ([`docs/goals/TODO.md`](docs/goals/TODO.md)): revisit one only on the trigger its row names,
-  and only after reading why it was made. Several were reached by disproving the obvious answer.
-- **The backlog** is [`docs/goals/memory-evolution.md`](docs/goals/memory-evolution.md): one `G<n>` row per idea, never
-  renumbered; cite the id in commits and PR bodies; when you learn something, edit the row, never open a second one.
-  How the work is run: [`docs/goals/working-method.md`](docs/goals/working-method.md).
-
-## Where the detail lives (read the doc for the area you touch)
-
-| Area | Doc |
-|---|---|
-| Capture (Awake), the Sleep cycle, the drain, entity promotion, temporal decay | [`docs/architecture/capture-and-sleep.md`](docs/architecture/capture-and-sleep.md) |
-| Markdown + git storage, the entity schema, decay classes, claims and evidence, sources (G61), pictures and logos, backlogs, `_state.md` and the handshake, the derived indexes, the telemetry ledger, git trailers and commits | [`docs/architecture/storage.md`](docs/architecture/storage.md) |
-| The MCP tools, recall, implicit recall, video watch, reading with the person's own agent | [`docs/architecture/mcp.md`](docs/architecture/mcp.md) |
-| The companion app: shell, Settings, Home, onboarding, engines, integrations, agents, skills, Sources, Clusters, the Feed, Projects, the Sleep page, the find palette, the demo, brand marks, design direction D, the Reader | [`docs/architecture/app.md`](docs/architecture/app.md) |
-| API auth, ETags and their client mappings, endpoint traps | [`docs/architecture/api.md`](docs/architecture/api.md) |
-| The graph explorer, the entity card, the unified inbox, the Sleep trigger and schedule, conversation upload | [`docs/architecture/features.md`](docs/architecture/features.md) |
-| The three network gates, the remote connector, the ToS rail, credentials, video | [`docs/architecture/network.md`](docs/architecture/network.md) |
-| Headless: the server without the app, its systemd unit, the primary-writer topology (G181) | [`docs/architecture/headless.md`](docs/architecture/headless.md) |
-| The binding rails of every area, in short form | [`docs/architecture/rails.md`](docs/architecture/rails.md) |
-
-A PR updates the area doc its change makes wrong and its line in
-[`docs/goals/feature-status.md`](docs/goals/feature-status.md); it touches `rails.md` only when a rail changes.
-
-## Working here
-
-`api/` FastAPI backend, `app/` SwiftUI macOS app, `mcp/` the MCP server, `memory/` the runtime bank (gitignored).
-Branch from `dev`; PRs go to `dev`; a release is a PR from `dev` to `main` (ruling 19). Tests: `make test-changed`
-runs what your change affects, `api/.venv/bin/python -m pytest -q api/tests/<file>` one file.
+Each *Rails* line binds; [`docs/architecture/rails.md`](docs/architecture/rails.md) states it in full under the same
+heading: read it before touching that area. Rulings ([`docs/goals/TODO.md`](docs/goals/TODO.md)) bind; revisit one
+only on its trigger. Backlog: [`memory-evolution.md`](docs/goals/memory-evolution.md), one `G<n>` row per idea, never
+a second. Area docs:
+[capture-and-sleep](docs/architecture/capture-and-sleep.md), [storage](docs/architecture/storage.md),
+[mcp](docs/architecture/mcp.md), [app](docs/architecture/app.md), [api](docs/architecture/api.md),
+[features](docs/architecture/features.md), [network](docs/architecture/network.md),
+[headless](docs/architecture/headless.md); a PR updates the one it makes wrong. PRs go to `dev`. Tests:
+`make test-changed`; `api/tests/crucial.txt` guards the rails.
 
 **Privacy rule (standing, 2026-09-02).** Nothing personal about the owner or anyone in their life
 goes into `docs/goals/`, this file, a plan, a commit message, or a PR body: no names of other
@@ -46,3 +22,87 @@ intended voice. When a row needs an example, use placeholders (`<surname-a>`, `a
 `bob-example`) and say "real values redacted". **The repo is public; the bank is not, and the line
 between them is this rule.**
 
+## Rails
+
+### Capture (Awake)
+- No model at capture: file I/O only.
+- Only the app reads `~/Library`; the backend parses posted bytes.
+- Books: one `media` page per work; a mark is a claim word for word.
+- Consumption: own browser and Mac first; an official API only once connected.
+- Capture by hook, never by a model choosing to call a tool.
+- An agent's edit of a watched file: its hook records a hash.
+- Never read `~/.claude/` transcripts outside the capture path.
+- One episode id rule; never replace an episode file.
+- Every writer scrubs; source writers stage through `episode_staging`.
+- Delete: one confirm; unread is never read; gone after 30 days.
+- Meetings are conversations; only `You`/`Me` lines are the person's.
+- Added media: a quiet `media` page, its words outside the bank.
+- Never capture into a demo bank.
+- Contacts faces: outside every bank, the app's alone.
+- Chat attachments show at view time; the bank keeps names only.
+- Never read a locked note.
+- Read only chats ticked or followed; an agent's words are never the person's.
+
+### Sleep
+- Five stages, plus an engine-independent tail on every exit.
+- Read everything; a plan limit pauses; never a metered key nobody chose.
+- Refuse writes during Sleep only through `write_admission`.
+- Settle a question only on the person's own words, undoably.
+- An edited conversation is a revision; never re-anchor fuzzily.
+- Find sensitive text with no model; hold it back from every engine.
+- A page only on the 2+ rule; Sleep never makes a project.
+- Decay counts from when it was said; confidence never ranks recall.
+
+### Storage, claims and provenance
+- Files are the truth; git holds history.
+- Never drop a claims-ledger line.
+- Ten entity types; Stage 1 never makes `deadline` or `media`.
+- Stage 1 never proposes `evergreen`; the person's keep wins.
+- Evidence is spans, never fuzzy; provenance never blocks a claim.
+- Sources: change only what you added; a removal holds.
+- Pictures: one precedence; logos only from a trusted site; no private name sent.
+- Link views: Sleep writes plain links; fetch nothing to draw a card.
+- Numbers: a token in the bank, the digits in the vault.
+- Backlogs: one file per item, one writer.
+- Site captures: append-only, one writer.
+- Activity traces: off by default, sealed, never on the network.
+- Design refs: one writer (`design_refs`), never an entity page.
+- `_state.md` is a cursor, committed alone; handshake ≤ 1,800 tokens.
+- Derived indexes are disposable; never log a query.
+- Telemetry: ids and enums only, never text.
+- One git writer per bank; trailers on every Sleep commit.
+
+### MCP and agents
+- An agent's write carries provenance; it withdraws only its own.
+- One tool-call contract on both doors.
+- Page prose: a trusted harness writes, any other proposes.
+- Order questions by `question_order`, never the stored priority.
+- Ask only about the subject at hand; never guess an answer.
+- CLI: the same bodies; backend-owned state via its routes.
+- Remote connector: off by default; tokens hashed, scoped, revocable.
+- Cicada's agent: compartments never meet; Cicada's code writes.
+- The backend never runs a browser or signs in to a site.
+- Third-party skills only on consent, pinned.
+- Never download a video.
+- Continuity: only the hook reads git identity.
+
+### The app
+- The chat is the primary surface; features live behind the API.
+- Design direction D binds; a UI PR cites its DR ids.
+- A save inside a site: only the person's own click.
+- Chat text: only the listed AI apps, opt-in, read-only.
+- Remove a bookmark only on the person's click.
+- Copy never names a provider as doing a job.
+- Prices and plan usage only on the Sleep page.
+- Sync is never blank; ship an ETag with its client mapping.
+- d3-force stays; every custom force scales by alpha.
+
+### The network
+- Three fetch gates; every outside URL through `net_guard`.
+- An update installs only once its signature verifies.
+- The search model: fetched only on the person's click.
+- Weather: its own gate, public only.
+- ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
+- Credentials only in `~/.cicada/secrets.env` or the keychain.
+- Headless: the home binds 127.0.0.1; never a public port.
+- Video: only a provider's own player.
