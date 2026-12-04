@@ -5851,7 +5851,8 @@ the deletion from everywhere Cicada itself keeps a copy:
   telemetry lines naming a removed id or name are dropped in place. The page-read counter loses the removed pages'
   rows and is vacuumed. Sleep's per-commit change cache goes (its commit ids are gone). The derived stores, the
   continuity index, the site lookup cache, the capture-sync record, and the logos, previews and pictures of removed
-  pages go too. Every other store naming commits by id (Sleep's runs, Recently Deleted, sync) follows the new ids.
+  pages go too. So does the page-header snapshot a restart reads (`header_snapshot`); every cache kept in it
+  writes out only files the bank still holds, at the version read, so a removed page never comes back on its next save. Every other store naming commits by id (Sleep's runs, Recently Deleted, sync) follows the new ids.
 - **Copies.** The home republishes its log from the rewritten history (`sync_log.publish_from_here`) and raises a purge
   counter, `/sync/status`'s `purged`. A replica that falls behind it throws its copy away whole (objects, set-aside
   refs, indexes) and copies the home again (`replica._copy_again_if_purged`), never a reconcile, which would set the old

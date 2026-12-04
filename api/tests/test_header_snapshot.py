@@ -191,3 +191,36 @@ def test_a_forced_save_writes_what_filled_after_the_headers_settled(tmp_path, sn
         assert header_snapshot.save(bank, force=True)
     finally:
         header_snapshot._KEPT.pop("test.late", None)
+
+
+def test_a_removed_page_or_conversation_is_never_written_out_again(tmp_path, snap):
+    """Ruling 98 (2): an emptying deletes the snapshot; what the process still holds in memory about a page or a
+    conversation the bank no longer has (or has at another version) must not come back on the next save."""
+    import os
+
+    from api.services import graph_builder, project_timeline, sensitive_hold
+
+    bank = _bank(tmp_path, pages=2)
+    (bank / "episodes").mkdir()
+    markdown_parser.write(bank / "episodes" / "2026-11-01-001.md", {"id": "2026-11-01-001"}, "user: hello\n")
+    bank_index.invalidate()
+    kept, gone = bank / "entities" / "alpha-000.md", bank / "entities" / "zeta-removed.md"
+    ep, ep_gone = bank / "episodes" / "2026-11-01-001.md", bank / "episodes" / "2026-11-01-002.md"
+    st, st_ep = os.stat(kept), os.stat(ep)
+    read = graph_builder._PageRead("s", "h", (), ())
+    graph_builder._PAGE_READS.update({str(kept): (st.st_mtime_ns, st.st_size, read),
+                                      str(gone): (1, 2, read),
+                                      str(bank / "entities" / "alpha-001.md"): (1, 2, read)})   # an older version
+    project_timeline._TURN_TIMES.update({str(ep): (st_ep.st_mtime_ns, st_ep.st_size, None), str(ep_gone): (1, 2, None)})
+    sensitive_hold._banks[str(bank)] = {"2026-11-01-001.md": sensitive_hold._Entry((1, 2), (), ()),
+                                        "2026-11-01-002.md": sensitive_hold._Entry((1, 2), (), ())}
+    try:
+        assert set(graph_builder._page_reads_of(str(bank))) == {str(kept)}
+        assert set(project_timeline._turn_times_of(str(bank))) == {str(ep)}
+        assert set(sensitive_hold._entries_of(str(bank))) == {"2026-11-01-001.md"}
+    finally:
+        for k in (str(kept), str(gone), str(bank / "entities" / "alpha-001.md")):
+            graph_builder._PAGE_READS.pop(k, None)
+        project_timeline._TURN_TIMES.pop(str(ep), None)
+        project_timeline._TURN_TIMES.pop(str(ep_gone), None)
+        sensitive_hold._banks.pop(str(bank), None)
