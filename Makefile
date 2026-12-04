@@ -18,7 +18,7 @@ help:
 	  '  make doctor                # health checks (scripts/doctor.sh)' \
 	  '  make test-changed          # while building: only the tests this branch can break (SLOW=1 adds `slow`)' \
 	  '  make test-crucial          # the daily tier: the tests that guard the rails (~2 min backend + Swift)' \
-	  '  make test                  # every backend and Swift test, benchmarks included (before a release)' \
+	  '  make test                  # every backend and Swift test but the benchmarks (before a release)' \
 	  '  make test-bench            # the wall-clock budgets alone (the `bench` marker; quiet machine)' \
 	  '  make test-slow             # the multi-machine and demo-bank runs alone (the `slow` marker)' \
 	  '  make embedding-model       # fetch the on-device search model the release app ships (~130 MB, once)' \
@@ -59,7 +59,8 @@ install:
 # stays usable. `test` is every test, run once before a release. The suite gives itself its own HOME and CICADA_HOME.
 # The default pytest run leaves out the `bench` and `slow` markers (api/pyproject.toml's addopts: wall-clock budgets
 # flake on a busy Mac; a `slow` test takes 5 s or more, most of them several backends talking); `test-bench` and
-# `test-slow` run only those, CI's shards run `slow` on every push to dev, and `test` clears the addopts so it runs both.
+# `test-slow` run only those; CI's shards and `test` pass `-m 'not bench'`, so they run `slow` and never `bench`, whose
+# stopwatches hang or fail under a full suite's load (`test-bench` alone, on a quiet machine).
 # `test-changed` (owner 2026-11-24) runs what this branch can break, chosen by api/tests/_affected.py from the diff
 # against origin/dev: the tests that use a changed function, its callers', the routes and files it names, the gates.
 # Cicada's embedded Tailscale node (ruling 51g): tailnet/bin/cicada-tailnet, found by the backend's tailnet_node.
@@ -91,7 +92,7 @@ test-bench:
 	nice -n 10 $(PYTHON) -m pytest -m bench -q -p no:cacheprovider api/tests
 
 test:
-	nice -n 10 $(PYTHON) -m pytest -o addopts="" -q -p no:cacheprovider api/tests
+	nice -n 10 $(PYTHON) -m pytest -m 'not bench' -q -p no:cacheprovider api/tests
 	cd app/CicadaApp && nice -n 10 swift test
 
 # G180 — link ~/.local/bin/cicada to this checkout's `scripts/cicada` (no admin; never replaces a working link).

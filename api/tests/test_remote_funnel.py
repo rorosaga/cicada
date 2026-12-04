@@ -663,11 +663,26 @@ class _FakeListener:
         self.up = False
 
 
+def _free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
 @pytest.fixture
-def route(tmp_path, monkeypatch, stub):
+def port():
+    """The connector's port for a route test: a free one, never the shipped 8765, which a live connector on the same
+    machine holds (and the listener-down reads then find "another program")."""
+    return _free_port()
+
+
+@pytest.fixture
+def route(tmp_path, monkeypatch, stub, port):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("CICADA_REMOTE_PORT", raising=False)
+    monkeypatch.setenv("CICADA_REMOTE_PORT", str(port))
     monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     listener = _FakeListener()
@@ -691,25 +706,25 @@ def test_starting_the_backend_and_every_read_change_nothing(tmp_path, monkeypatc
     config.get_settings.cache_clear()
 
 
-def test_status_fields_are_exactly_what_they_were(route, stub):
+def test_status_fields_are_exactly_what_they_were(route, stub, port):
     """Hyrum: `/remote/status` is read by the app and `cicada setup`; the funnel's answer is a route of its own."""
     client, _listener, _ = route
     body = client.get("/remote/status").json()
     assert set(body) == {"enabled", "port", "listenerUp", "listenerError", "publicBaseUrl", "detectedUrl", "effectiveUrl",
                          "tailscale", "ngrokInstalled", "reachable", "funnelCommand", "ngrokCommand", "funnelNote"}
     assert body["funnelNote"] is None
-    assert body["funnelCommand"] == "tailscale funnel --bg --https=443 8765" and body["tailscale"] == "no-funnel"
+    assert body["funnelCommand"] == f"tailscale funnel --bg --https=443 {port}" and body["tailscale"] == "no-funnel"
 
 
-def test_one_click_turns_the_connector_on_and_opens_only_its_port(route, stub):
+def test_one_click_turns_the_connector_on_and_opens_only_its_port(route, stub, port):
     client, listener, probes = route
     shown = client.get("/remote/funnel").json()
     assert shown["step"] == "off" and shown["url"] is None
     # Whatever the request adds, the body has no port and no argv to use.
     got = client.post("/remote/funnel", json={"action": "on", "shown": shown["command"], "port": 8000,
                                               "argv": ["up"], "command": "tailscale up"}).json()
-    assert got["ok"] is True and got["ran"] == "tailscale funnel --bg --https=443 8765"
-    assert stub.changes() == [["funnel", "--bg", "--https=443", "8765"]]
+    assert got["ok"] is True and got["ran"] == f"tailscale funnel --bg --https=443 {port}"
+    assert stub.changes() == [["funnel", "--bg", "--https=443", str(port)]]
     assert listener.up and store.load_settings().enabled is True
     assert got["funnel"]["step"] == "on" and got["funnel"]["url"] == f"https://{HOST}" and got["funnel"]["answers"] is True
     assert probes == [f"https://{HOST}"]
@@ -744,10 +759,10 @@ def test_a_port_configured_onto_the_api_is_refused_by_the_route(route, stub, mon
     assert got["ok"] is False and stub.log() == []
 
 
-def test_the_off_leaves_the_connector_on(route, stub):
+def test_the_off_leaves_the_connector_on(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     got = client.post("/remote/funnel", json={"action": "off"}).json()
     assert got["ok"] is True and got["funnel"]["step"] == "off"
     assert listener.up and store.load_settings().enabled is True
@@ -819,14 +834,9 @@ def test_with_the_listener_down_another_program_on_the_port_is_said(route, stub,
     assert not stub.serve.get("Web")
 
 
-def test_with_the_listener_down_and_nothing_on_the_port_it_says_what_could_happen(route, stub, monkeypatch):
+def test_with_the_listener_down_and_nothing_on_the_port_it_says_what_could_happen(route, stub, port):
     client, _listener, _ = route
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    free = sock.getsockname()[1]
-    sock.close()
-    monkeypatch.setenv("CICADA_REMOTE_PORT", str(free))
-    stub.set(serve=web(443, free, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     got = client.get("/remote/funnel").json()
     assert got["otherProgram"] is False and got["answers"] is False
     assert "any program that takes the connector's port will be public" in got["message"]
@@ -840,10 +850,10 @@ def test_a_saved_address_does_not_hide_another_program(route, stub, held_port, m
     assert client.get("/remote/funnel").json()["otherProgram"] is True
 
 
-def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stub):
+def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=merged(web(8443, 8000), web(443, 8765, funnel=True), web(10000, 3000, funnel=True)))
+    stub.set(serve=merged(web(8443, 8000), web(443, port, funnel=True), web(10000, 3000, funnel=True)))
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False and "closed too" in got["funnelNote"]
     assert stub.changes() == [["funnel", "--https=443", "--set-path=/", "off"]], "its own door and no other"
@@ -854,18 +864,18 @@ def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stu
     assert client.get("/remote/funnel").json()["step"] == "off"
 
 
-def test_the_switch_closes_every_mapping_of_the_connector(route, stub):
+def test_the_switch_closes_every_mapping_of_the_connector(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=merged(web(443, 8765, funnel=True), web(10000, 8765, funnel=True)))
+    stub.set(serve=merged(web(443, port, funnel=True), web(10000, port, funnel=True)))
     assert "closed too" in client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"]
     assert not stub.serve.get("Web")
 
 
-def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub):
+def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True), off_fail="something odd")
+    stub.set(serve=web(443, port, funnel=True), off_fail="something odd")
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False
     assert got["funnelNote"].startswith("The connector is off, but its public address is still open.")
@@ -873,10 +883,10 @@ def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub)
     assert again["step"] == "on" and again["stopCommand"], "still in sight, with its off"
 
 
-def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub):
+def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve={"Foreground": {"s1": web(443, 8765, funnel=True)}})
+    stub.set(serve={"Foreground": {"s1": web(443, port, funnel=True)}})
     assert "Ctrl+C" in client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"]
     assert stub.changes() == []
 
@@ -887,11 +897,11 @@ def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub):
     ({"backend": "NeedsLogin"}, "Sign in"),
     ({"version": "1.50.1-tabc"}, "too old"),
 ])
-def test_a_tailscale_that_cant_be_read_is_said_when_the_switch_goes_off(route, stub, state, words):
+def test_a_tailscale_that_cant_be_read_is_said_when_the_switch_goes_off(route, stub, state, words, port):
     """The mapping may be there, and whether it is isn't known: that's never the silence of "nothing to close"."""
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True), **state)
+    stub.set(serve=web(443, port, funnel=True), **state)
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False
     assert got["funnelNote"].startswith("The connector is off, but its public address couldn't be checked and may still "
@@ -917,11 +927,11 @@ def test_no_tailscale_at_all_has_nothing_to_say(route, monkeypatch):
     assert client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"] is None
 
 
-def test_nothing_to_close_says_nothing_and_saving_an_address_closes_nothing(route, stub):
+def test_nothing_to_close_says_nothing_and_saving_an_address_closes_nothing(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
     assert client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"] is None
-    stub.set(serve=web(443, 8765, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     assert client.put("/remote/settings", json={"publicBaseUrl": "https://own.example"}).json()["funnelNote"] is None
     assert stub.changes() == []
 

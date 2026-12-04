@@ -1023,7 +1023,8 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
         return (f"Sleep stopped: {words[0].lower()}{words[1:]} "
                 "What was waiting is still waiting; Continue once it is fixed.")
 
-    nothing_chosen = bool(engine_detail and "no sleep engine chosen" in engine_detail.lower())
+    nothing_chosen = bool(engine_detail and ("no sleep engine chosen" in engine_detail.lower()
+                                             or engine_detail.startswith(engine_select.NO_ENGINE)))
     if cause in engine_cause.CAUSES:
         # The provider's own answer outranks G117's guess below; a key it refused on an install that never chose
         # an engine names both doors.
