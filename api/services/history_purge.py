@@ -50,8 +50,10 @@ class Spec:
     needles: tuple[bytes, ...] = ()
     always: set[str] = field(default_factory=set)
     rewrite: Callable[[str, bytes], bytes | None] | None = None  # None: the path goes
-    #: Paths never read (a picture, a conversation the deletion never touched): their versions pass as they are.
+    #: Paths never read (a picture, an index): their versions pass as they are.
     skip: Callable[[str], bool] | None = None
+    #: A blob no needle names is still rewritten when this says it holds what goes (the tombstone's hashes).
+    match: Callable[[str, bytes], bool] | None = None
     message: Callable[[bytes], bytes] | None = None
 
 
@@ -289,7 +291,8 @@ def _decide(path: str, sha: str, spec: Spec, tip: dict[str, str], decided: dict,
     data = blobs.read(sha)
     res.blobs_read += 1
     if data is None or len(data) > _MAX_TEXT or (
-            path not in spec.always and not any(n in data.lower() for n in spec.needles)):
+            path not in spec.always and not any(n in data.lower() for n in spec.needles)
+            and not (spec.match is not None and spec.match(path, data))):
         decided[key] = ""
         return ""
     new = spec.rewrite(path, data)

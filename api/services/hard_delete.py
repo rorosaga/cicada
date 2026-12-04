@@ -143,6 +143,12 @@ def _pattern(names: list[str]) -> re.Pattern | None:
                       + r")(?![\w])", re.IGNORECASE)
 
 
+def _waiting(memory_path: Path) -> set[str]:
+    from api.services import recently_deleted
+
+    return {e["id"] for e in recently_deleted.load(memory_path) if e.get("state") == "requested" and e.get("id")}
+
+
 def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, dict]:
     from api.services import delete_tombstone, episode_forget
 
@@ -164,7 +170,9 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
                 if rel not in tip:
                     spec.drop.add(rel)
     masked = {rel for entry in entries for rel in entry.get("masked") or []}
-    idx = delete_tombstone.entries_index(memory_path, [e["id"] for e in entries]) if masked else None
+    # Every conversation's older versions are checked against the tombstone of what the person confirmed, by its
+    # hashes: a session recaptured since, whose turns about it have left the capture window, is masked there too.
+    idx = delete_tombstone.settled_index(memory_path, _waiting(memory_path))
     gone = [n for n in _names(entries) if not _held_at_tip(memory_path, n)]
     scrub = _pattern(gone)
     needles = {*(e.lower() for e in episodes)}
@@ -180,7 +188,7 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return data
-        if rel in masked and idx is not None:
+        if rel.startswith("episodes/") and idx is not None:
             text = delete_tombstone.mask_document(text, idx) or text
         for plan in plans:
             new, _counts = episode_forget.transform(rel, text, plan)
@@ -201,12 +209,14 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
         return scrub.sub("[deleted]", text).encode("utf-8")
 
     def skip(rel: str) -> bool:
-        # A conversation's older versions hold only what it said; one this deletion never masked says now what it
-        # said then (an edit is its own revision), so its history is its own. Pictures and indexes are not text.
-        return rel.startswith("episodes/") or rel.lower().endswith(_BINARY)
+        return rel.lower().endswith(_BINARY)   # pictures and indexes are not text
+
+    def match(rel: str, data: bytes) -> bool:
+        return rel.startswith("episodes/") and idx is not None and idx.names(data.decode("utf-8", "replace"))
 
     spec.rewrite = rewrite
     spec.skip = skip
+    spec.match = match
     spec.message = message if scrub is not None else None
     return spec, {"episodes": episodes, "pages": sorted({p for plan in plans for p in plan.pages}), "names": gone}
 
@@ -228,15 +238,56 @@ def _busy():
     return EmptyRefused("Sleep is reading the memory; Recently Deleted empties when it is done.")
 
 
+def _older_versions_name(memory_path: Path) -> bool:
+    """Does an older version of a conversation still name something the person deleted (the tombstone's hashes; no
+    clear text)? Read only: each version is read once, the memory as it is now never."""
+    from api.services import delete_tombstone
+
+    idx = delete_tombstone.settled_index(memory_path, _waiting(memory_path))
+    if idx is None:
+        return False
+    tip = set(history_purge.tip_blobs(memory_path).values())
+    log = history_purge._git(memory_path, "log", "--all", "--format=", "--raw", "--no-abbrev",  # noqa: SLF001
+                             "--no-renames", "--", "episodes")
+    shas = {parts[3] for parts in (line.split() for line in log.splitlines())
+            if len(parts) > 4 and parts[3].strip("0") and parts[3] not in tip}
+    if not shas:
+        return False
+    import subprocess
+
+    proc = subprocess.Popen(["git", "cat-file", "--batch"], cwd=str(memory_path), stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE)
+    try:
+        for sha in sorted(shas):
+            proc.stdin.write(f"{sha}\n".encode())
+            proc.stdin.flush()
+            head = proc.stdout.readline().split()
+            if len(head) < 3:
+                continue
+            data = proc.stdout.read(int(head[2]))
+            proc.stdout.read(1)
+            if idx.names(data.decode("utf-8", "replace")):
+                return True
+        return False
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 def empty(memory_path: Path, entry_ids: list[str] | None = None, *, expired: bool = False) -> dict:
     """Empty these entries (all of them when ``entry_ids`` is None; only the expired ones when ``expired``), or take
-    up an emptying a stop interrupted. Raises :class:`EmptyRefused` (nothing done) or
-    ``history_purge.PurgeFailed`` (every ref put back; the entries stay)."""
+    up an emptying a stop interrupted. The person's Delete All with nothing listed still masks any older version of a
+    conversation that names something they deleted (one an emptying before 2026-12-04 let through), and is a no-op
+    when there is none. Raises :class:`EmptyRefused` (nothing done) or ``history_purge.PurgeFailed`` (every ref put
+    back; the entries stay)."""
     from api.services import git_service, page_lock, recently_deleted, replica_guard, write_admission
 
     memory_path = Path(memory_path)
     if replica_guard.blocks():
         raise EmptyRefused("This computer keeps a copy; Recently Deleted empties on the computer that holds the memory.")
+    versions_only = (entry_ids is None and not expired and pending(memory_path) is None
+                     and not any(e.get("state") == "deleted" for e in recently_deleted.load(memory_path))
+                     and _older_versions_name(memory_path))   # read before the locks: it writes nothing
     with write_admission.shared(memory_path), page_lock.page_lock(memory_path), git_service.write_lock(memory_path):
         if write_admission.holding():
             raise _busy()
@@ -251,7 +302,7 @@ def empty(memory_path: Path, entry_ids: list[str] | None = None, *, expired: boo
                 if entry_ids is not None and e.get("id") not in entry_ids:
                     continue
                 chosen.append(e)
-            if not chosen:
+            if not chosen and not versions_only:
                 return {"emptied": 0}
             journal = {"v": 1, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "step": "rewrite",
                        "entries": chosen, "refs": history_purge.refs(memory_path)}

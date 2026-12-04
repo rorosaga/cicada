@@ -5836,12 +5836,17 @@ the deletion from everywhere Cicada itself keeps a copy:
 - **History.** Every commit is replayed (`git fast-export --all --no-data` into `fast-import --force`, same
   repository). Older versions of a deleted conversation become the stub the tip holds. A page the forget removed
   leaves every commit. Every other older version that holds one of the deletion's ids or names goes through the
-  forget's own rules (`episode_forget.transform`), the tombstone's mask for the conversations it masked
+  forget's own rules (`episode_forget.transform`), the tombstone's mask for every conversation
   (`delete_tombstone.mask_document`), and a line scrub of the removed pages' names the memory no longer holds anywhere;
   commit messages lose those names too. A blob equal to the tip's is never touched, so the memory as it is now is the
   same tree byte for byte. That is checked, and on any difference every ref goes back. Then `reflog expire` and
   `gc --prune=now`, and every replaced blob is checked gone (`objectsLeft`). A file in the bank naming a commit by id
-  is brought to the new id in one commit of its own.
+  is brought to the new id in one commit of its own. **Every older version of every conversation** is also checked
+  against the tombstone's hashes of what the person confirmed (`settled_index`; an agent's request still waiting never
+  counts): a work session recaptured since, whose turns about the deletion have left the capture window, keeps no
+  version naming it (fixed 2026-12-04: an emptying first passed conversations it had not masked at the tip; about three
+  minutes on a 35,000-version memory). **Delete All with nothing listed** masks any such version an earlier emptying let
+  through, the same run with no entries; with none, it changes nothing.
 - **Outside the bank.** The word index is rebuilt; the meaning index forgets the passages and is vacuumed. Log and
   telemetry lines naming a removed id or name are dropped in place. The page-read counter loses the removed pages'
   rows and is vacuumed. Sleep's per-commit change cache goes (its commit ids are gone). The derived stores, the
