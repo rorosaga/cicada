@@ -3733,6 +3733,10 @@ async def _run_stages(
     from api.services import sensitive_flags
 
     await asyncio.to_thread(sensitive_flags.reapply_waiting, episodes)
+    # Ruling 98 (4): a turn naming something the person deleted, brought in by any writer, is masked before a read.
+    from api.services import delete_tombstone
+
+    await asyncio.to_thread(delete_tombstone.mask_loaded, memory_path, episodes)
     # G104 (owner 2026-11-03): a conversation read before and edited since is a revision of it — diffed against the
     # version Sleep read (git's), read where it changed, its spans moved and what only the removed text said closed.
     revisions = await asyncio.to_thread(episode_revision.attach, memory_path, episodes) if episodes else {}

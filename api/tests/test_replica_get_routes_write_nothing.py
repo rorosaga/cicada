@@ -12,6 +12,8 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from api.services import replica_routes
+
 from _synthetic_bank import _bank
 
 #: Streams that never end on their own (the SSE change stream): opened elsewhere, not walked.
@@ -63,7 +65,9 @@ def test_every_get_route_on_a_copy_writes_nothing_and_never_answers_500(copy):
             path = re.sub(r"{" + name + r"(?::\w+)?}", PARAMS.get(name, "x"), path)
         r = client.get(path)
         walked += 1
-        if r.status_code >= 500 and not (route.path == "/sleep/status" and r.status_code == 503):
+        # A read the copy asks of its home (``replica_routes.GET_FROM_HOME``: Sleep's status, Recently Deleted's list)
+        # answers 503 ``home_away`` while the home is not there, never a 500.
+        if r.status_code >= 500 and not (f"GET {route.path}" in replica_routes.GET_FROM_HOME and r.status_code == 503):
             failures.append(f"{route.path}: {r.status_code}")
     assert walked > 100
     assert failures == []

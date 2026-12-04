@@ -853,14 +853,9 @@ async def delete_waiting_episode(episode_id: str, forget: bool = False,
     if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
         raise HTTPException(404, "No such conversation.")
     def work() -> dict:
-        from api.services import episode_forget
+        from api.services import recently_deleted
 
-        plan = episode_forget.plan(settings.memory_path, [episode_id]) if forget else None
-        out = episode_delete.delete(settings.memory_path, [episode_id])
-        if plan is not None:
-            out["forgotten"] = episode_forget.apply(settings.memory_path, plan)
-            out["forgotten"].pop("paths", None)
-        return out
+        return recently_deleted.delete(settings.memory_path, [episode_id], forget=forget)
 
     try:
         out = await run_in_threadpool(work)

@@ -71,8 +71,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from api.services import (agent_turns, bank_index, episode_delete, episode_ids, episode_scrub, evidence, history_index,
-                          markdown_parser, sensitive_flags, turn_extras)
+from api.services import (agent_turns, bank_index, delete_tombstone, episode_delete, episode_ids, episode_scrub,
+                          evidence, history_index, markdown_parser, sensitive_flags, turn_extras)
 
 #: Keys of one ``turns`` sidecar entry (R-PB4) — the coordination contract, exactly.
 #: Round 4 C1 adds ``model``/``effort``: written on an agent turn only, only when the
@@ -1424,6 +1424,8 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
             continue
         if known is not None and sensitive_flags.removed_kinds(known.fm):
             draft = sensitive_flags.reapply_draft(draft, known.fm)
+        # Ruling 98 (4): a turn naming something the person deleted is masked before it is rendered and hashed.
+        draft = delete_tombstone.mask_draft(draft, episodes_dir.parent)
         body, stamps, n = render(draft)
         result.scrubbed += n
         digest = content_hash(body)

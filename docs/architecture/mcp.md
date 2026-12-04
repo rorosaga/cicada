@@ -1191,6 +1191,12 @@ never opens a browser and never schedules an agent.
   mode="decisions")` lists the open ones and what became of the caller's own; `cicada_resolve_inbox` records the answer
   (a remote app may pass `answer` for a decision only, kept as its relayed account). Details: `features.md`, "Open
   decisions".
+- **`cicada_forget(conversations, forget=true)`** (ruling 98 (D); local doors only, `catalog.NEVER_REMOTE`) files a
+  request to delete conversations by their `ep_` ids and, unless `forget` is false, to forget what only they taught.
+  Nothing is deleted: the request waits at the top of Recently Deleted for the person's Delete or Dismiss in the app; an
+  agent never confirms one. Filing it tombstones what would be forgotten and masks the waiting conversations' turns that
+  name it, the agent's own session included (`recently_deleted.request`, `delete_tombstone`). The same request twice
+  answers "already waiting".
 - **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
   `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
   (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,

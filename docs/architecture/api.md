@@ -714,6 +714,15 @@ lines_removed, edges_removed, hub_entries_removed, held_names_changed, questions
 `GET /chats/{id}/forget` and `GET /sleep/episodes/{id}/forget` are its dry run: the same counts plus `kept_because`
 (enums), nothing written.
 
+**Recently Deleted (ruling 98; `recently_deleted`, `routers/recently_deleted.py`).** `POST /recently-deleted`
+`{episodes: [ep ids], forget}` is the Delete for any conversations, read or waiting, from anywhere the app shows one;
+`POST /recently-deleted/preview` `{episodes}` its dry run (the forget counts). `GET /recently-deleted` answers
+`{entries: [{id, kind: delete|forget, state: requested|deleted, title, day, at, by, counts, conversations, days_left}],
+days: 30}`, requests first. `POST /recently-deleted/{id}/restore` (409 with a sentence when a file changed since in the
+same places; nothing written), `POST .../confirm` (an agent's request, run as the person's Delete) and `POST
+.../dismiss`. Every Delete answer gains `entry` and `masked` (how many waiting conversations were masked). Demo banks
+refuse every write.
+
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1
