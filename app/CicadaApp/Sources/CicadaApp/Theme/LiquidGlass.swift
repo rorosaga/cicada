@@ -53,7 +53,9 @@ enum LiquidGlass {
     static let overImageryDim: Double = 0.35
     /// `onAccent` only while the accent plate is drawn — a key window. See
     /// `PrimaryActionInk`.
-    static func primaryInkIsOnAccent(_ state: ControlActiveState) -> Bool { state == .key }
+    static func primaryInkIsOnAccent(_ state: ControlActiveState, enabled: Bool = true) -> Bool {
+        state == .key && enabled
+    }
 
     /// The meadow pill is a system `.borderedProminent` (D5): its plate goes in a window that is not key, as the
     /// accent one does, so `onMeadow` only while the window is key.
@@ -192,12 +194,17 @@ struct ChromeToolbarItem<Content: View>: ToolbarContent {
 /// time the person switched apps, or had Settings in front, which is exactly
 /// what this link opens. Forcing `controlActiveState = .key` brought the
 /// accent plate back, which pins the cause on the window's active state.
+///
+/// A disabled button loses the plate too (onboarding UX polish, 2026-12-04): in light mode the disabled Read now drew
+/// white `onAccent` on the system's light grey plate. Disabled, the ink is textSecondary: quieter than the live ink, still legible on the grey plate (tertiary measured ~1.9:1).
 private struct PrimaryActionInk: ViewModifier {
     @Environment(\.controlActiveState) private var activeState
+    @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
-        content.foregroundStyle(LiquidGlass.primaryInkIsOnAccent(activeState)
-                                ? CicadaTheme.onAccent : CicadaTheme.textPrimary)
+        content.foregroundStyle(!isEnabled ? CicadaTheme.textSecondary
+                                : LiquidGlass.primaryInkIsOnAccent(activeState) ? CicadaTheme.onAccent
+                                : CicadaTheme.textPrimary)
     }
 }
 

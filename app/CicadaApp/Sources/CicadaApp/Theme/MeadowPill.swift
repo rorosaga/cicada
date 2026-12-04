@@ -11,9 +11,12 @@ struct MeadowPill: View {
     let action: () -> Void
 
     @Environment(\.controlActiveState) private var activeState
+    @Environment(\.isEnabled) private var isEnabled
 
+    /// Disabled, the plate is the system's neutral one, so the ink is too (as `PrimaryActionInk`, 2026-12-04).
     private var ink: Color {
-        LiquidGlass.meadowInkIsOnMeadow(activeState) ? CicadaTheme.onMeadow : CicadaTheme.textPrimary
+        !isEnabled ? CicadaTheme.textSecondary
+            : LiquidGlass.meadowInkIsOnMeadow(activeState) ? CicadaTheme.onMeadow : CicadaTheme.textPrimary
     }
 
     var body: some View {
