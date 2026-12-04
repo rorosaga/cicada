@@ -874,3 +874,17 @@ def _background_pages_stay_in_their_test():
                 runner.timer.cancel()
             if isinstance(runner.thread, threading.Thread) and runner.thread.is_alive():
                 runner.thread.join(timeout=10)
+
+
+@pytest.fixture
+def old_capture_caps(monkeypatch):
+    """Ruling 99 (2026-12-04) raised capture's caps: 2k to 16k a turn, 100k to 1M a session. The head + gap + tail
+    mechanism (G110 A2/B2) is unchanged, and the tests that exercise it with small inputs pin the sizes they were
+    written against, in every module that reads them."""
+    from api.services import session_post, transcript_extract, turn_capture
+
+    for mod in (transcript_extract, session_post, turn_capture):
+        if hasattr(mod, "TURN_CAP_CHARS"):
+            monkeypatch.setattr(mod, "TURN_CAP_CHARS", 2000)
+        if hasattr(mod, "SESSION_CAP_CHARS"):
+            monkeypatch.setattr(mod, "SESSION_CAP_CHARS", 100_000)

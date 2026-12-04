@@ -436,7 +436,7 @@ def test_a_note_like_line_inside_a_person_turn_is_kept_and_counted():
 
 def test_a_note_header_removed_by_cleaning_is_not_counted():
     fenced = "look:\n```\n" + recall_text.INJECTION_PREFIX + " at session start\n```\nthanks"
-    truncated = "x " * 1100 + "\n" + recall_text.INJECTION_PREFIX + " at session start"
+    truncated = "x " * (tx.TURN_CAP_CHARS // 2 + 100) + "\n" + recall_text.INJECTION_PREFIX + " at session start"
     conv = tx.extract_claude_code([_line("user", fenced), _line("user", truncated)])
     assert all(recall_text.INJECTION_PREFIX not in t.text for t in conv.turns)
     assert conv.summary["note_like_turns"] == 0

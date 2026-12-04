@@ -21,11 +21,11 @@ from fastapi import HTTPException
 #: A file name's limit in bytes on every filesystem Cicada runs on (APFS, ext4).
 NAME_MAX = 255
 
-#: Route → the most bytes its body may hold. The session post is capped server-side at 100k characters of kept text
+#: Route → the most bytes its body may hold. The session post is capped server-side at 1M characters of kept text
 #: (``transcript_extract.SESSION_CAP_CHARS``) — at worst six bytes a character escaped, plus each turn's fields; the
 #: Messages photos are ≤ 128 px thumbnails, at most ``messages_photos.MAX_ITEMS`` of them.
 BODY_LIMITS: dict[str, int] = {
-    "/capture/session": 8 * 1024 * 1024,
+    "/capture/session": 16 * 1024 * 1024,
     # Ruling 43: an agent's memory notes, every one under the harness root — the hook sends at most 8 MB of note text
     # (`api/hooks/memory_notes.MAX_POST_BYTES`), JSON-escaped.
     "/capture/agent-memory": 12 * 1024 * 1024,

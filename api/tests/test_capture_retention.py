@@ -5,6 +5,9 @@ import pytest
 
 from api.services import evidence, markdown_parser, provenance, transcript_capture as tc, transcript_extract as tx
 
+#: Ruling 99: the mechanism at the sizes these tests were written against (`conftest.old_capture_caps`).
+pytestmark = pytest.mark.usefixtures("old_capture_caps")
+
 SID = "aaaaaaaa-2222-4333-8444-555555555555"
 CWD = "/home/example/alpha-project"
 MARKER = "[Cicada: part of this reply was not kept]"

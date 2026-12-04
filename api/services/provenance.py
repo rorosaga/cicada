@@ -83,11 +83,12 @@ from api.services import (
 from api.services.claims import Claim, Evidence, is_current, is_event, is_record, parse_claims, served_prose
 from api.services.id_utils import resolve_entity_file
 
-# The Reader's cap (R-PB5). A Stop-hook episode is already capped at 100,000
-# chars (`transcript_extract.SESSION_CAP_CHARS`); an import is not, and one
-# pasted log in a chat export must not become a multi-megabyte response.
+# The Reader's cap (R-PB5). A Stop-hook episode is already capped at 1,000,000
+# chars of turn text (`transcript_extract.SESSION_CAP_CHARS`, ruling 99), and this
+# leaves room for its markers so a captured session is never cut; an import is not
+# capped, and one pasted log in a chat export must not become a larger response.
 # Characters, not bytes: offsets index code points and the cut must land on one.
-MAX_TEXT_CHARS = 400_000
+MAX_TEXT_CHARS = 1_200_000
 
 
 class SpanOutOfRange(ValueError):
