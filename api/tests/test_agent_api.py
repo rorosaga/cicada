@@ -354,7 +354,9 @@ def test_new_operations_take_the_cli_command_spelled_with_underscores():
                         # G110 slice 4 (owner 2026-12-01): a captured agent session, by id or topic.
                         "continue",
                         # G253 (ruling 92): an agent's decision for the person, asked or closed.
-                        "decision_ask"}
+                        "decision_ask",
+                        # G257 (2026-12-04): the conversations searched turn by turn, under `sources`.
+                        "conversation_search"}
 
 
 def test_each_operation_needs_exactly_its_tool_s_scope():

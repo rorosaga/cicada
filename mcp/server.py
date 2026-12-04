@@ -738,13 +738,26 @@ TOOLS = [
     },
     {
         "name": "cicada_sources",
-        "description": "The source conversation chunks that produced an entity, or, given an episode id Cicada printed (ep_<date>_<n>), that one conversation: who the person was talking to and what was said. Use it to verify a fact against what the person actually said, or to show provenance.",
+        "description": "The source conversation chunks that produced an entity, or, given an episode id Cicada printed (ep_<date>_<n>), that one conversation: who the person was talking to and what was said. `from_turn`/`to_turn`: a window of its turns. Use it to verify a fact against what the person actually said, or to show provenance.",
         "inputSchema": {
             "type": "object",
             "properties": {"entity_id": {"type": "string",
-                "description": "An entity id (e.g. 'bob-example') or an episode id (e.g. 'ep_2026-10-21_004')."}},
+                "description": "An entity id (e.g. 'bob-example') or an episode id (e.g. 'ep_2026-10-21_004')."},
+                "from_turn": {"type": "integer", "minimum": 1}, "to_turn": {"type": "integer", "minimum": 1}},
             "required": ["entity_id"],
         },
+    },
+    {
+        # G257 (rec #2, 2026-12-04): the raw-log door; remote only under `sources` (the person's verbatim words).
+        "name": "cicada_search_conversations",
+        "description": "Search the stored conversations turn by turn when recall or Ask missed it: ranked turns (id, turn, date, source, speaker, excerpt). Read around one with cicada_sources(entity_id, from_turn, to_turn).",
+        "inputSchema": {"type": "object", "required": ["query"], "properties": {
+            "query": {"type": "string"},
+            "since": {"type": "string", "description": "YYYY-MM-DD"},
+            "until": {"type": "string", "description": "YYYY-MM-DD"},
+            "source": {"type": "string"},
+            "speaker": {"type": "string", "enum": ["person", "agent", "other"]},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50}}},
     },
     {
         "name": "cicada_write_claim",
@@ -1897,7 +1910,11 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
                                   arguments.get("excerpts"), arguments.get("via"), arguments.get("note"),
                                   arguments.get("title"), arguments.get("facts"))
     elif name == "cicada_sources":
-        return handle_sources(arguments.get("entity_id", ""))
+        return handle_sources(arguments.get("entity_id", ""), arguments.get("from_turn"), arguments.get("to_turn"))
+    elif name == "cicada_search_conversations":
+        return mcp_tools.search_conversations(_ctx(), arguments.get("query", ""), arguments.get("since"),
+                                              arguments.get("until"), arguments.get("source"),
+                                              arguments.get("speaker"), arguments.get("limit"))
     elif name == "cicada_write_claim":
         return handle_write_claim(
             arguments.get("subject", ""),
@@ -2047,8 +2064,8 @@ def handle_open_hub(hub: str) -> str:
     return mcp_tools.open_hub(_ctx(), hub)
 
 
-def handle_sources(entity_id: str) -> str:
-    return mcp_tools.sources(_ctx(), entity_id)
+def handle_sources(entity_id: str, from_turn=None, to_turn=None) -> str:
+    return mcp_tools.sources(_ctx(), entity_id, from_turn, to_turn)
 
 
 def handle_timeline(since=None) -> str:

@@ -377,7 +377,25 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           "1,000 characters), or, given a conversation id Cicada printed (ep_<date>_<n>), the start of that "
           "conversation and who the person was talking to.",
           {"entity_id": {"type": "string", "description": "The page id, or an episode id such as "
-                                                          "'ep_2026-10-21_004'."}}, ("entity_id",), read_only=True),
+                                                          "'ep_2026-10-21_004'."},
+           "from_turn": {"type": "integer", "minimum": 1,
+                         "description": "Optional, episode ids only: the first turn to read (from 1)."},
+           "to_turn": {"type": "integer", "minimum": 1,
+                       "description": "Optional, episode ids only: the last turn to read."}},
+          ("entity_id",), read_only=True),
+    _tool("cicada_search_conversations",
+          "Search the person's stored conversations turn by turn: ranked hits, each a turn with its conversation "
+          "id, turn number, date, source, who spoke (person, agent or other) and a short excerpt. Use it when "
+          "recall or Ask did not surface what you need, then read around a hit with cicada_sources(entity_id, "
+          "from_turn, to_turn).",
+          {"query": {"type": "string", "description": "What to look for, in words."},
+           "since": {"type": "string", "description": "Optional: YYYY-MM-DD, inclusive."},
+           "until": {"type": "string", "description": "Optional: YYYY-MM-DD, inclusive."},
+           "source": {"type": "string", "description": "Optional: only this source, as a hit names it."},
+           "speaker": {"type": "string", "enum": ["person", "agent", "other"]},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 50,
+                     "description": "Optional: default 10; a remote connection gets at most 20."}},
+          ("query",), read_only=True),
     _tool("cicada_continue",
           "Pick up a conversation the person had with a coding agent on their computer (Claude Code, Codex, "
           "Antigravity), even the part Cicada has not consolidated yet. With `query` (what it was about, e.g. "

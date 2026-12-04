@@ -20,7 +20,11 @@ GITHUB = 800
 #: Raised with a reason (2026-12-04): ruling 98 (D)'s `cicada_forget`, the owner's ask that an agent asked to delete
 #: something files it for the person to confirm and that the request itself is never remembered (400 characters).
 FORGET = 400
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET
+#: Raised with a reason (2026-12-04): G257's `cicada_search_conversations` and `cicada_sources`' turn window, the owner-
+#: approved raw-log door (rec #2 of the bitter-lesson analysis): the tool at its shortest (675 characters) and the two
+#: window arguments (135).
+SEARCH_CONVERSATIONS = 810
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS
 
 
 def test_the_tool_list_stays_small():

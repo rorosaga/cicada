@@ -478,6 +478,7 @@ _AIMED = {
     "cicada_sources": {"entity_id": "the-book"},
     # G110 slice 4: a captured session's words, by topic; under the same scope.
     "cicada_continue": {"query": "lanterns"},
+    "cicada_search_conversations": {"query": "lanterns"},
 }
 
 
