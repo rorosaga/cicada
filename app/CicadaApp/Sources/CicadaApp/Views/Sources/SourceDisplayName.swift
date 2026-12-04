@@ -116,7 +116,7 @@ enum SourceDisplayName {
     /// Ids that read as words but are pronounced as letters. Applied here
     /// rather than in `OriginIconography` because Track L owns that file, and
     /// because `String.capitalized` has no idea "rss" is not a word.
-    private static let acronyms: Set<String> = ["rss", "url", "mcp", "api", "id", "ics", "pdf", "csv"]
+    private static let acronyms: Set<String> = ["ai", "rss", "url", "mcp", "api", "id", "ics", "pdf", "csv"]
 
     /// A watched folder's name is the person's own label for it (G133) — the id
     /// is a slug plus a hash, never a name to show.
@@ -134,11 +134,11 @@ enum SourceDisplayName {
         }
         guard !bare.isEmpty else { return sentenceCase(id) }
         // Rung 1: Track L's own map, but ONLY when it has a real case for the
-        // id. Its `default:` is `origin.capitalized`, so an id it does not know
+        // id. Its `default:` is `sentenceCase(origin)`, so an id it does not know
         // is detectable by comparing against exactly that — and taking it would
         // reintroduce A3 ("Url", "Rss-Mirror").
         let known = OriginIconography.label(for: bare)
-        if known != bare.capitalized { return known }
+        if known != sentenceCase(bare) { return known }
         // Rung 2: the deterministic shape. One function, so two reviewers
         // cannot write two fallbacks.
         return sentenceCase(bare)
@@ -149,8 +149,9 @@ enum SourceDisplayName {
     /// case, not title case, because every name in `table` is sentence case; a
     /// fallback that read differently from the table is exactly the drift this
     /// type exists to remove. `String.capitalized` alone gives "Rss-Mirror" and
-    /// "Brand-New".
-    private static func sentenceCase(_ raw: String) -> String {
+    /// "Brand-New". `OriginIconography.label`'s fallback is this too (onboarding UX polish, 2026-12-04: the Sleep
+    /// queue named the `ai-memory` origin "Ai-Memory").
+    static func sentenceCase(_ raw: String) -> String {
         let words = raw
             .replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: "_", with: " ")

@@ -344,7 +344,7 @@ final class VideoWordsTests: XCTestCase {
     func testAttributionIsBuiltFromData() {
         let line = VideoWords.attribution(recordedBy: "acme-agent", recordedAt: "2026-09-28T14:31:07Z", model: nil,
                                           effort: nil, locale: us, timeZone: utc)
-        XCTAssertEqual(line, "Acme-Agent · model not shared by this app · Sep 28")
+        XCTAssertEqual(line, "Acme agent · model not shared by this app · Sep 28", "an unknown id reads in sentence case")
         let captured = VideoWords.attribution(recordedBy: "claude-code", recordedAt: "2026-09-28T14:31:07Z",
                                               model: "claude-sonnet-5-5", effort: nil, locale: us, timeZone: utc)
         XCTAssertEqual(captured?.hasSuffix("· Sep 28"), true)

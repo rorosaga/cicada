@@ -41,3 +41,26 @@ final class SettingsPolishTests: XCTestCase {
         XCTAssertTrue(text.contains("checkAgain(flush: true)"))
     }
 }
+
+/// The rest of the review's polish list (2026-12-04): source names, the Ask pill, a disabled primary's ink.
+final class PolishListTests: XCTestCase {
+    /// One fallback for a raw origin id, wherever a name shows: never "Ai-Memory".
+    func testARawOriginReadsInSentenceCase() {
+        XCTAssertEqual(OriginIconography.label(for: "ai-memory"), "AI memory")
+        XCTAssertEqual(SourceDisplayName.of(id: "ai-memory"), "AI memory")
+        XCTAssertEqual(OriginIconography.label(for: "rss-mirror"), "RSS mirror")
+        XCTAssertEqual(OriginIconography.label(for: "chatgpt"), "ChatGPT", "a known name is unchanged")
+    }
+
+    /// The disabled primary loses the accent plate, so it never keeps the on-accent ink.
+    func testADisabledPrimaryNeverWearsOnAccentInk() {
+        XCTAssertTrue(LiquidGlass.primaryInkIsOnAccent(.key))
+        XCTAssertFalse(LiquidGlass.primaryInkIsOnAccent(.key, enabled: false))
+    }
+
+    func testTheAskPillCollapsesAnEmptyPicture() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp/Ask/AskPanel.swift")
+        XCTAssertTrue(try String(contentsOf: root, encoding: .utf8).contains("collapsesWhenEmpty: true"))
+    }
+}

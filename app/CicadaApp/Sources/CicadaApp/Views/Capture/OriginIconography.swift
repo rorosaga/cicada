@@ -229,7 +229,9 @@ enum OriginIconography {
         case "facetime": "FaceTime"
         case "webex": "Webex"
         case "remote-app": "Other remote app"
-        default: origin.capitalized
+        // One fallback for every name the app shows (`SourceDisplayName.sentenceCase`): "ai-memory" reads "AI memory",
+        // never "Ai-Memory".
+        default: SourceDisplayName.sentenceCase(origin)
         }
     }
 
