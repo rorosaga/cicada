@@ -5786,3 +5786,21 @@ day, `deleted()` says it was the person's, and every door words it "deleted by t
 `sensitive_flags.forget_in_indexes` rebuilds the word index and deletes the vector passages. Nothing brings it back:
 `episode_staging.stage` skips a draft for a deleted episode, and `transcript_capture.write_session` / `turn_capture`
 answer status `deleted` (no write, no awake read) for a session that goes on. Tests: `api/tests/test_episode_delete.py`.
+
+**Delete, and forget what only it taught (ruling 98, `episode_forget`).** Delete's second choice. `plan(bank, ids)`
+reads only: a page citing the conversation is removed when `revision_cascade.support_of` finds no support once the
+conversation is set aside (its claims citing only it ignored; the conversation never counted as an import) and no
+other page names it in a line the forget keeps (`named_elsewhere`). The plan holds ids, names and days only
+(`Plan.to_dict`). `transform(rel, text, plan)` is pure and is the one rule, for the working tree now and for every older
+version in a hard delete: a removed page and its ledger go; a kept page loses the conversation from `source_episodes`,
+`related` entries naming a removed page, claims every citation of which is a forgotten conversation or that point at a
+removed page, the conversation's citations on every other claim and in `section_provenance`, prose items every source
+row of which was forgotten, History lines dated on the conversation's day that name a removed page, and Links/Related
+lines naming one (whole-word, case-insensitive, never fuzzy); `graph_edges.yaml` loses rows touching a removed page,
+carrying a removed claim's id, or (claim-less) equal to a removed claim's triple, edited row by row so every other byte
+stays; hubs and `_index.md` lose their entries; `pending_entities.jsonl` follows `pending_store.withdraw_episode`'s rule;
+`_redirects.yaml` loses entries to or from a removed page; an inbox item about a removed page, or raised only from the
+conversation, goes. A file no rule touches comes back byte for byte (a cheap text check first, `may_touch`). `apply`
+commits the files as they are (`keep_older`), writes, re-stamps a changed ledger, commits as the person
+(`chats/forgotten`), rebuilds the word index and deletes the vector passages naming a removed page. Counts only, in
+every answer. Tests: `api/tests/test_episode_forget.py`.

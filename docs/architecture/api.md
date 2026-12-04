@@ -707,7 +707,12 @@ row's own marks), `DELETE /sleep/episodes/{id}` (one conversation, from Sleep's 
 /capture/mine/{id}` (a device's own capture only: any other is 404; the one `DELETE` a capture-only token may make,
 `auth.CAPTURE_ROUTE_PATTERNS`). Each answers `{id, deleted, read, unread, committed}`, counts only; 404 for no such
 row, 409 while Sleep holds the pages or when the older version could not be committed (then nothing changed). Demo
-banks refuse. A deleted episode is gone from `GET /chats`, every queue and `GET /capture/mine/{id}`.
+banks refuse. A deleted episode is gone from `GET /chats`, every queue and `GET /capture/mine/{id}`. **Ruling 98:**
+`?forget=true` on `DELETE /chats/{id}` and `DELETE /sleep/episodes/{id}` also removes what only those conversations
+taught (`episode_forget`) and adds `forgotten: {pages_removed, pages_kept, claims_removed, claims_trimmed,
+lines_removed, edges_removed, hub_entries_removed, held_names_changed, questions_removed, files_changed, committed}`.
+`GET /chats/{id}/forget` and `GET /sleep/episodes/{id}/forget` are its dry run: the same counts plus `kept_because`
+(enums), nothing written.
 
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,

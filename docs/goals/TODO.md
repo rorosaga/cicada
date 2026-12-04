@@ -20,6 +20,12 @@
 
 ## Current state and evidence
 
+- **2026-12-04 — ruling 98 recorded: Delete can forget what only the conversation taught, Recently Deleted keeps
+  what any Delete removes for 30 days, then a hard delete reaches history; a request to delete never feeds memory
+  (amends 97).** Built in steps: step 1, the forget writer and its dry run (`episode_forget`,
+  `DELETE /chats/{id}?forget=true`, `GET /chats/{id}/forget`); Recently Deleted, the tombstone mask, `cicada_forget`,
+  the hard delete and the app follow in their own PRs.
+
 - **2026-12-03 — ruling 97 recorded: the person deletes a conversation from Chats and from Sleep's waiting queue (Mac
   and phone).** Its words leave the bank, git keeping the older version; unread, never read; read, what it taught stays
   and says it was deleted (`episode_delete`).
@@ -4539,6 +4545,39 @@ A whole row moves to DONE only after its remaining implementation and required a
     launched in the background and is unproven until it is opened once in the foreground. **Revisit** when a vendor ships a
     hook that reaches the Mac for a plain chat (the plugin spike of 2026-12-03 found none), which would replace the reader
     for that app.
+98. **Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never
+    feeds memory (owner, 2026-12-04, via the coordinator; amends ruling 97; G255).** The owner asked for one
+    conversation to be gone, "not just hidden", then widened it, verbatim: "i think it would be cool for cicada to have a
+    hard delete function where it can remove from everywhere even history something. like when you delete a photo it
+    goes to a recently deleted, which automatically empties after 30 days", and: "a problem i think might happen when i
+    ask an agent to delete something, that conversation will be saved and stored in memory, doing a loop, so would be
+    cool to catch this and at least ignore that part of the conversation". **(1) Two choices in Delete's confirm.**
+    Plain Delete (97) stays the default. The second, "Delete and forget what it taught", also REMOVES (never archives)
+    every page, claim, prose line, held name, edge, hub entry and question whose only source was that conversation
+    (`episode_forget`); a fact another conversation, the person or an agent also supports stays and only loses the
+    citation. Never removed: the owner's page, a project, a `media` page, a pinned or hand-edited page, a page a person
+    or agent committed to, a page another page still names in a line the forget keeps, or one a conversation still
+    waiting to be read names (`revision_cascade.support_of`). A dry run gives the confirm one short line of counts.
+    **(2) Recently Deleted.** Both choices move what they remove into Recently Deleted; it can be restored within 30
+    days, then empties on its own. A list in the app with the days left, Restore and Delete Now per item, and Delete
+    All, reachable without the Chats page. **(3) Emptying is a hard delete from everywhere Cicada reaches:** the bank's
+    git history (only the touched files rewritten, by the same per-file transforms, then the reflog expired and
+    pruned), the search and vector indexes, Cicada's own caches, logs, telemetry, trash and backups, and every synced
+    replica, through the sync protocol so none brings it back; under Sleep's write window, resumable if interrupted.
+    The docs say plainly what Cicada cannot reach: the original source (the export or the chat app, a harness's own
+    transcript), Time Machine, and anything already sent to a model provider. **(4) A request to delete never feeds
+    memory.** A delete leaves a tombstone outside every bank: keyed hashes of the deleted things' distinctive names
+    (the G235 rule: rare in the bank, never a common word) and ids, never clear text. Every capture writer masks a
+    turn (a paragraph where a capture has no turns) that names a tombstoned thing before it is stored, the person's and
+    an agent's alike; the rest of the conversation is kept; a recapture masks again. So Sleep never makes a page, fact
+    or question from a request to delete, and the support test never sees one. **(A)** The tombstone outlives
+    Recently Deleted's emptying, as keyed hashes only, because a session can run for weeks and is recaptured whole;
+    the honest limit, said in the docs: someone holding the key and a guess can confirm a name. **(B)** The whole turn
+    is masked, not the word. **(C)** Only distinctive names are tombstoned, plus ids. **(D)** An agent never confirms a
+    delete: `cicada_forget` files a request that shows as "Waiting for your OK" at the top of Recently Deleted (Delete
+    / Dismiss) and masks the current conversation's span in the same step; Dismiss removes its tombstone, and turns
+    already masked stay masked. **Revisit** if the person wants a forget to archive instead of remove, a different
+    window than 30 days, or a tombstone that ends with the emptying.
 97. **The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue (owner,
     2026-12-03, via the coordinator, verbatim: "yes 100% also in sleep queue", approving the recommendation of the
     ruling-96 work; G255).** **One confirm**, then the conversation's words leave the bank (`episode_delete`): the
