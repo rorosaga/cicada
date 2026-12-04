@@ -385,7 +385,10 @@ async def run_unit(job: dict) -> int:
     # A failed answer is retried on every run until it succeeds; it is never silently dropped.
     todo = answers_to_do(unit["questions"], paths, answers.rows)
     calls.phase = "answer"
-    if todo and {"ask", "recall", "hook", "agent-recall", "agent-hook"} & set(paths):
+    from . import agent_loop, retrieval_arms
+
+    if todo and {"ask", "recall", "hook", "agent-recall", "agent-hook", *agent_loop.LOOP_PATHS,
+                 *retrieval_arms.ARM_PATHS} & set(paths):
         from api.services import search_index
 
         search_index.ensure_fresh(bank, wait=True)   # what the running backend keeps fresh; never a half-built index
@@ -424,6 +427,14 @@ async def run_unit(job: dict) -> int:
     answer_fn = make_answerers(bank, answer_settings, transcript, wrong_bank=job.get("wrong_bank"),
                                same_as={k.split("|", 1)[0]: r.get("prompt") for k, r in old_prompts.items()
                                         if k.endswith("|ask") and k in old_answers and k in old_judged})
+    if any(p in retrieval_arms.ARM_PATHS for _q, p in todo):
+        answer_fn.update(retrieval_arms.make_arms(bank, answer_settings, {**job, "paths": [p for _q, p in todo]}))
+    door = None
+    if any(p in agent_loop.LOOP_PATHS for _q, p in todo):
+        # One door for the whole unit: its tools on this bank, this clock and this counted engine (agent_loop).
+        door = agent_loop.Door(Path(__file__).resolve().parents[2])
+        loops = Checkpoint(out / "loops.jsonl")
+        answer_fn.update({p: make_looper(door, p, job, out, loops) for p in agent_loop.LOOP_PATHS})
 
     def answer_one(item):
         q, path = item
@@ -445,7 +456,7 @@ async def run_unit(job: dict) -> int:
         seen = response.pop("_bench", None) or {}
         prompt = seen.get("prompt")
         key = f"{q['qid']}|{path}"
-        if not err and getattr(calls.spent, "last_failed", False):
+        if not err and path not in agent_loop.LOOP_PATHS and getattr(calls.spent, "last_failed", False):
             # An engine that dropped: Ask answers in words, so nothing raised, and those words would be judged wrong
             # (80 of 200 in one run). A failed answer, which --resume retries.
             err = "EngineNoAnswer: the last model call failed"
@@ -466,6 +477,21 @@ async def run_unit(job: dict) -> int:
             # What an agent holding only this door's words read: the note's own size beside the call's tokens.
             shown = seen.get("door") or ""
             extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown)}
+        if path in retrieval_arms.ARM_PATHS:
+            # What the arm handed the answer step, and the small model's own figures (latency, the picker's checks).
+            shown = seen.get("door") or ""
+            extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown),
+                     **{k: v for k, v in seen.items() if k not in ("door", "picked")}}
+            if "picked" in seen:
+                picked = evidence_shown(unit, q, seen["picked"] or "")
+                extra.update(picked_turns=picked["evidence_shown"])
+        if path in agent_loop.LOOP_PATHS:
+            # What the loop read (every tool reply), what it cost on the plan, and how many calls it made.
+            shown = seen.get("door") or ""
+            extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown),
+                     **{k: seen.get(k) for k in ("loop_model", "tool_calls", "tool_calls_refused", "num_turns",
+                                                 "cost_usd", "usage", "tools", "loop_seconds")}}
+            calls.spent.total = getattr(calls.spent, "total", 0) + sum((seen.get("usage") or {}).values())
         answers.add({"key": f"{q['qid']}|{path}", "qid": q["qid"], "path": path, "clock": clock.isoformat(),
                      "tokens": getattr(calls.spent, "total", 0),
                      "answer": str(response.get("answer", "")), "confidence": response.get("confidence"),
@@ -475,9 +501,13 @@ async def run_unit(job: dict) -> int:
 
     if todo:
         # Questions share one clock per unit except LongMemEval, where a unit is one question.
-        with Runtime(_clock(unit["questions"][0]["question_date"] or unit["clock"]), settings).frozen():
-            with ThreadPoolExecutor(max_workers=int(job["concurrency"])) as pool:
-                list(pool.map(answer_one, todo))
+        try:
+            with Runtime(_clock(unit["questions"][0]["question_date"] or unit["clock"]), settings).frozen():
+                with ThreadPoolExecutor(max_workers=int(job["concurrency"])) as pool:
+                    list(pool.map(answer_one, todo))
+        finally:
+            if door is not None:
+                door.close()
 
     # ---- judge ------------------------------------------------------------------------------------------------
     calls.phase = "judge"
@@ -670,6 +700,36 @@ def make_answerers(bank: Path, settings, transcript: str, *, wrong_bank: str | N
             "recall": lambda q, _qid: over_door(q, "recall"), "hook": lambda q, _qid: over_door(q, "hook"),
             "agent-recall": lambda q, _qid: over_door(q, "recall", AGENT_PROMPT),
             "agent-hook": lambda q, _qid: over_door(q, "hook", AGENT_PROMPT)}
+
+
+def make_looper(door, path: str, job: dict, out: Path, loops: "Checkpoint"):
+    """A ``loop-*`` path's answerer: one ``claude -p`` that calls Cicada's tools through ``door`` (``agent_loop``).
+    The loop's own reply and every tool call (arguments, size, time) are kept in ``loops.jsonl`` for reading."""
+    from api.services.claims import current_day
+    from api.services.connections import base
+
+    from . import agent_loop
+
+    scratch = out / "loop-cwd"
+    scratch.mkdir(exist_ok=True)
+    model = job.get("loop_model") or job["answer_model"]
+    cap = int(job.get("loop_cap") or agent_loop.DEFAULT_CAP)
+    effort = job.get("loop_effort") or None
+
+    def answer(question: str, qid: str) -> dict:
+        env = base.scrubbed_env("claude")   # the plan's sign-in (install_engine), no provider key
+        env.update({"CICADA_CAPTURE": "off", "CICADA_RECALL": "off", "CICADA_TELEMETRY": "off"})
+        res = agent_loop.run_loop(door, question=question, today=current_day().isoformat(), path=path, model=model,
+                                  cap=cap, effort=effort, token=f"{qid}|{path}", env=env, cwd=scratch)
+        loops.add({"key": f"{qid}|{path}", **{k: v for k, v in res.items() if k != "door_text"}})
+        if res["error"]:
+            raise RuntimeError(res["error"])
+        return {"answer": res["answer"], "_bench": {
+            "door": res["door_text"], "loop_model": model, "tool_calls": res["tool_calls"],
+            "tool_calls_refused": res["tool_calls_refused"], "num_turns": res["num_turns"],
+            "cost_usd": res["cost_usd"], "usage": res["usage"], "loop_seconds": res["seconds"],
+            "tools": [c["tool"] for c in res["calls"] if not c.get("refused_cap")]}}
+    return answer
 
 
 def build_indexes(bank: Path) -> None:

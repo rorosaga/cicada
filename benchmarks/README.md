@@ -14,6 +14,11 @@ two phases of conversations. See [`consolidation/README.md`](consolidation/READM
   Claude plan: sessions → episodes → Sleep → `cicada_ask` → the benchmark's own judge (Mem0's J for LoCoMo,
   LongMemEval's per-type prompts), with a full-context control, resumable, sliceable, cost measured in plan calls.
   `python -m benchmarks.public.run prepare|run|report --help`.
+  Retrieval paths (G257, 2026-12-04, [`docs/research/2026-12-04-agent-loop-retrieval.md`](../docs/research/2026-12-04-agent-loop-retrieval.md)):
+  `loop-raw|loop-pages|loop-both` (an agent calling Cicada's MCP tools in a loop, `agent_loop.py`, `--loop-model`,
+  `--loop-cap`), `turns-*` and `picker-*` (a cross-encoder reranker and an evidence picker over the turn search,
+  `retrieval_arms.py`), plus `search_gate.py` (does a turn need memory at all), `rerank_reach.py` (no model call)
+  and `plan_meter.py` (the weekly plan figure, read before and after a run).
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run
