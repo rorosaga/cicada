@@ -102,7 +102,7 @@ extension Copy {
         static let pair = "Pair a device"
         static let revoke = "Revoke"
         static let pairTitle = "Pair a device"
-        static let pairScan = "Scan with Cicada on your phone"
+        static let pairScan = "Open Cicada on your phone and scan this code."
         static let kindPhone = "Phone"
         static let kindComputer = "Computer"
         static let kindLabel = "What you are pairing"
@@ -126,6 +126,36 @@ extension Copy {
         /// Review 2026-10-29: a device just paired under a name an older, still-active row carries.
         static func olderTwin(_ name: String) -> String { "An older \u{201C}\(name)\u{201D} is still paired." }
         static let revokeOlder = "Revoke the older one"
+
+        /// Ruling 51g (owner 2026-12-04, after Rex): Cicada's own Tailscale connection. Tailscale is named because it
+        /// is the person's own account and network, never as the one doing Cicada's job.
+        enum Tailnet {
+            static let title = "Tailscale"
+            static let intro = "Cicada has its own Tailscale connection, separate from the Tailscale app. Sign in to "
+                + "reach this memory from your phone and your other computers."
+            static let connect = "Connect"
+            static let connecting = "Connecting…"
+            static let finishSignIn = "Finish signing in to Tailscale in your browser."
+            static let reopen = "Open sign-in again"
+            static let cancel = "Cancel"
+            static let starting = "Starting"
+            static let signIn = "Sign in"
+            static let preparing = "Preparing to sign in…"
+            static let httpsNeeded = "Turn on MagicDNS and HTTPS for your tailnet so your devices can reach this Mac."
+            static let openDNS = "Open Tailscale DNS settings"
+            static let dnsURL = URL(string: "https://login.tailscale.com/admin/dns")!
+            static let gettingCertificate = "Getting this Mac's certificate. This can take a minute the first time."
+            static func reachedAt(_ name: String) -> String { "Your devices reach this Mac at \(name)." }
+            static func signedInAs(_ login: String) -> String { "Signed in as \(login)" }
+            static let turnOff = "Turn off"
+            static let signOut = "Sign out"
+            static let signOutTitle = "Sign this Mac out of Tailscale?"
+            static let signOutMessage = "Your devices stop reaching this Mac until you connect again. Devices you paired "
+                + "stay paired."
+            static let missing = "This install has no Tailscale connection of its own. Use the Tailscale app below."
+            static let useApp = "Use the Tailscale app instead"
+            static let failed = "That did not work. Try again."
+        }
 
         /// 2026-10-29 — the guided reach step: one state line and one next step, never a tutorial. Tailscale is named
         /// because it is the person's own overlay (the row's own product), never as the one doing Cicada's job.

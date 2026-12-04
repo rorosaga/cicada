@@ -129,6 +129,10 @@ struct DevicesSettingsView: View {
     @State private var justPaired: String?
     /// The two G132 cards' models, read with the page (on appear and every 30 s), so a card shows once its read lands.
     @State private var copyModel = MemoryCopyModel()
+    /// Ruling 51g: Cicada's own Tailscale node serves this Mac; while it does, the Tailscale app's step stays folded.
+    @State private var tailnetServing = false
+    @State private var tailnetAvailable = true
+    @State private var showAppStep = false
     @State private var relayModel = RelayModel()
 
     var body: some View {
@@ -165,9 +169,25 @@ struct DevicesSettingsView: View {
                     .padding(CicadaTheme.spacingMD)
                 }
                 if model.canManage {
-                    // 2026-10-29: the guided reach step sits right above the button it makes work.
+                    // Ruling 51g: Cicada's own Tailscale connection first, right above the button it makes work.
                     SettingsDivider()
-                    DeviceReachSection()
+                    TailnetSection(serving: $tailnetServing, available: $tailnetAvailable)
+                    // 2026-10-29: the person's own Tailscale app, the fallback: shown when this install has no node of
+                    // its own, else one click away.
+                    if !tailnetAvailable || showAppStep {
+                        SettingsDivider()
+                        DeviceReachSection()
+                    } else if !tailnetServing {
+                        HStack {
+                            TextButton(title: Copy.DevicesPage.Tailnet.useApp, inline: true, flushLeading: true) {
+                                showAppStep = true
+                            }
+                            .accessibilityIdentifier("devices.tailnet.useApp")
+                            Spacer()
+                        }
+                        .padding(.horizontal, CicadaTheme.spacingMD)
+                        .padding(.bottom, CicadaTheme.spacingSM)
+                    }
                     if LocalNetworkStep.rowShown() {
                         // A skipped or refused first-share step: the same row, so the answer can still be given.
                         SettingsDivider()
