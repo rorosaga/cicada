@@ -291,17 +291,16 @@ def mask_draft(draft, memory_path: Path):
         return draft
     if idx is None:
         return draft
-    changes: dict = {}
-    turns = list(getattr(draft, "turns", None) or [])
-    if any(idx.names(t.text or "") for t in turns):
-        changes["turns"] = [replace(t, text=MARK) if idx.names(t.text or "") else t for t in turns]
+    # The draft's own fields (``EpisodeDraft``), by keyword: never the episode's turn sidecar.
+    if any(idx.names(t.text or "") for t in draft.turns or ()):
+        draft = replace(draft, turns=[replace(t, text=MARK) if idx.names(t.text or "") else t for t in draft.turns])
     if getattr(draft, "body", None):
         body, spans = mask_text(draft.body, idx)
         if spans:
-            changes["body"] = body
-    if getattr(draft, "title", None) and idx.names(draft.title):
-        changes["title"] = MARK
-    return replace(draft, **changes) if changes else draft
+            draft = replace(draft, body=body)
+    if draft.title and idx.names(draft.title):
+        draft = replace(draft, title=MARK)
+    return draft
 
 
 def _shift(spans: list[tuple[int, int, int]]):
