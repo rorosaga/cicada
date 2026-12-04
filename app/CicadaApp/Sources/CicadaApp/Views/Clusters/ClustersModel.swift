@@ -94,7 +94,9 @@ enum ClustersModel {
     static func filtered(_ all: [Entity], types: Set<EntityType>, labels: Set<String>,
                          withLooks: Set<String>? = nil, mediaKinds: Set<String> = [],
                          groupByChannel: Bool = false) -> [Entity] {
-        all.filter { types.contains($0.type) && (labels.isEmpty || !labels.isDisjoint(with: Set($0.tags)))
+        // A hub is a gathering of pages, never a page: its row would open an entity card with nothing to read
+        // (owner 2026-12-04); the grid's groups are the type hubs already, and the Graph draws each hub's own page.
+        all.filter { $0.type != .hub && types.contains($0.type) && (labels.isEmpty || !labels.isDisjoint(with: Set($0.tags)))
                      && (withLooks?.contains($0.id) ?? true) && mediaShown($0, kinds: mediaKinds) }
             .sorted { a, b in
                 if groupByChannel, a.type == .media, b.type == .media, a.mediaChannel != b.mediaChannel {

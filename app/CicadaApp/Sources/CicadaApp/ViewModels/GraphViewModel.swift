@@ -314,6 +314,12 @@ final class GraphViewModel {
         personProjects = [:]
     }
 
+    /// The page of hub `id`, drawn from this snapshot; nil for any other node (owner 2026-12-04).
+    func hubPage(_ id: String) -> HubPage? {
+        guard node(id)?.isHub == true else { return nil }
+        return HubPage.of(id, nodes: nodes, edges: edges)
+    }
+
     /// A node by id, from the snapshot's index. Reads `nodes` so a view that asks re-renders when it changes.
     func node(_ id: String) -> GraphNode? {
         _ = nodes
@@ -673,6 +679,8 @@ final class GraphViewModel {
         } else if let node {
             selectedEntity = node
         }
+        // A hub's page is drawn from the graph (`HubPage`), never read from `/entities` (it has no page there).
+        if self.node(id)?.isHub == true { return }
         Task {
             await loadFullEntity(id: id)
         }

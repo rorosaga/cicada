@@ -297,18 +297,98 @@ def _count_pending_inbox(memory_path: Path) -> int:
     return total
 
 
+#: Tags that only repeat a type hub (owner 2026-12-04, "clean these up"): a page tagged ``tool`` is already in Tools, so
+#: a ``topic-tool`` hub beside it was the same anchor twice on the graph. "Contacts" is the people hub's own name.
+TYPE_WORDS = frozenset(
+    {w for etype, stem, _ in TYPE_HUBS for w in (etype, stem)}
+    | {"persons", "tools", "concepts", "companies", "skills", "deadlines", "locations", "place", "directory", "contact",
+       "contacts"}
+)
+
+#: Tags that say how a page arrived, never what it is about (owner 2026-10-19: provenance is a property of the markdown,
+#: never a topic). ``id_utils.provenance_tags`` catches these on a media page; Sleep also left them on other pages.
+NOT_TOPICS = frozenset({"bookmark", "bookmarks", "bookmarked", "saved", "saved-link"})
+
+
+def _plural_folds(key: str) -> tuple[str, ...]:
+    """The singular spellings ``key`` may be the plural of, most specific first (``companies`` → ``company``)."""
+    out = []
+    if key.endswith("ies") and len(key) > 4:
+        out.append(key[:-3] + "y")
+    if key.endswith("es") and len(key) > 3:
+        out.append(key[:-2])
+    if key.endswith("s") and not key.endswith("ss") and len(key) > 2:
+        out.append(key[:-1])
+    return tuple(out)
+
+
+def tag_keys(members: list[dict]) -> dict[str, str]:
+    """Each topic tag on ``members`` → the key of the one hub it gathers into, or no entry when it makes none.
+
+    One topic is one hub (owner 2026-12-04): ``Python`` and ``python`` share a key, and ``agents`` folds into ``agent``
+    when ``agent`` is a tag too, only then, so ``robotics`` or ``news`` alone are never cut to a word nobody wrote. A
+    tag that repeats a type hub or says where a page came from makes no hub at all. The key is ``sanitize_id``'s, so
+    the hub's file is ``topic-<key>.md``.
+    """
+    from api.services.id_utils import sanitize_id
+
+    raw = {str(t) for m in members for t in m["tags"]}
+    keys = {sanitize_id(t) for t in raw}
+    out: dict[str, str] = {}
+    for tag in raw:
+        key = sanitize_id(tag)
+        key = next((s for s in _plural_folds(key) if s in keys), key)
+        if key in TYPE_WORDS or key in NOT_TOPICS or sanitize_id(tag) in TYPE_WORDS | NOT_TOPICS:
+            continue
+        out[tag] = key
+    return out
+
+
 def group_by_tag(members: list[dict]) -> dict[str, list[dict]]:
+    """Topic hub key → its member pages, each page once (a page tagged ``agent`` and ``agents`` is one member)."""
+    folds = tag_keys(members)
     groups: dict[str, list[dict]] = {}
+    seen: dict[str, set[str]] = {}
     for m in members:
         for tag in m["tags"]:
-            groups.setdefault(str(tag), []).append(m)
+            key = folds.get(str(tag))
+            if key is None or m["id"] in seen.setdefault(key, set()):
+                continue
+            seen[key].add(m["id"])
+            groups.setdefault(key, []).append(m)
     return groups
 
 
+def tag_spelling(key: str, members: list[dict]) -> str:
+    """The spelling of topic ``key`` its pages use most (ties: the shorter, then the first in order)."""
+    folds = tag_keys(members)
+    counts: dict[str, int] = {}
+    for m in members:
+        for tag in m["tags"]:
+            if folds.get(str(tag)) == key:
+                counts[str(tag)] = counts.get(str(tag), 0) + 1
+    if not counts:
+        return key
+    return sorted(counts, key=lambda t: (-counts[t], len(t), t))[0]
+
+
+def topic_title(spelling: str) -> str:
+    """A topic's name as the panel shows it: ``ai`` → ``AI``, ``open-source`` → ``Open source``, ``Python`` kept."""
+    words = spelling.replace("-", " ").replace("_", " ").split()
+    if not words:
+        return spelling
+    if any(ch.isupper() for ch in spelling):
+        return " ".join(words)
+    if len(words) == 1 and len(words[0]) <= 3 and words[0].isalpha():
+        return words[0].upper()
+    text = " ".join(words)
+    return text[:1].upper() + text[1:]
+
+
 def tag_hub_plan(tag_groups: dict[str, list[dict]], tag_min: int, tag_max: int) -> list[tuple[str, list[dict]]]:
-    """The tags that get a ``topic-<tag>`` hub: shared by ``tag_min``+ pages, the ``tag_max`` largest."""
+    """The topic keys that get a ``topic-<key>`` hub: shared by ``tag_min``+ pages, the ``tag_max`` largest."""
     eligible = [(tag, grp) for tag, grp in tag_groups.items() if len(grp) >= tag_min]
-    eligible.sort(key=lambda x: -len(x[1]))
+    eligible.sort(key=lambda x: (-len(x[1]), x[0]))
     return eligible[:tag_max]
 
 
@@ -359,9 +439,10 @@ def regenerate_hubs_and_index(memory_path: Path, settings: Settings) -> dict:
     # --- Tag hubs ---
     tag_groups = group_by_tag(members)
 
-    for tag, grp in tag_hub_plan(tag_groups, tag_min, tag_max):
-        stem = f"topic-{sanitize_id(tag)}"
-        friendly = tag.title()
+    for key, grp in tag_hub_plan(tag_groups, tag_min, tag_max):
+        stem = f"topic-{sanitize_id(key)}"
+        tag = tag_spelling(key, members)
+        friendly = topic_title(tag)
         group_sorted = sorted(grp, key=lambda m: -m["confidence"])
         filename = _write_hub(
             hubs_dir, stem, friendly, "tag", group_sorted, cap, generated,

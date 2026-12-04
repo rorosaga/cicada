@@ -398,6 +398,11 @@ def _build_full(memory_path: Path, include_posts: bool = False) -> GraphResponse
                 continue
             hub_id = f"hub:{filepath.stem}"
             members = fm.get("members") or []
+            # A hub's page on the graph is its members (the app draws it from these `member of` links, never from a
+            # request): a hub none of whose members is a node here would open empty, so it is no node either
+            # (owner 2026-12-04). Sleep's hub tier removes the file itself at its next run.
+            if not any(isinstance(m, dict) and m.get("id") in entity_ids for m in members):
+                continue
             nodes.append(
                 GraphNode(
                     id=hub_id,

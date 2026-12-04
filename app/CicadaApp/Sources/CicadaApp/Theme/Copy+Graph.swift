@@ -11,6 +11,10 @@ extension Copy {
         static let startNewNumberFile = "Start a new one"
         // The hover card (ROR-135): a hub's one line.
         static func hoverHubPages(_ count: Int) -> String { count == 1 ? "1 page" : "\(count) pages" }
+        // A hub's page (owner 2026-12-04): how many pages it gathers, said once; past the ones it lists, which they are.
+        static func hubCount(shown: Int, total: Int) -> String {
+            shown >= total ? hoverHubPages(total) : "\(shown) of \(total) pages, most confident first"
+        }
         // The floating group (R-DG3)
         static let controlsLabel = "Graph controls"
         static let all = "All"

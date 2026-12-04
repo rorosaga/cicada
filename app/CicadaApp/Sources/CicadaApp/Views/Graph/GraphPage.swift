@@ -41,7 +41,20 @@ struct GraphPage: View {
                 canvas(width: plan.canvas, height: geo.size.height)
                 // §5.3 — the entity card is the detail column; its evidence opens the Reader beside it (the
                 // shell's trailing column, `ShellReaderHost`, which sized itself before this page).
-                if let entity = graphVM.selectedEntity {
+                if let entity = graphVM.selectedEntity, let hub = graphVM.hubPage(entity.id) {
+                    // A hub is no entity page: it is drawn from the graph it sits in, so it always opens (2026-12-04).
+                    HubCard(page: hub, onClose: { close() }, onEscape: { escape() })
+                        .id(entity.id)
+                        .frame(width: plan.entity, height: geo.size.height)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.entityRange {
+                                ColumnResizeHandle(panel: "graph.entity", width: plan.entity, range: range,
+                                                   side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
+                        .transition(.opacity)
+                } else if let entity = graphVM.selectedEntity {
                     EntityDetailCard(entity: entity, style: .column, onClose: { close() }, onEscape: { escape() })
                         // One card identity per entity: following a wikilink must not reuse A's state under B's name.
                         .id(entity.id)
