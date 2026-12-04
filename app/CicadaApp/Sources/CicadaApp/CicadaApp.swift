@@ -120,6 +120,8 @@ struct CicadaApp: App {
     /// they clicked.
     @State private var siteSaves = SiteSaveWatcher()
     @State private var siteSavesNoticing = SiteSaveNoticingWatch()
+    /// Ruling 96 — the conversation in an AI chat app's window, read while the person has it on.
+    @State private var chatWindows = ChatWindowWatcher()
     /// G191 v3 — the menu bar's bookmark history.
     @State private var bookmarkHistory = BookmarkHistoryController()
     /// G133 / G134: watched folders and Wispr Flow, read by the app (the backend
@@ -810,6 +812,11 @@ struct CicadaApp: App {
             }
         }
         siteSaves.start()
+        // Ruling 96 — off until the backend says the person turned it on; refreshed whenever the switch moves.
+        chatWindows.isOn = { ChatWindowSwitchState.shared.isOn($0) }
+        ChatWindowSwitchState.shared.changed = { [chatWindows] in chatWindows.refresh() }
+        chatWindows.start()
+        Task { await ChatWindowSwitchState.shared.load() }
         NotificationCenter.default.addObserver(forName: SiteSaveSwitches.changed, object: nil, queue: .main) {
             [siteSaves] _ in MainActor.assumeIsolated { siteSaves.refresh() }
         }

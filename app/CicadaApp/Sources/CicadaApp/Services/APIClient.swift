@@ -720,6 +720,21 @@ struct SiteUnsaveReply: Codable, Equatable, Sendable {
     var url: String
 }
 
+/// `POST /capture/turn`'s answer, as far as the window reader needs it.
+struct ChatWindowTurnReply: Decodable, Sendable {
+    let status: String
+}
+
+/// `GET /sources/chat-window` (ruling 96): each app's switch on this Mac.
+struct ChatWindowSwitches: Decodable, Sendable, Equatable {
+    let apps: [String: ChatWindowSwitch]
+}
+
+struct ChatWindowSwitch: Decodable, Sendable, Equatable {
+    let on: Bool
+    let at: String?
+}
+
 /// `POST /sources/site-save` (G221) — a save made inside a site, as the backend stored it: the link in its canonical
 /// spelling (what an answer is posted against), and this moment of saving.
 struct SiteSaveReply: Codable, Equatable, Sendable {
@@ -2870,6 +2885,27 @@ actor APIClient {
     /// G191 — the one-tap answers to "What made you save this?" (`GET /sources/saved-why/options`).
     func savedWhyOptions() async throws -> SavedWhyOptions {
         try await get("/sources/saved-why/options")
+    }
+
+    /// Ruling 96 — one turn read from an AI chat app's window (`POST /capture/turn`, `turn_capture`): the person's words
+    /// and, once finished, the reply, under the turn id the window reader chains (`ChatCaptureLedger`). Snake_case: the
+    /// route is the hooks' own.
+    func captureWindowTurn(harness: String, conversation: String, turnId: String,
+                           messages: [[String: String]]) async throws {
+        let body: [String: Any] = ["harness": harness, "session_id": conversation, "turn_id": turnId,
+                                   "messages": messages,
+                                   "utc_offset_minutes": TimeZone.current.secondsFromGMT() / 60]
+        let _: ChatWindowTurnReply = try await post("/capture/turn", body: body)
+    }
+
+    /// Ruling 96 — whether each AI chat app's window is read on this Mac (`GET /sources/chat-window`).
+    func chatWindowSwitches() async throws -> ChatWindowSwitches {
+        try await get("/sources/chat-window")
+    }
+
+    /// Ruling 96 — the person's Connect, or the off switch, for one chat app's window (`PUT /sources/chat-window`).
+    func setChatWindowSwitch(app: String, on: Bool) async throws {
+        let _: ChatWindowSwitch = try await put("/sources/chat-window", body: ["app": app, "on": on])
     }
 
     /// G191 v7 — the installed search model's similarity of each bank reason to this link (`basis: none` without it;

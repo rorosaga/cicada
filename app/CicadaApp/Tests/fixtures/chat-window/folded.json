@@ -1,0 +1,20 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXWebArea", "url": "https://claude.ai/epitaxy/session_SYNTHETIC0000000000000003", "children": [
+  {"role": "AXGroup", "children": [
+   {"role": "AXGroup", "classes": ["group/bubble", "text-prose"], "children": [
+    {"role": "AXGroup", "children": [
+     {"role": "AXGroup", "classes": ["text-prose", "whitespace-pre-wrap"], "children": [
+      {"role": "AXStaticText", "value": "Here is a long synthetic note about the garden robot plan."},
+      {"role": "AXStaticText", "value": "First, it waters the beds at dawn and logs the soil moisture."},
+      {"role": "AXStaticText", "value": "Second, it trims the hedge on Saturdays unless it rains."},
+      {"role": "AXStaticText", "value": "Third, it parks itself in the shed and charges overnight."},
+      {"role": "AXStaticText", "value": "Fourth, it sends a weekly synthetic report with photos of the beds."},
+      {"role": "AXStaticText", "value": "Last line of the folded synthetic note: the end."}]}]},
+    {"role": "AXButton", "children": [{"role": "AXStaticText", "value": "Show more"}]}
+   ]},
+   {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+    {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "A synthetic plan for the robot is ready to"}]}
+   ]}
+  ]}
+ ]}
+]}

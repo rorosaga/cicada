@@ -1779,6 +1779,25 @@ and a regenerated reply replaces the one it regenerates. The person's bubble is 
 read verbatim, no model in between, so it is heard, not relayed); a reply is the assistant's (`external:<app>`). An
 export the person imports later upgrades the episode in place (`episode_staging`).
 
+*In the app (`Sources/CicadaApp/ChatWindow/`).* `ChatWindowApps` is the one allowlist (the apps read today, and every
+bundle id and host ruling 96 allows; `ChatWindowAllowlistLintTests` fails on any other in the folder). `ChatTreeReader`
+reads an allowlisted app's windows into plain `ChatNode` values (role, subrole, the classes the rule reads, text, the
+page's address; at most 5,000 nodes), refusing any other process. `ChatTranscriptParser` is pure: rows in reading
+order, a bubble the person's (the pre-wrapped text group inside it), message rows one reply until the next bubble
+(paragraphs, headings, lists with their markers, code fenced), `sr-only` labels, controls and status rows left out, a
+reply finished when an action bar shows or a later turn follows; an address naming no conversation is a new chat, one
+saying incognito is private and yields nothing. `ChatCaptureLedger` keeps hashes only (in Application Support): turn ids
+chain the person's turns (`w` + SHA-256 over the conversation, the previous turn's id and the words), a conversation
+first seen midway is history (recorded, never sent) unless it was started in that window, a turn is remembered only once
+the backend took it, a reply is sent when finished or after 8 s unchanged and again under the same id when it changes
+(regenerated), and the window is matched to what is known along the chain, so a repeated prompt lands in its own
+place and an edited prompt is a new turn. `ChatWindowWatcher` arms only while the switch is on, Accessibility is
+granted and the app runs: an `AXObserver` (created, destroyed, title changed, layout complete, minimise) debounced 1 s,
+plus a read every 5 s while the app is in front and every 20 s while it is not; never while it is hidden or minimised.
+`ChatWindowSwitchState` holds the backend's switch (`GET /sources/chat-window`). Tests: `ChatWindowReaderTests` on
+hand-written synthetic trees in `Tests/fixtures/chat-window/` (a plain chat, a code block, a long folded bubble,
+a windowed thread, a new chat, a private chat; edits, regenerations, streaming, retries built from them).
+
 **A save inside a site, noticed from the control the person clicked (G221 option B, ruling 77, 2026-11-23; owner: "if
 accessibility solves all this, it should be the one we implement, but also important to have it work on different
 languages").** `SaveWhy/SiteSave.swift`, three parts.

@@ -1,0 +1,8 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXWebArea", "url": "https://claude.ai/new?incognito", "children": [
+  {"role": "AXGroup", "children": [
+   {"role": "AXGroup", "classes": ["group/bubble"], "children": [
+    {"role": "AXGroup", "classes": ["whitespace-pre-wrap"], "children": [{"role": "AXStaticText", "value": "A synthetic private question."}]}]}
+  ]}
+ ]}
+]}
