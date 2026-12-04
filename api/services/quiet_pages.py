@@ -132,16 +132,38 @@ def lit_by_episodes(fm: dict, kind_of: Callable[[str], str | None]) -> bool:
 def lit_by_claims(claims: Iterable, kind_of: Callable[[str], str | None]) -> bool:
     """A claim on the page that cites a person's own words or a conversation: the second way. Never someone else's claim
     (``external:``, a group member's, #499 review)."""
+    return lit_by_marks(claim_marks(claims), kind_of)
+
+
+def claim_marks(claims: Iterable) -> tuple[bool, tuple[str, ...]]:
+    """What :func:`lit_by_claims` reads of a page's claims: whether one cites a person's own words, and the episodes the
+    others (never an ``external:`` observer's) cite. Kept per page version by ``graph_builder`` (speed 2026-12-04); which
+    of those episodes is a conversation is asked at read time, since the episodes move on their own."""
+    cites_person = False
+    episodes: list[str] = []
     for claim in claims or []:
         # A person's own words wake it — never someone else's claim (`external:`, a group member's, #499 review).
         if promotion.claim_cites_person(claim, located=False):
-            return True
+            cites_person = True
+            continue
         if str(getattr(claim, "observer", "") or "").startswith("external:"):
             continue
         for ev in getattr(claim, "evidence", None) or []:
-            if any(kind_of(e) == CONVERSATION for e in episode_ids([getattr(ev, "episode", "")])):
-                return True
-    return False
+            episodes.extend(episode_ids([getattr(ev, "episode", "")]))
+    return cites_person, tuple(dict.fromkeys(episodes))
+
+
+def lit_by_marks(marks: tuple[bool, tuple[str, ...]], kind_of: Callable[[str], str | None]) -> bool:
+    """:func:`lit_by_claims` over :func:`claim_marks`."""
+    cites_person, episodes = marks
+    return cites_person or any(kind_of(e) == CONVERSATION for e in episodes)
+
+
+def is_quiet_marked(fm: dict, marks: tuple[bool, tuple[str, ...]], kind_of: Callable[[str], str | None]) -> bool:
+    """:func:`is_quiet` over :func:`claim_marks`."""
+    if not _imported_and_unmentioned(fm, kind_of):
+        return False
+    return not lit_by_marks(marks, kind_of)
 
 
 def is_quiet(fm: dict, claims: Iterable, kind_of: Callable[[str], str | None]) -> bool:

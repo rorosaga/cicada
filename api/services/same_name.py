@@ -309,9 +309,10 @@ def _page(stem: str, fm: dict, summary: str, org) -> Page:
 
 def prime(memory_path, rows, stamp: tuple[int, int] | None) -> dict[str, str]:
     """Build the map from pages a caller has ALREADY read — ``rows`` of ``(stem, frontmatter, summary, claims)`` for
-    every page — and keep it under ``stamp`` (the `entities/` stamp the caller took BEFORE reading, :func:`stamp_of`),
-    so `graph_builder`'s full build does not list and read the pages a second time. A stamp that moved while the
-    caller read is simply stale: the next call rebuilds. Returns the qualifiers."""
+    every page (``claims`` may be a function that returns them: only pages sharing a title read theirs) — and keep it
+    under ``stamp`` (the `entities/` stamp the caller took BEFORE reading, :func:`stamp_of`), so `graph_builder`'s full
+    build does not list and read the pages a second time. A stamp that moved while the caller read is simply stale: the
+    next call rebuilds. Returns the qualifiers."""
     global builds
     builds += 1
     by_title: dict[str, list] = {}
@@ -327,7 +328,7 @@ def prime(memory_path, rows, stamp: tuple[int, int] | None) -> dict[str, str]:
         if len(group) < 2:
             continue
         titles[key] = sorted(r[0] for r in group)
-        qualifiers.update(derive([_page(r[0], r[1] or {}, r[2] or "", lambda r=r: _org_in(r[3])) for r in group]))
+        qualifiers.update(derive([_page(r[0], r[1] or {}, r[2] or "", lambda r=r: _org_in(r[3]() if callable(r[3]) else r[3])) for r in group]))
     if stamp is not None and memory_path is not None:
         with _lock:
             _CACHE[str(Path(memory_path))] = (stamp, qualifiers, titles)

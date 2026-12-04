@@ -229,9 +229,12 @@ inside && $0 ~ ("^(" KEYS "):") {
 """
 
 
-#: ``{episodes dir: (its mtime, {path: keys})}`` — an episode's source and origin never change, and a new, removed or
-#: rewritten episode (every write is an atomic rename, so a reason added to a save too) changes the directory's mtime. Per process, disposable, like `bank_index`.
-_MEMO: dict[str, tuple[int | None, dict[str, dict]]] = {}
+#: episodes folder -> path -> (the file's (mtime_ns, size) when read, its keys): a rewritten episode (a reason added to
+#: a save, say) is read again by its own stamp. Per process, disposable, like `bank_index`. Speed 2026-12-04: it was
+#: keyed on the folder's mtime, which every captured turn moves (an atomic rename), so each turn dropped every entry and
+#: the owner's page re-read all its conversations on its next open.
+_MEMO: dict[str, dict[str, tuple[tuple[int, int] | None, dict]]] = {}
+_MEMO_MAX = 200_000
 
 
 _AWK_BIN = "/usr/bin/awk" if os.path.exists("/usr/bin/awk") else "awk"
@@ -297,24 +300,19 @@ def untimed_among(memory_path: Path | str | None, ids) -> frozenset[str]:
         if "/" in eid or eid.startswith(".") or f"{eid}.md" not in present:
             return frozenset(untimed_ids(memory_path) & set(wanted))
         paths.append(episodes / f"{eid}.md")
-    try:
-        stamp = os.stat(episodes).st_mtime_ns
-    except OSError:
-        stamp = None
-    memo = _MEMO.get(str(episodes))
-    if memo is None or memo[0] != stamp:
-        memo = (stamp, {})
-        _MEMO[str(episodes)] = memo
-    known = memo[1]
-    missing = [p for p in paths if str(p) not in known]
+    stamps = bank_index.listing(memory_path, "episodes")   # one scandir, shared under a request's scans
+    known = _MEMO.setdefault(str(episodes), {})
+    if len(known) > _MEMO_MAX:
+        known.clear()
+    missing = [p for p in paths if (hit := known.get(str(p))) is None or hit[0] != stamps.get(p.name)]
     found = _sources(missing) if missing else {}
     if found is not None:
+        # Filed under the stamp listed before the read: a file that moved meanwhile is read again on the next call.
         for path in missing:
-            known[str(path)] = found.get(str(path), {})
-        found = known
+            known[str(path)] = (stamps.get(path.name), found.get(str(path), {}))
     out: set[str] = set()
     for eid, path in zip(wanted, paths):
-        keys = found.get(str(path), {}) if found is not None else _source_of(path)
+        keys = known.get(str(path), (None, {}))[1] if found is not None else _source_of(path)
         if not counts_as_activity(keys or {}):
             out.add(eid)
     return frozenset(out)

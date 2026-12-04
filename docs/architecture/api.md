@@ -1333,7 +1333,10 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   also withheld when it alone is over 16 KiB, and a page whose older claims live in its ledger sends its frontmatter
   alone (its prose is `markdownContent`; owner page 2026-10-14: 490 KB → ~275 KB on a synthetic page of the measured
   shape). The card's decay pace reads only the page's own conversations' `source:` lines (`episode_time.untimed_among`,
-  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. A client
+  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. What the
+  pass read is kept per episode file at its stamp (2026-12-04; it was kept per state of the folder, which every captured
+  turn moves, so a big page re-read all its conversations on each open while one ran: the card after a turn 0.7 → 0.35 s
+  on a 5 MB synthetic owner page). A client
   never treats that head as the file, and never substitutes a reconstruction when `/raw` fails (`RawFile`).
   Neither is a Store domain: no ETag, no `VersionVector` mapping.
 - `GET /entities/{id}/history/{commit}/diff` — a file's FIRST commit has no parent, so `git show`

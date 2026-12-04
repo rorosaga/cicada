@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from loguru import logger
 from api.models.schemas import GraphLink, GraphNode, GraphResponse
 from api.services import (bank_index, claim_contexts, decay_policy, entity_picture, fact_sources, graph_bubbles, list_pages,
                           logo_service, media_kinds, predicates, quiet_pages, saved_posts, same_name)
-from api.services.claims import is_current, parse_claims, strip_claims_block
+from api.services.claims import current_day, current_window, in_window, is_current, parse_claims, strip_claims_block
 from api.services.id_utils import sanitize_id
 from api.services.markdown_parser import load_yaml, load_yaml_file, parse, write_yaml
 
@@ -157,6 +158,66 @@ def _photos_stamp(memory_path: Path) -> str:
         return stamp
 
 
+#: Per page file, across builds, keyed on its stamp (speed 2026-12-04): what the build reads from a page's claims and
+#: text. A rebuild after one page changed parsed every page's claims again (3 of 4.3 s on a 4,700-page bank). Compact on
+#: purpose: the parsed claims themselves are ~3.6 KB each (146 MB for 40,000), so only the fields the build reads are
+#: kept, and the questions that depend on the day or on other files (is a claim current, is an episode a conversation)
+#: are asked again on every build. Bounded: a bank switch or a mass rewrite simply refills it.
+_PAGE_READS: dict[str, tuple[int, int, "_PageRead"]] = {}
+_PAGE_READS_MAX = 65536
+_PAGE_READS_LOCK = threading.Lock()
+
+
+class _PageRead:
+    __slots__ = ("summary", "content_hash", "facts", "marks")
+
+    def __init__(self, summary, content_hash_, facts, marks):
+        self.summary = summary
+        self.content_hash = content_hash_
+        #: One per claim: (window, observer, context, predicate, object, id) — `claims.current_window` for the day check.
+        self.facts = facts
+        #: `quiet_pages.claim_marks`.
+        self.marks = marks
+
+
+def _read_page(f, fm: dict, body: str) -> _PageRead:
+    key = str(f.path)
+    with _PAGE_READS_LOCK:
+        hit = _PAGE_READS.get(key)
+    if hit is not None and hit[0] == f.mtime_ns and hit[1] == f.size:
+        return hit[2]
+    try:
+        page_claims = parse_claims(body)
+    except Exception:
+        page_claims = []
+    read = _PageRead(
+        summarize(body), content_hash(fm, body),
+        tuple((current_window(c), c.observer, c.context, c.predicate, c.object, c.id) for c in page_claims),
+        quiet_pages.claim_marks(page_claims),
+    )
+    try:
+        st = os.stat(f.path)
+        unchanged = (st.st_mtime_ns, st.st_size) == (f.mtime_ns, f.size)
+    except OSError:
+        unchanged = False
+    if unchanged:  # never file a read under a stamp it does not match
+        with _PAGE_READS_LOCK:
+            if len(_PAGE_READS) >= _PAGE_READS_MAX:
+                _PAGE_READS.clear()
+            _PAGE_READS[key] = (f.mtime_ns, f.size, read)
+    return read
+
+
+def _claims_loader(body: str):
+    """``same_name.prime``'s claims for one page, read only if another page shares its title."""
+    def load():
+        try:
+            return parse_claims(body)
+        except Exception:  # noqa: BLE001
+            return []
+    return load
+
+
 def _cache_key(memory_path: Path, entities_dir: Path, edges_file: Path, hubs_dir: Path) -> tuple:
     return (
         # Fingerprints, not "the newest mtime" (audit 2026-10-05 P2-9): an edit beside a future-dated page must still
@@ -264,6 +325,7 @@ def _build_full(memory_path: Path, include_posts: bool = False) -> GraphResponse
     # before the read — never a second listing and read of the pages.
     same_stamp = same_name.stamp_of(memory_path)
     same_rows: list[tuple] = []
+    today = current_day()   # one day for the whole build
     for f in bank_index.files(memory_path, "entities"):
         fm = f.frontmatter
         eid = f.stem
@@ -271,45 +333,39 @@ def _build_full(memory_path: Path, include_posts: bool = False) -> GraphResponse
             body = f.body()
         except Exception:
             continue
+        try:
+            read = _read_page(f, fm, body)
+        except Exception:  # noqa: BLE001 - one malformed page never costs the graph its answer
+            continue
         if eid in hidden:
             # A saved post drawn as a row under its list (G246): no node, no line, no degree. It still counts toward a
             # shared title (`same_name`'s map is every page's, keyed on the folder's stamp: a partial map would be what
             # the card and search read too).
-            try:
-                same_rows.append((eid, fm, summarize(body), parse_claims(body)))
-            except Exception:  # noqa: BLE001
-                pass
+            same_rows.append((eid, fm, read.summary, _claims_loader(body)))
             continue
         if list_pages.is_list(fm) and eid not in lists:
-            try:
-                same_rows.append((eid, fm, summarize(body), parse_claims(body)))
-            except Exception:  # noqa: BLE001
-                pass
+            same_rows.append((eid, fm, read.summary, _claims_loader(body)))
             continue
         entity_ids.add(eid)
-        try:
-            page_claims = parse_claims(body)
-        except Exception:
-            page_claims = []
         # Owner ruling 2026-10-20: a page only an import made, until the person mentions it — derived here, never stored.
-        quiet = quiet_pages.dimmed(quiet_pages.is_quiet(fm, page_claims, episode_kind), eid, earned)
-        node_summary = summarize(body)
-        same_rows.append((eid, fm, node_summary, page_claims))
+        quiet = quiet_pages.dimmed(quiet_pages.is_quiet_marked(fm, read.marks, episode_kind), eid, earned)
+        node_summary = read.summary
+        same_rows.append((eid, fm, node_summary, _claims_loader(body)))
         try:
-            for claim in page_claims:
-                if not is_current(claim):
+            for window, observer, context, predicate, obj, claim_id in read.facts:
+                if not in_window(window, now=today):
                     continue  # overlay reflects currently-valid beliefs only
-                if claim.observer:
-                    subject_observers.setdefault(eid, set()).add(claim.observer)
-                    all_observers.add(claim.observer)
-                if claim_contexts.is_valid(claim.context):
-                    subject_contexts.setdefault(eid, set()).add(claim.context)
-                if claim.predicate and claim.object:
+                if observer:
+                    subject_observers.setdefault(eid, set()).add(observer)
+                    all_observers.add(observer)
+                if claim_contexts.is_valid(context):
+                    subject_contexts.setdefault(eid, set()).add(context)
+                if predicate and obj:
                     # F1 R-FX1: a value that is not a context (a `folder:` id,
                     # G60's `as of <date>`) never colours an edge.
                     edge_claim_index.setdefault(
-                        (eid, claim.predicate, claim.object),
-                        (claim.id, claim.context if claim_contexts.is_valid(claim.context) else None),
+                        (eid, predicate, obj),
+                        (claim_id, context if claim_contexts.is_valid(context) else None),
                     )
         except Exception:
             pass
@@ -333,7 +389,7 @@ def _build_full(memory_path: Path, include_posts: bool = False) -> GraphResponse
                 observers=sorted(subject_observers.get(eid, set())),
                 contexts=sorted(subject_contexts.get(eid, set())),
                 summary=node_summary,
-                content_hash=content_hash(fm, body),
+                content_hash=read.content_hash,
                 has_logo=eid in logo_ids,
                 decay_class=decay_policy.resolve(fm)[0],
                 is_owner=bool(fm.get("owner")),
