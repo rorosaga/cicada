@@ -51,6 +51,7 @@ os.environ["HOME"] = str(_SUITE_ROOT / "home")
 os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"
+os.environ["CICADA_TAILNET"] = "off"      # ruling 51g: no test starts a real tailnet node
 _atexit.register(_shutil.rmtree, _SUITE_ROOT, ignore_errors=True)
 
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any

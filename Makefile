@@ -9,7 +9,7 @@ ABLATIONS ?= default promotion_1 promotion_3 decay_aggressive decay_loose
 
 INSTALL_FLAGS ?=
 
-.PHONY: help test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
+.PHONY: help tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
 
 help:
 	@printf '%s\n' \
@@ -62,6 +62,17 @@ install:
 # `test-slow` run only those, CI's shards run `slow` on every push to dev, and `test` clears the addopts so it runs both.
 # `test-changed` (owner 2026-11-24) runs what this branch can break, chosen by api/tests/_affected.py from the diff
 # against origin/dev: the tests that use a changed function, its callers', the routes and files it names, the gates.
+# Cicada's embedded Tailscale node (ruling 51g): tailnet/bin/cicada-tailnet, found by the backend's tailnet_node.
+# Ruling 51g: log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
+TAILNET_TAGS := $(shell cat tailnet/build-tags)
+
+tailnet:
+	cd tailnet && CGO_ENABLED=0 go build -tags $(TAILNET_TAGS) -trimpath -ldflags="-s -w" -o bin/cicada-tailnet .
+
+# Its tests run on Tailscale's in-memory control server: a scratch tailnet, never the person's.
+test-tailnet:
+	cd tailnet && go vet -tags $(TAILNET_TAGS) ./... && go test -tags $(TAILNET_TAGS) -count=1 ./...
+
 test-changed:
 	$(PYTHON) api/tests/_affected.py --run $(if $(SLOW),--slow)
 

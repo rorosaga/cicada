@@ -20,6 +20,15 @@
 
 ## Current state and evidence
 
+- **2026-12-04 — ruling 51g recorded: the person's own tailnet is the default route, joined by a node Cicada embeds
+  (G132, amends 51f).** Owner: "i think we should go with tailscale as default". Step 1 (`feat/g132-tailnet-node`):
+  `cicada-tailnet` (Go, `tsnet`) serves the backend's API on its HTTPS name and the door's port to the person's own
+  untagged devices only (WhoIs before a byte), started on the person's *Connect* (`POST /devices/tailnet/on`) and with
+  the backend after; the pairing QR's url is its address. Tested on Tailscale's in-memory control server (another
+  user's device reaches the node and is closed before the backend; the same user's reaches the API and the door; the
+  sign-in link then running), never the owner's tailnet. Next: the Mac app's Devices row and the bookworm QR, the
+  phone's node (cicada-app), the copies.
+
 - **2026-12-04 — ruling 98 recorded: Delete can forget what only the conversation taught, Recently Deleted keeps
   what any Delete removes for 30 days, then a hard delete reaches history; a request to delete never feeds memory
   (amends 97).** Built in steps: step 1, the forget writer and its dry run (`episode_forget`,
@@ -3351,6 +3360,39 @@ A whole row moves to DONE only after its remaining implementation and required a
     ([plan](../plans/2026-11-03-g132-routes.md); `network.md`, "The route list and the home-network door"). Slice 2
     (f5) is planned, not built. **Revisit** f4 if the door is ever found to answer a byte before a device proved its
     key; f3 if an outbox entry is ever found applied twice; f7 when the owner asks for the phone as a full device.
+    **g — The person's own tailnet is the default route, joined by a node Cicada embeds (owner, 2026-12-04; amends
+    f1 and f2).** Owner: *"i think we should go with tailscale as default. connecting rex even thorugh the iphone app
+    was seamless, by just scanning a qr code. Also i want our qr code to have the cicada bookworm head pixelated version
+    in the middle of the qr."* **g1 — An embedded node, no Tailscale app.** The home, each computer's copy and the phone
+    run Cicada's own Tailscale node (`tsnet`: the Go program `cicada-tailnet` beside the backend, TailscaleKit in the
+    phone app, no Network Extension), one device each on the person's own tailnet, named for the device and never for
+    the computer's own name (a node's HTTPS name is published in certificate logs). The person signs in to their own
+    Tailscale account once per device, on Tailscale's own page; Cicada holds no Tailscale API credential and passes no
+    auth key. It starts only on the person's *Connect* and then with the backend until they turn it off or sign out.
+    **g2 — The route list's first route.** f1's order becomes: the tailnet (Cicada's node, or the person's own
+    Tailscale app where it already serves) → the home-network door → the configured address → the relay under
+    Advanced → the outbox queue. f2's "no Tailscale requirement" stands as a fallback: a person who never connects
+    keeps f exactly. **g3 — Admission by tailnet identity, the token on top.** The node serves the backend's HTTP API
+    on its HTTPS name (forwarded to loopback, the shape of the person's own `tailscale serve`; the backend still binds
+    127.0.0.1) and the door's port, and admits only untagged devices of the Tailscale user who signed it in (a WhoIs on
+    every connection, before a byte reaches the backend); every request still carries its device token. **Its one OS
+    socket is WireGuard's UDP socket on every interface**, the stated exception to 51f's "never a wildcard": Tailscale's
+    code binds it so (the Tailscale app opens the same), it answers only packets sealed with the keys of the person's own
+    tailnet, and a narrower bind would send every byte through the relays; the peer API's host listener is compiled out,
+    so no TCP port opens on any interface. The node never
+    funnels: the connector's public address stays ruling 59's, behind the person's own Tailscale app. **g4 — One QR
+    scan.** The pairing QR stays `{v: 1, url, code}` (the url is the node's HTTPS name), read by the phone app's own
+    scanner, never a deep link (ruling 32), drawn at error correction H with the pixel bookworm's head in its centre.
+    **g5 — The accepted trade:** Tailscale's hosted coordination server sees node names, public keys and endpoints, and
+    its DERP relays carry traffic they cannot read (WireGuard, end to end). **Not** accepted, so compiled out of the node
+    (`tailnet/build-tags`, a Go test fails a build without them) and switched off: Tailscale's log upload, router port
+    mapping (UPnP, NAT-PMP, PCP) and the peer API; a scratch tailnet in tests reaches nothing outside this computer
+    (measured 2026-12-04: 60 s of `lsof` on a signed-in node, only loopback). A person who wants neither runs Headscale
+    and names it under Advanced (`https://` only). Free on Tailscale's Personal plan (tailscale.com/pricing, read
+    2026-12-04: personal use, 6 users, unlimited user devices). **Built (2026-12-04):** the home's node
+    (`tailnet/`, `tailnet_node`, `/devices/tailnet`, the QR's url); the Mac app's row, the phone's node and the copies
+    follow in their own PRs. **Revisit** g3 if a device of another user, a tagged device or a shared-in device is ever
+    found answered by the backend through the node; g1 if Tailscale's terms for the Personal plan stop covering this.
 52. **Meetings are consolidated in memory (owner, 2026-11-03: "Meetings ofc should also be consolidated in memory";
     G95, G134; branch `feat/meeting-recorders`).** A meeting transcript a recorder writes — Hex's Markdown folder, any
     folder of transcripts — is an episode Sleep reads and consolidates like any conversation: one per meeting, its own

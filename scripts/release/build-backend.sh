@@ -120,6 +120,16 @@ done
 [ -f "$OUT/app/VERSION" ] || die "VERSION missing from the bundle"
 ok "version $(cat "$OUT/app/VERSION")"
 
+# --- 3b. Cicada's tailnet node (ruling 51g) ------------------------------------
+# The embedded Tailscale node (tailnet/, Go): built from the pinned go.mod/go.sum, never fetched prebuilt.
+step "the tailnet node…"
+command -v go >/dev/null 2>&1 || die "Go is needed to build the tailnet node (tailnet/go.mod names the version)"
+# Log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
+(cd "$REPO/tailnet" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "$(cat build-tags)" -trimpath \
+  -ldflags="-s -w" -o "$OUT/bin/cicada-tailnet" .)
+[ -x "$OUT/bin/cicada-tailnet" ] || die "the tailnet node did not build"
+ok "cicada-tailnet $(du -h "$OUT/bin/cicada-tailnet" | cut -f1)"
+
 # --- 4. git -------------------------------------------------------------------
 step "git $GIT_VERSION (dugite-native)…"
 mkdir -p "$OUT/git"

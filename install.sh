@@ -293,6 +293,20 @@ if [ "$(uname -m)" = "arm64" ] && [ "${MACOS_MAJOR:-0}" -ge 15 ] 2>/dev/null; th
   fi
 fi
 
+# --- 2c. Cicada's tailnet node (ruling 51g) ---
+# Built from tailnet/ when Go is here; nothing starts until the person clicks Connect in Settings > Devices.
+hdr "2c. Tailnet node"
+if command -v go >/dev/null 2>&1; then
+  step "Building the tailnet node"
+  if run make -C "$REPO" tailnet; then
+    ok "tailnet node ready"
+  else
+    warn "Could not build the tailnet node; 'make tailnet' retries. Devices still pair through your own Tailscale app or the home network"
+  fi
+else
+  warn "No Go here: the tailnet node is not built. Install Go and run 'make tailnet', or pair through your own Tailscale app"
+fi
+
 # --- 3. Memory tree + git ---
 hdr "3. Memory directory"
 if [ -n "$CLIENT_OF" ]; then

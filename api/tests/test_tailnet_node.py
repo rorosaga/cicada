@@ -1,0 +1,231 @@
+"""Ruling 51g (G132, owner 2026-12-04): Cicada's own tailnet node is the default way a device reaches this computer.
+
+The real program (`tailnet/`, Go) is tested against Tailscale's in-memory control server in `tailnet/main_test.go`.
+Here a stand-in program speaks the same control socket, so the manager, the routes and the pairing QR are tested with
+no network and never the person's tailnet."""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+import textwrap
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from _synthetic_bank import _bank
+from api.remote import reach
+from api.services import tailnet_node
+
+# The stand-in: serves GET /status and POST /login|/logout on --socket from a JSON file beside it, records its argv
+# and environment, and exits when its stdin closes (as the real one does).
+FAKE = textwrap.dedent('''\
+    #!{python}
+    import json, os, socket, sys, threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    args = sys.argv[1:]
+    sock = args[args.index("--socket") + 1]
+    here = os.path.dirname(os.path.abspath(__file__))
+    json.dump({{"argv": args, "env": sorted(k for k in os.environ if k.startswith("TS_"))}},
+              open(os.path.join(here, "seen.json"), "w"))
+    def state():
+        return json.load(open(os.path.join(here, "state.json")))
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def _send(self, body):
+            data = json.dumps(body).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+            self.wfile.write(data)
+        def do_GET(self):
+            self._send(state())
+        def do_POST(self):
+            s = state()
+            if self.path == "/login":
+                s["authUrl"] = "https://login.example.invalid/a/123"
+            if self.path == "/logout":
+                s = {{"state": "needs_login", "https": "off"}}
+                open(os.path.join(here, "logged_out"), "w").write("1")
+            json.dump(s, open(os.path.join(here, "state.json"), "w"))
+            self._send(s)
+    class U(HTTPServer):
+        address_family = socket.AF_UNIX
+        def server_bind(self):
+            self.socket.bind(self.server_address)
+        def get_request(self):
+            req, _ = self.socket.accept()
+            return req, ("local", 0)
+    if os.path.exists(sock): os.unlink(sock)
+    srv = U(sock, H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    sys.stdin.read()
+    os.unlink(sock)
+''')
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    d = tmp_path / "bin"
+    d.mkdir()
+    exe = d / "cicada-tailnet"
+    exe.write_text(FAKE.format(python=sys.executable))
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+    (d / "state.json").write_text(json.dumps({"state": "needs_login", "https": "pending"}))
+    home = tmp_path / "h"                       # short: a unix socket path has a 104-byte limit on macOS
+    monkeypatch.setenv("CICADA_HOME", str(home))
+    monkeypatch.setenv("CICADA_TAILNET", "on")
+    monkeypatch.setenv(tailnet_node.BIN_ENV, str(exe))
+    monkeypatch.setenv("TS_AUTHKEY", "tskey-from-a-shell")
+    yield d
+    tailnet_node.stop()
+
+
+def _state(d, **values):
+    (d / "state.json").write_text(json.dumps(values))
+
+
+def test_nothing_starts_until_the_person_turns_it_on(fake):
+    assert tailnet_node.start(8000) == "off"
+    assert not tailnet_node.running()
+    assert tailnet_node.status()["state"] == "off"
+    assert tailnet_node.url() is None
+
+
+def test_turning_it_on_starts_the_node_and_asks_for_the_sign_in_link(fake):
+    got = tailnet_node.turn_on(8000)
+    assert tailnet_node.running()
+    assert got["state"] == "needs_login" and got["authUrl"].startswith("https://")
+    seen = json.loads((fake / "seen.json").read_text())
+    argv = seen["argv"]
+    assert argv[argv.index("--api") + 1] == "127.0.0.1:8000"
+    assert argv[argv.index("--hostname") + 1].startswith("cicada")
+    assert "--control-url" not in argv
+    assert seen["env"] == []                     # an auth key in the shell never reaches the node
+    mode = os.stat(tailnet_node.home_dir()).st_mode & 0o777
+    assert mode == 0o700
+    switch_mode = os.stat(tailnet_node.home_dir() / tailnet_node.SWITCH_FILE).st_mode & 0o777
+    assert switch_mode == 0o600
+
+
+def test_a_signed_in_node_serving_https_is_the_address_and_survives_a_restart(fake):
+    tailnet_node.turn_on(8000)
+    _state(fake, state="running", https="pending", dnsName="cicada-mac.example.ts.net")
+    assert tailnet_node.url() is None             # not until the HTTPS listener is up
+    _state(fake, state="running", https="available", dnsName="cicada-mac.example.ts.net",
+           url="https://cicada-mac.example.ts.net")
+    assert tailnet_node.url() == "https://cicada-mac.example.ts.net"
+    tailnet_node.stop()
+    assert tailnet_node.url() is None
+    assert tailnet_node.start(8000) is None       # the switch is remembered: the backend starts it again
+    deadline = time.monotonic() + 5
+    while tailnet_node.url() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert tailnet_node.url() == "https://cicada-mac.example.ts.net"
+
+
+def test_off_keeps_the_sign_in_and_log_out_signs_out(fake):
+    tailnet_node.turn_on(8000)
+    assert tailnet_node.turn_off()["state"] == "off" and not tailnet_node.running()
+    assert not (fake / "logged_out").exists()
+    tailnet_node.turn_on(8000)
+    tailnet_node.log_out()
+    assert (fake / "logged_out").exists() and not tailnet_node.running()
+    assert tailnet_node.start(8000) == "off"
+
+
+def test_a_control_server_must_be_https_or_this_computer():
+    assert tailnet_node.control_url_ok("https://headscale.example.com")
+    assert tailnet_node.control_url_ok("http://127.0.0.1:5555")          # a scratch tailnet
+    for bad in ("http://headscale.example.com", "http://192.168.1.2:80", "https://u:p@h.example.com",
+                "https://h.example.com/?x=1", "h.example"):
+        assert not tailnet_node.control_url_ok(bad)
+
+
+def test_a_self_signed_certificate_only_for_a_scratch_tailnet_here(monkeypatch):
+    monkeypatch.setenv(tailnet_node.SCRATCH_TLS_ENV, "1")
+    assert tailnet_node.scratch_tls("http://127.0.0.1:5555")
+    assert not tailnet_node.scratch_tls("https://headscale.example.com")
+    assert not tailnet_node.scratch_tls("")
+    monkeypatch.delenv(tailnet_node.SCRATCH_TLS_ENV)
+    assert not tailnet_node.scratch_tls("http://127.0.0.1:5555")
+
+
+def test_disabled_and_missing_are_said(fake, monkeypatch):
+    monkeypatch.setenv("CICADA_TAILNET", "off")
+    assert tailnet_node.turn_on(8000)["state"] == "disabled" and not tailnet_node.running()
+    monkeypatch.setenv("CICADA_TAILNET", "on")
+    monkeypatch.setenv(tailnet_node.BIN_ENV, str(fake / "nope"))
+    assert tailnet_node.status()["state"] == "missing"
+
+
+def test_the_node_name_is_never_the_computers_own(monkeypatch):
+    monkeypatch.delenv(tailnet_node.HOSTNAME_ENV, raising=False)
+    assert tailnet_node.hostname().startswith("cicada")
+    monkeypatch.setenv(tailnet_node.HOSTNAME_ENV, "Bad Name!")
+    assert tailnet_node.hostname().startswith("cicada")
+
+
+# --- the routes and the QR --------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch, fake):
+    from api import config
+    from api.main import app
+
+    memory = _bank(tmp_path)
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(memory))
+    monkeypatch.setenv("CICADA_API_AUTH", "on")
+    monkeypatch.delenv("CICADA_API_TOKEN", raising=False)
+    monkeypatch.setattr(reach, "tailnet_backend", lambda port, **kw: reach.TailnetBackend("missing", None))
+    config.get_settings.cache_clear()
+    from api.services.auth import get_token
+
+    master = get_token()
+    with TestClient(app) as client:
+        yield client, {"Authorization": f"Bearer {master}"}
+    config.get_settings.cache_clear()
+
+
+def test_the_pairing_qr_carries_the_nodes_address_in_the_same_shape(server, fake):
+    client, auth = server
+    assert client.get("/devices/tailnet", headers=auth).json()["state"] == "off"
+    on = client.post("/devices/tailnet/on", json={}, headers=auth).json()
+    assert on["state"] == "needs_login" and on["authUrl"]
+    _state(fake, state="running", https="available", dnsName="cicada-mac.example.ts.net",
+           url="https://cicada-mac.example.ts.net")
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    assert set(made["qr"]) == {"v", "url", "code"} and made["qr"]["v"] == 1
+    assert made["qr"]["url"] == "https://cicada-mac.example.ts.net"
+    assert made["reach"]["via"] == "node"
+    # A paired device never turns the node on or off: `/devices` is the master token's alone.
+    paired = client.post("/pair", json={"code": made["code"], "name": "Example Phone"}).json()
+    device = {"Authorization": f"Bearer {paired['token']}"}
+    for path in ("/devices/tailnet/on", "/devices/tailnet/off", "/devices/tailnet/logout"):
+        assert client.post(path, json={}, headers=device).status_code == 403, path
+    assert client.get("/devices/tailnet", headers=device).status_code == 403
+    assert client.post("/devices/tailnet/off", headers=auth).json()["state"] == "off"
+
+
+def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monkeypatch):
+    client, auth = server
+    monkeypatch.setattr(reach, "tailnet_backend",
+                        lambda port, **kw: reach.TailnetBackend("serving", "https://mac.example.ts.net:8443"))
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["via"] == "serve"
+
+
+def test_a_plain_http_control_server_elsewhere_is_refused(server):
+    client, auth = server
+    assert client.post("/devices/tailnet/on", json={"controlUrl": "http://h.example"}, headers=auth).status_code == 400
+
+
+def test_a_long_home_keeps_its_socket_short_and_private(tmp_path, monkeypatch):
+    home = tmp_path / ("x" * 120)
+    monkeypatch.setenv("CICADA_HOME", str(home))
+    path = tailnet_node.socket_path()
+    assert len(str(path)) <= tailnet_node.SOCKET_PATH_MAX
+    assert os.stat(path.parent).st_mode & 0o777 == 0o700
+    monkeypatch.setenv("CICADA_HOME", "/Users/example/.cicada")       # a usual home keeps it beside the node
+    assert tailnet_node.socket_path() == tailnet_node.home_dir() / tailnet_node.SOCKET_FILE

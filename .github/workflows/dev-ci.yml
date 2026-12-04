@@ -39,6 +39,24 @@ jobs:
       - name: The crucial tier
         run: make test-crucial-backend
 
+  # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
+  # tailnet. Built without cgo, as the release builds it.
+  tailnet-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+
+      - name: Vet and test the node
+        run: cd tailnet && T="$(cat build-tags)" && CGO_ENABLED=0 go vet -tags "$T" ./... && CGO_ENABLED=0 go test -tags "$T" -count=1 ./...
+
   # The whole backend suite, split so no shard takes long: under 9 minutes, about what a PR waits for swift-lint. A bug
   # two merges make together shows on the second PR or on the push to dev. The default run leaves out the `bench` budgets.
   backend-shard:

@@ -444,9 +444,15 @@ async def lifespan(app: FastAPI):
 
     gc_tuning.freeze_after_start()
 
+    # Ruling 51g: Cicada's own tailnet node, when the person turned it on (never started unasked).
+    from api.services import tailnet_node
+
+    await asyncio.to_thread(tailnet_node.start, settings.port)
+
     try:
         yield
     finally:
+        await asyncio.to_thread(tailnet_node.stop)
         loop_watchdog.stop()
         header_snapshot.stop_saver()
         await asyncio.to_thread(header_snapshot.save_all, force=True)
