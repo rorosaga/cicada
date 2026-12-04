@@ -59,8 +59,26 @@ def _dir() -> Path:
     return d
 
 
+#: macOS caps a unix socket's path at 104 bytes; a longer home keeps its socket in a private folder under /tmp.
+SOCKET_PATH_MAX = 100
+
+
 def socket_path() -> Path:
-    return home_dir() / SOCKET_FILE
+    preferred = home_dir() / SOCKET_FILE
+    if len(str(preferred)) <= SOCKET_PATH_MAX:
+        return preferred
+    import hashlib
+
+    short = Path("/tmp") / f"cicada-{os.getuid()}"
+    try:
+        short.mkdir(mode=0o700, exist_ok=True)
+        st = os.lstat(short)
+        if not (os.path.isdir(short) and not os.path.islink(short) and st.st_uid == os.getuid()):
+            return preferred                       # someone else's folder: never ours to use
+        os.chmod(short, 0o700)
+    except OSError:
+        return preferred
+    return short / f"tn-{hashlib.sha256(str(home_dir()).encode()).hexdigest()[:12]}.sock"
 
 
 def binary(environ=os.environ) -> str | None:
@@ -180,7 +198,7 @@ def start(port: int, *, environ=os.environ) -> str | None:
         if running():
             return None
         d = _dir()
-        sock = d / SOCKET_FILE
+        sock = socket_path()
         args = [exe, "--dir", str(d / "node"), "--socket", str(sock), "--api", f"127.0.0.1:{int(port)}",
                 "--hostname", str(sw.get("hostname") or hostname(environ))]
         door = _door_port()

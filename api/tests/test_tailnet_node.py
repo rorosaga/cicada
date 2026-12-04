@@ -77,9 +77,6 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_TAILNET", "on")
     monkeypatch.setenv(tailnet_node.BIN_ENV, str(exe))
     monkeypatch.setenv("TS_AUTHKEY", "tskey-from-a-shell")
-    if len(str(home / "tailnet" / "ctl.sock")) > 100:
-        short = tmp_path.__class__(os.path.realpath("/tmp")) / f"tn{os.getpid()}{time.monotonic_ns() % 10_000}"
-        monkeypatch.setenv("CICADA_HOME", str(short))
     yield d
     tailnet_node.stop()
 
@@ -222,3 +219,13 @@ def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monk
 def test_a_plain_http_control_server_elsewhere_is_refused(server):
     client, auth = server
     assert client.post("/devices/tailnet/on", json={"controlUrl": "http://h.example"}, headers=auth).status_code == 400
+
+
+def test_a_long_home_keeps_its_socket_short_and_private(tmp_path, monkeypatch):
+    home = tmp_path / ("x" * 120)
+    monkeypatch.setenv("CICADA_HOME", str(home))
+    path = tailnet_node.socket_path()
+    assert len(str(path)) <= tailnet_node.SOCKET_PATH_MAX
+    assert os.stat(path.parent).st_mode & 0o777 == 0o700
+    monkeypatch.setenv("CICADA_HOME", "/Users/example/.cicada")       # a usual home keeps it beside the node
+    assert tailnet_node.socket_path() == tailnet_node.home_dir() / tailnet_node.SOCKET_FILE
