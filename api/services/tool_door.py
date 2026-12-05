@@ -166,7 +166,7 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_reading_queue": lambda c, a: mcp_tools.reading_queue(c, a.get("limit"), a.get("unattended")),
     "cicada_record_read": lambda c, a: mcp_tools.record_read(
         c, _s(a, "url"), _s(a, "outcome"), a.get("summary"), a.get("excerpts"), a.get("via"), a.get("note"),
-        a.get("title"), a.get("facts")),
+        a.get("title"), a.get("facts"), a.get("author"), a.get("posted")),
     "cicada_sources": lambda c, a: mcp_tools.sources(c, _s(a, "entity_id"), a.get("from_turn"), a.get("to_turn")),
     "cicada_search_conversations": lambda c, a: mcp_tools.search_conversations(
         c, _s(a, "query"), a.get("since"), a.get("until"), a.get("source"), a.get("speaker"), a.get("limit")),

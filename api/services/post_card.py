@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from api.services import bank_index, media_preview, reading_hosts, saved_why, site_later
+from api.services import bank_index, media_ingestor, media_preview, reading_hosts, saved_why, site_later
 
 #: A header line of the stored body: ``**Key:** value``.
 _FIELD = re.compile(r"^\*\*([A-Za-z][A-Za-z ]{0,30}):\*\*\s?(.*)$")
@@ -97,6 +97,17 @@ def _page(memory_path: Path, entity_id: str | None) -> dict:
     return dict(f.frontmatter or {}) if f is not None else {}
 
 
+def _read_words(memory_path: Path, entity_id: str | None, page: dict) -> str:
+    """G259: what an agent's read of a word-less save found (the page's ``## Description``), for a card whose save
+    holds no words of its own. Only a page a read stamped: a description from anywhere else is not this post's."""
+    if not entity_id or not isinstance(page.get("read"), dict):
+        return ""
+    from api.services import link_enrichment
+
+    f = bank_index.file(memory_path, "entities", f"{entity_id}.md")
+    return (link_enrichment._extract_description_section(f.body() or "") or "").strip() if f is not None else ""
+
+
 def _author(platform: str | None, fields: dict[str, str], page: dict) -> str | None:
     media = page.get("media") if isinstance(page.get("media"), dict) else {}
     author = (fields.get("channel") or str(media.get("channel") or "")).strip() or None
@@ -147,6 +158,10 @@ def of(memory_path: Path, episode_id: str, fm: dict, body: str, *, with_reason: 
     # Ruling 88: a post's line that would read as markup was stored escaped; the card shows it as the post wrote it.
     words = _MARKUP_ESCAPE.sub("", sections.get("description", ""))
     context, words = _split_feed_header(words) if platform == "linkedin" else ([], words.strip())
+    text_from = "post" if words else None
+    if not words and (read := _read_words(memory_path, entity_id, page)):
+        words, text_from = read, "read"
+    media = page.get("media") if isinstance(page.get("media"), dict) else {}
     reason = reason_at = None
     inherited = False
     if with_reason:
@@ -160,15 +175,20 @@ def of(memory_path: Path, episode_id: str, fm: dict, body: str, *, with_reason: 
                 break
     preview = media_preview.preview_path(entity_id, page) if entity_id and page else None
     title = str(fm.get("title") or "").strip()
+    if (not title or media_ingestor.is_placeholder_title(raw_url, title)) and str(page.get("name") or "").strip():
+        # G259: the save keeps the address's stand-in ("Instagram post"); a read gave its page the real title.
+        title = str(page["name"]).strip()
     return {
         "platform": platform,
         "url": None if placeholder else raw_url,
         "placeholder": placeholder,
         "author": _author(platform, fields, page),
         "context": context,
-        "posted": str(fm.get("posted") or "").strip() or None,
+        "posted": str(fm.get("posted") or media.get("posted") or "").strip() or None,
         "title": title if title and not _repeats(title, words) else None,
         "text": words,
+        # "read": the words are an agent's read of the post, not the post as the save kept it.
+        "text_from": text_from,
         "reason": reason,
         "reason_at": reason_at,
         "reason_inherited": inherited,

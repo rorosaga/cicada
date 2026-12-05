@@ -1515,7 +1515,7 @@ _FACT_SKIPS = {
 @_holding_pages
 def record_read(ctx: ToolContext, url: str, outcome: str, summary: str | None = None, excerpts: list | None = None,
                 via: str | None = None, note: str | None = None, title: str | None = None,
-                facts: list | None = None) -> str:
+                facts: list | None = None, author: str | None = None, posted: str | None = None) -> str:
     """``cicada_record_read`` (G166, spec \u00a78.4): what the caller's own tools saw on a
     page the person asked it to read, or that belongs to a site they allowed.
 
@@ -1586,7 +1586,7 @@ def record_read(ctx: ToolContext, url: str, outcome: str, summary: str | None = 
 
     r = page_read.record(
         memory_path, target, summary=summary or "", excerpts=excerpts, title=title, via=via, facts=facts,
-        session_frontmatter=ctx.session_frontmatter(), author=ctx.author, session_id=ctx.session_id,
+        post_author=author, posted=posted, session_frontmatter=ctx.session_frontmatter(), author=ctx.author, session_id=ctx.session_id,
         origin=ctx.claim_origin or page_read.ORIGIN, recorded_ts=_now_ts(),
         min_len=int(getattr(get_settings(), "link_enrich_min_desc_len", 120) or 120),
     )
