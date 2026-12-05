@@ -720,6 +720,184 @@ def search(memory_path, query: str, *, top_k: int = 8, embed_fn=None) -> list[di
     return out
 
 
+# --------------------------------------------------------------------------- look-alikes (G260 S3)
+
+
+#: A neighbour is shown only at this lift over the query save's mean cosine to every other save in the same space.
+#: Measured on a copy of a real bank (5 Dec, counts only): over 4,391 saves' pictures and 5,676 saves' words, a random
+#: other save lifts ≈ 0.00, the fifth-nearest 0.11–0.19 (p10–p90), the twentieth 0.09–0.16; at 0.08 a save with
+#: nothing like it shows nothing.
+NEIGHBOUR_LIFT_MIN = 0.08
+#: One picture held by this many saves with different links is a site's placeholder (a default card, a "no image"
+#: tile), not a look: it is never a neighbour, and a save showing it is matched by its words instead. The same for
+#: words: saves that hold nothing but a site's stock title ("Instagram post") share one text and are never neighbours
+#: by it (measured: 5 of 5 neighbours of such a save were others like it, all at one score).
+PLACEHOLDER_SAVES = 3
+NEIGHBOURS_MAX = 24
+#: Two pictures this close are one picture (the same video's still under another link, a re-encoded copy): the save is
+#: the same thing again, not a look-alike. Measured: a book series' covers sit at 0.85–0.90 to each other.
+SAME_PICTURE_COSINE = 0.98
+
+
+@dataclass
+class _Space:
+    """Every save's vector in one space (``images``: its picture; ``entities``: its page's words), unit length."""
+    ids: list[str]
+    hashes: list[str]
+    thumbs: list[str]
+    x: np.ndarray
+    mean: np.ndarray
+    row: dict[str, int]
+    placeholder: frozenset[str] = frozenset()
+
+
+#: ``{(db path, space): (signature, _Space)}``: the vectors are read again only when a row of the space changed (the
+#: file's own stamp moves on every connection, so it cannot say).
+_SPACES: dict[tuple[str, str], tuple[str, _Space]] = {}
+
+
+def save_page(memory_path: Path, entity_id: str) -> dict | None:
+    """A save's frontmatter as its markdown says now, or None when it is gone, dropped or not a save (the index may lag
+    a delete)."""
+    from api.services import markdown_parser
+
+    try:
+        fm = markdown_parser.parse(Path(memory_path) / "entities" / f"{entity_id}.md").frontmatter or {}
+    except Exception:  # noqa: BLE001 — a page that does not parse is not shown
+        return None
+    return fm if fm.get("type") == "media" and fm.get("status") != "dropped" else None
+
+
+def url_of(fm: dict | None) -> str:
+    fm = fm or {}
+    media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
+    return str(fm.get("url") or media.get("url") or "").strip()
+
+
+def _placeholders(memory_path: Path, ids: list[str], hashes: list[str]) -> frozenset[str]:
+    holders: dict[str, list[str]] = {}
+    for eid, h in zip(ids, hashes):
+        holders.setdefault(h, []).append(eid)
+    out = set()
+    for h, eids in holders.items():
+        if len(eids) >= PLACEHOLDER_SAVES:
+            # Two pages of one link (the same save twice) share a picture rightly; different links sharing one do not.
+            if len({url_of(save_page(memory_path, e)) or e for e in eids}) >= PLACEHOLDER_SAVES:
+                out.add(h)
+    return frozenset(out)
+
+
+def _space(conn: sqlite3.Connection, memory_path: Path, name: str) -> _Space | None:
+    """The saves' vectors in one space: ``images`` (the serving generation, one picture per save) or ``entities``
+    (media pages' words). One small read of the rows' ids and hashes per call; the vectors only when those moved."""
+    table = _serving(conn) if name == KIND else name
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (f"meta_{table}",)).fetchone() is None:
+        return None
+    picked: list[tuple[int, str, str, str]] = []
+    seen: set[str] = set()
+    for rowid, h, eid, kind, thumb in conn.execute(
+            f"SELECT rowid, hash, json_extract(metadata, '$.entity_id'), json_extract(metadata, '$.type'), "
+            f"json_extract(metadata, '$.thumb') FROM meta_{table} ORDER BY rowid"):
+        if not eid or eid in seen or (name != KIND and kind != "media"):
+            continue
+        seen.add(eid)
+        picked.append((int(rowid), str(eid), str(h or ""), str(thumb or "") if name == KIND else ""))
+    if not picked:
+        return None
+    sig = hashlib.sha256("\n".join([table, *(f"{r}:{e}:{h}:{t}" for r, e, h, t in picked)]).encode()).hexdigest()
+    key = (str(_db(memory_path)), name)
+    hit = _SPACES.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    wanted = {r for r, *_ in picked}
+    blobs = {int(r): b for r, b in conn.execute(f"SELECT rowid, embedding FROM vec_{table}") if int(r) in wanted}
+    picked = [p for p in picked if p[0] in blobs]
+    if not picked:
+        return None
+    ids = [e for _, e, _, _ in picked]
+    hashes = [h for _, _, h, _ in picked]
+    x = np.stack([np.frombuffer(blobs[r], dtype=np.float32) for r, *_ in picked]).astype(np.float32)
+    x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+    space = _Space(ids, hashes, [t for *_, t in picked], x, x.mean(axis=0), {e: i for i, e in enumerate(ids)},
+                   _placeholders(memory_path, ids, hashes))
+    _SPACES[key] = (sig, space)
+    return space
+
+
+def neighbours(memory_path, entity_id: str, k: int = 8) -> dict:
+    """Saves that look like the save ``entity_id``, best first, from every source: ``{"basis", "items": [{"entity_id",
+    "score", "thumb"?}]}``.
+
+    By its **picture** when it has one in the index (a site's placeholder does not count), against the other saves'
+    pictures; else by its page's **words**, against the other saves' words (``basis`` says which; ``None`` when it has
+    neither). Scored like :func:`search`: a neighbour's lift is its cosine minus the save's mean cosine to every
+    other save in that space, shown only at ``NEIGHBOUR_LIFT_MIN``, so "nothing alike" is an answer. Never itself,
+    never another page of its own link, never the same picture twice. Reads only the derived index and the pages it
+    names: nothing embedded, nothing fetched, nothing logged but an exception's class."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    if not _db(memory_path).exists():
+        return {"basis": None, "items": []}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    try:
+        pictures = _space(conn, memory_path, KIND)
+        words = None
+        basis, space = None, None
+        i = pictures.row.get(entity_id) if pictures else None
+        if i is not None and pictures.hashes[i] not in pictures.placeholder:
+            basis, space = "picture", pictures
+        else:
+            words = _space(conn, memory_path, "entities")
+            i = words.row.get(entity_id) if words else None
+            if i is not None and words.hashes[i] not in words.placeholder:
+                basis, space = "words", words
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: neighbours failed ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    finally:
+        conn.close()
+    if space is None or len(space.ids) < 2:
+        return {"basis": basis, "items": []}
+    q = space.x[i]
+    cos = space.x @ q
+    n = len(space.ids)
+    mean_others = (n * float(q @ space.mean) - float(cos[i])) / (n - 1)
+    lift = cos - mean_others
+    own_url = url_of(save_page(memory_path, entity_id))
+    urls_seen = {own_url} if own_url else set()
+    hashes_seen = {space.hashes[i]}
+    items = []
+    for j in np.argsort(-lift, kind="stable"):
+        j = int(j)
+        if lift[j] < NEIGHBOUR_LIFT_MIN:
+            break
+        if j == i:
+            continue
+        h = space.hashes[j]
+        if h in hashes_seen or h in space.placeholder or cos[j] >= SAME_PICTURE_COSINE:
+            continue
+        eid = space.ids[j]
+        fm = save_page(memory_path, eid)
+        if fm is None:
+            continue
+        url = url_of(fm)
+        if url and url in urls_seen:
+            continue
+        urls_seen.add(url)
+        hashes_seen.add(h)
+        item = {"entity_id": eid, "score": round(float(lift[j]), 4)}
+        if space.thumbs[j]:
+            item["thumb"] = space.thumbs[j]
+        items.append(item)
+        if len(items) >= k:
+            break
+    return {"basis": basis, "items": items}
+
+
 def calibrated(model: str | None) -> bool:
     """Whether the lone-item cosine floors were measured on ``model``: EmbeddingGemma 2 at its full 768 width only — a
     cut-down width (``:256``) puts cosines on another scale (review of #529)."""

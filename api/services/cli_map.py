@@ -206,6 +206,9 @@ ROWS: tuple[Row, ...] = (
         mutates=True),
     Row(("design", "search"), "cicada_design_search", "The person's saved looks, by words or by a picture.",
         (_f("query"), _f("technique"), _f("image_path"), _f("image_base64"), _f("limit", "int"))),
+    # G260 S3: saves that look like one save, by its picture else its words (not a command yet, like design search).
+    Row(("saved", "like"), "cicada_find_saved", "Saves from every source that look like one save.",
+        (_p("like"), _f("k", "int"))),
     Row(("books", "add"), "cicada_add_book", "Add a book the person asked for, by ISBN (--preview shows the edition first).",
         (_p("isbn"), _f("preview", "bool")), mutates=True),
     # The Skills page (2026-10-15): an agent reads, asks and drafts; installing is the person's (`skills add`).

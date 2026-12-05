@@ -106,6 +106,7 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         a.get("snippets"), a.get("tags"), a.get("region"), a.get("tokens"), a.get("subject"),
         projects=a.get("projects"), reading=a.get("reading"), more_image_paths=a.get("more_image_paths"),
         more_images_base64=a.get("more_images_base64")),
+    "cicada_find_saved": lambda c, a: mcp_tools.find_saved(c, a.get("like"), a.get("k", 8)),
     "cicada_design_search": lambda c, a: mcp_tools.design_search(c, a.get("query"), a.get("image_path"),
                                                                  a.get("image_base64"), a.get("limit", 8),
                                                                  technique=a.get("technique")),

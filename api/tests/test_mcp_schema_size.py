@@ -24,7 +24,10 @@ FORGET = 400
 #: approved raw-log door (rec #2 of the bitter-lesson analysis): the tool at its shortest (675 characters) and the two
 #: window arguments (135).
 SEARCH_CONVERSATIONS = 810
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS
+#: Raised with a reason (2026-12-05): G260 S3's `cicada_find_saved`, the owner's look-alikes "from every source" on the
+#: agents' door as well as the app's card, at its shortest (349 characters); S8's search by picture takes this tool too.
+FIND_SAVED = 350
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED
 
 
 def test_the_tool_list_stays_small():

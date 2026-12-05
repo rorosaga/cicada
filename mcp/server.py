@@ -1246,6 +1246,14 @@ TOOLS = [
             "limit": {"type": "integer", "description": "Default 8, at most 24."}}},
     },
     {
+        # G260 S3: saves that look like one save (local picture and word vectors); stdio and the command line only,
+        # like the other picture reads (`catalog.NEVER_REMOTE`).
+        "name": "cicada_find_saved",
+        "description": "Saves from any source that look like one save (by its picture, else its words). `like`: a saved page's id.",
+        "inputSchema": {"type": "object", "required": ["like"], "properties": {
+            "like": {"type": "string"}, "k": {"type": "integer", "minimum": 1, "maximum": 24}}},
+    },
+    {
         # Every door (piece 2b): the body runs in the home. A write: the caller is the author.
         "name": "cicada_add_book",
         "description": "Add a book the person asked you to add. Find its ISBN yourself (a web search or their words, never a guess), call with `preview: true` to see which edition it names, show them title, authors and publisher, and add it only once they agree. It lands as a quiet saved book with no reading status (use cicada_note_progress for what they did). One add per book; a repeat changes nothing. Cicada never searches by title.",
@@ -1555,7 +1563,8 @@ def prompt_get(name) -> dict | None:
 _SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in TOOLS}
 #: Stdio-only reads whose whole reply is stored text (episodes, saved looks), fenced like the remote reads. The other
 #: stdio-only reads (explore queue, site map, skills) mark the provider lines inside them instead (`_untrusted_block`).
-_STDIO_READS = frozenset({"cicada_pending", "cicada_design_search", "cicada_continue", "cicada_linkedin_connections"})
+_STDIO_READS = frozenset({"cicada_pending", "cicada_design_search", "cicada_continue", "cicada_linkedin_connections",
+                          "cicada_find_saved"})
 
 
 def call_tool(name: str, arguments) -> dict:
@@ -1825,6 +1834,8 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
         return mcp_tools.design_search(_ctx(), arguments.get("query"), arguments.get("image_path"),
                                        arguments.get("image_base64"), arguments.get("limit", 8),
                                        technique=arguments.get("technique"))
+    elif name == "cicada_find_saved":
+        return mcp_tools.find_saved(_ctx(), arguments.get("like"), arguments.get("k", 8))
     elif name == "cicada_add_book":
         return mcp_tools.add_book(_ctx(), arguments.get("isbn", ""), bool(arguments.get("preview", False)))
     elif name == "cicada_skills":

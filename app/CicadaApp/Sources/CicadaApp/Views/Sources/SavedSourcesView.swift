@@ -43,7 +43,8 @@ struct SavedSourcesBrowser<Kinds: View>: View {
                 if let id = model.selected {
                     ProjectEntityColumn(entityId: id, openProject: { _ in },
                                         onClose: { Instant.run { model.selected = nil } },
-                                        onEscape: { escape() })
+                                        onEscape: { escape() },
+                                        openLookAlike: { id in Instant.run { model.selected = id } })
                         .frame(width: CicadaTheme.scaled(SavedLayout.cardWidth))
                         .columnEdge()
                         .id(id)

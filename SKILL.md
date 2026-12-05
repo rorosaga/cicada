@@ -120,6 +120,7 @@ shell. The tool's own description says the rest; a tool your connection does not
 | `cicada_add_backlog_note` | `item`, `note`, `status?` | not yet |
 | `cicada_save_design` | `note`, `url?`, `image_path?`, `image_base64?`, `title?`, `snippets?`, `tags?`, `region?`, `tokens?`, `subject?`, `projects?`, `reading?`, `more_image_paths?`, `more_images_base64?` | not yet |
 | `cicada_design_search` | `query?`, `technique?`, `image_path?`, `image_base64?`, `limit?` | not yet |
+| `cicada_find_saved` | `like`, `k?` | not yet |
 | `cicada_add_book` | `isbn`, `preview?` | not yet |
 | `cicada_skills` | nothing | `cicada skills list` |
 | `cicada_propose_skill` | `action`, `reason`, `source?`, `skill?`, `agents?` | `cicada skills propose` |

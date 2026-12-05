@@ -815,6 +815,7 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_continue": (NONE, None),
     # Design taste: reads the board; may embed into its derived index in $CICADA_HOME — never a bank write.
     "cicada_design_search": (NONE, None),
+    "cicada_find_saved": (NONE, None),
     # The Skills page: agent folders and $CICADA_HOME/skills only — never a bank write.
     "cicada_skills": (NONE, None),
     "cicada_propose_skill": (OUTSIDE, None),
