@@ -29,6 +29,12 @@ struct PostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             if post.reason != nil || post.note != nil { reasonBox }
+            if let line = post.look?.message {
+                Text(line)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if platform.isPicture { pictureBody } else { postBody }
             actions
             let footer = PostCardText.footer(post)

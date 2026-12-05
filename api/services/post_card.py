@@ -119,7 +119,7 @@ def _author(platform: str | None, fields: dict[str, str], page: dict) -> str | N
 def _picture(memory_path: Path, episode_id: str, fm: dict, sections: dict[str, str], with_reason: bool) -> dict:
     """A picture saved from the phone (``saved_images``) as a card: the picture, the person's reason, the text read
     from it. ``platform`` is ``picture``; it has no link."""
-    from api.services import saved_images
+    from api.services import picture_check, saved_images
 
     reason = reason_at = None
     if with_reason:
@@ -136,6 +136,7 @@ def _picture(memory_path: Path, episode_id: str, fm: dict, sections: dict[str, s
         "saved": str(fm.get("saved_at") or "").strip() or None, "site": None,
         "preview": saved_images.picture_path(episode_id) if shown is not None else None,
         "media_entity_id": None,
+        "look": picture_check.look_of(memory_path, episode_id),
     }
 
 

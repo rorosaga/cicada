@@ -2157,7 +2157,7 @@ technique file under `## Against` (frontmatter `against`; `looks` stays the like
 or Not for me is offered once to `design_refs` as a look (`via: save`): the media page's stored preview (PNG or JPEG)
 as its picture, his reason's words as its note, on the save's own page only. The offered saves are kept outside the
 bank (`$CICADA_HOME/save-looks/<bank>.json`), so a removed look is never made again; a link that already has a look
-gets his taste on it; at most 20 new a night. A phone picture is never a look (its pixels stay out of every bank). **Projects:** `projects:` lists the project
+gets his taste on it; at most 20 new a night. **A phone picture he tagged** (owner 2026-12-05 evening, an amendment to the Looks ruling) is offered too, and only after `picture_check` passes (no model; the words the phone read on the device, so a chat, an email, a number or a password-like word keeps it out): the look's picture is a copy, at most 1,280 px on its long side, re-encoded as a JPEG with no EXIF; the original stays outside every bank (`capture_files`). One kept out is written `out:<why>` in the same ledger and its card says so (`save_looks.status`; `look` on `post_card` and `GET /capture/mine/{id}`). **Projects:** `projects:` lists the project
 pages a look was saved for (`design_refs.set_projects`; a project page that exists, never one made; an agent links only
 its own look); each such page's `## Looks` section lists it (`refs_for` reads `entity` or `projects`), so a project's
 Design section shows it; a read links a project the person's OWN note names by title or alias as whole words (no model).

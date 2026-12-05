@@ -983,7 +983,7 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
     token still reads nothing it did not send. Engine-free, writes nothing."""
     from pathlib import Path
 
-    from api.services import bank_index, markdown_parser, provenance, saved_images, saved_why
+    from api.services import bank_index, markdown_parser, picture_check, provenance, saved_images, saved_why
 
     device = getattr(request.state, "device", None)
     if device is None:
@@ -1019,7 +1019,8 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
                 "url": fm.get("url") or fm.get("source_url"), "origin": fm.get("origin") or fm.get("source"),
                 "kind": fm.get("note_kind") or ("picture" if saved_images.is_saved_image(fm) else None),
                 "timestamp": str(fm.get("timestamp") or ""), "deviceName": device.name,
-                "text": _own_words(body), "why": why, "state": state, "pages": pages, "claims": claims}
+                "text": _own_words(body), "why": why, "state": state, "pages": pages, "claims": claims,
+                "look": picture_check.look_of(memory_path, episode_id) if saved_images.is_saved_image(fm) else None}
 
     found = await asyncio.to_thread(read)
     if found is None:

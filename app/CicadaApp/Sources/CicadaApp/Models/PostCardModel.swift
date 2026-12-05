@@ -21,6 +21,13 @@ struct EpisodePost: Codable, Hashable {
     var site: String? = nil
     var preview: String? = nil
     var mediaEntityId: String? = nil
+    /// What became of a picture saved for its design (`save_looks.status`): a plain sentence, nil until Sleep judged it.
+    var look: LookNote? = nil
+
+    struct LookNote: Codable, Hashable {
+        var state: String? = nil
+        var message: String? = nil
+    }
 
     init(platform: String? = nil, url: String? = nil, placeholder: Bool = false, author: String? = nil,
          context: [String] = [], posted: String? = nil, title: String? = nil, text: String = "",
@@ -44,6 +51,8 @@ struct EpisodePost: Codable, Hashable {
         site = s(.site); preview = s(.preview); mediaEntityId = s(.mediaEntityId)
         placeholder = (try? c.decodeIfPresent(Bool.self, forKey: .placeholder)) ?? false
         reasonInherited = (try? c.decodeIfPresent(Bool.self, forKey: .reasonInherited)) ?? false
+        look = (try? c.decodeIfPresent(LookNote.self, forKey: .look)) ?? nil
+        if look?.message?.isEmpty != false { look = nil }
         context = (try? c.decodeIfPresent([String].self, forKey: .context)) ?? []
         text = ((try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil) ?? ""
     }
