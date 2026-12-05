@@ -83,6 +83,9 @@ struct VendorMark: View {
 /// ZStack layer, not a `.sheet`, so it can sit above any page and share the veil.
 struct IntakeLayer: View {
     let dropTargeted: Bool
+    var dropPoint: CGPoint? = nil
+    /// Drop anything (owner 2026-12-05): the card a drop of a picture, a link, a document or words opens.
+    var capture: DropCaptureCenter? = nil
     @Environment(IntakeRouter.self) private var intake
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -94,19 +97,33 @@ struct IntakeLayer: View {
 
     var body: some View {
         let veil = Self.showsVeil(windowTargeted: dropTargeted, nearerDrop: intake.nearerDrop)
+        let capturing = capture?.isPresented ?? false
         ZStack {
             if intake.isOverlayPresented { IntakeOverlay().transition(.opacity) }
-            if veil { IntakeDropVeil().transition(.opacity) }
+            if let capture, capturing {
+                // DR-65: in from 0.95 with a fade; out faster. A card closed from the keyboard leaves in one frame
+                // (DR-60).
+                DropCaptureOverlay(center: capture)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.95).combined(with: .opacity),
+                                            removal: .opacity))
+            }
+            if veil { IntakeDropVeil(point: dropPoint).transition(.opacity) }
         }
         .animation(CicadaMotion.dropVeil(reduceMotion: reduceMotion), value: veil)
         .animation(CicadaMotion.panel(reduceMotion: reduceMotion), value: intake.isOverlayPresented)
+        .animation(capture?.closedByKey == true && !capturing ? nil : CicadaMotion.panel(reduceMotion: reduceMotion),
+                   value: capturing)
     }
 }
 
 struct IntakeDropVeil: View {
+    /// The pointer while something is dragged over the window; the dither lights the dots around it.
+    var point: CGPoint? = nil
+
     var body: some View {
         ZStack {
             CicadaTheme.scrim.ignoresSafeArea()
+            DitherSpotlight(point: point)
             CicadaTheme.shape(CicadaTheme.radiusLarge)
                 .strokeBorder(CicadaTheme.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                 .padding(CicadaTheme.scaled(12))

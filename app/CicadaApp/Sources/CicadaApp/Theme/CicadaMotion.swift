@@ -124,6 +124,27 @@ enum CicadaMotion {
     static let successDuration: TimeInterval = 0.4
 
     static func dropVeil(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: dropVeilDuration) }
+
+    // MARK: Drop anything: the dither (owner 2026-12-05, `DitherUpload.swift`)
+    // Cicada's own ordered dither, inspired by the look of chatcn's dither-upload (whose code is not open source and
+    // is not used). Frame-driven, so the values are rates and steps, not SwiftUI animations; each is inside the 300 ms
+    // UI budget (DR-61) except the frame interval and the crawl, which are speeds. Under Reduce Motion every one of
+    // them stops (DR-66): the picture shows whole at once, the bar fills without its crawl or eased head.
+
+    /// A dropped thing's picture resolving from coarse dither to itself as the card arrives: the whole reveal, split
+    /// evenly over the levels. Pointer-driven (a drop), so it may move; the card is usable from its first frame.
+    static let ditherRevealDuration: TimeInterval = 0.3
+    /// The bar's head following the send's real progress: an exponential ease at this rate per second (≈ 250 ms to
+    /// within 5 %), so a send that lands at once still reads as filling.
+    static let ditherFollowRate: Double = 12
+    /// How fast the bar's dither pattern crawls while a send is running, in 2 pt cells per second.
+    static let ditherCrawlCellsPerSecond: Double = 16
+    /// The dither's drawing rate: the app's ambient 30 fps ceiling.
+    static let ditherFrameInterval: TimeInterval = 1.0 / 30.0
+    /// The veil's spotlight easing toward the pointer while something is dragged over the window, per second.
+    static let ditherSpotlightRate: Double = 14
+    /// How long a sent card stays with its ✓ before it leaves. A hold, not an animation (like `rowHighlightHold`).
+    static let dropSavedHold: TimeInterval = 0.9
     static func success(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(duration: successDuration, bounce: 0.3)
     }

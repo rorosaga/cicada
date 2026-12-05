@@ -66,6 +66,10 @@ struct ContentView: View {
     @Environment(MenuBarManager.self) private var menuBar: MenuBarManager?
     /// True while a file is dragged over the window — shows the drop veil (I1).
     @State private var dropTargeted = false
+    /// Drop anything (owner 2026-12-05): where the pointer is while something is dragged over the window (the veil's
+    /// dither follows it), and the card a drop of a picture, a link, a document or words opens.
+    @State private var dropPoint: CGPoint?
+    @State private var dropCapture = DropCaptureCenter()
 
     /// The first half of the window's lifecycle modifiers — split from `body` so the type checker never faces
     /// one chain of every `onChange` (G162 and G166 both add to it).
@@ -375,7 +379,7 @@ struct ContentView: View {
         .accessibilityHidden(showFirstRun || router.settingsOpen)
         // Track I T5 (R-IA24) — drop anywhere: one window-level target, the veil
         // while a file hovers, the overlay while the router shows it.
-        .overlay { IntakeLayer(dropTargeted: dropTargeted && !showFirstRun) }
+        .overlay { IntakeLayer(dropTargeted: dropTargeted && !showFirstRun, dropPoint: dropPoint, capture: dropCapture) }
         // Track I part b (spec decision 14, R-IB11) — the onboarding flow is a full-window
         // layer, not a sheet: the shell underneath is already on Home, so
         // Open Cicada reveals it. It sits above the intake layer, which stays unused
@@ -384,10 +388,26 @@ struct ContentView: View {
         // after `.onDrop` would take a drag over the Welcome without delivering it.
         // A panel opened from the Welcome (`FoundRow`'s settings link) must own Esc alone.
         .overlay { welcomeLayer.disabled(router.settingsOpen) }
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            let origin: IntakeOrigin = showFirstRun ? .welcome : .windowDrop
-            IntakeDrop.load(providers) { intake.accept(urls: $0, from: origin) }
-            return true
+        .onDrop(of: DropRouting.windowTypes,
+                delegate: WindowDropDelegate(targeted: $dropTargeted, point: $dropPoint, welcome: showFirstRun,
+                                             perform: windowDrop))
+    }
+
+    /// One drop, one capture each thing, through a route that already exists (`DropCapture`): exports, folders,
+    /// recordings and videos keep the intake door; pictures, documents, links and words open the drop card.
+    private func windowDrop(_ providers: [NSItemProvider]) {
+        if showFirstRun {
+            IntakeDrop.load(providers) { intake.accept(urls: $0.filter(\.isFileURL), from: .welcome) }
+            return
+        }
+        DropLoader.load(providers) { loaded in
+            let split = DropRouting.split(loaded.files)
+            if !split.intake.isEmpty { intake.accept(urls: split.intake, from: .windowDrop) }
+            let items = split.captures + loaded.items
+            if dropCapture.onSaved == nil {
+                dropCapture.onSaved = { [store] in Task { await store.refresh([.sources, .sourcesOverview]) } }
+            }
+            if !dropCapture.present(items) { store.toast = Copy.Drop.busy }
         }
     }
 

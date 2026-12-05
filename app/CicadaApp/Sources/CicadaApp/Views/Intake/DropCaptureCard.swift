@@ -1,0 +1,266 @@
+import AppKit
+import ImageIO
+import PDFKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The window's one drop target (Track I T5, R-IA24), as a delegate so the veil's dither can follow the pointer.
+/// Under the Welcome only files are taken, as before (R-IB15); everywhere else anything a person can drag.
+struct WindowDropDelegate: DropDelegate {
+    @Binding var targeted: Bool
+    @Binding var point: CGPoint?
+    let welcome: Bool
+    let perform: ([NSItemProvider]) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: welcome ? [.fileURL] : DropRouting.windowTypes)
+    }
+
+    func dropEntered(info: DropInfo) {
+        targeted = true
+        point = info.location
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        point = info.location
+        return DropProposal(operation: .copy)
+    }
+
+    func dropExited(info: DropInfo) {
+        targeted = false
+        point = nil
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        targeted = false
+        point = nil
+        perform(info.itemProviders(for: welcome ? [.fileURL] : DropRouting.windowTypes))
+        return true
+    }
+}
+
+/// What a drop opens over the window: the dropped thing, its reason (when it is a picture or a link), Save. Never
+/// closed by a click elsewhere (owner 2026-11-25, the notch panels' rule): Cancel, Esc, or a finished send close it.
+struct DropCaptureOverlay: View {
+    @Bindable var center: DropCaptureCenter
+
+    var body: some View {
+        ZStack {
+            CicadaTheme.scrim.ignoresSafeArea().accessibilityHidden(true)
+            DropCaptureCard(center: center)
+        }
+        .onExitCommand { center.close(byKey: true) }
+    }
+}
+
+struct DropCaptureCard: View {
+    @Bindable var center: DropCaptureCenter
+    @State private var source: CGImage?
+    @State private var art = false
+    @FocusState private var writing: Bool
+
+    static var width: CGFloat { CicadaTheme.scaled(440) }
+    static var pictureHeight: CGFloat { CicadaTheme.scaled(168) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+            DitherPicture(source: source, art: art, scan: center.phase == .sending ? center.progress : nil)
+                .frame(height: Self.pictureHeight)
+                .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+                .overlay(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+                    .strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1))
+            subjectRow
+            switch center.phase {
+            case .asking: asking
+            case .sending: DitherBar(progress: center.progress, running: true)
+            case .done(let message):
+                DitherBar(progress: 1, running: false)
+                outcome(message, symbol: "checkmark.circle.fill", tint: CicadaTheme.success)
+            case .failed(let message):
+                outcome(message, symbol: "exclamationmark.circle", tint: CicadaTheme.textSecondary)
+                HStack {
+                    Spacer()
+                    NeutralButton(title: Copy.Drop.close, size: .compact) { center.close() }
+                }
+            }
+        }
+        .padding(CicadaTheme.spacingLG)
+        .frame(width: Self.width)
+        .background(CicadaTheme.surface, in: CicadaTheme.shape(CicadaTheme.radiusLarge))
+        .overlay(CicadaTheme.shape(CicadaTheme.radiusLarge).strokeBorder(CicadaTheme.ring(.floating), lineWidth: 1))
+        .task(id: center.items.first.map(DropCaptureArt.key)) { await loadPicture() }
+        .onAppear { writing = true }
+    }
+
+    private var subjectRow: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            Image(systemName: DropCaptureArt.symbol(center.items))
+                .font(CicadaTheme.metaFont)
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .accessibilityHidden(true)
+            Text(DropCaptureArt.subject(center.items))
+                .font(CicadaTheme.metaFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    @ViewBuilder private var asking: some View {
+        if center.asksWhy {
+            Text(Copy.SaveWhy.question)
+                .font(CicadaTheme.headingFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+            // The notch's own chips (one component, so the save panel's revamp replaces both at once).
+            SaveWhyReasonChips(reasons: center.options.reasons, isSelected: { center.chosen.contains($0) },
+                               onTap: { center.toggle($0) }, palette: .window)
+        } else {
+            Text(Copy.Drop.title)
+                .font(CicadaTheme.headingFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+        }
+        TextField(center.asksWhy ? Copy.Drop.wordsWhy : Copy.Drop.wordsNote, text: $center.words)
+            .textFieldStyle(.plain)
+            .font(CicadaTheme.bodyFont)
+            .focused($writing)
+            .padding(.horizontal, CicadaTheme.scaled(10))
+            .frame(minHeight: CicadaTheme.scaled(32))
+            .background(CicadaTheme.bgFocus, in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+            .overlay(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+                .strokeBorder(CicadaTheme.ring(.input), lineWidth: 1))
+            .onSubmit { center.send(byKey: true) }
+            .accessibilityLabel(Copy.SaveWhy.wordsLabel)
+        HStack(spacing: CicadaTheme.spacingSM) {
+            Spacer()
+            TextButton(title: Copy.Drop.cancel) { center.close() }
+            PrimaryActionButton(title: Copy.Drop.save) { center.send() }
+        }
+    }
+
+    private func outcome(_ message: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+            Text(message)
+                .font(CicadaTheme.rowFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func loadPicture() async {
+        guard let first = center.items.first else { return }
+        let box = CGSize(width: Self.width - 2 * CicadaTheme.spacingLG, height: Self.pictureHeight)
+        let made = await DropCaptureArt.picture(for: first, box: box)
+        source = made.image
+        art = made.art
+    }
+}
+
+/// What the card shows for a dropped thing: a picture's own pixels or a PDF's first page, else a small card of the
+/// link or the words drawn as ink on clear (dithered in the ink colour).
+enum DropCaptureArt {
+    static func key(_ item: DropItem) -> String {
+        switch item {
+        case .file(let url, _): url.path
+        case .pictureData(let data, let name): "\(name):\(data.count)"
+        case .link(let url): url.absoluteString
+        case .text(let text): String(text.prefix(80))
+        }
+    }
+
+    static func symbol(_ items: [DropItem]) -> String {
+        guard items.count == 1, let item = items.first else { return "square.stack" }
+        switch item {
+        case .file(_, .picture), .pictureData: return "photo"
+        case .file(_, .document): return "doc.text"
+        case .link: return "link"
+        case .text: return "text.alignleft"
+        }
+    }
+
+    static func subject(_ items: [DropItem]) -> String {
+        guard items.count == 1, let item = items.first else { return Copy.Drop.many(items.count) }
+        switch item {
+        case .file(let url, _): return url.lastPathComponent
+        case .pictureData(_, let name): return name.isEmpty ? Copy.Drop.picture : name
+        case .link(let url): return LinkPaste.host(url) + (url.path.count > 1 ? url.path : "")
+        case .text(let text): return Copy.Drop.textTitle(text)
+        }
+    }
+
+    @MainActor
+    static func picture(for item: DropItem, box: CGSize) async -> (image: CGImage?, art: Bool) {
+        switch item {
+        case .file(let url, .picture):
+            return (await thumbnail { CGImageSourceCreateWithURL(url as CFURL, nil) }, false)
+        case .pictureData(let data, _):
+            return (await thumbnail { CGImageSourceCreateWithData(data as CFData, nil) }, false)
+        case .file(let url, .document):
+            if url.pathExtension.lowercased() == "pdf" {
+                let page = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                    guard let first = PDFDocument(url: url)?.page(at: 0) else { return nil }
+                    let image = first.thumbnail(of: NSSize(width: box.width * 2, height: box.height * 4), for: .mediaBox)
+                    return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                }.value
+                return (page, false)
+            }
+            let head = await Task.detached(priority: .userInitiated) { () -> String in
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+                defer { try? handle.close() }
+                let data = (try? handle.read(upToCount: 1200)) ?? Data()
+                return String(decoding: data, as: UTF8.self)
+            }.value
+            return (render(WordsArt(text: head), box: box), true)
+        case .link(let url):
+            return (render(LinkArt(url: url), box: box), true)
+        case .text(let text):
+            return (render(WordsArt(text: text), box: box), true)
+        }
+    }
+
+    private static func thumbnail(_ open: @escaping @Sendable () -> CGImageSource?) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let source = open() else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 900,
+            ] as CFDictionary)
+        }.value
+    }
+
+    @MainActor
+    private static func render(_ view: some View, box: CGSize) -> CGImage? {
+        let renderer = ImageRenderer(content: view.foregroundStyle(Color.black).frame(width: box.width, height: box.height))
+        renderer.scale = 2
+        return renderer.cgImage
+    }
+
+    /// A link as a card: its glyph, its site, its path.
+    private struct LinkArt: View {
+        let url: URL
+        var body: some View {
+            VStack(spacing: 6) {
+                Image(systemName: "link").font(CicadaTheme.font(size: 34, weight: .medium))
+                Text(LinkPaste.host(url)).font(CicadaTheme.font(size: 22, weight: .semibold)).lineLimit(1)
+                if url.path.count > 1 {
+                    Text(url.path).font(CicadaTheme.metaFont).lineLimit(1).truncationMode(.middle).opacity(0.6)
+                }
+            }
+            .padding(.horizontal, CicadaTheme.spacingXL)
+        }
+    }
+
+    /// Words as a page: the first lines, left aligned.
+    private struct WordsArt: View {
+        let text: String
+        var body: some View {
+            Text(text)
+                .font(CicadaTheme.font(size: 15))
+                .lineLimit(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(18)
+        }
+    }
+}
