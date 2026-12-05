@@ -220,6 +220,18 @@ def _reasoning_off(extra_body) -> bool:
     return isinstance(reasoning, dict) and reasoning.get("enabled") is False
 
 
+_EFFORT_WORDS = frozenset({"low", "medium", "high"})
+
+
+def _reasoning_effort(extra_body) -> str | None:
+    """A level the caller named (``{"reasoning": {"effort": "medium"}}``, OpenRouter's own shape, so a key's call
+    carries it as is): the plan's ``--effort`` and a provider SDK's effort. Only ``low``/``medium``/``high``; anything
+    else is ignored. G257: Ask's loop steps ask for ``medium``, the level the retrieval bench measured."""
+    reasoning = extra_body.get("reasoning") if isinstance(extra_body, dict) else None
+    level = reasoning.get("effort") if isinstance(reasoning, dict) else None
+    return level if isinstance(level, str) and level in _EFFORT_WORDS else None
+
+
 def _claude_refs(envelope: dict, stream) -> dict:
     """R1 gap G: one spawn can be several upstream requests (Hermes' finding),
     so `num_turns` makes that visible; `api_key_source` is the CLI's own enum
@@ -634,7 +646,8 @@ def resolve_llm_fn(
                 low = str(getattr(settings, "agent_low_effort", "low") or "").strip()
                 resp = direct.complete(
                     messages=messages, model=argv_model, stage=stage, want_json=response_format is not None,
-                    timeout=timeout, scope=resolved_scope, effort=low if reasoning_off and low else None,
+                    timeout=timeout, scope=resolved_scope,
+                    effort=reasoning_off if isinstance(reasoning_off, str) else (low if reasoning_off and low else None),
                     max_tokens=max_tokens, web_search=web_search,
                     schema=engine_schemas.API_SCHEMA_BY_SHAPE.get(shape or "") if response_format is not None
                     else None)
@@ -647,8 +660,9 @@ def resolve_llm_fn(
                     want_json=response_format is not None, timeout=timeout, runner=runner,
                     scope=resolved_scope,
                     policy=dataclasses.replace(
-                        agent_engine.CallPolicy.from_settings(settings, reasoning_off=reasoning_off),
-                        web_search=web_search),
+                        agent_engine.CallPolicy.from_settings(settings, reasoning_off=reasoning_off is True),
+                        web_search=web_search,
+                        **({"effort": reasoning_off} if isinstance(reasoning_off, str) else {})),
                     on_signals=lambda stream, stop: seen.update(stream=stream, stop=stop),
                 )
                 resp = agent_engine.response_shim(envelope, argv_model)
@@ -812,7 +826,8 @@ def resolve_llm_fn(
                 parsed = None
             if parsed is not None and parsed > 0:
                 timeout = parsed
-        reasoning_off = _reasoning_off(kw.get("extra_body"))
+        # A named level (`_reasoning_effort`) rides the same argument as a word; "off" stays the bool it was.
+        reasoning_off = _reasoning_effort(kw.get("extra_body")) or _reasoning_off(kw.get("extra_body"))
         # The web lookup (owner ruling 2026-10-16): the plan's own search as the call's one tool. Only the
         # Claude plan has it here; the ChatGPT rung never gets a tool.
         web_search = bool(kw.get("web_search")) and (mode == "agent" or direct is not None)

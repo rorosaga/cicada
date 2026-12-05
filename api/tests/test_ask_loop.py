@@ -232,3 +232,27 @@ def test_every_door_uses_the_one_body():
     assert "ask_loop.ask(" in (root / "api" / "services" / "mcp_tools.py").read_text()
     assert "answer_query(" not in (root / "api" / "routers" / "ask.py").read_text().split('"""', 2)[2]
     assert ask_service.answer_query  # the single prompt stays, for the fallback and comparison
+
+
+def test_a_loop_step_runs_at_medium_effort_on_the_plan_and_off_stays_low(monkeypatch):
+    """The seam's named effort (``{"reasoning": {"effort": ...}}``): a loop step reaches the plan as ``--effort
+    medium``; Ask's own "reasoning off" still reaches it as the low setting."""
+    from api.config import Settings
+    from api.services import agent_engine, ask_service, providers
+
+    seen = []
+
+    def fake_complete(**kw):
+        seen.append(kw["policy"].effort)
+        return {"result": json.dumps({"answer": "x"}), "is_error": False, "subtype": "success", "usage": {},
+                "modelUsage": {}}
+
+    monkeypatch.setattr(agent_engine, "complete", fake_complete)
+    settings = Settings(llm_mode="agent", agent_model="haiku", agent_low_effort="low")
+    fn = providers.resolve_llm_fn(settings, stage="ask", runner=lambda *a, **k: None, sink=lambda e: None)
+    fn(messages=[{"role": "user", "content": "q"}], response_format={"type": "json_object"},
+       extra_body=ask_loop.STEP_EXTRA_BODY)
+    fn(messages=[{"role": "user", "content": "q"}], response_format={"type": "json_object"},
+       extra_body=ask_service.ASK_EXTRA_BODY)
+    fn(messages=[{"role": "user", "content": "q"}], extra_body={"reasoning": {"effort": "--bad"}})
+    assert seen == ["medium", "low", None]

@@ -102,7 +102,9 @@ Cicada. You look things up with the tools below, then answer. A message is one o
 the ONLY source of truth. Look the answer up before answering: when a search misses, search again with other words \
 (a synonym, a name, a place, a date), and read around a promising result when its excerpt is not enough. A question \
 may need several facts from different conversations: find each one. Never guess and never use outside knowledge for \
-a fact about the person; if the memory does not hold it, say so.
+a fact about the person. Before you say the memory does not hold something, search for it at least twice more with \
+other words, and open the page or the conversation a result points to. A question asking for every item (what, \
+which, where all, how many) needs each one found: keep searching until a new search finds nothing new.
 - A REQUEST FOR HELP (advice, a plan, a draft, how something works): look up what the memory shows about them first, \
 then answer with one best choice in two or three sentences, using general knowledge shaped by what you found, and say \
 in one short sentence what came from memory.
@@ -441,12 +443,17 @@ def _failure(failed) -> dict:
             "conversations": [], "failure": failed.code, "resets_at": failed.resets_at}
 
 
+#: A loop step's reasoning: medium, the level the bench's loop ran at. At Ask's own "reasoning off" (low) haiku stopped
+#: after one search and answered "the memory does not say" (LoCoMo-200: 158 against Ask's 162, multi-hop 54 against 61).
+STEP_EXTRA_BODY = {"reasoning": {"effort": "medium"}}
+
+
 def step_llm_fn(resolved, *, completion=None, runner=None) -> Callable[..., str]:
     """One loop step on the engine ``resolved`` chose (Ask's stage, so Ask's role model, ruling 85), each call in its
-    own self-purging breaker scope as Ask's are (``ask_service.scoped_llm_fn``). Reasoning off, as Ask's own call."""
+    own self-purging breaker scope as Ask's are (``ask_service.scoped_llm_fn``), at :data:`STEP_EXTRA_BODY`'s effort."""
     import uuid
 
-    from api.services import agent_engine, ask_service
+    from api.services import agent_engine
     from api.services.providers import resolve_llm_fn
 
     def call(system: str, user: str, timeout: float = STEP_TIMEOUT_S) -> str:
@@ -459,8 +466,7 @@ def step_llm_fn(resolved, *, completion=None, runner=None) -> Callable[..., str]
                 engine = completion
             fn = resolve_llm_fn(resolved, model=resolved.litellm_model, stage="ask", runner=runner, completion=engine)
             response = fn(messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                          response_format={"type": "json_object"}, extra_body=ask_service.ASK_EXTRA_BODY,
-                          timeout=timeout)
+                          response_format={"type": "json_object"}, extra_body=STEP_EXTRA_BODY, timeout=timeout)
             return response.choices[0].message.content or ""
 
     return call
