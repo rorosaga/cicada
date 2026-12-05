@@ -1,5 +1,5 @@
 """The ``read`` kind: Cicada's own agent reads THIS whole computer, read-only, for one question (owner 2026-11-30, remote
-access v2; machine_sync's design ~/cicada-bench/briefs/machine-sync-remote-read-design.md).
+access v2; machine_sync's design ~/code/cicada-work/bench/briefs/machine-sync-remote-read-design.md).
 
 **What runs here.** The main machine sends one question (its brief, already written by ``harness_questions``) and a
 deadline. This computer starts Claude Code on its OWN plan sign-in (never a key: the environment is ``scrubbed_env``'s,

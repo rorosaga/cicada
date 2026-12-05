@@ -1,9 +1,9 @@
 """Run a public memory benchmark end to end through Cicada, on the person's Claude plan (standard library only).
 
-    api/.venv/bin/python -m benchmarks.public.run prepare --cache ~/cicada-bench --dataset locomo
-    api/.venv/bin/python -m benchmarks.public.run run --cache ~/cicada-bench --dataset locomo \\
+    api/.venv/bin/python -m benchmarks.public.run prepare --cache ~/code/cicada-work/bench --dataset locomo
+    api/.venv/bin/python -m benchmarks.public.run run --cache ~/code/cicada-work/bench --dataset locomo \\
         --units 1 --per-category 10                      # a small slice: one conversation, 10 questions a category
-    api/.venv/bin/python -m benchmarks.public.run run --cache ~/cicada-bench --resume <run dir>   # continue
+    api/.venv/bin/python -m benchmarks.public.run run --cache ~/code/cicada-work/bench --resume <run dir>   # continue
     api/.venv/bin/python -m benchmarks.public.run report --run <run dir>
 
 ``prepare`` is the only step that touches the network: the pinned dataset file (sha256-checked) and the on-device

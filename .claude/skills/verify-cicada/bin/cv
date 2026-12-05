@@ -347,7 +347,7 @@ def cmd_launch(args) -> None:
     RUN_ROOT.mkdir(parents=True, exist_ok=True)
     rdir = RUN_ROOT.resolve() / run_id
     evid = Path(args.evidence or os.environ.get("CICADA_VERIFY_EVIDENCE")
-                or REAL_HOME / "cicada-verify-evidence" / run_id).expanduser().resolve()
+                or REAL_HOME / "code/cicada-work/verify-evidence" / run_id).expanduser().resolve()
     if evid.is_relative_to(rdir):
         die(f"--evidence {evid} is inside the run dir, which cleanup deletes")
     try:
@@ -926,7 +926,7 @@ def app_launch(run: dict, args) -> None:
     log = open(Path(run["run_dir"]) / "logs/app.log", "ab")
     env = env_for(run, extra={"CFFIXED_USER_HOME": run["env"]["HOME"]})
     # A verify copy starts behind the person's work (2026-12-05): the app's `background` launch kind takes no focus;
-    # `winctl activate` / `vh` bring it forward only when a step drives it.
+    # `vh` drives it in the background; nothing here brings it forward.
     argv = [str(exe), "-CicadaLaunchKind", "background"]
     proc = subprocess.Popen(argv, cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
@@ -1115,7 +1115,7 @@ def selftest_guards() -> list[tuple]:
     for rel, want in ((".cicada/api_token", True), ("cicada/memory/x.md", True),
                       ("Library/Application Support/Cicada/cache/x.json", True),
                       ("Library/Application Support/com.rorosaga.cicada.app/x", True),
-                      ("cicada-harness-run-2026-10-22/x.png", False), ("cicada-verify-evidence/x", False),
+                      ("cicada-harness-run-2026-10-22/x.png", False), ("code/cicada-work/verify-evidence/x", False),
                       ("Library/Application Support/CicadaOther/x", False)):
         rows.append((is_real_state(str(REAL_HOME / rel)) == want, f"leak check ~/{rel}", "flagged" if want else "ignored",
                      ""))
@@ -1260,7 +1260,7 @@ def main() -> None:
     s = sub.add_parser("launch", help="start a backend on scratch state and wait until it is usable")
     s.add_argument("--run-id")
     s.add_argument("--checkout", help="the Cicada checkout to run (default: the one holding the current directory)")
-    s.add_argument("--evidence", help="evidence dir (default: $CICADA_VERIFY_EVIDENCE, else ~/cicada-verify-evidence/<id>)")
+    s.add_argument("--evidence", help="evidence dir (default: $CICADA_VERIFY_EVIDENCE, else ~/code/cicada-work/verify-evidence/<id>)")
     s.add_argument("--port", type=int)
     s.add_argument("--timeout", type=float, default=120)
     s.add_argument("--search-model", action="store_true",

@@ -1,10 +1,10 @@
 // Window lookup and real clicks for ONE process id, so a verify run never touches another Cicada.
 // Built once per run by `cv app build` (swiftc -O -o <run>/bin/winctl winctl.swift).
 //   winctl windows <pid>             JSON list of on-screen windows owned by <pid>
-//   winctl activate <pid>            bring that process frontmost
 //   winctl label <pid> <x> <y>       the accessibility text of the element at window-relative points and its parent
-//   winctl click <pid> <x> <y>       activate, then a real left click at window-relative points (top-left origin),
-//                                    refused outside the window or when another process's window is topmost there
+//   winctl click <pid> <x> <y>       a left click posted straight to that process at window-relative points (top-left
+//                                    origin), refused outside the window. It never activates the app, raises its window
+//                                    or moves the real cursor: an agent's window never takes the front (owner 2026-12-05)
 import AppKit
 import ApplicationServices
 import CoreGraphics
@@ -28,28 +28,6 @@ func windows(of pid: pid_t) -> [[String: Any]] {
     }
 }
 
-func topmostOwner(at point: CGPoint) -> pid_t? {
-    let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        as? [[String: Any]] ?? []
-    for w in info {
-        guard let b = w[kCGWindowBounds as String] as? [String: Double],
-              (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
-        let rect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-        if rect.contains(point) { return (w[kCGWindowOwnerPID as String] as? Int).map { pid_t($0) } }
-    }
-    return nil
-}
-
-func activate(_ pid: pid_t) {
-    guard let app = NSRunningApplication(processIdentifier: pid) else { fail("no running application with pid \(pid)") }
-    app.activate(options: [.activateAllWindows])
-    for _ in 0..<20 {
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
-        usleep(100_000)
-    }
-    fail("pid \(pid) did not become frontmost")
-}
-
 func axText(_ el: AXUIElement) -> [String] {
     [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute].compactMap {
         var v: CFTypeRef?
@@ -69,13 +47,11 @@ func windowPoint(_ pid: pid_t, _ args: [String]) -> CGPoint {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3, let pid = pid_t(args[2]) else { fail("usage: winctl windows|activate|click <pid> [x y]") }
+guard args.count >= 3, let pid = pid_t(args[2]) else { fail("usage: winctl windows|label|click <pid> [x y]") }
 switch args[1] {
 case "windows":
     let data = try! JSONSerialization.data(withJSONObject: windows(of: pid), options: [.sortedKeys])
     print(String(data: data, encoding: .utf8)!)
-case "activate":
-    activate(pid)
 case "label":
     let point = windowPoint(pid, args)
     var hit: AXUIElement?
@@ -93,14 +69,10 @@ case "label":
 case "click":
     let x = Double(args[3])!, y = Double(args[4])!
     let point = windowPoint(pid, args)
-    activate(pid)
-    guard let top = topmostOwner(at: point), top == pid else {
-        fail("another process's window is topmost at (\(x), \(y)); nothing was clicked")
-    }
     let source = CGEventSource(stateID: .hidSystemState)
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
-        event.post(tap: .cghidEventTap)
+        event.postToPid(pid)
         usleep(60_000)
     }
     print("clicked pid \(pid) at (\(x), \(y))")

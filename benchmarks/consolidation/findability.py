@@ -12,9 +12,9 @@ added as links with no conversation. Each story is then asked over the real MCP 
 words the story's fact is written with (`expect`); what state the mention was in after Sleep is read from the bank, never
 assumed.
 
-    api/.venv/bin/python -m benchmarks.consolidation.findability build --out ~/cicada-bench/fable/askname/bank1
-    api/.venv/bin/python -m benchmarks.consolidation.findability ask --out ~/cicada-bench/fable/askname/bank1 --tag before
-    api/.venv/bin/python -m benchmarks.consolidation.findability table --out ~/cicada-bench/fable/askname/bank1 --tag before
+    api/.venv/bin/python -m benchmarks.consolidation.findability build --out ~/code/cicada-work/bench/fable/askname/bank1
+    api/.venv/bin/python -m benchmarks.consolidation.findability ask --out ~/code/cicada-work/bench/fable/askname/bank1 --tag before
+    api/.venv/bin/python -m benchmarks.consolidation.findability table --out ~/code/cicada-work/bench/fable/askname/bank1 --tag before
 
 `--tools recall` asks only the tool that spends no model call. `ask --only p1,p2` limits the stories.
 """

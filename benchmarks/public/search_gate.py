@@ -1,7 +1,7 @@
 """A small classifier as a search gate: does this turn need the person's memory at all? (owner, 2026-12-04, measured
 as an option, never a default). No plan call: the search model Cicada already ships, and a logistic regression.
 
-    api/.venv/bin/python -m benchmarks.public.search_gate --cache ~/cicada-bench-public
+    api/.venv/bin/python -m benchmarks.public.search_gate --cache ~/code/cicada-work/bench-public
 
 **Data.** Turns that need memory: LongMemEval questions (first person, "what did I …"); the 100 the LongMemEval_S runs
 score are held out for the test, the other 400 train. LoCoMo's 200 (third person, about two speakers) are a transfer
