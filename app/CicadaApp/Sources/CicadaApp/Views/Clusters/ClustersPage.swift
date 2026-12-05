@@ -6,6 +6,8 @@ import SwiftUI
 /// third column. It replaced `TopicsView` — a pushed detail page, three filters and a
 /// type rail that repeated its own rows (P2/P4, DR-38).
 struct ClustersPage: View {
+    /// G260 S4 — the Graph page's view switch, in place of the page's name (Clusters is one of the Graph page's views).
+    var viewSwitch: AnyView? = nil
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(AppRouter.self) private var router
     @Environment(Store.self) private var store
@@ -99,7 +101,8 @@ struct ClustersPage: View {
         ProgressiveColumns(panel: "clusters", hasDetail: open != nil, hasTrailing: provenance.isPresented,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: ClustersModel.eyebrow(groups: groups, tab: tab, matches: found, openId: columns.openId),
-                       horizontalPadding: open == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL) {
+                       horizontalPadding: open == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL,
+                       lead: viewSwitch) {
                 HStack(spacing: CicadaTheme.spacingXS) {
                     AdaptiveTextTabs(tabs: ClustersModel.tabs(groups).map { TextTab(id: $0.id.map(ClustersTab.type),
                                                                                        label: $0.label, count: $0.count) }

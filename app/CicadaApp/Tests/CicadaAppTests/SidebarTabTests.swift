@@ -62,17 +62,19 @@ final class SidebarTabTests: XCTestCase {
     func testHiddenPagesLeaveTheRailAndNoDigitMoves() {
         XCTAssertTrue(PageSwitches.projectsPage, "ruling 45 (2026-10-27): back on with the redesign")
         // Chats is hidden (owner 2026-12-03, `PageSwitches.chatsPage`); its switch brings it back last, digitless.
+        // G260 S4: Clusters is a view of the Graph page, off the rail; ⌘3 still opens it.
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false),
-                       [.home, .graph, .clusters, .skills, .sleep, .sources, .agents])
+                       [.home, .graph, .skills, .sleep, .sources, .agents])
         XCTAssertEqual(AppTab.shown(tracesPage: true).suffix(2), [.agents, .traces])
         XCTAssertEqual(AppTab.shown(tracesPage: true, chatsPage: true).suffix(2), [.traces, .chats])
         XCTAssertEqual(AppTab.shown(tracesPage: false),
-                       [.home, .graph, .clusters, .skills, .sleep, .sources, .projects, .agents],
+                       [.home, .graph, .skills, .sleep, .sources, .projects, .agents],
                        "the switch brings Projects back where it was")
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false).map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘7", "⌘9"])
+                       ["⌘1", "⌘2", "⌘4", "⌘5", "⌘7", "⌘9"])
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false, chatsPage: true).map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘7", "⌘9", ""])
+                       ["⌘1", "⌘2", "⌘4", "⌘5", "⌘7", "⌘9", ""])
+        XCTAssertEqual(RailItem.shortcut(for: .clusters), "⌘3", "no digit moves (DR-22)")
     }
 
     /// Every door to a hidden page lands where its content is now: a stored "Projects" selection, a ⌘K row, a hand-off.

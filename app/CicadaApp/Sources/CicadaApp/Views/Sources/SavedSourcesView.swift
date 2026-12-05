@@ -194,6 +194,8 @@ struct SavedGridColumn: View {
     let openSource: (SavedSourceRow) -> Void
 
     @Environment(SavedItemsModel.self) private var model
+    @Environment(GraphViewModel.self) private var graphVM: GraphViewModel?
+    @Environment(AppRouter.self) private var router: AppRouter?
 
     var body: some View {
         let page = model.shown
@@ -235,31 +237,18 @@ struct SavedGridColumn: View {
                     openSource(source)
                 }
             }
+            // G260 S4 — the same filter on Graph › Map (the filter is one, so it travels as it is).
+            if let graphVM {
+                TextButton(title: Copy.GraphViews.seeOnMap, help: Copy.GraphViews.seeOnMapHelp, inline: true) {
+                    GraphPageNav.seeOnMap(model.selected, router: router, graphVM: graphVM, saved: model)
+                }
+            }
             orderMenu
         }
         .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
     }
 
-    private var orderMenu: some View {
-        Menu {
-            ForEach(SavedFilter.Order.allCases, id: \.self) { order in
-                Button {
-                    Instant.run { model.filter.order = order }
-                } label: {
-                    if model.filter.order == order { Label(order.title, systemImage: "checkmark") } else { Text(order.title) }
-                }
-            }
-        } label: {
-            Text(model.filter.order.title)
-                .font(CicadaTheme.metaMediumFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(Copy.Saved.orderHelp)
-        .accessibilityLabel(Copy.Saved.orderLabel)
-        .accessibilityValue(model.filter.order.title)
-    }
+    private var orderMenu: some View { SavedOrderMenu(model: model) }
 
     /// The source's streams and folders as tabs with counts, All first (DR-45); past the width, a menu holds the rest.
     private func chips(_ page: SavedItemsPage, sourceCount: Int?) -> some View {
@@ -398,5 +387,31 @@ struct SavedTile: View {
                 shape.strokeBorder(selected ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
                                    lineWidth: selected ? 2 : 1)
             }
+    }
+}
+
+/// The saves' order (Newest, Oldest, By look): one filter, so Sources › Saved, Graph › Map and Graph › Grid share it.
+struct SavedOrderMenu: View {
+    let model: SavedItemsModel
+
+    var body: some View {
+        Menu {
+            ForEach(SavedFilter.Order.allCases, id: \.self) { order in
+                Button {
+                    Instant.run { model.filter.order = order }
+                } label: {
+                    if model.filter.order == order { Label(order.title, systemImage: "checkmark") } else { Text(order.title) }
+                }
+            }
+        } label: {
+            Text(model.filter.order.title)
+                .font(CicadaTheme.metaMediumFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Copy.Saved.orderHelp)
+        .accessibilityLabel(Copy.Saved.orderLabel)
+        .accessibilityValue(model.filter.order.title)
     }
 }

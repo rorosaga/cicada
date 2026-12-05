@@ -52,6 +52,8 @@ struct NavRail: View {
             Spacer(minLength: CicadaTheme.spacingLG)
             foot
         }
+        // G260 S4 — Clusters is a view of the Graph page now and draws no cell; its ⌘3 stays (DR-22).
+        .background { clustersKey }
         .padding(.top, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.scaled(ShellMetrics.railInset))
         .padding(.bottom, CicadaTheme.spacingMD)
@@ -81,11 +83,10 @@ struct NavRail: View {
         let busy = tab == .sleep && isSleeping
         let selected = selectedTab.railCell == tab
         Button {
-            // Sources v3 — the page already showing: tell it, so it can return to its root (a tab bar's re-tap).
-            if RailReselect.isReselect(current: selectedTab, tapped: tab) {
-                router?.reselect(tab, byKey: NSEvent.modifierFlags.contains(.command))
-            }
-            switchTo(tab)
+            // G260 S4 — Graph's cell opens the Graph page on the view last shown (Clusters included); on the page
+            // already, it is a reselect of the view showing.
+            open(tab == .graph ? GraphPageMemory.railTarget(current: selectedTab, remembered: GraphPageMemory.stored())
+                               : tab)
             // ⌘ map A — the key and the click share this action; only the key holds ⌘ while it runs.
             if FeedMovedHint.shouldShow(tab: tab, commandHeld: NSEvent.modifierFlags.contains(.command),
                                         alreadyShown: feedMovedHintShown) {
@@ -109,6 +110,25 @@ struct NavRail: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// What a cell (and its ⌘ key) runs for `tab`.
+    private func open(_ tab: AppTab) {
+        // Sources v3 — the page already showing: tell it, so it can return to its root (a tab bar's re-tap).
+        if RailReselect.isReselect(current: selectedTab, tapped: tab) {
+            router?.reselect(tab, byKey: NSEvent.modifierFlags.contains(.command))
+        }
+        switchTo(tab)
+    }
+
+    /// ⌘3 for Graph › Clusters, with no cell of its own: the same action a cell runs.
+    private var clustersKey: some View {
+        Button { open(.clusters) } label: { EmptyView() }
+            .buttonStyle(.plain)
+            .keyboardShortcut(RailItem.key(for: .clusters).map { KeyboardShortcut($0, modifiers: .command) })
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
     }
 
     /// The gear alone (owner 2026-10-26: the light/dark toggle left the side panel for Settings → General → Appearance,

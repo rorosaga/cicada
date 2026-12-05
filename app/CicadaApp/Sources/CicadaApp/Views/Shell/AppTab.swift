@@ -131,11 +131,21 @@ extension AppTab {
     /// full grouped list is a Home sub-view ("All N questions", Esc back). The page stays a destination — ⌘K, the menu
     /// bar, a notification and Home's own links still land on it — but it draws no cell, and ⌘6 is left unused (DR-22:
     /// no other digit moves).
-    var onRail: Bool { self != .recentlyDeleted && (self != .inbox || PageSwitches.inboxOnRail) }
+    ///
+    /// G260 S4 (owner 2026-12-05: "the clusters and graph page can be merged") — Clusters is a view of the Graph page
+    /// now (Graph | Clusters | Map | Grid): it draws no cell, reads as the Graph cell, and keeps ⌘3 (`RailItem`), so no
+    /// digit moves (DR-22) and a hand on ⌘3 still lands there.
+    var onRail: Bool {
+        self != .recentlyDeleted && self != .clusters && (self != .inbox || PageSwitches.inboxOnRail)
+    }
 
-    /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell.
+    /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell; Clusters is
+    /// a view of the Graph page, so Graph's.
     /// Recently Deleted keeps its own, at the foot.
-    var railCell: AppTab { onRail || self == .recentlyDeleted ? self : .home }
+    var railCell: AppTab {
+        if self == .clusters { return .graph }   // G260 S4: a view of the Graph page
+        return onRail || self == .recentlyDeleted ? self : .home
+    }
 
     /// Where a selection of this page lands: itself, or — for a hidden page — the page that holds its content now
     /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is; Chats → Home, since

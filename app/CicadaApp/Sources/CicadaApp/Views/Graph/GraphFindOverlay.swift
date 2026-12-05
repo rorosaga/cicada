@@ -12,7 +12,10 @@ struct GraphFindOverlay: View {
     let close: () -> Void
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(AppRouter.self) private var router
-    @State private var query = ""
+    /// G260 S4 — the words live on the view model so they travel to Map and Grid's find and back (`GraphPageNav`); a
+    /// closed find forgets them, as before.
+    private var query: String { graphVM.findText }
+    private var queryBinding: Binding<String> { Binding(get: { graphVM.findText }, set: { graphVM.findText = $0 }) }
     @State private var highlighted = 0
     @State private var hovered: String?
 
@@ -26,7 +29,7 @@ struct GraphFindOverlay: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: CicadaTheme.spacingXS) {
-                CicadaSearchField(text: $query, prompt: Copy.Graph.findOnCanvas, findEnabled: isActive, autofocus: true,
+                CicadaSearchField(text: queryBinding, prompt: Copy.Graph.findOnCanvas, findEnabled: isActive, autofocus: true,
                                   onSubmit: submit, onMove: move, onEscape: escape)
                 IconButton(systemName: "xmark", help: Copy.Graph.closeFind, action: close)
             }
@@ -40,6 +43,7 @@ struct GraphFindOverlay: View {
             rank()
         }
         .onChange(of: graphVM.nodes.count) { _, _ in rank() }
+        .onDisappear { graphVM.findText = "" }
     }
 
     private var results: some View {
@@ -105,7 +109,7 @@ struct GraphFindOverlay: View {
 
     private func escape() {
         switch GraphFind.escape(textIsEmpty: query.isEmpty) {
-        case .clear: query = ""
+        case .clear: graphVM.findText = ""
         case .close: Instant.run { close() }
         }
     }
@@ -115,7 +119,7 @@ struct GraphFindOverlay: View {
         let list = hits
         guard list.indices.contains(index) else { return }
         graphVM.revealEntity(id: list[index].node.id)
-        query = ""
+        graphVM.findText = ""
         highlighted = 0
         close()
     }

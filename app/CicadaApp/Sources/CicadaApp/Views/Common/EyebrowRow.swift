@@ -26,6 +26,9 @@ struct EyebrowRow<Trailing: View>: View {
     /// The title alone, with none of the row's own paddings or minimum height (its first line's top is the block's top): a page that sets it inside a block it lays out (Sleep's
     /// corner, ROR-118) owns the edges.
     var bare = false
+    /// G260 S4 — drawn in place of the page's name: the Graph page's view switch, whose active tab already names the
+    /// view (DR-38), so the eyebrow's counts follow it.
+    var lead: AnyView? = nil
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
@@ -33,10 +36,14 @@ struct EyebrowRow<Trailing: View>: View {
             // ROR-118 — the page's name leads in `pageNameFont` / `textPrimary`; what follows " · " (its counts, a
             // status) stays `metaFont` / `textTertiary` beside it, so the metadata sits next to what it describes.
             let parts = Eyebrow.split(eyebrow)
-            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                Text(parts.name)
-                    .font(CicadaTheme.pageNameFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
+            HStack(alignment: lead == nil ? .firstTextBaseline : .center, spacing: CicadaTheme.spacingSM) {
+                if let lead {
+                    lead
+                } else {
+                    Text(parts.name)
+                        .font(CicadaTheme.pageNameFont)
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                }
                 if let rest = parts.rest {
                     Text(rest)
                         .font(CicadaTheme.metaFont)
@@ -46,7 +53,7 @@ struct EyebrowRow<Trailing: View>: View {
             .monospacedDigit()
             .lineLimit(1)
             .layoutPriority(adaptiveTrailing ? 1 : 0)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: lead == nil ? .combine : .contain)
             .accessibilityAddTraits(.isHeader)
             if adaptiveTrailing {
                 trailing().frame(maxWidth: .infinity, alignment: .trailing)

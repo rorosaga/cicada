@@ -889,6 +889,53 @@ def _space(conn: sqlite3.Connection, memory_path: Path, name: str) -> _Space | N
     return space
 
 
+#: ``{db path: (signature, (stamp, positions))}``: the look order is computed again only when the picture space moved.
+_LOOK_ORDERS: dict[str, tuple[str, tuple[str, dict[str, int]]]] = {}
+
+
+def look_order(memory_path) -> tuple[str, dict[str, int]]:
+    """G260 S4 — "by look": a 1-D order of the saves by their pictures, so like sits next to like on Graph › Map and in
+    any grid ordered that way. Each save with a picture in the index (a site's placeholder does not count) gets a
+    position: its angle on the plane of the pictures' two main directions (the top two principal components of the
+    unit vectors), the way a colour wheel orders hues. Returns ``(stamp, {entity_id: position})``; the stamp moves only
+    when the picture space does (for an ETag), and is ``""`` with no index. Reads only the derived index: nothing
+    embedded, fetched or logged but an exception's class."""
+    memory_path = Path(memory_path)
+    if not _db(memory_path).exists():
+        return "", {}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return "", {}
+    try:
+        space = _space(conn, memory_path, KIND)
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: look order failed ({type(exc).__name__})")
+        return "", {}
+    finally:
+        conn.close()
+    if space is None:
+        return "", {}
+    sig = (_SPACES.get((str(_db(memory_path)), KIND)) or ("",))[0]
+    held = _LOOK_ORDERS.get(str(_db(memory_path)))
+    if held is not None and held[0] == sig:
+        return held[1]
+    keep = [i for i, h in enumerate(space.hashes) if h not in space.placeholder]
+    if len(keep) < 3:
+        out = (sig[:16], {space.ids[i]: n for n, i in enumerate(keep)})
+    else:
+        x = space.x[keep].astype(np.float64)
+        x -= x.mean(axis=0)
+        _, vecs = np.linalg.eigh(x.T @ x)
+        p = x @ vecs[:, -2:]
+        angle = np.arctan2(p[:, 0], p[:, 1])
+        ranked = sorted(range(len(keep)), key=lambda j: (float(angle[j]), space.ids[keep[j]]))
+        out = (sig[:16], {space.ids[keep[j]]: n for n, j in enumerate(ranked)})
+    _LOOK_ORDERS[str(_db(memory_path))] = (sig, out)
+    return out
+
+
 def neighbours(memory_path, entity_id: str, k: int = 8) -> dict:
     """Saves that look like the save ``entity_id``, best first, from every source: ``{"basis", "items": [{"entity_id",
     "score", "thumb"?}]}``.

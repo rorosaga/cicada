@@ -2162,7 +2162,7 @@ async def list_saved_items(
     settings: Settings = Depends(get_settings),
 ):
     """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
-    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest, `q`) that Sources › Saved, and later
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest|look, `q`) that Sources › Saved, and later
     Graph › Map and Grid, share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
     to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
     chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
@@ -2172,10 +2172,13 @@ async def list_saved_items(
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
                                   order=order or "newest", q=q or None)
+    # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
+    look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order) if flt.order == "look" else ""
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
             extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
+                   f"|{look}"
                    f"|{mention_asks.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
         )
@@ -2183,6 +2186,44 @@ async def list_saved_items(
             return early
         try:
             return await run_in_threadpool(saved_items.read, memory_path, flt, offset=offset, limit=limit)
+        except saved_items.UnknownFilter:
+            raise HTTPException(status_code=404, detail="Unknown source, stream or order")
+
+
+@router.get("/saved/map")
+async def list_saved_map(
+    request: Request,
+    response: Response,
+    source: str | None = Query(None, max_length=120),
+    stream: str | None = Query(None, max_length=120),
+    folder: str | None = Query(None, max_length=200),
+    order: str = Query("newest", max_length=20),
+    q: str | None = Query(None, max_length=channel_items.Q_MAX),
+    settings: Settings = Depends(get_settings),
+):
+    """G260 S4 (owner 2026-12-05: one Graph page, Graph | Clusters | Map | Grid) — every save under the same filter as
+    `GET /saved/items`, at once and compact, for Graph › Map's canvas and Graph › Grid's sections: each row's id, title,
+    source, day and stored picture path (`saved_items.map_rows`), never a body or a provider URL. One answer, not pages:
+    the canvas lays out the whole set. An unknown source, stream or order answers 404.
+
+    Read-only and engine-free; NOT a Store domain: the app keeps the answer in memory and revalidates it with this ETag,
+    which rides the same components and inputs as `/saved/items` plus the filter (the find rides only the digest)."""
+    memory_path = settings.memory_path
+    flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
+                                  order=order or "newest", q=q or None)
+    # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
+    look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order) if flt.order == "look" else ""
+    with sync_ticker.request_scans(memory_path):
+        etag = await sync_service.etag_for_async(
+            memory_path, "sources", "episodes", "entities",
+            extra=(f"{saved_items.SHAPE}|map|{channel_items.SHAPE}|{flt.key()}|{look}"
+                   f"|{mention_asks.stamp(memory_path)}"
+                   + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
+        )
+        if (early := sync_service.conditional(request, response, etag)) is not None:
+            return early
+        try:
+            return await run_in_threadpool(saved_items.map_rows, memory_path, flt)
         except saved_items.UnknownFilter:
             raise HTTPException(status_code=404, detail="Unknown source, stream or order")
 

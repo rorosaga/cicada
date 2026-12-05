@@ -148,3 +148,77 @@ def test_route_answers_304s_and_moves_with_the_filter(client):
 def test_route_404s_an_unknown_filter(client):
     assert client.get("/saved/items", params={"source": "nope"}).status_code == 404
     assert client.get("/saved/items", params={"order": "sideways"}).status_code == 404
+
+
+# --------------------------------------------------------------------------- G260 S4: Graph › Map and Grid
+
+
+def test_map_holds_the_same_set_as_the_grid_compact(bank):
+    for flt in (SavedFilter(), SavedFilter(source="instagram"), SavedFilter(source="instagram", folder="kitchen"),
+                SavedFilter(q="poster"), SavedFilter(order="oldest")):
+        grid = saved_items.read(bank, flt, limit=200)
+        out = saved_items.map_rows(bank, flt)
+        assert _ids(out) == _ids(grid)
+        assert out["total"] == grid["total"] and out["all"] == grid["all"] and out["sources"] == grid["sources"]
+    row = {r["id"]: r for r in saved_items.map_rows(bank, SavedFilter())["items"]}["x-thread"]
+    assert set(row) <= {"id", "title", "source", "day", "picture"}
+    assert row["source"] == "x" and row["title"] == "A thread on type"
+    assert row["picture"].startswith("/entities/x-thread/preview?v=")
+    assert "picture" not in {r["id"]: r for r in saved_items.map_rows(bank, SavedFilter())["items"]}["bm-one"]
+
+
+def test_map_never_carries_a_body_or_a_provider_url(bank):
+    text = json.dumps(saved_items.map_rows(bank, SavedFilter()))
+    assert "NEVER TRAVEL" not in text and "https://" not in text
+
+
+def test_map_refuses_an_unknown_filter(bank):
+    with pytest.raises(saved_items.UnknownFilter):
+        saved_items.map_rows(bank, SavedFilter(source="no-such-source"))
+
+
+def test_map_route_answers_304s_and_404s(client):
+    first = client.get("/saved/map")
+    assert first.status_code == 200 and len(first.json()["items"]) == 6
+    assert client.get("/saved/map", headers={"If-None-Match": first.headers["etag"]}).status_code == 304
+    assert client.get("/saved/map", params={"source": "instagram"}).headers["etag"] != first.headers["etag"]
+    assert client.get("/saved/map", headers={"If-None-Match": client.get("/saved/items").headers["etag"]}).status_code == 200
+    assert client.get("/saved/map", params={"source": "nope"}).status_code == 404
+
+
+def test_by_look_puts_like_next_to_like_then_the_rest_newest(bank, monkeypatch):
+    from api.services import image_index
+
+    monkeypatch.setattr(image_index, "look_order", lambda memory_path: ("s1", {"bm-one": 0, "ig-shelf": 1, "x-thread": 2}))
+    out = saved_items.read(bank, SavedFilter(order="look"))
+    assert _ids(out) == ["bm-one", "ig-shelf", "x-thread", "ig-calm", "ig-riso", "link-one"]
+    assert _ids(saved_items.map_rows(bank, SavedFilter(order="look"))) == _ids(out)
+    assert saved_items.order_stamp(bank, "look") == "s1" and saved_items.order_stamp(bank, "newest") == ""
+
+
+def test_look_order_is_an_angle_on_the_pictures_main_plane(tmp_path, monkeypatch):
+    import numpy as np
+    from api.services import image_index
+
+    angles = [0.1, 2.0, 0.2, 2.1, -1.5, -1.4]
+    x = np.array([[np.cos(a), np.sin(a), 0.01 * i] for i, a in enumerate(angles)], dtype=np.float32)
+    x /= np.linalg.norm(x, axis=1, keepdims=True)
+    ids = [f"s{i}" for i in range(len(angles))]
+    space = image_index._Space(ids, [f"h{i}" for i in ids], [""] * 6, x, x.mean(axis=0), {e: i for i, e in enumerate(ids)})
+    (tmp_path / "index").mkdir()
+    monkeypatch.setattr(image_index, "_db", lambda memory_path: tmp_path / "index" / "x.db")
+    (tmp_path / "index" / "x.db").write_bytes(b"")
+
+    class Conn:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(image_index, "_connect", lambda memory_path: Conn())
+    monkeypatch.setattr(image_index, "_space", lambda conn, memory_path, name: space)
+    image_index._LOOK_ORDERS.clear()
+    stamp, place = image_index.look_order(tmp_path)
+    order = sorted(place, key=place.get)
+    # Pictures at nearby angles sit together, whichever end of the wheel the order starts from.
+    pos = {e: order.index(e) for e in ids}
+    for a, b in (("s0", "s2"), ("s1", "s3"), ("s4", "s5")):
+        assert abs(pos[a] - pos[b]) == 1
