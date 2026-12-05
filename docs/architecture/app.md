@@ -451,7 +451,7 @@ Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` o
 full grouped list is Home's sub-view — `AppTab.inbox` stays a destination (⌘K, the menu bar, a notification, Home's
 *All N questions*) but draws no cell (`AppTab.onRail`), Home's cell reads as selected while it shows (`railCell`), its
 eyebrow is the path back ("Home · All questions") and Esc with nothing open returns to Home; ⌘6 is left unused and no
-other digit moved (DR-22). The pending count is Home's badge now. Looks
+other digit moved (DR-22). The pending count is Home's badge now (Sleep's questions only since 2026-12-05, `InboxViewModel.badgeCount`: an agent's decision is not counted). Looks
 (⌘9 from 2026-10-14) went on 2026-10-20 — its looks live on their pages' cards — and a stored "Looks" selection restores
 to Clusters; Agents took the free ⌘9 on 2026-10-22 (ruling 36 D6). The Feed
 retired into Sleep on 2026-10-16 and Skills took its cell, so ⌘4 opens Skills and no other shortcut moved (⌘ map A);
@@ -793,7 +793,7 @@ click away, so no two rows repeat each other's copy. Drawn from the Store's disk
 Last read (the status line's last segment, above) is the newest Sleep commit: its pictures are `EntityPicture` at 22 pt, one size side by side — each number once, never a Consolidate. The
 Home (`HomeWalkthroughLayer`), with waits above them leading with "Check your email for the … link". Today is one row to
 Sources (captured today, UTC, with the three busiest origins' marks, names and counts) plus the waiting count as a row
-to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks (an agent's decision is never one of them: owner 2026-12-05, ruling 92 amended, it lives in the Inbox and on Chats): **Catch me
+to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks (an agent's decision is never one of them: owner 2026-12-05, ruling 92 amended, it lives in the Inbox and on Chats, and Home's rail badge counts Sleep's questions only, `InboxViewModel.badgeCount`): **Catch me
 up** on its own (`CatchupBlock`, `07-home-b`'s separation — the chat glyph, "N questions about M pages, the ones you use
 most first · or say "catch me up" to your agent", *Start* a `NeutralButton`), then *Pages with a question*, one row per
 page (at most four, the server's order, `orderIndex`), each leading with the page's picture (`EntityPicture`: face, logo

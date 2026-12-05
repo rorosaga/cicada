@@ -43,6 +43,10 @@ final class InboxViewModel {
     /// Sidebar / menu-bar badge — number of pending items.
     var pendingCount: Int { items.count }
 
+    /// The Home icon's badge (owner 2026-12-05, G253): Sleep's questions only, the ones Home draws. An agent's decision,
+    /// request or other top card is listed in the Inbox and on Chats and keeps its own count there, never here.
+    var badgeCount: Int { questions.count }
+
     /// R-DI19 — the page's selection, kept across page switches, reset by a bank switch.
     var columns = InboxColumns()
 

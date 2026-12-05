@@ -4519,9 +4519,11 @@ A whole row moves to DONE only after its remaining implementation and required a
    **Amendment, owner 2026-12-05 (Home only; G253):** "i would remove this from home." An agent's decision (what
    `cicada_ask_decision`, `POST /decisions` and a team's decision bridge create, from any agent) is no longer drawn on Home,
    on the Mac or the phone. Home keeps Sleep's own questions (*Needs you*) and the status line. Nothing else changes:
-   the decision is still the one inbox kind, listed in the Inbox and on the Chats page, counted on the sidebar badge,
-   answerable from any door, and it still expires (e); the decisions API and its fields are untouched. The phone app
-   has no inbox or decision surface, so it needed no change.
+   the decision is still the one inbox kind, listed in the Inbox and on the Chats page, answerable from any door, and it
+   still expires (e); the decisions API and its fields are untouched. **The sidebar badge too (main, 5 Dec, on the
+   owner's standing rule; `InboxViewModel.badgeCount`):** the Home icon's badge counts only Sleep's questions, what Home
+   draws; an agent's decision no longer counts there (the one line in (a)-(h) saying "the badge counts only decisions"
+   is superseded). The phone app has no inbox or decision surface, so it needed no change.
    **Revisit when:** decisions pile up past a handful at once, or an agent asks one the person calls noise.
 
 93. **A memory another AI app gives when prompted is that app's contribution, weighed like a memory export entry
