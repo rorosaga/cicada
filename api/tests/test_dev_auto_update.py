@@ -49,6 +49,7 @@ class Rig:
         self.holders: list[str] | None = None   # "pid:port" listeners the port tools see; None = the backend pid on the asked port
         self.port_tool = "lsof"           # lsof | ss | none (both absent: exit 127) | blind (ss shows no process column)
         self.print_ok_first = ""          # launchctl print succeeds only this many times per run ("" = always)
+        self.heavy_lock = tmp / "locks" / "heavy.lock"   # its parent folder exists only in the tests that want the gate
         self.bin.mkdir()
         self.home.mkdir()
         self.calls.write_text("")
@@ -174,6 +175,7 @@ class Rig:
                "HTTP_ERROR_BODY": self.http_error_body,
                "UNIT_LOADED": "1" if self.unit_loaded else "", "UNIT_PORT": "49177",
                "UNIT_HOME": str(self.home), "FAKE_NOW": str(self.now), "BACKEND_PID": self.backend_pid,
+               "CICADA_HEAVY_LOCK": str(self.heavy_lock),   # never the team's real lock
                "NODE_RUNNING": "", "GO_FAILS": "", "PORT_TOOL": self.port_tool, "PRINT_OK_FIRST": self.print_ok_first,
                "PORT_HOLDERS": " ".join(self.holders if self.holders is not None
                                         else ([f"{self.backend_pid}:49177"] if self.backend_pid else [])),
@@ -520,6 +522,79 @@ def test_linux_builds_the_node_and_restarts_the_unit_when_it_ran(linux):
     assert linux.run(NODE_RUNNING="1").returncode == 0
     assert "go build" in linux.called() and os.access(_node(linux), os.X_OK)
     assert "systemctl --user restart" in linux.called()
+
+
+# --- the team's heavy lock around the app build (2026-12-05) ------------------------------------------------------
+
+
+def test_without_the_lock_folder_the_app_builds_as_before(rig):
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "install_app" in rig.called()
+    assert not rig.heavy_lock.parent.exists()
+
+
+def test_the_app_build_holds_the_lock_and_frees_it_after(rig):
+    rig.heavy_lock.parent.mkdir()
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "install_app" in rig.called()
+    assert not rig.heavy_lock.exists()
+
+
+def test_the_lock_is_held_by_auto_update_while_the_app_builds(rig):
+    rig.heavy_lock.parent.mkdir()
+    _stub(rig.repo / "app/CicadaApp/install_app.sh",
+          'echo "install_app" >> "$CALLS"\necho "held: $(cat "$CICADA_HEAVY_LOCK/owner" 2>/dev/null)" >> "$CALLS"\n')
+    _git(rig.repo, "add", "-A")
+    _git(rig.repo, "commit", "-qm", "stub")
+    _git(rig.repo, "push", "-q", "origin", "dev")
+    (rig.repo / "logs/.auto-update-installed").write_text(_git(rig.repo, "rev-parse", "HEAD") + "\n")
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "held: auto-update " in rig.called()
+    assert not rig.heavy_lock.exists()
+
+
+def test_a_held_lock_defers_the_whole_update_to_the_next_tick(rig):
+    rig.heavy_lock.mkdir(parents=True)
+    (rig.heavy_lock / "owner").write_text(f"some_worker {os.getpid()}\n")   # a live holder
+    new = rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "deferred: the heavy lock is held (some_worker" in rig.log()
+    assert "install_app" not in rig.called() and "kickstart" not in rig.called()
+    assert rig.stamp() == rig.base            # the same update is tried again
+    assert (rig.heavy_lock / "owner").read_text().startswith("some_worker")   # not ours to remove
+    (rig.heavy_lock / "owner").unlink()
+    rig.heavy_lock.rmdir()
+    assert rig.run().returncode == 0          # next tick, free: it goes through
+    assert "install_app" in rig.called() and rig.stamp() == new
+
+
+def test_a_lock_whose_holder_is_gone_is_cleared(rig):
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    rig.heavy_lock.mkdir(parents=True)
+    (rig.heavy_lock / "owner").write_text(f"dead_worker {gone.pid}\n")
+    new = rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "install_app" in rig.called() and rig.stamp() == new
+    assert not rig.heavy_lock.exists()
+
+
+def test_a_held_lock_does_not_hold_a_change_that_builds_no_app(rig):
+    rig.heavy_lock.mkdir(parents=True)
+    (rig.heavy_lock / "owner").write_text(f"some_worker {os.getpid()}\n")
+    new = rig.push_change("mcp/server.py")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "kickstart -k" in rig.called() and rig.stamp() == new
+    assert "heavy lock" not in rig.log()
 
 
 # --- Linux (a headless server, G181): the systemd user unit, no app -----------------------------------------------

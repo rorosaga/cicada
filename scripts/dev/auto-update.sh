@@ -18,6 +18,12 @@
 # step, and restarts the backend when the node was running so it starts the new program. No Go is a log line, never
 # a failure; a failed build keeps the program already there.
 #
+# The app build takes the team's machine-wide heavy lock (`bin/heavy`: a directory made with mkdir, owner file
+# "<name> <pid>") when its parent folder exists, so an Xcode build never stacks on a worker's (2026-12-05: it did, and
+# the Mac overloaded). A held lock defers the whole update to the next tick (logged, nothing past the fast-forward done,
+# the stamp kept); a lock whose holder is gone is cleared. A Mac without that folder is unaffected.
+# CICADA_HEAVY_LOCK names another lock path.
+#
 # It never touches work in progress: it does nothing unless this checkout is ON
 # `dev`, has no tracked changes, and can fast-forward. Untracked files are fine.
 # It also waits out Sleep, but only what is in flight: while the backend reports a
@@ -415,6 +421,28 @@ known=1
 { [ -n "$installed" ] && git cat-file -e "$installed^{commit}" 2>/dev/null; } || known=0
 moved() { [ "$known" = 0 ] || ! git diff --quiet "$installed" "$target" -- "$@"; }
 
+# The team's heavy lock, for the app build only (see the header). 0 held by us (or no such lock here), 1 someone holds it.
+HEAVY_LOCK="${CICADA_HEAVY_LOCK:-$HOME/code/cicada-work/bench/locks/heavy.lock}"
+HEAVY_HELD=0
+take_heavy_lock() {
+  [ -d "$(dirname "$HEAVY_LOCK")" ] || return 0
+  local holder pid
+  mkdir "$HEAVY_LOCK" 2>/dev/null || {
+    holder="$(cat "$HEAVY_LOCK/owner" 2>/dev/null)"; pid="${holder##* }"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then   # its holder is gone: stale, as bin/heavy reads it
+      rm -rf "$HEAVY_LOCK"
+      mkdir "$HEAVY_LOCK" 2>/dev/null || { log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"; return 1; }
+    else
+      log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"
+      return 1
+    fi
+  }
+  echo "auto-update $$" > "$HEAVY_LOCK/owner"
+  HEAVY_HELD=1
+  trap 'rmdir "$LOCK"; rm -rf "$HEAVY_LOCK"' EXIT
+  return 0
+}
+
 # The tailnet node, built from the pulled commit. Sets tailnet_restart=1 when a running node needs the backend
 # restarted (the node is its child) to pick up the new program. Never fails the tick.
 tailnet_restart=0
@@ -472,6 +500,10 @@ if [ "$OS_NAME" = "Linux" ]; then
   log "no app on Linux; installed stamp moved to ${target:0:7}"
   exit 0
 fi
+
+# An app change is a full Xcode build: take the team's heavy lock first, or leave everything for the next tick
+# (the checkout is already fast-forwarded and the stamp unmoved, so the same update is tried again, whole).
+if moved app && ! take_heavy_lock; then exit 0; fi
 
 if moved api/pyproject.toml api/uv.lock; then
   log "python deps may have changed: uv sync"

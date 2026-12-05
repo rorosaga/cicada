@@ -101,6 +101,17 @@ fast-forward, dependency sync, app build) run as for any update, and a backend t
 only after another full stretch. A `running` answer is never interrupted however long the run is. A run the restart cut
 comes back paused (reason `restart`) by the backend's own recovery.
 
+## The app build takes the team's heavy lock
+
+`auto-update.sh` ran `install_app.sh` (a full Xcode build) on every app change, outside the lock the agent team's Xcode
+builds and full suites share (`~/code/cicada-work/bench/bin/heavy`), and on 2026-12-05 it stacked on workers' builds and
+overloaded the Mac. Now, when `app/` moved and the lock's parent folder (`~/code/cicada-work/bench/locks`, or the folder of
+`CICADA_HEAVY_LOCK`) exists, the update takes the lock the way `heavy` does (`mkdir`, an owner file `auto-update <pid>`),
+holds it through the whole update and frees it on exit. A lock held by a live process defers the update to the next tick
+with one log line (`deferred: the heavy lock is held (...)`): the checkout is already fast-forwarded, the installed stamp
+is kept and nothing else ran, so the same update is tried again whole. A lock whose holder is gone is cleared. Without
+that folder, or for a change that builds no app, nothing changes.
+
 ## The auto-updater builds the tailnet node (G132, ruling 51g)
 
 `scripts/release/build-backend.sh` puts `cicada-tailnet` in a release's backend, and `make tailnet` builds it by hand, but a
