@@ -82,7 +82,15 @@ def key_missing(settings) -> bool:
         return True   # an UNRESOLVED Auto: a call from it would fall to the API model, never chosen (2026-10-19)
     if mode != "byok":
         return False
-    return not secrets.has_secret(key_env(getattr(settings, "litellm_model", "") or ""))
+    model = getattr(settings, "litellm_model", "") or ""
+    from api.services import anthropic_models
+
+    if anthropic_models.is_claude(model):
+        # The Anthropic API engine reads the credential the person chose: their key, or their sign-in (2026-12-05).
+        from api.services import anthropic_credential
+
+        return not anthropic_credential.usable()
+    return not secrets.has_secret(key_env(model))
 
 
 async def scheduled_problem(settings, registry=None) -> Problem | None:

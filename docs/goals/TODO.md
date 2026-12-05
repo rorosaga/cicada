@@ -20,6 +20,18 @@
 
 ## Current state and evidence
 
+- **2026-12-05 — the Anthropic API on the person's own sign-in, and a refused key told as one (G237, rulings 31, 36 D1,
+  63; `ant-signin`).** Owner (relayed): "BUILD keyless Claude sign-in through the 'ant' CLI, which is easier for users."
+  Cause of the night's wrong words: a 401 on the stored key became `EngineUnavailable` carrying the key sentence, and
+  Ask's classifier re-read that sentence for keywords, found none and said `engine_unavailable` ("isn't signed in").
+  Now each credential has its class (`EngineKeyRefused`, `EngineSignInExpired`, `EngineSignedOut`) and Ask its code.
+  The sign-in is a choice the person makes on its own row, never Auto's rung; with it chosen the client is built on the
+  `ant` profile by name, so a stored key never shadows it. Verified: the SDK path at the HTTP layer on a made-up profile
+  (bearer token, oauth beta, renewal refused, renewal unreachable), and the real v2.16.0 release installed into a
+  scratch folder by the app's code. **Not verified:** a live `ant auth login` (the owner's, after merge), and
+  `ant auth status`'s signed-in text from a real sign-in (read from a made-up profile; the parser treats unknown text as
+  not signed in).
+
 - **2026-12-04 — ruling 51g recorded: the person's own tailnet is the default route, joined by a node Cicada embeds
   (G132, amends 51f).** Owner: "i think we should go with tailscale as default". Step 1 (`feat/g132-tailnet-node`):
   `cicada-tailnet` (Go, `tsnet`) serves the backend's API on its HTTPS name and the door's port to the person's own

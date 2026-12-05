@@ -102,6 +102,12 @@ def provider_for_model(model: str | None) -> str:
     return "openai"
 
 
+def _anthropic_choice() -> str:
+    from api.services import anthropic_credential
+
+    return anthropic_credential.choice()
+
+
 class ByokAdapter:
     kind = ConnectionKind.usage
 
@@ -138,6 +144,7 @@ class ByokAdapter:
             key_store=store,
             verified_at=secrets.verified_at(self.env_var) if connected else None,
             terms_note=terms,
+            credential=_anthropic_choice() if self.provider == "anthropic" else None,
         )
 
     def set_key(self, value: str, *, verified_at: str | None = None) -> None:

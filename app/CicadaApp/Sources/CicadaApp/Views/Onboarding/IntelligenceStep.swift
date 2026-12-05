@@ -10,6 +10,7 @@ import SwiftUI
 struct IntelligenceStep: View {
     @Environment(Store.self) private var store
     @Environment(SleepEngineViewModel.self) private var engineVM
+    @Environment(ConnectionsViewModel.self) private var connectionsVM
     @State private var directory = ProviderDirectory.shared
     @State private var showsKeys = false
 
@@ -87,12 +88,21 @@ struct IntelligenceStep: View {
 
     private var inUse: String? {
         guard let response = engineVM.response, response.selected != "auto" else { return nil }
-        return IntelligenceView.connection(forCard: response.selected, provider: response.provider)
+        return IntelligenceView.connection(forCard: response.selected, provider: response.provider,
+                                           anthropicCredential: response.anthropicCredential)
     }
 
     private func use(_ item: ProviderIntelligence) {
-        guard let response = engineVM.response,
-              let write = IntelligenceView.write(using: item, response: response) else { return }
+        guard let response = engineVM.response else { return }
+        let write = IntelligenceView.write(using: item, response: response)
+        if let credential = IntelligenceView.anthropicCredential(using: item) {
+            Task {
+                guard await connectionsVM.setAnthropicCredential(credential) else { return }
+                if let write { await engineVM.apply(write) } else { await engineVM.load() }
+            }
+            return
+        }
+        guard let write else { return }
         Task { await engineVM.apply(write) }
     }
 }

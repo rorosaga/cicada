@@ -2589,6 +2589,11 @@ actor APIClient {
         try await put("/connections/\(id)/prefs", body: ["tier": tier ?? NSNull()])
     }
 
+    /// 2026-12-05 (G237): the Anthropic API engine's credential, `key` or `signin`, on the person's Use.
+    func setCredential(_ id: String, credential: String) async throws -> ConnectionStatus {
+        try await put("/connections/\(id)/prefs", body: ["credential": credential])
+    }
+
     /// G74(a) — already matches `SyncAPI.setUseForSleep`'s signature exactly,
     /// so (like `subscribeFeed` etc. below) it satisfies the protocol from
     /// this declaration directly; no separate conformance forwarder.

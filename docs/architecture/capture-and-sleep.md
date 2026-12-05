@@ -3753,6 +3753,18 @@ caller's "reasoning off" is `output_config.effort` at `agent_low_effort`, sent o
 gives one; output limits count tokens as they are produced, never `max_tokens`), a caller's cap gains 2,048 for thinking, and
 `timeout` is checked as a wall clock while the answer arrives. A refusal (`stop_reason: refusal`) is `EngineRefused`: the
 conversation's own `refused`, never retried; a cut-off or empty answer is `EngineProtocolError`, one retry.
+**Or the person's own sign-in (2026-12-05).** The same engine may run on the person's sign-in through Anthropic's `ant`
+CLI instead of a stored key, when they choose it: the Anthropic sign-in row's *Use* in Settings → Intelligence stores
+`credential: signin` on the key's entry in `connections.json` (`anthropic_credential`; `key` is the default and stored as
+absent). The client is then built on their active `ant` profile, named explicitly (`credentials=CredentialsFile()`), so a
+stored key (which outranks a profile in the SDK's own chain) never shadows it; the SDK reads and renews the token itself
+and Cicada never reads the profile's credentials file. Same fixed host, same seam. Readiness (`engine_readiness
+.key_missing`, `anthropic_models.has_key`) follows the choice: a profile on disk is never used unchosen, and a chosen
+sign-in with none is no engine. Each credential says its own failure: a 401 or 403 on a key is `EngineKeyRefused` (Ask's
+`key_refused`, "the API key was refused"; until this date it read as `engine_unavailable`, "isn't signed in"); a refused
+sign-in, or one whose renewal the token endpoint refuses, is `EngineSignInExpired` (Ask's `signin_expired`, "Your API
+sign-in has expired"); a renewal that never reached the endpoint is the network's. Measured on the pinned SDK 2.1.0: a
+key also goes out as `Authorization: Bearer` (the open check below).
 **Caching.** One breakpoint at the end of the system prompt, TTL 1 hour: the same bytes every call of a stage, and a user
 message that differs every call, so anything marked later would be written and never read. A drain's next batch reaches the
 same prompt past 5 minutes, so the 2× write pays by its second batch. The first call on a prefix goes first and the rest wait

@@ -86,7 +86,7 @@ class Intelligence:
     """One way this provider can run Sleep: a plan the person already pays for, or a key they bring."""
     connection: str
     label: str
-    kind: str            # plan | key | local
+    kind: str            # plan | key | local | signin (a key engine reached through the person's own sign-in)
     note: str | None = None
 
     def wire(self) -> dict:
@@ -120,6 +120,9 @@ UMBRELLAS: tuple[Umbrella, ...] = (
     ), intelligence=(
         Intelligence("claude-plan", "Use my Claude plan", "plan"),
         Intelligence("byok-anthropic", "Anthropic API key", "key"),
+        # 2026-12-05 (G237): the same API on the person's own sign-in, no key stored; a row of its own so the choice
+        # between the two is theirs and visible (a stored key would otherwise shadow the sign-in).
+        Intelligence("anthropic-signin", "Anthropic sign-in", "signin"),
     )),
     Umbrella("openai", "OpenAI", "openai", 1, ways=(
         Way("codex", "Codex", ("stdio", "hooks", "remote"), clients=("codex",), setup=("codex",),

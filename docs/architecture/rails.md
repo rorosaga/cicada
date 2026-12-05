@@ -410,7 +410,9 @@ work, update both.
   **Ruling 47 tier 2 (2026-10-28):** an official API or sanctioned connector the person connected, for ingestion, is not
   scraping; an unofficial client that breaks a service's terms or risks a ban never is (WhatsApp stays local, `network.md`).
 - **Credentials** live in `~/.cicada/secrets.env` (0600), or the keychain where the app holds them (a connection's
-  session too, ruling 47) — never in a bank, a log or the repo.
+  session too, ruling 47) — never in a bank, a log or the repo. A sign-in the person makes with a vendor's own tool
+  (`claude`, `codex`, Anthropic's `ant`) stays in that tool's store: Cicada asks the tool its status and never reads,
+  copies or prints the token (2026-12-05, `capture-and-sleep.md`, "A Claude key").
 - **Headless (G181):** the bank's **home** (a server or any computer; ruling 51 (1), phase 2) is its one writer and binds its API to 127.0.0.1 only; reach from another machine is an
   overlay the person runs (never a public port, never funnel — only the G135 listener may be, by the person, ruling 32, 59), and no installer creates or copies a credential (`headless.md`).
   **One click (2026-10-29, amends G132 (c)):** Settings → Devices may run exactly the shown `tailscale serve --bg

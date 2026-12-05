@@ -25,6 +25,19 @@ class EngineUnavailable(EngineError):
     CLI 200 times is just 200 spawns."""
 
 
+class EngineKeyRefused(EngineUnavailable):
+    """The provider refused the stored API key (a 401 or 403 on a key). Its own class so Ask and Sleep say "the API
+    key was refused" rather than "isn't signed in" (2026-12-05: a key refused overnight read as a sign-out)."""
+
+
+class EngineSignedOut(EngineUnavailable):
+    """The person chose to sign in for the API and this machine holds no sign-in (no profile, or an unreadable one)."""
+
+
+class EngineSignInExpired(EngineUnavailable):
+    """The person's API sign-in was refused or could no longer be renewed: they sign in again."""
+
+
 class EngineTimeout(EngineError):
     """The subprocess exceeded its wall-clock budget (rc 124)."""
 

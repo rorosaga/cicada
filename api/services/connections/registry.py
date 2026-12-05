@@ -19,7 +19,7 @@ from api.config import Settings
 from api.models.schemas import ConnectionStatus
 from api.services import engine_select
 from api.services.auth import cicada_home
-from api.services.connections import base, byok, claude_cli, codex_cli, ollama, openrouter
+from api.services.connections import anthropic_signin, base, byok, claude_cli, codex_cli, ollama, openrouter
 
 PREFS_FILE_NAME = "connections.json"
 STATUS_TTL_SECONDS = 30
@@ -72,6 +72,8 @@ class Registry:
             # R-AG10: OpenRouter's card is the one key card that can also sign in.
             *[openrouter.OpenRouterAdapter() if p.id == "openrouter" else byok.ByokAdapter(p.id)
               for p in byok.PROVIDERS],
+            # 2026-12-05 (G237): the Anthropic API on the person's own `ant` sign-in, no key stored.
+            anthropic_signin.AnthropicSignInAdapter(runner=runner),
             ollama.OllamaAdapter(self._settings, fetch_tags=_ollama_fetch_tags),
         ]
 

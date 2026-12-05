@@ -27,6 +27,12 @@ final class ConnectionsViewModel {
     var awaitingTerminal: String?
     /// Connection id whose browser sign-in is in progress (OpenRouter, R-AG10).
     var awaitingBrowser: String?
+    /// 2026-12-05 (G237): the Anthropic sign-in row's one click while it works, and why it stopped when it failed.
+    var antStep: AntStep?
+    var antProblem: String?
+    enum AntStep: Equatable { case installing, browser }
+    /// Not a poll: it waits on `ant auth login` itself, so leaving the page never cuts a sign-in short.
+    private var antTask: Task<Void, Never>?
 
     /// The device-code or terminal-hand-off poll spawned by `beginLogin`.
     /// `stopPolling()` cancels an in-flight login poll on page exit, instead
@@ -122,6 +128,8 @@ final class ConnectionsViewModel {
             case "device-code":
                 pendingLogin = session
                 loginTask = Task { [weak self] in await self?.pollDeviceLogin(session) }
+            case "ant":
+                signInWithAnt(id)
             case "terminal":
                 awaitingTerminal = id
                 loginTask = Task { [weak self] in await self?.pollUntilConnected(id) }
@@ -180,6 +188,52 @@ final class ConnectionsViewModel {
         }
         awaitingTerminal = nil
         awaitingBrowser = nil
+    }
+
+    /// The Anthropic sign-in row's click: `ant` installed from Anthropic's signed release if missing, then
+    /// `ant auth login` in the person's browser (`AntTool`). A second click starts afresh.
+    func signInWithAnt(_ id: String) {
+        antProblem = nil
+        AntTool.cancel()
+        antTask?.cancel()
+        antTask = Task { [weak self] in await self?.runAntSignIn(id) }
+    }
+
+    private func runAntSignIn(_ id: String) async {
+        do {
+            let binary: URL
+            if let found = AntTool.find() {
+                binary = found
+            } else {
+                antStep = .installing
+                binary = try await AntTool.install()
+            }
+            if Task.isCancelled { return }
+            antStep = .browser
+            try await AntTool.signIn(with: binary)
+        } catch {
+            if Task.isCancelled { return }
+            antProblem = Copy.Intelligence.antProblem(error)
+        }
+        if Task.isCancelled { return }
+        antStep = nil
+        if let latest = try? await APIClient.shared.fetchConnection(id, fresh: true),
+           var current = store.connections.value, let idx = current.firstIndex(where: { $0.id == id }) {
+            current[idx] = latest
+            setConnections(current)
+        }
+    }
+
+    /// 2026-12-05 (G237): which credential the Anthropic API engine uses, on the person's Use.
+    func setAnthropicCredential(_ credential: String) async -> Bool {
+        do {
+            _ = try await APIClient.shared.setCredential("byok-anthropic", credential: credential)
+            await load(fresh: true)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     // MARK: Mutations (§5.4)

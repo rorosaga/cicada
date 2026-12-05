@@ -4712,6 +4712,8 @@ class SleepEngineResponse(CamelModel):
     selected: str = ""
     provider: Optional[str] = None
     providers: list[SleepEngineProvider] = Field(default_factory=list)
+    # 2026-12-05 (G237): the credential the Anthropic API engine uses, the person's choice: `key` or `signin`.
+    anthropic_credential: str = "key"
     # The four roles of a Sleep and what each runs on today (``engine_roles``), in the selector's order.
     roles: list[SleepEngineRole] = Field(default_factory=list)
     # "Leave room in my plan" (Sleep page v5): the line, the choices, whether it applies to
@@ -6966,7 +6968,8 @@ class ConnectionKind(str, Enum):
 
 
 class LoginHint(CamelModel):
-    mode: str  # terminal | device-code | key | oauth (R-AG10: a key card that also signs in) | none
+    mode: str  # terminal | device-code | key | oauth (R-AG10: a key card that also signs in) | ant (the app installs
+    #            Anthropic's `ant` if missing, then runs `command` on the person's click; 2026-12-05) | none
     command: Optional[str] = None
 
 
@@ -7000,6 +7003,9 @@ class ConnectionStatus(CamelModel):
     # G74(a) — the user has picked this connection as the Sleep engine. Only
     # meaningful on `claude-plan`; a machine-global preference, never a probe.
     use_for_sleep: bool = False
+    # 2026-12-05 (G237): on the two Anthropic API rows (`byok-anthropic`, `anthropic-signin`), which credential the
+    # person chose for that engine: `key` (the default) or `signin` (their `ant` sign-in). Absent on every other row.
+    credential: Optional[str] = None
     login: Optional[LoginHint] = None
     # G50/G215 (key cards only): the key's last four characters ("…a1b2" — no route returns a key), where it lives
     # (``file``: secrets.env 0600; ``environment``: a shell export the backend inherited), when its provider last

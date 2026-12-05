@@ -169,6 +169,13 @@ person chooses Cicada → Check for Updates…. The requests carry no cookies, t
 the app before anything is unzipped, and nothing reaches the backend. The tester's install line
 (`scripts/install-release.sh`) is the person's own command and fetches the same two files with `curl`.
 
+**Anthropic's `ant` tool, on the person's Sign in click only (2026-12-05, G237).** When the Anthropic sign-in row's
+Sign in finds no `ant` on this Mac, the app downloads one pinned release zip from
+`github.com/anthropics/anthropic-cli/releases` (`AntTool`: version 2.16.0, the zip's sha256 written in the app and
+checked before anything is unzipped), checks the binary's Developer ID against Anthropic's team (`codesign -R`,
+Q6L2SF6YDW) and places it in `~/.local/bin`; a mismatch installs nothing. It then runs `ant auth login`, which opens the
+person's browser; the backend never downloads it and never starts a browser. A new `ant` version is a code change.
+
 **litellm fetches nothing at import (2026-10-16).** `import litellm` used to request its model price-and-capability
 table from GitHub (5 s timeout, falling back to the copy it ships), on every process start and behind no gate. `api/__init__.py`
 forces `LITELLM_LOCAL_MODEL_COST_MAP=True` before any module can import litellm — the backend, the CLI, the MCP server and the

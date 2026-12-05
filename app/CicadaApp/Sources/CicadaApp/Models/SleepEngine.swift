@@ -216,10 +216,13 @@ struct SleepEngineResponse: Codable, Hashable {
     /// Ruling 36 D1: the day the one-time step kept this person's local model as their choice (Auto no longer reaches
     /// one), while it still is. Settings → Intelligence says so in one line. Absent on an older backend → nil.
     var autoLocalKeptOn: String? = nil
+    /// 2026-12-05 (G237): the credential the Anthropic API engine uses, the person's choice: `key` (and on an older
+    /// backend) or `signin`, their own sign-in. Settings → Intelligence marks the matching row as in use.
+    var anthropicCredential: String = "key"
 
     enum CodingKeys: String, CodingKey {
         case mode, model, disambiguationModel, source, candidates, preview, allowOverage
-        case selected, provider, providers, reserve, spend, runKeepsEngine, autoLocalKeptOn
+        case selected, provider, providers, reserve, spend, runKeepsEngine, autoLocalKeptOn, anthropicCredential
     }
 
     init(
@@ -259,6 +262,7 @@ struct SleepEngineResponse: Codable, Hashable {
         spend = (try? c.decodeIfPresent(SleepSpendStatus.self, forKey: .spend)) ?? nil
         runKeepsEngine = ((try? c.decodeIfPresent(Bool.self, forKey: .runKeepsEngine)) ?? nil) ?? false
         autoLocalKeptOn = (try? c.decodeIfPresent(String.self, forKey: .autoLocalKeptOn)) ?? nil
+        anthropicCredential = ((try? c.decodeIfPresent(String.self, forKey: .anthropicCredential)) ?? nil) ?? "key"
     }
 }
 

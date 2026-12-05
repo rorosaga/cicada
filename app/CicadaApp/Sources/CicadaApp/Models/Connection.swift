@@ -36,11 +36,14 @@ struct ConnectionStatus: Identifiable, Codable, Hashable {
     /// 2026-11-06 — the one line to run when the tool this row needs is not on this Mac (`available` is false):
     /// the backend's `install_hints`, drawn in a copyable box. Absent when the tool is here, or on an older backend.
     var nextCommand: String? = nil
+    /// 2026-12-05 (G237): on the two Anthropic API rows, which credential the person chose for that engine: `key` or
+    /// `signin`. Absent on every other row, and on an older backend.
+    var credential: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, label, kind, available, connected, plan, planLabel, tier, account
         case priceUsdMonth, priceNote, billing, engineRole, detail, how, powers, useForSleep, login
-        case keyHint, keyStore, verifiedAt, termsNote, nextCommand
+        case keyHint, keyStore, verifiedAt, termsNote, nextCommand, credential
     }
 
     /// Memberwise init — declaring `init(from:)` below suppresses the
@@ -106,6 +109,7 @@ struct ConnectionStatus: Identifiable, Codable, Hashable {
         verifiedAt = try? c.decodeIfPresent(String.self, forKey: .verifiedAt)
         termsNote = try? c.decodeIfPresent(String.self, forKey: .termsNote)
         nextCommand = (try? c.decodeIfPresent(String.self, forKey: .nextCommand)) ?? nil
+        credential = (try? c.decodeIfPresent(String.self, forKey: .credential)) ?? nil
     }
 
     /// The tool this row runs through isn't on this Mac and the backend knows the line that puts it there.
