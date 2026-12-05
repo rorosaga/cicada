@@ -36,7 +36,7 @@ work, update both.
   clears (plan → critic → per-task implement+review → two-lens final review → verify yourself → PR
   to `dev`), the test baselines that are *not* failures, the rails that override convenience, and
   the paused queue with the reasoning for its order.
-- **[`feature-status.md`](../goals/feature-status.md) — one line per feature, its status and PR; every PR updates its line.**
+- **[`feature-status.md`](../goals/feature-status.md) — one line per feature, its status and PR; every PR updates its line, with its own number once `gh pr create` has returned it (a lint refuses `PR open`, `pending` and `(this PR)`).**
 
 ## The rails (binding — each is stated in full in its area doc)
 

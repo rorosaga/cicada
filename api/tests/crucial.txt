@@ -321,3 +321,6 @@ test_list_pages_sources.py::test_the_remote_door_refuses_it_in_the_same_words
 test_list_pages_sources.py::test_a_list_read_that_lands_makes_the_list_its_page_in_the_writers_own_commit
 test_list_pages_sources.py::test_dark_a_list_read_makes_no_page
 test_mcp_error_contract.py::test_a_write_to_a_lists_own_page_is_a_refusal_with_its_code_on_both_doors
+
+## feature-status.md: no row waits on a PR that has no number (5 Dec 2026)
+test_feature_status_rows.py
