@@ -44,6 +44,8 @@ pass never touch it (the prefix pass never reaches this module at all).
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -301,6 +303,48 @@ def _rows(conn: sqlite3.Connection, gen: str = KIND) -> dict[str, tuple[int, str
     return {key: (rowid, h) for rowid, key, h in conn.execute(f"SELECT rowid, key, hash FROM meta_{gen}")}
 
 
+def _key_index(gen: str) -> str:
+    # Not ``meta_<gen>…``: callers list a generation's tables by that prefix.
+    return f"key_of_meta_{gen}"
+
+
+def _one_row_per_key(conn: sqlite3.Connection, gen: str) -> int:
+    """Heal a table that holds a key twice, keeping its newest row, then hold it to one row per key (a unique index).
+    Two refreshes from two processes (the backend and an MCP server, say) once diffed against the same old snapshot
+    and both wrote the same pictures: 585 keys twice on one bank (5 Dec, counts only), so search, the moments and
+    look-alikes saw one save as two. The caller holds the write lock and commits. Returns the rows removed."""
+    if not _has_table(conn, gen):
+        return 0
+    extra = [r for (r,) in conn.execute(
+        f"SELECT rowid FROM meta_{gen} WHERE rowid NOT IN (SELECT max(rowid) FROM meta_{gen} GROUP BY key)")]
+    for rowid in extra:
+        conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (rowid,))
+        conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (rowid,))
+    conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {_key_index(gen)} ON meta_{gen}(key)")
+    return len(extra)
+
+
+@contextlib.contextmanager
+def _refreshing(memory_path: Path):
+    """One refresh per bank across PROCESSES, not only threads (``start_refresh``'s guard is per process): yields
+    False, holding nothing, when another process is refreshing this bank's pictures now."""
+    lock = _db(memory_path).with_name(_db(memory_path).name + ".images-refresh.lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        yield True   # a bank folder that cannot hold a lock file still refreshes; the unique key holds the line
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)   # closing releases the lock
+
+
 def _drop(conn: sqlite3.Connection, gen: str) -> None:
     for table in (f"vec_{gen}", f"meta_{gen}", f"stats_{gen}"):
         conn.execute(f"DROP TABLE IF EXISTS {table}")
@@ -363,27 +407,45 @@ def refresh(memory_path, embedder: tuple[Callable[[list[bytes]], np.ndarray], st
     **A new model or preprocessing never empties search.** The serving generation is diffed in place only while its
     stamps match; otherwise the other generation is built (resumed across stops when its stamps match) and, once it
     holds every picture, the ``serving:images`` pointer moves to it and the old one is dropped in one transaction.
-    Until then search answers from the old generation (``rebuilding: 1`` says a build is under way)."""
+    Until then search answers from the old generation (``rebuilding: 1`` says a build is under way).
+
+    One run per bank across processes: while another process refreshes this bank, this call writes nothing and
+    returns ``busy: 1``. A table that holds a key twice is healed first (``deduplicated``)."""
+    memory_path = Path(memory_path)
+    counts = {"embedded": 0, "reused": 0, "removed": 0, "failed": 0, "total": 0, "rebuilding": 0}
+    with _refreshing(memory_path) as mine:
+        if not mine:
+            counts["busy"] = 1   # another process is at it now; its run covers these pictures
+            return counts
+        if embedder == "default":
+            embedder = default_embedder()
+        tag = recipe()
+        if tag is None:
+            embedder = None   # no decoder here: nothing can be embedded; keep what is stored
+        pics = sources(memory_path) if pictures is None else pictures
+        wanted: dict[str, tuple[Picture, str]] = {}
+        for p in pics:
+            sha = p.sha or _sha(p.path)
+            if sha:
+                wanted[p.key] = (p, sha[:32])
+        return _refresh_locked(memory_path, embedder, tag, counts, wanted, should_stop, limit)
+
+
+def _refresh_locked(memory_path: Path, embedder, tag, counts: dict, wanted, should_stop, limit) -> dict:
     from api.services.vector_index import _write_lock
 
-    memory_path = Path(memory_path)
-    if embedder == "default":
-        embedder = default_embedder()
-    tag = recipe()
-    if tag is None:
-        embedder = None   # no decoder here: nothing can be embedded; keep what is stored
-    counts = {"embedded": 0, "reused": 0, "removed": 0, "failed": 0, "total": 0, "rebuilding": 0}
-    pics = sources(memory_path) if pictures is None else pictures
-    wanted: dict[str, tuple[Picture, str]] = {}
-    for p in pics:
-        sha = p.sha or _sha(p.path)
-        if sha:
-            wanted[p.key] = (p, sha[:32])
     conn = _connect(memory_path)
     try:
         stamps = _stamps(conn)
         serving = _serving(conn, stamps)
         model = embedder[1] if embedder else None
+        with _write_lock(_db(memory_path)):
+            healed = sum(_one_row_per_key(conn, g) for g in GENERATIONS)
+            conn.commit()
+        if healed:
+            counts["deduplicated"] = healed
+            if _has_table(conn, serving):
+                _write_moments(conn, memory_path, serving)
 
         def matches(gen: str) -> bool:
             return stamps.get(f"model:{gen}") == model and stamps.get(f"recipe:{gen}") == tag
@@ -526,12 +588,15 @@ def _write(conn, memory_path: Path, gen: str, rows, wanted, have, model: str, ta
             conn.execute(f"CREATE TABLE meta_{gen} (rowid INTEGER PRIMARY KEY, text TEXT, metadata TEXT, key TEXT, "
                          f"hash TEXT)")
             conn.execute("CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {_key_index(gen)} ON meta_{gen}(key)")
         for key, vec in rows:
             pic, h = wanted[key]
-            old = have.pop(key, None)
-            if old is not None:
-                conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (old[0],))
-                conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (old[0],))
+            have.pop(key, None)
+            # Every row the table holds for this key NOW, not the run's snapshot of it: another writer may have
+            # stored this picture since (the 585 doubled rows of 5 Dec).
+            for (old,) in conn.execute(f"SELECT rowid FROM meta_{gen} WHERE key = ?", (key,)).fetchall():
+                conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (old,))
+                conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (old,))
             cur = conn.execute(f"INSERT INTO meta_{gen}(text, metadata, key, hash) VALUES (?, ?, ?, ?)",
                                (pic.title, json.dumps(pic.meta()), key, h))
             conn.execute(f"INSERT INTO vec_{gen}(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, blob(vec)))
@@ -991,6 +1056,13 @@ def _run(memory_path: Path, runner: _Runner) -> None:
             from api.services.vector_index import IndexSyncStopped
 
             runner.last = refresh(memory_path, should_stop=_sleep_running)
+            if runner.last.get("busy"):
+                # Another process holds this bank's refresh: look again once it has had time to finish.
+                with _RUNNERS_GUARD:
+                    runner.timer = threading.Timer(SETTLE_S, start_refresh, args=(memory_path,))
+                    runner.timer.daemon = True
+                    runner.timer.start()
+                return
             if runner.last.get("embedded") or runner.last.get("removed"):
                 logger.info(f"image_index: {runner.last['embedded']} picture(s) embedded, "
                             f"{runner.last['removed']} removed, {runner.last['total']} in all "

@@ -2686,6 +2686,14 @@ child, and a memory ceiling of 2,048 MB checked by the child after each request 
 process set no address-space limit on itself) — over it, the child answers and exits and the next request starts
 another. The design board's pictures (`design_index`) are made in the same child now.
 
+**One refresh per bank across processes, one row per key (2026-12-05).** The per-process guard above did not stop a
+second process (an MCP server, a script) refreshing the same bank: two runs diffed against the same old snapshot and
+both stored the same pictures, 585 keys twice on one bank (counts only), so search, the kind's mean and look-alikes
+saw one save as two. Now `refresh` holds an advisory lock beside the index (`vector_index.db.images-refresh.lock`,
+`flock`, non-blocking: a second process gets `busy: 1`, writes nothing, and its runner looks again 30 s later); a
+write replaces every row its key holds *now*, not the run's snapshot; `meta_<gen>(key)` carries a unique index; and a
+refresh first heals a table that holds a key twice, keeping the newest row (`deduplicated`).
+
 **Measured** (M-series Mac, the pinned EmbeddingGemma 2 + image encoder, 400 synthetic 640 × 400 JPEGs, cold): 59.9 s
 = 6.7 pictures/s (150 ms each, the child's start and both models' load included; sips decode in its own child per
 picture); the picture child peaked at 872 MB resident; the backend side grew 2 MB; the table is 4.5 MB for 400
