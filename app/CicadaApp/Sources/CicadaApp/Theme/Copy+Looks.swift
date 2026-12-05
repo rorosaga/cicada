@@ -55,6 +55,7 @@ extension Copy {
             case "drop": "dropped in"
             case "agent": "sent by an agent"
             case "explore": "kept while exploring"
+            case "save": "saved for its design"
             case "demo": "example"
             default: ""
             }

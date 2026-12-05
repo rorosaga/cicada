@@ -1237,11 +1237,13 @@ TOOLS = [
     {
         # Design taste: read-only over the bank (writes only the derived index outside it).
         "name": "cicada_design_search",
-        "description": "The person's saved looks: search before building UI, with what you make ('dark settings page') or a picture. Gives link, palette, fonts, their note, why it works, the screenshot's file; no query: the newest.",
+        "description": "The person's saved looks: search before building UI, with what you make ('dark settings page') or a picture; no query: the newest.",
         "inputSchema": {"type": "object", "properties": {
             "query": {"type": "string"},
             "technique": {"type": "string", "description": "Only looks using this move."},
-            "image_path": {"type": "string", "description": "Absolute path of a PNG or JPEG to find similar looks."},
+            "feels": {"type": "string"},
+            "stance": {"type": "string", "enum": ["reject"]},
+            "image_path": {"type": "string", "description": "A PNG or JPEG's absolute path: similar looks."},
             "image_base64": {"type": "string"},
             "limit": {"type": "integer", "description": "Default 8, at most 24."}}},
     },
@@ -1833,7 +1835,8 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
     elif name == "cicada_design_search":
         return mcp_tools.design_search(_ctx(), arguments.get("query"), arguments.get("image_path"),
                                        arguments.get("image_base64"), arguments.get("limit", 8),
-                                       technique=arguments.get("technique"))
+                                       technique=arguments.get("technique"), feels=arguments.get("feels"),
+                                       stance=arguments.get("stance"))
     elif name == "cicada_find_saved":
         return mcp_tools.find_saved(_ctx(), arguments.get("like"), arguments.get("k", 8))
     elif name == "cicada_add_book":

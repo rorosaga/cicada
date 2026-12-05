@@ -606,7 +606,8 @@ the screenshot's and reference's file paths so a local agent can open the pictur
 `how`, `why`, `says`: the agent's own say from the picture, stored as its), `projects` (project page ids, refused when
 not a project in memory) and a save's other pictures (`more_image_paths` stdio, `more_images_base64`, at most 3; the
 client inlines paths for a remote home); `cicada_design_search` takes `technique` (a move's name: only the looks that use
-it), lists the moves the looks share with no query, and each row adds "why it works (read by …)", the moves, why, what
+it, his ingredients included), `feels` (looks he said feel, or feel like, that) and `stance` (`reject`: only the looks
+he said were not for him, as what to avoid; left out by default, G191), puts "he said: …" (his taste) before the note, lists the moves the looks share with no query, and each row adds "why it works (read by …)", the moves, why, what
 it says and "saved for". `cicada_recall` (stdio only, like the design tools) adds "Looks the person saved, by how they
 work": at most 3 looks whose reading shares two of the query's words, and a shared move the query names. **A link's view (owner rulings 2026-10-14):** the tool's description teaches the link-title grammar (`storage.md`) —
 `[Title](url "bookmark")` is a card; `mention`, `bookmark`, `screenshot`, `captures`, `look`, and `screenshot`/`look`
