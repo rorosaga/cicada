@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Round 4 (C9; decisions 2 and 3) — the Sources page → Browsers: every browser on this Mac that Cicada can
 /// really sync, with its own icon, what it reads and when it last synced. A browser Cicada cannot sync is named once

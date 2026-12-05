@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-09 (round-4 decision 8; R-HO6, R-HO11–R-HO15) — Home's numbers, words and first-time inset as pure rules and
 /// source checks, the `HomeLayoutTests` pattern.

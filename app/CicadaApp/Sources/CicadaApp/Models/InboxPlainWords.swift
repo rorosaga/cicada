@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Inbox v2 (owner 2026-10-26: "I don't really get the confirmation of links, for example. It's a bit weird, as are
 /// possible duplicates and stuff"). What the two confusing kinds show a first-time reader, decided here so it is

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The address book, faked: what macOS answers, the cards, a history token and a change feed the test drives.
 final class FakeContactStore: ContactStore, @unchecked Sendable {

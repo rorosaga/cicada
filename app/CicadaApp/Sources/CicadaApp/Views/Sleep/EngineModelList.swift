@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Engine picker v2 (ruling 48 part 11; `docs/design/redesign-2026-10-28/10-engine-picker-*.png`): the chosen card's
 /// models as a filterable list, replacing the native model `Picker` (amends R-HS10). Every decision is a value

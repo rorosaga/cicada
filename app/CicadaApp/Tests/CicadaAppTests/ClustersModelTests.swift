@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL9 / R-DL11 / R-DL12 — what Clusters lists, pure.
 final class ClustersModelTests: XCTestCase {

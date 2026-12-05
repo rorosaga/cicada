@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Sources v3 (owner 2026-10-19): "in two clicks I click on something, then I click on Chrome, and then I can see all
 /// the things that I've saved in Chrome. Instead of putting the Chrome logo maybe put the website's logo … Clicking

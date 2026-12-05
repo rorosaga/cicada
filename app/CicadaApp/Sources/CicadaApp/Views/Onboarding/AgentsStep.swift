@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2, step 3 (G217, ruling 36 D3): one row per provider umbrella (`GET /providers`, as the Agents page
 /// lists them) holding the products of it found on this machine (`AgentStepRows`: the backend's wiring says it is

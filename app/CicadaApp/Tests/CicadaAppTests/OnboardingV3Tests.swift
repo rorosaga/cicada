@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // Onboarding v3 (2026-10-24, after HeyClicky): permissions as a designed flow, a live first agent call, Done ending on
 // the person's own memory, the real menu-bar worm in the show, fewer words, and every way out. Everything here runs on

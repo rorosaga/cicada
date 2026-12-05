@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T6 (design §6.2) — every number appears once: while Getting started
 /// shows "Read what came in", TODAY omits its waiting clause.
@@ -111,7 +112,7 @@ final class HomeLayoutTests: XCTestCase {
     /// The soft edge is one helper behind the same SDK guard as the glass file (the macOS 14 build).
     func testTheSoftTopEdgeIsOneGatedHelper() throws {
         let sources = try ThemeTokenTests.swiftSources()
-        let home = "Theme/ScrollEdge.swift"
+        let home = "CicadaUI/Theme/ScrollEdge.swift"
         let file = try XCTUnwrap(sources.first { $0.path.hasSuffix(home) })
         let text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(text.contains("#if canImport(SwiftUI, _version: 7.0)"))

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// What an opened Past sleeps card draws, pure so `RunItemsModelTests` holds every rule without a view (owner
 /// 2026-11-24: "make it easy to see what was consolidated, an easy view to see the pages affected per source, if it was

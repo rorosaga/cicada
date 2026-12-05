@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §5.3 / DR-36 — the detail column's widths, in units: the band runs to 880 (the approved mock), text stays ≤ 760.
 enum ProjectLayout {

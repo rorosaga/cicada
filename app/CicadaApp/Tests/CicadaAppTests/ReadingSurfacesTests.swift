@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G166 / G178 — the rest of reading's app half: a wall page in the Feed offers its site's switch, Home's one line
 /// counts only sites not allowed yet, "How your agent reads" offers the right thing per skill (and "Install…" opens

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G246 (ruling 81, plan Track K) — "Keep as a page": what the app draws for each answer, the click's one request, the
 /// failure words, and Home's one dated line. The backend decides which saves are posts; the app draws what it says,

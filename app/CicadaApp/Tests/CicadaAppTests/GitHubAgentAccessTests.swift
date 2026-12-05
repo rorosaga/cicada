@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G252 — the "Read by agents" section on GitHub's source page: what a line says, the wire shape, and Remove.
 @MainActor

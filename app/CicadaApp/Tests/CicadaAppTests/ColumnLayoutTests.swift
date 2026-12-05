@@ -1,5 +1,6 @@
-import XCTest
 @testable import CicadaApp
+import XCTest
+@testable import CicadaUI
 
 /// §5.3 / DR-27 — the progressive columns' widths, pure. The table is DESIGN_RULES §5.3's, row for row;
 /// the sweep holds DR-31's "never pushes content off-window" for every arrangement at every zoom.

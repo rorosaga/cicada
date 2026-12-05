@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G104 slice 3 (T4): a run's Corrections — the wire, the plain words, and Restore.
 @MainActor

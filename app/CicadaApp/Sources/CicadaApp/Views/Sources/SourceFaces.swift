@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - Pictures Cicada's own API serves for Sources rows (Sources v4)
 

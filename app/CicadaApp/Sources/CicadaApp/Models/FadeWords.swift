@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G147 — how fast a page fades, in words a person reads (plan R-FD10).
 ///

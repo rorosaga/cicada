@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ask says what happened and what to do (G148, 2026-11-06): the backend's failure answer decodes and is not an
 /// answer to come back to; a request that failed shows a sentence, never a status code, a raw body or the system's words.

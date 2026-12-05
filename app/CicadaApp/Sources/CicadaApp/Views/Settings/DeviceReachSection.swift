@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G212 (owner 2026-10-29) — *Reach from your phone*, inside Settings → Devices' list card above *Pair a device*: one
 /// state (a dot and one line, DR-51's status shape) and the one next step. Where the step is a command (serve the

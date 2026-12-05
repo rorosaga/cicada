@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Track I T5 — every sentence the intake prints, pure and locale-aware. The
 /// `+` sheet used to say "Imported N, skipped M" and drop G20's updated threads

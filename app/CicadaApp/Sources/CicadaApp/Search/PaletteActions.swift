@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The palette's actions table (design §3.3, trimmed by R-SU13). Each title is
 /// the verb the page that owns the action already uses, and each runs the same

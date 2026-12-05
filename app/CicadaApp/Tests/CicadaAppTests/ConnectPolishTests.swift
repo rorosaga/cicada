@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Connect polish (owner 2026-12-01, "put care on the UI"): the Google sign-in is a three-step flow with one primary at a
 /// time, the sheet never repeats what the page behind it says, and an Off source says what it still holds.

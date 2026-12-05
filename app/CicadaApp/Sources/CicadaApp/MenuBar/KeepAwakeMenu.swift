@@ -1,4 +1,5 @@
 import AppKit
+import CicadaUI
 
 /// The manual keep-awake's menu bar items (owner 2026-11-30: "the same as what they normally run by hand,
 /// caffeinate -dimsu, built into Cicada and turned on from the menu bar"). One item with a submenu, placed by the menu

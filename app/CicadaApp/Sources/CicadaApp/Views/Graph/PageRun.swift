@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - A run of the article (owner 2026-11-23, DESIGN_RULES §9)
 

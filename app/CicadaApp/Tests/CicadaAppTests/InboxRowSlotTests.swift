@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// QA 2026-10-16 — the Inbox's STATE 0 rows (and Home's Needs you, which reuses them) printed "tod…" for "today":
 /// the age slot was 30 pt and the word measures about 31 at the row's 12 pt meta font.

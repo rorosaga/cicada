@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Design §3.2's merge rule, as pure functions: local rows render first; server
 /// rows dedupe against them by `(kind, id)` and APPEND in their group; rows

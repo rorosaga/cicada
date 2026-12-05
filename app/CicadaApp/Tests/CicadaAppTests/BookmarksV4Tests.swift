@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 v4 — bookmarks, round 4 (owner 2026-10-15): a few basic reasons and no project chips; "no longer in Chrome"
 /// shown where a bookmark shows; the file write → panel path that waits on nothing but the browser's own file; and

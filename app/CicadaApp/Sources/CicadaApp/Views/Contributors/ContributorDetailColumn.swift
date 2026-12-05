@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-DL22 — a contributor's drill-down as Sources' detail column, not a sheet: a sheet hid the Reader its own "from
 /// conversation" opens (the rule the Ask and Timeline sheets follow by stepping aside). `ContributorDrillDown` itself

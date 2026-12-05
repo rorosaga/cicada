@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// What a hub node's page holds (owner 2026-12-04: hub nodes said "Couldn't read this page."). A hub is no entity
 /// page, so it is never asked of `GET /entities/{id}`: its page is drawn from the graph the app already holds, the hub

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// §5.4 — optimistic mutations. Every case drives `Store.perform` with the
 /// shared `FakeSyncAPI` (declared in `StoreTests.swift`), which records writes

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G217 (ruling 36 D6) — the Sources page's one catalogue: groups by way in, three status words, Obsidian gone,
 /// Instagram present and honest, Contacts kept (ruling 33), chat exports pointing at their agent.

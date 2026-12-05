@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2 (G217, G92, ruling 36; 2026-10-22; built on round 4 phase B, G145) — one full-window layer over the
 /// shell (R-IB11's placement kept), seven steps of one verb each: Welcome and Done are the study room over a card, and

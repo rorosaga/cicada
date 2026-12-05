@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Skills page (owner 2026-10-15): the wire decodes leniently, the model sends the person's clicks and follows a
 /// job, and no Swift file writes into an

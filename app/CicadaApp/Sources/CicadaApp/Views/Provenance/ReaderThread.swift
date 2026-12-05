@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-23 — "why are there episodes and not a single string of the new un-consolidated conversation?". A
 /// chat is stored a sitting at a time (messages more than three hours apart start a new file, so Sleep reads a bounded

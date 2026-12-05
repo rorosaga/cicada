@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class CursorIntegrationTests: XCTestCase {
     func testCapabilityStatusSurvivesDecodeWithoutChangingMCPState() throws {

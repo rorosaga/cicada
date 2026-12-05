@@ -26,8 +26,8 @@ final class ChatsPageHiddenTests: XCTestCase {
         let source = try String(contentsOf: content, encoding: .utf8)
         XCTAssertTrue(source.contains("if PageSwitches.chatsPage { ChatsPage() }"))
         let sources = content.deletingLastPathComponent()
-        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)!
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        let files = SourceWalk.files(under: sources)
+            .filter { $0.pathExtension == "swift" }
         for file in files where !file.path.contains("/Views/Chats/") {
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertFalse(text.contains("ChatsModel()"), "\(file.lastPathComponent) builds the Chats list outside its page")

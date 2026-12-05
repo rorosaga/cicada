@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The monogram fallback (G59). Pure string logic, so it is the one part of
 /// the logo path worth unit-testing — the rest is disk and network.

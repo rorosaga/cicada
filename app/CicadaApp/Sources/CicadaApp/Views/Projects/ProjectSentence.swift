@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Whether a token had a space before it in the sentence (R-PP15); `SentenceFlowLayout` draws the gap.
 private struct SpaceBefore: LayoutValueKey {

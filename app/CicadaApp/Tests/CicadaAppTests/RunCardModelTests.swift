@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The run card (owner 2026-10-26: "this consolidation ran at this time and it included this thing, with a dropdown
 /// … exactly how much of your plan it used, what model it used"). Every word is pure (`RunCardModel`,

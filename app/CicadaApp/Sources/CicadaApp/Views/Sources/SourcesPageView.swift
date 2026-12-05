@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Sources page (G124) in progressive columns (Direction D, DS-3c; §10). G245 (ruling 78, owner 2026-11-24): with
 /// nothing open it is one column of source cards, one shape for every source — what waits on the person first, then what

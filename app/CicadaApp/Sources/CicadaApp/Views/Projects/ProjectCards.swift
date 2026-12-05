@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-118 round 4 (DESIGN_RULES §9, 2026-11-06) — Current at rest has one lead and a list. The first project stands as
 /// a card across the window: its name and what it is on the left, its plan on the right as the milestones themselves

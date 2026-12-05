@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Design taste (2026-10-14) — looks: their wire, their cache, the refresh rule, the shrink before a screenshot leaves
 /// the Mac, and — since the Looks page went to the pages of the things looks show (owner 2026-10-20) — a page's looks,

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// Where the Reader should open, and what it should land on (design §1.4,
 /// §4.4). Every "where did this come from" affordance — an evidence chip, a

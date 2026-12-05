@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G260 S2 — `GET /saved/items`. Not a Store domain: read on demand into `SavedItemsModel` and revalidated with the ETag
 /// the server sends, with no `VersionVector` mapping (the items route's precedent, `ChannelItemsAPI`). On a protocol so

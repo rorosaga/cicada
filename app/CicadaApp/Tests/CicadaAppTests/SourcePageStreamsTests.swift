@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (ruling 78, plan 3.2) — the source page's words and rules, pure: the head's quiet line, a Reads row's control
 /// and trailing words, the tabs and folder menu, an item card's footer, the list key's stream suffix, and that no source

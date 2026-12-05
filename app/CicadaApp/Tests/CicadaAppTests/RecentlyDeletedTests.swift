@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — Delete's two choices and Recently Deleted: the wire decodes (snake_case keys), the list
 /// orders requests first then deletions newest first, the dry-run line is one short sentence, the shared confirm calls

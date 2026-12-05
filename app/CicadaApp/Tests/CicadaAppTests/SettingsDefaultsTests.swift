@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Settings defaults (owner 2026-10-22: "Remove all those environment variables and stuff in the settings page. Let's
 /// just work towards the good defaults."). These hold both halves of that change:
@@ -54,7 +55,7 @@ final class SettingsDefaultsTests: XCTestCase {
         let copies = ["Copy+Settings.swift", "Copy+Devices.swift", "Copy+HomeSleep.swift", "Copy+SearchFiles.swift",
                       "Copy+SearchModel.swift"]
         let copyFiles = try ThemeTokenTests.swiftSources().filter { copies.contains($0.lastPathComponent) }
-        XCTAssertEqual(copyFiles.count, copies.count)
+        XCTAssertEqual(Set(copyFiles.map(\.lastPathComponent)).count, copies.count)
         let sources = try pageSources() + copyFiles.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
         for (name, text) in sources {
             // Agents' own setup snippets carry the variable an agent's config needs; they are commands the person

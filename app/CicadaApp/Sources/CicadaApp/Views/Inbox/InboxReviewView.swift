@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The quick review (owner 2026-10-19), inside the Inbox page — not a new window: one kind at a time, one card at a
 /// time, the same answers in the same place. DR-25 (the eyebrow carries the place: "Inbox · Fading pages · 3 of 49"),

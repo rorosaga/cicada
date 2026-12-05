@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Resolves the file URLs a drop carries, then hands them over on the main actor.
 /// One loader for every drop target (the window, an empty state, the panel).

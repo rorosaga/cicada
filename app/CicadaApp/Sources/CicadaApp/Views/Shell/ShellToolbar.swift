@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The titlebar is a command bar (DR-23), built as a real SwiftUI toolbar so AppKit keeps the
 /// drag area, the traffic lights and double-click-to-zoom in every gap (R-DS16): the sidebar

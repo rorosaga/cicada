@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G68 §2.10 — every list has a stable row identity, and every page can tell
 /// "never loaded" from "loaded and empty".

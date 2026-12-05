@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Where an import is, from drop to summary (G71 §4.3).
 enum ImportStage: Equatable {

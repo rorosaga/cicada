@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // 2026-11-03 (owner, on a chat source's page: "this infinite scrollable list is shit UX") — every chat source's page
 // (Messages, WhatsApp, Telegram) lists the chats Cicada holds under the page's one search, pinned chats first and then

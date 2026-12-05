@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Onboarding v3 (2026-10-24, after HeyClicky's onboarding) — the new decisions, pure, so the views stay renderers and
 // the rules are tested without a window (`OnboardingV3Tests`).

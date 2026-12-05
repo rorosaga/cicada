@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G260 S2 — Sources › Saved's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window, never the
 /// running app) from a synthetic answer: every source's saves, and one source with its streams and folders.

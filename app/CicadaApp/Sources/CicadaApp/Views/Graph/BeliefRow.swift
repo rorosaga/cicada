@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One belief as a row (§10 Entity card, R-DG22): the sentence in 14, then at most two chips — the evidence chip
 /// run (who spoke; a click opens the Reader, DR-57) and the age `Tag` — and a clock for its timeline. Everything

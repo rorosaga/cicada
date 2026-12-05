@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// §10 Graph / R-DG3 … R-DG8 — the Graph's chrome, pure, plus one fit test for the group's floor. The views in
 /// `Views/Graph/` render these and decide nothing.

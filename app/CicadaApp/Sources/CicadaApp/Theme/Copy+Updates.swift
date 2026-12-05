@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G182 phase 5 — the in-app updater's words (DR-59: sentence case, plain verbs, no "!"). Provider-neutral: the
 /// update server is "the update server", never a company's name. Its own file for the reason `Copy+Lists.swift` gives.

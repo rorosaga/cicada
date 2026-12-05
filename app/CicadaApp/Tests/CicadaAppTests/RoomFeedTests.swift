@@ -1,6 +1,7 @@
 import CoreGraphics
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z Z9 (design §7.4, I12–I16; Z-B6 … Z-B11) — feeding is import, and
 /// only import (R-Z10): the room is a door onto the one intake, its lines tell

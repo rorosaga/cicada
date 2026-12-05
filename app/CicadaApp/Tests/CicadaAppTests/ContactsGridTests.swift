@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 @MainActor
 private final class FakeBookAPI: ChannelItemsAPI {

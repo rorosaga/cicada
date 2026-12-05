@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Design §4.1.5 — the name is required (G117 R1: it is the observer), prefilled
 /// from what the person already told Cicada, else the Mac account (no Contacts prompt).

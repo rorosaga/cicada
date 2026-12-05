@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Sleep redesign (owner approval 2026-10-16, DESIGN_RULES §9) — the page's four lists under the room, one list
 /// grammar (DR-45). Details retired: its four sections and the Feed became these tabs.

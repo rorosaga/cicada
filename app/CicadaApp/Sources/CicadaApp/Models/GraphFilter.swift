@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Shared filter state for the Graph and Topics tabs. Owned by
 /// ``GraphViewModel`` so both surfaces read/write the same filter — Topics no

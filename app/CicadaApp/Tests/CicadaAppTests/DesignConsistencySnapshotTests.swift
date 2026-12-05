@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The design-consistency pass's review renders (2026-10-20): the pages whose head, disclosures and load states moved
 /// onto the shared components, light and dark, offscreen. Env-gated: `CICADA_CONSISTENCY_SNAPSHOTS=<dir>`. The views

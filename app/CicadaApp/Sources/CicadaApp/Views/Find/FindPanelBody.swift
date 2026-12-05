@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The palette's body — field, Find/Ask switch, and the grouped rows or the
 /// Ask answer (G136; round-3 design §3). Exposed on its own so the upcoming

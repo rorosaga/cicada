@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G155 — Mail's AppleScript, faked: the accounts it lists, the headers and words it holds, and what macOS answers. No
 /// Automation prompt is ever raised and no real mail is read; every address, name and word here is invented.

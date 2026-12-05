@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-25 — "when i opened the <a chat> chat from the messages in the sleep queue it was all the way scrolled
 /// to the top and without the button at least that lets you go down". The column is hosted offscreen (an `NSHostingView`

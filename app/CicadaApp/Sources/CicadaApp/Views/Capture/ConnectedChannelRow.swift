@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A transient one-line result under the channel list ("3 new items", or an
 /// error). `Equatable` so the view can key a `.task(id:)` on it and restart

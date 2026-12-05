@@ -1,10 +1,11 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-22 / DR-45 / DR-5 — navigation and tab state never spend the accent: selection is
 /// brightness plus one neutral fill. The scope grows as the shell and the page tracks add files.
 final class SelectionTintLintTests: XCTestCase {
-    static let scoped = ["Views/Shell/NavRail.swift", "Views/Common/TextTabs.swift", "Views/Settings/SettingsPanel.swift",
+    static let scoped = ["Views/Shell/NavRail.swift", "CicadaUI/Common/TextTabs.swift", "Views/Settings/SettingsPanel.swift",
                          "Views/Inbox/InboxQuestionList.swift", "Views/Sleep/EngineQuickMenu.swift",
                          "Views/Graph/GraphControlGroup.swift", "Views/Graph/GraphFindOverlay.swift",
                          "Views/Graph/EntityCardHeader.swift", "Views/Clusters/ClustersRows.swift",

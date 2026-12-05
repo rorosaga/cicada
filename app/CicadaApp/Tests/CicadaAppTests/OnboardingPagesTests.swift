@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Onboarding v2 (2026-10-22) — six steps since *Meet your bookworm* (owner 2026-10-23), one frame, a visible Skip on
 /// the working steps and the worm's, and the keyboard never animates.

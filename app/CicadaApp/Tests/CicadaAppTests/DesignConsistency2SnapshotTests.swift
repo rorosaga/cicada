@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass, round 2 (2026-10-20): the pages whose columns, add affordance, fields, fold and first-read
 /// state moved onto the shared components, light and dark, offscreen. Env-gated:

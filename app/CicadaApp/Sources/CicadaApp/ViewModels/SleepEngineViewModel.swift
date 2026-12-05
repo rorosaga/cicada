@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Backs `EngineChooser` (G122) and, since DS-3b, the Sleep page's quick engine menu — one object,
 /// one source of truth (R-HS7). Ruling 6: `/sleep/engine` has no `Store`

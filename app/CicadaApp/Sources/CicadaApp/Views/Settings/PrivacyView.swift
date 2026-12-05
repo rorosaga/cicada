@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers   // `UTType.zip` for the save panel
+import CicadaUI
 
 /// Settings → Privacy & data (G139, design §2.2): where the memory lives, its
 /// banks and how to take one away or put one in the trash (R-O18…R-O20), what

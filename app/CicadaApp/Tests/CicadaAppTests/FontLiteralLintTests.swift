@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G130 R3: every literal `.system(size:)` / `Font.system(size:)` in the app
 /// went through the mechanical migration onto `CicadaTheme.font(size:...)` so
@@ -9,7 +10,7 @@ import XCTest
 final class FontLiteralLintTests: XCTestCase {
     /// `Theme/CicadaTheme.swift` is the one file allowed to contain a literal
     /// — it's where `CicadaTheme.font(size:...)` itself calls `.system(size:)`.
-    private static let excludedFile = "Theme/CicadaTheme.swift"
+    private static let excludedFile = "CicadaUI/Theme/CicadaTheme.swift"
 
     private func sourceFiles() throws -> [URL] {
         // …/Tests/CicadaAppTests/<this file> → …/Sources/CicadaApp
@@ -18,10 +19,9 @@ final class FontLiteralLintTests: XCTestCase {
             .deletingLastPathComponent()   // Tests
             .deletingLastPathComponent()   // CicadaApp (package root)
             .appendingPathComponent("Sources/CicadaApp")
-        let all = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
+        let all = SourceWalk.files(under: sources)
             .filter { $0.pathExtension == "swift" }
-            .filter { !$0.path.hasSuffix(Self.excludedFile) } ?? []
+            .filter { !$0.path.hasSuffix(Self.excludedFile) }
         XCTAssertFalse(all.isEmpty, "found no sources under \(sources.path) — the lint would pass vacuously")
         return all
     }
@@ -101,7 +101,7 @@ final class FontLiteralLintTests: XCTestCase {
     func testNoSerifFaceSurvives() throws {
         for file in try sourceFiles() + [URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/CicadaApp/Theme/CicadaTheme.swift")] {
+            .appendingPathComponent("Sources/CicadaUI/Theme/CicadaTheme.swift")] {
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertFalse(text.contains("design: .serif"), file.lastPathComponent)
         }

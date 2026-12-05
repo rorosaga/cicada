@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// 2026-11-30 (G212) — the Devices detail's light and API keys (the setup groups are `MachineSetupSections`).
 ///

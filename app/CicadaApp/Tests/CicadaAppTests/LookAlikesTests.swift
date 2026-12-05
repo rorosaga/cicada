@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G260 S3 — the Look-alikes row: the route's body, its path, and (with `LOOK_ALIKES_RENDER_DIR` set) an offscreen
 /// render of the row from a synthetic answer. Pictures come from Cicada's API, offline under XCTest, so tiles draw

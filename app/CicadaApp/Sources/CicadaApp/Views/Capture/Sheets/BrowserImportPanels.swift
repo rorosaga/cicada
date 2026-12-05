@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Shared by the Safari/Chrome flows and the Feed strip's "Sync now" (R1):
 /// read the file(s) off-main, POST bytes through `Store.perform`, return the

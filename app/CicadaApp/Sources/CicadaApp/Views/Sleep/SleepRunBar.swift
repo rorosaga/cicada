@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - The run bar (owner 2026-11-24: "make it look like an impressive designer UI that keeps it minimal with only
 // whats needed, and with the logos of providers and such")

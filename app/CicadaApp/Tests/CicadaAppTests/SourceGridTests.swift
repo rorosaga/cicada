@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-7 (G217, G161), carried into G245 — what a source's row says (sections, one line, the words it is also found by),
 /// a find that needs no network and no model, a company's apps found one by one and never folded together. The cards,

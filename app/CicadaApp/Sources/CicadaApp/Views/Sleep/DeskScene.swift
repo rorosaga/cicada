@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 enum DeskProp: String, CaseIterable, Hashable { case backdrop, clock, pane, skyfx, window, plant, lamp, fly, beanbag, mug }
 

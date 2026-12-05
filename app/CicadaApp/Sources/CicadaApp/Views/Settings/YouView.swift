@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → You (G139, G117; ruling 36 D6): the owner's name and photo, the email the photo ladder hashes, and
 /// *Your profiles* — any profile link pasted as-is. The profiles are the owner page's *Where to check* links

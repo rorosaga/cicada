@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Rules a rendered view cannot show, held as source checks (the `HomeF09Tests` pattern).
 final class OnboardingSourceTests: XCTestCase {

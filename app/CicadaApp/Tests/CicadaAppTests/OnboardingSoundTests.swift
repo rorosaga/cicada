@@ -127,8 +127,8 @@ final class OnboardingSoundTests: XCTestCase {
 
     /// Only `OnboardingSound.swift` and `LampSound.swift` make a sound; only `OnboardingView` holds onboarding's.
     func testOnlyOnboardingMakesASound() throws {
-        let files = FileManager.default.enumerator(at: sourcesRoot, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        let files = SourceWalk.files(under: sourcesRoot)
+            .filter { $0.pathExtension == "swift" }
         XCTAssertFalse(files.isEmpty, "found no sources — the lint would pass vacuously")
         let players = ["NSSound(", "AudioServicesPlay", "NSSound.beep", "NSBeep("]
         var holders: [String] = []

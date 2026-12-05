@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 51g: Settings → Devices' Tailscale row. One next step per state, the words the person reads, and how often it
 /// asks again. Placeholder names only.

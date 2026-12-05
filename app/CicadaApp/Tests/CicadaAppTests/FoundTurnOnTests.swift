@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I part b — the one turn-on (extracted from `OnThisMacStrip`, part a
 /// T7) that the `+` strip, the Welcome's Start and Getting started share.

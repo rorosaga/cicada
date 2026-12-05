@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G249 (owner 2026-11-30) — "it should look more like the layout of an actual linkedin post with the button that takes
 /// you to that post. Same with x and other sources. the UI should resemble a bit a standardized post layout".

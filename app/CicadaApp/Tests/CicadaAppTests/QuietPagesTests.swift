@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner rulings 2026-10-20 — imported-only pages are quiet until the person mentions them, and the address book's
 /// "me" card belongs to the owner's page. The wire's `quiet` is decode-tolerant (an older backend and a cached snapshot

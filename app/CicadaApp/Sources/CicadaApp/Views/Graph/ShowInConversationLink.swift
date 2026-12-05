@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// History's "Show in conversation ›" (R-DG24): a link (DR-5 #5) that opens the Reader on the one conversation a
 /// commit consolidated, or today's chooser when there are several, or none in this bank (Resume may still work).

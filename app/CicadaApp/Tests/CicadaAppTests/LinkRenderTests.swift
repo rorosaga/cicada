@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-71 — every link view drawn offscreen, light and dark (never the app): the prose's URL, address and mention, the
 /// bookmark wide and narrow (and with its view menu), the embeds (a video's play button, a PDF's card), a screenshot

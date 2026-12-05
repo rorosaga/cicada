@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23: in every chat, app-wide, scrolling up from the newest message shows a round button that takes you
 /// back to it. The Sleep queue's chat thread missed it (owner 2026-11-25), so this holds the rule at the source: a view
@@ -11,7 +12,7 @@ final class JumpToLatestLintTests: XCTestCase {
     static let chatMarkers = ["ReaderChatRows(", "ChatThreadRows(", ".defaultScrollAnchor(", "anchor: .bottom)"]
     static let pieces = ["JumpToLatestAnchor(", ".jumpToLatestSpace(", ".jumpToLatest("]
     /// Files that define the pieces, or draw chat rows with no scroll view of their own.
-    static let exempt = ["Views/Common/JumpToLatest.swift"]
+    static let exempt = ["CicadaUI/Common/JumpToLatest.swift"]
 
     static func chatScrollFiles() throws -> [(file: URL, text: String)] {
         let files = try ThemeTokenTests.swiftSources()
@@ -54,7 +55,7 @@ final class JumpToLatestLintTests: XCTestCase {
     /// coordinates are not the visible rectangle's while unmeasured lazy rows sit above; a self-measuring anchor goes
     /// silent once the lazy stack drops it). The scroll view's own distance from its end decides.
     func testTheScrollViewItselfDecidesWhetherTheViewIsAway() throws {
-        let file = try XCTUnwrap(try ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Common/JumpToLatest.swift") })
+        let file = try XCTUnwrap(try ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("CicadaUI/Common/JumpToLatest.swift") })
         let code = try String(contentsOf: file, encoding: .utf8).components(separatedBy: .newlines)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
         XCTAssertFalse(code.contains("onScrollGeometryChange"), "the content's coordinates are not the visible rectangle's")

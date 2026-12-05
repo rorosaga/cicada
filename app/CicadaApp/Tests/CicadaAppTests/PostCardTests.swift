@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G249 (owner 2026-11-30) — a saved post drawn as a post: one table of what differs by site, the card's words decided
 /// with no view in it, and a placeholder link never offered as a post's address. Fixtures are synthetic.

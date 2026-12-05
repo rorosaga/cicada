@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The Agents page (ruling 36 D6, G217; ⌘9, appended so no shortcut moved — DR-22): every agent that reads and writes
 /// Cicada, one row per provider umbrella from `GET /providers` — `LogoTile` · name · where · last seen · its

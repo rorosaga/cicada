@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import CicadaUI
 
 /// A transparent AppKit passthrough container that accepts the first mouse
 /// click even when its window isn't key yet. `ClickableWebView`

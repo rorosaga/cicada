@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CicadaUI
 
 // MARK: - Copyable command box
 

@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// chats-ux-v2 (owner 2026-10-29) — the chat-specific fixes, against the synthetic WhatsApp store and a fake backend:
 /// the person's own chat ("You") is found and posted as their notes, never as a correspondent with their card; a

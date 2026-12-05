@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import CicadaUI
 
 enum UsageMode: String, CaseIterable { case minimal = "Minimal", advanced = "Advanced" }
 

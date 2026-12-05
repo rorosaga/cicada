@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-22 — navigation is an icon rail: one cell per page in ⌘ order, state by brightness and one
 /// neutral fill, a neutral numeral, no wordmark; a labelled sidebar one toggle away.
@@ -138,13 +139,13 @@ final class NavRailTests: XCTestCase {
         let sources = try ThemeTokenTests.swiftSources().map { (try? String(contentsOf: $0, encoding: .utf8)) ?? "" }
         XCTAssertFalse(sources.contains { $0.contains("struct RailCornerFillet") }, "no fill reaches out of the rail")
         XCTAssertFalse(sources.contains { $0.contains("enum RailCorner") }, "one shape, no switch")
-        XCTAssertFalse(try source("Theme/CicadaTheme.swift").contains("windowCornerRadius"),
+        XCTAssertFalse(try source("CicadaUI/Theme/CicadaTheme.swift").contains("windowCornerRadius"),
                        "no claimed concentricity with the window's corner")
     }
 
     func testTheSplitViewIsGone() throws {
         XCTAssertFalse(try ThemeTokenTests.swiftSources().contains { $0.lastPathComponent == "SidebarView.swift" })
         XCTAssertFalse(try source("ContentView.swift").contains("NavigationSplitView"))
-        XCTAssertFalse(try source("Theme/LiquidGlass.swift").contains("SidebarChromeBackground"))
+        XCTAssertFalse(try source("CicadaUI/Theme/LiquidGlass.swift").contains("SidebarChromeBackground"))
     }
 }

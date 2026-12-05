@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// R-FA13 — the Calendar row's one line, pure (`CalendarReaderTests`). The time in full words, computed when read
 /// (DR-58; never "2mo ago"), every count through `UsageFormat.count` (DR-21), and the backend's own `lastError` for the

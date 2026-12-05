@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Settings panel's sidebar rows. History: Track C's five replaced a four-tab `TabView`; G139 grew them to
 /// fourteen; the Hyrum audit's B1 made eleven; ruling 36 D6 made six. R7 (binding): raw values are machine keys, never

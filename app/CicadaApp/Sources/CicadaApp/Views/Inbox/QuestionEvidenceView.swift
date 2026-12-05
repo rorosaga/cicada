@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The evidence under a question, one component for every kind of card that has a cause (owner 2026-11-24, DESIGN_RULES
 /// §9; DR-18, DR-38, DR-54, DR-57). What it draws is `QuestionEvidence`'s decision: a conversation as the Reader's own

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Round-4 D2 (C7) — the Calendar app's events, read by the APP through EventKit and posted to the backend, which
 /// stages them like every other source. Never read before the person clicks Connect and macOS says yes (R-FA11);

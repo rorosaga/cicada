@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Projects v2 (owner 2026-10-19) — the top of a project's detail answers four questions once each: what it is (the
 /// header's one-liner), where it stands, what happened last and what's next. Pure: `today` is an argument, every day

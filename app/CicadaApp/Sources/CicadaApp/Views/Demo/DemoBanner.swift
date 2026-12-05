@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// F-08 — while the demo bank is active, a persistent bar at the foot of the page area: what this is, *Restart tour*,
 /// and the one big way back, *Finish setting up*. ContentView lays it out as a safe-area inset under the page and the

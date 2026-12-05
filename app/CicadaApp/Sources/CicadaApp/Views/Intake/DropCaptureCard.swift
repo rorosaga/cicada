@@ -3,6 +3,7 @@ import ImageIO
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// The window's one drop target (Track I T5, R-IA24), as a delegate so the veil's dither can follow the pointer.
 /// Under the Welcome only files are taken, as before (R-IB15); everywhere else anything a person can drag.

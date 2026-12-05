@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// In motion (§6.3; Projects v3, decision 9): the ongoing threads — heard-from first, then quiet — each with its line
 /// of days; a quiet one whose follow-up waits in the Inbox links to that card (R-PP18). At most `limit` rows (the rest

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// What a link is, as one glyph (G61 `linkKind`): a person's page never shows a third-party logo (G159), so every
 /// chip and review row wears this instead, and only a trusted site on a non-person page its own icon.

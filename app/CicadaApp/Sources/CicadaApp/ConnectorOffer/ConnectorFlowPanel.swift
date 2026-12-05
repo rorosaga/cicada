@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The live presenter of the connector flow: the notch's own window (`NotchPanelHost`), as the offer's, except that it
 /// takes the keyboard once the person clicks inside it (`SaveWhyNSPanel`), for the code the approval needs. It never

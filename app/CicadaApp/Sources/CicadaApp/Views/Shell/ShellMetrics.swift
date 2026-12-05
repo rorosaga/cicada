@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The shell's numbers and its pure decisions (DESIGN_RULES §5.1, §5.5). Views render these;
 /// NavRailTests reads them. Every dimension is at uiScale 1 and scales through

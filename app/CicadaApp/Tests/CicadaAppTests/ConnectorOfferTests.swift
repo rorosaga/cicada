@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-12-02: on claude.ai, ChatGPT (and Gemini, US only) the notch offers to connect the app to Cicada with the
 /// same No / Not now / Yes, and Yes runs the whole connection, code included, from the notch.

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Onboarding v2, step 4 (G217, ruling 36 D6): the popular sources as a grid of `LogoTile`s to tick
 /// (`SourceTiles`). A tick does exactly what that source's row does elsewhere: Calendar, Contacts and each browser

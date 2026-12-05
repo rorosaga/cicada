@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G250 (owner 2026-12-01) — the person's *Allow* carries their everyday Chrome's sign-ins to the sites agents read into
 /// the browser kept for agents: rows copied inside SQLite, only those sites' domains, never `google.com`, never a value.

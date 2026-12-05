@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Sleep page v5 — what every door that is not the Sleep page says (the new rule, owner 2026-09-30): each one
 /// starts the same run over everything waiting, and while a run is paused each one points to the Sleep page,

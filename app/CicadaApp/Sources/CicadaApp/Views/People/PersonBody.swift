@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-PE18 — "· Written by [mark] Claude Code · Opus 5.5 · high effort · Sep 24", after the evidence chip.
 struct SignedLineView: View {

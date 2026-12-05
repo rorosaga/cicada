@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G191 v3 — the menu bar's Bookmarks: a Maccy-like list under the status item — a search field at the top, the
 /// newest bookmarks from every browser below (picture, title, the reasons as small words, when), ⌘1…⌘9 on the first

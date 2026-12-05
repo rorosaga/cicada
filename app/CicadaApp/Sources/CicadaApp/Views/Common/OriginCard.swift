@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One item of a history, as a card that reads at a glance: the words (two lines, the rest on a click), and under them
 /// the app they came from and how long ago — `[mark] Chrome · 5d ago` (owner 2026-11-23: "by a glance we can see the

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G231 — the notch's suggestion to connect the app in front, and its Settings row. Short and provider-neutral (owner
 /// 2026-09-30): the app named is the person's own; no model or provider is named doing anything. Said once (owner

@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The pile as the room draws it (owner pick "A · Stack", 2026-10-16), rendered offscreen — never the app. A book's
 /// pixels land on whole cells of the lattice in the room's own lighting. `CICADA_WRITE_PILE=<dir>` writes the renders

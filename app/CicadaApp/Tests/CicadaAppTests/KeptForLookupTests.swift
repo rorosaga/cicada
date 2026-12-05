@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23 — what is kept for lookup, in order: the breakdown by source, each source's items a page at a time.
 @MainActor

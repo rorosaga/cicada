@@ -1,6 +1,7 @@
 import Observation
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Regression net for the sun/moon toggle in the sidebar footer.
 ///

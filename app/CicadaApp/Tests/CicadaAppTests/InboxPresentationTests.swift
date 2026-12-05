@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G115 Phase 1 — the pure half of the card: cause line, age phrase, bolded
 /// excerpt ranges, and the collapse rule that closes the owner's "list of

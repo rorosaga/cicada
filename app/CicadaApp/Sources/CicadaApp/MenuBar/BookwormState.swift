@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The menu-bar bookworm's mood. Derived from a ``StatusSnapshot`` by the pure
 /// ``deriveBookwormState(_:justFinishedAt:now:)`` function so the precedence

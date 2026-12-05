@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// A panel that never activates the app: it floats over the browser (full screen included) and takes the keyboard
 /// only once the person clicks into it — then Esc closes it.

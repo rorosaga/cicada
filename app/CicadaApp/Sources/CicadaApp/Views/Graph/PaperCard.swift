@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Every sentence the paper card and the Feed row say, as pure functions — so a
 /// reviewer reads the rule, and `PaperCardTests` pins it.

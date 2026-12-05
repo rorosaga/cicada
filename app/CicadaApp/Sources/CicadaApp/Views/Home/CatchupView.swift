@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 48 (8) — the worm's head as Cicada's face in the catch-up chat (owner 2026-10-28: "the questioning head
 /// moving, and when I'm talking in the chat with him he reacts"). The menu bar's own 18 × 18 sprite, its frames played

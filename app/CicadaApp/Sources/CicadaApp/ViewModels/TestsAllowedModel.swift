@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G252 — this computer's own "may run tests here" (`GET`/`PUT /sync/jobs-allowed`): the wire shape and the switch's
 // small model. Kept out of `Views/Sleep`, whose files reach the API only through the router or a read.

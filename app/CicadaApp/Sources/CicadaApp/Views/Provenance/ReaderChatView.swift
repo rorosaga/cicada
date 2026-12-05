@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Reader's chat layout (owner, 2026-10-19), drawn from `ReaderChat.rows`. A `ForEach` body, flattened into the
 /// Reader's own `LazyVStack` so a 500-turn session or a 47k-character export realises only what is on screen.

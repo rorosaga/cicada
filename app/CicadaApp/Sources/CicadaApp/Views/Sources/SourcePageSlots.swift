@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // The standard source page's connect area and footer for each source with a reader of its own (owner 2026-11-04;
 // `SourcePageLayout`, DESIGN_RULES §9 2026-11-04). Each view draws one slot (`SourceSlot`) from its reader's state:

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G125 R11 — `SleepQueueCard.loadState` renamed to `StudyListCard.loadState`
 /// (same four cases, byte-for-byte); `groupEpisodesByOrigin` /

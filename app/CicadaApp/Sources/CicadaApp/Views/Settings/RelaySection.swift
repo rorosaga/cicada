@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G132 phase 3b — Settings → Devices' *Relay*, under *Advanced* (ruling 51f, owner D9: never a default; a folded card,
 /// DR-39's form exception, "Relay on" beside the label while folded with one set): the relay address (off by default; `PUT /sync/relay`), and on a computer

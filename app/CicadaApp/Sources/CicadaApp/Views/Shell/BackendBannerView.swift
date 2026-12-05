@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Production blocker (2026-11-06) — the one place the shell says the backend is not answering, and the one thing that
 /// helps. A full-width strip over the page, laid out as a safe-area inset so it never covers a row; it draws nothing

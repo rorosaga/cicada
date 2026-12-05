@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Sleep room after #305 (2026-10-16). Out of its card, the room showed what the card had hidden: the painted art
 /// (a 110-column backdrop) stopped two thirds across the 160-column lattice, and the pile stood on bare page ground

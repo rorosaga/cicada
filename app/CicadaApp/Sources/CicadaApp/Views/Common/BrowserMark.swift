@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// C9's "real icons": the installed app's own icon (a browser in the inventory is installed by construction), then
 /// the bundled mark, then a neutral symbol — bare, never on a tinted tile (DR-52, Track L's precedence).

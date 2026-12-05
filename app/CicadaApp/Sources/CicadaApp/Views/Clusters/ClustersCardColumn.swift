@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §10 / R-DL10 — the entity card as Clusters' detail column. It hosts DS-3a's `EntityDetailCard` as it is — its
 /// internals are DS-3a's, and editing them here would fork it — in the `.card` style (R-DG13): the column frames it in

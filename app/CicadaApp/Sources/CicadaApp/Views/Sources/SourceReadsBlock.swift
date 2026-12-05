@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G245 (ruling 78, plan 3.2 item 2) — the Reads block of a source's page: a `SectionLabel` row with *Check now* at its
 // trailing edge, then ONE soft block with a row per stream. A row is the stream's name and a quiet line (how it is read,

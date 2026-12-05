@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-12 (plan R-PE17 … R-PE19) — the person card's body, pure: the signed line, the order of beliefs, the map and what
 /// is happening.

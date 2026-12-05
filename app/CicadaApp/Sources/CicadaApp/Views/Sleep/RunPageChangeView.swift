@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - What the read changed on a page (owner 2026-11-24)
 //

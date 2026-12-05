@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G179 (2026-10-28) — the backend's view of a WhatsApp or Telegram chat: the person's tick, and whether they asked
 /// for its history. Lenient — a backend a field ahead or behind never fails the list.

@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Links show as what they are (owner rulings 2026-10-14): one grammar on both sides, pinned by
 /// `api/tests/fixtures/link_views.json`; bare URLs are live links shown as their address; titled links and images

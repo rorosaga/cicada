@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Proposed ruling 55 (G81): the bank holds `[number:<ten letters>]`, and the digits come only from
 /// `POST /people/numbers/reveal`, for what is on screen, in memory, never stored. A token the vault can't answer reads

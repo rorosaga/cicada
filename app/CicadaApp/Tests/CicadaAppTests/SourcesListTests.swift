@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL19…R-DL22, R-DL26 — Sources in D, pure where it can be and pinned at the source where it cannot.
 final class SourcesListTests: XCTestCase {

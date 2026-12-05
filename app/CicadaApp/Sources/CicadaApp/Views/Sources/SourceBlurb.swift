@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One honest sentence of what Cicada reads from a source — no price, no
 /// token count (the 2026-09-03 ruling), just what shows up in memory when

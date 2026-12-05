@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// `PATCH /projects/{id}/milestones/{slug}` — a rename, a new state, or both (the server applies the name first).
 struct MilestoneChange: Equatable, Sendable {

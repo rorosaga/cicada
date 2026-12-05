@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import CicadaUI
 
 /// Single source of truth for every screen (§5.1).
 ///

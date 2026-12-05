@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 v2 — one switch that works: turning "Ask why" on turns on the bookmark watch of every browser here, a refused
 /// read names its permission, and the row says the next bookmark is the first one asked. Real temp folders stand in

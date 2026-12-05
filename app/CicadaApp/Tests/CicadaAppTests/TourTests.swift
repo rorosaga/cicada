@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G152 — the guided tour's decisions, each a pure function or a small state machine with a table test: the stops and
 /// their pages, the words for an empty bank, what is remembered per viewer, when the layer starts it, where the coach

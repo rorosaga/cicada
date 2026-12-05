@@ -1,6 +1,7 @@
 import CryptoKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G182 phase 5 — staging a verified update beside the app, the helper that swaps it in after the app quits, and the
 /// failure marker the next launch reads once. Every download, tool run and spawn is a fake; the helper script is run

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Drop anything (owner 2026-12-05): what a drop becomes, the card's send, and the dither's own pieces.
 final class FakeDropAPI: DropCaptureAPI, @unchecked Sendable {

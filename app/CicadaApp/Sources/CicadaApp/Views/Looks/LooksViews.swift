@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Design taste (owner, 2026-10-14) — the views a look is drawn with. The Looks page went on 2026-10-20 (owner: "this
 /// should be ingrained in the markdown of a specific thing"): a look now lives on the page of the thing it shows, and

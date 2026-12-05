@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T4 — a found row's text twin: VoiceOver hears the name, what it is,
 /// and its state, in that order (design W4).

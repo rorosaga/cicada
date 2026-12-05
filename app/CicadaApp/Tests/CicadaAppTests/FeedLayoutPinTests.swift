@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL17, carried into the Sleep redesign (2026-10-16) — the Feed's header bug was removed by construction, and its
 /// list now lives under the room as Sleep's Saved tab; this pins the construction. A hosted-window test would see the

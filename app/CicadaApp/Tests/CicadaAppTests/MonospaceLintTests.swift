@@ -1,17 +1,18 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-19 — monospace is only for what a person would copy: code, commands, paths, keys,
 /// hashes, ids. Never a tag, a pill, a label, a date, a count or a key hint (R-DS10). Each
 /// allowed file says why; a file that stops needing it must leave the list.
 final class MonospaceLintTests: XCTestCase {
     static let allowed: [String: String] = [
-        "Theme/CicadaTheme.swift": "defines monoFont",
+        "CicadaUI/Theme/CicadaTheme.swift": "defines monoFont",
         "Views/Common/CommandBox.swift": "a command the person copies",
         "Views/Common/DiffView.swift": "diff lines and their line numbers",
         "Views/Graph/WikiPageView.swift": "a page's fenced code blocks",
         "Views/Common/FoundRow.swift": "the exact paths and commands shown before consent",
-        "Views/Common/VideoPlayerView.swift": "a local file path",
+        "CicadaUI/Common/VideoPlayerView.swift": "a local file path",
         "Views/Settings/LocalSourceRows.swift": "watched folder paths",
         "Views/Home/GettingStartedCard.swift": "the refused paths, shown to inspect",
         "Views/Intake/OnThisMacStrip.swift": "the refused paths, shown to inspect",

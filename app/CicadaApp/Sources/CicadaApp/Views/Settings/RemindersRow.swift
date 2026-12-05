@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G219 — the Reminders row's one line, pure (`RemindersReaderTests`). `CalendarRowText`'s rules: the time in full
 /// words, every count through `UsageFormat.count`, the backend's own `lastError` over a stale success.

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Track I T7 — the `+` sheet's "On this Mac": what Cicada found, each with the
 /// one action that turns it on. Agents run `AgentConnect` (D-1: after THIS click,

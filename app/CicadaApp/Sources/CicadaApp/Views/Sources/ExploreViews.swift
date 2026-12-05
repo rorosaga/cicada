@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G166 exploring — the run card at the top of Sources (design §1.4): one line of progress, who started it when it was
 /// an agent (D5), and the person's two actions, Stop (one tap) and Copy for an agent. Direction D: a glass card like the

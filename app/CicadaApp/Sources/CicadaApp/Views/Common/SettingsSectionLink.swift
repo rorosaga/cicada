@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Open Settings, on this section" — the ONE way any surface sends the reader into Settings
 /// (G125 v3 P5, re-seated by DR-33 / R-DS22).

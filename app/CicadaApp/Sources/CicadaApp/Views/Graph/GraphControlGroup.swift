@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Graph's one quiet floating group (Direction D, §10 Graph; R-DG2, R-DG3): the whose-beliefs text tabs,
 /// Legend, − + fit and the pan toggle, bottom-leading on the canvas. It replaced four islands — a find field and

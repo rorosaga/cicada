@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G243, ROR-161 — Caffeinate's wire and the one model the mug button and its popover share.
 @MainActor

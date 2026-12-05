@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-16 — the ladder, and DR-53's icon sizes, as the rules spell them.
 final class TypeLadderTests: XCTestCase {

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One palette row (design §3.3): mark, title with the matched runs bold,
 /// type capsule, one detail line, a quoted passage for a conversation, a date

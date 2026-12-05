@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G251 (owner 2026-11-30) — the app's half of "Cicada follows the real chat while a conversation is about one". The
 // backend (`api/services/chat_follow.py`) holds the requests and the person's answers; it never sees a chat list (the

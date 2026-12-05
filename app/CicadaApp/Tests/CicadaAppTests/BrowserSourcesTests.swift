@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-114 (G206, G228, G232) — a source the person's own agent reads in their browser: a switch for each of the six
 /// saved lists, its own colour and words beside a connection's green, "Signed out" when the last attempt met a login

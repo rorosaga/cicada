@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Settings defaults, pass 2 (owner 2026-10-22: "Let's just work towards the good defaults"). Engines opens on Auto —
 /// what it uses now and why, in words — with the other engines under one fold; Plans & keys says each card's state

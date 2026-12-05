@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Part B of the entity-page redesign (ruling 48 parts 5, 6 and 14; DR-77; 2026-10-29): the History tab's rows, a
 // place's map state and "In short". The wire is `page_history`, `place_coordinates` and `page_blocks.summary`.

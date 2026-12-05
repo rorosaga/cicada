@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// "Don't have one yet?" — one vendor's mark, what you get, the export page,
 /// the steps (none of them "unzip" — the intake takes the .zip), and, Track I

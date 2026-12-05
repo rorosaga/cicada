@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-10-14 ("the How to Export button … is very hard to click"; Home review #1) — one vendor's export ask on
 /// Home, in onboarding's provider-row grammar (`ImportPage.providerRow`): a 36 pt row with the vendor's real mark, its

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2, step 2 (ruling 36 D1, G217, G50): who reads the memory. With a plan signed in, Auto already uses it —
 /// said once with what runs ("Using your Claude plan" · "Cicada runs your own Claude Code."), and *Use an API key

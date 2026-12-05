@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The memory switcher's dropdown (app-fixes-1109, owner 2026-11-09: "an actual app component that smoothly drops
 /// down… a little stat icon fill showing how big they are… drag them to change the order… an add a new one option in

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import CicadaUI
 
 /// Apple Notes, read by the APP and parsed by the backend (the `~/Library` rail). The backend used to run this
 /// script itself, so macOS asked whether "python3.12" may control Notes — the launchd backend's interpreter, not

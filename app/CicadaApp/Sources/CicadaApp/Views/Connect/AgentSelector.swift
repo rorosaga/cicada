@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Round 4 C8 — the row of agents, each a real mark over its name, one selected, a ✓ on every agent Cicada has
 /// seen connect. Self-contained on purpose: the Agents page hosts it today and phase B's onboarding reuses it,

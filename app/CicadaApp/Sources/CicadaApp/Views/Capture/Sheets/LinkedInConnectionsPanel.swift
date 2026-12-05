@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// The LinkedIn tile's second way in (2026-10-16, G154's pattern): the person's `Connections.csv` — or the export
 /// `.zip` carrying it — enriches the people Cicada already has. The app reads the file the person picked or dropped —

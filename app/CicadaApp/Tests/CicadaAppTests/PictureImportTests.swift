@@ -2,6 +2,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C11 / R-PE2 — a picture is made small on this Mac before it leaves: ≤ 512 px, EXIF orientation applied, JPEG when
 /// opaque and PNG when it has alpha; the hash is the server's own.

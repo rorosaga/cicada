@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Who consolidates the memory, drawn as parts of Settings → Sleep (ruling 36 D1/D6, G50, G217; folded into Sleep by
 /// the owner 2026-12-05, option A). One list from `GET /providers` joined to `/connections`: the person's plans, their

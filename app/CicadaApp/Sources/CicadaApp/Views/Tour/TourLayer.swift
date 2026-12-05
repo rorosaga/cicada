@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G152 — the tour over the page area (ContentView's `overlayPreferenceValue` on the Reader host, so the rail, the
 /// titlebar and the demo banner are outside it): a scrim with a hole around the current stop's target, the focus ring

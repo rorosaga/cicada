@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import CicadaUI
 
 /// R-OB21 — what a drawn browser shows over its page, as neutral wireframe shapes only (F-03: never a screenshot or a
 /// copy of a vendor's UI).

@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import CicadaUI
 
 /// G246 (ruling 81, plan Track K) — the one control on a saved post drawn as a row: "Keep as a page", and, once the
 /// person's own click holds the page and nothing else does, "Back to a row". It is reusable: the Feed's detail wears it

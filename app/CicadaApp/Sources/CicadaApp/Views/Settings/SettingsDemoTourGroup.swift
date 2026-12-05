@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → General's *Getting to know Cicada* (G152, G117 round 4): the guided tour's replay, and the demo's door —
 /// *Explore the demo* runs seam 2's `SetupRunner.demoPlan` (the Welcome's own plan; the server re-opens a demo that

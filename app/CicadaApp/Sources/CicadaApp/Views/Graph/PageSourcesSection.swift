@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Where this comes from" (owner 2026-10-14, G61): one place on a page that says where Cicada's knowledge about it
 /// comes from and how fresh it is. Three parts, in the order a person checks them:

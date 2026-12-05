@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Track I T5 (design §5.2) — "what happens next". It never closes on its own:
 /// the upload overlay's 1.5 s auto-dismiss took the one sentence that says when

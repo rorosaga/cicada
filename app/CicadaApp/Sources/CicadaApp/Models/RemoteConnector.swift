@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G135 — the remote connector, as the app sees it. Wire types decode the
 // camelCase `/remote/*` payloads; everything the page DECIDES is a pure

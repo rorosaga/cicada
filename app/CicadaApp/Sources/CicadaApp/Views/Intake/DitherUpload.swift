@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // Drop anything (owner 2026-12-05): the upload's look. Cicada's own ordered dither, written for this app from the
 // textbook technique (a Bayer threshold matrix, built below by its recursive rule). The look was inspired by chatcn's

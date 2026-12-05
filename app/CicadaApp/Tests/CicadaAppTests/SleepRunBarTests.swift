@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-24 — the run bar's words (the engine, the schedule in a few words) and the home strip's rule for drawing
 /// at all, now that the machine chips say the rest. Synthetic names only.

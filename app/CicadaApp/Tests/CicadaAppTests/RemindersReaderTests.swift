@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// EventKit's reminders, faked: what macOS answers, the lists and reminders it holds, a change feed the test drives,
 /// and an optional gate that holds a read open so a test can press Disconnect in the middle of it. No macOS prompt is

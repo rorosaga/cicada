@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 32's one way a sign-in is approved, shared by Settings → Devices, the per-provider walkthrough and the
 /// notch (owner 2026-12-02): the code from the person's own browser page in, the app that started it shown with its

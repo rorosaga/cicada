@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // Projects v2 (TODO ruling 45) — the editable header and the "project knowledge" side panel (Q7, DESIGN_RULES §9
 // 2026-10-27). Direction D: SF only, depth is a ring (DR-9), grouped blocks on `bgOption`, one text field (DR-76), one

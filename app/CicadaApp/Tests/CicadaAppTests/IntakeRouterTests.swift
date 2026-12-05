@@ -1,6 +1,7 @@
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class FakeIntakeAPI: IntakeAPI, @unchecked Sendable {
     var sniffs: [String: IntakeSniff] = [:]

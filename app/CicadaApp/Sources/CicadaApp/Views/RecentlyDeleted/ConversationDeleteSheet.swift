@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — Delete's confirm, the same in every place a conversation shows (a page's sources, a
 /// fact's citation, a search result, Chats, Sleep's waiting cards). Two choices, one tap each: plain Delete (the

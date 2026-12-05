@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 48 (1), (2) — a page's own questions strip (owner 2026-10-28: the questions live on Home and on each page).
 /// At most one question shows, "1 of N", with the arrows to step through the rest: the question in plain words, its

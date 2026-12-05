@@ -233,8 +233,7 @@ final class ChatWindowAllowlistLintTests: XCTestCase {
     }
 
     func testOnlyTheWatcherReadsAWindowAndTheReaderRefusesAnyOtherApp() throws {
-        let enumerator = FileManager.default.enumerator(at: Self.sources, includingPropertiesForKeys: nil)!
-        for case let file as URL in enumerator where file.pathExtension == "swift" {
+        for file in SourceWalk.files(under: Self.sources) where file.pathExtension == "swift" {
             let text = try String(contentsOf: file, encoding: .utf8)
             if text.contains("ChatTreeReader.windows(") {
                 XCTAssertEqual(file.lastPathComponent, "ChatWindowWatcher.swift")

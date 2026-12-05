@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - The run card's words (owner 2026-10-26)
 

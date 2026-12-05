@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G161 (ROR-111) — opening a source's item where it lives. No `osascript` runs and nothing opens: every call goes
 /// through fakes.

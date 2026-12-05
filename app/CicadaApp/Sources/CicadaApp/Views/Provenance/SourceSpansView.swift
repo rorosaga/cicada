@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import CicadaUI
 
 /// ROR-16, G118 — the one way a source is drawn with its spans highlighted: a document (`EpisodeText`) and what to wash
 /// in it (`ReaderPresentation` for the span landed on, `others` for the rest), scrolled to the words. Everything that opens

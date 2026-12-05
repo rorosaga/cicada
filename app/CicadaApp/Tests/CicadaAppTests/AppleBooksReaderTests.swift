@@ -5,6 +5,7 @@ import SQLite3
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G39 — the Apple Books reader: the two stores found by prefix, copied with their WAL and read read-only, only the
 /// whitelisted columns, highlights only (never a bookmark or the reading position), deleted ones dropped, and only the

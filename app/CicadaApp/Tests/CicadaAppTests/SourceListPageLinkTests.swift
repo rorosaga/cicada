@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G246 (ruling 81, plan Track 2b) — a list's page is reachable from its source: the stream row carries which page stands
 /// for it, the Sources list's header opens it, and a row with no page of its own offers "Keep as a page" without a call.

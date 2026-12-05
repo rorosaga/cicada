@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G217 / G212 / G213 / G50 — the connection model's wire, decoded leniently, and the pure pieces its pages draw.
 final class ConnectionModelTests: XCTestCase {

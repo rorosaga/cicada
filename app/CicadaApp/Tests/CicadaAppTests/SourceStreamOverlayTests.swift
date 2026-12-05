@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (plan 2.1 `owner: app`, critic app6) — the app overwrites state, health and why from its own switches and
 /// permissions; count and lastReadAt stay the backend's.

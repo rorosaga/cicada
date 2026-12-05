@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Sleep page's hero readout (G125 v3 Task 4 — spec R-A4…R-A7). Every
 /// function under test is pure, so none of this stands a view up: the count,

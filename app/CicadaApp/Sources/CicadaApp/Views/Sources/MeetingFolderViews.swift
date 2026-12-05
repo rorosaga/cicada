@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The words for a meeting folder's preview: how many meetings, and how many files hold none. Pure; tested.
 enum MeetingFolderText {

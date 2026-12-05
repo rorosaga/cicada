@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import CicadaUI
 
 /// R-IA25 — URLs from the Dock ("Open With", a drop on the icon) arrive through
 /// the app delegate, and on a cold launch they arrive BEFORE `ContentView`'s

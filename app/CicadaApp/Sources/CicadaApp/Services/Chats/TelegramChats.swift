@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Ruling 47a, G179 (2026-10-28) — Telegram's row: the person connects their own account — by default a QR they scan
 /// in Telegram on their phone, like linking a desktop (owner 2026-10-29); number → code as the fallback; a two-step

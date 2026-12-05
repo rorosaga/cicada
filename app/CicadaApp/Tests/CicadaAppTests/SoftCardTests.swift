@@ -1,6 +1,7 @@
+@testable import CicadaApp
 import SwiftUI
 import XCTest
-@testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23 (DESIGN_RULES §9, "the soft-card look reaches the sidebar and the lists"): the sidebar's groups keep
 /// the ⌘ order, and every card of the app is the one `softCard` chrome rather than another spelling of it.
@@ -29,7 +30,7 @@ final class SoftCardTests: XCTestCase {
         XCTAssertTrue(try source("Views/Common/OriginCard.swift").contains("softCard("))
         XCTAssertTrue(try source("Views/Graph/PageCards.swift").contains("softCard("))
         let fill = "fill(CicadaTheme.bgFocus))"
-        for file in try ThemeTokenTests.swiftSources() where file.path.contains("/Views/") {
+        for file in try ThemeTokenTests.swiftSources() where file.path.contains("/Views/") || file.path.contains("/CicadaUI/Common/") {
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertFalse(text.contains("cornerRadius).fill(CicadaTheme.bgFocus)"),
                            "\(file.lastPathComponent) draws its own card; use .softCard (\(fill))")
@@ -39,7 +40,7 @@ final class SoftCardTests: XCTestCase {
     /// Depth is a ring and the open card is the neutral selected fill: the chrome names no shadow and no accent fill
     /// outside `OriginCard`'s `current` tone.
     func testTheCardChromeHasNoShadowAndNoAccentSelection() throws {
-        let text = try source("Theme/SoftCard.swift")
+        let text = try source("CicadaUI/Theme/SoftCard.swift")
         XCTAssertFalse(text.contains(".shadow("))
         XCTAssertTrue(text.contains("bgSelected"))
     }

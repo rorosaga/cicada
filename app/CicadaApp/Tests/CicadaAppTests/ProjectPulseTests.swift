@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Decision 9 (owner 2026-10-28) — `ProjectPulse` and `project_pulse.pulse` run ONE table,
 /// `api/tests/fixtures/project_pulse.json`: add a rule on one side only and the other goes red. And the Projects page

@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G122 — the Settings → Engines engine-and-model picker. `OllamaGuideState`
 /// is a pure state machine over a `SleepEngineCandidate` (no network, no

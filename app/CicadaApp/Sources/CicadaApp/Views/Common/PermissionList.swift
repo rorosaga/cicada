@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The rows' live state: every shown permission's preflight, looked at again while the rows show, when Cicada becomes
 /// active, and right after a row's own ask. Nothing here asks on its own (`MacPermissionProbe` never prompts).

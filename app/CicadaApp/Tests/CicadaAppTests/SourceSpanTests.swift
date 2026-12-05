@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-16, G118 — the one shape of "this part of this source", and what the Reader does with it.
 final class SourceSpanTests: XCTestCase {

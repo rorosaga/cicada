@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Sleep page v5 (A5), redrawn 2026-12-01 (owner: "the reading options UI in the sleep page is shit … look like a
 /// newer macOS app"): a compact sheet in the shape of a current macOS confirm sheet. Top to bottom: the title and ONE

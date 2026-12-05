@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The engine picker in a glass card, or — `.compact` — the Welcome's form of
 /// it. `.full` is `EngineChooser`, the one component Settings → Sleep renders

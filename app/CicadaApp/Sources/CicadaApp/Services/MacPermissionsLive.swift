@@ -5,6 +5,7 @@ import Contacts
 import EventKit
 import Foundation
 import UserNotifications
+import CicadaUI
 
 /// The Permissions step's live seams: the only code that reads or asks for the rows' permissions. The probe never
 /// calls a prompting API; the asker runs only from a row's own button. Tests inject fakes (`MacPermissionsTests`).

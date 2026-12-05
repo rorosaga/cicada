@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL6 / R-DL7 — the browse pages' open-row reducer, and which pages draw the Reader themselves.
 final class ListColumnsTests: XCTestCase {

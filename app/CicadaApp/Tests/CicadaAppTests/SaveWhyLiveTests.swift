@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 live (2026-10-14) — what the measurement on a real Mac found, each as a test: the panel came 18 s after the
 /// save (budget 2 s), Safari's saves were never seen, "Something else…" opened with nobody choosing it, and the panel's

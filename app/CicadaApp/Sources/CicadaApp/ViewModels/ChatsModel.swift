@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// G253 — the Chats page's state: the person's chats and agents' chats from `GET /chats`, kept in memory (not a Store
 /// domain), and the person's marks sent optimistically, rolled back when the server refuses.

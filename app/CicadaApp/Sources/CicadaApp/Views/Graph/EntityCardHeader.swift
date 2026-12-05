@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The entity column's header (Direction D, §10 Entity card; R-DG14 … R-DG16). Top to bottom: Back ⌘[ when the
 /// trail has somewhere to go; the type as a `Tag` with its dot (DR-44), the status and confidence in words — or, for

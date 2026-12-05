@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G229 (owner 2026-11-03: "i knew some stuff from sources like messages, claude conversations and such where going to
 // be pending but there is no syncing indicator that lets me know that") — the catch-up the app does when it opens

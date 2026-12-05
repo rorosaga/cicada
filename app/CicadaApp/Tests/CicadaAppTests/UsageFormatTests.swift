@@ -1,5 +1,6 @@
-import XCTest
 @testable import CicadaApp
+import XCTest
+@testable import CicadaUI
 
 /// G124 (2026-09-03 ruling): `UsageFormat.tokens`, `.usd` and `.costLine`
 /// are gone with the prices and token counts they formatted — only the

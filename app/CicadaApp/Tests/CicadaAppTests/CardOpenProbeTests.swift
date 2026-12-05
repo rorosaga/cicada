@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Opens the real `EntityDetailCard` in an offscreen window against a scratch backend and measures what the main thread
 /// does until the card has settled: when each read lands, how long the main thread was blocked at a stretch, and the

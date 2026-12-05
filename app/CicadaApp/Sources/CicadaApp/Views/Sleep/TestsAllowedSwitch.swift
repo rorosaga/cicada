@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G252 (owner 2026-11-30): "may run tests here" — on THIS computer's own detail only, off by default; turned on here
 // and nowhere else (`GET`/`PUT /sync/jobs-allowed`, this server's own token). Off stops a running test at once. The

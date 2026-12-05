@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The four schedule modes, spelled as the wire spells them (`ScheduleConfig.mode`).
 enum ScheduleMode: String, CaseIterable, Hashable {

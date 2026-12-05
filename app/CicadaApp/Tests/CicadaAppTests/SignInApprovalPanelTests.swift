@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-12-02 — the shared approval panel: a pasted code is found however it arrives, a code from another app
 /// says whose it is, and each state renders in both styles (offscreen, never on the live screen).

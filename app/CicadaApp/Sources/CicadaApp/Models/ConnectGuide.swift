@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The walk through connecting one provider (owner 2026-12-02: "for providers walk the user through maybe with some
 /// onboarding assistant type like hoff, with windows and a cursor floating"). Pure: the Connect sheet lists these

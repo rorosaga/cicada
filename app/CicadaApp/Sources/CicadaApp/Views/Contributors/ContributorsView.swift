@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // M3 (backlog A2): "which model authored which belief" — repo-wide attribution
 // parsed from Cicada-Author commit trailers.

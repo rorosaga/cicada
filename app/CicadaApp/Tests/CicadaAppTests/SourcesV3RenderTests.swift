@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Sources v3's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window — never the running
 /// app) from a JSON dump of the demo bank's `GET /sources/overview` and a saved source's

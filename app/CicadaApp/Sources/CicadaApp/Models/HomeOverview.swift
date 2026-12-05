@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G132 phase 2 (ruling 51a) — `GET /sync/home`: the device that runs consolidation (the home, which also orders every
 /// change — one concept), with its Sleep state, and every other device with whether it is online and how far behind

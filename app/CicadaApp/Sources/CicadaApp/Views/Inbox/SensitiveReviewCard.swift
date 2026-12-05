@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G235 — the one review of what may be sensitive: a row per conversation, never a question per hit. Its title opens the
 /// conversation in the Reader; the row says what kind and which engine read it, never the words. One group, ringed

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The kinds `api/services/source_overview.KIND_ORDER` declares, plus a
 /// fallback so an unknown kind from a newer backend never drops the grid.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Round 4 (T-Sources, decision 3) — one row, one set of words, every host. Synthetic channels only.
 final class SourceRowTests: XCTestCase {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The guide that walks the person through connecting a provider on its own page (owner 2026-12-02: "walk the user
 /// through maybe with some onboarding assistant type like hoff, with windows and a cursor floating"). Its approach is

@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Real-sheet acceptance helpers. Every required resource is unwrapped, never skipped when missing.
 enum SpriteTestAssets {

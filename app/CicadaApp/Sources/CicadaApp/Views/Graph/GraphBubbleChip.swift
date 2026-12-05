@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-25: while a list's bubble is open on the canvas, one small chip at the top says which list it is and how
 /// to leave it — the source's mark, the list's name, what it holds, and ×. The name opens the list's own page when it has

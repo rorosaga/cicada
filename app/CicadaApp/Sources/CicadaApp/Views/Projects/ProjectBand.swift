@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-PP11 — what is selected on a project: one key shared by the band and the sections, so a click on either rings the
 /// other (the owner: "make nodes in the timeline clickable").

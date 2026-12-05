@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Everything beside (or, in a narrow column, under) the room: the sentence slot, the control group, the notes.
 ///

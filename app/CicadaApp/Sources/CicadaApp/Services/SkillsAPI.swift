@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Skills page's routes (owner 2026-10-15; `api/routers/skills.py`). Not a Store domain: the page loads it when
 /// shown and after each action, and caches it in memory (`SkillsPageModel`). On a protocol so the model's tests fake it.

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A verified update, copied beside the installed app and waiting for the swap (G182).
 struct StagedUpdate: Equatable, Sendable {

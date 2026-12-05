@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// the Sources page (G126) — a categorized, logo-first page over the
 /// existing `GET /sources/channels` / `GET /sources/overview` registry,

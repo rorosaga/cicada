@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import MapKit
 import SwiftUI
+import CicadaUI
 
 // Ruling 48 part 6 (owner 2026-10-28: "the cool looking macos maps… its already inside the mac"; part B, 2026-10-29).
 //

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Ruling 51g (G132, owner 2026-12-04: "i think we should go with tailscale as default"), laid out after Rex's own
 /// Settings > Server > Tailscale (owner 2026-12-05: "exactly as seamless as Rex"): one *Tailscale* card, in Rex's order.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-162 (G250) — the Agents page's browser kept for agents: the launcher it runs in each build shape, the status
 /// decoded leniently, the launcher's failure in words.

@@ -1,6 +1,7 @@
+@testable import CicadaApp
 import SwiftUI
 import XCTest
-@testable import CicadaApp
+@testable import CicadaUI
 
 /// G139 / R-O4 — Appearance gains System without moving what paints: the
 /// preference is stored under the key the sun/moon toggle has always

@@ -8,6 +8,17 @@ The user-facing management layer for inspecting and curating the graph — it ma
 observable rather than a black box. **The app is NOT the primary interaction surface** — that's the
 chat, via MCP.
 
+**The `CicadaUI` kit (5 Dec 2026, UI plan PR 4).** The design system is its own SwiftPM target, `app/CicadaApp/Sources/CicadaUI`
+(the way Rex ships `SuperUI` + `SuperDesignTokens`): `Theme/` (`CicadaTheme`, `CicadaMotion`, `CicadaTiming`, `SoftCard`,
+`LiquidGlass`, the themes, `Copy` and every `Copy+*` string that needs no app model), `Common/` (the views that need none either:
+buttons, tabs, fields, disclosure, tooltips, the video player shell) and `Vocabulary/` (six self-contained enums the tokens
+name: `EntityType`, `EntityStatus`, `InboxKind`, `HistoryChangeType`, `UsageFormat`, `WalkthroughVendor`). The app imports it
+(`import CicadaUI`); a file in the kit never names an app type. What the app uses is `public`, with explicit `public init`s.
+What still lives in the app: the views and `Copy+*` strings that use a model, the `APIClient` or `Store` (their `Copy` members are
+an `extension Copy` in `Sources/CicadaApp/Theme/`, same names, same call sites). Source-reading lints walk both trees
+(`SourceWalk` in the tests); a path in a lint is `CicadaUI/Theme/X.swift` or `CicadaUI/Common/X.swift`. Tests for kit-only types are
+in `Tests/CicadaUITests`. Moving a file in needs it to compile with no app type; split a `Copy` extension to move the part that can.
+
 **Stack:** native SwiftUI macOS app; FastAPI backend at `localhost:8000` spawned as a child process
 on launch (`Process()`) and terminated on quit; graph rendered with d3-force in a `WKWebView`.
 SwiftUI→d3 via `evaluateJavaScript()`, d3→SwiftUI via `postMessage()`.

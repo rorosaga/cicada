@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import Observation
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Drop anything on the window (owner 2026-12-05): one dragged thing is one capture, through a route that already
 /// exists. A chat export, a folder, a recording or a video keeps the intake door (`IntakeRouter.accept`); everything

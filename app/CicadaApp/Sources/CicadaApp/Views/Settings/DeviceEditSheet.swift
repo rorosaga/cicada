@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings > Devices' Edit sheet (owner 2026-12-04: "make sure to use the icons that rex uses for computer, machines,
 /// and the same options for machines"): Rex's Edit Host, in Cicada's tokens. A header with the machine's picture, the

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Live report (2026-10-16): after a 78-minute scheduled drain on a metered engine and then a 24-minute person-started
 /// drain on the Claude plan, Details still showed one batch's charge ("What it cost: 0,03 US$ charged · OpenRouter"),

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The Reader (G118 slice 2, design §4.4): a conversation, or a page's stored
 /// text, opened beside whatever is on screen and scrolled to the sentence a

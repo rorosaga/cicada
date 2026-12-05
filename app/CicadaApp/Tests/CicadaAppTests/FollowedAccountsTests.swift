@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (ruling 79 (b), owner 2026-11-24) — X's Following: a stream kind of its own (without it an older build reads
 /// `.other` and draws nothing), the tabs of a page that has it, the lenient wire shape, the words of a row, and a list that

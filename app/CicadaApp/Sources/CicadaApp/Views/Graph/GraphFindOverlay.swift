@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ⌘F on the Graph (R-DG5, DR-46): find a node on the canvas, as an overlay at the canvas's top-leading corner
 /// that never pushes it. It replaced `GraphSearchField`, which sat on the canvas at all times; ⌘K (the command

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A tile's content, pure so the "counts only" rule is unit-tested.
 struct StatTileSpec: Equatable {

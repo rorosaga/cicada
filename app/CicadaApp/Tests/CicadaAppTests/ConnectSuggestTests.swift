@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G231 — the notch's connect suggestion: the respect rules (pure, an injected clock), the panel's own clock, the
 /// apps it knows, the copy, and the center end to end against a fake presenter and a fake front app.

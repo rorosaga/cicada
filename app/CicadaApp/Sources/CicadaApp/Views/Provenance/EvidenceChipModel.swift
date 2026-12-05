@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // The evidence chip's decisions, pure and tested (design §4.2, §4.10
 // `EvidenceChipLabelTests`): which chips a claim gets, what each one says,

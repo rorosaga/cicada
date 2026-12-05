@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // Sources v3 (owner 2026-10-19) retired the v2 tile grid — packed 96 pt tiles with a sparkline, week-dots and a delta —
 // for two groups of rows (`SourcesColumns.swift`). What the tiles and the rows shared stays here: the liveness tones,

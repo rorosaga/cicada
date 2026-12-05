@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// 2026-11-08 — the person's own Google Books API key: an optional source for a book Open Library left without a
 /// description. The backend owns it (`GET|PUT|DELETE /sources/google-books`); this is one client. The key goes to the

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import CicadaUI
 
 /// One WhatsApp chat as the tick list shows it. App-side only: `jid` (it carries the phone number) is used to find the
 /// contact's name and photo on this Mac and is never posted; the backend knows the chat by `id`, a hash of the JID.

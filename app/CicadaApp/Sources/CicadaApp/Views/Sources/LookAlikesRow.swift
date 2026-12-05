@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G260 S3 — the Look-alikes row on a save's card (Sources › Saved first): the saves from any source whose picture
 /// (else words) is like this one's, as small tiles; a click opens that save's card in the same column.

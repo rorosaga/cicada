@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 extension Copy {
     /// Owner 2026-12-02 — the notch on claude.ai, chatgpt.com or gemini.google.com: the offer, then the connection run

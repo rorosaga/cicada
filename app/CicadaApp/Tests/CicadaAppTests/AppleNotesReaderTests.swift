@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The app reads Apple Notes; the backend only parses the dump. No test runs the real `osascript` — it would raise
 /// macOS's Automation prompt — so every read goes through a fake runner.

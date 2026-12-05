@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The facts of one past cycle an answer names (from `lastCycleEntry`, Z-P3 —
 /// a `kind == "sleep"` commit, never the decay split or an inbox answer).

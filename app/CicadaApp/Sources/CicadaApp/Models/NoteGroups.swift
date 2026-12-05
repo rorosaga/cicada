@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G245 (ruling 78, plan 5; owner 2026-11-24: "respect the folder structure, pins, recently modified and all these
 // dynamics the app has itself, replicate it in cicada") — how a page of notes is laid out the way Notes lays its own:

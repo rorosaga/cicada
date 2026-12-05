@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-23 — the menu-bar worm appears only after onboarding's *Meet your bookworm* step explained it: hidden
 /// before the step, shown after it, shown after Skip (with no flight), and every install from before the gate keeps its

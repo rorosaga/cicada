@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import CicadaUI
 
 /// Main-actor, like the store that calls it: the fake's counters and the live
 /// scheduler's notification centre are then touched from one isolation domain,

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // The Reader's decisions, pure and tested (design §4.4, §4.10
 // `ReaderTurnsTests`), so `ReaderColumn` is a renderer: who is speaking,

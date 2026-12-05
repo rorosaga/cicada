@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G104 slice 3 (T4, owner 2026-11-23): the run detail's "Corrections" section — what a run's corrections reached, said
 /// in plain counts. Provider-neutral (no string names a model or a service as the one doing a job); a count is a count

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import CicadaUI
 
 /// The header card's mark and the windows its time bands cover (R-S3). The v2 tile it was written for retired
 /// with Sources v3 (2026-10-19).

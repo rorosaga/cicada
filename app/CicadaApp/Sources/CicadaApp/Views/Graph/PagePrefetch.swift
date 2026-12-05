@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Speed 2026-12-04 (owner: "make opening instant"): a row the pointer rests on starts reading its page through the
 /// Store's memo, so the click that follows draws it whole. A sweep across a list reads nothing (`prefetchHoverDelay`),

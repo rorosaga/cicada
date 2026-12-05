@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z, Z3 — the page's second surface (R-Z6, spec decision 16) and the
 /// strip's news-only rule.

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Sleep page's running state as one quiet object (2026-11-26; it was a stack of seven or eight things under the
 /// room: the chip, an explaining sentence, a five-step stepper, a bar, a legend of five counts, an elapsed caption and

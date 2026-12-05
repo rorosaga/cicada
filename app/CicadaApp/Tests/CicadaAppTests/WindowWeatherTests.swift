@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z R-Z11 — the fallback weather is state: total
 /// over the mood, reading nothing else, listed once, with a legend twin.

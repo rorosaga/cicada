@@ -1,8 +1,9 @@
+@testable import CicadaApp
 import AppKit
 import Observation
 import SwiftUI
 import XCTest
-@testable import CicadaApp
+@testable import CicadaUI
 
 /// G261, DR-83 — themes. The defaults are today's look token for token; every theme clears the bars Graphite clears;
 /// a tinted theme is Graphite's ladder with one hue; a choice repaints like a mode flip and persists.

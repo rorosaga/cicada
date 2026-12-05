@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// source-page-v3 (owner 2026-10-29) — the one search a source page offers, pure. The backend narrows the list
 /// (`GET /sources/channels/{id}/items?q=`): titles, a chat's name, a saved link's host, and the words behind each row

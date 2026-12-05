@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import CicadaUI
 
 /// G191 v3 — a bookmark's page (the Feed's detail, where the menu bar's history lands): why it was saved, every time
 /// it was saved, editable; and Remove (owner 2026-10-15: "where we can modify and edit stuff, or remove the bookmark

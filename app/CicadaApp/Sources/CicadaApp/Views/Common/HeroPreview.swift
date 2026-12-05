@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import CicadaUI
 
 // MARK: - HeroPreview (G23/G25 + location map pin)
 //

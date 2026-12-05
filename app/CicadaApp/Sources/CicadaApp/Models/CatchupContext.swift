@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Item 1 of app-fixes-1109 — *Answer* opens the chat, and the question arrives with a short account of what the card
 /// is about, drawn only from what the inbox item already carries (no model call): for a possible duplicate, what each

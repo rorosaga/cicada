@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 — "What made you save this?": when the question is asked (the trigger rules), what the panel does with each
 /// tap, key and timer (its state), where it sits, and the center that ties them to the API. Synthetic bookmarks only.

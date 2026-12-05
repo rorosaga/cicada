@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G217 — the one adapter every Sources and Inbox mark goes through: an origin key (or an umbrella's logo slug) in,
 /// UI-A's `LogoTile` out (ruling 36: one logo tile, every mark the same size and style).

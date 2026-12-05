@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass, round 3 (2026-10-20): the palette's rows and Ask states and the export walkthrough's vendor
 /// tabs, light and dark, offscreen. Env-gated: `CICADA_CONSISTENCY3_SNAPSHOTS=<dir>`. Built through inits that exist

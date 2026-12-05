@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Which control presented the lamp's popover (Z-P25) — one popover, two
 /// anchors: the lamp art and its text twin, the whisper line.

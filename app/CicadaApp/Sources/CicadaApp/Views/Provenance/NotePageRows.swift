@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// ROR-15, G161 — an Apple Note on a quiet page, read-only (DR-18: SF, every word through the quote face; DR-31: inside
 /// the Reader). One row per line, each `.id` the `ReaderBlock` landing and the rotors address. Spans are `CitedSpan.marks`,

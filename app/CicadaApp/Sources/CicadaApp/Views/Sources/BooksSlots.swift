@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 // Sources → Reading on the standard source page (`SourcePageLayout`, DESIGN_RULES §9 2026-11-04). DR-5 (one primary),
 // DR-38 (said once), DR-52 (the installed app's own icon; Apple's marks are never committed), DR-59 (one line).

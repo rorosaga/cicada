@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 struct AgentProcessResult: Equatable {
     let status: Int32

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// How a quote reads where it was cut (`evidence_window`): the words go on in the source.
 enum QuoteCut {

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — Recently Deleted, as Photos has it: every conversation the person deleted, newest
 /// first, each with the days left before it goes for good, Restore and Delete Now; Delete All at the head; an agent's

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G49/G50 (2026-10-28) — the picker is data-driven: a card the server declares (`kind`, `engine`, `mark`,
 /// `billingNote`, `modelNote`, `signIn`) renders, selects, names its runs and lists its models without an id

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-25: one bubble per list of saved things. The wire shape, the delta that carries the bubbles only when
 /// they changed, the payload graph.js reads, and the bridge's two messages. The canvas half is

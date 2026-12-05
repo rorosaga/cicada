@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Hyrum audit B1 review — a landing keeps its row on screen while the page's late cards arrive, inside a bound, and
 /// lets go the moment the person takes over. `SettingsScroll` lands again on each `settleNonce`.

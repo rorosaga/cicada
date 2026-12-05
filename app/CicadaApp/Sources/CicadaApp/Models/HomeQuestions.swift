@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Ruling 48 (1), (2), (8) — the questions where they belong (owner 2026-10-28: the Inbox leaves the rail; its
 /// questions live on Home and on each page). Pure and table-tested (`HomeQuestionsTests`); the views only draw it.

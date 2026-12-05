@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 extension Copy {
     /// 2026-11-04 — the accounts → collections → items browser on the This Mac source pages (`SourceBrowser`): short

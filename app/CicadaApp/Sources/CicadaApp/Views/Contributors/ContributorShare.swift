@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// R-S6 — what the contributors strip *decides*, as pure functions with table
 /// tests, so `ContributorsStrip` is a renderer.

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner ruling 2026-10-16 — "Settled by a check", under the Inbox's questions (and, ruling 29, "Settled by Sleep":
 /// what Sleep answered from the person's own words or assumed, each with its reason): what a web lookup (or the person's own

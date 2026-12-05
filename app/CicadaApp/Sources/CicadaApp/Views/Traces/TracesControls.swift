@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G218 — Traces' own control on the Sources page (`SourceCatalogDetail.controls`, case "traces"). Off: one line of
 // what traces are and "Turn on…", which opens the consent sheet. On: the state line, Pause / Resume, Forget the last

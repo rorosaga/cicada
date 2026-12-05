@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G235 — the one review decodes, sits above the questions, and says who read what in one line; a run says so in one more.
 final class SensitiveReviewTests: XCTestCase {

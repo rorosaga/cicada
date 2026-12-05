@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G245 (ruling 78 (c), owner 2026-11-24: "who i have connected with and in chronological order which to me is super
 // important") — LinkedIn's Connections: the people the person connected with, newest first, a month at a time

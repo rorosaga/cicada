@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Graph page's chrome, pure (Direction D, DS-3a; DESIGN_RULES §10 Graph). The views in
 /// `Views/Graph/` render these and decide nothing, so every rule is a row in `GraphChromeTests`.

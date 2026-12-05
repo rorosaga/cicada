@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ServiceManagement
+import CicadaUI
 
 /// `SMAppService.Status`, as the four answers Cicada acts on (any future case reads as not registered).
 enum LoginItemStatus: Equatable, Sendable { case notRegistered, enabled, requiresApproval, notFound }

@@ -1,5 +1,6 @@
 import CoreImage
 import SwiftUI
+import CicadaUI
 
 /// G179 (2026-10-28) — WhatsApp and Telegram on the Sources page → Messaging, drawn exactly as Messages is
 /// (`MessagesRow`): the row with its mark, one status line, Refresh and Choose… (DR-40 `NeutralButton`s, DR-38 the head

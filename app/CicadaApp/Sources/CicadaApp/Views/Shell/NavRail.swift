@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Navigation is an icon rail, 56 pt wide (DR-22). It replaced the labelled
 /// `NavigationSplitView` sidebar (R-DS13):

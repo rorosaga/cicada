@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Sleep page's `?` popover (G125 Task 7) — replaces "About these
 /// actions" there, since the Sleep/Upload buttons themselves leave this page

@@ -1,6 +1,7 @@
 // SwiftUI, not just Foundation: `attributedTitle` sets SwiftUI's `Font`
 // attribute on an `AttributedString`, which needs SwiftUI's attribute scope.
 import SwiftUI
+import CicadaUI
 
 /// Everything Settings search can find (G139, design §2.4). Static entries are
 /// every row on every page, in page order (ties break by this order); page

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G245 (plan 3.3) — **Check now** (a source's page) and **Check connections** (the root). Every stream that is on ends
 // a check in one definite word and a time:

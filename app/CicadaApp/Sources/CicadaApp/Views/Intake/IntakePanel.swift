@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Track I T5 (design §5.2) — the one intake panel. One component, many hosts:
 /// the window overlay, each `+` chat tile, the `+` root's drop zone (and, in part

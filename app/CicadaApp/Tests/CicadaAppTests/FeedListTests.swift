@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL13…R-DL16 — the Feed's kinds, words and landing, pure (and one view-model test on a real `Store`).
 final class FeedListTests: XCTestCase {

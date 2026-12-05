@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Round 4 C9 — every browser Cicada can really sync is detected by bundle id and wired end to end; the ones it
 /// cannot are one line, never a row. No browser profile is read (the catalog is data; the probe is injected).

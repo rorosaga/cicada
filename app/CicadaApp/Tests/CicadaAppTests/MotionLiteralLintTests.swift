@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G137 R-M4 / plan R-M12 — `SleepNumbersLintTests`' motion guard, app-wide.
 /// 47 literal durations in 13 files each skipped Reduce Motion; routed
@@ -7,7 +8,7 @@ import XCTest
 /// exists in the diff" is not something a rendered view can tell you.
 final class MotionLiteralLintTests: XCTestCase {
     /// The two files allowed to spell a duration.
-    static let exempt = ["Theme/CicadaMotion.swift", "Views/Sleep/SleepMotion.swift"]
+    static let exempt = ["CicadaUI/Theme/CicadaMotion.swift", "Views/Sleep/SleepMotion.swift"]
     /// For a `duration:` that is not an animation (a model's argument label):
     /// append `// motion-lint:ok — <reason>` to that line.
     static let escapeHatch = "// motion-lint:ok"

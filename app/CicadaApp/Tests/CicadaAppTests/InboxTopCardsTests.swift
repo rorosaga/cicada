@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G205 / G61 — an agent request and the grouped Where-to-check review decode, and sit above the questions.
 final class InboxTopCardsTests: XCTestCase {

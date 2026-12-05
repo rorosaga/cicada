@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class ScenerySettingsTests: XCTestCase {
     func testExactCopyAndSearchLandOnVisibleScenerySource() {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G230 — a repository page's own card, where a paper's card and a saved link's preview sit (the media page's own
 // card, above its article): GitHub's record as the page keeps it, what the person did with it, the projects it belongs

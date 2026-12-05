@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G67/G69 — the shared commit-diff renderer.
 //

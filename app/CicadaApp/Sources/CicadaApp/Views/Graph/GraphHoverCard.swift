@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import CicadaUI
 
 // ROR-135 (owner 2026-11-06) — the small card a hovered graph node shows: a book its cover, title and author; a person
 // their picture and name; a company or anything else its logo or picture, its name and one short line.

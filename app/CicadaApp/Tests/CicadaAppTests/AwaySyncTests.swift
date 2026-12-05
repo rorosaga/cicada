@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G229 — the sync the app does when it opens after being closed: which readers it lists, when it is over, what it
 /// tells the backend, and the words the Sleep page and Home say (owner 2026-11-03: "there is no syncing indicator").

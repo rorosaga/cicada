@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Say it once (owner 2026-12-01, DESIGN_RULES §9): a tooltip never repeats the label it hovers over, a labelled
 /// button never prints its key, and a ✕ never hovers "Close". The components enforce it at run time (`Tooltip`); these

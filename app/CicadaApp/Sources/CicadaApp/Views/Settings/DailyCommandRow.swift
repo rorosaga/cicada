@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G245 (owner 2026-11-24, answer 6) — "Read your lists every day": the one shell line for the person's own cron or launchd,
 /// a Copy control, the exposure said plainly and a short launchd example. Cicada starts nothing here and schedules nothing;

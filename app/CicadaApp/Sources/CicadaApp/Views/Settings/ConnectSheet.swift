@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The connect sheets' one shape (owner 2026-10-29, on the Telegram sheet: *"This is super ugly by the way. Make it
 /// more modern and minimal, with the country codes and such."*; DESIGN_RULES §9, 2026-10-29). Every sheet that signs a

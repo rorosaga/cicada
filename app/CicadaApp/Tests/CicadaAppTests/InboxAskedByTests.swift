@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-24 (owner, DESIGN_RULES §9) — the one quiet line that says who asked a question and when. Pure: the words
 /// are `InboxAskedLine`'s, so a test reads them without a view. The server half is `api/tests/test_question_origin.py`.

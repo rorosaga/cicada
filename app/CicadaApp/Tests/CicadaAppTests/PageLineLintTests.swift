@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23: *"it should always be rendered"* — a link never shows as `[[example]]` anywhere in the app.
 /// `PageLine` is the one door for page text shown as a plain line; this lint fails a view that draws such text without

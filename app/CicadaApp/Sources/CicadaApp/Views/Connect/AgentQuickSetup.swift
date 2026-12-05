@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Round-4 D5 (R-FA15) — the one-click paths on an agent's row, decided purely: Connect for me (Cicada runs the
 /// wiring commands after the click, the Found row's Turn on), Copy setup prompt (the agent runs them itself),

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Your Mac's permissions section (D2, owner 2026-12-03: Permissions joined Sources as one page, under the tiles; it
 /// was a step of its own, owner 2026-11-03, verbatim: *"in onboarding we should have one step to ask for all

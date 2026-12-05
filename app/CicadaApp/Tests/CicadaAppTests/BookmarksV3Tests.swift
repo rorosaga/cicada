@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 v3 — bookmarks, round 3 (owner 2026-10-15): the question at once in Chrome (the bubble seen in the window
 /// list, the app's own diff of the file), re-saves asking again, the bookmark history in the menu bar, and Remove.

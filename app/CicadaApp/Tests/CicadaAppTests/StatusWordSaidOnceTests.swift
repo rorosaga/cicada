@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// A source's status dot says on or off by itself (owner 2026-12-01: "no text that repeats what an icon/component
 /// already says"), so a plain on/off word moves to the hover and VoiceOver, while a word that says more stays printed.

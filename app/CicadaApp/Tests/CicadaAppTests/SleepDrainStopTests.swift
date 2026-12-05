@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Consolidate reads everything" (G163), the second half of the app: the SSE overlay, what a plan pause
 /// does to the strip, the mood and the cheer, Details' rows, and Home's row after an early stop.

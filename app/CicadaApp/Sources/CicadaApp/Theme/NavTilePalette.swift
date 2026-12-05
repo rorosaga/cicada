@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The sidebar's icon tiles (owner 2026-11-24, DESIGN_RULES §9): one small rounded square per destination, a flat fill
 /// of that destination's hue, the page's symbol on it in white. This file is the whole palette — nine named tokens, each

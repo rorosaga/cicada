@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // 2026-11-04 — the meeting recorders' page, whose items are not notes in folders (recorder → folder → meetings, each
 // with its day and how long it ran). It fills the standard source page's `content` slot and reads the backend's lists

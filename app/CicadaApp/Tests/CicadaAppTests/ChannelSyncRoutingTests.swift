@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// L final review (finding 1): "Sync now" on a folder or Wispr Flow row, from
 /// the Sources card, the source page or the Feed strip, went to

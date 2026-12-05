@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G251 (owner 2026-11-30) — the Followed list on the WhatsApp, Messages and Telegram pages, and the allow-all switch.
 //

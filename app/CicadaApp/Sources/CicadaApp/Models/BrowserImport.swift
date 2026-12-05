@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Mirrors of the `SafariTabs*` / `BookmarkTree*` models in
 // `api/models/schemas.py` (Tasks 1–2), plus the app-side selection state

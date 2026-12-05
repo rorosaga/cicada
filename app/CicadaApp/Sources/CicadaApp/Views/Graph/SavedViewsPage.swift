@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G260 S4 — Graph › Grid: every save under the filter Sources › Saved shares (`SavedItemsModel.filter`), shown as
 // Sources › Saved's own gallery (`SavedGridColumn`, the one he likes), reused rather than a second grid. Under the

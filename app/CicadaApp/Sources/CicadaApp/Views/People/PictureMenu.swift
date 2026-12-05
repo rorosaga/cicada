@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// C11 (G146 plan R-PE4, R-PE15) — what can be done to a picture, by where it came from.
 enum PictureMenuModel {

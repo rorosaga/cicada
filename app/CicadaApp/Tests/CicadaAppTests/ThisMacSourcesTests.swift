@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-04 — the This Mac source pages (Apple Notes, Reminders, Contacts, Calendar, the meeting recorders): the one
 /// accounts → collections → items browser, and the owner's bugs — Contacts Off until a sync, Wispr Flow's missing mark

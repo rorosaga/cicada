@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Kept from the D1 review (coordinator, 2026-12-03) when the Home and Sleep merge was reverted (owner, same day): the run's
 /// one name is "Read now" everywhere, and the minor index warning no longer colours the Sleep page's sentence.

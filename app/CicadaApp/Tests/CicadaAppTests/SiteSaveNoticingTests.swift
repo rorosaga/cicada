@@ -1,6 +1,7 @@
 import Observation
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G221, G245 (ruling 77, owner 2026-11-24: "i just bookmarked an x post and nothing happened with the notch or anything.
 /// same with the rest of sources") — a site whose saved list is on is a connected site: the person's own save clicks there

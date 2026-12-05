@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G251 (owner 2026-11-30) — the lengths a chat may be followed for, as a small popover: Today, 1 week, 1 month, Always,
 /// and "Until…" opening a date (a real date picker here: the Inbox and the Sources page are ordinary windows). Shared by

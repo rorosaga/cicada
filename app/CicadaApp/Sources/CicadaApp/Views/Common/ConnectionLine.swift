@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One connection, one line (G217): `LogoTile` · name (and one quiet detail line) · a dot and one word · its actions.
 /// Every list of things that connect to Cicada draws this — Intelligence, Devices, You's profiles, the Agents page — so

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G117 — the first-run sheet used to open over an onboarded bank's real data
 /// on every cold launch, because `ContentView` decided in `.onAppear`, before

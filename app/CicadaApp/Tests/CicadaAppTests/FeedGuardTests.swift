@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z R-Z10 / design §7.4 (Z-B5) — the door every intake passes. Built on
 /// a temporary home: no test here reads, lists or resolves the person's own

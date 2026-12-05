@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Add a skill (owner 2026-10-15): paste a GitHub link, `owner/repo` or an `npx skills add …` line; Cicada shows the
 /// skill — its instructions, its files (scripts called out), where it comes from and the exact version — and only

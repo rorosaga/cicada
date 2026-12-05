@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G218 — activity traces: the Sources row, its controls, the consent sheet, the permission helper, the timeline and
 /// the menu bar. Plain words and provider-neutral (owner 2026-09-30): Sleep's engine is "the engine you chose", never

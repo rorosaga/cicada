@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G43 — the Voice Memos reader: the database copied and read read-only, only the whitelisted columns, a missing column
 /// or file reads as "no recording", one item per recording keyed by its id and dated by its own date, an edit read again,

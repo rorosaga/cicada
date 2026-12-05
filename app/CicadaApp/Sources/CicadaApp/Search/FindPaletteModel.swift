@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// The ⌘K palette's state (G136; round-3 design §3; decision 18: a find
 /// palette with Ask as a mode). The views render it; everything a key does is

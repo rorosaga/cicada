@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-12-04: hub nodes on the graph opened "Couldn't read this page." because the panel asked
 /// `GET /entities/hub:<stem>`, where a hub has no page. A hub's page is now drawn from the graph the app holds

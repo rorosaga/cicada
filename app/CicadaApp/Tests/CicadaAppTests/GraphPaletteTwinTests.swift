@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G137 R-M9 — graph.js draws on a TRANSPARENT page (`index.html`) over the
 /// SwiftUI `background`, so the only neutrals it owns are the ones it paints

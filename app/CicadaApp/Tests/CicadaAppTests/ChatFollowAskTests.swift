@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G251 — the `chat_follow` question in the Inbox and the notch: the kind decodes and is drawn as a card, the answer is
 /// the person's own, and the notch offers each question once, in its turn, by the owner's rules for a notch panel

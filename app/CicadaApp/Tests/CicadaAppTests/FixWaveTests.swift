@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Pinning tests for the 2026-08-31 post-review fix wave
 /// (`.scratch/sdd/2026-08-31-ui-round-2/final-review.md`): H1, M1, M3,

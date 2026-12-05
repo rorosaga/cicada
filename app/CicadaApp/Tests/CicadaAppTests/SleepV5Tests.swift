@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // Sleep page v5 (G163; TODO rulings 13, 15, 16) — the app half, over the backend's own fixtures
 // (`test_sleep_v5_app_fixtures.py` and `test_sleep_status_app_fixture.py` write them), so a wire drift fails on one

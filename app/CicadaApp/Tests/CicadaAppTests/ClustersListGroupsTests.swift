@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G246 (ruling 81a, owner 2026-11-25) — Clusters' Media draws each list of saved things as one line, from the same
 /// bubbles the graph folds. Pure: the folding, the filter's interplay, the lines and the keys.

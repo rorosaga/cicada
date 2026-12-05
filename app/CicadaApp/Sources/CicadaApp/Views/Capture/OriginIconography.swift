@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The single source of truth for "how does this origin id read as a label
 /// / SF Symbol / brand color" — extracted out of `OriginPill` (G106

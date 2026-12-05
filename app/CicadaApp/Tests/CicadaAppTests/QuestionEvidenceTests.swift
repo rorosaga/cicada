@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The card's evidence (owner 2026-11-24): a conversation as the Reader's own chat rows over the turns the server cut
 /// around the mention, a note as whole sentences, a name found by searching washed and not underlined, a cut said with

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Reader's chat layout (owner, 2026-10-19: "looking at it as a chat layout … like a historical chat where you
 /// have to go up to go back in history"), pure and tested (`ReaderChatTests`), so `ReaderChatRows` only draws it.

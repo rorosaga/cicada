@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import CicadaUI
 
 /// WKWebView that accepts a click even when its window isn't already key.
 /// This app is a bundle-less SwiftPM executable launched from a terminal, so

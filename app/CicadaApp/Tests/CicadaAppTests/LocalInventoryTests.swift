@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T7 (design §4.1.3) — detect, don't ask. Absent apps have no row;
 /// a blocked Safari needs permission; backend-probed agents appear only once the

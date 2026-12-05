@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G162 — the watch run's brain, pure where it can be: which rows each picker tab shows, what is selected and asked for,
 // the size and the prompt, and how a hand-off's progress is laid out. `SleepView` owns one `VideoRunModel` (the Feed's, until it folded into Sleep); the views

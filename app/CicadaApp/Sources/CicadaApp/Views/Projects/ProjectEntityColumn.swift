@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-PP17 — an entity's card as the Projects page's third column, the Reader's slot: DS-3a's `EntityDetailCard` as it
 /// is, in its `.column` style (the card draws its own column edge), with the "go deeper, then come back" trail Clusters

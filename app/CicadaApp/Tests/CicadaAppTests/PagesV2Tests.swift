@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 48 (2026-10-28) — the entity page, part A: the article carries the beliefs (DR-80), Where to check is one box
 /// of mention rows (DR-79), Ongoing on every page, References close the page, and nothing on the page folds (DR-81).

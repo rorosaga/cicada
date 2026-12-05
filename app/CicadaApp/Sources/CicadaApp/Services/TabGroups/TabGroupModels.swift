@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import SwiftUI
+import CicadaUI
 
 /// `POST /sources/tab-groups/sync` (Task 1) — one browser profile's whole set of open groups.
 struct TabGroupsPayload: Codable, Equatable, Sendable {

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Design taste (owner, 2026-10-14) — the wire of `GET /design`, `GET /design/{id}` and `POST /design/search`
 /// (`api/routers/design.py`). The server reads the colours, the type and the words; the app decodes and shows them.

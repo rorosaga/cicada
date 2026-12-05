@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Graph page (Direction D, DS-3a; DESIGN_RULES §10 Graph). The canvas fills the content area under the
 /// command bar; its chrome is one floating group, the Legend panel, and ⌘F's find overlay. `ContentView` keeps

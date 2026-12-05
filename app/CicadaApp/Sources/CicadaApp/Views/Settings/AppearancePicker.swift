@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// How an appearance switch moves (owner 2026-10-26; DR-60, DR-61, DR-66): a pointer's choice cross-fades the whole
 /// window on `CicadaMotion.settle`; a key press — or an assistive press — switches in one frame; Reduce Motion never

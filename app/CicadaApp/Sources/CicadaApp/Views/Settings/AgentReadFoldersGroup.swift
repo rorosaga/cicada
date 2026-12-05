@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Settings → Privacy & data → "Folders its agent may read" (ruling 84, 2026-11-26): the rule proposes, the person disposes.
 /// One row per folder of the home — its name, the reason as secondary text, a switch — then "Add a folder…", which uses the

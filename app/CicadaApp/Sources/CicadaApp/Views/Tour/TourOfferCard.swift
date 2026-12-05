@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Seam 3 on Home: after onboarding's *Open Cicada* (`TourOffer.request()`), the first Home offers the tour once —
 /// "Take a quick tour?" with *Take the tour* and *Not now*. A grouped block in Home's column (DR-20's `glassCard`),

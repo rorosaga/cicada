@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G161 — what each source brought in, by name, kept in memory: one for the app, owned by `CicadaApp` beside
 /// `ProvenanceCache`, and emptied on a bank switch (episode and page ids repeat across banks). **Never a Store

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One open tab group as Chrome's session file describes it (round 4, G160 first slice).
 struct ChromiumTabGroup: Equatable, Sendable {

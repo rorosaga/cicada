@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-10-19 — Ask shows the conversations its answer used that no page cites (`POST /ask` `conversations`, the
 /// search leg), each opening in the Reader. Synthetic ids and titles only.

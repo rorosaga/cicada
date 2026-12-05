@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The New connector sheet (G135, R-R7): pick the app by its mark, name it,
 /// choose what it may do in plain verbs, choose when it expires. Then, in the

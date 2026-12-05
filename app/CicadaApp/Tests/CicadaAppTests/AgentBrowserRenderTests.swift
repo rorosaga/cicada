@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The PR screenshots of the Agents page's *Browser for agents* (ROR-162), rendered offscreen (an `NSHostingView` in a
 /// never-shown window — never the running app) from a fixed status. Skipped unless `AGENT_BROWSER_RENDER_DIR` names a

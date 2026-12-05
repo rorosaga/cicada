@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OSLog
 import SwiftUI
+import CicadaUI
 
 private let graphLog = Logger(subsystem: "com.cicada.app", category: "graph-push")
 

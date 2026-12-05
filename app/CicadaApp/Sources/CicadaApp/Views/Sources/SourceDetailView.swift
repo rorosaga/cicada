@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One source, as the Sources page's detail column (G124; R-DL19). Sources v4 (owner 2026-10-19): one header that says
 /// what the source is, once (`SourceDetailHead`: the mark, the name, one line, its state and last sync with Sync now,

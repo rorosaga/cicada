@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Say it once on a page (owner 2026-12-01, DESIGN_RULES §9 (4)): a fact the screen already shows is not said again
 /// beside it.

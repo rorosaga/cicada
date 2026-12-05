@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-10-26 (owner) — saved lists asked once in onboarding, pre-ticked, the answer the consent; every "Import a file"
 /// source says where its file comes from; the Calendar row names the accounts it includes and how Google's joins.

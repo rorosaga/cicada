@@ -1,51 +1,7 @@
 import Foundation
+import CicadaUI
 
-enum EntityType: String, Codable, CaseIterable, Identifiable {
-    case person, project, company, concept, tool, deadline, skill, location
-    case media, hub, directory
-    // Catch-all for any type the backend emits that this build doesn't know
-    // yet (forward compat). Excluded from `selectableCases` so it never appears
-    // as a filter checkbox, but it keeps unknown nodes on the graph instead of
-    // dropping them when decoding fails.
-    case unknown
 
-    var id: String { rawValue }
-
-    /// Types a user can filter by in the UI. `unknown` is intentionally omitted —
-    /// it's an internal forward-compat bucket, not a real category.
-    static var selectableCases: [EntityType] {
-        allCases.filter { $0 != .unknown }
-    }
-
-    var label: String {
-        rawValue.capitalized
-    }
-
-    var icon: String {
-        switch self {
-        case .person: "person.fill"
-        case .project: "folder.fill"
-        case .company: "building.2.fill"
-        case .concept: "lightbulb.fill"
-        case .tool: "wrench.and.screwdriver.fill"
-        case .deadline: "calendar.badge.clock"
-        case .skill: "star.fill"
-        case .location: "mappin.circle.fill"
-        case .media: "photo.on.rectangle.angled"
-        case .hub: "circle.hexagongrid.fill"
-        case .directory: "folder.badge.gearshape"
-        case .unknown: "questionmark.circle"
-        }
-    }
-}
-
-enum EntityStatus: String, Codable, CaseIterable {
-    case active, decaying, archived, dropped
-
-    var label: String {
-        rawValue.capitalized
-    }
-}
 
 /// G66 — how fast a belief fades when it stops being mentioned.
 ///
@@ -89,19 +45,6 @@ enum DecayClass: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum HistoryChangeType: String, Codable {
-    case created, updated, statusChange, confidenceChange, relationAdded
-
-    var icon: String {
-        switch self {
-        case .created: "plus.circle.fill"
-        case .updated: "pencil.circle.fill"
-        case .statusChange: "arrow.triangle.2.circlepath"
-        case .confidenceChange: "chart.line.uptrend.xyaxis"
-        case .relationAdded: "link"
-        }
-    }
-}
 
 // One row of the backend's ordered unified diff (G69). `kind` is left as a raw
 // String rather than an enum on purpose: an unrecognised future kind decodes

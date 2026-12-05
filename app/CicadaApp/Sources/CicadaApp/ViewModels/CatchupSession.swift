@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Ruling 48 (8) — *Catch me up* is a conversation, not an interrogation (owner 2026-10-28: "a conversation where the
 /// questions themselves can change and more questions can be answered there in the moment as follow ups, same as a

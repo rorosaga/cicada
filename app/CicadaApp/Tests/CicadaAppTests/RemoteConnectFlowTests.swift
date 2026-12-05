@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Connect claude.ai and ChatGPT (owner 2026-12-01): three steps, one thing to press at a time, and the address only
 /// once it answered.

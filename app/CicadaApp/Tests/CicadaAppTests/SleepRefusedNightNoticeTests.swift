@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-26 — a scheduled run the write window refused before it read is a calm notice, never the error state:
 /// nothing was read, used or broken, and a retry is usually still pending. The backend says it in `notice` and leaves

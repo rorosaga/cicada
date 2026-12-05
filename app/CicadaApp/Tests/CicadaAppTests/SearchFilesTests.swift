@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Search & files (owner, 2026-10-14) — *What Cicada can look through*: the section, the plain-words lint, the
 /// `vision`/`part`/byte progress decoding, both consent rows in every state, and where folders now live.
