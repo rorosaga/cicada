@@ -610,9 +610,7 @@ def backend_sleep_holding(timeout: float = 4.0) -> bool:
     Only an HTTP 200 whose JSON carries ``writing: false`` lets the write go ahead; no backend, an auth or server
     error, a timeout, a malformed body or an older backend without ``writing`` all answer "holding" — the apply is
     refused, nothing written. The token is read, never created."""
-    import urllib.request
-
-    from api.services import runtime_layout
+    from api.services import runtime_layout, sleep_probe
 
     token = (os.environ.get("CICADA_API_TOKEN") or "").strip()
     if not token:
@@ -622,15 +620,10 @@ def backend_sleep_holding(timeout: float = 4.0) -> bool:
         except OSError:
             token = ""
     headers = {"Accept": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
-    req = urllib.request.Request(f"{runtime_layout.local_backend_url()}/sleep/status", headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status != 200:
-                return True
-            body = json.loads(resp.read().decode("utf-8"))
-    except Exception:  # noqa: BLE001 — any failure is "cannot establish that Sleep is idle"
-        return True
-    return not (isinstance(body, dict) and body.get("writing") is False)
+    # The one shared probe (`sleep_probe`): only an idle answer lets the write go ahead; running, unknown (no answer in
+    # time) and down (no backend) all hold it back, as before. An older backend's full status carries `writing` too.
+    return sleep_probe.ask(runtime_layout.local_backend_url(), headers, timeout,
+                           need_writing=True) != sleep_probe.IDLE
 
 
 def _print_counts(plan: Plan) -> None:

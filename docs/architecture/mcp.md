@@ -1056,7 +1056,11 @@ else, below).
   probe. The probe itself tells them apart (2026-12-05): a timeout is *unknown*, never "running" — it asks once more
   with a 15 s budget (a loaded backend answered in 4-11 s while Sleep was idle and every write was refused for minutes),
   and a page-writing tool behind `_holding_pages` that still gets no answer refuses with `SLEEP_UNKNOWN` ("too busy to
-  say", nothing written), not "consolidating". The remote door and the `/tool` door never probe over HTTP; the backend's
+  say", nothing written), not "consolidating". The question is the light one (2026-12-05, write_gate2): every
+  out-of-process asker (the stdio probe, `claim_recovery`) goes through `api/services/sleep_probe.py` and asks
+  `GET /sleep/status?brief=1`, the in-memory flag alone. The full status walks the queue and reads git for the Sleep
+  page's meters (~1 s idle, seconds under load), and a write was refused as "too busy to say" while Sleep was idle
+  because that answer missed the 2 s ask. The remote door and the `/tool` door never probe over HTTP; the backend's
   own `write_admission` stays the authority for every write that reaches it.
 * **Who posted it.** A row's `author` is kept as the save's channel (`media.channel` on the page, a `**Channel:**` line
   in the episode), the field a video's channel and a feed's publication use and the words index reads. Until 2026-11-24

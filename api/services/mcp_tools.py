@@ -39,6 +39,7 @@ from typing import Callable
 
 from api.services import agent_commits, agentic_write, demo_guard, episode_ids, episode_scrub, episode_time
 from api.services import book_marks, entity_relations, episode_actor, page_blocks, source_spans
+from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
 # One fence rule for every frontmatter reader (L final review, finding 2).
 from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, same_name, search_index,
@@ -55,46 +56,19 @@ def _loopback_post(url: str, payload: dict, headers: dict[str, str], timeout: fl
         return json.loads(resp.read().decode("utf-8"))
 
 
-SLEEP_PROBE_TIMEOUT_S = 2.0
-#: The second, patient ask after a quick one timed out: a loaded live backend measured 4-11 s (2026-12-04).
-SLEEP_PROBE_PATIENT_S = 15.0
+SLEEP_PROBE_TIMEOUT_S = sleep_probe.QUICK_S
+SLEEP_PROBE_PATIENT_S = sleep_probe.PATIENT_S
 
 #: Set by `_backend_sleep_state` when the last probe in this context could not tell: `ToolContext.sleep_running`
 #: reads it, so a tool can say "too busy to say" and never "consolidating" for a backend that never answered.
 _PROBE_UNKNOWN: contextvars.ContextVar[bool] = contextvars.ContextVar("cicada_sleep_probe_unknown", default=False)
 
 
-def _ask_sleep_status(backend_url: str, headers: dict[str, str], timeout: float) -> str:
-    """One ``GET /sleep/status``: ``"running"``, ``"idle"`` or ``"unknown"``. A timeout is unknown, never running:
-    a slow answer says nothing about Sleep (2026-12-04: every write refused for minutes while Sleep was idle)."""
-    import socket
-    import urllib.error
-    import urllib.request
-
-    req = urllib.request.Request(f"{backend_url}/sleep/status", headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            # `writing` (G177) is "Sleep holds the bank's pages": a drain between
-            # batches is running but not writing, and a claim committed then is
-            # not swept into a batch commit. An older backend sends only `status`.
-            running = bool(body["writing"]) if "writing" in body else body.get("status") == "running"
-            return "running" if running else "idle"
-    except (TimeoutError, socket.timeout):
-        return "unknown"
-    except urllib.error.URLError as exc:
-        return "unknown" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "idle"
-    except Exception:  # noqa: BLE001 — a probe never blocks a write
-        return "idle"
-
-
 def _backend_sleep_state(backend_url: str, headers: dict[str, str]) -> str:
-    """Ask quickly, and if that timed out ask once more, patiently. Still no answer → ``"unknown"``."""
-    state = _ask_sleep_status(backend_url, headers, SLEEP_PROBE_TIMEOUT_S)
-    if state == "unknown":
-        state = _ask_sleep_status(backend_url, headers, SLEEP_PROBE_PATIENT_S)
-    _PROBE_UNKNOWN.set(state == "unknown")
-    return state
+    """``"running"``, ``"idle"`` or ``"unknown"`` from the one shared probe (`sleep_probe`): no backend is no cycle."""
+    answer = sleep_probe.state(backend_url, headers)
+    _PROBE_UNKNOWN.set(answer == sleep_probe.UNKNOWN)
+    return sleep_probe.IDLE if answer in (sleep_probe.DOWN, sleep_probe.ERROR) else answer
 
 
 def _backend_sleep_running(backend_url: str, headers: dict[str, str]) -> bool:
