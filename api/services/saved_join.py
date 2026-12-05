@@ -361,7 +361,7 @@ def _clean(text: str) -> str:
     text = _MD_LINK_RE.sub(r"\1", text)
     text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
     text = re.sub(r"^[\s#>*\-•]+", "", text)
-    text = " ".join(text.split()).strip(" :—-")
+    text = " ".join(text.split()).strip(" :\u2014-")
     return text[:MAX_REASON_CHARS].rstrip()
 
 
