@@ -25,6 +25,7 @@ FAKE = textwrap.dedent('''\
     #!{python}
     import json, os, socket, sys, threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
+    from socketserver import ThreadingMixIn
     args = sys.argv[1:]
     sock = args[args.index("--socket") + 1]
     here = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +50,29 @@ FAKE = textwrap.dedent('''\
                 open(os.path.join(here, "logged_out"), "w").write("1")
             json.dump(s, open(os.path.join(here, "state.json"), "w"))
             self._send(s)
-    class U(HTTPServer):
+        def do_CONNECT(self):
+            # The real node dials a device of its own user through the tailnet; the stand-in takes any *.ts.net name
+            # to this computer's loopback port, and refuses everything else as the real one does.
+            host, _, port = self.path.rpartition(":")
+            if not host.endswith(".ts.net"):
+                self.send_error(403); return
+            up = socket.create_connection(("127.0.0.1", int(port)), timeout=5)
+            self.send_response(200); self.end_headers(); self.wfile.flush()
+            c = self.connection
+            def pump(a, b):
+                try:
+                    while True:
+                        d = a.recv(65536)
+                        if not d: break
+                        b.sendall(d)
+                except OSError: pass
+                try: b.shutdown(socket.SHUT_WR)
+                except OSError: pass
+            t = threading.Thread(target=pump, args=(up, c), daemon=True); t.start()
+            pump(c, up); t.join(5); up.close()
+            self.close_connection = True
+    class U(ThreadingMixIn, HTTPServer):
+        daemon_threads = True
         address_family = socket.AF_UNIX
         def server_bind(self):
             self.socket.bind(self.server_address)
@@ -289,3 +312,88 @@ def test_two_hostname_saves_at_once_both_answer_and_the_switch_survives(fake):
     assert all(g["hostname"] == "desk-mac" for g in got) and all(p["state"] for p in polls)
     assert tailnet_node.switch()["hostname"] == "desk-mac" and tailnet_node.switch()["on"] is True
     assert not list(tailnet_node.home_dir().glob("*.tmp"))
+
+
+# --- a copy reaching its home through its own node (ruling 51g g2) ---------------------------------------------------
+
+
+def _running(fake):
+    tailnet_node._update_switch(on=True)
+    assert tailnet_node.start(8000) is None
+    assert tailnet_node._wait_for_socket()
+
+
+def test_dial_opens_a_stream_through_the_node_and_takes_its_refusal_as_unreachable(fake):
+    import socket
+
+    with pytest.raises(OSError):
+        tailnet_node.dial("cicada-mac.tail-scale.ts.net", 1, 1.0)        # no node running: nothing to dial through
+    _running(fake)
+    echo = socket.create_server(("127.0.0.1", 0))
+    port = echo.getsockname()[1]
+
+    def serve():
+        c, _ = echo.accept()
+        c.sendall(c.recv(5))
+        c.close()
+
+    import threading
+
+    threading.Thread(target=serve, daemon=True).start()
+    s = tailnet_node.dial("cicada-mac.tail-scale.ts.net", port, 3.0)
+    s.sendall(b"hello")
+    assert s.recv(5) == b"hello"
+    s.close()
+    echo.close()
+    with pytest.raises(ConnectionRefusedError, match="403"):
+        tailnet_node.dial("192.168.1.20", port, 3.0)
+
+
+def test_the_door_name_is_given_only_while_the_node_forwards_that_door(fake):
+    assert tailnet_node.door_name(50001) is None                        # not running
+    _state(fake, state="running", https="available", dnsName="cicada-mac.tail-scale.ts.net", doorPort=50001)
+    _running(fake)
+    deadline = time.monotonic() + 5
+    while tailnet_node.door_name(50001) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert tailnet_node.door_name(50001) == "cicada-mac.tail-scale.ts.net"
+    assert tailnet_node.door_name(50002) is None                        # another port: not what the node forwards
+    tailnet_node.stop()
+    assert tailnet_node.door_name(50001) is None
+
+
+def test_a_copy_runs_its_own_node_and_may_switch_it(fake, monkeypatch):
+    """The replica lifespan starts the node when the person turned it on here, and stops it; its switch is this
+    computer's own (`replica_routes`: local), never forwarded to the home nor refused."""
+    import asyncio
+
+    from api import main
+    from api.services import bank_watch, local_spool, replica, replica_routes, sync_net
+
+    for mod, name in ((replica, "start"), (replica, "stop"), (local_spool, "start"), (local_spool, "stop"),
+                      (bank_watch, "stop_all")):
+        monkeypatch.setattr(mod, name, lambda *a, **k: None)
+
+    async def nothing(*a, **k):
+        return None
+
+    monkeypatch.setattr(sync_net, "on_start", nothing)
+    monkeypatch.setattr(sync_net, "on_stop", nothing)
+    monkeypatch.setattr(main, "_staged_warm", nothing)
+
+    class App:
+        state = type("S", (), {})()
+
+    settings = type("Settings", (), {"port": 8123, "memory_path": None})()
+
+    async def run():
+        async with main._replica_lifespan(App(), settings):
+            return tailnet_node.running()
+
+    assert asyncio.run(run()) is False                                   # off until the person turns it on
+    tailnet_node._update_switch(on=True)
+    assert asyncio.run(run()) is True
+    assert not tailnet_node.running()                                    # stopped with the copy's backend
+    for route in ("POST /devices/tailnet/on", "POST /devices/tailnet/off", "POST /devices/tailnet/logout",
+                  "PUT /devices/tailnet/hostname"):
+        assert replica_routes.ROUTES[route] == replica_routes.LOCAL

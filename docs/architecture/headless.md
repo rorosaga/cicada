@@ -847,13 +847,22 @@ HTTPS is off for the tailnet).
   backend's environment never reaches it (every `TS_*` variable is dropped). `CICADA_TAILNET=off` keeps it shut (the
   suite sets it).
 - **Headscale.** `controlUrl` (`https://` only) on `/on` names the person's own control server instead of Tailscale's.
+- **A copy runs one too (g2, 2026-12-05).** The same program, switch and routes on a computer keeping a copy (its
+  lifespan starts it when the person turned it on there; `/devices/tailnet/*` are `local` in `replica_routes`). The
+  home's door says its node's name (`node`, beside `lan` and `tailnet`, in its `R` frame and its registry `door`), and
+  the copy's `node` route dials that name on the door's port through its own node: `CONNECT <name>:<port>` on the
+  control socket, which the node opens only to an untagged device of the user who signed it in (a WhoIs, the same rule
+  as who may come in) and refuses for anything else (this computer, the LAN, the internet, another user's device). The
+  sealed door handshake runs inside that stream as on any other route; `/sync/routes` names the route `node`.
 - **Where it comes from.** `make tailnet` (and `install.sh` when Go is there) builds `tailnet/bin/cicada-tailnet`; the
   release app carries it in its backend's `bin/` (`build-backend.sh`, from the pinned `go.sum`).
 
 ## The route list and the home-network door (G132 ruling 51f — built; on while a memory is shared)
 
 **Amended by ruling 51g (2026-12-04): the tailnet comes first, by Cicada's own node (above); everything below stays
-as the fallback.** Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
+as the fallback.** A copy's list, in order (g2): **`node`** — the home's door through the tailnet, dialled by the copy's
+own node to the name the home's node has there (listed only while the copy's node runs and the home's door named its
+node); `lan`; `tailnet` (the Tailscale app's address, when it runs on both); `configured`; `relay`; then the queue. Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
 on server, so only phone and their mac, and i want that to work perfectly"*. A copy (and the phone, for now a capture
 device) keeps an ordered list of routes to its home and uses the first that answers: the home's **door** on the LAN,
 the door on a tailnet when Tailscale already runs, the configured address, the relay only if set under Advanced — and

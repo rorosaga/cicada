@@ -51,7 +51,15 @@
   the backend after; the pairing QR's url is its address. Tested on Tailscale's in-memory control server (another
   user's device reaches the node and is closed before the backend; the same user's reaches the API and the door; the
   sign-in link then running), never the owner's tailnet. Next: the Mac app's Devices row and the bookworm QR, the
-  phone's node (cicada-app), the copies.
+  phone's node (cicada-app), the copies. **Built (copies, `feat/g132-copy-node`, 2026-12-05):** g2's order is the
+  route list — `node` (the home's door through the tailnet) → the door on the LAN / the Tailscale app's address →
+  configured → relay → queue. A copy runs the same node (started by its own lifespan; `/devices/tailnet/*` are
+  `local` on a copy) and dials through it: `CONNECT` on the node's 0600 control socket, opened only to an untagged
+  device of the same Tailscale user (no new TCP listener). The home's door names its node (`node` in its `R` frame and
+  registry door). Tested on Tailscale's in-memory control (same user reaches the door by name and address; another
+  user's copy is refused at its own node and closed at the home; loopback, LAN and internet targets refused) and by two
+  `cv launch` runs on one scratch tailnet: four captures on the copy landed at the home over `node`, 0 direct requests,
+  the nodes holding only loopback TCP and WireGuard's UDP for 60 s.
 
 - **2026-12-04 — ruling 98 recorded: Delete can forget what only the conversation taught, Recently Deleted keeps
   what any Delete removes for 30 days, then a hard delete reaches history; a request to delete never feeds memory

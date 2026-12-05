@@ -7,7 +7,9 @@ module starts it, stops it and reads it; the program does the rest (``tailnet/ma
 - it serves the backend's HTTP API on the node's HTTPS name, forwarding bytes to ``127.0.0.1:<port>`` (the shape the
   person's own ``tailscale serve`` makes: the backend still binds loopback and still asks every caller for its token);
 - it forwards the sync door's port to the loopback door;
-- it admits only untagged devices of the Tailscale user who signed it in (a WhoIs on every connection).
+- it admits only untagged devices of the Tailscale user who signed it in (a WhoIs on every connection);
+- on a copy, it carries the copy's connection to its home's door (:func:`dial`; ruling 51g g2, the tailnet route
+  first), opening a stream only to an untagged device of that same user, through the control socket (no TCP listener).
 
 **Started only by the person** (``POST /devices/tailnet/on``, the Devices page's *Connect*): the first start asks
 Tailscale for a sign-in link the person opens. Once signed in, the node starts with the backend until they turn it
@@ -44,6 +46,7 @@ LOGIN_TIMEOUT_S = 20.0
 
 _LOCK = threading.Lock()
 _PROC: list = [None]                   # the running child (subprocess.Popen) or None
+_NAME: dict = {"value": None, "at": -1e9, "busy": False}   # (its tailnet name, the door port it forwards)
 
 
 def home_dir() -> Path:
@@ -263,6 +266,7 @@ def start(port: int, *, environ=os.environ) -> str | None:
 def stop() -> None:
     with _LOCK:
         proc, _PROC[0] = _PROC[0], None
+    _NAME.update({"value": None, "at": -1e9})          # a node started again may have another name
     if proc is None:
         return
     try:
@@ -413,5 +417,73 @@ def set_hostname(raw: str | None, port: int, *, environ=os.environ) -> dict:
         return status(environ)
 
 
+# --- a copy reaching its home (ruling 51g g2) ---------------------------------------------------------------------
+
+DIAL_HEAD_MAX = 4096
+NAME_TTL_S = 30.0
+#: Until the node has a name (signing in, the forwards not yet open), asked again this often.
+NAME_RETRY_S = 3.0
+
+
+def dial(host: str, port: int, timeout: float):
+    """A stream to ``host:port`` on the tailnet, through this computer's node (``CONNECT`` on its 0600 control socket).
+    The node opens it only to an untagged device of the user who signed it in; anything else, or a node that is not
+    running, is an ``OSError`` (the route is then down for a minute, like a LAN address that did not answer). Returns
+    the socket the door's handshake runs over."""
+    if not running():
+        raise ConnectionRefusedError("node not running")
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)             # the node gives up on its own after 8 s (tailnet/main.go, serveDial)
+        sock.connect(str(socket_path()))
+        target = f"{host}:{int(port)}"
+        sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode("ascii"))
+        head = bytearray()
+        while not head.endswith(b"\r\n\r\n"):
+            one = sock.recv(1)               # a byte at a time: nothing past the answer's head is ours to read
+            if not one or len(head) >= DIAL_HEAD_MAX:
+                raise ConnectionError("node closed")
+            head += one
+        line = bytes(head).split(b"\r\n", 1)[0]
+        if line.split(b" ")[1:2] != [b"200"]:
+            raise ConnectionRefusedError(line.decode("ascii", "replace")[:80])
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def dial_ready(environ=os.environ) -> bool:
+    """Whether a route through this computer's node is worth listing: the node runs (it may still be signing in)."""
+    return not disabled(environ) and running()
+
+
+def _refresh_name() -> None:
+    try:
+        got = _call("GET", "/status") or {}
+        name, door = got.get("dnsName"), got.get("doorPort")
+        ok = got.get("state") == "running" and isinstance(name, str) and name and isinstance(door, int)
+        _NAME["value"] = (name, door) if ok else None
+        _NAME["at"] = time.monotonic()
+    finally:
+        _NAME["busy"] = False
+
+
+def door_name(port: int) -> str | None:
+    """The node's tailnet name when it forwards the door's ``port`` there: what this computer's door tells its devices
+    (``sync_door.own_routes``'s ``node``), so a copy can reach it through its own node. Never blocks its caller (the
+    door's event loop): a stale value is refreshed in the background, at most every :data:`NAME_TTL_S`."""
+    if not running():
+        _NAME["value"] = None
+        return None
+    ttl = NAME_TTL_S if _NAME["value"] else NAME_RETRY_S
+    if time.monotonic() - _NAME["at"] > ttl and not _NAME["busy"]:
+        _NAME["busy"] = True
+        threading.Thread(target=_refresh_name, name="tailnet-name", daemon=True).start()
+    got = _NAME["value"]
+    return got[0] if got and got[1] == int(port) else None
+
+
 def reset_for_tests() -> None:
     stop()
+    _NAME.update({"value": None, "at": -1e9, "busy": False})

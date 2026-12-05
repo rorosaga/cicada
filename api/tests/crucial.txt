@@ -192,6 +192,10 @@ test_fetch_embedding_model.py::test_a_checksum_mismatch_installs_nothing
 test_embeddinggemma2.py::test_a_checksum_mismatch_installs_nothing
 test_connection_secrets.py::test_set_secret_writes_0600_and_exports
 
+## Ruling 51g g2: a copy's routes go tailnet (its own node) → door → configured → relay → queue
+test_sync_routes.py::test_ruling_51g_the_node_comes_first_then_the_door_configured_relay_and_the_queue
+test_sync_routes.py::test_a_node_name_is_a_dotted_name_never_an_address_or_a_url
+
 ## The backend never reads ~/Library or a declared folder
 test_backend_never_reads_folders.py::test_repos_location_resume_and_state_never_touch_a_declared_folder
 

@@ -47,10 +47,10 @@ ROUTES: dict[str, str] = {
     "POST /devices/setup/check": REFUSE,
     "POST /devices/pairing": REFUSE,
     "POST /devices/reach/serve": REFUSE,
-    "POST /devices/tailnet/on": REFUSE,       # ruling 51g: the home's own node; a copy's comes with its own slice
-    "POST /devices/tailnet/off": REFUSE,
-    "POST /devices/tailnet/logout": REFUSE,
-    "PUT /devices/tailnet/hostname": REFUSE,
+    "POST /devices/tailnet/on": LOCAL,        # ruling 51g g2: each computer's own node, its state in $CICADA_HOME/tailnet
+    "POST /devices/tailnet/off": LOCAL,
+    "POST /devices/tailnet/logout": LOCAL,
+    "PUT /devices/tailnet/hostname": LOCAL,
     "POST /pair": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,
