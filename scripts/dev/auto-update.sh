@@ -12,6 +12,12 @@
 # (a server env stays a server env: `scripts/sync-server-env.sh`), and has no
 # app to build — the stamp moves once the backend side is done.
 #
+# The tailnet node (G132, ruling 51g): when `tailnet/` moved, or the program is missing, the update builds
+# `cicada-tailnet` from the pulled commit with `make tailnet`'s tags and flags into `$CICADA_HOME/bin` (the place
+# `api/services/tailnet_node.binary()` looks first on a dev install), as a temp file moved over the old one in one
+# step, and restarts the backend when the node was running so it starts the new program. No Go is a log line, never
+# a failure; a failed build keeps the program already there.
+#
 # It never touches work in progress: it does nothing unless this checkout is ON
 # `dev`, has no tracked changes, and can fast-forward. Untracked files are fine.
 # It also waits out Sleep, but only what is in flight: while the backend reports a
@@ -409,6 +415,36 @@ known=1
 { [ -n "$installed" ] && git cat-file -e "$installed^{commit}" 2>/dev/null; } || known=0
 moved() { [ "$known" = 0 ] || ! git diff --quiet "$installed" "$target" -- "$@"; }
 
+# The tailnet node, built from the pulled commit. Sets tailnet_restart=1 when a running node needs the backend
+# restarted (the node is its child) to pick up the new program. Never fails the tick.
+tailnet_restart=0
+build_tailnet() {
+  local bin_dir="${CICADA_HOME:-$HOME/.cicada}/bin" dest tmp go_bin tags
+  dest="$bin_dir/cicada-tailnet"
+  [ -d tailnet ] || return 0
+  if [ -x "$dest" ] && ! moved tailnet; then return 0; fi
+  go_bin="$(command -v go 2>/dev/null || true)"   # launchd's PATH is bare: Homebrew's and the installer's prefixes too
+  if [ -z "$go_bin" ]; then
+    for c in ${CICADA_AUTOUPDATE_GO_DIRS:-/opt/homebrew/bin /usr/local/go/bin /usr/local/bin}; do [ -x "$c/go" ] && { go_bin="$c/go"; break; }; done
+  fi
+  if [ -z "$go_bin" ]; then
+    log "tailnet node: Go is not installed, so cicada-tailnet was not built (make tailnet, or install Go)"
+    return 0
+  fi
+  tags="$(tr -d '[:space:]' < tailnet/build-tags 2>/dev/null)"
+  mkdir -p "$bin_dir" || { log "fail: tailnet node: cannot create $bin_dir"; return 0; }
+  tmp="$bin_dir/.cicada-tailnet.new.$$"
+  if (cd tailnet && PATH="$(dirname "$go_bin"):$PATH" CGO_ENABLED=0 "$go_bin" build -tags "$tags" -trimpath -ldflags="-s -w" -o "$tmp" .) >> "$LOG_DIR/auto-update.log" 2>&1 \
+     && chmod 755 "$tmp" && mv -f "$tmp" "$dest"; then
+    log "tailnet node built (${target:0:7}) into $bin_dir"
+    pgrep -f "$dest --dir" >/dev/null 2>&1 && tailnet_restart=1
+  else
+    rm -f "$tmp"
+    log "fail: tailnet node build — the previous program (if any) is kept"
+  fi
+  return 0
+}
+
 if [ "$OS_NAME" = "Linux" ]; then
   # A venv without the larger search model's runtime was made by sync-server-env.sh
   # (install-server.sh, Homebrew); a full `uv sync` would pull torch and CUDA into it.
@@ -424,7 +460,8 @@ if [ "$OS_NAME" = "Linux" ]; then
       bash scripts/sync-server-env.sh -q >> "$LOG_DIR/auto-update.log" 2>&1 || { log "fail: sync-server-env.sh"; ok=0; }
     fi
   fi
-  if [ "$ok" = 1 ] && { [ "$frozen" = 1 ] || { moved api ":(exclude)api/tests" mcp && [ -n "$unit_text" ]; }; }; then
+  build_tailnet
+  if [ "$ok" = 1 ] && { [ "$frozen" = 1 ] || { { moved api ":(exclude)api/tests" mcp || [ "$tailnet_restart" = 1 ]; } && [ -n "$unit_text" ]; }; }; then
     restart_backend; [ "$?" = 1 ] && ok=0
   fi
   if [ "$ok" = 0 ]; then
@@ -442,7 +479,9 @@ if moved api/pyproject.toml api/uv.lock; then
 fi
 
 # Only runtime code restarts the backend: a test-only or benchmark-only merge does not (a frozen one always is).
-if [ "$frozen" = 1 ] || moved api ":(exclude)api/tests" mcp; then
+build_tailnet
+
+if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || moved api ":(exclude)api/tests" mcp; then
   restart_backend
 fi
 

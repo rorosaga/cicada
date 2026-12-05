@@ -101,6 +101,18 @@ fast-forward, dependency sync, app build) run as for any update, and a backend t
 only after another full stretch. A `running` answer is never interrupted however long the run is. A run the restart cut
 comes back paused (reason `restart`) by the backend's own recovery.
 
+## The auto-updater builds the tailnet node (G132, ruling 51g)
+
+`scripts/release/build-backend.sh` puts `cicada-tailnet` in a release's backend, and `make tailnet` builds it by hand, but a
+developer Mac that only follows `dev` had neither, so Settings > Devices said `missing` (2026-12-05). Now, once a tick has
+fast-forwarded, the update builds the node when `tailnet/` moved or when `$CICADA_HOME/bin/cicada-tailnet` is missing:
+Go's own `build` with `make tailnet`'s flags and `tailnet/build-tags`, from the pulled commit, into a temporary file in
+`$CICADA_HOME/bin` (the folder `tailnet_node.binary()` reads after the release app's), moved over the old program in one
+step, so an older or failed build never replaces a working one. If the node was running, the backend is restarted (the node
+is its child) so it starts the new program. No Go on the PATH (or in `/opt/homebrew/bin`, `/usr/local/go/bin`,
+`/usr/local/bin`; `CICADA_AUTOUPDATE_GO_DIRS` overrides that list) is one log line, and a failed build one more
+(`fail: tailnet node build`); neither fails the tick. It never touches the node's sign-in, its switch file or the person's tailnet.
+
 ## The auto-updater on a Linux server (G181)
 
 `scripts/dev/install-auto-update.sh` on Linux writes a systemd **user** timer instead of the launchd job:

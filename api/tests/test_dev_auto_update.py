@@ -57,7 +57,8 @@ class Rig:
         _git(self.repo, "checkout", "-q", "-b", "dev")
         (self.repo / "scripts/dev").mkdir(parents=True)
         shutil.copy(SCRIPT, self.repo / "scripts/dev/auto-update.sh")
-        for rel in ("api/app.py", "api/tests/test_x.py", "mcp/server.py", "benchmarks/b.py", "docs/a.md",
+        self.write("tailnet/build-tags", "ts_omit_a,ts_omit_b\n")
+        for rel in ("tailnet/main.go", "api/app.py", "api/tests/test_x.py", "mcp/server.py", "benchmarks/b.py", "docs/a.md",
                     "app/CicadaApp/x.swift"):
             self.write(rel, "v1")
         (self.repo / "logs").mkdir()
@@ -82,7 +83,14 @@ class Rig:
         _stub(self.bin / "date", '[ "$1" = "+%s" ] && [ -n "$FAKE_NOW" ] && { echo "$FAKE_NOW"; exit 0; }\nexec /bin/date "$@"\n')
         _stub(self.bin / "sleep", 'echo "sleep $*" >> "$CALLS"\nexit 0\n')
         _stub(self.bin / "uv", 'echo "uv $*" >> "$CALLS"\nexit 0\n')
-        _stub(self.bin / "pgrep", "exit 1\n")
+        _stub(self.bin / "pgrep", 'echo "pgrep $*" >> "$CALLS"\n[ -n "$NODE_RUNNING" ] && exit 0\nexit 1\n')
+        # `go build ... -o OUT .` writes OUT and records where it ran and with which flags; GO_FAILS makes it fail.
+        _stub(self.bin / "go", '''
+            echo "go $* (cwd=$(basename "$PWD") CGO_ENABLED=$CGO_ENABLED)" >> "$CALLS"
+            [ -z "$GO_FAILS" ] || { echo "go: boom" >&2; exit 1; }
+            while [ $# -gt 0 ]; do [ "$1" = -o ] && { printf '#!/bin/sh\\n# built from %s\\n' "$(git -C .. rev-parse --short HEAD)" > "$2"; }; shift; done
+            exit 0
+            ''')
         # The port tools answer from the rig's table of listeners (PORT_HOLDERS: "pid:port ..."), in their real shapes.
         _stub(self.bin / "lsof", '''
             echo "lsof $*" >> "$CALLS"
@@ -166,7 +174,7 @@ class Rig:
                "HTTP_ERROR_BODY": self.http_error_body,
                "UNIT_LOADED": "1" if self.unit_loaded else "", "UNIT_PORT": "49177",
                "UNIT_HOME": str(self.home), "FAKE_NOW": str(self.now), "BACKEND_PID": self.backend_pid,
-               "PORT_TOOL": self.port_tool, "PRINT_OK_FIRST": self.print_ok_first,
+               "NODE_RUNNING": "", "GO_FAILS": "", "PORT_TOOL": self.port_tool, "PRINT_OK_FIRST": self.print_ok_first,
                "PORT_HOLDERS": " ".join(self.holders if self.holders is not None
                                         else ([f"{self.backend_pid}:49177"] if self.backend_pid else [])),
                **extra_env}
@@ -433,6 +441,85 @@ def test_dependency_file_change_restarts(rig):
     rig.run()
     assert "uv sync" in rig.called()
     assert "kickstart -k" in rig.called()
+
+
+# --- the tailnet node (G132, ruling 51g): built from the pulled commit, never a failure ----------------------------
+
+
+def _node(rig: Rig) -> Path:
+    return rig.home / "bin" / "cicada-tailnet"
+
+
+def test_a_tailnet_move_builds_the_node_with_the_makefile_flags_and_places_it_where_binary_looks(rig):
+    new = rig.push_change("tailnet/main.go")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "go build -tags ts_omit_a,ts_omit_b -trimpath -ldflags=-s -w -o" in rig.called()
+    assert "(cwd=tailnet CGO_ENABLED=0)" in rig.called()
+    assert os.access(_node(rig), os.X_OK) and new[:7] in _node(rig).read_text()   # built from the pulled commit
+    assert not list((rig.home / "bin").glob(".cicada-tailnet.new.*"))              # the temp file was moved, not left
+    assert f"tailnet node built ({new[:7]})" in rig.log()
+    assert "kickstart" not in rig.called()                                          # no node running: nothing to restart
+    assert rig.stamp() == new
+
+
+def test_a_running_node_is_restarted_through_the_backend_after_a_rebuild(rig):
+    rig.push_change("tailnet/main.go")
+    rig.sleep_status()
+    assert rig.run(NODE_RUNNING="1").returncode == 0
+    assert "kickstart -k" in rig.called()
+    assert f"pgrep -f {_node(rig)} --dir" in rig.called()
+
+
+def test_a_rebuild_replaces_the_old_program_whole_and_keeps_it_when_the_build_fails(rig):
+    (rig.home / "bin").mkdir()
+    _node(rig).write_text("hand-built\n")
+    _node(rig).chmod(0o755)
+    rig.push_change("tailnet/main.go")
+    rig.sleep_status()
+    assert rig.run(GO_FAILS="1").returncode == 0
+    assert _node(rig).read_text() == "hand-built\n"
+    assert "fail: tailnet node build" in rig.log()
+    assert not list((rig.home / "bin").glob(".cicada-tailnet.new.*"))
+    assert "kickstart" not in rig.called()                                          # nothing new to run: no restart
+
+
+def test_no_go_logs_and_builds_nothing(rig):
+    (rig.bin / "go").unlink()
+    rig.push_change("tailnet/main.go")
+    rig.sleep_status()
+    out = rig.run(PATH=f"{rig.bin}:/usr/bin:/bin:/usr/sbin:/sbin", CICADA_AUTOUPDATE_GO_DIRS=str(rig.tmp / "nowhere"))
+    assert out.returncode == 0
+    assert "Go is not installed" in rig.log()
+    assert not _node(rig).exists()
+    assert rig.stamp() == rig.head()
+
+
+def test_an_unrelated_move_does_not_build_when_the_node_is_there(rig):
+    (rig.home / "bin").mkdir()
+    _node(rig).write_text("hand-built\n")
+    _node(rig).chmod(0o755)
+    rig.push_change("docs/b.md")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "go build" not in rig.called()
+    assert _node(rig).read_text() == "hand-built\n"
+
+
+def test_a_missing_node_is_built_even_when_tailnet_did_not_move(rig):
+    new = rig.push_change("docs/b.md")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "go build" in rig.called() and os.access(_node(rig), os.X_OK)
+    assert rig.stamp() == new
+
+
+def test_linux_builds_the_node_and_restarts_the_unit_when_it_ran(linux):
+    linux.push_change("tailnet/main.go")
+    linux.sleep_status()
+    assert linux.run(NODE_RUNNING="1").returncode == 0
+    assert "go build" in linux.called() and os.access(_node(linux), os.X_OK)
+    assert "systemctl --user restart" in linux.called()
 
 
 # --- Linux (a headless server, G181): the systemd user unit, no app -----------------------------------------------
