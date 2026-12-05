@@ -107,6 +107,8 @@ struct AgentsSidebarPage: View {
                 .settingsCardSurface()
                 VStack(alignment: .leading, spacing: 0) {
                     CommandLineToolSetting()
+                    SettingsDivider()
+                    AgentSkillSetting()
                 }
                 .settingsCardSurface()
             }

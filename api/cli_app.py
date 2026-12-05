@@ -1985,7 +1985,57 @@ def cmd_setup(boot, args) -> Result:
     return result
 
 
+# --- Cicada's agent skill (G76, 2026-12-05): here, over no memory; `setup` / `remove` are the person's ------------
+
+
+def _skill_result(report: dict) -> Result:
+    warnings = ["conflict"] if report["data"].get("conflicts") else []
+    return Result(text=report["text"], data=report["data"], warnings=warnings)
+
+
+def _skill_agents(args) -> list[str] | None:
+    return list(dict.fromkeys(args.agent)) if getattr(args, "agent", None) else None
+
+
+def cmd_skill_status(boot, args) -> Result:
+    from api.services import agent_skill
+
+    return _skill_result(agent_skill.status())
+
+
+def cmd_skill_setup(boot, args) -> Result:
+    from api.services import agent_skill
+
+    if not args.dry_run:
+        require_person("Setting up Cicada's skill in your agents")
+    try:
+        return _skill_result(agent_skill.setup(agents=_skill_agents(args), force=bool(args.force),
+                                               dry_run=bool(args.dry_run)))
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+
+
+def cmd_skill_remove(boot, args) -> Result:
+    from api.services import agent_skill
+
+    if not args.dry_run:
+        require_person("Taking Cicada's skill out of your agents")
+    try:
+        return _skill_result(agent_skill.remove(agents=_skill_agents(args), dry_run=bool(args.dry_run)))
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+
+
+def cmd_skill_show(boot, args) -> Result:
+    from api.services import agent_skill
+
+    text = agent_skill.guide()
+    return Result(text=text, data={"name": agent_skill.NAME, "text": text})
+
+
 COMMANDS = {
+    "skill status": cmd_skill_status, "skill setup": cmd_skill_setup, "skill remove": cmd_skill_remove,
+    "skill show": cmd_skill_show,
     "page list": cmd_page_list, "page history": cmd_page_history, "page decay": cmd_page_decay,
     "graph": cmd_graph, "find": cmd_find,
     "coverage pictures": cmd_coverage_pictures, "coverage sources": cmd_coverage_sources,

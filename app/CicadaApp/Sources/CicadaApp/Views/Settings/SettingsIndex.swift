@@ -93,7 +93,7 @@ enum SettingsIndex {
         .readingYouTube: .readingInBrowser,
         .agentsCloud: .settings(.devices, .fromAnywhere), .agentsSkill: .page(.skills),
         .agentsAutoRecall: .page(.agents), .agentsEditors: .page(.agents), .agentsReading: .readingInBrowser,
-        .commandLineTool: .page(.agents), .agentBrowser: .page(.agents),
+        .commandLineTool: .page(.agents), .agentSkillSetup: .page(.agents), .agentBrowser: .page(.agents),
     ]
 
     static let staticEntries: [SettingsEntry] = [

@@ -814,7 +814,8 @@ COMMANDS: dict[str, Callable] = {"recall": cmd_recall, "get": cmd_get, "project"
                                  "page merge": _page_join("cicada_merge_pages"),
                                  "page split": _page_join("cicada_split_page"),
                                  "page undo": _page_join("cicada_undo_join")}
-_NO_BOOT = {"commands"}
+#: Commands that open no memory: `skill` (G76) works in any shell, even one that may not read the memory folder.
+_NO_BOOT = {"commands", "skill status", "skill setup", "skill remove", "skill show"}
 
 
 # --- parsing ------------------------------------------------------------------------------------
@@ -889,7 +890,8 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             group, verb = row.command
             if group not in groups:
-                gp = subs.add_parser(group, help=f"{group} commands", allow_abbrev=False)
+                words = cli_map.GROUP_HELP.get(group, f"{group} commands")
+                gp = subs.add_parser(group, help=words, description=words, allow_abbrev=False)
                 _globals(gp, top=False)
                 groups[group] = gp.add_subparsers(dest="verb", metavar="VERB", parser_class=_Parser)
             sub = groups[group].add_parser(verb, help=row.summary, description=row.summary, allow_abbrev=False)

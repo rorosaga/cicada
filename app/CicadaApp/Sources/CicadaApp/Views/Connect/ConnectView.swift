@@ -348,6 +348,8 @@ struct ConnectView: View {
                 // Hyrum audit B11 (2026-10-22): the `cicada` command for agents with a shell, moved from General.
                 CommandLineToolSetting()
                 SettingsDivider()
+                AgentSkillSetting()
+                SettingsDivider()
                 SettingsRow(.agentsCloud, title: Copy.agentsCloudTitle, detail: Copy.agentsCloudDetail) {
                     SettingsInlineLink(section: .devices, row: .fromAnywhere, label: Copy.fromAnywhere)
                 }

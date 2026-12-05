@@ -615,7 +615,12 @@ with no admin.
   - A working link or a file already at that path is left alone and named. A dangling link is rewritten.
   - The row says Installed / not on PATH (with the `export PATH` line in a `CommandBox`, DR-19) / installed
     elsewhere. It sits in Setup's card, never a card of its own (DR-37).
-  - "On PATH" is read from `/etc/paths` and the shell's profile files (`ShellPath`), never by running a shell. ⌘K and ⌘F are
+  - "On PATH" is read from `/etc/paths` and the shell's profile files (`ShellPath`), never by running a shell.
+  - Below it, *Agent skill* (G76, 2026-12-05; `AgentSkill`, `AgentSkillRow`): which agents on this Mac have Cicada's
+    skill, in words, from `cicada skill status --json` run through the same launcher (never a shell, the
+    agent-session variables taken out, so `setup` sees the person). One neutral *Set up* (DR-40) only while a click
+    would change something; it runs `cicada skill setup` and reads the status again. A `cicada` skill Cicada did not
+    write is named and left alone (no force from the app). Hooks stay Connect's. ⌘K and ⌘F are
 menu commands in `Support/FindCommands.swift` (`HiddenShortcutLintTests`); ⌘, and ⌃⌘S live in
 `Support/ShellCommands.swift`. Track P's audit removed the global Sleep button, because a cycle starts from the Sleep
 page's one Consolidate control (G125 R10) or the menu-bar bookworm.
