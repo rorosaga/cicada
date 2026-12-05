@@ -114,6 +114,13 @@ struct DropCaptureCard: View {
             // The notch's own chips (one component, so the save panel's revamp replaces both at once).
             SaveWhyReasonChips(reasons: center.options.reasons, isSelected: { center.chosen.contains($0) },
                                onTap: { center.toggle($0) }, palette: .window)
+            // 2026-12-05 — the taste ladder: the notch's own rows, on a picture, a design site or The design.
+            if center.showsTaste {
+                SaveWhyTasteRows(chips: Dictionary(uniqueKeysWithValues: SaveWhyTasteRow.allCases.map {
+                                     ($0, center.tasteChips($0)) }),
+                                 isSelected: { center.isPicked($0, $1) }, onTap: { center.toggleTaste($0, $1) },
+                                 palette: .window)
+            }
         } else {
             Text(Copy.Drop.title)
                 .font(CicadaTheme.headingFont)
@@ -131,9 +138,23 @@ struct DropCaptureCard: View {
             .onSubmit { center.send(byKey: true) }
             .accessibilityLabel(Copy.SaveWhy.wordsLabel)
         HStack(spacing: CicadaTheme.spacingSM) {
+            // 2026-12-05 — "Not for me" where he is the one sending (owner yes): a reject kept as a save. Once tapped,
+            // Save becomes Done, which never repeats it.
+            if center.offersTaste {
+                Toggle(Copy.Drop.notForMe, isOn: Binding(get: { center.rejected }, set: { _ in center.toggleReject() }))
+                    .toggleStyle(.button)
+                    .buttonStyle(.cicadaPlain)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(center.rejected ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
+                    .padding(.horizontal, CicadaTheme.scaled(10))
+                    .padding(.vertical, CicadaTheme.scaled(5))
+                    .background(Capsule().fill(center.rejected ? CicadaTheme.bgSelected : Color.clear))
+                    .overlay(Capsule().strokeBorder(center.rejected ? CicadaTheme.ring(.strong)
+                                                                    : CicadaTheme.ring(.resting), lineWidth: 1))
+            }
             Spacer()
             TextButton(title: Copy.Drop.cancel) { center.close() }
-            PrimaryActionButton(title: Copy.Drop.save) { center.send() }
+            PrimaryActionButton(title: center.rejected ? Copy.Drop.done : Copy.Drop.save) { center.send() }
         }
     }
 

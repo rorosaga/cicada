@@ -301,6 +301,7 @@ struct SaveWhyPanelView: View {
                 // what changes its height is what is written, so the growth eases on that.
                 .animation(CicadaMotion.fieldGrow(reduceMotion: reduceMotion), value: draft)
                 .animation(CicadaMotion.suggestGrow(reduceMotion: reduceMotion), value: center.suggestions)
+                .animation(CicadaMotion.suggestGrow(reduceMotion: reduceMotion), value: state.showsTaste)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCardHeight($0) }
                 .onChange(of: focus.ticket) { _, _ in textFocused = true }
                 // In the field however it got there once they clicked the panel (a tab from a chip, the field's own
@@ -352,6 +353,13 @@ struct SaveWhyPanelView: View {
             if !center.suggestions.isEmpty {
                 SaveWhySuggestedChips(reasons: center.suggestions, isSelected: { state.isSelected(reason: $0) }) {
                     center.input(.tapReason($0))
+                }
+            }
+            // 2026-12-05 — the taste ladder: three optional rows, part of the reason, fading in on a design save or
+            // once The design is tapped.
+            if state.showsTaste, center.tasteChips.values.contains(where: { !$0.isEmpty }) {
+                SaveWhyTasteRows(chips: center.tasteChips, isSelected: { state.isSelected(taste: $0, $1) }) {
+                    center.input(.tapTaste($0, $1))
                 }
             }
         }
@@ -505,11 +513,22 @@ struct SaveWhyReasonChips: View {
     let isSelected: (String) -> Bool
     let onTap: (String) -> Void
     var palette: Palette = .notch
+    /// 2026-12-05 — a taste row: one line, never wrapped (`SaveWhyTasteRows` drops what does not fit).
+    var oneLine = false
 
     var body: some View {
-        SaveWhyChipRows(spacing: CicadaTheme.scaled(6), lineSpacing: CicadaTheme.scaled(6)) {
-            ForEach(reasons) { reason in
-                chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+        if oneLine {
+            HStack(spacing: CicadaTheme.scaled(6)) {
+                ForEach(reasons) { reason in
+                    chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+                }
+            }
+            .fixedSize()
+        } else {
+            SaveWhyChipRows(spacing: CicadaTheme.scaled(6), lineSpacing: CicadaTheme.scaled(6)) {
+                ForEach(reasons) { reason in
+                    chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+                }
             }
         }
     }
@@ -553,6 +572,53 @@ struct SaveWhySuggestedChips: View {
             .onAppear { withAnimation(CicadaMotion.suggestFade(reduceMotion: reduceMotion)) { shown = true } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Copy.SaveWhy.suggestedLabel)
+    }
+}
+
+/// 2026-12-05 — the taste ladder's rows under the reasons: Feels, Feels like and Ingredients, each label in a fixed
+/// left column (11 pt, sentence case, DR-16) and its chips on one line, as many of `SaveWhyTaste.notchChips` as fit.
+/// The chips are the reasons' own toggle; the label is never repeated in a chip ("Calm", not "Feels calm"). A row with
+/// no chips is not drawn (Feels like and Ingredients stay hidden until he has one of his own). Fades in once.
+struct SaveWhyTasteRows: View {
+    let chips: [SaveWhyTasteRow: [String]]
+    let isSelected: (SaveWhyTasteRow, String) -> Bool
+    let onTap: (SaveWhyTasteRow, String) -> Void
+    /// The notch's dark panel, or a window surface (the drop card).
+    var palette: SaveWhyReasonChips.Palette = .notch
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let labelWidth: CGFloat = 76
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+            ForEach(SaveWhyTasteRow.allCases, id: \.self) { row in
+                if let labels = chips[row], !labels.isEmpty {
+                    HStack(spacing: CicadaTheme.scaled(6)) {
+                        Text(Copy.SaveWhy.tasteRow(row))
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(palette.off)
+                            .lineLimit(1)
+                            .frame(width: CicadaTheme.scaled(Self.labelWidth), alignment: .leading)
+                        ViewThatFits(in: .horizontal) {
+                            ForEach((1...labels.count).reversed(), id: \.self) { n in
+                                line(row, Array(labels.prefix(n)))
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Copy.SaveWhy.tasteRow(row))
+                }
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(CicadaMotion.suggestFade(reduceMotion: reduceMotion)) { shown = true } }
+    }
+
+    private func line(_ row: SaveWhyTasteRow, _ labels: [String]) -> some View {
+        SaveWhyReasonChips(reasons: labels.map { SavedWhyOptions.Reason(key: $0, label: $0) },
+                           isSelected: { isSelected(row, $0) }, onTap: { onTap(row, $0) }, palette: palette,
+                           oneLine: true)
     }
 }
 

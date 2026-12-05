@@ -33,6 +33,10 @@ import Foundation
 ///   posted against a guess — the center drops it if no bookmark arrives (`withdrawn`).
 /// - **No projects (G191 v4, owner 2026-10-15: "keep options to a minimal").** The panel offers the four basic
 ///   reasons and the field; a project is never one of its choices.
+/// - **The taste ladder (owner yes, 2026-12-05).** Three optional rows, Feels, Feels like and Ingredients, part of the
+///   reason and never a second question: shown from the first frame on a design save (`markDesignSave`, decided by
+///   code), else once *The design* is tapped. A tap toggles a chip, at most `SaveWhyTaste.maxPicks` per row. The notch
+///   never offers "Not for me" (its bookmark is already a like); an edited answer that holds one keeps it.
 struct SaveWhyPanelState: Equatable {
     enum Phase: Equatable {
         /// Nothing chosen yet; an untouched question leaves silently after `SaveWhyPolicy.askTimeout`.
@@ -58,6 +62,8 @@ struct SaveWhyPanelState: Equatable {
 
     enum Event: Equatable {
         case tapReason(String)
+        /// 2026-12-05 — a taste chip, toggled.
+        case tapTaste(SaveWhyTasteRow, String)
         case draftChanged(String)
         /// The person clicked into the field: they are about to write or dictate (owner 2026-10-19).
         case engage
@@ -118,6 +124,13 @@ struct SaveWhyPanelState: Equatable {
     /// What an edited answer holds that the panel cannot show (a retired reason, a project): kept through the edit.
     private(set) var keptReasons: [String] = []
     private(set) var keptProject: String?
+    /// 2026-12-05 — his taste picks per row, in the order he tapped them.
+    private(set) var taste: [SaveWhyTasteRow: [String]] = [:]
+    /// The save is a design save (a picture, a design site, or a site he picked The design on twice): the taste rows
+    /// show from the first frame. Decided by code (`SaveWhyTaste.isDesignSave`), never ticks The design for him.
+    private(set) var designSave = false
+    /// An edited answer's "Not for me", which this panel never offers: kept through the edit.
+    private(set) var keptStance: String?
 
     init(item: FreshBookmark, order: [String], maxText: Int = 500) {
         self.item = item
@@ -148,6 +161,12 @@ struct SaveWhyPanelState: Equatable {
         editing = Editing(at: at, original: answer)
         keptReasons = answer.reasons.filter { !order.contains($0) }
         keptProject = answer.project
+        keptStance = answer.stance
+        for row in SaveWhyTasteRow.allCases {
+            var picks = taste[row] ?? []
+            for label in answer.picks(row) where !picks.contains(label) { picks.append(label) }
+            taste[row] = Array(picks.prefix(SaveWhyTaste.maxPicks))
+        }
         reasons.formUnion(answer.reasons.filter(order.contains))
         if words.isEmpty { draft = String((answer.text ?? "").prefix(maxText)) }
         phase = selection.isEmpty ? .asking : .answered
@@ -169,10 +188,20 @@ struct SaveWhyPanelState: Equatable {
     /// held that the panel does not show).
     var selection: SavedWhyAnswer {
         SavedWhyAnswer(reasons: order.filter(reasons.contains) + keptReasons, project: keptProject,
-                       text: words.isEmpty ? nil : words)
+                       text: words.isEmpty ? nil : words, stance: keptStance,
+                       feels: taste[.feels] ?? [], feelsLike: taste[.feelsLike] ?? [],
+                       ingredients: taste[.ingredients] ?? [])
     }
 
     func isSelected(reason key: String) -> Bool { reasons.contains(key) }
+    func isSelected(taste row: SaveWhyTasteRow, _ label: String) -> Bool { taste[row]?.contains(label) == true }
+    /// The taste rows are shown: a design save, *The design* tapped, or a pick already made (an edited answer's).
+    var showsTaste: Bool {
+        designSave || reasons.contains("design") || taste.values.contains { !$0.isEmpty }
+    }
+
+    /// The center decided, by code, that this save is a design save: the rows show at once. Nothing is ticked.
+    mutating func markDesignSave() { designSave = true }
 
     /// The effects of opening: the question's own timer.
     static func opening() -> [Effect] { [.startTimer(SaveWhyPolicy.askTimeout)] }
@@ -199,6 +228,17 @@ struct SaveWhyPanelState: Equatable {
         switch event {
         case .tapReason(let key):
             if reasons.contains(key) { reasons.remove(key) } else { reasons.insert(key) }
+            return afterInput()
+        case .tapTaste(let row, let label):
+            var picks = taste[row] ?? []
+            if let i = picks.firstIndex(of: label) {
+                picks.remove(at: i)
+            } else if picks.count < SaveWhyTaste.maxPicks {
+                picks.append(label)
+            } else {
+                return present()
+            }
+            taste[row] = picks
             return afterInput()
         case .draftChanged(let text):
             let capped = String(text.prefix(maxText))

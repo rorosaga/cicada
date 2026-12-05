@@ -10,6 +10,14 @@ extension Copy {
         static let wordsLabel = "Your own words about why you saved it"
         /// G191 v7 — VoiceOver's name for the reasons suggested for this link, under the fixed four.
         static let suggestedLabel = "More reasons that might fit this link"
+        /// 2026-12-05 — the taste ladder's row labels, sentence case; the chips never repeat them.
+        static func tasteRow(_ row: SaveWhyTasteRow) -> String {
+            switch row {
+            case .feels: return "Feels"
+            case .feelsLike: return "Feels like"
+            case .ingredients: return "Ingredients"
+            }
+        }
         static let save = "Save"
         /// Esc reaches the panel only once it has been clicked (it never takes the keyboard from the browser), so
         /// the hint names the ways that always work. v3: any number of reasons; leaving keeps them.

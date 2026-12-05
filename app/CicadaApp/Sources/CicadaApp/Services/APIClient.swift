@@ -537,6 +537,34 @@ struct SavedWhyOptions: Codable, Equatable, Sendable {
     /// G191 v7 — the reason bank the panel suggests a few from (`saved_why.MORE`), beside the fixed row. Empty from an
     /// older backend, which would refuse a bank key: the panel then suggests nothing.
     var more: [Reason] = []
+    /// 2026-12-05 — the taste ladder's chips (`saved_why.taste_options`): nil from an older backend, which would refuse
+    /// the taste fields, so the panel then shows no taste rows and sends none.
+    var taste: Taste? = nil
+
+    /// 2026-12-05 — Feels, Feels like and Ingredients chips, best first, from his own past picks and words (by code on
+    /// the backend), and the sites where he picked The design on two or more saves.
+    struct Taste: Codable, Equatable, Sendable {
+        struct Chip: Codable, Equatable, Sendable, Hashable {
+            var label: String
+            var uses: Int = 0
+            var last: String? = nil
+            var sites: [String] = []
+        }
+        var feels: [Chip] = []
+        var feelsLike: [Chip] = []
+        var ingredients: [Chip] = []
+        var designSites: [String] = []
+        var maxItems: Int = 5
+        var maxChars: Int = 40
+
+        func chips(_ row: SaveWhyTasteRow) -> [Chip] {
+            switch row {
+            case .feels: return feels
+            case .feelsLike: return feelsLike
+            case .ingredients: return ingredients
+            }
+        }
+    }
 
     /// Every reason the panel can hold a tap for, in the order an answer lists them: the fixed row, then the bank.
     var order: [String] { reasons.map(\.key) + more.map(\.key) }
@@ -552,7 +580,7 @@ struct SavedWhyOptions: Codable, Equatable, Sendable {
 }
 
 extension SavedWhyOptions {
-    private enum CodingKeys: String, CodingKey { case reasons, projects, maxText, more }
+    private enum CodingKeys: String, CodingKey { case reasons, projects, maxText, more, taste }
 
     /// Decoded field by field so a backend older than G191 v7 (no `more`) still decodes.
     init(from decoder: Decoder) throws {
@@ -561,7 +589,40 @@ extension SavedWhyOptions {
         projects = try c.decodeIfPresent([Project].self, forKey: .projects) ?? []
         maxText = try c.decodeIfPresent(Int.self, forKey: .maxText) ?? 500
         more = (try? c.decodeIfPresent([Reason].self, forKey: .more)) ?? []
+        taste = try? c.decodeIfPresent(Taste.self, forKey: .taste)
     }
+}
+
+extension SavedWhyOptions.Taste {
+    private enum CodingKeys: String, CodingKey { case feels, feelsLike, ingredients, designSites, maxItems, maxChars }
+
+    /// Field by field, so a later backend that adds to it still decodes.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        feels = (try? c.decodeIfPresent([Chip].self, forKey: .feels)) ?? []
+        feelsLike = (try? c.decodeIfPresent([Chip].self, forKey: .feelsLike)) ?? []
+        ingredients = (try? c.decodeIfPresent([Chip].self, forKey: .ingredients)) ?? []
+        designSites = (try? c.decodeIfPresent([String].self, forKey: .designSites)) ?? []
+        maxItems = (try? c.decodeIfPresent(Int.self, forKey: .maxItems)) ?? 5
+        maxChars = (try? c.decodeIfPresent(Int.self, forKey: .maxChars)) ?? 40
+    }
+}
+
+extension SavedWhyOptions.Taste.Chip {
+    private enum CodingKeys: String, CodingKey { case label, uses, last, sites }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        uses = (try? c.decodeIfPresent(Int.self, forKey: .uses)) ?? 0
+        last = try? c.decodeIfPresent(String.self, forKey: .last)
+        sites = (try? c.decodeIfPresent([String].self, forKey: .sites)) ?? []
+    }
+}
+
+/// 2026-12-05 — the taste ladder's three optional rows, in the order the sheet shows them.
+enum SaveWhyTasteRow: String, CaseIterable, Sendable, Hashable {
+    case feels, feelsLike, ingredients
 }
 
 /// G191 v7 — `POST /sources/saved-why/suggest`: how close each bank reason is to the saved link, by the search model
@@ -596,11 +657,20 @@ struct SavedWhyRecord: Codable, Equatable, Sendable, Hashable {
     var via: String? = nil
     /// 2026-11-23 — what this answer said before each edit, oldest first (`at`: when those words were set).
     var before: [SavedWhyEarlier]? = nil
+    /// 2026-12-05 — the taste ladder: `reject` for "Not for me" (nil or `like` otherwise), and his picks per row. Absent
+    /// from an older backend.
+    var stance: String? = nil
+    var feels: [String]? = nil
+    var feelsLike: [String]? = nil
+    var ingredients: [String]? = nil
     /// Client-only: an answer the app holds because the backend could not take it yet (Sleep writing, the backend
     /// away) — shown on the page, sent when Sleep lets go. Never on the wire.
     var held: Bool? = nil
 
-    var answer: SavedWhyAnswer { SavedWhyAnswer(reasons: reasons, project: project, text: text) }
+    var answer: SavedWhyAnswer {
+        SavedWhyAnswer(reasons: reasons, project: project, text: text, stance: stance == "reject" ? "reject" : nil,
+                       feels: feels ?? [], feelsLike: feelsLike ?? [], ingredients: ingredients ?? [])
+    }
     var isHeld: Bool { held == true }
 }
 
@@ -637,8 +707,26 @@ struct SavedWhyAnswer: Codable, Equatable, Sendable {
     /// 2026-11-23 — where the person gave it (an origin key: the browser's bookmark origin, or "cicada" for the
     /// bookmark's page). Stamped when it is sent, never part of what the person chose.
     var via: String? = nil
+    /// 2026-12-05 — the taste ladder: "reject" for "Not for me", nil for a like (every save is one); and his picks in
+    /// the three rows. Sent only when set, and set only from rows the backend's options offered (`taste`), so an older
+    /// backend, which refuses unknown fields, never sees them.
+    var stance: String? = nil
+    var feels: [String] = []
+    var feelsLike: [String] = []
+    var ingredients: [String] = []
 
-    var isEmpty: Bool { reasons.isEmpty && project == nil && (text?.isEmpty ?? true) }
+    var isReject: Bool { stance == "reject" }
+    var hasTaste: Bool { !feels.isEmpty || !feelsLike.isEmpty || !ingredients.isEmpty }
+
+    var isEmpty: Bool { reasons.isEmpty && project == nil && (text?.isEmpty ?? true) && !isReject && !hasTaste }
+
+    func picks(_ row: SaveWhyTasteRow) -> [String] {
+        switch row {
+        case .feels: return feels
+        case .feelsLike: return feelsLike
+        case .ingredients: return ingredients
+        }
+    }
 
     /// The same answer, given in `origin`.
     func given(in origin: String?) -> SavedWhyAnswer { var out = self; out.via = origin; return out }
@@ -647,6 +735,8 @@ struct SavedWhyAnswer: Codable, Equatable, Sendable {
     /// the way out, so a panel left unchanged is never an edit and a held answer is found again by what it says.
     static func == (lhs: SavedWhyAnswer, rhs: SavedWhyAnswer) -> Bool {
         lhs.reasons == rhs.reasons && lhs.project == rhs.project && lhs.text == rhs.text
+            && lhs.isReject == rhs.isReject && lhs.feels == rhs.feels && lhs.feelsLike == rhs.feelsLike
+            && lhs.ingredients == rhs.ingredients
     }
 
     var body: [String: Any] {
@@ -654,7 +744,28 @@ struct SavedWhyAnswer: Codable, Equatable, Sendable {
         if let project { out["project"] = project }
         if let text, !text.isEmpty { out["text"] = text }
         if let via { out["via"] = via }
+        if isReject { out["stance"] = "reject" }
+        if !feels.isEmpty { out["feels"] = feels }
+        if !feelsLike.isEmpty { out["feelsLike"] = feelsLike }
+        if !ingredients.isEmpty { out["ingredients"] = ingredients }
         return out
+    }
+}
+
+extension SavedWhyAnswer {
+    private enum CodingKeys: String, CodingKey { case reasons, project, text, via, stance, feels, feelsLike, ingredients }
+
+    /// Field by field, so an answer held in the outbox before the taste ladder still decodes.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
+        project = try c.decodeIfPresent(String.self, forKey: .project)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        via = try c.decodeIfPresent(String.self, forKey: .via)
+        stance = try c.decodeIfPresent(String.self, forKey: .stance)
+        feels = try c.decodeIfPresent([String].self, forKey: .feels) ?? []
+        feelsLike = try c.decodeIfPresent([String].self, forKey: .feelsLike) ?? []
+        ingredients = try c.decodeIfPresent([String].self, forKey: .ingredients) ?? []
     }
 }
 

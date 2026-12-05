@@ -9,6 +9,9 @@ extension Copy {
         static let wordsWhy = "In your own words (optional)"
         static let wordsNote = "Add a note (optional)"
         static let save = "Save"
+        /// 2026-12-05 — a reject, kept as a save; once chosen, Save says Done (never "Not for me" again).
+        static let notForMe = "Not for me"
+        static let done = "Done"
         static let cancel = "Cancel"
         static let close = "Close"
         static let saved = "Saved for the next Sleep"

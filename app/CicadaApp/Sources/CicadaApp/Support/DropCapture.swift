@@ -172,17 +172,22 @@ enum DropPictureBytes {
 
 /// The reason sent with a save: the notch's own answer (`SavedWhyAnswer`, so what the save panel grows into the drop
 /// card gets too) and when it was given, sent as the `{reasons?, text?, at?}` the save routes take (`SaveWhy` on the
-/// backend, which refuses any other key: no `project`, no `via`).
+/// backend, which refuses any other key: no `project`, no `via`). 2026-12-05: plus the taste ladder's `stance` and
+/// rows, set only when the backend's options carried `taste` (a backend that knows them).
 struct DropWhy: Equatable, Sendable {
     var answer: SavedWhyAnswer
     var at: Date
 
-    var isEmpty: Bool { answer.reasons.isEmpty && (answer.text ?? "").isEmpty }
+    var isEmpty: Bool { answer.reasons.isEmpty && (answer.text ?? "").isEmpty && !answer.isReject && !answer.hasTaste }
 
     var json: [String: Any] {
         var out: [String: Any] = ["at": ISO8601DateFormatter.cicadaFractional.string(from: at)]
         if !answer.reasons.isEmpty { out["reasons"] = answer.reasons }
         if let text = answer.text, !text.isEmpty { out["text"] = text }
+        if answer.isReject { out["stance"] = "reject" }
+        if !answer.feels.isEmpty { out["feels"] = answer.feels }
+        if !answer.feelsLike.isEmpty { out["feelsLike"] = answer.feelsLike }
+        if !answer.ingredients.isEmpty { out["ingredients"] = answer.ingredients }
         return out
     }
 }
@@ -223,6 +228,10 @@ final class DropCaptureCenter {
     private(set) var options = SavedWhyOptions.basic
     var chosen: Set<String> = []
     var words = ""
+    /// 2026-12-05 — the taste ladder: his picks per row, and "Not for me" (a reject, kept as a save: owner yes). Both
+    /// only when the backend's options carry `taste`.
+    private(set) var taste: [SaveWhyTasteRow: [String]] = [:]
+    private(set) var rejected = false
     /// The card was sent or closed from the keyboard: its leaving does not animate (DR-60).
     private(set) var closedByKey = false
     /// Every send that saved something, for the store to refresh what a save moves.
@@ -265,11 +274,56 @@ final class DropCaptureCenter {
         if chosen.contains(key) { chosen.remove(key) } else { chosen.insert(key) }
     }
 
+    /// The backend knows the taste ladder: its options carried `taste`.
+    var offersTaste: Bool { options.taste != nil && asksWhy }
+
+    /// The taste rows show: a picture or a design site (by code, `SaveWhyTaste.isDesignSave`), The design tapped, or a
+    /// pick or a reject already made. Nothing is ticked for him.
+    var showsTaste: Bool {
+        guard offersTaste else { return false }
+        let design = items.contains { item in
+            switch item {
+            case .file(_, .picture), .pictureData: return true
+            case .link(let url): return SaveWhyTaste.isDesignSave(url: url.absoluteString, taste: options.taste)
+            case .file(_, .document), .text: return false
+            }
+        }
+        return design || chosen.contains("design") || rejected || taste.values.contains { !$0.isEmpty }
+    }
+
+    /// A row's chips for this drop: the backend's order, the ones he used on this link's site first. Independent of
+    /// what is picked, so a tap never moves a chip.
+    func tasteChips(_ row: SaveWhyTasteRow) -> [String] {
+        guard let all = options.taste else { return [] }
+        let url: String? = items.lazy.compactMap { if case .link(let u) = $0 { return u.absoluteString } else { return nil } }.first
+        return SaveWhyTaste.chips(row, taste: all, url: url, picked: [])
+    }
+
+    func isPicked(_ row: SaveWhyTasteRow, _ label: String) -> Bool { taste[row]?.contains(label) == true }
+
+    func toggleTaste(_ row: SaveWhyTasteRow, _ label: String) {
+        guard phase == .asking, offersTaste else { return }
+        var picks = taste[row] ?? []
+        if let i = picks.firstIndex(of: label) { picks.remove(at: i) }
+        else if picks.count < SaveWhyTaste.maxPicks { picks.append(label) }
+        taste[row] = picks
+    }
+
+    /// "Not for me": he is sending something he does not like. A second tap takes it back.
+    func toggleReject() {
+        guard phase == .asking, offersTaste else { return }
+        rejected.toggle()
+    }
+
     /// The reason in the options' own order, the words when they fit the backend's cap (a longer text is a note).
     var why: DropWhy? {
         let reasons = options.order.filter(chosen.contains)
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        let answer = DropWhy(answer: SavedWhyAnswer(reasons: reasons, text: text.count <= options.maxText ? text : nil),
+        let answer = DropWhy(answer: SavedWhyAnswer(reasons: reasons, text: text.count <= options.maxText ? text : nil,
+                                                    stance: offersTaste && rejected ? "reject" : nil,
+                                                    feels: offersTaste ? taste[.feels] ?? [] : [],
+                                                    feelsLike: offersTaste ? taste[.feelsLike] ?? [] : [],
+                                                    ingredients: offersTaste ? taste[.ingredients] ?? [] : []),
                              at: now())
         return answer.isEmpty ? nil : answer
     }
@@ -314,6 +368,8 @@ final class DropCaptureCenter {
         items = []
         chosen = []
         words = ""
+        taste = [:]
+        rejected = false
         progress = 0
         phase = .asking
     }

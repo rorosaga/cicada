@@ -45,6 +45,7 @@ enum SaveWhyField {
     /// the person; the card's own shape grows inside it.
     static var growthReserve: CGFloat {
         let chipRow = lineHeight() + CicadaTheme.scaled(5) * 2 + CicadaTheme.scaled(6)
-        return CGFloat(maxLines - 1) * lineHeight() + 2 * chipRow + CicadaTheme.spacingSM
+        // 2026-12-05: and the taste ladder's three rows, so the window never resizes when they fade in.
+        return CGFloat(maxLines - 1) * lineHeight() + 5 * chipRow + 2 * CicadaTheme.spacingSM
     }
 }

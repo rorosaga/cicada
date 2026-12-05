@@ -9,6 +9,8 @@ final class FakeDropAPI: DropCaptureAPI, @unchecked Sendable {
     private var _links: [(String, DropWhy?)] = []
     private var _notes: [(String, String)] = []
     var failLinks = false
+    /// 2026-12-05 — the options the backend answers (`taste` set: a backend that knows the taste ladder).
+    var options: SavedWhyOptions = .basic
 
     var files: [File] { lock.withLock { _files } }
     var links: [(String, DropWhy?)] { lock.withLock { _links } }
@@ -24,7 +26,7 @@ final class FakeDropAPI: DropCaptureAPI, @unchecked Sendable {
     func captureDroppedText(_ text: String, title: String, id: String) async throws {
         lock.withLock { _notes.append((text, title)) }
     }
-    func savedWhyOptions() async throws -> SavedWhyOptions { .basic }
+    func savedWhyOptions() async throws -> SavedWhyOptions { options }
 }
 
 @MainActor
@@ -110,6 +112,39 @@ final class DropCaptureTests: XCTestCase {
         XCTAssertEqual(api.files, [.init(filename: "shot.png", why: why, caption: nil)], "the options' order, not taps'")
         XCTAssertEqual(api.links.map(\.0), ["https://example.com/post"])
         XCTAssertEqual(api.links.first?.1, why)
+    }
+
+    func testAPictureShowsTheTasteRowsAndNotForMeIsKeptAsASave() async throws {
+        let api = FakeDropAPI()
+        api.options.taste = .init(feels: [.init(label: "Tense")], ingredients: [.init(label: "Grain")])
+        let center = DropCaptureCenter(api: api, now: { Date(timeIntervalSince1970: 1_800_000_000) }, hold: {})
+        let png = try file("shot.png", Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        center.present([.file(png, .picture)])
+        try await eventually("the options arrive") { center.offersTaste }
+        XCTAssertTrue(center.showsTaste, "a picture is a design save: the rows show at once, nothing ticked")
+        XCTAssertTrue(center.chosen.isEmpty)
+        XCTAssertEqual(center.tasteChips(.feels), ["Tense"])
+        XCTAssertEqual(center.tasteChips(.feelsLike), [], "no invented taste")
+        center.toggleTaste(.ingredients, "Grain")
+        center.toggleReject()
+        center.send()
+        try await eventually("the card closes after its hold") { !center.isPresented }
+        let why = try XCTUnwrap(api.files.first?.why)
+        XCTAssertEqual(why.json["stance"] as? String, "reject")
+        XCTAssertEqual(why.json["ingredients"] as? [String], ["Grain"])
+        XCTAssertNil(why.json["reasons"], "a reject alone is the reason")
+        XCTAssertFalse(center.rejected, "the next drop starts as a like")
+    }
+
+    func testWithoutTasteOptionsTheCardSendsWhatItAlwaysDid() async throws {
+        let api = FakeDropAPI()
+        let center = DropCaptureCenter(api: api, hold: {})
+        center.present([.link(URL(string: "https://dribbble.com/shots/1")!)])
+        center.toggleReject()
+        center.toggleTaste(.feels, "Tense")
+        XCTAssertFalse(center.offersTaste)
+        XCTAssertFalse(center.showsTaste)
+        XCTAssertNil(center.why, "nothing chosen: an older backend is never sent a taste field")
     }
 
     func testWordsAreANoteAndADocumentsWordsAreItsCaption() async throws {
