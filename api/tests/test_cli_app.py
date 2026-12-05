@@ -345,6 +345,9 @@ PERSON_ARGV = {
     "skills off": ["skills", "off", "release-notes", "codex"],
     "skills refresh": ["skills", "refresh", "macos-harness"],
     "skills remove": ["skills", "remove", "release-notes"],
+    # G76 (2026-12-05): Cicada's own skill in the person's agents; runs here, so the backend sees nothing either way.
+    "skill setup": ["skill", "setup"],
+    "skill remove": ["skill", "remove"],
     "skills publish": ["skills", "publish", "release-notes", "--agent", "codex"],
     "device add": ["device", "add", "laptop"],
     "device revoke": ["device", "revoke", "ab12cd34"],
@@ -562,11 +565,11 @@ def test_every_exposed_row_has_a_handler_and_a_place():
 
     for row in cli_map.exposed():
         assert row.name in cli.COMMANDS, row.name
-        assert row.via in ("bank", "backend", "both"), row.name
+        assert row.via in ("bank", "backend", "both", "local"), row.name
         if row.app:
             assert row.tool is None and row.exposed
         if row.person:
-            assert row.mutates and row.via in ("backend", "both"), row.name
+            assert row.mutates and row.via in ("backend", "both", "local"), row.name
 
 
 def test_the_agent_skill_keeps_the_app_commands_out_of_its_table():

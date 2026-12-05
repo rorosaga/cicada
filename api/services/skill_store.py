@@ -535,6 +535,14 @@ def own_bundle(name: str) -> bytes | None:
     rel = OWN_BUNDLES.get(name)
     if rel is None:
         return None
+    if name == "cicada":
+        # G76 (2026-12-05): Cicada's own skill is generated from the code (`agent_skill.guide`), never read stale.
+        from api.services import agent_skill
+
+        try:
+            return agent_skill.guide().encode("utf-8")
+        except (OSError, ValueError):
+            return None
     try:
         return (REPO_ROOT / rel).read_bytes()
     except OSError:
@@ -547,6 +555,35 @@ def install_own(name: str, agents: list[str], *, base: Path | None = None) -> li
         raise StoreError("Cicada can't find its own copy of that skill.")
     return install_files(name, {skill_folders.SKILL_FILE: data}, {"origin": "cicada", "source": OWN_BUNDLES[name]},
                          agents, base=base)
+
+
+def place_own(name: str, files: dict[str, bytes], source: dict, folders: list[Path]) -> list[Path]:
+    """`cicada skill setup` and its refresh (G76): Cicada's own skill into each skills folder given, as one folder
+    with its marker. A copy already there is replaced the way every install replaces one: Cicada's unchanged copy
+    rewritten, anything else kept in ``removed/``. The caller decides the folders (``agent_skill.plan``), including
+    whether a copy Cicada did not write may be replaced at all."""
+    name = _check_name(name)
+    mark = marker(name, files, source)
+    written = []
+    with _locked():
+        for folder in dict.fromkeys(folders):
+            _place(Path(folder) / name, files, mark, "replaced")
+            written.append(Path(folder))
+    return written
+
+
+def take_out_own(name: str, folders: list[Path]) -> list[Path]:
+    """`cicada skill remove`, and a copy beside the Claude Code plugin (G76): take Cicada's skill out of each folder
+    given. Cicada's unchanged copy is deleted; an edited one is kept in ``removed/``."""
+    name = _check_name(name)
+    gone = []
+    with _locked():
+        for folder in dict.fromkeys(folders):
+            path = Path(folder) / name
+            if path.exists() or path.is_symlink():
+                _set_aside(path, "removed")
+                gone.append(Path(folder))
+    return gone
 
 
 # --------------------------------------------------------------------------- drafts (made by your agents)

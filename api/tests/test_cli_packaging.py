@@ -152,7 +152,7 @@ def _block(text: str) -> str:
 def test_the_skill_block_is_generated_from_the_table():
     assert _block(SKILL.read_text(encoding="utf-8")) == cli_map.skill_block(), (
         "SKILL.md's CLI block drifted: rewrite it with "
-        "`api/.venv/bin/python -c 'from api.services import cli_map; cli_map.write_skill_block(\"SKILL.md\")'`")
+        "`api/.venv/bin/python -c 'from api.services import agent_skill; agent_skill.write_committed()'`")
 
 
 def test_every_command_in_the_skill_block_parses_and_is_held():

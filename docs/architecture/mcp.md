@@ -2286,6 +2286,29 @@ The person's side is the CLI's app rows (`cicada skills check|add|install|update
 publish`), all person-only (`require_person`) and all through the backend's routes (`api.md`); `skills add` shows the
 preview and installs only with `--yes`.
 
+**Cicada's own skill, generated and placed (`cicada skill`, G76, owner 2026-12-05 after `rex skill`).**
+`cicada skill status|setup|remove|show` (`agent_skill`, app rows with `via="local"`: in this process, opening no
+memory, reading this shell's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`).
+- **The text is generated.** Root `SKILL.md` is a template: hand-written traversal notes plus three marked blocks
+  rewritten from the code: the contract (`handshake.contract()`, what every local MCP client gets on connect), every
+  MCP tool with what it takes and its command (from `cli_map`, itself held to the stdio schema by `test_cli_map`),
+  and the command-line section (`cli_map.skill_block`). `show` prints the rendered text; `setup`, the refresh and the
+  Skills page's install of `cicada` (`skill_store.own_bundle`) all write it, so no stale file reaches an agent.
+  `test_agent_skill` fails when the committed `SKILL.md` or the plugin's copy differs from the render, and checks the
+  tool index against `TOOLS` directly. Regenerate with `agent_skill.write_committed()`.
+- **Where it goes.** Each agent on this machine (`skill_folders.AGENTS`) gets it in one folder it reads: one already
+  holding Cicada's copy, else the shared `~/.agents/skills` when it reads that, else its own; a folder is written
+  once. No agent found: the shared folder alone. Claude Code with the Cicada plugin on gets no copy, and a copy Cicada
+  wrote there is taken out (never both, never neither). A `cicada` skill with no Cicada marker is a conflict, left
+  alone unless `--force`, which sets it aside in `removed/` (never deleted); a pre-marker `install.sh --skill` copy
+  carries the generated block and counts as Cicada's. `remove` takes out only Cicada's copies, keeping a folder an
+  agent not named still reads. Every write is `skill_store`'s (`place_own`, `take_out_own`, its lock).
+- **Hooks are read, not written.** `status` gives each agent's capture-hook state (the Agents page's reads);
+  `setup` names where to turn an off hook on. Registering a hook stays Connect, `cicada setup` and install.sh.
+- **The person's.** `setup` and `remove` refuse from an agent's shell (`--dry-run` does not). **Updates:** the
+  backend's start runs `agent_skill.refresh_at_start`: every copy carrying Cicada's marker whose text differs from
+  this version's is rewritten; nothing is added and nothing else touched.
+
 **A client of a server on another machine (G181 phase 2, owner rulings 1–3, 2026-10-16).** With `CICADA_API_BASE`
 set (the address the person's own overlay gives the server: `https` for any host, plain `http` only to a loopback
 tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every door behaves exactly as before.
@@ -2517,7 +2540,7 @@ the CLI.
   - A Swift end-to-end test runs outer shim → inner launcher → CLI in a synthetic bundle: caller's folder kept, a
     moved app exits 127 with the repair sentence, and the next rewrite works.
 - **The usage skill.** `SKILL.md`'s *From a shell* block sits between `cicada-cli:begin/end` markers and is generated
-  by `cli_map.skill_block()` (`cli_map.write_skill_block("SKILL.md")` rewrites it; a test fails on drift).
+  by `cli_map.skill_block()` (`agent_skill.write_committed()` rewrites it with the other generated blocks and copies it to the plugin; a test fails on drift).
   - It teaches the exposed short commands, `--json` and the envelope, the exit codes, session grouping, what is
     MCP-only, and the fallback `"${CICADA_HOME:-$HOME/.cicada}/bin/cicada"`.
   - Every command in it parses with the real parser (R12 for the CLI half). The retained MCP instructions are checked

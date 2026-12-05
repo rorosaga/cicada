@@ -84,6 +84,35 @@ extension Copy {
         + "then install."
     static let cliToolMoveApp = "Move Cicada to your Applications folder and open it from there first."
     static let cliToolNoCheckoutLauncher = "This build's folder has no scripts/cicada to link."
+    // G76 (2026-12-05): Cicada's own skill in the agents on this Mac (`cicada skill`).
+    static let agentSkillTitle = "Agent skill"
+    static let agentSkillSetUp = "Set up"
+    static let agentSkillSetUpHelp = "Writes Cicada's skill into each agent's skills folder. Changes no hooks or settings."
+    static let agentSkillTimedOut = "Cicada took too long to check. Try again."
+    static let agentSkillNoAnswer = "Couldn't check the agents on this Mac."
+    static func agentSkillDetail(_ state: AgentSkillState) -> String {
+        switch state {
+        case .loading:
+            return "Teaches your agents how to use your memory, from this version of Cicada."
+        case .unavailable(let why), .failed(let why):
+            return why
+        case .report(let report):
+            if report.found.isEmpty { return "No agents found on this Mac." }
+            var parts: [String] = []
+            if !report.have.isEmpty { parts.append("In \(names(report.have)). Updates with Cicada.") }
+            if !report.missing.isEmpty { parts.append("Not set up in \(names(report.missing)).") }
+            if !report.conflicted.isEmpty {
+                parts.append("\(names(report.conflicted)) already \(report.conflicted.count == 1 ? "has" : "have") "
+                    + "another skill named cicada; Cicada left it alone.")
+            }
+            return parts.joined(separator: " ")
+        }
+    }
+    private static func names(_ agents: [AgentSkillReport.Agent]) -> String {
+        let all = agents.map(\.label)
+        guard all.count > 1 else { return all.first ?? "" }
+        return all.dropLast().joined(separator: ", ") + " and " + all[all.count - 1]
+    }
     static func cliToolDetail(_ state: CommandLineToolState) -> String {
         switch state {
         case .notInstalled:

@@ -60,7 +60,8 @@ class Row:
     mcp_only: str | None = None
     #: Where the command runs: ``bank`` — in this process over the pinned bank (ruling 21); ``backend`` — through
     #: the running backend's HTTP API, because it acts on state the backend owns (`api/cli_app.py`); ``both`` —
-    #: `import`, whose platform-export branch runs here and whose chat-export branch goes to the backend.
+    #: `import`, whose platform-export branch runs here and whose chat-export branch goes to the backend; ``local`` —
+    #: in this process, over no memory at all (`skill`: Cicada's agent skill in this machine's agents).
     via: str = "bank"
     #: Acts as the person (recorded as `Cicada-Author: user`, spends on their engine, or downloads on their
     #: command): refused from a shell that names an agent's session. A row that only reads unless given a flag
@@ -465,6 +466,16 @@ ROWS: tuple[Row, ...] = (
          (_p("skill"),), via="backend", mutates=True, person=True),
     _app(("skills", "publish"), "Publish a skill an agent drafted to the agents you name.",
          (_p("skill"), _f("agent", "list")), via="backend", mutates=True, person=True),
+    # G76 (owner 2026-12-05, after `rex skill`): Cicada's own agent skill, generated from this table and the contract,
+    # and its place in every agent on this machine. Runs here (`local`): it needs no memory and no backend, and reads
+    # this shell's CLAUDE_CONFIG_DIR / CODEX_HOME. `setup` and `remove` change the person's agents: theirs alone.
+    _app(("skill", "status"), "Whether each agent on this machine has Cicada's skill, and Cicada's hooks.", via="local"),
+    _app(("skill", "setup"), "Put Cicada's skill into every agent on this machine (--agent to choose one; --dry-run "
+                             "shows first; --force replaces a cicada skill Cicada did not install).",
+         (_f("agent", "list"), _f("dry_run", "bool"), _f("force", "bool")), via="local", mutates=True, person=True),
+    _app(("skill", "remove"), "Take Cicada's skill out of the agents it was put in.",
+         (_f("agent", "list"), _f("dry_run", "bool")), via="local", mutates=True, person=True),
+    _app(("skill", "show"), "Print the skill Cicada gives agents, generated from this version.", via="local"),
     # G181 phase 2 (owner ruling 1, 2026-10-16): the person's other devices, each with its own token. Run on the
     # server: only its own token may issue or revoke one, never a device's.
     _app(("device", "add"), "Issue a token for another of your devices (shown once; only its hash is kept).",
@@ -496,6 +507,13 @@ ROWS: tuple[Row, ...] = (
     _app(("agent", "revoke"), "Revoke an agent's token at once.", (_p("agent_id"),), via="backend", mutates=True,
          person=True),
 )
+
+
+#: A command group's one-line help in `cicada --help`, where `<group> commands` would not tell two groups apart.
+GROUP_HELP = {
+    "skill": "Cicada's own skill in your agents: status, setup, remove, show",
+    "skills": "Every agent skill on this Mac (the Skills page): list, add, update, on, off…",
+}
 
 
 class Placeholder(str):
@@ -591,15 +609,21 @@ def skill_block() -> str:
     return "\n".join(lines)
 
 
-def write_skill_block(path) -> None:
-    """Rewrite the generated block between the markers in ``path`` (SKILL.md)."""
+def write_skill_block(path) -> bool:
+    """Rewrite every generated block in ``path`` (a committed SKILL.md): this table's command-line block and, since
+    G76, the contract and tool index (`agent_skill.render`). True when the file changed. A developer's step
+    (`agent_skill.write_committed`), never an agent's folder: those are `skill_store`'s alone."""
     from pathlib import Path
+
+    from api.services import agent_skill
 
     p = Path(path)
     text = p.read_text(encoding="utf-8")
-    start = text.index(SKILL_BEGIN) + len(SKILL_BEGIN) + 1
-    end = text.index(SKILL_END)
-    p.write_text(text[:start] + skill_block() + text[end:], encoding="utf-8")
+    rendered = agent_skill.render(text)
+    if rendered == text:
+        return False
+    p.write_text(rendered, encoding="utf-8")
+    return True
 
 
 def rows() -> tuple[Row, ...]:

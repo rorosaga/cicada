@@ -368,6 +368,11 @@ async def lifespan(app: FastAPI):
 
     asyncio.get_running_loop().run_in_executor(None, trace_store.sweep_if_present)
     scheduler.add_job(trace_store.sweep_if_present, "interval", hours=1, id="traces-sweep", replace_existing=True)
+    # G76 (2026-12-05): every update brings Cicada's agent skill up to this version, in the agents' folders where
+    # Cicada already put it (never a new copy, never one it did not write). Off the event loop; never raises.
+    from api.services import agent_skill
+
+    asyncio.get_running_loop().run_in_executor(None, agent_skill.refresh_at_start)
     # Ruling 47 tier 2: the connected official-API sources (Notion) sync on their own, every few hours —
     # behind CICADA_ALLOW_CONNECTOR_FETCH, never while Sleep holds the pages, nothing at all until one is connected.
     from api.services.connectors import tier2

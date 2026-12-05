@@ -92,7 +92,8 @@ def test_the_plugin_has_no_bin_folder_and_nothing_outside_the_standard_layout():
 def test_the_plugin_skill_is_the_repo_skill_byte_for_byte():
     copy = PLUGIN / "skills" / "cicada" / "SKILL.md"
     assert copy.read_bytes() == (ROOT / "SKILL.md").read_bytes(), (
-        "the plugin's skill drifted from SKILL.md: run `cp SKILL.md plugins/cicada/skills/cicada/SKILL.md`")
+        "the plugin's skill drifted from SKILL.md: run "
+        "`api/.venv/bin/python -c 'from api.services import agent_skill; agent_skill.write_committed()'`")
 
 
 def test_claude_plugin_validate_passes(tmp_path):

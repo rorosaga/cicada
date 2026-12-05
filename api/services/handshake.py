@@ -415,6 +415,12 @@ _CONTRACT = (
     "`cicada_recall_detail(entity_id)` before relying on anything it leaves out."
 )
 
+def contract() -> str:
+    """The contract every local MCP client receives on connect, word for word. The agent skill carries it too
+    (`agent_skill`, G76), so an agent whose harness dropped the server's instructions still has it."""
+    return _CONTRACT
+
+
 _CAPABILITIES = (
     "## Capabilities\n"
     "- Resume: Claude Code sessions resume with `claude --resume <id>`, the person's own step; other harnesses "
