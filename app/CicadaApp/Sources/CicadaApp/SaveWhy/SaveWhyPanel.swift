@@ -588,7 +588,7 @@ struct SaveWhyTasteRows: View {
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let labelWidth: CGFloat = 72
+    static let labelWidth: CGFloat = 76
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
@@ -596,7 +596,7 @@ struct SaveWhyTasteRows: View {
                 if let labels = chips[row], !labels.isEmpty {
                     HStack(spacing: CicadaTheme.scaled(6)) {
                         Text(Copy.SaveWhy.tasteRow(row))
-                            .font(CicadaTheme.font(size: 11))
+                            .font(CicadaTheme.captionFont)
                             .foregroundStyle(palette.off)
                             .lineLimit(1)
                             .frame(width: CicadaTheme.scaled(Self.labelWidth), alignment: .leading)
