@@ -132,6 +132,12 @@ $CV app click 300 200  # a real click at window-relative points; refused outside
 $CV app windows        # our pid's windows as JSON
 ```
 
+`app launch` starts the copy with `-CicadaLaunchKind background`: its window shows behind the person's work and the
+app never activates (owner rule 2026-12-05: an agent's window never takes the front). Never Raise or activate it, and
+never use `cv app click` (winctl activates the window first): drive it with `vh` and `vclick` (AX presses and
+`set_value`, which work on a background window) and shoot it with `cv app shot`. A step that truly needs the window in
+front is a question for the orchestrator, not something to do.
+
 The person's app may be running with the same executable name. Everything here goes by our pid and our copy's path,
 never by name. The app finds its backend through `CICADA_PORT` and its token through `CICADA_HOME`; it spawns no
 backend because ours already holds the port. A run whose bank has had no Sleep may open on the welcome screen

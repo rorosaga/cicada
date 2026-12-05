@@ -74,7 +74,7 @@ enum SettingsIndex {
         .ownerName, .ownerPhoto, .ownerEmail, .ownerProfiles, .ownerHandle, .ownerPage,
         .engineChoice, .plansAndKeys, .sleepUsePlan, .engineOverage, .engineAutoClaude,
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
-        .devicesList, .memoryHome, .devicesConnection, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
+        .devicesList, .tailscale, .memoryHome, .devicesConnection, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
         .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
         .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
         .agentNotes, .agentReadFolders, .permissions,
@@ -154,6 +154,9 @@ enum SettingsIndex {
         // Devices (G181, G212)
         SettingsEntry(.devicesList, .devices, Copy.Devices.devicesGroup,
                       keywords: ["devices", "pair", "qr", "code", "laptop", "server", "connected", "ssh", "revoke", "last seen", "add a device"]),
+        SettingsEntry(.tailscale, .devices, Copy.DevicesPage.Tailnet.title,
+                      keywords: ["tailscale", "tailnet", "serve", "hostname", "sign in", "sign out", "remote address",
+                                 "control server", "headscale", "limit access"]),
         SettingsEntry(.memoryHome, .devices, Copy.Devices.modeTitle,
                       keywords: ["server", "this mac", "headless", "remote", "address", "device token", "home server",
                                  "sync", "where", "memory lives"]),

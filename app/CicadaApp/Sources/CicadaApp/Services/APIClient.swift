@@ -4862,6 +4862,12 @@ actor APIClient {
         try await post("/devices/tailnet/\(action.rawValue)", body: [:], timeout: 30)
     }
 
+    /// `PUT /devices/tailnet/hostname`: the person's Preferred Hostname (Rex's field); `""` goes back to the default.
+    /// A running node restarts under it.
+    func tailnetHostname(_ name: String) async throws -> TailnetNode {
+        try await put("/devices/tailnet/hostname", body: ["hostname": name])
+    }
+
     func pairingState(_ id: String) async throws -> PairingAnswer {
         try await get("/devices/pairing/\(encodedID(id))", timeout: Self.refreshTimeout)
     }

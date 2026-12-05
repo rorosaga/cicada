@@ -104,6 +104,19 @@ def disabled(environ=os.environ) -> bool:
     return (environ.get(SWITCH_ENV) or "").strip().lower() in ("off", "0", "false")
 
 
+def clean_hostname(raw: str | None) -> str | None:
+    """The person's preferred name for this computer on the tailnet (owner 2026-12-05, Rex's *Preferred Hostname*):
+    lower case, letters, digits and inner hyphens, at most 63. ``None`` or blank goes back to the default; anything else
+    raises ValueError. Tailscale may still add a suffix when the name is taken."""
+    name = (raw or "").strip().lower()
+    if not name:
+        return None
+    if len(name) > 63 or name[0] == "-" or name[-1] == "-" or not all(ch.isalnum() and ch.isascii() or ch == "-"
+                                                                       for ch in name):
+        raise ValueError("Use letters, numbers and hyphens, up to 63.")
+    return name
+
+
 def hostname(environ=os.environ) -> str:
     """The device's name on the tailnet. Never the computer's own name: with HTTPS on, a node's name is published in
     the certificate logs, and a computer's name often carries its owner's (``network.md``, ruling 59's note)."""
@@ -124,13 +137,40 @@ def switch() -> dict:
         return {}
 
 
+#: One writer of the switch at a time (a status read remembering the account, a click, a hostname save), each through
+#: its own temporary file: two saves sharing one ``on.tmp`` lost the race (``FileNotFoundError``, a 500), 2026-12-05.
+_SWITCH_LOCK = threading.RLock()
+#: One change of the node at a time (on, off, sign-out, a new hostname): each may stop and start it.
+_CHANGE_LOCK = threading.RLock()
+
+
 def _write_switch(data: dict) -> None:
-    path = _dir() / SWITCH_FILE
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    import tempfile
+
+    with _SWITCH_LOCK:
+        d = _dir()
+        fd, tmp = tempfile.mkstemp(prefix=".on-", suffix=".tmp", dir=d)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, d / SWITCH_FILE)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+
+def _update_switch(**changes) -> dict:
+    """Read, change and write the switch as one step; a value of ``None`` removes its key."""
+    with _SWITCH_LOCK:
+        sw = switch()
+        for key, value in changes.items():
+            if value is None:
+                sw.pop(key, None)
+            else:
+                sw[key] = value
+        _write_switch(sw)
+        return sw
 
 
 SCRATCH_TLS_ENV = "CICADA_TAILNET_SCRATCH_TLS"
@@ -281,8 +321,11 @@ def status(environ=os.environ) -> dict:
     """What the Devices page shows. ``state``: ``missing`` (no program), ``disabled``, ``off`` (the person has not
     turned it on), ``starting``, ``needs_login`` (``authUrl`` to open), ``running``. ``https``: ``pending``,
     ``available`` (``url`` reaches the backend), ``off`` (``httpsError``: MagicDNS or HTTPS is off for the tailnet)."""
-    base = {"on": bool(switch().get("on")), "hostname": switch().get("hostname") or hostname(environ),
-            "controlUrl": switch().get("controlUrl") or None}
+    sw = switch()
+    # ``login``: the account the node last signed in with, kept so the page still says who while serving is off
+    # (Rex's "Signed in to Tailscale" row); display only, the person's own screen, gone on sign-out.
+    base = {"on": bool(sw.get("on")), "hostname": sw.get("hostname") or hostname(environ),
+            "controlUrl": sw.get("controlUrl") or None, "login": sw.get("login") or None}
     if disabled(environ):
         return {**base, "state": "disabled", "https": "off"}
     if binary(environ) is None:
@@ -293,7 +336,10 @@ def status(environ=os.environ) -> dict:
     if got is None:
         return {**base, "state": "starting", "https": "pending"}
     got.pop("controlUrl", None)
-    return {**base, **got}
+    login = got.get("login")
+    if isinstance(login, str) and login and login != sw.get("login"):
+        _update_switch(login=login)
+    return {**base, **got, "login": login or base["login"]}
 
 
 def url() -> str | None:
@@ -308,11 +354,17 @@ def url() -> str | None:
 
 def turn_on(port: int, *, control_url: str | None = None, environ=os.environ) -> dict:
     """The person's click: remember the switch, start the node, ask for the sign-in link when it needs one."""
-    sw = switch()
-    sw["on"] = True
-    if control_url is not None:
-        sw["controlUrl"] = control_url or None
-    _write_switch(sw)
+    with _CHANGE_LOCK:
+        return _turn_on(port, control_url=control_url, environ=environ)
+
+
+def _turn_on(port: int, *, control_url: str | None, environ) -> dict:
+    with _SWITCH_LOCK:
+        sw = switch()
+        sw["on"] = True
+        if control_url is not None:
+            sw["controlUrl"] = control_url or None
+        _write_switch(sw)
     reason = start(port, environ=environ)
     if reason in ("disabled", "missing"):
         return status(environ)
@@ -325,18 +377,40 @@ def turn_on(port: int, *, control_url: str | None = None, environ=os.environ) ->
 
 def turn_off(*, environ=os.environ) -> dict:
     """Stops the node and keeps its sign-in for the next *Connect*."""
-    sw = switch()
-    sw["on"] = False
-    _write_switch(sw)
-    stop()
-    return status(environ)
+    with _CHANGE_LOCK:
+        _update_switch(on=False)
+        stop()
+        return status(environ)
 
 
-def log_out(*, environ=os.environ) -> dict:
-    """Signs the node out of Tailscale (it leaves the person's device list as Tailscale decides), then stops it."""
-    if running():
-        _call("POST", "/logout", timeout=LOGIN_TIMEOUT_S)
-    return turn_off(environ=environ)
+def log_out(port: int | None = None, *, environ=os.environ) -> dict:
+    """Signs the node out of Tailscale (it leaves the person's device list as Tailscale decides), then stops it. With
+    serving off but a sign-in kept (the card's *Sign Out…* while the switch is off), the node starts just long enough
+    to sign out, so the next *Sign In…* really asks again."""
+    with _CHANGE_LOCK:
+        if not running() and port and (_dir() / "node").exists():
+            _update_switch(on=True)
+            if start(port, environ=environ) is None:
+                _wait_for_socket()
+        if running():
+            _call("POST", "/logout", timeout=LOGIN_TIMEOUT_S)
+        _update_switch(login=None)
+        return turn_off(environ=environ)
+
+
+def set_hostname(raw: str | None, port: int, *, environ=os.environ) -> dict:
+    """The person's *Preferred Hostname*. A running node restarts under the new name (its sign-in stays); the address
+    Tailscale assigns may differ when the name is taken."""
+    name = clean_hostname(raw)
+    with _CHANGE_LOCK:
+        if name == switch().get("hostname"):
+            return status(environ)                     # the same name again (Return, then leaving the field)
+        _update_switch(hostname=name)
+        if running():
+            stop()
+            start(port, environ=environ)
+            _wait_for_socket()
+        return status(environ)
 
 
 def reset_for_tests() -> None:

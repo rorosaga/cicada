@@ -187,13 +187,20 @@ struct TailnetNode: Decodable, Equatable {
     var https: String = "off"
     var httpsError: String?
     /// The Tailscale account the node signed in with, shown on the person's own screen only.
+    /// Kept by the backend after a sign-in, so it is there while serving is off too (2026-12-05); gone on sign-out.
     var login: String?
+    /// A control server the person named (Headscale); nil is Tailscale's own.
+    var controlUrl: String?
 
-    enum CodingKeys: String, CodingKey { case state, on, hostname, authUrl, dnsName, url, https, httpsError, login }
+    enum CodingKeys: String, CodingKey {
+        case state, on, hostname, authUrl, dnsName, url, https, httpsError, login, controlUrl
+    }
     init(state: String = "off", on: Bool = false, hostname: String? = nil, authUrl: String? = nil, dnsName: String? = nil,
-         url: String? = nil, https: String = "off", httpsError: String? = nil, login: String? = nil) {
+         url: String? = nil, https: String = "off", httpsError: String? = nil, login: String? = nil,
+         controlUrl: String? = nil) {
         self.state = state; self.on = on; self.hostname = hostname; self.authUrl = authUrl; self.dnsName = dnsName
         self.url = url; self.https = https; self.httpsError = httpsError; self.login = login
+        self.controlUrl = controlUrl
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -206,6 +213,7 @@ struct TailnetNode: Decodable, Equatable {
         https = try c.decodeIfPresent(String.self, forKey: .https) ?? "off"
         httpsError = try c.decodeIfPresent(String.self, forKey: .httpsError)
         login = try c.decodeIfPresent(String.self, forKey: .login)
+        controlUrl = try c.decodeIfPresent(String.self, forKey: .controlUrl)
     }
 }
 

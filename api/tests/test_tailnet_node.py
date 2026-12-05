@@ -229,3 +229,63 @@ def test_a_long_home_keeps_its_socket_short_and_private(tmp_path, monkeypatch):
     assert os.stat(path.parent).st_mode & 0o777 == 0o700
     monkeypatch.setenv("CICADA_HOME", "/Users/example/.cicada")       # a usual home keeps it beside the node
     assert tailnet_node.socket_path() == tailnet_node.home_dir() / tailnet_node.SOCKET_FILE
+
+
+# --- Owner 2026-12-05: the Tailscale card after Rex's (who signed in, the preferred hostname) ------------------------
+
+
+def test_the_account_is_still_said_while_serving_is_off_and_forgotten_on_sign_out(fake):
+    tailnet_node.turn_on(8000)
+    _state(fake, state="running", https="available", dnsName="cicada-mac.example.ts.net",
+           url="https://cicada-mac.example.ts.net", login="person@example.com")
+    assert tailnet_node.status()["login"] == "person@example.com"
+    off = tailnet_node.turn_off()
+    assert off["state"] == "off" and off["login"] == "person@example.com"   # Rex's "Signed in to Tailscale", serve off
+    tailnet_node.turn_on(8000)
+    assert tailnet_node.log_out()["login"] is None
+
+
+def test_signing_out_while_serving_is_off_really_signs_the_node_out(fake):
+    tailnet_node.turn_on(8000)
+    (tailnet_node.home_dir() / "node").mkdir(exist_ok=True)      # the fake keeps no state; the real one does
+    tailnet_node.turn_off()
+    assert not tailnet_node.running()
+    got = tailnet_node.log_out(8000)
+    assert (fake / "logged_out").exists()                        # started just to sign out
+    assert got["state"] == "off" and not tailnet_node.running() and tailnet_node.start(8000) == "off"
+
+
+def test_a_preferred_hostname_restarts_the_node_under_it(fake):
+    tailnet_node.turn_on(8000)
+    got = tailnet_node.set_hostname("  Studio-Mac ", 8000)
+    assert got["hostname"] == "studio-mac" and tailnet_node.running()
+    argv = json.loads((fake / "seen.json").read_text())["argv"]
+    assert argv[argv.index("--hostname") + 1] == "studio-mac"
+    assert tailnet_node.set_hostname("", 8000)["hostname"].startswith("cicada")   # blank: back to the default
+    for bad in ("-studio", "studio mac", "x" * 64, "stüdio"):
+        with pytest.raises(ValueError):
+            tailnet_node.clean_hostname(bad)
+
+
+def test_the_hostname_route_is_the_master_tokens_and_refuses_a_bad_name(server):
+    client, auth = server
+    assert client.put("/devices/tailnet/hostname", json={"hostname": "desk"}, headers=auth).json()["hostname"] == "desk"
+    assert client.put("/devices/tailnet/hostname", json={"hostname": "no way"}, headers=auth).status_code == 400
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    paired = client.post("/pair", json={"code": made["code"], "name": "Example Phone"}).json()
+    device = {"Authorization": f"Bearer {paired['token']}"}
+    assert client.put("/devices/tailnet/hostname", json={"hostname": "x"}, headers=device).status_code == 403
+
+
+def test_two_hostname_saves_at_once_both_answer_and_the_switch_survives(fake):
+    """2026-12-05: Return and then leaving the field sent the same save twice; both wrote ``on.tmp`` and one lost
+    (``FileNotFoundError``, a 500, "That did not work")."""
+    import concurrent.futures
+
+    tailnet_node.turn_on(8000)
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda _: tailnet_node.set_hostname("desk-mac", 8000), range(4)))
+        polls = list(pool.map(lambda _: tailnet_node.status(), range(8)))
+    assert all(g["hostname"] == "desk-mac" for g in got) and all(p["state"] for p in polls)
+    assert tailnet_node.switch()["hostname"] == "desk-mac" and tailnet_node.switch()["on"] is True
+    assert not list(tailnet_node.home_dir().glob("*.tmp"))

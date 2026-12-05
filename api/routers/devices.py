@@ -602,6 +602,22 @@ async def tailnet_on(req: TailnetOnRequest | None = None, settings: Settings = D
         lambda: tailnet_node.turn_on(settings.port, control_url=control.strip() if control is not None else None))
 
 
+class TailnetHostnameRequest(BaseModel):
+    #: The person's preferred name on the tailnet; ``null`` or ``""`` goes back to the default.
+    hostname: str | None = Field(None, max_length=100)
+
+
+@router.put("/devices/tailnet/hostname")
+async def tailnet_hostname(req: TailnetHostnameRequest, settings: Settings = Depends(get_settings)):
+    """Owner 2026-12-05 (Rex's *Preferred Hostname*): the name this computer asks Tailscale for."""
+    from api.services import tailnet_node
+
+    try:
+        return await run_in_threadpool(lambda: tailnet_node.set_hostname(req.hostname, settings.port))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @router.post("/devices/tailnet/off")
 async def tailnet_off():
     from api.services import tailnet_node
@@ -610,7 +626,7 @@ async def tailnet_off():
 
 
 @router.post("/devices/tailnet/logout")
-async def tailnet_logout():
+async def tailnet_logout(settings: Settings = Depends(get_settings)):
     from api.services import tailnet_node
 
-    return await run_in_threadpool(tailnet_node.log_out)
+    return await run_in_threadpool(lambda: tailnet_node.log_out(settings.port))
