@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.config import Settings, get_settings
 from api.models.schemas import AgentLiveResponse, AgentSetupResponse, AgentWiringResponse
-from api.services import agent_browser, agent_live, agent_wiring
+from api.services import agent_browser, agent_harness, agent_live, agent_wiring
 
 router = APIRouter()
 
@@ -63,6 +63,38 @@ def browser_change(change: AgentBrowserChange) -> dict:
     if change.carry_signins is not None:
         agent_browser.set_carry_signins(change.carry_signins)
     return agent_browser.status()
+
+
+@router.get("/agents/harness")
+async def harness() -> dict:
+    """G92 (owner 2026-12-05): *Let agents use your computer* and *Let agents use your browser*: each choice on or off,
+    the browser's profile (``separate`` or ``own``), and each harness's card (its repository, the reviewed tag and
+    commit, what is installed). Reads files and asks uv for versions; never a permission (only the app checks those)."""
+    return await agent_harness.status()
+
+
+class AgentHarnessChange(BaseModel):
+    computer: bool | None = None
+    browser: bool | None = None
+    browser_profile: str | None = Field(default=None, alias="browserProfile")
+
+
+@router.put("/agents/harness")
+async def harness_change(change: AgentHarnessChange) -> dict:
+    """The person's click on a choice. On puts the harness's skill in every agent (a job when uv installs the harness
+    first); off takes it out, set aside. The profile is the agent browser's own switch. Returns the new status and the
+    job, if one started."""
+    job = None
+    try:
+        if change.browser_profile is not None:
+            agent_harness.set_profile(change.browser_profile)
+        for kind in ("computer", "browser"):
+            value = getattr(change, kind)
+            if value is not None:
+                job = agent_harness.set_choice(kind, value)["job"] or job
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from None
+    return {**await agent_harness.status(), "job": job}
 
 
 @router.get("/providers")

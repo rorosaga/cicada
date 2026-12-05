@@ -57,13 +57,17 @@ struct PermissionList: View {
     /// Where a relaunch the drag helper needs brings the person back.
     let place: PermissionPlace
     var onGranted: ((MacPermission) -> Void)?
+    /// The row's one line; G92's choices say what agents can do with it instead of what Cicada reads.
+    var detail: (MacPermission) -> String = Copy.MacPermissions.unlocks
     @State private var model: PermissionListModel
 
     init(permissions: [MacPermission], place: PermissionPlace, onGranted: ((MacPermission) -> Void)? = nil,
+         detail: @escaping (MacPermission) -> String = Copy.MacPermissions.unlocks,
          model: PermissionListModel? = nil) {
         self.permissions = permissions
         self.place = place
         self.onGranted = onGranted
+        self.detail = detail
         _model = State(initialValue: model ?? PermissionListModel())
     }
 
@@ -90,7 +94,7 @@ struct PermissionList: View {
         let state = model.states[permission]
         let granted = state == .granted
         return ConnectionLine(logo: nil, name: Copy.MacPermissions.name(permission), bundleId: permission.appBundleId,
-                              systemFallback: permission.glyph, detail: Copy.MacPermissions.unlocks(permission),
+                              systemFallback: permission.glyph, detail: detail(permission),
                               status: granted ? (Copy.MacPermissions.allowed, true) : nil, detailLines: 1) {
             control(permission, state: state)
         }

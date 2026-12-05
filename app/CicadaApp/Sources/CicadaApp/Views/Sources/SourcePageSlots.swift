@@ -45,6 +45,8 @@ struct BrowserWays: View {
                 }
             }
             if spec.id == WatchHistoryWatcher.browser { WatchHistoryState() }
+            // G92 (owner ruling 2026-12-05): the browser's profile for agents is offered again once Chrome is synced.
+            if spec.id == "chrome", watcher.isEnabled(channel) { AgentBrowserSourceOffer() }
         }
         .onAppear {
             muted = SaveWhyPrefs(defaults: .standard).mutedHosts.count

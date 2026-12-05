@@ -20,6 +20,18 @@
 
 ## Current state and evidence
 
+- **2026-12-05 — ruling 99 recorded: agents use the person's computer and browser only by their choice, and the browser on
+  a separate profile by default (G92; `onboarding-harness`).** Owner (relayed): "macos and browser harness should be part of
+  the onboarding, with all the permissioning and everything", "as a way to allow the agents to computer use or browser use",
+  and on the browser: "maybe for cicada default can be the separate profile for security or grant full access to your own
+  profile ... this can be smth when syncing the browser or/and in onboarding." Built: onboarding's Agents step and the Agents
+  page carry *Let agents use your computer* and *Let agents use your browser* (`GET/PUT /agents/harness`,
+  `api/services/agent_harness.py`), both off on a new Mac; turning one on walks only its permissions (Accessibility, Screen
+  Recording, Automation; Chrome's remote-debugging switch for the own profile), each a live row asked only on its click;
+  turning one off says what stops and takes the harness's skill out (set aside). The profile is the agent browser's
+  `for_agents` switch, offered again on Chrome's source page once Chrome is synced. Two GitHub cards come from the Skills
+  catalog's entries. `cicada skill setup` also places the skills of the choices that are on. Full text under ruling 99.
+
 - **2026-12-05 — the Anthropic API on the person's own sign-in, and a refused key told as one (G237, rulings 31, 36 D1,
   63; `ant-signin`).** Owner (relayed): "BUILD keyless Claude sign-in through the 'ant' CLI, which is easier for users."
   Cause of the night's wrong words: a 401 on the stored key became `EngineUnavailable` carrying the key sentence, and
@@ -1742,7 +1754,11 @@ These are attached to permanent rows instead of becoming a second queue. Older d
 A test here is not fixed and not skipped: each line says what was seen and on what basis. Look here before chasing a
 failure; add to the counts when one comes back.
 
-None known (2026-11-05).
+- `SaveWhyLiveTests` (Swift): `testEverySafariSaveIsSeenHoweverTheFileIsReplaced` and
+  `testTwoSavesTenSecondsApartEachAskWithinTheBudgetWhileTheFirstSyncRuns` time out waiting for a file watch at machine
+  load about 10 (2026-12-05: 2 of 2 runs on a branch, and on clean `origin/dev`). Seen 2.
+- `api/tests/test_sync_watch.py`: a different two of its cases fail on each run at load about 10, on a branch and on clean
+  `origin/dev` (2026-12-05; the operating system's file events arrive late). Seen 2.
 
 
 ## Maintaining this queue
@@ -5374,3 +5390,14 @@ A whole row moves to DONE only after its remaining implementation and required a
     and the lines speaking of a secret in what cites it, and a token more than a few conversations hold is not masked by value
     at the door. **Revisit** on the Remove and Leave it answers (G113): if Leave it
     dominates a confident class, that class moves to unsure.
+
+99. **Agents use the person's computer and browser only by their choice; the browser on a separate profile by default
+    (owner 2026-12-05, G92).** Two plain choices, *Let agents use your computer* (the macOS harness) and *Let agents use
+    your browser* (the browser harness), both **off until the person turns them on**, in onboarding and in Settings > Agents.
+    The browser offers two profiles: **a separate profile kept for agents (the default, more secure)** or full access to the
+    person's own profile; the choice is offered in onboarding, again when a browser is synced in Sources, and can be switched
+    in Settings > Agents. It is the agent browser's `for_agents` switch, never a second copy. Off also stops Cicada's own
+    agent's signed-in reads (ruling 84's browser compartment). With no click recorded, a choice reads as what is true on the
+    Mac (on when the harness's skill is already in an agent), so an update never takes away what someone already uses. The
+    owner's own Mac keeps direct access to his own Chrome profile (his word, 2026-12-05). **Revisit** if people turn the own
+    profile on and then ask why an agent saw a site they never meant it to.

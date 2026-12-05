@@ -309,7 +309,15 @@ def setup(*, agents: list[str] | None = None, force: bool = False, dry_run: bool
         skill_store.place_own(NAME, files, SOURCE, p.write)
         skill_store.take_out_own(NAME, p.take_out)
         p = _after(p, plan(agents=agents, force=force, base=base, environ=environ))
-    return _report(p, dry_run=dry_run, verb="setup")
+    report = _report(p, dry_run=dry_run, verb="setup")
+    # G92 (2026-12-05): the harness skills of the choices that are on (*Let agents use your computer / browser*) go
+    # into the same agents; a choice that is off is only reported.
+    from api.services import agent_harness
+
+    harness = agent_harness.sync_skills(agents=agents, dry_run=dry_run, base=base)
+    report["data"]["harness"] = harness["rows"]
+    report["text"] = "\n".join([report["text"], *agent_harness.sync_lines(harness)])
+    return report
 
 
 def _after(done: Plan, now: Plan) -> Plan:

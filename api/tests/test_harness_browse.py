@@ -410,7 +410,19 @@ def settings_home(tmp_path, monkeypatch):
     monkeypatch.setattr(reading_settings, "substack_lists", lambda: {})
     monkeypatch.setattr(reading_settings, "saved_lists", lambda: {})
     monkeypatch.setattr(reading_settings, "allowed_sites", lambda: {})
+    from api.services import agent_harness
+
+    monkeypatch.setattr(agent_harness, "browser_allowed", lambda: True)  # G92: *Let agents use your browser* is on
     return tmp_path
+
+
+def test_let_agents_use_your_browser_off_stops_every_signed_in_read(settings_home, monkeypatch):
+    from api.services import agent_harness
+
+    monkeypatch.setattr(reading_settings, "allowed_sites", lambda: {"x": "2026-11-01"})
+    assert set(hbr.connected_sites()) == {"x"}
+    monkeypatch.setattr(agent_harness, "browser_allowed", lambda: False)
+    assert hbr.connected_sites() == {}
 
 
 def test_the_connected_sites_are_the_ones_the_person_turned_on_and_nothing_else(settings_home, monkeypatch):

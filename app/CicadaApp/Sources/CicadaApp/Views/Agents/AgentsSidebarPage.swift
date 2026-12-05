@@ -101,10 +101,12 @@ struct AgentsSidebarPage: View {
                         .settingsCardSurface()
                     }
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    AgentBrowserCard()
+                // G92: *Let agents use your computer / browser*, the same choices as onboarding's; the agent browser's
+                // card now sits under the browser's separate profile.
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                    SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
+                    AgentHarnessChoices(place: .settings, permissionPlace: .settings)
                 }
-                .settingsCardSurface()
                 VStack(alignment: .leading, spacing: 0) {
                     CommandLineToolSetting()
                     SettingsDivider()

@@ -725,7 +725,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /connections/{connection_id}/key": (OUTSIDE, None),
     "PUT /connections/{connection_id}/prefs": (OUTSIDE, None),
     "PUT /reading/settings": (OUTSIDE, None),
-    "PUT /agents/browser": (OUTSIDE, None),    # ROR-162: $CICADA_HOME/agent-browser.json, never the bank
+    "PUT /agents/browser": (OUTSIDE, None),
+    "PUT /agents/harness": (OUTSIDE, None),    # G92: $CICADA_HOME/agent-harness.json and agents' skill folders, never the bank    # ROR-162: $CICADA_HOME/agent-browser.json, never the bank
     "POST /reading/asks": (ADMITTED, "api.services.reading_service.ask"),
     "DELETE /reading/asks/{url_hash}": (OUTSIDE, None),
     "PUT /remote/settings": (OUTSIDE, None),
@@ -1000,6 +1001,8 @@ def test_a_stdio_save_the_backend_refused_is_not_written_directly(tmp_path, monk
 #: A GET whose code names a write (the pattern below) is listed here with its class. A new one fails until classified.
 GET_WRITE_PATTERN = r"commit|markdown_parser\.write|\.save\(|save_|write_|ensure_fresh|record\(|\.write\(|unlink|mkdir"
 GET_ROUTES: dict[str, tuple[str, str]] = {
+    "GET /agents/harness": (NONE, "G92: names `set_choice` and `_store` in its module only — reads the person's two "
+                                  "choices, the catalog and uv's versions; writes nothing"),
     "GET /state": (HELD, "refreshes and commits _state.md (a cursor) inside admission; skipped while Sleep holds "
                          "the pages — the tail refreshes it then"),
     "GET /inbox": (NONE, "names a commit in a comment only"),

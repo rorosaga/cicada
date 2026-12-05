@@ -866,6 +866,8 @@ struct CicadaApp: App {
         remindersReader.start()
         // G155 — reads only if the person connected Mail and ticked an account, and only while Mail is open.
         MailReader.shared.start()
+        // G92 — runs only while the person turned *Let agents use your computer* on and the harness is installed.
+        AgentHarnessHost.shared.start()
         // G39 — reads only if the person turned Apple Books on.
         appleBooksReader.start()
         // G43 — reads only if the person turned Voice Memos on.

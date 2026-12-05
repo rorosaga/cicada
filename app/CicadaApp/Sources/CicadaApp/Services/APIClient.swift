@@ -5604,6 +5604,19 @@ extension APIClient: IntakeAPI {
         try await put("/agents/browser", body: ["carrySignins": on])
     }
 
+    /// G92 — *Let agents use your computer / browser*, the browser's profile and each harness's card.
+    func fetchAgentHarness() async throws -> AgentHarnessStatus { try await get("/agents/harness") }
+
+    /// G92 — the person's click on a choice (on installs the harness's skill in every agent, a job when uv installs the
+    /// harness first; off takes it out), or on the browser's profile.
+    func setAgentHarness(_ kind: AgentHarnessKind, on: Bool) async throws -> AgentHarnessStatus {
+        try await put("/agents/harness", body: [kind.rawValue: on])
+    }
+
+    func setAgentBrowserProfile(_ profile: AgentBrowserProfile) async throws -> AgentHarnessStatus {
+        try await put("/agents/harness", body: ["browserProfile": profile.rawValue])
+    }
+
     /// Report a problem (tester readiness, 2026-10-26): the backend's half of the report, plain text, already redacted
     /// (`api/services/diagnostics.py`). Not a Store domain: fetched when the sheet opens, held only by it.
     func fetchDiagnosticsReport(lines: Int = 200) async throws -> String {
