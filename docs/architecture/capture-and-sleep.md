@@ -751,7 +751,11 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   question, link or episode. A failed read is noted in `read.json` in the store (3 tries, 12 h apart); the click is
   `POST /files/{id}/read` (409 while Sleep runs). One commit as the model (`Recording notes <day>`). At haiku list price
   ($1 / $5 per million tokens) a one-hour recording is ~7,500 tokens of words plus ~900 of directions in and ~250 out:
-  about $0.01. **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
+  about $0.01. **Look readings** (`_look_read_safely` → `design_reading.run_tail`, G196, owner 2026-12-05): the same
+  slot, after the recording notes; each saved look read once for what it does to someone looking, the moves that do it,
+  why and what it says, on the engine's main model, with its pictures when the engine takes them (ruling 68 (e) amended
+  for Looks; `storage.md`, "Why a look works"); at most `look_read_per_run` (6); one commit as the model
+  (`Look readings <day>`). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
   access refused or taken away in System Settings, calls `DELETE /sources/contacts-local/waiting`, which deletes every
   bank's `contacts.json` and thumbnails (Contacts is app-wide; token-gated like every route; counts only), so no first
   mention and no tail rematch uses a card again; what matched pages already gained stays. LinkedIn's kept export has

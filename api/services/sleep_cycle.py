@@ -1980,6 +1980,46 @@ async def _media_read_safely(memory_path: Path, settings: Settings, *, user_trig
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
+async def _look_read_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
+    """G196 (owner 2026-12-05, `design_reading`): each saved look read once for what it does to the person looking, the
+    moves that do it, why they work and what it says; at most `look_read_per_run` looks, on the person's engine's main
+    model (a scheduled run on a plan only through ruling 4b's switch), from its words alone unless the picture switch
+    is on. One commit (`Look readings <date>`, trigger `sleep/look-read`) under the model that read them: the records,
+    the move files two looks share, the project pages a note named; a failed commit puts every file back. Never
+    raises."""
+    from api.services import agent_engine, design_reading, web_lookup, web_settle
+
+    cycle_id = _state.cycle_id
+    drain = _state.drain
+    batch_id = f"{cycle_id}-looks" if (cycle_id and drain is not None) else cycle_id
+    report = design_reading.Report()
+    try:
+        if drain is not None and batch_id:
+            sleep_drain.register_batch(batch_id, drain)
+        with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
+            await design_reading.run_tail(memory_path, settings, user_triggered=user_triggered, report=report)
+    except Exception as exc:
+        logger.warning(f"Look readings failed, undoing {report.written} look(s): {type(exc).__name__}")
+        await asyncio.to_thread(web_lookup.restore, memory_path, report)
+        return
+    finally:
+        if drain is not None and batch_id:
+            sleep_drain.unregister_batch(batch_id)
+    # Counts and enums only — never a title or a line.
+    logger.info(f"Look readings: {report.looked} read, {report.written} written, skipped {report.skipped}"
+                + (f" ({report.reason})" if report.reason else ""))
+    if not report.paths or not (memory_path / ".git").exists():
+        return
+    message = web_settle.commit_message("Look readings", report.lines,
+                                        authors=report.models or [report.engine or "agent"], engine=report.engine)
+    try:
+        async with _lock:
+            await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
+    except Exception as exc:
+        logger.warning(f"Look readings commit failed, undoing {report.written} look(s): {type(exc).__name__}")
+        await asyncio.to_thread(web_lookup.restore, memory_path, report)
+
+
 async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: list[dict], *, run_policy: bool,
                              engine: str | None, corrected: dict[str, str] | None = None) -> None:
     """Ruling 29 — Sleep tends the inbox (`inbox_tend`): what this batch's conversations answered in the person's own
@@ -2217,6 +2257,8 @@ async def _run_engine_independent_tail(
             await _fact_classes_safely(memory_path, settings, user_triggered=user_triggered)
             # ROR-117 / ruling 68: an added recording's words read once for its page's Summary and Why it matters.
             await _media_read_safely(memory_path, settings, user_triggered=user_triggered)
+            # G196 (owner 2026-12-05): a saved look read once for why it works and what it says.
+            await _look_read_safely(memory_path, settings, user_triggered=user_triggered)
         from api.services import demo_guard
 
         if demo_guard.is_demo(memory_path):

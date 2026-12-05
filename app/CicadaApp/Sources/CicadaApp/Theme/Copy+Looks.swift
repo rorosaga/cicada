@@ -23,6 +23,10 @@ extension Copy {
         static let liked = "What you liked"
         static let noNote = "No note yet."
         static let palette = "Colours"
+        /// G196 (owner 2026-12-05): what the look does, the moves that do it, why, what it says.
+        static let whyItWorks = "Why it works"
+        static func why(_ text: String) -> String { "Why: \(text)" }
+        static func says(_ text: String) -> String { "It says: \(text)" }
         static let type = "Type"
         static let snippets = "Snippets"
         static let savedFrom = "Saved"

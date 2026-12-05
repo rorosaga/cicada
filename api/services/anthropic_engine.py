@@ -338,6 +338,9 @@ def request_params(*, messages: list[dict] | None, served: str, want_json: bool,
         "system": _system_blocks(system_text),
         "messages": [{"role": "user", "content": body or " "}],
     }
+    pictures = agent_engine.picture_blocks(messages)
+    if pictures:   # a saved look's screenshot (`design_reading`): the pictures, then the words
+        params["messages"] = [{"role": "user", "content": [*pictures, {"type": "text", "text": body or " "}]}]
     output: dict[str, Any] = {}
     if effort and anthropic_models.takes_effort(served, effort):
         output["effort"] = effort

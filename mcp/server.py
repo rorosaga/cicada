@@ -1209,7 +1209,10 @@ TOOLS = [
         # Design taste (2026-10-14): a write as the harness; stdio only in this slice (it can read a file the agent
         # saved). The palette is read from the pixels; nothing is fetched.
         "name": "cicada_save_design",
-        "description": "Save a look the person likes to their design board when they say they like how a site or screen looks ('save this style'). Send the screenshot (`image_path` or `image_base64`), the page's link and a note on what they liked; optionally `snippets` of HTML/CSS and the page's computed type and colours as `tokens`. A look lives on the page of the thing it shows: name it as `subject` (id, from recall) when you know it; otherwise Cicada uses the page whose own site it is, or leaves it for the person to place. Your note shows as yours, never the person's words. Cicada reads the colours itself.",
+        "description": "Save a look the person likes: screenshot (`image_path`/`image_base64`), link, a note on what they liked; optional `snippets` (HTML/CSS), `tokens` (computed type, colours). `subject`: its page (recall id). Seeing it, add `reading` (how it works, not style). `projects`: project page ids. `more_image_paths`: ≤ 3 more.",
+
+
+
         "inputSchema": {"type": "object", "required": ["note"], "properties": {
             "url": {"type": "string", "description": "The page the screenshot shows (http or https)."},
             "note": {"type": "string", "description": "What the person liked, as you understood it."},
@@ -1222,6 +1225,10 @@ TOOLS = [
                     "code": {"type": "string"}}}},
             "tags": {"type": "array", "items": {"type": "string"}},
             "subject": {"type": "string", "description": "The id of the page this look shows (already in memory); never creates one."},
+            "more_image_paths": {"type": "array", "items": {"type": "string"}},
+            "more_images_base64": {"type": "array", "items": {"type": "string"}},
+            "projects": {"type": "array", "items": {"type": "string"}},
+            "reading": {"type": "object", "description": "{aim, moves:[{name,how}], why, says}"},
             "tokens": design_tokens.JSON_SCHEMA,
             "region": {"type": "object", "description": "The region the screenshot covers, in page pixels.",
                        "properties": {"x": {"type": "number"}, "y": {"type": "number"},
@@ -1230,9 +1237,10 @@ TOOLS = [
     {
         # Design taste: read-only over the bank (writes only the derived index outside it).
         "name": "cicada_design_search",
-        "description": "The looks the person saved. Before building or restyling UI, search their design board with what you are making ('dark settings page'), or with a picture to find similar ones. Results give the link, palette, fonts, what they liked and the screenshot's file. With no query, lists the newest.",
+        "description": "The person's saved looks: search before building UI, with what you make ('dark settings page') or a picture. Gives link, palette, fonts, their note, why it works, the screenshot's file; no query: the newest.",
         "inputSchema": {"type": "object", "properties": {
             "query": {"type": "string"},
+            "technique": {"type": "string", "description": "Only looks using this move."},
             "image_path": {"type": "string", "description": "Absolute path of a PNG or JPEG to find similar looks."},
             "image_base64": {"type": "string"},
             "limit": {"type": "integer", "description": "Default 8, at most 24."}}},
@@ -1809,10 +1817,14 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
         return mcp_tools.save_design(_ctx(), arguments.get("url"), arguments.get("note"), arguments.get("image_path"),
                                      arguments.get("image_base64"), arguments.get("title"), arguments.get("snippets"),
                                      arguments.get("tags"), arguments.get("region"), arguments.get("tokens"),
-                                     arguments.get("subject"))
+                                     arguments.get("subject"), projects=arguments.get("projects"),
+                                     reading=arguments.get("reading"),
+                                     more_image_paths=arguments.get("more_image_paths"),
+                                     more_images_base64=arguments.get("more_images_base64"))
     elif name == "cicada_design_search":
         return mcp_tools.design_search(_ctx(), arguments.get("query"), arguments.get("image_path"),
-                                       arguments.get("image_base64"), arguments.get("limit", 8))
+                                       arguments.get("image_base64"), arguments.get("limit", 8),
+                                       technique=arguments.get("technique"))
     elif name == "cicada_add_book":
         return mcp_tools.add_book(_ctx(), arguments.get("isbn", ""), bool(arguments.get("preview", False)))
     elif name == "cicada_skills":

@@ -444,6 +444,40 @@ def build_argv(
     return argv
 
 
+_DATA_URL = re.compile(r"^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$")
+
+
+def _typed_parts(content) -> bool:
+    """An OpenAI-shaped content list of typed parts (``text`` / ``image_url``), as a picture's call sends it."""
+    return isinstance(content, list) and bool(content) and all(
+        isinstance(p, dict) and p.get("type") in ("text", "image_url") for p in content)
+
+
+def picture_blocks(messages: list[dict] | None) -> list[dict]:
+    """The pictures a call carries, as Anthropic image blocks (``{"type": "image", "source": {base64}}``), in order:
+    only ``image_url`` parts holding a PNG or JPEG data URL (never a URL to fetch). Empty for every text call."""
+    out: list[dict] = []
+    for message in messages or []:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not _typed_parts(content):
+            continue
+        for part in content:
+            if part.get("type") != "image_url":
+                continue
+            url = str((part.get("image_url") or {}).get("url") or "")
+            m = _DATA_URL.match(url)
+            if m:
+                out.append({"type": "image", "source": {"type": "base64", "media_type": m.group(1), "data": m.group(2)}})
+    return out
+
+
+def stream_input(body: str, pictures: list[dict]) -> str:
+    """The stdin of a call with pictures: one stream-json user message, the pictures then the words
+    (``--input-format stream-json``)."""
+    content = [*pictures, {"type": "text", "text": body or " "}]
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n"
+
+
 def marshal_prompt(messages: list[dict] | None) -> tuple[str, str]:
     """Split OpenAI-shaped messages into ``(--system-prompt text, stdin body)``.
 
@@ -458,7 +492,10 @@ def marshal_prompt(messages: list[dict] | None) -> tuple[str, str]:
             continue
         role = str(message.get("role") or "user").strip().lower()
         content = message.get("content")
-        if not isinstance(content, str):
+        if _typed_parts(content):
+            # A picture's call (`picture_blocks`): its text parts are the turn's words; its pictures travel apart.
+            content = "\n\n".join(p["text"] for p in content if p.get("type") == "text" and isinstance(p.get("text"), str))
+        elif not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         if not content.strip():
             continue
@@ -868,10 +905,16 @@ def complete(
 
     argv = build_argv(model=model, system_prompt=system_prompt, json_schema=schema,
                       binary=binary, effort=policy.effort, tools=("WebSearch",) if policy.web_search else ())
+    pictures = picture_blocks(messages)
+    stdin = body
+    if pictures:
+        # A saved look's screenshot (`design_reading`): the CLI takes pictures only as a stream-json user message.
+        argv[1:1] = ["--input-format", "stream-json"]
+        stdin = stream_input(body, pictures)
     run = runner or _default_runner()
     # R1 gap B: the CLI's default of 10 retries can ride a plan 429 until the
     # wall clock turns it into a retryable timeout that never trips the breaker.
-    result = run(argv, stdin=body, timeout=timeout, cwd=str(scratch_dir()),
+    result = run(argv, stdin=stdin, timeout=timeout, cwd=str(scratch_dir()),
                  env_overrides={"CLAUDE_CODE_MAX_RETRIES": str(max(0, policy.max_retries))})
     stream = agent_stream.parse_stream(result.stdout)
     stop = plan_limits.claude_stop(stream.rate_limits, allow_overage=policy.allow_overage,

@@ -304,6 +304,7 @@ class Settings(BaseSettings):
     # ROR-117 / ruling 68: recordings and files whose words Sleep reads once for a summary — at most this many a run,
     # on the engine's small tier; 0 turns the step off. `media_read`.
     media_read_per_run: int = 5                # CICADA_MEDIA_READ_PER_RUN
+    look_read_per_run: int = 6                 # CICADA_LOOK_READ_PER_RUN: saved looks read for why they work (G196)
     # Track C: reuse (zero-LLM) and fetch+summarize shared that one budget with
     # reuse spent first, so a night with 20 reuse candidates read no new page.
     # This many of the cap are reserved for fetches while any wait (the in-cycle

@@ -282,6 +282,11 @@ work, update both.
   and disposable (`storage.md`).
   **Owner 2026-10-20:** a look lives on the page of the thing it shows — the record's `entity:` plus a `## Looks` section
   on that page that only `design_refs` writes (never a page invented); the Looks page is gone (`storage.md`, `app.md`).
+  **Why a look works (G196, owner 2026-12-05):** a look's `reading:` (what it does, the moves that do it, why, what it
+  says) is written by Sleep on the person's engine or by the agent that saved it, never at capture; the move names
+  emerge from the person's looks (no category list ships); a move two looks share is a file under `design/techniques/`
+  that `design_refs` alone renders, never an entity page; a look's `projects:` are project pages that exist, never one
+  made. Its pictures go only to an engine that takes images, at most 4, ≤ 1,280 px (ruling 68 (e) amended).
 - **`_state.md` is a cursor, never a copy**; it commits ALONE, the read path too (the G85-class smear). **The handshake is
   ≤ 1,800 tokens, and R12 holds: every argument a primer names exists in the tool schema.**
 - **Derived indexes are disposable** (vectors, FTS): rebuilt, never an error; never tracked by git; **the query is never

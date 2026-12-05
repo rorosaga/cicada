@@ -481,6 +481,18 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "_rewrite",
+      "method": "write",
+      "frontmatter": "_frontmatter(ref)",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "sync_techniques",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
     }
   ],
   "services/entity_merge.py": [

@@ -99,6 +99,10 @@ struct DesignRefSummary: Decodable, Equatable, Identifiable, Sendable {
     /// ("Noted by Claude Code"). An agent's note is never shown as the person's.
     var noteBy: String
     var noteByKind: String
+    /// G196 (owner 2026-12-05) — why the look works, read by Sleep or by the agent that saved it; nil until read.
+    var reading: DesignReading? = nil
+    /// The project pages it was saved for.
+    var projects: [String] = []
 
     init(id: String, title: String = "", url: String? = nil, site: String? = nil, captured: String = "",
          day: String = "", addedBy: String = "user", addedByKind: String = "user", via: String = "drop",
@@ -117,7 +121,7 @@ struct DesignRefSummary: Decodable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, url, site, captured, day, addedBy, addedByKind, via, image, palette, look, fonts, tags,
-             notePreview, entity, noteBy, noteByKind
+             notePreview, entity, noteBy, noteByKind, reading, projects
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +145,9 @@ struct DesignRefSummary: Decodable, Equatable, Identifiable, Sendable {
             entity: try c.decodeIfPresent(String.self, forKey: .entity),
             noteBy: try c.decodeIfPresent(String.self, forKey: .noteBy),
             noteByKind: try c.decodeIfPresent(String.self, forKey: .noteByKind))
+        // An older server sends neither; a shape this build cannot read leaves the look as it was.
+        reading = try? c.decodeIfPresent(DesignReading.self, forKey: .reading)
+        projects = (try? c.decodeIfPresent([String].self, forKey: .projects)) ?? []
     }
 
     /// The note is the person's own words.
@@ -151,6 +158,52 @@ struct DesignRefSummary: Decodable, Equatable, Identifiable, Sendable {
         if !title.trimmingCharacters(in: .whitespaces).isEmpty { return title }
         if let site, !site.isEmpty { return site }
         return Copy.Looks.untitled
+    }
+}
+
+/// Why a look works (G196): what it does to someone looking, the moves that do it, why they work, what it says.
+struct DesignReading: Decodable, Equatable, Sendable {
+    struct Move: Decodable, Equatable, Hashable, Sendable {
+        var name: String
+        var how: String = ""
+        var key: String = ""
+
+        private enum CodingKeys: String, CodingKey { case name, how, key }
+
+        init(name: String, how: String = "", key: String = "") { self.name = name; self.how = how; self.key = key }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self, forKey: .name)
+            how = try c.decodeIfPresent(String.self, forKey: .how) ?? ""
+            key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+        }
+    }
+
+    var aim: String
+    var moves: [Move] = []
+    var why: String = ""
+    var says: String = ""
+    /// `picture` or `words`: whether the reading saw the look itself.
+    var basis: String = "words"
+    /// Who read it and from what, in the server's words ("Read by Sleep from the picture, 2026-12-05.").
+    var byline: String = ""
+
+    private enum CodingKeys: String, CodingKey { case aim, moves, why, says, basis, byline }
+
+    init(aim: String, moves: [Move] = [], why: String = "", says: String = "", basis: String = "words",
+         byline: String = "") {
+        self.aim = aim; self.moves = moves; self.why = why; self.says = says; self.basis = basis; self.byline = byline
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        aim = try c.decode(String.self, forKey: .aim)
+        moves = (try? c.decodeIfPresent([Move].self, forKey: .moves)) ?? []
+        why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
+        says = try c.decodeIfPresent(String.self, forKey: .says) ?? ""
+        basis = try c.decodeIfPresent(String.self, forKey: .basis) ?? "words"
+        byline = try c.decodeIfPresent(String.self, forKey: .byline) ?? ""
     }
 }
 
