@@ -29,6 +29,7 @@ stored or sent to telemetry (K9); a missing or broken index degrades to the
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
@@ -74,6 +75,22 @@ INBOX_SCAN = 200
 # omitted rather than guessed, as the inbox's is.
 BACKLOG_SCAN = 200
 _TIERS = 5  # QuickMatch: score = Σ (5 − tier) × weight
+#: G259: a query of at least this many words is a description, searched by its content words too (``_Ctx.described``).
+DESCRIBED_WORDS = 4
+#: Words that say where or how a thing was kept, never what it is about. In a description they are a hint: they never
+#: have to match (the person names X for a post that was on Instagram), and a saved page from a site named gets a small
+#: lift (:data:`PLATFORM_LIFT`), never a filter.
+HINT_WORDS = frozenset("""
+post posts saved save saves bookmark bookmarks bookmarked link links thing things something stuff
+tweet tweets twitter instagram insta ig reel reels linkedin reddit tiktok pinterest youtube yt substack
+""".split())
+#: The site keys a named platform stands for (``reading_hosts.mark_key`` / the page's ``site``).
+PLATFORM_WORDS = {
+    "x": "x", "tweet": "x", "tweets": "x", "twitter": "x", "instagram": "instagram", "insta": "instagram",
+    "ig": "instagram", "reel": "instagram", "reels": "instagram", "linkedin": "linkedin", "reddit": "reddit",
+    "tiktok": "tiktok", "pinterest": "pinterest", "youtube": "youtube", "yt": "youtube", "substack": "substack",
+}
+PLATFORM_LIFT = 0.15
 
 
 def parse_kinds(kinds: str | None, indexes: str | None = None) -> list[str]:
@@ -88,6 +105,44 @@ def parse_kinds(kinds: str | None, indexes: str | None = None) -> list[str]:
     raw = kinds if kinds is not None and kinds.strip() else (indexes or "")
     wanted = {_KIND_ALIASES.get(part.strip().lower()) for part in raw.split(",")}
     return [k for k in _ORDER if k in wanted] or ["entity"]
+
+
+def described_terms(q: str) -> tuple[list[str], frozenset[str]]:
+    """``(content words, platforms named)`` of a query: its folded words less function words and :data:`HINT_WORDS`, at
+    most ``text_fold.MAX_TOKENS``, and the site keys its platform words name (``x`` counts only as a word of its own)."""
+    words = text_fold.words(q)
+    stop = text_fold.SUBJECT_STOPWORDS | text_fold.SPANISH_STOPWORDS | HINT_WORDS
+    terms: list[str] = []
+    for w in words:
+        if len(w) < 3 or w in stop or w in terms or w.isdigit():
+            continue
+        terms.append(w)
+        if len(terms) == text_fold.MAX_TOKENS:
+            break
+    return terms, frozenset(PLATFORM_WORDS[w] for w in words if w in PLATFORM_WORDS)
+
+
+#: Words that say the person is after something they saved (a post, a reel, a bookmark), whatever site they name.
+SAVED_WORDS = frozenset("""
+saved bookmarked bookmark bookmarks post posts reel reels tweet tweets pin pinned
+""".split())
+
+
+def asks_for_saved(q: str) -> bool:
+    """G259: does the query ask for a thing the person saved ("a post I saved in X about …")? Then the best saved match
+    answers it first (Find's top hit, recall's first page). The words are a hint about what it is, never a filter."""
+    return bool(SAVED_WORDS & set(text_fold.words(q)))
+
+
+def _platform_named(ctx: "_Ctx", meta: dict) -> bool:
+    if not ctx.platforms:
+        return False
+    site = str(meta.get("site") or "").lower().removeprefix("www.")
+    kind = str(meta.get("media_type") or "").lower()
+    for key in ctx.platforms:
+        if kind == key or site.split(".")[0] == key or (key == "x" and site in ("x.com", "twitter.com")):
+            return True
+    return False
 
 
 def rrf_scores(*ranked_lists: list[dict], k: int = RRF_K, key: Callable[[dict], str | None] | None = None):
@@ -221,10 +276,28 @@ class _Ctx:
     legs: dict[str, list[dict]] | None = None
     live_claims: dict[str, dict] = field(default_factory=dict)
     unchanged_pages: dict[str, bool] = field(default_factory=dict)
+    terms: list[str] = field(default_factory=list)
+    platforms: frozenset[str] = frozenset()
 
     @property
     def match(self) -> str:
         return search_index.match_expression(self.tokens)
+
+    @property
+    def described(self) -> bool:
+        """G259: a thing described in a sentence ("a post I saved about …"), not a name typed. Every word at once
+        (``match``) finds almost nothing then, so the idle pass also ranks by its content words, any of them."""
+        return self.mode == "hybrid" and len(self.terms) >= 2 and len(text_fold.words(self.q)) >= DESCRIBED_WORDS
+
+    @property
+    def matches(self) -> list[str]:
+        """The lexical match expressions, in rank order: every word, then (a described thing) any content word."""
+        out = [self.match] if self.tokens else []
+        if self.described:
+            any_term = " OR ".join(f'"{t}"*' for t in self.terms)
+            if any_term not in out:
+                out.append(any_term)
+        return out
 
     @property
     def split_media(self) -> bool:
@@ -305,7 +378,9 @@ def _page_hit(page: _Page, tokens: list[str], score: float, snippet_src: str, ki
     snippet, offsets = snippet_window(snippet_src, tokens)
     if meta.get("type") == "media":
         authors = meta.get("authors") or []
-        subtitle = (", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")) if authors else (meta.get("site") or None)
+        # G259: who posted a saved post, once a read recorded it (``media.channel``), beside its site.
+        byline = " · ".join(x for x in (str(meta.get("channel") or "").strip(), str(meta.get("site") or "").strip()) if x)
+        subtitle = (", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")) if authors else (byline or None)
     elif page.reason:
         subtitle = page.reason
     elif page.label == "alias":
@@ -333,8 +408,13 @@ def _lexical_pages(ctx: _Ctx, tables: list[str]) -> list[_Page]:
     """Entity or media pages, QuickMatch-ranked, archived last, dropped never
     (``dropped`` = user-dismissed, never resurfaced)."""
     rows: list[tuple[int, float]] = []
-    for table in tables:
-        rows += ctx.reader.ranked(table, ctx.match, ctx.per_kind * CANDIDATE_FACTOR)
+    seen: set[int] = set()
+    for match in ctx.matches:
+        for table in tables:
+            for d, bm in ctx.reader.ranked(table, match, ctx.per_kind * CANDIDATE_FACTOR):
+                if d not in seen:
+                    seen.add(d)
+                    rows.append((d, bm))
     docs = ctx.reader.docs([d for d, _ in rows])
     pages = [_page(docs[d], ctx.tokens, bm) for d, bm in rows if d in docs and docs[d].meta.get("status") != "dropped"]
     pages.sort(key=lambda p: p.sort)
@@ -356,7 +436,8 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
     # `claim` group itself.
     via_claim: list[str] = []
     reasons: dict[str, str] = {}
-    if kind == "entity":
+    if kind in ("entity", "media"):
+        # G259: a saved thing is found by what its claims say too (a read's or a watch's ``describes``).
         for c in claims:
             if _votes_for_subject(c.hit) and c.hit.subject_id:
                 via_claim.append(c.hit.subject_id)
@@ -367,6 +448,12 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
         order, scores = _fuse(keys, _dedupe(vec), via_claim)
         lately = lately_lift(page_use.lately_of(ctx.memory_path, scores), [p.doc.ref for p in lexical if p.label in ("name", "alias")])
         scores = {ref: v * (1.0 + LATELY_WEIGHT * lately.get(ref, 0.0)) for ref, v in scores.items()}
+        if ctx.platforms and kind == "media":
+            # G259: the platform the person names is a hint, never a filter.
+            named = {p.doc.ref for p in lexical if _platform_named(ctx, p.doc.meta)}
+            named |= {ref for ref, doc in ctx.reader.docs_by_ref(("media",), [r for r in scores if r not in named]).items()
+                      if _platform_named(ctx, doc.meta)}
+            scores = {ref: v * (1.0 + PLATFORM_LIFT) if ref in named else v for ref, v in scores.items()}
         order = sorted(scores, key=lambda ref: -scores[ref])
     else:
         # Prefix mode keeps the exact-name hit on top: lexical order first,
@@ -395,10 +482,33 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
     for page in chosen:
         src = page.doc.meta.get("summary", "")
         body = bodies.get(page.doc.id, "")
-        if not text_fold.match_offsets(src, ctx.tokens) and text_fold.match_offsets(body, ctx.tokens):
+        if page.doc.kind == "media":
+            src = _media_snippet_source(page.doc.meta, body, ctx.tokens + ctx.terms)
+        elif not text_fold.match_offsets(src, ctx.tokens) and text_fold.match_offsets(body, ctx.tokens):
             src = body  # the snippet shows where the words are
-        hits.append(_page_hit(page, ctx.tokens, scores.get(page.doc.ref, page.score), src, kind))
+        hits.append(_page_hit(page, ctx.tokens + [t for t in ctx.terms if t not in ctx.tokens], scores.get(page.doc.ref, page.score), src, kind))
     return hits
+
+
+#: A saved page's own summary line, which only says it was saved (``media_ingestor._entity_body``, then and now).
+_SAVED_LINE = re.compile(r"^(?:## Summary\s*)?(?:Saved(?: from [\w.-]+| \w[\w-]* \u2014 [^\n]*)?|From a feed(?: on [\w.-]+)?)\.?\s*$",
+                         re.MULTILINE)
+
+
+def _media_snippet_source(meta: dict, body: str, tokens: list[str]) -> str:
+    """G259: what a saved thing's row shows. The post's own words or the person's reason, wherever the query matched;
+    else the first of them there is. Never the line that only says it was saved, and never a section heading."""
+    prose = _SAVED_LINE.sub("", body or "")
+    prose = re.sub(r"(?m)^#+ .*$", "", prose)
+    prose = " ".join(prose.split())
+    reason = str(meta.get("reason") or "")
+    summary = str(meta.get("summary") or "")
+    if _SAVED_LINE.fullmatch(summary.strip()):
+        summary = ""
+    for text in (prose, reason, summary):
+        if text and text_fold.match_offsets(text, tokens):
+            return text
+    return prose or reason or summary
 
 
 # --- claims ---------------------------------------------------------------------------
@@ -483,7 +593,12 @@ def _lexical_claims(ctx: _Ctx) -> list[_Claim]:
     """Current claims first, history after (R3 P4: a superseded claim is
     shown, as "was X until <date>", never hidden and never ranked above
     what is true now)."""
-    rows = ctx.reader.claims(ctx.match, ctx.per_kind * CANDIDATE_FACTOR)
+    rows, seen_rows = [], set()
+    for match in ctx.matches:
+        for row in ctx.reader.claims(match, ctx.per_kind * CANDIDATE_FACTOR):
+            if row[0] not in seen_rows:
+                seen_rows.add(row[0])
+                rows.append(row)
     subjects = ctx.reader.docs([doc_id for _, doc_id, *_ in rows])
     out: list[_Claim] = []
     for _rowid, doc_id, bm, text, payload in rows:
@@ -550,8 +665,10 @@ def _lexical_episodes(ctx: _Ctx) -> list[_Episode]:
     """One row per episode: title matches first (the strongest field), then
     passage matches — newest-written first in prefix mode, bm25 in hybrid."""
     limit = ctx.per_kind * CANDIDATE_FACTOR
-    heads = ctx.reader.ranked("epi", ctx.match, limit, recent_first=ctx.recent_first)
-    passages = ctx.reader.passages(ctx.match, limit * 4, recent_first=ctx.recent_first)
+    heads, passages = [], []
+    for match in ctx.matches:
+        heads += ctx.reader.ranked("epi", match, limit, recent_first=ctx.recent_first)
+        passages += ctx.reader.passages(match, limit * 4, recent_first=ctx.recent_first)
     best: dict[int, tuple[int, int, int]] = {}
     for rowid, doc_id, s, e, _ in passages:
         best.setdefault(doc_id, (rowid, s, e))
@@ -593,19 +710,31 @@ def _episode_hit(ctx: _Ctx, ep: _Episode, score: float, chunk: str = "") -> Sear
     meta = ep.doc.meta
     lo = ep.doc.id << search_index.ROW_BITS
     start = end = kind = None
+    words = ctx.tokens + [t for t in getattr(ctx, "terms", ()) if t not in ctx.tokens]
     if ep.passage is not None:
         rowid, s, e = ep.passage
         # Passages tile the body from 0, so passages 1..rowid ARE body[:e].
         text = "".join(t for *_, t in ctx.reader.episode_passages(ep.doc.id, until=rowid))
-        start, end = _line_span(text, s, e, ctx.tokens)
-        src = text[start:end]
+        start, end = _line_span(text, s, e, words)
+        if meta.get("site") or meta.get("evidence_kind") == evidence.SAVE_KIND:
+            # G259: a save's filing lines are never its row's words; what follows them is, or nothing.
+            head = _record_head_end(text)
+            if start < head:
+                start, end = (head, min(len(text), head + SNIPPET_CHARS * 2)) if head < len(text) else (None, None)
+        src = text[start:end] if start is not None else ""
     else:
         rows = ctx.reader.episode_passages(ep.doc.id, until=None if chunk else lo | 1)
         text = "".join(t for *_, t in rows)
         span = _locate_chunk(rows, chunk) if chunk else None
         if span is not None:
             start, end = span
-        src = text[start:end] if span is not None else text[: SNIPPET_CHARS * 2]
+        if span is None:
+            # G259: a save's record opens with its filing lines (``# title``, ``**Source:**``, ``**URL:**`` …): the row
+            # shows what follows them, never them.
+            head = _record_head_end(text)
+            src = text[head: head + SNIPPET_CHARS * 2]
+        else:
+            src = text[start:end]
     if start is not None:
         # R-LS7: a folder file's declared authorship wins over markers, as in
         # `evidence.kind_for` (every row here is an episode, whatever its stem).
@@ -623,7 +752,7 @@ def _episode_hit(ctx: _Ctx, ep: _Episode, score: float, chunk: str = "") -> Sear
             kind = override
         elif override == evidence.AGENT_KIND:
             kind = evidence.agent_words(kind)   # ruling 50: an agent's saved note is never the person's words
-    snippet, offsets = snippet_window(src, ctx.tokens)
+    snippet, offsets = snippet_window(src, words)
     return SearchHit(
         id=ep.doc.ref,
         name=meta.get("title") or "Untitled",
@@ -648,6 +777,19 @@ def _episode_hit(ctx: _Ctx, ep: _Episode, score: float, chunk: str = "") -> Sear
         hash=(meta.get("hash") or None) if start is not None else None,
         evidence_kind=kind,
     )
+
+
+_RECORD_LINE = re.compile(r"(?:#\s.*|\*\*(?:Source|URL|Site|Channel|Folder|Saved|Author|Posted|Type):\*\*.*|\s*)$")
+
+
+def _record_head_end(text: str) -> int:
+    """Where a save's filing lines end: the offset of its first line that is none of them (0 for a conversation)."""
+    at = 0
+    for line in text.splitlines(keepends=True):
+        if not _RECORD_LINE.match(line.rstrip("\n")):
+            return at
+        at += len(line)
+    return at   # nothing but filing lines: the row shows its title alone
 
 
 def _episodes_kind(ctx: _Ctx, lexical: list[_Episode]) -> list[SearchHit]:
@@ -757,7 +899,7 @@ def _search_indexed(ctx: _Ctx) -> tuple[dict[str, list[SearchHit]], dict[str, in
     out: dict[str, list[SearchHit]] = {}
     totals: dict[str, int] = {}
     tokens = bool(ctx.tokens)
-    claims = _lexical_claims(ctx) if tokens and ("claim" in ctx.kinds or "entity" in ctx.kinds) else []
+    claims = _lexical_claims(ctx) if tokens and ({"claim", "entity", "media"} & set(ctx.kinds)) else []
     if "entity" in ctx.kinds:
         tables = ["ent"] if ctx.split_media else ["ent", "med"]
         lexical = _lexical_pages(ctx, tables) if tokens else []
@@ -774,7 +916,7 @@ def _search_indexed(ctx: _Ctx) -> tuple[dict[str, list[SearchHit]], dict[str, in
         if tokens:
             totals["episode"] = ctx.reader.count_episodes(ctx.match)
     if "media" in ctx.kinds:
-        out["media"] = _pages_kind(ctx, "media", _lexical_pages(ctx, ["med"]) if tokens else [], [])
+        out["media"] = _pages_kind(ctx, "media", _lexical_pages(ctx, ["med"]) if tokens else [], claims)
         if tokens:
             totals["media"] = ctx.reader.count("med", ctx.match)
     if "inbox" in ctx.kinds and tokens:
@@ -880,6 +1022,7 @@ def search(
         per_kind=max(1, min(int(per_kind or 1), MAX_PER_KIND)),
         mode=mode if mode in MODES else "hybrid",
     )
+    ctx.terms, ctx.platforms = described_terms(ctx.q)
     semantic = vectors and ctx.mode == "hybrid" and len(ctx.q.strip()) >= text_fold.MIN_TOKEN_CHARS
     if not ctx.tokens and not semantic:
         return SearchResponse(results=[], totals={}, mode=ctx.mode, index_state="ready")
@@ -910,7 +1053,11 @@ def search(
     ran = ctx.mode if ctx.mode == "prefix" or meaning_ran else "lexical"
     results = [hit for kind in ctx.kinds for hit in grouped.get(kind, [])]
     _qualify(ctx.memory_path, results)
-    return SearchResponse(results=results, totals=totals, mode=ran, index_state=state)
+    top = None
+    if ctx.mode == "hybrid" and asks_for_saved(ctx.q) and grouped.get("media"):
+        best = grouped["media"][0]
+        top = {"kind": "media", "id": best.id}
+    return SearchResponse(results=results, totals=totals, mode=ran, index_state=state, top=top)
 
 
 def _qualify(memory_path: Path, results: list[SearchHit]) -> None:

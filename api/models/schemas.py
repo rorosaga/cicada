@@ -2887,6 +2887,9 @@ class SearchResponse(CamelModel):
     totals: dict[str, int] = Field(default_factory=dict)
     mode: str = "hybrid"
     index_state: str = "ready"
+    #: G259: the one hit that answers the query, when the server can say: a saved thing the person asked for ("a post
+    #: I saved about …"). ``{kind, id}`` of a hit in ``results``; absent otherwise (the palette's own top hit stands).
+    top: dict[str, str] | None = None
 
 
 # --- Ask (auditable NL synthesis over memory) ---

@@ -25,6 +25,12 @@ enum FindServerRows {
         }
     }
 
+    /// G259 — the row key of the server's top hit (a saved thing the person asked for), when it names one.
+    static func topKey(_ response: MemorySearchResponse) -> FindRowKey? {
+        guard let top = response.top, top.kind == "media" else { return nil }
+        return FindRowKey(kind: .media, id: top.id)
+    }
+
     static func kind(for group: FindGroupID) -> String? {
         kinds.first { self.group(forKind: $0) == group }
     }
@@ -61,8 +67,12 @@ enum FindServerRows {
                                     mark: .entity(id: hit.id, name: hit.name, type: type), score: hit.score,
                                     destination: .entity(id: hit.id), secondary: .entityInClusters(id: hit.id)))
             case "media":
+                // G259: a saved thing shows its words (the post's, or why the person saved it), never boilerplate.
+                let words = hit.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
                 rows.append(FindRow(key: FindRowKey(kind: .media, id: hit.id), group: .sources, title: hit.name,
-                                    qualifier: hit.qualifier, titleRanges: bold(hit.name), detail: hit.subtitle, badge: "Saved",
+                                    qualifier: hit.qualifier, titleRanges: bold(hit.name), detail: hit.subtitle,
+                                    snippet: words.isEmpty ? nil : words, snippetRanges: words.isEmpty ? [] : hit.snippetOffsets,
+                                    badge: "Saved",
                                     mark: .entity(id: hit.id, name: hit.name, type: .media),
                                     trailing: date(hit.timestamp), score: hit.score,
                                     destination: .feedItem(mediaEntityId: hit.id),

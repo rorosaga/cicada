@@ -2857,6 +2857,14 @@ def _recall(ctx: ToolContext, query: str) -> str:
         by_id = {h.get("entity_id") or h.get("id"): h for h in merged}
         lead = [by_id.get(e) or {"entity_id": e, "id": e} for e in lately_lead]
         merged = lead + [h for h in merged if (h.get("entity_id") or h.get("id")) not in set(lately_lead)]
+    if search_service.asks_for_saved(query):
+        # G259: the person asks for a thing they saved: the best saved match leads, wherever the legs put it.
+        media_ids = _media_ids(entities_dir, [h.get("entity_id") or h.get("id") for h in merged[:RECALL_SAVED_LEAD_WITHIN]])
+        if media_ids:
+            lead_id = media_ids[0]
+            merged = [h for h in merged if (h.get("entity_id") or h.get("id")) == lead_id] + \
+                     [h for h in merged if (h.get("entity_id") or h.get("id")) != lead_id]
+            named = set(named) | {lead_id}
     seen_ids: set[str] = {h.get("entity_id") or h.get("id") for h in merged}
     # Lean reads (2026-10-27): only pages some leg ranks near its own best are shown — at most RECALL_PAGES_SHOWN,
     # never fewer than the top one (`_above_floor`).
@@ -3042,6 +3050,20 @@ RECALL_PICTURES_SHOWN = 3
 RECALL_SAVED_SHOWN = 3
 RECALL_SAVED_FIND = 8   # saved items the lookup reads once: the strong ones join the page legs, the rest fill "Saved links"
 RECALL_SAVED_LEG = 3    # strong saved pages that may vote with the page legs
+
+
+#: G259: how far down the fused pages a saved match may be and still lead when the person asks for a thing they saved.
+RECALL_SAVED_LEAD_WITHIN = 8
+
+
+def _media_ids(entities_dir: Path, ids: list) -> list[str]:
+    """The ``media`` pages among ``ids``, in order (a page's type from the cached header)."""
+    out = []
+    for eid in ids:
+        f = bank_index.file(entities_dir.parent, "entities", f"{eid}.md") if eid else None
+        if f is not None and str((f.frontmatter or {}).get("type") or "") == "media":
+            out.append(str(eid))
+    return out
 
 
 def saved_heading() -> str:
@@ -6485,6 +6507,10 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
     if saved is not None and saved.url:
         # Ruling 62: a saved page's link and what it is, so an agent can look further from recall alone.
         lines.append(f"Link: {saved.url}" + saved_words.link_suffix(saved.state))
+    reason = saved.reason if saved is not None else ""
+    if reason:
+        # G259: why the person saved it, in their own words (a reason they gave, a line of theirs holding its link).
+        lines.append(f"Saved because (the person's own words): {reason}")
     if related:
         lines.append(_related_line(list(related), ranked_ids, more_call(eid, start=1) if more_call else None))
     if truncated:

@@ -31,13 +31,27 @@ enum FindMerge {
         return results
     }
 
-    static func append(_ server: [FindRow], totals: [FindGroupID: FindCount], to results: FindResults) -> FindResults {
+    static func append(_ server: [FindRow], totals: [FindGroupID: FindCount], to results: FindResults,
+                       top: FindRowKey? = nil) -> FindResults {
         var out = results
         var seen = out.keys
+        var arrived: Set<FindRowKey> = []
         for row in server where seen.insert(row.key).inserted {
             out.groups[row.group, default: []].append(row)
+            arrived.insert(row.key)
         }
         for (group, count) in totals { out.serverCounts[group] = count }
+        // G259: the server's answer to a described saved thing becomes the top hit, only when the local tier gave none
+        // and only for a row this pass brought (a row already shown never moves, §3.2).
+        if out.topHit == nil, let top, arrived.contains(top),
+           let group = out.groups.first(where: { $0.value.contains { $0.key == top } })?.key,
+           var hit = out.groups[group]?.first(where: { $0.key == top }) {
+            out.groups[group]?.removeAll { $0.key == top }
+            if out.groups[group]?.isEmpty == true { out.groups[group] = nil }
+            out.topHitGroup = group
+            hit.group = .topHit
+            out.topHit = hit
+        }
         return out
     }
 }

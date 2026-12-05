@@ -83,7 +83,7 @@ DB_FILE = "search_index.db"
 # "11": `pas.pairs` holds the overlapping pairs of unspaced scripts (G148, `text_fold.unspaced_pairs`); every index rebuilds once.
 # "12": a saved link's site key (`docs.meta.site`) is its own host, not its registrable domain (owner 2026-11-23:
 # a page on a subdomain drew its parked parent's icon); every index rebuilds once.
-SCHEMA_VERSION = "12"
+SCHEMA_VERSION = "13"
 TOKENIZER = "unicode61 remove_diacritics 2"
 # Prefix indexes for 2-, 3- and 4-character prefixes: type-as-you-go queries
 # are mostly that short, and a prefix with no index is a range scan over
@@ -502,13 +502,20 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
             authors=authors[:6],
             paper=bool(paper) or str(media.get("kind") or "") == "paper",
         )
+        # G259: why the person saved it, in their words (the reason they gave, the line of theirs that holds the
+        # link): searched beside the title, and the snippet a hit shows when nothing else of the page matches.
+        from api.services import saved_join
+
+        reason = saved_join.page_reason(f.path.parent.parent, fm)
+        if reason:
+            meta["reason"] = reason
         doc_id = _insert_doc(conn, doc_key, "media", ref, f, meta)
         conn.execute(
             "INSERT INTO med(rowid, title, aliases, keywords, body) VALUES (?, ?, ?, ?, ?)",
             (
                 doc_id << ROW_BITS,
                 name,
-                " ".join([*aliases, *authors, *[i for i in ids if i]]),
+                " ".join([*aliases, *authors, *[i for i in ids if i], *([reason] if reason else [])]),
                 " ".join(x for x in [*tags, site, channel, meta["media_type"], str(media.get("provider") or "")] if x),
                 prose[:BODY_CHARS],
             ),
@@ -773,6 +780,25 @@ def _full_build(memory_path: Path, state: _BankState) -> int:
     return len(files)
 
 
+def _pages_of_saves(memory_path: Path, changed: dict) -> dict:
+    """G259: a saved link's page is searched by its save's reason (``saved_join.page_reason``), which lives on the save's
+    episode. When that episode moved, its page is indexed again with it: ``{doc_key: IndexedFile}`` of those pages."""
+    out: dict = {}
+    for doc_key, f in changed.items():
+        if not doc_key.startswith("episodes/"):
+            continue
+        fm = getattr(f, "frontmatter", None) or {}
+        page = str(fm.get("media_entity_id") or "")
+        if not page or doc_key in out or not (fm.get("said_with") or fm.get("saved_why")):
+            continue
+        key = f"entities/{page}.md"
+        if key not in changed:
+            g = bank_index.file(memory_path, "entities", f"{page}.md")
+            if g is not None:
+                out[key] = g
+    return out
+
+
 def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[str]) -> None:
     """Apply a diff in one write transaction.
 
@@ -783,6 +809,7 @@ def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[
     so this process never trusts its own copy over rows someone else changed."""
     out: dict = {}
     listings: dict[str, dict] = {}
+    changed = {**changed, **_pages_of_saves(memory_path, changed)}
 
     def on_disk(doc_key: str) -> bool:
         # Exactly this name, case included, in a listing taken now: a stat of the old name succeeds on a

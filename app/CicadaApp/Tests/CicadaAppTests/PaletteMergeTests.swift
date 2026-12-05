@@ -39,6 +39,27 @@ final class PaletteMergeTests: XCTestCase {
         XCTAssertEqual(again.count(for: .conversations), .exact(1), "a second pass replaces, never compounds")
     }
 
+    /// G259 — a described saved thing ("a post I saved about …"): the server names it, and it leads when the local tier
+    /// had no top hit; a row already shown never moves, and a local top hit always stands.
+    func testTheServersSavedAnswerLeadsOnlyWhenNothingElseDoes() {
+        let empty = FindMerge.fresh(query: "a post I saved about pattern mining", local: local([]))
+        let top = FindRowKey(kind: .media, id: "m")
+        let merged = FindMerge.append([row(.entity, "e", .entities), row(.media, "m", .sources)], totals: [:], to: empty,
+                                      top: top)
+        XCTAssertEqual(merged.topHit?.key, top)
+        XCTAssertEqual(merged.topHitGroup, .sources)
+        XCTAssertNil(merged.groups[.sources], "lifted out of its group, which is now empty")
+        XCTAssertEqual(merged.sections(expanded: []).map(\.group), [.ask, .topHit, .entities])
+
+        let withLocal = FindMerge.fresh(query: "al", local: local([row(.entity, "a", .entities, score: 4)]))
+        let kept = FindMerge.append([row(.media, "m", .sources)], totals: [:], to: withLocal, top: top)
+        XCTAssertEqual(kept.topHit?.key.id, "a", "the local top hit stands")
+
+        let shown = FindMerge.append([row(.media, "m", .sources)], totals: [:], to: empty)
+        let later = FindMerge.append([row(.media, "m", .sources)], totals: [:], to: shown, top: top)
+        XCTAssertNil(later.topHit, "a row already shown never moves")
+    }
+
     func testAGroupShowsFiveThenShowAllWithAnHonestNumber() {
         let rows = (0..<7).map { row(.entity, "e\($0)", .entities, score: Double(10 - $0)) }
         let results = FindMerge.fresh(query: "e", local: local(rows))

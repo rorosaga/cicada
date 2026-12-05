@@ -599,10 +599,11 @@ def _one_line(parts: list[str]) -> str:
     return text if len(text) <= REASON_CAP else text[: REASON_CAP - 1].rstrip() + "…"
 
 
-def reason_of(memory_path: Path, episode_ids) -> Reason | None:
+def reason_of(memory_path: Path, episode_ids, *, said: bool = True) -> Reason | None:
     """The newest reason on any of ``episode_ids`` (a saved link's episodes): G191's answer (its labels, a project as
-    "For <name>", the person's words) or, failing that, a ``## Saved because`` section. ``None`` when the person gave
-    none. Reads cached frontmatter (``bank_index``); a body is parsed only for an episode with no structured answer.
+    "For <name>", the person's words) or, failing that, a ``## Saved because`` section, or (G259, with ``said``) the
+    line of the person's own words that holds the link (``saved_join``: a note, a message), then a folder's reason.
+    ``None`` when the person gave none. Reads cached frontmatter (``bank_index``); a body is parsed only for an episode with no structured answer.
     Never writes, never calls a model."""
     from api.services import explore_plan
 
@@ -647,6 +648,18 @@ def reason_of(memory_path: Path, episode_ids) -> Reason | None:
                 if said and (folder_best is None or when > folder_best.at):
                     folder_best = Reason(text=said, at=when, episode=ep,
                                          inherited_from=tuple(e["folder"] for e in held))
+    if best is None and said:
+        from api.services import saved_join
+
+        for raw in episode_ids or ():
+            ep = str(raw or "").strip()
+            f = bank_index.file(memory_path, "episodes", f"{ep}.md") if ep.startswith("ep_") else None
+            found = saved_join.said_text(memory_path, f.frontmatter or {}) if f is not None else []
+            if found:
+                words, row = found[0]
+                named = (f.frontmatter or {}).get("named")
+                at = str(named.get("at") or "") if isinstance(named, dict) else ""
+                return Reason(text=_one_line([words]), at=at, episode=str(row.get("episode") or ep))
     return best if best is not None else folder_best
 
 

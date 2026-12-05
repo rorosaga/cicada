@@ -274,6 +274,11 @@ the top five 14→27 of 125, a query's first page changed on 16; 150 page names,
 a page of the same name or alias said more lately). `lately_of` costs 9 ms for 20 pages cold, under 1 ms warm. On slept LoCoMo (5 conversations, 200 questions, `--banks-from`) recency changed recall's words on 24; recall graded on
 those 24 went 15→18 right, one run each. A public bank has only 3 to 11 pages, so it can show no loss, not a win.
 
+**A saved thing asked for (G259).** When the query asks for something saved (`search_service.asks_for_saved`: "a post I
+saved", a reel, a bookmark), the best saved match among the first eight fused pages leads; a media page's block says
+"Saved because (the person's own words): …" when the save has a reason (`saved_join.page_reason`), and so does its
+saved line (`saved_lookup.line`).
+
 **Recall (G140).** Three legs fused by one RRF (`search_service.rrf_fuse`): the stored vectors, the
 FTS lexical leg (names, aliases and prose, word by word), and current claims mapped to their
 subject — so an alias or a relationship label reaches its page. Each leg is filtered against the pages as their
