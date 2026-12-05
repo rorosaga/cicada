@@ -1013,6 +1013,8 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "GET /sources/github/access": (NONE, "G252: names `github_clones` — lists the clones Cicada keeps for agents, "
                                          "outside every bank; writes nothing"),
     "GET /sources": (NONE, "G221: names `save_folders` — reads each save's folders and their reasons"),
+    "GET /capture/save-options": (NONE, "G191: a paired phone's read of the save sheet's choices (the reasons and "
+                                        "`save_taste`'s chips); the phone keeps them, this route writes nothing"),
     "GET /sources/save-folders": (NONE, "G221: reads a site's folders and their reasons; writes nothing"),
     "GET /sleep/kept": (NONE, "ruling 80: names `history_index.save_state` — reads a save's state from the cached header"),
     "GET /entities/{entity_id}/history": (NONE, "reads commits"),
