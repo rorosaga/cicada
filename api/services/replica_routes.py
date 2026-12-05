@@ -31,6 +31,7 @@ ROUTES: dict[str, str] = {
     "POST /agent-api/tokens": REFUSE,
     "DELETE /devices/pairing/{pairing_id}": REFUSE,
     "DELETE /devices/{device_id}": REFUSE,
+    "PATCH /devices/{device_id}": REFUSE,   # 2026-12-04: a name and picture live in the home's registry
     "POST /devices": REFUSE,
     "POST /devices/me/key": REFUSE,
     "POST /devices/me/report": REFUSE,

@@ -122,7 +122,23 @@ struct MemoryHomeSetting: View {
 struct DevicesSettingsView: View {
     @State private var model = DevicesPageModel(api: APIClient.shared, connection: APIClient.shared.connection,
                                                 directory: DeviceDirectory.shared)
-    @State private var rows: [DeviceStatusRow] = []
+    /// The last list this app read, kept in this app's defaults (per-viewer chrome, never the bank), so the page opens
+    /// on its machines at once and never on a blank while `/devices/status` answers: a backend busy with the app's
+    /// first minute took 100 s to, 2026-12-04. The next read replaces it within the same open.
+    static let lastRowsKey = "cicada.devices.lastRows"
+    @MainActor static var lastRows: [DeviceStatusRow] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: lastRowsKey) else { return [] }
+            return (try? JSONDecoder().decode([DeviceStatusRow].self, from: data)) ?? []
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: lastRowsKey) }
+    }
+    @State private var rows: [DeviceStatusRow] = DevicesSettingsView.lastRows
+    /// The row whose Edit sheet is open.
+    @State private var editing: DeviceStatusRow?
+    /// Said under the rows when a save the page already showed was refused (and the row put back).
+    @State private var saveProblem: String?
+    @State private var removeAfterSheet: DeviceStatusRow?
     @State private var pairing = false
     @State private var pendingRevoke: DeviceStatusRow?
     /// The device the pairing sheet just paired, so an older row of the same name can be offered for revoking.
@@ -142,15 +158,26 @@ struct DevicesSettingsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             if index > 0 { SettingsDivider() }
+                            // Owner 2026-12-04 (Rex's Remote Hosts rows): the machine's own picture, its name, how and
+                            // when, its dot, and an (i) that opens its Edit sheet; Revoke lives in that sheet now.
                             ConnectionLine(logo: nil, name: row.name, systemFallback: Self.symbol(row),
                                            detail: Self.detail(row, now: context.date),
                                            status: (Self.presence(row, now: context.date).word,
                                                     Self.presence(row, now: context.date).on)) {
-                                if model.canManage, let id = row.deviceId, !row.current {
-                                    TextButton(title: Copy.DevicesPage.revoke, inline: true) { pendingRevoke = row }
-                                        .accessibilityIdentifier("devices.revoke.\(id)")
+                                if model.canManage {
+                                    IconButton(systemName: "info.circle", help: Copy.DeviceEdit.edit(row.name)) {
+                                        editing = row
+                                    }
+                                    .accessibilityIdentifier("devices.edit.\(row.id)")
                                 }
                             }
+                        }
+                        if let saveProblem {
+                            Text(saveProblem)
+                                .font(CicadaTheme.captionFont)
+                                .foregroundStyle(CicadaTheme.danger)
+                                .padding(.horizontal, CicadaTheme.spacingMD)
+                                .padding(.bottom, CicadaTheme.spacingSM)
                         }
                     }
                 }
@@ -231,6 +258,21 @@ struct DevicesSettingsView: View {
                 await refresh()
             }
         }
+        // The confirmation opens once the sheet has gone: one presented over a closing sheet can be dropped.
+        .sheet(item: $editing, onDismiss: {
+            if let row = removeAfterSheet { removeAfterSheet = nil; pendingRevoke = row }
+        }) { row in
+            DeviceEditSheet(row: row, canRemove: row.deviceId != nil && !row.current && !row.isServer,
+                            onSave: { name, icon in
+                                editing = nil
+                                save(row, name: name, icon: icon)
+                            },
+                            onRemove: {
+                                removeAfterSheet = row
+                                editing = nil
+                            },
+                            onCancel: { editing = nil })
+        }
         .sheet(isPresented: $pairing) {
             PairDeviceSheet { paired in pairing = false; justPaired = paired; Task { await refresh() } }
         }
@@ -261,6 +303,36 @@ struct DevicesSettingsView: View {
                 if row.name.isEmpty, row.isServer { row.name = Host.current().localizedName ?? row.name }
                 return row
             }
+            Self.lastRows = rows
+        }
+    }
+
+    /// The Edit sheet's Save: the row changes now and the server is told behind it; a refusal puts the row back and
+    /// says so under the list (no spinner, the way Rex's sheet closes).
+    private func save(_ row: DeviceStatusRow, name: String, icon: DeviceIcon) {
+        let before = rows
+        rows = Self.relabeled(rows, id: row.id, name: name, icon: icon)
+        Self.lastRows = rows
+        saveProblem = nil
+        Task {
+            do {
+                _ = try await APIClient.shared.relabelDevice(id: row.deviceId, name: name, icon: icon.rawValue)
+            } catch {
+                rows = before
+                Self.lastRows = before
+                saveProblem = Copy.DeviceEdit.couldNotSave(name)
+            }
+        }
+    }
+
+    /// The list with one row's name and picture changed, the rest untouched.
+    static func relabeled(_ rows: [DeviceStatusRow], id: String, name: String, icon: DeviceIcon) -> [DeviceStatusRow] {
+        rows.map { row in
+            guard row.id == id else { return row }
+            var row = row
+            row.name = name
+            row.icon = icon.rawValue
+            return row
         }
     }
 
@@ -272,13 +344,8 @@ struct DevicesSettingsView: View {
         return rows.filter { !$0.isServer && $0.deviceId != nil && $0.deviceId != newDeviceId && key($0.name) == key(fresh.name) }
     }
 
-    static func symbol(_ row: DeviceStatusRow) -> String {
-        if row.isServer { return "desktopcomputer" }
-        let name = row.name.lowercased()
-        if name.contains("iphone") || name.contains("phone") { return "iphone" }
-        if name.contains("ipad") { return "ipad" }
-        return "laptopcomputer"
-    }
+    /// The row's picture: the one the person picked in its Edit sheet, else the backend's default (`DeviceIcon.of`).
+    static func symbol(_ row: DeviceStatusRow) -> String { DeviceIcon.of(row).symbol }
 
     /// The agents' rule (fix round 2026-10-22): the backend's own *connected* (seen within its window) is Connected; a
     /// paired device seen before is Connected too (green; its line says "last seen <day>"); one never seen is Not connected.

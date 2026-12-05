@@ -31,6 +31,9 @@ struct NeutralButton: View {
     /// ROR-118 — a secondary beside a primary: no fill and no ring at rest, `textSecondary` → `textPrimary` and the
     /// hover fill, as DR-40's text button, at this button's height and type.
     var quiet = false
+    /// DR-40: a destructive action ("Remove Device…") is this button with a `danger` label: the system's bordered
+    /// button tinted `danger`, a red word on a faint red plate (Rex's Remove Host…). Always behind a confirmation.
+    var danger = false
     let action: () -> Void
 
     @State private var hovering = false
@@ -51,8 +54,9 @@ struct NeutralButton: View {
             .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
         } else {
             // The system draws the bezel, the press, the hover and the disabled look (D5).
-            Button(action: action) { words }
+            Button(role: danger ? .destructive : nil, action: action) { words }
             .buttonStyle(.bordered)
+            .modifier(DangerTint(on: danger, label: false))
             .controlSize(size.controlSize)
             .keyboardShortcut(shortcut)
             .disabled(isDisabled)
@@ -79,6 +83,7 @@ struct NeutralButton: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
             }
         }
+        .modifier(DangerTint(on: danger, label: true))
     }
 
     /// The quiet one is DR-40's text button at this button's height and type.
@@ -90,6 +95,16 @@ struct NeutralButton: View {
         .frame(height: CicadaTheme.scaled(size.height))
         .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
             .fill(hovering && !isDisabled ? CicadaTheme.bgSelected : Color.clear))
+    }
+}
+
+/// The `danger` ink only where asked (`.tint(nil)` would reset a tint set above this button): the label's words in
+/// `danger` (macOS draws a bordered button's words in the label colour whatever the tint), the bezel tinted with it.
+private struct DangerTint: ViewModifier {
+    let on: Bool
+    let label: Bool
+    func body(content: Content) -> some View {
+        if on, label { content.foregroundStyle(CicadaTheme.danger) } else if on { content.tint(CicadaTheme.danger) } else { content }
     }
 }
 

@@ -108,7 +108,7 @@ struct DeviceStatusResponse: Decodable, Equatable {
     }
 }
 
-struct DeviceStatusRow: Decodable, Equatable, Identifiable {
+struct DeviceStatusRow: Codable, Equatable, Identifiable {
     /// Nil for the server itself (it holds no device token).
     var deviceId: String?
     var name: String
@@ -125,18 +125,22 @@ struct DeviceStatusRow: Decodable, Equatable, Identifiable {
     var keyBound: Bool?
     /// Review 2026-10-29 (additive): when its token was locked to its key.
     var keyBoundAt: String?
+    /// Owner 2026-12-04 (additive; nil from an older backend): the SF Symbol the person picked for this machine in its
+    /// Edit sheet, or the backend's default for it (`DeviceIcon`).
+    var icon: String?
     var id: String { deviceId ?? "server" }
     var isServer: Bool { role == "server" }
 
     init(deviceId: String?, name: String, role: String = "device", current: Bool = false, connected: Bool = false,
-         how: String? = nil, lastSeenAt: String? = nil, queue: Int = 0, kind: String? = nil, keyBound: Bool? = nil) {
+         how: String? = nil, lastSeenAt: String? = nil, queue: Int = 0, kind: String? = nil, keyBound: Bool? = nil,
+         icon: String? = nil) {
         self.deviceId = deviceId; self.name = name; self.role = role; self.current = current
         self.connected = connected; self.how = how; self.lastSeenAt = lastSeenAt; self.queue = queue
-        self.kind = kind; self.keyBound = keyBound
+        self.kind = kind; self.keyBound = keyBound; self.icon = icon
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt
+        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt, icon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -151,6 +155,17 @@ struct DeviceStatusRow: Decodable, Equatable, Identifiable {
         kind = c.lenient(.kind)
         keyBound = c.lenient(.keyBound)
         keyBoundAt = c.lenient(.keyBoundAt)
+        icon = c.lenient(.icon)
+    }
+    /// Written only to keep the last list for the Devices page's next open (`DevicesSettingsView.lastRows`).
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(deviceId, forKey: .id)
+        try c.encode(name, forKey: .name); try c.encode(role, forKey: .role); try c.encode(current, forKey: .current)
+        try c.encode(connected, forKey: .connected); try c.encodeIfPresent(how, forKey: .how)
+        try c.encodeIfPresent(lastSeenAt, forKey: .lastSeenAt); try c.encode(queue, forKey: .queue)
+        try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(keyBound, forKey: .keyBound)
+        try c.encodeIfPresent(keyBoundAt, forKey: .keyBoundAt); try c.encodeIfPresent(icon, forKey: .icon)
     }
 }
 

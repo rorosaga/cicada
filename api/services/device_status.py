@@ -4,8 +4,11 @@
 ``GET /devices/status`` is one list the Sleep page's strip and Settings → Devices both draw: this server first,
 then every active device token the person issued. Ids, names, enums, times and counts only.
 
-* **name** — this server's own name: macOS's Computer Name (``scutil --get ComputerName``, what Finder and AirDrop
-  show), else the host name without ``.local``. A device's name is the one the person gave its token.
+* **name** — this server's own name: the one the person gave it in Settings > Devices (:func:`set_this_machine`), else
+  macOS's Computer Name (``scutil --get ComputerName``, what Finder and AirDrop show), else the host name without
+  ``.local``. A device's name is the one the person gave its token.
+* **icon** (owner 2026-12-04, Rex's host pictures) — an SF Symbols name from ``device_tokens.ICONS``: the one the
+  person picked, else a default (this server: read from its model; a device: ``device_tokens.default_icon``).
 * **connected** — this server always (it is answering); a device by :func:`is_connected`, the ONE rule
   ``GET /sync/home`` uses for a device's ``online`` too: its latest sign of life (token used, request seen, copy
   reported) within :data:`COPY_ONLINE_WITHIN_S` when it keeps a copy (it polls the home every few seconds), within
@@ -41,6 +44,8 @@ then every active device token the person issued. Ids, names, enums, times and c
 """
 from __future__ import annotations
 
+import json
+import os
 import socket
 import subprocess
 import sys
@@ -58,7 +63,12 @@ _NAME: str | None = None
 
 
 def machine_name() -> str:
-    """This machine's own name, read once per process."""
+    """What Cicada calls this machine: the person's own name for it (Settings > Devices), else its Computer Name."""
+    return this_machine().get("name") or computer_name()
+
+
+def computer_name() -> str:
+    """This machine's Computer Name (else its host name), read once per process."""
     global _NAME
     if _NAME is None:
         name = ""
@@ -72,6 +82,98 @@ def machine_name() -> str:
             name = socket.gethostname().removesuffix(".local")
         _NAME = name[:64] or "This computer"
     return _NAME
+
+
+_MODEL: str | None = None
+
+
+def _model() -> str:
+    """What this Mac is, read once per process: ``laptop`` when it has an internal battery (``pmset -g batt``; a
+    recent Mac's ``hw.model`` is a bare ``Mac16,8`` that says nothing), else its ``hw.model`` ("Macmini9,1"); empty
+    off a Mac."""
+    global _MODEL
+    if _MODEL is None:
+        model = ""
+        if sys.platform == "darwin":
+            try:
+                batt = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True,
+                                      timeout=2).stdout
+                model = "laptop" if "InternalBattery" in batt else subprocess.run(
+                    ["/usr/sbin/sysctl", "-n", "hw.model"], capture_output=True, text=True, timeout=2).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                model = ""
+        _MODEL = model
+    return _MODEL
+
+
+def machine_icon_default() -> str:
+    """This machine's picture until the person picks one: a laptop is a MacBook; an older Mac mini says so in its
+    model; any other Mac (a Studio, a Pro, a new mini: one bare ``Mac<n>,<m>`` id) a desktop; anything but a Mac a
+    server."""
+    if sys.platform != "darwin":
+        return "server.rack"
+    model = _model()
+    if model == "laptop" or model.startswith("MacBook"):
+        return "macbook"
+    if model.startswith("Macmini"):
+        return "macmini"
+    return "desktopcomputer"
+
+
+def _this_machine_path() -> Path:
+    """Beside ``devices.db``; reading never makes the folder (``set_this_machine`` does)."""
+    from api.services.auth import cicada_home
+
+    return cicada_home() / "devices" / "this_machine.json"
+
+
+def this_machine() -> dict:
+    """The person's own name and picture for this machine (``{"name"?, "icon"?}``), from ``this_machine.json`` beside
+    the device registry, outside every bank; ``{}`` when never set or unreadable."""
+    try:
+        data = json.loads(_this_machine_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def this_machine_icon() -> str:
+    from api.services import device_tokens
+
+    chosen = this_machine().get("icon")
+    return chosen if chosen in device_tokens.ICONS else machine_icon_default()
+
+
+def set_this_machine(*, name: str | None = None, icon: str | None = None, set_icon: bool = False) -> dict:
+    """Save the Edit sheet for this machine's own row: a name (``None`` = keep; validated as a device name) and a
+    picture (with ``set_icon``; ``None`` = back to the default). Written whole (0600, then renamed), so a reader never
+    sees half. When this machine has a row of its own in a shared group, that row follows, so the person's other
+    devices show the same name and picture. ``ValueError`` for an empty name or an unknown picture."""
+    from api.services import device_tokens
+
+    data = this_machine()
+    if name is not None:
+        data["name"] = device_tokens.clean_name(name)
+    if set_icon:
+        chosen = device_tokens.clean_icon(icon)
+        if chosen is None:
+            data.pop("icon", None)
+        else:
+            data["icon"] = chosen
+    device_tokens.store_dir()
+    path = _this_machine_path()
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.replace(tmp, path)
+    own = device_tokens.store().own()
+    if own is not None:
+        try:
+            device_tokens.store().relabel(own.id, name=data.get("name"), icon=data.get("icon"), set_icon=set_icon)
+        except (KeyError, ValueError):
+            pass
+    return {"name": machine_name(), "icon": this_machine_icon()}
 
 
 def _parse(value) -> datetime | None:
@@ -197,7 +299,8 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         return {"build": device_builds.wire(b), "update": state, "updateRequestedAt": _iso(last_seen(
             datetime.fromtimestamp(asked, tz=timezone.utc))) if asked else None}
 
-    rows = [{"id": None, "name": machine_name(), "role": "server", "current": asking_device is None,
+    rows = [{"id": None, "name": machine_name(), "icon": this_machine_icon(), "role": "server",
+             "current": asking_device is None,
              "connected": True, "how": "local", "lastSeenAt": _iso(now), "queue": server_waiting,
              "parked": server_parked, "catchUp": catching.get(None),
              # With nothing shared this server holds and runs the memory; shared, whoever the record names does.
@@ -226,6 +329,7 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         last = last_seen(reg.get("copy_at"), reg.get("last_used_at"), device.last_used_at, sighting.get("lastSeen"),
                          heard)
         row = {"id": device.id, "name": device.name, "role": "device", "current": device.id == asking_device,
+               "icon": device_tokens.resolved_icon(device.icon, kind=device.kind, name=device.name),
                "connected": device.active and is_connected(last, keeps, now),
                "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(device.id, 0),
                "parked": parked.get(device.id, 0),
@@ -267,6 +371,7 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
         else:
             live = device_live.link_state(active=True, kind="full", keeps_copy=keeps, heard=heard, last=last, now=now)
         rows.append({"id": rid, "name": r.get("name") or "Another computer", "role": "device", "current": False,
+                     "icon": device_tokens.resolved_icon(r.get("icon"), name=r.get("name") or ""),
                      "connected": bool(group.get("home_online")) if is_home else is_connected(last, keeps, now),
                      "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(rid, 0),
                      "parked": parked.get(rid, 0), "kind": "full", "keyBound": False, "keyBoundAt": None,
@@ -276,7 +381,7 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                      "linkState": live, "setup": None, "keys": None})
     # Conversations stamped with a device the store no longer knows at all still wait: a row each, so they sum.
     for device_id in sorted(k for k in counts if k is not None and k not in known):
-        removed.append({"id": device_id, "name": "Removed device", "role": "device", "current": False,
+        removed.append({"id": device_id, "name": "Removed device", "icon": "macbook", "role": "device", "current": False,
                         "connected": False, "how": None, "lastSeenAt": None, "queue": counts[device_id],
                         "parked": parked.get(device_id, 0), "catchUp": catching.get(device_id), "home": False,
                         "keepsCopy": False, "behind": None, "revoked": True, "unsent": None,
