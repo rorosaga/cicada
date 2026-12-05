@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import bank_index, design_refs, engine_errors, group_suggest, inbox_service, markdown_parser, saved_groups
+from api.services import bank_index, design_refs, image_decode, engine_errors, group_suggest, inbox_service, markdown_parser, saved_groups
 
 SOURCES = [("instagram-saved", "Saved"), ("x-bookmarks", "Bookmarks"), ("chrome-bookmark", None), ("saved-link", None)]
 TOPICS = ["Lentil soup recipe", "Sourdough starter", "Riso poster layout", "Bauhaus chair", "Rust ownership talk",
@@ -271,6 +271,9 @@ def test_a_demo_bank_is_never_read(bank, monkeypatch):
 
 # --------------------------------------------------------------------------- looks go as contact sheets
 
+#: The picture decoder is the Mac's own (`sips`); a runner without it draws no sheet, and Sleep reads the looks by words.
+needs_decoder = pytest.mark.skipif(not image_decode.available(), reason="no picture decoder on this machine")
+
 
 def _png(color, side=64):
     px = np.zeros((side, side, 3), dtype=np.uint8)
@@ -278,6 +281,7 @@ def _png(color, side=64):
     return group_suggest._png(px)
 
 
+@needs_decoder
 def test_looks_go_as_numbered_contact_sheets_to_an_engine_that_takes_pictures():
     sheet = group_suggest.contact_sheet([_png((200, 30, 30)), _png((30, 200, 30)), b"not an image"])
     assert sheet is not None and sheet[0] in ("image/jpeg", "image/png")
@@ -291,6 +295,7 @@ def test_looks_go_as_numbered_contact_sheets_to_an_engine_that_takes_pictures():
     assert isinstance(words[1]["content"], str) and "cannot see the looks' pictures" in words[0]["content"]
 
 
+@needs_decoder
 def test_a_contact_sheet_is_at_most_1280_wide_and_holds_48_cells():
     import struct
 
