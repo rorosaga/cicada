@@ -647,13 +647,14 @@ def served_counts(memory_path: Path) -> tuple[int, dict[str, int]]:
     # Speed 2026-10-29: when the built list is current (Home and the Inbox read it), the count IS that list's — no
     # second walk of every item's subject. Otherwise the header walk below, remembered on the same inputs as the
     # built list's (what it reads is what `load_inbox` reads) plus the agent requests'.
-    from api.services import agent_requests
+    from api.services import agent_requests, group_suggest
 
     with bank_index.shared_scans():
         built = _built_if_current(memory_path, today)
-        key = None if built is not None else (_built_inputs(memory_path, today), agent_requests.mtime(memory_path))
+        key = None if built is not None else (_built_inputs(memory_path, today), agent_requests.mtime(memory_path),
+                                              group_suggest.stamp(memory_path))
     if built is not None:
-        items = agent_request_items(memory_path) + built
+        items = top_items(memory_path) + built
         return len(items), dict(Counter(i.kind.value for i in items))
     with _BUILT_LOCK:
         hit = _COUNTS.get(str(memory_path))
@@ -671,14 +672,17 @@ _COUNTS: dict[str, tuple[tuple, tuple[int, dict[str, int]]]] = {}
 
 def _served_counts_walk(memory_path: Path, today: str) -> tuple[int, dict[str, int]]:
     requests = len(agent_request_items(memory_path))
-    total = requests
+    suggested = len(group_suggestion_items(memory_path))
+    total = requests + suggested
     by_kind: Counter = Counter({"agent_request": requests} if requests else {})
+    if suggested:
+        by_kind["group_suggestion"] = suggested
     for f in bank_index.files(memory_path, "inbox"):
         if not f.stem.startswith("inbox-"):
             continue
         fm = f.frontmatter
         if "kind" not in fm:
-            items = agent_request_items(memory_path) + load_inbox(memory_path)
+            items = top_items(memory_path) + load_inbox(memory_path)
             return len(items), dict(Counter(i.kind.value for i in items))
         kind = str(fm["kind"])
         if _hidden(
@@ -700,6 +704,21 @@ def agent_request_items(memory_path: Path) -> list[InboxItem]:
         return []
     rows = sorted(agent_requests.open_requests(memory_path), key=lambda r: str(r.get("created_at") or ""), reverse=True)
     return [InboxItem(**agent_requests.as_inbox_item(r)) for r in rows]
+
+
+def group_suggestion_items(memory_path: Path) -> list[InboxItem]:
+    """G260 S6: the one card while Sleep's suggested groups wait (`group_suggest`, outside the bank). Never in a demo bank."""
+    from api.services import demo_guard, group_suggest
+
+    if demo_guard.is_demo(memory_path):
+        return []
+    item = group_suggest.as_inbox_item(memory_path)
+    return [InboxItem(**item)] if item else []
+
+
+def top_items(memory_path: Path) -> list[InboxItem]:
+    """The cards served above the questions that are not files of the bank: an agent's requests, then Sleep's groups."""
+    return agent_request_items(memory_path) + group_suggestion_items(memory_path)
 
 
 def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[InboxItem]:

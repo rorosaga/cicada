@@ -25,6 +25,9 @@ enum InboxKind: String, Codable {
     // G205: an agent asking the person to do something only they can (today: sign in to a site so it can read a page).
     // Drawn as a small card above the questions, never as a question row; sent as a Mac notification once.
     case agentRequest = "agent_request"
+    // G260 S6: Sleep suggests groups for his saves. Drawn as a card above the questions (`GroupSuggestionCard`): "Look at
+    // them" opens the suggestion sheet, "Not now" closes it. The person's alone; nothing is sorted until he accepts.
+    case groupSuggestion = "group_suggestion"
     // G235: the one review of what may be sensitive. Drawn as a card above the questions, the person's alone.
     case sensitive
     // G251: "Read your WhatsApp chat with <name>?" — the person's alone to answer, in the app. Drawn as a card above
@@ -63,6 +66,7 @@ enum InboxKind: String, Codable {
         case .followup: "Follow-up"
         case .pageEdit: "Page edit"
         case .agentRequest: "Agent request"
+        case .groupSuggestion: "Suggested groups"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Follow a chat"
         case .decision: "Decision"
@@ -83,6 +87,7 @@ enum InboxKind: String, Codable {
         case .followup: "Follow-ups"
         case .pageEdit: "Proposed page edits"
         case .agentRequest: "Agent requests"
+        case .groupSuggestion: "Suggested groups"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Chats to follow"
         case .decision: "Decisions"
@@ -103,6 +108,7 @@ enum InboxKind: String, Codable {
         case .followup: "arrow.uturn.backward.circle"
         case .pageEdit: "pencil"
         case .agentRequest: "person.crop.circle.badge.questionmark"
+        case .groupSuggestion: "square.grid.2x2"
         case .sensitive: "lock"
         case .chatFollow: "bubble.left.and.bubble.right"
         case .decision: "signpost.right"
@@ -727,7 +733,7 @@ struct InboxItem: Identifiable, Codable {
     var isWhereToCheckReview: Bool { asks == "sources" && review && !(rows ?? []).isEmpty }
     /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review, G251's chat to follow).
     var isTopCard: Bool {
-        kind == .agentRequest || kind == .sensitive || kind == .chatFollow || kind == .decision || isWhereToCheckReview
+        kind == .agentRequest || kind == .groupSuggestion || kind == .sensitive || kind == .chatFollow || kind == .decision || isWhereToCheckReview
     }
 
     /// Display name for the card header, falling back to the title when no

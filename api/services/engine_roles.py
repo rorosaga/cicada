@@ -36,7 +36,7 @@ ROLES = (READER, WRITER, JUDGE, RESEARCHER)
 #: Every ``stage`` a model call is made under (``providers.resolve_llm_fn(stage=…)``, the ledger's own label) -> its role.
 ROLE_BY_STAGE: dict[str, str] = {
     # Reader
-    "extraction": READER, "quick_read": READER, "fact_class": READER, "enrichment": READER, "media_read": READER, "look_read": READER, "meeting_speakers": READER,
+    "extraction": READER, "quick_read": READER, "fact_class": READER, "enrichment": READER, "media_read": READER, "look_read": READER, "group_suggest": READER, "meeting_speakers": READER,
     # Writer
     "merge": WRITER, "in_short": WRITER, "book_why": WRITER, "rewrite": WRITER,
     "merge_light": WRITER,   # the light tier's rewrite (`writer_tier`): shadow only, so far

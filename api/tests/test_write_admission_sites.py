@@ -758,6 +758,11 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /saved/groups/{group_id}": (ADMITTED, None),
     "PUT /saved/groups/placements": (ADMITTED, None),
     "POST /saved/groups/undo": (ADMITTED, None),
+    "POST /saved/groups/suggestion/accept": (ADMITTED, None),
+    "POST /saved/groups/suggestion/ask": (OUTSIDE, "G260 S6: sets the 'he asked' flag of Sleep's group suggestion, kept "
+                                                   "outside the bank (`group_suggest`); no model runs here"),
+    "POST /saved/groups/suggestion/dismiss": (OUTSIDE, "G260 S6: closes Sleep's pending group suggestion, kept outside "
+                                                       "the bank (`group_suggest`)"),
     # G166 exploring: the queue file in $CICADA_HOME only; the bank is written by cicada_record_capture alone.
     "POST /explore/batches": (OUTSIDE, None),
     "POST /explore/stop": (OUTSIDE, None),

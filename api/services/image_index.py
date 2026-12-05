@@ -889,6 +889,34 @@ def _space(conn: sqlite3.Connection, memory_path: Path, name: str) -> _Space | N
     return space
 
 
+def save_vectors(memory_path) -> dict[str, tuple[list[str], "np.ndarray"]]:
+    """G260 S6 — the saves' unit vectors by space, for Sleep's sample: ``{"pictures": (ids, x), "words": (ids, x)}``, a
+    space only when the index holds one. A site's placeholder picture is left out of ``pictures``. Reads only the
+    derived index: nothing embedded, fetched or logged but an exception's class."""
+    memory_path = Path(memory_path)
+    out: dict[str, tuple[list[str], np.ndarray]] = {}
+    if not _db(memory_path).exists():
+        return out
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return out
+    try:
+        for label, name in (("pictures", KIND), ("words", "entities")):
+            space = _space(conn, memory_path, name)
+            if space is None:
+                continue
+            keep = [i for i, h in enumerate(space.hashes) if h not in space.placeholder]
+            if keep:
+                out[label] = ([space.ids[i] for i in keep], space.x[keep])
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: save vectors failed ({type(exc).__name__})")
+    finally:
+        conn.close()
+    return out
+
+
 #: ``{db path: (signature, (stamp, positions))}``: the look order is computed again only when the picture space moved.
 _LOOK_ORDERS: dict[str, tuple[str, tuple[str, dict[str, int]]]] = {}
 

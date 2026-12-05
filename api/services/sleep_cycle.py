@@ -2051,6 +2051,34 @@ async def _look_read_safely(memory_path: Path, settings: Settings, *, user_trigg
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
+async def _group_suggest_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
+    """G260 S6: Sleep suggests groups for his saves when enough have piled up with none of his groups, or when he asked
+    (`group_suggest`): a cluster-stratified sample read in his words, on the person's engine (a scheduled run on a plan
+    only through ruling 4b's switch), Looks as contact sheets to an engine that takes pictures. The answer is a suggestion
+    kept outside the bank; nothing is written to his groups. Counts and enums only in the log. Never raises."""
+    from api.services import agent_engine, group_suggest, web_lookup
+
+    cycle_id = _state.cycle_id
+    drain = _state.drain
+    batch_id = f"{cycle_id}-groups" if (cycle_id and drain is not None) else cycle_id
+    report = group_suggest.Report()
+    try:
+        if drain is not None and batch_id:
+            sleep_drain.register_batch(batch_id, drain)
+        with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
+            await group_suggest.run_tail(memory_path, settings, user_triggered=user_triggered, report=report)
+    except Exception as exc:
+        logger.warning(f"Group suggestion failed: {type(exc).__name__}")
+        return
+    finally:
+        if drain is not None and batch_id:
+            sleep_drain.unregister_batch(batch_id)
+    if report.reason != "nothing":
+        logger.info(f"Group suggestion: {report.sampled} sampled, {report.held_back} held back, {report.looks} looks, "
+                    f"{report.groups} groups ({report.basis}), dropped {report.dropped}"
+                    + (f" ({report.reason})" if report.reason else ""))
+
+
 async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: list[dict], *, run_policy: bool,
                              engine: str | None, corrected: dict[str, str] | None = None) -> None:
     """Ruling 29 — Sleep tends the inbox (`inbox_tend`): what this batch's conversations answered in the person's own
@@ -2293,6 +2321,8 @@ async def _run_engine_independent_tail(
             await _media_read_safely(memory_path, settings, user_triggered=user_triggered)
             # G196 (owner 2026-12-05): a saved look read once for why it works and what it says.
             await _look_read_safely(memory_path, settings, user_triggered=user_triggered)
+            # G260 S6: groups for his saves suggested in his words; a suggestion, never a write to his groups.
+            await _group_suggest_safely(memory_path, settings, user_triggered=user_triggered)
         from api.services import demo_guard
 
         if demo_guard.is_demo(memory_path):

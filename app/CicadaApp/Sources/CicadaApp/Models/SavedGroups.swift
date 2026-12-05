@@ -133,6 +133,14 @@ final class SavedGroupsModel {
         guard !saves.isEmpty else { return }
         await write { try await self.api.moveSaves(saves, to: group) }
     }
+    /// A change made elsewhere (Sleep's suggestion made his): its Undo now, and the views read again.
+    func adopt(undo: SavedGroupsUndo?) {
+        self.undo = undo
+        problem = nil
+        revision &+= 1
+        Task { await refresh() }
+    }
+
     func takeBack() async {
         guard let op = undo?.op else { return }
         await write { try await self.api.undoSavedGroups(op: op) }

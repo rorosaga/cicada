@@ -853,6 +853,15 @@ technique?}`, `PATCH /saved/groups/{id}` `{name}`, `POST /saved/groups/{id}/merg
 group}` (null takes them out), `POST /saved/groups/undo` `{op?}`. Each answers `op`, `action` and the new `undo`. The
 store is `storage.md`'s *His groups of saves*.
 
+**Sleep's suggested groups (G260 S6).** `GET /saved/groups/suggestion` → `{suggestion: {id, made, basis, total, groups:
+[{key, name, description, count, examples: [{id, title}]}]} | null, asked}` (ETag'd on `group_suggest.stamp`; nothing in it is
+his until accepted). `POST /saved/groups/suggestion/ask` sets Sleep's *look again* flag (no model runs here), `POST
+.../dismiss` `{id}` closes the pending one (404 when it is gone), and `POST .../accept` `{id, groups: [{name,
+description}]}` (inside write admission, 409 while Sleep holds the pages) makes his final list in one action, answering
+`groups`, `skipped` (`{name, why: taken|ingredient|other|empty}`) and `undo`. The inbox serves one `group_suggestion` item
+above the questions while one waits (derived, like `agent_request`; resolve `optionKey` `look` leaves it, `dismiss` closes
+it; an agent may not answer it). On a replica all three writes forward to the home.
+
 **Where a source's items live (2026-11-04, shape `g161-16`).** `GET /sources/channels/{id}/collections` answers `{channel,
 accounts: [{name, provider, count, collections: [{id, name, count, latest}]}]}` for `notes`, `calendar-local` and
 `reminders-local`, and no accounts for any other channel the bank knows; an unknown channel is a 404. `notes` adds

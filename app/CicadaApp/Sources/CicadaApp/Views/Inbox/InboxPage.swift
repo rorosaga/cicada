@@ -91,6 +91,7 @@ struct InboxPage: View {
                                                 reviews: viewModel.whereToCheckReviews,
                                                 sensitive: viewModel.sensitiveReviews,
                                                 chatFollow: viewModel.chatFollowQuestions,
+                                                groupSuggestions: viewModel.groupSuggestions,
                                                 decisions: viewModel.decisions,
                                                 answer: { item, resolution in viewModel.answer(item, resolution) },
                                                 openPage: { router.routeToClustersEntity($0) })

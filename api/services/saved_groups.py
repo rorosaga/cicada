@@ -499,6 +499,40 @@ def create(memory_path, name: str, *, description: str = "", technique: str | No
         return {**out, "group": group.record(), "seeded": seeded}
 
 
+def create_many(memory_path, specs: list[dict]) -> dict:
+    """G260 S6 — the groups he accepted from Sleep's suggestion ("Make these mine"), in ONE action so one Undo takes them
+    all back. Each spec is ``{"name", "description"}``: his words (he may have renamed it on the sheet), so the group is
+    his (``named_by: person``). A name another group holds, an ingredient's name or Other is skipped and named in
+    ``skipped`` (``why``: ``taken``, ``ingredient``, ``other`` or ``empty``); nothing is placed in any group here (Sleep
+    sorts later, S7). Raises :class:`GroupError` when nothing could be made."""
+    with _LOCK:
+        txn = _Txn(memory_path, "create", "")
+        made: list[Group] = []
+        skipped: list[dict] = []
+        for spec in specs if isinstance(specs, list) else []:
+            raw = spec.get("name") if isinstance(spec, dict) else None
+            try:
+                name = _name(raw)
+                found = _check_free(txn, name)
+            except GroupError as exc:
+                why = "empty" if exc.status == 422 else ("other" if exc.existing == OTHER else "taken")
+                skipped.append({"name": _clean(raw, NAME_MAX), "why": why})
+                continue
+            if found:
+                skipped.append({"name": name, "why": "ingredient"})
+                continue
+            gid = _new_id(name, {g.id for g in txn.groups})
+            txn.touch(gid)
+            group = Group(id=gid, name=name, named_by="person", made=txn.at,
+                          description=_clean(spec.get("description"), DESCRIPTION_MAX))
+            txn.groups.append(group)
+            made.append(group)
+        if not made:
+            raise GroupError("None of those could be made.", 409)
+        txn.label = f"made {len(made)} {'group' if len(made) == 1 else 'groups'} from Sleep's suggestion"
+        return {**txn.finish(), "groups": [g.record() for g in made], "skipped": skipped}
+
+
 def _technique_saves(memory_path, tech: dict) -> list[str]:
     """The saves an ingredient's looks are: each look's own page (``entity:``) when it has one."""
     out = []

@@ -36,6 +36,7 @@ struct SavedGroupsColumn: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                GroupSuggestionLine()
                 row(id: nil, label: Copy.SavedGroups.allSaves, count: all, systemImage: "square.grid.2x2")
                 ForEach(groups.groups) { group in
                     row(id: group.id, label: group.name, count: count(group.id) ?? 0, systemImage: "folder")

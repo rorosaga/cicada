@@ -464,6 +464,16 @@ shared state across the views and with Sources › Saved: the filter (`SavedItem
 find), the save picked (`SavedItemsModel.selected`: a save picked on Grid is the focused node on Graph, a saved page
 focused on Graph is the save picked on Grid) and the find words (`GraphViewModel.findText`).
 
+**Sleep's suggested groups (G260 S6, `Models/GroupSuggestion.swift`, `Views/Graph/GroupSuggestionViews.swift`).** The groups
+column opens with one quiet line: *Sleep found 7 groups* (opens the sheet), or *Ask Sleep to suggest groups* (then "Sleep
+will look the next time it runs"). The Inbox shows one card above the questions (`GroupSuggestionCard`, kind
+`group_suggestion`: *Look at them*, *Not now*). The sheet (`GroupSuggestionSheet`, presented by `ContentView` so either
+door opens it anywhere) edits a local draft: each row a name field (`cicadaField`), Sleep's line for the sorter, about how
+many saves and two examples, and a menu to merge into another group or remove it; *Add a group*; *Not now* (neutral) and
+*Make these mine* (the accent: the sheet's one primary). Nothing leaves the Mac until *Make these mine* (one call with his
+final list; a refusal keeps the sheet and says why; a skipped name is said in the column). Copy says "Sleep", never a
+provider. Applies DR-5, DR-9, DR-34, DR-38, DR-40, DR-50, DR-76.
+
 **His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Grid has a
 **groups column** at its left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,
 Other, Not in a group (only while some save is), then *New group* and, after a change, *Undo*. A row is the group

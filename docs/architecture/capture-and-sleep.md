@@ -765,7 +765,11 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   slot, after the recording notes; each saved look read once for what it does to someone looking, the moves that do it,
   why and what it says, on the engine's main model, with its pictures when the engine takes them (ruling 68 (e) amended
   for Looks; `storage.md`, "Why a look works"); at most `look_read_per_run` (6); one commit as the model
-  (`Look readings <day>`). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
+  (`Look readings <day>`). **Suggested groups** (`_group_suggest_safely` → `group_suggest.run_tail`, G260 S6): the same
+  slot, after the look readings, only with a model; when ≥ 150 saves have piled up with none of his groups (or he asked)
+  Sleep reads a cluster-stratified sample of ~240 saves in his words (Looks as contact sheets to an engine that takes
+  pictures) and keeps ONE suggestion outside the bank; it writes nothing to his groups and commits nothing (`storage.md`,
+  "Sleep suggests groups"). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
   access refused or taken away in System Settings, calls `DELETE /sources/contacts-local/waiting`, which deletes every
   bank's `contacts.json` and thumbnails (Contacts is app-wide; token-gated like every route; counts only), so no first
   mention and no tail rematch uses a card again; what matched pages already gained stays. LinkedIn's kept export has
