@@ -559,20 +559,69 @@ def test_the_lock_is_held_by_auto_update_while_the_app_builds(rig):
     assert not rig.heavy_lock.exists()
 
 
-def test_a_held_lock_defers_the_whole_update_to_the_next_tick(rig):
-    rig.heavy_lock.mkdir(parents=True)
-    (rig.heavy_lock / "owner").write_text(f"some_worker {os.getpid()}\n")   # a live holder
-    new = rig.push_change("app/CicadaApp/x.swift")
+def _hold(rig: Rig, name: str = "some_worker") -> None:
+    rig.heavy_lock.mkdir(parents=True, exist_ok=True)
+    (rig.heavy_lock / "owner").write_text(f"{name} {os.getpid()}\n")   # a live holder
+
+
+def _free(rig: Rig) -> None:
+    (rig.heavy_lock / "owner").unlink()
+    rig.heavy_lock.rmdir()
+
+
+def test_a_held_lock_defers_only_the_app_install(rig):
+    _hold(rig)
+    rig.push_change("app/CicadaApp/x.swift")
+    new = rig.push_change("api/app.py")
     rig.sleep_status()
     assert rig.run().returncode == 0
     assert "deferred: the heavy lock is held (some_worker" in rig.log()
-    assert "install_app" not in rig.called() and "kickstart" not in rig.called()
-    assert rig.stamp() == rig.base            # the same update is tried again
+    assert rig.head() == new                              # pulled
+    assert "kickstart -k" in rig.called()                 # the backend fix is live this tick
+    assert "install_app" not in rig.called()
+    assert rig.stamp() == rig.base                        # the app stays due
     assert (rig.heavy_lock / "owner").read_text().startswith("some_worker")   # not ours to remove
-    (rig.heavy_lock / "owner").unlink()
-    rig.heavy_lock.rmdir()
-    assert rig.run().returncode == 0          # next tick, free: it goes through
+
+
+def test_a_deferred_app_neither_restarts_the_backend_again_nor_lingers(rig):
+    _hold(rig)
+    rig.push_change("api/app.py")
+    new = rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert rig.called().count("kickstart -k") == 1
+    assert rig.run().returncode == 0                      # the next tick, lock still held
+    assert rig.called().count("kickstart -k") == 1        # the backend is not restarted for the same commit
+    assert rig.stamp() == rig.base
+    _free(rig)
+    assert rig.run().returncode == 0                      # free: the app goes in, the backend is left alone
     assert "install_app" in rig.called() and rig.stamp() == new
+    assert rig.called().count("kickstart -k") == 1
+    assert not (rig.repo / "logs/.auto-update-app-deferred").exists()
+
+
+def test_a_newer_backend_change_still_goes_out_while_the_app_waits(rig):
+    _hold(rig)
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "kickstart" not in rig.called()
+    rig.push_change("mcp/server.py")
+    assert rig.run().returncode == 0
+    assert rig.called().count("kickstart -k") == 1 and rig.stamp() == rig.base
+
+
+def test_an_app_deferred_for_two_hours_says_so(rig):
+    _hold(rig)
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "WARNING" not in rig.log()
+    assert rig.run(FAKE_NOW=str(rig.now + 7199)).returncode == 0
+    assert "WARNING" not in rig.log()
+    assert rig.run(FAKE_NOW=str(rig.now + 7200)).returncode == 0
+    warned = [ln for ln in rig.log().splitlines() if "WARNING: the app update has waited 120 minutes" in ln]
+    assert len(warned) == 1
 
 
 def test_a_lock_whose_holder_is_gone_is_cleared(rig):
@@ -588,8 +637,7 @@ def test_a_lock_whose_holder_is_gone_is_cleared(rig):
 
 
 def test_a_held_lock_does_not_hold_a_change_that_builds_no_app(rig):
-    rig.heavy_lock.mkdir(parents=True)
-    (rig.heavy_lock / "owner").write_text(f"some_worker {os.getpid()}\n")
+    _hold(rig)
     new = rig.push_change("mcp/server.py")
     rig.sleep_status()
     assert rig.run().returncode == 0
