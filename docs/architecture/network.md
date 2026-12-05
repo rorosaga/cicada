@@ -1081,8 +1081,9 @@ its counter.
 (`POST /sync/enrol`, its own token): its relay keys' public halves go on its registry row (`relay_ed`, `relay_x`) and
 the home posts a new epoch before answering. Revoking a device (`DELETE /devices/{id}`) also takes it out of the group:
 a new epoch it holds no key to, and the relay closes its socket. **Revoking cannot take back the copy it already
-holds** (the Devices page says so). Phase 2's move calls `Home.hand_off` after the record commits (the membership names
-the target; the group record goes to the target alone), and the target, once its record arrives, `Home.take_over`s the
+holds** (the Devices page says so). Phase 2's move calls `Home.hand_off` once the target answers as the home (`_wait_and_demote`; before, the target
+took the group first and asked itself for the record, a stall under load) — the membership names
+the target; the group record goes to the target alone — and the target, once its record arrives, `Home.take_over`s the
 group — before it promotes it still asks the old home for its history (`_home_route`). A take-over (or a take-back)
 starts the group again: a new mailbox rooted in the taker's key, the same devices, announced on the old mailbox with the
 signed take-over record; a device follows it only when that record verifies against the registry, outranks the record

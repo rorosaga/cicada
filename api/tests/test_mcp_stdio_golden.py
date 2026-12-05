@@ -108,6 +108,9 @@ def server(tmp_path, monkeypatch):
     async def _meta(url, client, from_bookmark_file=False):
         return media_ingestor.MediaMeta(title="Example Post", description="", site="example.com", media_type="url")
 
+    # The recorded Ask is the single prompt through the patched `answer_query`; whether a key happens to be in the
+    # environment must not decide that (the loop would call a real engine).
+    monkeypatch.setenv("CICADA_ASK_LOOP", "0")
     monkeypatch.setattr(vector_index, "SqliteVecIndexer", _NoIndex)
     monkeypatch.setattr(urllib.request, "urlopen", _offline)
     monkeypatch.setattr(ask_service, "answer_query", lambda memory_path, query, top_k=6, **_kw: {

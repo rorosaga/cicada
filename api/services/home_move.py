@@ -789,9 +789,6 @@ def _move(memory_path: Path, to: dict, me: str, bank_id: str | None) -> None:
             raise
         sha = _head(memory_path)    # the record landed before the error: closed for good, go on handing off
         carried = 0
-    # Phase 3b: the relay group moves with the history — the membership names the target, and the group record (who
-    # joined when) goes to the target alone, sealed to it (``Home.hand_off``). Nothing when no relay runs.
-    _relay_hand_off(to)
     # 3. The record is the last commit this home made: it says so, and waits for the target to take it up.
     _close(memory_path, "left", to, new_term, recordSha=sha, closedFor=round(time.monotonic() - t_closed, 3))
     _step(phase="left", recordSha=sha, carried=carried, recordAt=time.time())
@@ -838,6 +835,13 @@ def _wait_and_demote(memory_path: Path, to: dict, new_term: int) -> None:
         status, peer = _ask_row(to, "/sync/peer", _own_token())
         if status == 200 and isinstance(peer, dict) and peer.get("role") == "home" \
                 and int(peer.get("term") or 0) >= new_term:
+            # Phase 3b: the relay group moves with the history — the membership names the target, and the group record
+            # (who joined when) goes to the target alone, sealed to it (``Home.hand_off``). Nothing when no relay runs.
+            # Only now: the target pulls the record from this computer over the relay, and while this computer is
+            # still the group's home that pull is answered. Handed off before, the target took the group first and
+            # then asked "the home" — itself — for the record, so the move stalled for as long as the machine was
+            # busy (dev CI 5 Dec, `test_the_home_moves_over_the_relay`, 1 in 4 under load).
+            _relay_hand_off(to)
             _step(phase="demoting", homeAt=time.time())
             demote(memory_path, to, new_term)
             return
