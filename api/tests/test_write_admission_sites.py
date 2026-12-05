@@ -484,6 +484,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/sync-bookmarks": (INTAKE, None),
     "POST /sources/sync-bookmarks/fresh": (NONE, None),   # G191 live: the early look parses and reads the index
     "POST /sources/saved-why/suggest": (NONE, None),
+    "POST /saved/find": (NONE, None),                      # G260 S8: a read (a POST so the find never lands in a URL)
     "POST /sources/saved/tiles": (OUTSIDE, None),          # G260 S1: tiles kept in $CICADA_HOME/previews, no bank      # G191 v7: scores the reason bank, writes nothing
     "POST /sources/watch-history/sync": (CAPTURE, None),  # G71: Chrome's YouTube history as day episodes
     "POST /sources/sync-safari-tabs": (INTAKE, None),

@@ -117,9 +117,10 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
     return [{"name": shown[k], "count": counts[k]} for k in ordered[:FOLDERS_MAX]]
 
 
-def order_stamp(memory_path: Path, order: str) -> str:
-    """What else an order's answer rides, for the routes' ETags: the picture space for "look", nothing for a day order."""
-    if order != "look":
+def order_stamp(memory_path: Path, order: str, q: str | None = None) -> str:
+    """What else an answer rides, for the routes' ETags: the picture space for "look" and for a find (G260 S8: a find
+    also matches what the saves look like), nothing for a day order with no find."""
+    if order != "look" and not (q and text_fold.fold(q).strip()):
         return ""
     from api.services import image_index
 
@@ -191,11 +192,28 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
 
     kept = [row for _, row in tagged]
     latest = channel_items.latest(kept)
-    kept = channel_items.search_rows(memory_path, kept, flt.q)
+    kept = _find(memory_path, kept, flt.q)
     kept = _sort(memory_path, kept, flt.order)
     return {"sources": sources, "all": len(union), "streams": streams, "folders": folders, "within": len(tagged),
             "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}, "groups": groups,
             "placed": placed}
+
+
+def _find(memory_path: Path, rows: list[dict], q: str | None) -> list[dict]:
+    """The find: the rows whose words match (the source pages' one search), then, G260 S8, the saves whose picture or
+    page words the find is close to in the local vectors (``look_alikes.search``). Local; a Mac with no text model or
+    picture index adds nothing; the find is never kept or logged."""
+    words = channel_items.search_rows(memory_path, rows, q)
+    if not (q and text_fold.fold(q).strip()) or len(words) == len(rows):
+        return words
+    from api.services import look_alikes
+
+    try:
+        by_look = {item["id"] for item in look_alikes.search(memory_path, str(q).strip(), None, 24)["items"]}
+    except Exception:  # noqa: BLE001 — a find never fails for the vectors
+        return words
+    held = {row["id"] for row in words}
+    return words + [row for row in rows if row["id"] in by_look and row["id"] not in held]
 
 
 def _group_key(placed: dict[str, dict], save_id: str) -> str:

@@ -39,6 +39,9 @@ struct CicadaSearchField: View {
     /// Esc with `.handled`, and whether AppKit gives the key to it or to the panel's
     /// `.cancelAction` first is not something a test can observe, so the field defers.
     var onEscape: (() -> Void)? = nil
+    /// G260 S8 — a picture dropped on the field or pasted into it (PNG bytes), for a page whose find also searches by
+    /// picture (the Saved find). nil: the field takes words only.
+    var onPicture: ((Data) -> Void)? = nil
 
     @FocusState private var focused: Bool
     @Environment(FindPaletteModel.self) private var palette: FindPaletteModel?
@@ -78,6 +81,7 @@ struct CicadaSearchField: View {
         .padding(.horizontal, CicadaTheme.spacingSM)
         .frame(width: width, height: CicadaTheme.scaled(28))
         .modifier(SearchFieldChrome(style: style))
+        .pictureInput(onPicture, pasting: focused)
         .onChange(of: focused) { _, now in onFocusChange(now) }
         .publishesPageFind(enabled: findEnabled && !(palette?.isPresented ?? false)) { focused = true }
         // DR-46 — a find row opened by ⌘F or its magnifier takes the keys at once (deferred one turn: a FocusState
@@ -110,5 +114,79 @@ private struct SearchFieldChrome: ViewModifier {
         case .overCanvas:
             content.glassCard(cornerRadius: CicadaTheme.scaled(14))
         }
+    }
+}
+
+extension View {
+    /// G260 S8 — takes a picture dropped on the view or pasted while it has the keys: it hands PNG bytes (longest side
+    /// ≤ 1024) to `handler`. Nothing is kept. A paste that carries text is left to the field.
+    @ViewBuilder
+    func pictureInput(_ handler: ((Data) -> Void)?, pasting: Bool = false) -> some View {
+        if let handler {
+            self
+                .background { PicturePasteMonitor(active: pasting, handler: handler) }
+                .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers in
+                    PictureInput.take(providers, handler)
+                }
+                .onPasteCommand(of: [.image, .png, .tiff]) { providers in
+                    _ = PictureInput.take(providers, handler)
+                }
+        } else {
+            self
+        }
+    }
+}
+
+/// ⌘V with a picture on the pasteboard and no text, while the find has the keys. A text field's own paste ignores an
+/// image, and the menu's key equivalent reaches it before any SwiftUI paste handler, so the key is read first here.
+/// A paste that carries text is never taken.
+private struct PicturePasteMonitor: NSViewRepresentable {
+    let active: Bool
+    let handler: (Data) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.handler = handler
+        context.coordinator.set(active: active)
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.set(active: false) }
+
+    @MainActor
+    final class Coordinator {
+        var handler: ((Data) -> Void)?
+        private var monitor: Any?
+
+        func set(active: Bool) {
+            if !active {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+                return
+            }
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                      event.charactersIgnoringModifiers == "v",
+                      let png = PictureQuery.png(from: .general), let handler = self?.handler else { return event }
+                handler(png)
+                return nil
+            }
+        }
+
+    }
+}
+
+enum PictureInput {
+    /// The first provider that holds a picture; false when none does (the drop is refused).
+    @discardableResult
+    static func take(_ providers: [NSItemProvider], _ handler: @escaping (Data) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSImage.self) }) else { return false }
+        _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
+            guard let image = object as? NSImage, let png = PictureQuery.png(from: image) else { return }
+            Task { @MainActor in handler(png) }
+        }
+        return true
     }
 }

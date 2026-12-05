@@ -817,6 +817,14 @@ picture there), `null` when it has neither; `picture` is the API path the tile l
 `media_preview.served_path`); `score` is the lift (`image_index.neighbours`, `storage.md` "Look-alikes"). 404: not a
 live saved page. Read-only and local: nothing embedded or fetched, the id never logged, no ETag (the card reads it once
 when it opens). The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`, `mcp.md`).
+**Search the saves by words or a picture (G260 S8).** `POST /saved/find` `{q?, image_base64?, k?}` (exactly one of `q`
+and `image_base64`; `k` 1–24, default 24): `{by: "words" | "picture", items: [{id, title, url, site, picture, score, via}],
+unavailable?}`, best first (`look_alikes.search`). `via` lists what matched (`picture`: the text or the picture is
+close to its picture's vector; `words`: close to its page's words). `unavailable` is `picture_model` (the encoder is
+not installed: never fetched by this route) or `unreadable`. 400: neither or both, bad base64, not a PNG or JPEG, over
+4 MB. A POST so neither the words nor the picture lands in a URL or an access log; read-only and local, nothing kept.
+The ordinary find on `GET /saved/items?q=` also adds the saves whose picture or words the find is close to (at most
+24, after the saves whose words match), and its ETag rides the picture index's stamp for a find.
 
 
 **No Map route (G260).** `GET /saved/map` (every save at once, for Graph › Map's canvas) shipped in S4 and was

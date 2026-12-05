@@ -152,7 +152,7 @@ extension Copy {
         static let switchLabel = "Graph views"
         static let allSources = "All sources"
         static let sourcesLabel = "Sources"
-        static let findPrompt = "Find in your saves"
+        static let findPrompt = "Find in your saves, or drop a picture"
         static let showInGraph = "Show in Graph"
         static let showInGraphHelp = "This save's page on the graph"
     }

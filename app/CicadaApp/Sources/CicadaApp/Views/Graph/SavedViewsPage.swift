@@ -62,8 +62,8 @@ struct SavedViewsPage: View {
             await saved.refresh()
         }
         .onKeyPress(.escape) {
-            guard isVisible, saved.selected != nil else { return .ignored }
-            escape()
+            guard isVisible, saved.selected != nil || saved.pictureFind != .none else { return .ignored }
+            if saved.selected == nil { saved.clearPictureFind() } else { escape() }
             return .handled
         }
         .onRailReselect(.graph, router: router) {
@@ -80,7 +80,8 @@ struct SavedViewsPage: View {
                           horizontalPadding: CicadaTheme.spacingGutter,
                           // Only while shown: a hidden copy would be a second switch to VoiceOver.
                           lead: isVisible ? AnyView(GraphPageSwitch(selectedTab: $selectedTab)) : nil) {
-            CicadaSearchField(text: query, prompt: Copy.GraphViews.findPrompt, findEnabled: isVisible)
+            CicadaSearchField(text: query, prompt: Copy.GraphViews.findPrompt, findEnabled: isVisible,
+                              onPicture: { saved.find(picture: $0) })
                 .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
         }
     }

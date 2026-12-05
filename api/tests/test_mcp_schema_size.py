@@ -25,8 +25,9 @@ FORGET = 400
 #: window arguments (135).
 SEARCH_CONVERSATIONS = 810
 #: Raised with a reason (2026-12-05): G260 S3's `cicada_find_saved`, the owner's look-alikes "from every source" on the
-#: agents' door as well as the app's card, at its shortest (349 characters); S8's search by picture takes this tool too.
-FIND_SAVED = 350
+#: agents' door as well as the app's card, at its shortest (349 characters). Raised again with S8 (2026-12-05): the
+#: same tool also finds saves by words or by a picture (three asks, four arguments more), at its shortest (440).
+FIND_SAVED = 440
 BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED
 
 
