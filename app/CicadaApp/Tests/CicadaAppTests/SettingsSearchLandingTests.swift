@@ -27,7 +27,7 @@ final class SettingsSearchLandingTests: XCTestCase {
     }
 
     func testARowWithNoAnchorLandsOnItsPage() throws {
-        let hit = try XCTUnwrap(SettingsSearchLanding.topHit("tailscale", in: entries))
+        let hit = try XCTUnwrap(SettingsSearchLanding.topHit("funnel", in: entries))   // "tailscale" lands on Devices' Tailscale card (2026-12-05)
         XCTAssertEqual(hit.id, .remoteReach)
         XCTAssertEqual(hit.anchor, .fromAnywhere, "R-O12 — From anywhere lands on its group (Hyrum audit B1)")
     }

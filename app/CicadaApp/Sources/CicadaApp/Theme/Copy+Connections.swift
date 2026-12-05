@@ -99,7 +99,6 @@ extension Copy {
     }
 
     enum DevicesPage {
-        static let pair = "Pair a device"
         static let revoke = "Revoke"
         static let pairTitle = "Pair a device"
         static let pairScan = "Open Cicada on your phone and scan this code."
@@ -131,12 +130,8 @@ extension Copy {
         /// is the person's own account and network, never as the one doing Cicada's job.
         enum Tailnet {
             static let title = "Tailscale"
-            static let intro = "Cicada has its own Tailscale connection, separate from the Tailscale app. Sign in to "
-                + "reach this memory from your phone and your other computers."
-            static let connect = "Connect"
             static let connecting = "Connecting…"
             static let finishSignIn = "Finish signing in to Tailscale in your browser."
-            static let reopen = "Open sign-in again"
             static let cancel = "Cancel"
             static let starting = "Starting"
             static let signIn = "Sign in"
@@ -145,16 +140,45 @@ extension Copy {
             static let openDNS = "Open Tailscale DNS settings"
             static let dnsURL = URL(string: "https://login.tailscale.com/admin/dns")!
             static let gettingCertificate = "Getting this Mac's certificate. This can take a minute the first time."
-            static func reachedAt(_ name: String) -> String { "Your devices reach this Mac at \(name)." }
             static func signedInAs(_ login: String) -> String { "Signed in as \(login)" }
-            static let turnOff = "Turn off"
             static let signOut = "Sign out"
             static let signOutTitle = "Sign this Mac out of Tailscale?"
             static let signOutMessage = "Your devices stop reaching this Mac until you connect again. Devices you paired "
                 + "stay paired."
             static let missing = "This install has no Tailscale connection of its own. Use the Tailscale app below."
             static let useApp = "Use the Tailscale app instead"
-            static let failed = "That did not work. Try again."
+            // 2026-12-05 (owner: the error should say what went wrong): which step failed, then why.
+            static let failedOn = "Couldn't start Cicada's Tailscale connection."
+            static let failedOff = "Couldn't turn off Serve over Tailscale."
+            static let failedSignOut = "Couldn't sign this Mac out of Tailscale."
+            static let failedHostname = "Couldn't change the hostname."
+            static let noAnswer = "Cicada on this Mac did not answer."
+            static func serverError(_ code: Int) -> String { "Cicada on this Mac hit an error (\(code))." }
+            // Owner 2026-12-05: the card after Rex's Settings > Server > Tailscale, in its order.
+            static let signedInTitle = "Signed in to Tailscale"
+            static let signingInTitle = "Signing in to Tailscale"
+            static let signedOutDetail = "Cicada has its own Tailscale connection. No Tailscale app needed."
+            static let signInButton = "Sign In…"
+            static let signOutButton = "Sign Out…"
+            static let reopenButton = "Open Sign-In Again"
+            static let serveTitle = "Serve over Tailscale"
+            static let serveDetail = "Reach Cicada on this Mac from your devices over your tailnet."
+            static let limitTitle = "Limit access to your Tailscale account"
+            static func limitDetail(_ login: String?) -> String {
+                guard let login, !login.isEmpty else { return "Cicada lets in only your own devices on your account." }
+                return "Cicada lets in only your own devices, signed in as \(login)."
+            }
+            static let alwaysOn = "Always on"
+            static let controlTitle = "Control Server"
+            static let controlDefault = "Tailscale"
+            static let hostnameTitle = "Preferred Hostname"
+            static let hostnameDetail = "Used for this Mac's Tailscale address. Certificate logs make it public."
+            static let hostnameLabel = "Tailscale hostname"
+            static let addressTitle = "Remote Address"
+            static let addressNone = "Turn on Serve over Tailscale to reach this Mac from anywhere."
+            static let copyAddress = "Copy Remote Address"
+            static let pairButton = "Pair"
+            static let pairHelp = "Show a QR code to pair a device"
         }
 
         /// 2026-10-29 — the guided reach step: one state line and one next step, never a tutorial. Tailscale is named

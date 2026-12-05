@@ -814,6 +814,14 @@ their own Tailscale account; from then on it starts with the backend until *Turn
 `needs_login`, `running`, and `https` (`pending`, `available` with `url`, or `off` with `httpsError` when MagicDNS or
 HTTPS is off for the tailnet).
 
+- **The card after Rex's (owner 2026-12-05).** `login` (the Tailscale account the node last ran as, display only) is
+  kept in the switch (`on.json`) so the Mac's card still says who is signed in while serving is off, and is dropped on
+  sign-out; signing out while serving is off starts the node just long enough to sign out, so the next sign-in really
+  asks. `PUT /devices/tailnet/hostname {hostname}` (master token) is the *Preferred Hostname*: lower case letters,
+  digits and inner hyphens, up to 63, `""` back to `cicada-mac`; a running node restarts under it with its sign-in
+  kept, and the same name again changes nothing. Every write of the switch is one locked read-change-write through its
+  own temporary file (two saves at once once lost the race on a shared `on.tmp`, a 500).
+
 - **What it serves.** The backend's HTTP API on its HTTPS name (`:443`, Tailscale's certificate), bytes forwarded to
   `127.0.0.1:<port>`, the shape of the person's own `tailscale serve`: the backend still binds loopback and still asks
   every request for its token. And the door's port, forwarded to the loopback door (sealed frames, pairing keys).

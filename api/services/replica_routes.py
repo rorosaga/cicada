@@ -50,6 +50,7 @@ ROUTES: dict[str, str] = {
     "POST /devices/tailnet/on": REFUSE,       # ruling 51g: the home's own node; a copy's comes with its own slice
     "POST /devices/tailnet/off": REFUSE,
     "POST /devices/tailnet/logout": REFUSE,
+    "PUT /devices/tailnet/hostname": REFUSE,
     "POST /pair": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,

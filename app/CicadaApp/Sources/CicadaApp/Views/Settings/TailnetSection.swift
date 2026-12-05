@@ -1,15 +1,21 @@
+import AppKit
 import SwiftUI
 
-/// Ruling 51g (G132, owner 2026-12-04: "i think we should go with tailscale as default"): Settings → Devices' row for
-/// Cicada's own Tailscale connection, after Rex's. One click: *Connect* starts the node and opens Tailscale's sign-in in
-/// the browser; the row waits, then says where the person's devices reach this Mac. When the tailnet has HTTPS off, one
-/// button opens Tailscale's DNS settings. *Turn off* keeps the sign-in; *Sign out* asks first. `GET /devices/tailnet`
-/// is not a Store domain: read on appear, every 2 s while a sign-in or a certificate is pending, else every 30 s.
-struct TailnetSection: View {
+/// Ruling 51g (G132, owner 2026-12-04: "i think we should go with tailscale as default"), laid out after Rex's own
+/// Settings > Server > Tailscale (owner 2026-12-05: "exactly as seamless as Rex"): one *Tailscale* card, in Rex's order.
+/// The account (who signed in, Sign In… or Sign Out…), *Serve over Tailscale* (the switch: off keeps the sign-in),
+/// *Limit access to your Tailscale account* (always on here: the node admits only the person's own untagged devices),
+/// *Control Server*, then *Preferred Hostname*. The address and its Pair button sit above, on the devices card, as Rex's
+/// Remote Address does. `GET /devices/tailnet` is not a Store domain: read on appear, every 2 s while a sign-in or a
+/// certificate is pending, else every 30 s. `more` ends the card (the Tailscale app's fallback).
+struct TailnetSection<More: View>: View {
     /// Whether Cicada's node serves this Mac now; the page shows the Tailscale app's guided step only when it does not.
     @Binding var serving: Bool
     /// Whether this install has a node at all (`missing` and `disabled` do not).
     @Binding var available: Bool
+    /// The HTTPS address the node serves, for the Remote Address row.
+    @Binding var address: String?
+    @ViewBuilder var more: () -> More
 
     @State private var node: TailnetNode?
     @State private var busy = false
@@ -17,27 +23,56 @@ struct TailnetSection: View {
     @State private var confirmSignOut = false
     /// The sign-in page opened by this Connect, so a later poll never opens it a second time.
     @State private var openedAuth: String?
+    @State private var hostname = ""
+    /// The name a save is sending now: Return and then leaving the field ask for the same save once.
+    @State private var savingHostname: String?
+    @FocusState private var editingHostname: Bool
 
     var body: some View {
         if let node, TailnetText.shows(node) {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                HStack(spacing: CicadaTheme.spacingSM) {
-                    Text(Copy.DevicesPage.Tailnet.title)
-                        .font(CicadaTheme.rowFont)
-                        .foregroundStyle(CicadaTheme.textPrimary)
-                    Spacer(minLength: CicadaTheme.spacingSM)
-                    StatusDot(word: TailnetText.word(node), on: TailnetText.on(node))
+            SettingsGroupCard(header: Copy.DevicesPage.Tailnet.title) {
+                accountRow(node)
+                SettingsDivider()
+                row(Copy.DevicesPage.Tailnet.serveTitle, detail: Copy.DevicesPage.Tailnet.serveDetail) {
+                    Toggle(Copy.DevicesPage.Tailnet.serveTitle, isOn: Binding(
+                        get: { node.on }, set: { on in Task { await act(on ? .on : .off) } }))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .disabled(busy)
+                        .accessibilityIdentifier("devices.tailnet.serve")
+                } below: {
+                    serveNote(node)
                 }
-                ForEach(TailnetText.lines(node), id: \.self) { caption($0) }
-                actions(node)
+                SettingsDivider()
+                row(Copy.DevicesPage.Tailnet.limitTitle, detail: Copy.DevicesPage.Tailnet.limitDetail(node.login)) {
+                    value(Copy.DevicesPage.Tailnet.alwaysOn)
+                }
+                SettingsDivider()
+                row(Copy.DevicesPage.Tailnet.controlTitle) { value(TailnetText.controlName(node)) }
+                SettingsDivider()
+                row(Copy.DevicesPage.Tailnet.hostnameTitle, detail: Copy.DevicesPage.Tailnet.hostnameDetail) {
+                    TextField(Copy.DevicesPage.Tailnet.hostnameLabel, text: $hostname)
+                        .textFieldStyle(.roundedBorder)
+                        .font(CicadaTheme.bodyFont)
+                        .labelsHidden()
+                        .frame(width: CicadaTheme.scaled(200))
+                        .focused($editingHostname)
+                        .onSubmit { Task { await saveHostname() } }
+                        .disabled(busy)
+                        .accessibilityIdentifier("devices.tailnet.hostname")
+                }
                 if let problem {
                     Text(problem)
                         .font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.danger)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, CicadaTheme.spacingMD)
+                        .padding(.bottom, CicadaTheme.spacingSM)
                 }
+                more()
             }
-            .padding(CicadaTheme.spacingMD)
+            .settingsRow(.tailscale)
             .accessibilityIdentifier("devices.tailnet")
             .confirmationDialog(Copy.DevicesPage.Tailnet.signOutTitle, isPresented: $confirmSignOut,
                                 titleVisibility: .visible) {
@@ -46,49 +81,106 @@ struct TailnetSection: View {
             } message: {
                 Text(Copy.DevicesPage.Tailnet.signOutMessage)
             }
+            .onChange(of: editingHostname) { _, editing in
+                if !editing { Task { await saveHostname() } }
+            }
             .task(id: TailnetText.pollSeconds(node)) { await poll() }
         } else {
             Color.clear.frame(height: 0).task { await load() }
         }
     }
 
-    @ViewBuilder private func actions(_ node: TailnetNode) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            switch TailnetText.step(node) {
-            case .connect:
-                PrimaryActionButton(title: busy ? Copy.DevicesPage.Tailnet.connecting : Copy.DevicesPage.Tailnet.connect) {
+    /// Rex's first row: Tailscale's mark, who is signed in, and the one account action.
+    private func accountRow(_ node: TailnetNode) -> some View {
+        let account = TailnetText.account(node)
+        return ConnectionLine(logo: "tailscale", name: account.title, detail: account.detail) {
+            switch account.action {
+            case .signIn:
+                PrimaryActionButton(title: busy ? Copy.DevicesPage.Tailnet.connecting
+                                                : Copy.DevicesPage.Tailnet.signInButton) {
                     Task { await act(.on) }
                 }
                 .disabled(busy)
                 .accessibilityIdentifier("devices.tailnet.connect")
-            case .signIn:
+            case .reopen:
                 if let auth = node.authUrl.flatMap(URL.init(string:)) {
-                    NeutralButton(title: Copy.DevicesPage.Tailnet.reopen, size: .compact) { NSWorkspace.shared.open(auth) }
-                        .accessibilityIdentifier("devices.tailnet.reopen")
+                    NeutralButton(title: Copy.DevicesPage.Tailnet.reopenButton, size: .compact) {
+                        NSWorkspace.shared.open(auth)
+                    }
+                    .accessibilityIdentifier("devices.tailnet.reopen")
                 }
-                TextButton(title: Copy.DevicesPage.Tailnet.cancel, inline: true) { Task { await act(.off) } }
+                NeutralButton(title: Copy.DevicesPage.Tailnet.cancel, size: .compact) { Task { await act(.off) } }
                     .accessibilityIdentifier("devices.tailnet.cancel")
-            case .https:
+            case .wait:
+                ProgressView().controlSize(.small)
+                NeutralButton(title: Copy.DevicesPage.Tailnet.cancel, size: .compact) { Task { await act(.off) } }
+                    .accessibilityIdentifier("devices.tailnet.cancel")
+            case .signOut:
+                NeutralButton(title: Copy.DevicesPage.Tailnet.signOutButton, size: .compact) { confirmSignOut = true }
+                    .disabled(busy)
+                    .accessibilityIdentifier("devices.tailnet.signOut")
+            }
+        } below: {
+            EmptyView()
+        }
+    }
+
+    /// What the switch is waiting on, under it: HTTPS off for the tailnet (one button), or the first certificate.
+    @ViewBuilder private func serveNote(_ node: TailnetNode) -> some View {
+        switch TailnetText.step(node) {
+        case .https:
+            HStack(spacing: CicadaTheme.spacingSM) {
+                caption(Copy.DevicesPage.Tailnet.httpsNeeded)
+                Spacer(minLength: CicadaTheme.spacingSM)
                 NeutralButton(title: Copy.DevicesPage.Tailnet.openDNS, size: .compact) {
                     NSWorkspace.shared.open(Copy.DevicesPage.Tailnet.dnsURL)
                 }
                 .accessibilityIdentifier("devices.tailnet.dns")
-                TextButton(title: Copy.DevicesPage.Tailnet.turnOff, inline: true) { Task { await act(.off) } }
-            case .ready:
-                TextButton(title: Copy.DevicesPage.Tailnet.turnOff, inline: true, flushLeading: true) {
-                    Task { await act(.off) }
-                }
-                .accessibilityIdentifier("devices.tailnet.off")
-                TextButton(title: Copy.DevicesPage.Tailnet.signOut, inline: true) { confirmSignOut = true }
-                    .accessibilityIdentifier("devices.tailnet.signOut")
-            case .wait:
-                ProgressView().controlSize(.small)
-                TextButton(title: Copy.DevicesPage.Tailnet.cancel, inline: true) { Task { await act(.off) } }
-            case .none:
-                EmptyView()
             }
-            if busy { ProgressView().controlSize(.small) }
+        case .wait where node.state == "running":
+            caption(Copy.DevicesPage.Tailnet.gettingCertificate)
+        default:
+            EmptyView()
         }
+    }
+
+    /// A row in Settings' own shape (`SettingsRow`'s type and spacing), without a search anchor of its own: the card
+    /// is the anchor.
+    private func row<Control: View, Below: View>(_ title: String, detail: String? = nil,
+                                                 @ViewBuilder control: () -> Control,
+                                                 @ViewBuilder below: () -> Below) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(title)
+                        .font(CicadaTheme.font(size: 15, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                    if let detail {
+                        Text(detail)
+                            .font(CicadaTheme.metaFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: CicadaTheme.scaled(16))
+                control()
+            }
+            below()
+        }
+        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row<Control: View>(_ title: String, detail: String? = nil,
+                                    @ViewBuilder control: () -> Control) -> some View {
+        row(title, detail: detail, control: control, below: { EmptyView() })
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(text)
+            .font(CicadaTheme.bodyFont)
+            .foregroundStyle(CicadaTheme.textTertiary)
     }
 
     private func caption(_ text: String) -> some View {
@@ -96,7 +188,6 @@ struct TailnetSection: View {
             .font(CicadaTheme.captionFont)
             .foregroundStyle(CicadaTheme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
     }
 
     private func load() async {
@@ -110,7 +201,9 @@ struct TailnetSection: View {
     private func apply(_ answer: TailnetNode) {
         node = answer
         serving = TailnetText.step(answer) == .ready
+        address = serving ? answer.url : nil
         available = !["missing", "disabled"].contains(answer.state)
+        if !editingHostname { hostname = answer.hostname ?? "" }
         // One click: the sign-in this Connect asked for opens by itself, once.
         if busy || openedAuth != nil, answer.state == "needs_login", let raw = answer.authUrl, raw != openedAuth,
            let url = URL(string: raw), url.scheme == "https" {
@@ -138,16 +231,33 @@ struct TailnetSection: View {
             apply(try await APIClient.shared.tailnet(action))
             if action != .on { openedAuth = nil }
         } catch {
-            problem = ConnectionModelText.detail(error)?.text ?? Copy.DevicesPage.Tailnet.failed
+            problem = TailnetText.failure(action, error)
+        }
+    }
+
+    /// Rex saves the name when the field is left or Return is pressed; nothing changed, nothing sent.
+    private func saveHostname() async {
+        let wanted = TailnetText.cleanHostname(hostname)
+        guard let node, wanted != (node.hostname ?? ""), wanted != savingHostname else { return }
+        savingHostname = wanted
+        busy = true
+        problem = nil
+        defer { busy = false; savingHostname = nil }
+        do {
+            apply(try await APIClient.shared.tailnetHostname(wanted))
+        } catch {
+            hostname = node.hostname ?? ""
+            problem = TailnetText.failure(nil, error)
         }
     }
 }
 
-/// The row's words and its one next step, pure (tested).
+/// The card's words and its one next step, pure (tested).
 enum TailnetText {
     enum Step: Equatable { case connect, signIn, https, ready, wait, none }
+    enum AccountAction: Equatable { case signIn, reopen, wait, signOut }
 
-    /// `missing` and `disabled` draw no row of their own: the Tailscale app's guided step is the page's whole answer.
+    /// `missing` and `disabled` draw no card of their own: the Tailscale app's guided step is the page's whole answer.
     static func shows(_ node: TailnetNode) -> Bool { !["missing", "disabled"].contains(node.state) }
 
     static func step(_ node: TailnetNode) -> Step {
@@ -173,20 +283,48 @@ enum TailnetText {
 
     static func on(_ node: TailnetNode) -> Bool { step(node) == .ready }
 
-    static func lines(_ node: TailnetNode) -> [String] {
+    /// Rex's account row: signed in (with or without serving), signing in, or not signed in.
+    static func account(_ node: TailnetNode) -> (title: String, detail: String, action: AccountAction) {
+        let signedIn = node.login.map { !$0.isEmpty } ?? false
         switch step(node) {
-        case .connect: return [Copy.DevicesPage.Tailnet.intro]
-        case .signIn: return [Copy.DevicesPage.Tailnet.finishSignIn]
-        case .https: return [Copy.DevicesPage.Tailnet.httpsNeeded]
-        case .wait:
-            return [node.state == "running" ? Copy.DevicesPage.Tailnet.gettingCertificate
-                                            : Copy.DevicesPage.Tailnet.preparing]
-        case .ready:
-            var out = [Copy.DevicesPage.Tailnet.reachedAt(node.dnsName ?? host(node.url) ?? "")]
-            if let login = node.login, !login.isEmpty { out.append(Copy.DevicesPage.Tailnet.signedInAs(login)) }
-            return out
-        case .none: return []
+        case .signIn:
+            return (Copy.DevicesPage.Tailnet.signingInTitle, Copy.DevicesPage.Tailnet.finishSignIn, .reopen)
+        case .wait where node.state != "running":
+            return (Copy.DevicesPage.Tailnet.signingInTitle, Copy.DevicesPage.Tailnet.preparing, .wait)
+        default:
+            guard signedIn, let login = node.login else {
+                return (Copy.DevicesPage.Tailnet.title, Copy.DevicesPage.Tailnet.signedOutDetail, .signIn)
+            }
+            return (Copy.DevicesPage.Tailnet.signedInTitle, Copy.DevicesPage.Tailnet.signedInAs(login), .signOut)
         }
+    }
+
+    /// *Control Server*: Tailscale's own, or the host of the one the person named.
+    static func controlName(_ node: TailnetNode) -> String {
+        node.controlUrl.flatMap(URL.init(string:))?.host ?? Copy.DevicesPage.Tailnet.controlDefault
+    }
+
+    /// What the field sends: trimmed, lower case (the backend checks the rest and answers a sentence).
+    static func cleanHostname(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// What went wrong, in two parts: the step (`nil` is the hostname), then the backend's own sentence, else why
+    /// there is none.
+    static func failure(_ action: TailnetAction?, _ error: Error) -> String {
+        let step = switch action {
+        case .on: Copy.DevicesPage.Tailnet.failedOn
+        case .off: Copy.DevicesPage.Tailnet.failedOff
+        case .logout: Copy.DevicesPage.Tailnet.failedSignOut
+        case nil: Copy.DevicesPage.Tailnet.failedHostname
+        }
+        let why: String
+        if let detail = ConnectionModelText.detail(error) {
+            why = detail.text.flatMap { $0.isEmpty ? nil : $0 } ?? Copy.DevicesPage.Tailnet.serverError(detail.code)
+        } else {
+            why = Copy.DevicesPage.Tailnet.noAnswer
+        }
+        return "\(step) \(why)"
     }
 
     /// Quick while something is about to change (a sign-in, a certificate), slow once it settled.
@@ -196,6 +334,4 @@ enum TailnetText {
         default: 30
         }
     }
-
-    private static func host(_ raw: String?) -> String? { raw.flatMap(URL.init(string:))?.host }
 }

@@ -149,6 +149,8 @@ struct DevicesSettingsView: View {
     @State private var tailnetServing = false
     @State private var tailnetAvailable = true
     @State private var showAppStep = false
+    @State private var tailnetAddress: String?
+    @State private var copiedAddress = false
     @State private var relayModel = RelayModel()
 
     var body: some View {
@@ -196,15 +198,27 @@ struct DevicesSettingsView: View {
                     .padding(CicadaTheme.spacingMD)
                 }
                 if model.canManage {
-                    // Ruling 51g: Cicada's own Tailscale connection first, right above the button it makes work.
+                    if LocalNetworkStep.rowShown() {
+                        // A skipped or refused first-share step: the same row, so the answer can still be given.
+                        SettingsDivider()
+                        PermissionList(permissions: [.localNetwork], place: .settings)
+                    }
+                    // Owner 2026-12-05 (Rex's Remote Address): where the person's devices reach this Mac, copied in one
+                    // click, beside the Pair button (the bookworm QR).
                     SettingsDivider()
-                    TailnetSection(serving: $tailnetServing, available: $tailnetAvailable)
-                    // 2026-10-29: the person's own Tailscale app, the fallback: shown when this install has no node of
-                    // its own, else one click away.
-                    if !tailnetAvailable || showAppStep {
+                    remoteAddressRow
+                }
+            }
+            .settingsRow(.devicesList)
+            if model.canManage {
+                // Ruling 51g: Cicada's own Tailscale connection, the card after Rex's. The person's own Tailscale app is
+                // the fallback: its own card when this install has no node, else one click away inside this one.
+                TailnetSection(serving: $tailnetServing, available: $tailnetAvailable, address: $tailnetAddress) {
+                    if showAppStep {
                         SettingsDivider()
                         DeviceReachSection()
                     } else if !tailnetServing {
+                        SettingsDivider()
                         HStack {
                             TextButton(title: Copy.DevicesPage.Tailnet.useApp, inline: true, flushLeading: true) {
                                 showAppStep = true
@@ -212,23 +226,13 @@ struct DevicesSettingsView: View {
                             .accessibilityIdentifier("devices.tailnet.useApp")
                             Spacer()
                         }
-                        .padding(.horizontal, CicadaTheme.spacingMD)
-                        .padding(.bottom, CicadaTheme.spacingSM)
+                        .padding(CicadaTheme.spacingMD)
                     }
-                    if LocalNetworkStep.rowShown() {
-                        // A skipped or refused first-share step: the same row, so the answer can still be given.
-                        SettingsDivider()
-                        PermissionList(permissions: [.localNetwork], place: .settings)
-                    }
-                    SettingsDivider()
-                    HStack {
-                        Spacer()
-                        NeutralButton(title: Copy.DevicesPage.pair, systemImage: "qrcode", size: .compact) { pairing = true }
-                    }
-                    .padding(CicadaTheme.spacingMD)
+                }
+                if !tailnetAvailable {
+                    SettingsGroupCard(header: Copy.DevicesPage.Tailnet.title) { DeviceReachSection() }
                 }
             }
-            .settingsRow(.devicesList)
             SettingsGroupCard {
                 MemoryHomeSetting()
                 if let line = model.connectionLine {
@@ -305,6 +309,40 @@ struct DevicesSettingsView: View {
             }
             Self.lastRows = rows
         }
+    }
+
+    /// Rex's Remote Address row: the node's HTTPS address (or why there is none yet), Copy, and Pair.
+    private var remoteAddressRow: some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(Copy.DevicesPage.Tailnet.addressTitle)
+                    .font(CicadaTheme.rowFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                Text(tailnetAddress ?? Copy.DevicesPage.Tailnet.addressNone)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if let address = tailnetAddress {
+                IconButton(systemName: copiedAddress ? "checkmark" : "doc.on.doc",
+                           help: Copy.DevicesPage.Tailnet.copyAddress) {
+                    AppPasteboard.board.clearContents()
+                    AppPasteboard.board.setString(address, forType: .string)
+                    copiedAddress = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copiedAddress = false }
+                }
+                .accessibilityIdentifier("devices.address.copy")
+            }
+            NeutralButton(title: Copy.DevicesPage.Tailnet.pairButton, systemImage: "qrcode", size: .compact) {
+                pairing = true
+            }
+            .help(Copy.DevicesPage.Tailnet.pairHelp)
+            .accessibilityIdentifier("devices.pair")
+        }
+        .padding(CicadaTheme.spacingMD)
     }
 
     /// The Edit sheet's Save: the row changes now and the server is told behind it; a refusal puts the row back and

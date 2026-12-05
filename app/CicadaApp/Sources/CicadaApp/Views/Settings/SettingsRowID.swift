@@ -34,6 +34,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     // Devices (G181 phase 3): the server this app uses (in Where your memory lives), and the person's devices
     static let devicesConnection = SettingsRowID("devicesConnection")
     static let devicesList = SettingsRowID("devicesList")
+    // Devices → Tailscale (ruling 51g, the card after Rex's, owner 2026-12-05)
+    static let tailscale = SettingsRowID("tailscale")
     // Devices → One memory on your computers (G132 phase 1): share this memory, keep a full copy here
     static let memoryShare = SettingsRowID("memoryShare")
     static let memoryCopy = SettingsRowID("memoryCopy")

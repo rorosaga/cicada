@@ -655,6 +655,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /devices/reach/serve": (OUTSIDE, None),
     "POST /devices/tailnet/on": (OUTSIDE, None),   # ruling 51g: the node's switch and sign-in, in $CICADA_HOME/tailnet
     "POST /devices/tailnet/off": (OUTSIDE, None),
+    "PUT /devices/tailnet/hostname": (OUTSIDE, None),   # 2026-12-05: the preferred name, in $CICADA_HOME/tailnet
     "POST /devices/tailnet/logout": (OUTSIDE, None),   # 2026-10-29: the person's click runs one tailnet serve, no bank
     "POST /remote/funnel": (OUTSIDE, None),         # ruling 59: the person's click runs one funnel of the connector, no bank
     "POST /devices": (OUTSIDE, None),

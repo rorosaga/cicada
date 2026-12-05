@@ -29,9 +29,34 @@ final class TailnetSectionTests: XCTestCase {
                                url: "https://cicada-mac.example.ts.net", https: "available", login: "person@example.com")
         XCTAssertEqual(TailnetText.word(node), Copy.Status.connected)
         XCTAssertTrue(TailnetText.on(node))
-        XCTAssertEqual(TailnetText.lines(node), ["Your devices reach this Mac at cicada-mac.example.ts.net.",
-                                                 "Signed in as person@example.com"])
         XCTAssertEqual(TailnetText.pollSeconds(node), 30)
+        let account = TailnetText.account(node)
+        XCTAssertEqual(account.title, "Signed in to Tailscale")
+        XCTAssertEqual(account.detail, "Signed in as person@example.com")
+        XCTAssertEqual(account.action, .signOut)
+    }
+
+    /// Owner 2026-12-05, Rex's account row: still signed in while serving is off; signing in; never signed in.
+    func testTheAccountRowFollowsRex() {
+        XCTAssertEqual(TailnetText.account(TailnetNode(state: "off", login: "person@example.com")).action, .signOut)
+        XCTAssertEqual(TailnetText.account(TailnetNode(state: "off")).action, .signIn)
+        XCTAssertEqual(TailnetText.account(TailnetNode(state: "needs_login", on: true,
+                                                       authUrl: "https://login.example.invalid/a/1")).action, .reopen)
+        XCTAssertEqual(TailnetText.account(TailnetNode(state: "starting", on: true)).action, .wait)
+        XCTAssertEqual(TailnetText.controlName(TailnetNode()), "Tailscale")
+        XCTAssertEqual(TailnetText.controlName(TailnetNode(controlUrl: "https://hs.example.com")), "hs.example.com")
+        XCTAssertEqual(TailnetText.cleanHostname("  Studio-Mac \n"), "studio-mac")
+    }
+
+    /// Owner 2026-12-05: a failure says which step failed and why, never only "Try again".
+    func testAFailureSaysWhatWentWrong() {
+        let refused = APIError.httpError(400, #"{"detail": "Use letters, numbers and hyphens, up to 63."}"#)
+        XCTAssertEqual(TailnetText.failure(nil, refused),
+                       "Couldn't change the hostname. Use letters, numbers and hyphens, up to 63.")
+        XCTAssertEqual(TailnetText.failure(.logout, APIError.httpError(500, "Internal Server Error")),
+                       "Couldn't sign this Mac out of Tailscale. Cicada on this Mac hit an error (500).")
+        XCTAssertEqual(TailnetText.failure(.on, URLError(.timedOut)),
+                       "Couldn't start Cicada's Tailscale connection. Cicada on this Mac did not answer.")
     }
 
     func testWaitingAsksAgainQuickly() {
@@ -51,7 +76,9 @@ final class TailnetSectionTests: XCTestCase {
     }
 
     func testTheWordsHaveNoEmDash() {
-        let words = [Copy.DevicesPage.Tailnet.intro, Copy.DevicesPage.Tailnet.finishSignIn,
+        let words = [Copy.DevicesPage.Tailnet.signedOutDetail, Copy.DevicesPage.Tailnet.finishSignIn,
+                     Copy.DevicesPage.Tailnet.serveDetail, Copy.DevicesPage.Tailnet.limitDetail(nil),
+                     Copy.DevicesPage.Tailnet.hostnameDetail, Copy.DevicesPage.Tailnet.addressNone,
                      Copy.DevicesPage.Tailnet.httpsNeeded, Copy.DevicesPage.Tailnet.signOutMessage,
                      Copy.DevicesPage.Tailnet.gettingCertificate, Copy.DevicesPage.Tailnet.missing,
                      Copy.DevicesPage.pairScan]
