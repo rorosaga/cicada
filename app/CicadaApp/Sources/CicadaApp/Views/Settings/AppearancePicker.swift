@@ -75,7 +75,7 @@ private struct AppearanceTile: View {
                             if selected {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(CicadaTheme.font(size: 16, weight: .semibold))
-                                    .foregroundStyle(Color.white, CicadaTheme.accent)
+                                    .foregroundStyle(CicadaTheme.onAccent, CicadaTheme.accent)
                                     .padding(CicadaTheme.scaled(6))
                                     .accessibilityHidden(true)
                             }
@@ -123,7 +123,7 @@ struct AppearanceMiniature: View {
         }
     }
 
-    private struct Pane: View {
+    struct Pane: View {
         let palette: AppearancePalette
         let k: CGFloat
 
@@ -172,5 +172,88 @@ struct AppearanceMiniature: View {
             .frame(width: AppearanceMiniature.width * k, height: AppearanceMiniature.height * k)
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// Settings → General → Theme (G261, DR-83; owner 2026-12-05). Like Rex, one theme for dark and one for light: two
+/// captioned groups of tiles, each tile the same miniature as Appearance's, painted from that theme's own tokens. The
+/// chosen tile wears the accent ring and the check, as Appearance's does (DR-5, DR-42). A choice cross-fades on a
+/// pointer and lands in one frame from the keyboard (`AppearanceMotion`, DR-60); the appearance it is not showing
+/// keeps the choice for when it does, and the Appearance tiles above preview it.
+struct ThemePicker: View {
+    /// Read through the shared store, so a choice made here, or the Mac flipping, repaints the rings at once.
+    private var store: ThemeStore { ThemeStore.shared }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: CicadaTheme.scaled(20)) {
+            group(.dark, caption: Copy.appearanceDark)
+            group(.light, caption: Copy.appearanceLight)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Copy.theme)
+    }
+
+    private func group(_ appearance: AppColorScheme, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+            Text(caption)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textTertiary)
+            HStack(spacing: CicadaTheme.scaled(10)) {
+                ForEach(ThemeCatalog.themes(for: appearance)) { theme in
+                    ThemeTile(theme: theme, caption: caption,
+                              selected: store.palette(for: appearance).id == theme.id) {
+                        withAnimation(AppearanceMotion.current()) { store.choose(theme) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ThemeTile: View {
+    let theme: CicadaPalette
+    let caption: String
+    let selected: Bool
+    let choose: () -> Void
+
+    /// Smaller than Appearance's tiles: four sit in the row where three of those do.
+    static let scale: CGFloat = 0.9
+
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: choose) {
+            VStack(spacing: CicadaTheme.scaled(6)) {
+                AppearanceMiniature.Pane(palette: AppearancePalette(theme), k: Self.scale)
+                    .frame(width: AppearanceMiniature.width * Self.scale, height: AppearanceMiniature.height * Self.scale)
+                    .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+                    .overlay {
+                        CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+                            .strokeBorder(selected ? CicadaTheme.accent : CicadaTheme.ring(hovering ? .strong : .resting),
+                                          lineWidth: selected ? 2 : 1)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(CicadaTheme.font(size: 14, weight: .semibold))
+                                .foregroundStyle(CicadaTheme.onAccent, CicadaTheme.accent)
+                                .padding(CicadaTheme.scaled(5))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                Text(theme.name)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(selected || hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .onHover { hovering = $0 }
+        .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
+        .help(theme.help)
+        .accessibilityLabel("\(theme.name), \(caption)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

@@ -100,7 +100,7 @@ enum AgentSetupCatalog {
                 id: "claude-code",
                 name: "Claude Code",
                 monogram: "CC",
-                brand: Color(hex: 0xD97757),
+                brand: BrandHue.claudeCode,
                 blurb: "Anthropic's terminal agent, Cicada's primary deployment target. One command, available in every project.",
                 steps: [
                     .init(
@@ -117,7 +117,7 @@ enum AgentSetupCatalog {
                 id: "cursor",
                 name: "Cursor",
                 monogram: "Cu",
-                brand: Color(hex: 0x5C6AC4),
+                brand: BrandHue.cursor,
                 blurb: "The AI code editor. Use the one-click install, or merge the JSON into your global config.",
                 steps: [
                     .init(
@@ -132,7 +132,7 @@ enum AgentSetupCatalog {
                 id: "openclaw",
                 name: "OpenClaw",
                 monogram: "OC",
-                brand: Color(hex: 0xE0623D),
+                brand: BrandHue.openclaw,
                 blurb: "The open-source personal agent. Native MCP support with hot-reload, no restart needed.",
                 steps: [
                     .init(
@@ -146,7 +146,7 @@ enum AgentSetupCatalog {
                 id: "codex",
                 name: "OpenAI Codex",
                 monogram: "OA",
-                brand: Color(hex: 0x10A37F),
+                brand: BrandHue.codex,
                 blurb: "OpenAI's terminal coding agent. Registers via the codex CLI or config.toml.",
                 steps: [
                     .init(
@@ -169,7 +169,7 @@ enum AgentSetupCatalog {
                 id: "claude-desktop",
                 name: "Claude Desktop",
                 monogram: "C",
-                brand: Color(hex: 0xC96442),
+                brand: BrandHue.claudeDesktop,
                 blurb: "The Claude macOS app, covers everyday chat, not just coding.",
                 steps: [
                     .init(
@@ -183,7 +183,7 @@ enum AgentSetupCatalog {
                 id: "hermes",
                 name: "Hermes (Nous)",
                 monogram: "H",
-                brand: Color(hex: 0xB8A88F),
+                brand: BrandHue.hermes,
                 blurb: "Nous Research's agent. Native MCP via YAML config with in-session reload.",
                 steps: [
                     .init(
@@ -229,7 +229,7 @@ enum AgentSetupCatalog {
                 id: "gemini-cli",
                 name: "Gemini CLI",
                 monogram: "G",
-                brand: Color(hex: 0x4796E3),
+                brand: BrandHue.geminiCLI,
                 blurb: "Google's terminal agent. One command with user scope makes it global.",
                 steps: [
                     .init(

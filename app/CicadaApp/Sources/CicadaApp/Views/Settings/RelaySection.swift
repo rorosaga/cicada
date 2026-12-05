@@ -154,7 +154,7 @@ struct RelayPairSheet: View {
                     PairingQRImage(payload: created.qr.json)
                         .frame(width: CicadaTheme.scaled(168), height: CicadaTheme.scaled(168))
                         .padding(CicadaTheme.spacingSM)
-                        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(Color.white))
+                        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.qrGround))
                         .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
                         .opacity(model.session?.state == "waiting" ? 1 : 0.3)
                         .accessibilityLabel(Copy.Relay.pairTitle)

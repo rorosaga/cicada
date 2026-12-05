@@ -10,7 +10,7 @@ final class SettingsPanelTests: XCTestCase {
     func testThePanelSitsOverTheDimmedAppNotASolidField() throws {
         XCTAssertGreaterThanOrEqual(SettingsPanelLayout.backdropDim, 0.9, "dark enough that page text cannot be read")
         let panel = try source("Views/Settings/SettingsPanel.swift")
-        XCTAssertTrue(panel.contains("Color.black.opacity(SettingsPanelLayout.backdropDim)"))
+        XCTAssertTrue(panel.contains("CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)"))
         XCTAssertFalse(panel.contains("settingsBackdrop"))
     }
 

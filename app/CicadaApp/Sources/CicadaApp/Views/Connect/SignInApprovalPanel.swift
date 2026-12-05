@@ -162,7 +162,7 @@ struct SignInApprovalPanel: View {
             Button("Approve") { Task { await approve() } }
                 .buttonStyle(.plain)
                 .font(CicadaTheme.font(size: 13, weight: .semibold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(CicadaTheme.onAccent)
                 .padding(.horizontal, CicadaTheme.spacingMD)
                 .frame(height: CicadaTheme.scaled(28))
                 .background(Capsule().fill(CicadaTheme.accent.opacity(disabled ? 0.4 : 1)))
@@ -199,7 +199,7 @@ struct SignInApprovalPanel: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(CicadaTheme.font(size: 18, weight: .semibold))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.white, CicadaTheme.success)
+                    .foregroundStyle(CicadaTheme.onFill, CicadaTheme.success)
                     .background(Circle().fill(ink.surface).padding(CicadaTheme.scaled(1)))
                     .offset(x: CicadaTheme.scaled(16), y: CicadaTheme.scaled(14))
                     .scaleEffect(checkShown ? 1 : 0.3)
@@ -319,7 +319,7 @@ struct SignInApprovalInk {
     var focusRing: Color { style == .notch ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.focusRing }
     var chipOn: Color { style == .notch ? CicadaTheme.Notch.chipSelected : CicadaTheme.bgSelected }
     var chipOnRing: Color { style == .notch ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.textTertiary }
-    var field: Color { style == .notch ? Color.white.opacity(0.08) : CicadaTheme.surfaceElevated }
+    var field: Color { style == .notch ? CicadaTheme.Notch.field : CicadaTheme.surfaceElevated }
     var surface: Color { style == .notch ? CicadaTheme.Notch.surface : CicadaTheme.surface }
 }
 

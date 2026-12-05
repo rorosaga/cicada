@@ -73,4 +73,23 @@ sandbox.setTheme("light");
 sandbox.setTheme("dark");
 assert.strictEqual(sim.alpha(), alphaBefore, "a theme change must never reheat the simulation");
 
+// G261 (DR-83): a theme sends its own colours with the mode. Known keys with CSS
+// colours are taken over the mode's table; unknown keys and non-colours are dropped.
+sandbox.setTheme("dark", { label: "#F1F6FB", edge: "#2D3439", bogus: "#000000", plate: "url(x)" });
+assert.strictEqual(get("PALETTE").label, "#F1F6FB");
+assert.strictEqual(get("PALETTE").edge, "#2D3439");
+assert.strictEqual(get("PALETTE").plate, palettes.dark.plate, "a non-colour value is dropped");
+assert.strictEqual(get("PALETTE").bogus, undefined, "an unknown key is dropped");
+assert.strictEqual(get("contextColor(null)"), "#2D3439", "a contextless edge takes the theme's edge");
+assert.strictEqual(palettes.dark.label, "#F5F5F6", "the overrides never write into the default table");
+// Back to the bare mode: the default table itself, not a copy.
+sandbox.setTheme("dark");
+assert.strictEqual(get("PALETTE"), palettes.dark);
+// Every key of the mode survives an override (no undefined fillStyle).
+sandbox.setTheme("light", { label: "#19130B" });
+for (const k of keys) assert.ok(typeof get("PALETTE")[k] === "string", `light override lost ${k}`);
+const alphaTheme = sim.alpha();
+sandbox.setTheme("dark", { label: "#F1F6FB" });
+assert.strictEqual(sim.alpha(), alphaTheme, "a theme change must never reheat the simulation");
+
 console.log("All graph theme checks passed.");

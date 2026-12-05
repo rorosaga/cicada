@@ -195,6 +195,10 @@ struct CicadaApp: App {
     // doesn't pick up from SwiftUI state automatically — see
     // `syncWindowChrome` below.
     @AppStorage("cicada.colorScheme") private var colorSchemeRaw: String = AppearancePreference.defaultChoice.rawValue
+    /// G261 (DR-83) — the themes chosen for dark and light. `ThemeStore.choose` writes them; these exist so a choice
+    /// also reaches the AppKit chrome, which SwiftUI does not repaint (`syncWindowChrome`).
+    @AppStorage(ThemeStore.darkThemeKey) private var darkThemeRaw: String = ThemeCatalog.defaultDarkID
+    @AppStorage(ThemeStore.lightThemeKey) private var lightThemeRaw: String = ThemeCatalog.defaultLightID
     /// Round-4 decision 6 (R-HO16) — Settings → General → Show in menu bar, per viewer, on by default.
     @AppStorage(MenuBarPreference.defaultsKey) private var menuBarVisible = true
     @AppStorage(MascotPreference.defaultsKey) private var mascotRaw = MascotRegistry.bookworm.id
@@ -371,6 +375,10 @@ struct CicadaApp: App {
         .handlesExternalEvents(preferring: Set(["*"]), allowing: Set(["*"]))
         .preferredColorScheme(appColorScheme == .light ? .light : .dark)
         .onChange(of: colorSchemeRaw) { _, _ in applyAppearance() }
+        .onChange(of: darkThemeRaw) { _, _ in applyAppearance() }
+        .onChange(of: lightThemeRaw) { _, _ in applyAppearance() }
+        // G261 — the graph's web view re-runs on an environment change, not on an observed read (GraphView).
+        .environment(\.cicadaThemeID, ThemeStore.shared.palette(for: appColorScheme).id)
         .onChange(of: menuBarVisible) { _, visible in menuBarManager.setVisible(visible) }
         .onChange(of: mascotRaw) { _, _ in menuBarManager.mascotChanged() }
         .onReceive(DistributedNotificationCenter.default()

@@ -69,7 +69,7 @@ enum SettingsIndex {
     /// holds the entries to the pages — a task that adds a row adds it here
     /// in the same commit (R-O1).
     static let staticIDs: [SettingsRowID] = [
-        .appearance, .textSize, .openAtLogin, .showInMenuBar, .notchPanels, .connectSuggest, .backgroundService,
+        .appearance, .theme, .textSize, .openAtLogin, .showInMenuBar, .notchPanels, .connectSuggest, .backgroundService,
         .runSetup, .guidedTour, .demoMemory, .appVersion, .autoUpdate, .reportProblem,
         .ownerName, .ownerPhoto, .ownerEmail, .ownerProfiles, .ownerHandle, .ownerPage,
         .engineChoice, .plansAndKeys, .sleepUsePlan, .engineOverage, .engineAutoClaude,
@@ -106,7 +106,8 @@ enum SettingsIndex {
         SettingsEntry(.sceneryWeather, .sleep, Copy.Scenery.weather, keywords: ["scenery", "sunny", "cloudy", "windy", "rainy", "curtains"], anchor: .scenerySource),
         SettingsEntry(.sceneryPreview, .sleep, Copy.Scenery.preview, keywords: ["scenery", "study room"]),
         // General
-        SettingsEntry(.appearance, .general, Copy.appearance, keywords: ["dark", "light", "theme", "mode", "system", "night"]),
+        SettingsEntry(.appearance, .general, Copy.appearance, keywords: ["dark", "light", "mode", "system", "night"]),
+        SettingsEntry(.theme, .general, Copy.theme, keywords: ["theme", "colour", "color", "palette", "graphite", "harbor", "linen", "rex"]),
         SettingsEntry(.textSize, .general, Copy.textSize, keywords: ["zoom", "font", "bigger", "smaller", "larger", "scale"]),
         SettingsEntry(.openAtLogin, .general, Copy.openAtLogin, keywords: ["login", "startup", "start", "launch", "boot"]),
         SettingsEntry(.showInMenuBar, .general, Copy.showInMenuBar, keywords: ["menu bar", "status", "bookworm", "icon", "tray", "hide"]),

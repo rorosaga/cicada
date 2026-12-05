@@ -72,6 +72,14 @@ struct SettingsGeneralView: View {
                         .padding(.top, CicadaTheme.scaled(2))
                 }
                 SettingsDivider()
+                // G261 (DR-83) — one theme for dark and one for light, Rex's way; Appearance above says which shows.
+                SettingsRow(.theme, title: Copy.theme) {
+                    EmptyView()
+                } below: {
+                    ThemePicker()
+                        .padding(.top, CicadaTheme.scaled(2))
+                }
+                SettingsDivider()
                 SettingsRow(.textSize, title: Copy.textSize) {
                     // Round 4 (ROR-118): the readout ends on the card's trailing edge, like every switch below it;
                     // "Actual size" (only while the size is not 100%) sits in the free space to the slider's left,

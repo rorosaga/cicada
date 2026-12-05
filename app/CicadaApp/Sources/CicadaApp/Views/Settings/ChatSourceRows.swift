@@ -409,7 +409,7 @@ enum TelegramQRCode {
         guard let code = filter.outputImage else { return nil }
         // The four-module quiet zone the QR spec asks for, in the code's own light ground — so the sheet's dark
         // ground never touches the modules and a scanner finds the edge in either appearance.
-        let ground = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: code.extent.insetBy(dx: -4, dy: -4))
+        let ground = CIImage(color: CicadaTheme.qrGroundCI).cropped(to: code.extent.insetBy(dx: -4, dy: -4))
         let scaled = code.composited(over: ground).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let output = scaled.transformed(by: CGAffineTransform(translationX: -scaled.extent.minX, y: -scaled.extent.minY))
         let rep = NSCIImageRep(ciImage: output)

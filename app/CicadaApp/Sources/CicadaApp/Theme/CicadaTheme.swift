@@ -52,6 +52,34 @@ final class ThemeStore {
     static let scaleStep = 0.1
 
     var uiScale: Double
+
+    /// G261 (DR-83) — the theme chosen for each appearance, by id, persisted under these keys. Like Rex: one theme for
+    /// dark and one for light, and `mode` says which is showing.
+    static let darkThemeKey = "cicada.theme.dark"
+    static let lightThemeKey = "cicada.theme.light"
+    var darkThemeID: String
+    var lightThemeID: String
+
+    /// The palette every neutral token reads: the showing appearance's chosen theme. Reading it subscribes the reader
+    /// to `mode` and to that appearance's theme id, so a choice in Settings repaints like a mode flip does.
+    var palette: CicadaPalette { palette(for: mode) }
+
+    func palette(for appearance: AppColorScheme) -> CicadaPalette {
+        ThemeCatalog.palette(id: appearance == .dark ? darkThemeID : lightThemeID, for: appearance)
+    }
+
+    /// Settings' choice. Writes only on a real change (see `refreshSystemAppearance`), and persists the id.
+    func choose(_ theme: CicadaPalette) {
+        switch theme.appearance {
+        case .dark:
+            if darkThemeID != theme.id { darkThemeID = theme.id }
+            defaults.set(theme.id, forKey: Self.darkThemeKey)
+        case .light:
+            if lightThemeID != theme.id { lightThemeID = theme.id }
+            defaults.set(theme.id, forKey: Self.lightThemeKey)
+        }
+    }
+
     /// Owner 2026-11-06 — counts every zoom the person made (a key, the menu, the palette, the Settings slider), so the
     /// percentage pill shows one even at the limit, where the scale itself does not move. Never persisted.
     var zoomPulse = 0
@@ -67,6 +95,9 @@ final class ThemeStore {
         let dark = systemIsDark ?? AppearancePreference.systemIsDark(defaults)
         self.systemIsDark = dark
         mode = AppearancePreference.stored(defaults.string(forKey: Self.defaultsKey)).resolved(systemIsDark: dark)
+        // An unknown id reads as the default (ThemeCatalog.palette), so it is kept as written, not rewritten here.
+        darkThemeID = defaults.string(forKey: Self.darkThemeKey) ?? ThemeCatalog.defaultDarkID
+        lightThemeID = defaults.string(forKey: Self.lightThemeKey) ?? ThemeCatalog.defaultLightID
 
         // `defaults.double(forKey:)` returns exactly 0 both when the key is
         // absent (fresh install) and when it holds a non-numeric value (a
@@ -136,40 +167,44 @@ enum CicadaTheme {
         }
     }
 
+    /// G261 (DR-83) — the showing theme. Every neutral below reads it; the defaults are `Dark` and `Light` token for
+    /// token (`CicadaPalette.graphiteDark` / `.graphiteLight`), so a person who never picks a theme sees no change.
+    static var palette: CicadaPalette { ThemeStore.shared.palette }
+
     // MARK: - Graphite neutrals (Direction D — DESIGN_RULES §3.1, DR-1, DR-72)
     // One base and small lightness steps from it, chroma ≤ 4 (ThemeTokenTests measures each in
     // CIE Lab). Hue is spent on data, never on chrome (P-c); the Meadow neutrals retired as a
     // base (DR-13). The pre-D names below are ALIASES, so the hundreds of call sites that read
     // `background` / `surface` / `surfaceHover` follow without being touched (R-DS2).
-    static var bgRail: Color { mode == .dark ? Dark.bgRail : Light.bgRail }
-    static var bgBase: Color { mode == .dark ? Dark.bgBase : Light.bgBase }
-    static var bgPane: Color { mode == .dark ? Dark.bgPane : Light.bgPane }
-    static var bgHover: Color { mode == .dark ? Dark.bgHover : Light.bgHover }
-    static var bgFocus: Color { mode == .dark ? Dark.bgFocus : Light.bgFocus }
+    static var bgRail: Color { palette.bgRail }
+    static var bgBase: Color { palette.bgBase }
+    static var bgPane: Color { palette.bgPane }
+    static var bgHover: Color { palette.bgHover }
+    static var bgFocus: Color { palette.bgFocus }
     /// Round 2 (ROR-118): the Settings cards sit one step above `bgFocus` in the dark ladder (`bgOption`), so a card reads
     /// against the panel's `bgBase` instead of dissolving into it; light keeps `bgFocus` (white on the off-white page).
-    static var settingsCardFill: Color { mode == .dark ? Dark.bgButton : Light.bgFocus }
+    static var settingsCardFill: Color { mode == .dark ? palette.bgButton : palette.bgFocus }
     /// Round 4 (ROR-118): the panel's own fill, a step above the app's page in dark so its edge reads against the flat
     /// backdrop (light keeps `bgBase`); the cards above it are one step higher again.
-    static var settingsPanelFill: Color { mode == .dark ? Dark.bgFocus : Light.bgBase }
+    static var settingsPanelFill: Color { mode == .dark ? palette.bgFocus : palette.bgBase }
     /// The plain disc of anyone with no photo (owner 2026-11-05). `bgFocus` is the card a picture sits on, so it vanished
     /// there; this stands off every surface in both modes, and `textSecondary` clears 4.5:1 on it.
-    static var pictureFill: Color { mode == .dark ? Dark.pictureFill : Light.pictureFill }
-    static var bgOption: Color { mode == .dark ? Dark.bgOption : Light.bgOption }
-    static var bgButton: Color { mode == .dark ? Dark.bgButton : Light.bgButton }
-    static var bgButtonHover: Color { mode == .dark ? Dark.bgButtonHover : Light.bgButtonHover }
-    static var bgSelected: Color { mode == .dark ? Dark.bgSelected : Light.bgSelected }
-    static var bgMenu: Color { mode == .dark ? Dark.bgMenu : Light.bgMenu }
-    static var bgKey: Color { mode == .dark ? Dark.bgKey : Light.bgKey }
+    static var pictureFill: Color { palette.pictureFill }
+    static var bgOption: Color { palette.bgOption }
+    static var bgButton: Color { palette.bgButton }
+    static var bgButtonHover: Color { palette.bgButtonHover }
+    static var bgSelected: Color { palette.bgSelected }
+    static var bgMenu: Color { palette.bgMenu }
+    static var bgKey: Color { palette.bgKey }
     /// The keycap's glyph (DR-49) — text on `bgKey`, 5.4:1 / 5.6:1.
-    static var keyGlyph: Color { mode == .dark ? Dark.keyGlyph : Light.keyGlyph }
+    static var keyGlyph: Color { palette.keyGlyph }
     /// The rail's pending numeral (DR-22, DR-51) and the Projects band's unfilled track (§3.8).
-    static var bgBadge: Color { mode == .dark ? Dark.bgBadge : Light.bgBadge }
+    static var bgBadge: Color { palette.bgBadge }
     /// A hovered rail cell (R-DS13). Light cannot use `bgHover`: it IS `bgRail` (#EFEFEC), so
     /// the hover would not show; `bgButtonHover`'s light step (#E3E3E0) is the mock's value.
-    static var bgRailHover: Color { mode == .dark ? Dark.bgHover : Light.bgButtonHover }
+    static var bgRailHover: Color { mode == .dark ? palette.bgHover : palette.bgButtonHover }
     /// DR-23 — the command bar: `bgHover` in dark, `bgMenu` (with its ring) in light.
-    static var commandBarFill: Color { mode == .dark ? Dark.bgHover : Light.bgMenu }
+    static var commandBarFill: Color { mode == .dark ? palette.bgHover : palette.bgMenu }
 
     // MARK: - Background & Surface (the pre-D names — aliases, R-DS2)
     static var background: Color { bgBase }
@@ -179,20 +214,20 @@ enum CicadaTheme {
     static var surfaceElevated: Color { bgFocus }
     /// The opaque twin of the resting ring (white 7 % / black 8 % over `bgBase`) — for AppKit
     /// and graph.js, which need an opaque colour. New code draws the ring (`ringed`), never this.
-    static var border: Color { mode == .dark ? Dark.border : Light.border }
+    static var border: Color { palette.border }
     /// The opaque twin of the input border (white 14 % / black 16 % over `bgBase`); graph.js's
     /// edges (R-DS2).
-    static var borderLight: Color { mode == .dark ? Dark.borderLight : Light.borderLight }
+    static var borderLight: Color { palette.borderLight }
 
     // MARK: - Text (DR-2: four steps plus one fill variant)
-    static var textPrimary: Color { mode == .dark ? Dark.textPrimary : Light.textPrimary }
-    static var textSecondary: Color { mode == .dark ? Dark.textSecondary : Light.textSecondary }
-    static var textTertiary: Color { mode == .dark ? Dark.textTertiary : Light.textTertiary }
+    static var textPrimary: Color { palette.textPrimary }
+    static var textSecondary: Color { palette.textSecondary }
+    static var textTertiary: Color { palette.textTertiary }
     /// Tertiary text ON a selected or hovered fill: light `textTertiary` is 4.06:1 on
     /// `bgSelected`, under the 4.5:1 bar (DR-2). Dark's tertiary already clears it.
-    static var textTertiaryOnFill: Color { mode == .dark ? Dark.textTertiary : Light.textTertiaryOnFill }
+    static var textTertiaryOnFill: Color { palette.textTertiaryOnFill }
     /// Disabled states only (DR-3) — never the only cue, never text a reader needs.
-    static var textQuaternary: Color { mode == .dark ? Dark.textQuaternary : Light.textQuaternary }
+    static var textQuaternary: Color { palette.textQuaternary }
 
     // MARK: - The notch surface (G191, ruling of 2026-10-14 in DESIGN_RULES §9)
     /// The ask-why panel is the notch growing, so it is the notch's black in both appearances, and every colour on it
@@ -207,6 +242,8 @@ enum CicadaTheme {
         static let chipRing = Dark.borderLight
         static let chipSelected = Dark.bgSelected
         static let chipSelectedRing = Dark.textSecondary
+        /// A field on the notch (the sign-in approval's): white 8 % over its black.
+        static let field = Color.white.opacity(0.08)
     }
 
     // MARK: - Accent (DR-4 … DR-6)
@@ -256,7 +293,7 @@ enum CicadaTheme {
     /// near-black plate in light mode. Direction D: the base itself, untinted
     /// (the Meadow plate carried a green cast DR-1 retires) — a snippet sits on
     /// a focus card, so `bgBase` is already the step below it in both modes.
-    static var codeBackground: Color { mode == .dark ? Dark.codeBackground : Light.codeBackground }
+    static var codeBackground: Color { palette.bgBase }
 
     // MARK: - Text on a fill
     /// Ink ON an accent fill: white in both modes (R-DS5) — the native prominent label. 3.6:1 /
@@ -354,14 +391,14 @@ enum CicadaTheme {
     /// gets a theme colour (R-M10). Takes the mode explicitly because
     /// `syncWindowChrome` runs for the mode being switched TO.
     static func windowBackground(for mode: AppColorScheme) -> NSColor {
-        NSColor(mode == .dark ? Dark.bgBase : Light.bgBase)
+        NSColor(ThemeStore.shared.palette(for: mode).bgBase)
     }
 
     /// The AppKit window colour, which is what the transparent titlebar band shows: the rail's surface, so band and rail
     /// read as one frame around the page panel (owner 2026-10-07). `windowBackground` stays `bgBase` — `AccentInk`
     /// measures the accent against the page, not the band.
     static func titlebarBackground(for mode: AppColorScheme) -> NSColor {
-        NSColor(mode == .dark ? Dark.bgRail : Light.bgRail)
+        NSColor(ThemeStore.shared.palette(for: mode).bgRail)
     }
 
     /// Timeline dot hue per commit change type (entity History tab). Replaces
@@ -610,10 +647,10 @@ enum CicadaTheme {
     /// The person's side of a chat in the Reader (owner, 2026-10-19; DESIGN_RULES §9): a neutral graphite fill — never
     /// the accent (DR-5), never a shadow (DR-10). Tertiary text never sits on it (DR-2); the times are outside it.
     /// Its own value since 2026-10-20, not `bgSelected`: a bubble is a speaker, not a selected row.
-    static var chatBubbleFill: Color { mode == .dark ? Dark.chatBubble : Light.chatBubble }
+    static var chatBubbleFill: Color { palette.chatBubble }
     /// The other party's bubble (owner, 2026-10-20: "the sender side, on the other side, also had a chat bubble"): a
     /// quieter neutral than the person's, lifted by the resting ring (DR-9), never a shadow (DR-10), never the accent.
-    static var chatBubbleOtherFill: Color { mode == .dark ? Dark.chatBubbleOther : Light.chatBubbleOther }
+    static var chatBubbleOtherFill: Color { palette.chatBubbleOther }
     /// A chat bubble's shape: `cornerRadius`, continuous (DR-12); a long message drawn as several blocks squares the
     /// corners where one block meets the next, so it reads as one bubble.
     static func chatBubble(roundTop: Bool, roundBottom: Bool) -> UnevenRoundedRectangle {
@@ -1101,18 +1138,48 @@ extension Color {
     }
 }
 
-/// The two appearances' own tokens, read whatever the window shows now — what Settings → General → Appearance's
-/// miniatures paint (`AppearanceMiniature`, owner 2026-10-26). The values are the palettes' (`CicadaTheme.Light` /
-/// `.Dark`, private to this file) and §3.5's resting ring for each, never a second copy of a colour.
+/// G261 (DR-83) — the two default themes ARE the `Dark` and `Light` palettes above, token for token: built here,
+/// where those enums are visible, so neither is a second copy of a colour (DR-72).
+extension CicadaPalette {
+    static let graphiteDark = graphite(.dark)
+    static let graphiteLight = graphite(.light)
+
+    private static func graphite(_ appearance: AppColorScheme) -> CicadaPalette {
+        typealias D = CicadaTheme.Dark
+        typealias L = CicadaTheme.Light
+        let dark = appearance == .dark
+        return CicadaPalette(
+            id: dark ? ThemeCatalog.defaultDarkID : ThemeCatalog.defaultLightID, name: Copy.themeGraphite,
+            help: dark ? Copy.themeGraphiteDarkHelp : Copy.themeGraphiteLightHelp, appearance: appearance,
+            bgRail: dark ? D.bgRail : L.bgRail, bgBase: dark ? D.bgBase : L.bgBase, bgPane: dark ? D.bgPane : L.bgPane,
+            bgHover: dark ? D.bgHover : L.bgHover, bgFocus: dark ? D.bgFocus : L.bgFocus,
+            bgOption: dark ? D.bgOption : L.bgOption, bgButton: dark ? D.bgButton : L.bgButton,
+            bgButtonHover: dark ? D.bgButtonHover : L.bgButtonHover, bgSelected: dark ? D.bgSelected : L.bgSelected,
+            bgMenu: dark ? D.bgMenu : L.bgMenu, bgKey: dark ? D.bgKey : L.bgKey, bgBadge: dark ? D.bgBadge : L.bgBadge,
+            pictureFill: dark ? D.pictureFill : L.pictureFill, chatBubble: dark ? D.chatBubble : L.chatBubble,
+            chatBubbleOther: dark ? D.chatBubbleOther : L.chatBubbleOther,
+            border: dark ? D.border : L.border, borderLight: dark ? D.borderLight : L.borderLight,
+            textPrimary: dark ? D.textPrimary : L.textPrimary, textSecondary: dark ? D.textSecondary : L.textSecondary,
+            textTertiary: dark ? D.textTertiary : L.textTertiary,
+            // Dark's tertiary already clears 4.5:1 on a fill, so it is its own on-fill step (DR-2).
+            textTertiaryOnFill: dark ? D.textTertiary : L.textTertiaryOnFill,
+            textQuaternary: dark ? D.textQuaternary : L.textQuaternary, keyGlyph: dark ? D.keyGlyph : L.keyGlyph)
+    }
+}
+
+/// An appearance's or a theme's own tokens, read whatever the window shows now — what Settings → General →
+/// Appearance's miniatures paint (`AppearanceMiniature`, owner 2026-10-26). The values are a theme's (G261: the one
+/// chosen for that appearance, so the Light, Dark and System tiles preview what they would show), and §3.5's resting
+/// ring for its appearance, never a second copy of a colour.
 struct AppearancePalette {
     let rail, base, pane, selected, ring, text, faint, accent: Color
 
-    static let light = AppearancePalette(
-        rail: CicadaTheme.Light.bgRail, base: CicadaTheme.Light.bgBase, pane: CicadaTheme.Light.bgPane,
-        selected: CicadaTheme.Light.bgSelected, ring: Color.black.opacity(0.08), text: CicadaTheme.Light.textPrimary,
-        faint: CicadaTheme.Light.textTertiary, accent: CicadaTheme.accent)
-    static let dark = AppearancePalette(
-        rail: CicadaTheme.Dark.bgRail, base: CicadaTheme.Dark.bgBase, pane: CicadaTheme.Dark.bgPane,
-        selected: CicadaTheme.Dark.bgSelected, ring: Color.white.opacity(0.07), text: CicadaTheme.Dark.textPrimary,
-        faint: CicadaTheme.Dark.textTertiary, accent: CicadaTheme.accent)
+    init(_ theme: CicadaPalette) {
+        rail = theme.bgRail; base = theme.bgBase; pane = theme.bgPane; selected = theme.bgSelected
+        ring = theme.appearance == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.08)
+        text = theme.textPrimary; faint = theme.textTertiary; accent = CicadaTheme.accent
+    }
+
+    static var light: AppearancePalette { AppearancePalette(ThemeStore.shared.palette(for: .light)) }
+    static var dark: AppearancePalette { AppearancePalette(ThemeStore.shared.palette(for: .dark)) }
 }

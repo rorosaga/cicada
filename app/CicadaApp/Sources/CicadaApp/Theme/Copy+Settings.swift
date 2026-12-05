@@ -19,6 +19,15 @@ extension Copy {
     static let appearanceLightHelp = "Always light"
     static let appearanceDarkHelp = "Always dark"
     // Settings → General → Scene retired with the painted art (owner 2026-10-16): there is no painting left to pick.
+    // G261 (DR-83) — one theme for dark and one for light; the group captions reuse Dark and Light above.
+    static let theme = "Theme"
+    static let themeGraphite = "Graphite"
+    static let themeGraphiteDarkHelp = "Neutral grey, the default in dark"
+    static let themeGraphiteLightHelp = "Neutral off-white, the default in light"
+    static let themeHarbor = "Harbor"
+    static let themeHarborHelp = "Cool blue slate"
+    static let themeLinen = "Linen"
+    static let themeLinenHelp = "Warm paper for long reads"
     static let textSize = "Text size"
     static let textSizeDetail = "⌘+ and ⌘− do the same from any page."
     static let actualSize = "Actual size"

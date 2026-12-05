@@ -22,9 +22,9 @@ struct VideoThumb: View {
                 Text(length)
                     .font(CicadaTheme.font(size: 9, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(CicadaTheme.OverMedia.ink)
                     .padding(.horizontal, CicadaTheme.scaled(3))
-                    .background(CicadaTheme.shape(2).fill(Color.black.opacity(0.72)))
+                    .background(CicadaTheme.shape(2).fill(CicadaTheme.OverMedia.shade.opacity(0.72)))
                     .padding(CicadaTheme.scaled(2))
             }
         }

@@ -160,7 +160,7 @@ private struct EmbedVideoHero: View {
 
                 Image(systemName: "play.circle.fill")
                     .font(CicadaTheme.font(size: 52))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.92))
                     .shadow(radius: 8)
             }
             .frame(maxWidth: .infinity)

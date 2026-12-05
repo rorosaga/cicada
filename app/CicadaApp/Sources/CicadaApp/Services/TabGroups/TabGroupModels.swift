@@ -82,17 +82,6 @@ enum TabGroupColor {
 
     static func word(_ raw: UInt32) -> String { raw < words.count ? words[Int(raw)] : "grey" }
 
-    static func hue(_ word: String) -> Color {
-        switch word {
-        case "blue": Color(hex: 0x1A73E8)
-        case "red": Color(hex: 0xD93025)
-        case "yellow": Color(hex: 0xF9AB00)
-        case "green": Color(hex: 0x188038)
-        case "pink": Color(hex: 0xD01884)
-        case "purple": Color(hex: 0xA142F4)
-        case "cyan": Color(hex: 0x007B83)
-        case "orange": Color(hex: 0xFA903E)
-        default: Color(hex: 0x5F6368)
-        }
-    }
+    /// Chrome's own tab-group swatches: identity, so they live with the brand hues (G261, DR-83).
+    static func hue(_ word: String) -> Color { BrandHue.chromeTabGroup(word) }
 }

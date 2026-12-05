@@ -63,7 +63,7 @@ struct SettingsPanel: View {
                 // past legibility: 0.9 black over the scrim leaves page text unreadable in both modes.
                 ZStack {
                     CicadaTheme.scrimPanel
-                    Color.black.opacity(SettingsPanelLayout.backdropDim)
+                    CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
                 }
                     .ignoresSafeArea()
                     .contentShape(Rectangle())

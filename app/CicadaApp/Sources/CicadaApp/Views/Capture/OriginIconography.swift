@@ -315,44 +315,14 @@ enum OriginIconography {
     }
 
     static func color(for origin: String) -> Color {
+        // G261 (DR-83): a source's own hue is identity, never theme; it lives with the other brand hues.
+        if let hue = BrandHue.origin(origin) { return hue }
         switch origin {
-        case "mcp", "claude-code", "claude-desktop": CicadaTheme.accent
-        case "cursor": Color(hex: 0x6E56CF)
-        case "codex": Color(hex: 0x10A37F)
-        case "chrome-bookmark": Color(hex: 0x4285F4)
-        case "safari-bookmark", "safari-tab": Color(hex: 0x00A2E8)
-        case "telegram", "telegram-chats": Color(hex: 0x26A5E4)
-        case "whatsapp": Color(hex: 0x25D366)
-        case "rss": Color(hex: 0xEE802F)
-        case "calendar", "calendar-local": Color(hex: 0xFF3B30)
-        case "google-calendar": Color(hex: 0x4285F4)
-        case "apple-notes": Color(hex: 0xFFCC00)
-        case "share-sheet": Color(hex: 0x8896FF)
-        case "instagram-saved": Color(hex: 0xE1306C)
-        case "youtube-playlist", "youtube-history": Color(hex: 0xFF0000)
-        case "pinterest": Color(hex: 0xE60023)
-        case "reddit-saved", "reddit": Color(hex: 0xFF4500)
-        case "x-bookmarks", "x-likes", "x-reposts", "x": Color(hex: 0x14171A)
-        case "linkedin-saved": Color(hex: 0x0A66C2)
-        case "tiktok-saved", "tiktok-history": Color(hex: 0xFE2C55)
-        case "spotify-saved", "spotify-history": Color(hex: 0x1DB954)
-        case "substack-saved", "substack-history": Color(hex: 0xFF6719)
-        // Google blue, the same swatch the Chrome row carries — same vendor,
-        // and this tint is only ever seen when the bundled mark is missing.
-        case "gemini-export": Color(hex: 0x4285F4)
-        // Matches `ConnectedChannelRow.tint(for: "files")`: `saved-link` is
-        // that row's origin, and R-L4's whole point is that one source is one
-        // picture wherever it is drawn.
-        case "saved-link": Color(hex: 0x8896FF)
-        case "saved-image": Color(hex: 0x8896FF)
-        // ROR-118 round 5 - a folder wears the system folder's blue, so the Waiting list never mixes a grey glyph with full-colour marks.
-        case "folder", "hex": Color(hex: 0x3B9AF2)
+        case "mcp", "claude-code", "claude-desktop": return CicadaTheme.accent
         // `gemini-cli` alone — see the same narrowing in `symbol` above.
-        case "gemini-cli": CicadaTheme.textPrimary
-        // Antigravity's own blue, only seen when the bundled mark is missing.
-        case "antigravity": Color(hex: 0x3186FF)
-        case "unknown": CicadaTheme.textTertiary
-        default: CicadaTheme.textSecondary
+        case "gemini-cli": return CicadaTheme.textPrimary
+        case "unknown": return CicadaTheme.textTertiary
+        default: return CicadaTheme.textSecondary
         }
     }
 
