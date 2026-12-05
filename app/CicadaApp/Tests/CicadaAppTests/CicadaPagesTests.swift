@@ -5,7 +5,7 @@ import XCTest
 final class CicadaPagesTests: XCTestCase {
     func testTheCicadaGroupReadsInTheDesignsOrder() {
         // Ruling 36 D6 (2026-10-22): six sections in one unlabelled group; no page carries a subtitle.
-        XCTAssertEqual(SettingsGroup.cicada.sections, [.general, .you, .intelligence, .sleep, .devices, .privacy])
+        XCTAssertEqual(SettingsGroup.cicada.sections, [.general, .you, .intelligence, .sleep, .devices, .privacy, .storage])
         XCTAssertEqual(SettingsGroup.allCases, [.cicada])
         XCTAssertNil(SettingsSection(rawValue: "advanced"))
         XCTAssertEqual(SettingsSection.restored(from: "advanced"), .general, "a saved Advanced reopens on General")

@@ -78,6 +78,7 @@ enum SettingsIndex {
         .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
         .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
         .agentNotes, .agentReadFolders, .permissions,
+        .storageTotal, .storageRecentlyDeleted,
     ]
 
     /// D6 (2026-10-22): rows that left Settings with their page, by id, with their new home — a palette recent, a
@@ -180,6 +181,12 @@ enum SettingsIndex {
                       anchor: .fromAnywhere),
         SettingsEntry(.remoteNew, .devices, Copy.RemoteConnect.newLink,
                       keywords: ["token", "link", "connect an app", "revoke", Copy.fromAnywhere], anchor: .fromAnywhere),
+        // Storage (owner 2026-12-05)
+        SettingsEntry(.storageTotal, .storage, Copy.Storage.sidebar,
+                      keywords: ["storage", "disk", "space", "size", "room", "gigabytes", "cache", "caches", "clear",
+                                 "index", "indexes", "logs", "how much", "free up"]),
+        SettingsEntry(.storageRecentlyDeleted, .storage, Copy.Storage.recentlyDeleted,
+                      keywords: ["empty", "deleted", "free up", "storage"]),
         // Privacy & data
         SettingsEntry(.memoryLocation, .privacy, Copy.memoryLocationTitle, keywords: ["folder", "path", "where", "finder", "files", "memory folder"]),
         SettingsEntry(.banks, .privacy, Copy.banksTitle, keywords: ["bank", "memories", "workspaces"]),

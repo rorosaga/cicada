@@ -11,7 +11,8 @@ import Foundation
 enum SettingsSection: String, CaseIterable, Identifiable {
     // Declared in sidebar order. Raw values are machine keys (R7) and `@AppStorage("cicada.settingsSection")`'s
     // persisted identity: the five that survive keep theirs; `intelligence` is new.
-    case general, you, intelligence, sleep, devices, privacy
+    // `storage` (owner 2026-12-05): Settings → Storage, the seventh row, after Privacy & data.
+    case general, you, intelligence, sleep, devices, privacy, storage
 
     var id: String { rawValue }
 
@@ -23,6 +24,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .sleep: Copy.sleepSettings
         case .devices: Copy.Devices.sidebar
         case .privacy: Copy.privacyAndData
+        case .storage: Copy.Storage.sidebar
         }
     }
 
@@ -41,6 +43,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .sleep: "moon"
         case .devices: "laptopcomputer"
         case .privacy: "hand.raised"
+        case .storage: "internaldrive"
         }
     }
 

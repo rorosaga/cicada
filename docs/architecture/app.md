@@ -155,6 +155,21 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   agent has no switch of its own in the app yet (`harness_agent` is an environment setting), so this group sits with the
   other privacy rows beside *Search & memory*, the place a person looks for what Cicada reads. DR-34, DR-38, DR-40,
   DR-41, DR-60; no departure.
+- **Storage** (G258, owner 2026-12-05: "how much storage cicada is taking and a breakdown, snappy"; `StorageSettingsView`,
+  `SettingsSection.storage`, the seventh row after Privacy & data, `internaldrive`). The total and a stacked bar like the
+  system's own Storage, a legend under it, then the breakdown: **Memory** (its header the banks' sum) lists each bank, whose total is its own rows across the bar's *Pages and conversations*, *History* and *Media and pictures* segments, with matching swatches (a disclosure opens its pages,
+  conversations, fact ledgers, bookkeeping, pictures and site captures, and history) and *Recently Deleted* with the
+  active bank's waiting count and *Open*, which goes to the Recently Deleted page, whose Delete All is ruling 98's hard
+  delete with its own confirm; then one card per other bar segment (search indexes, caches, media and pictures, the
+  search model, logs and other files, the app), each row its size and, only on a disposable row, *Clear* (the word index
+  behind a confirm; logos, previews, working caches and the app's caches at once; the meaning and picture indexes are not
+  offered, since re-embedding is long). **Snappy:** `StorageModel.shared` holds the last answer for the app's life with
+  its ETag; the backend answers from its own kept snapshot and measures in the background, and while `measuring` is true
+  the page reads again every second and the numbers change in place (`numericText`), never a spinner. **The app's own
+  folders** (`AppFolders`: its Caches, WebKit and URL storage by bundle id; its Application Support folder and
+  preferences) are measured by the app off the main actor and posted (`PUT /storage/app`); its Clear uses the system's
+  own cache calls (`URLCache`, `WKWebsiteDataStore`), never a file under an open cache. The bar's hues are the sidebar
+  tiles' (DR-82), named by the legend. The phone may show the home's totals later; not now.
 - **Reading in your browser** (fix round 2026-10-22): Reading the web's switches — the master switch (on by default
   behind the versioned first-use sheet), the signed-in session (ruling 25), the YouTube lists, Never explore, how the
   agent reads and watches, the sites — in one sheet from the Sources page's header (`ReadingInBrowserSheet`); the

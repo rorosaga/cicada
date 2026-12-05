@@ -206,6 +206,7 @@ struct SettingsPanel: View {
         case .sleep: SettingsSleepView()
         case .devices: DevicesSettingsView()
         case .privacy: PrivacyView()
+        case .storage: StorageSettingsView()
         }
     }
 

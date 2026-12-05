@@ -226,7 +226,8 @@ def get_token() -> str:
 #: Ruling 84 (2026-11-26): the folders Cicada's own agent may read are this computer's, and their names say what is on its disk, so
 #: the list is the server's own token alone for reading as well as for changing (the CLI on this computer holds it; another device's
 #: Settings answers that this is the server's).
-MASTER_ONLY_PREFIXES = ("/devices", "/settings/agent-folders")
+#: 2026-12-05: Settings → Storage (`storage_usage`) — what this computer holds; a device and the remote connector never see it.
+MASTER_ONLY_PREFIXES = ("/devices", "/settings/agent-folders", "/storage")
 #: G212: a device's app also reads the devices' status (names, connected, how, queue) — reading, never minting.
 _DEVICE_READABLE = frozenset({("GET", "/devices"), ("GET", "/devices/status")})
 #: Writes only the master token may make under these prefixes: minting, rotating or turning on a G135 remote
