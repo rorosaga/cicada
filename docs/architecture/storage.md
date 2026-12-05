@@ -2082,6 +2082,41 @@ every file is re-read before it is written and dropped if it changed since the s
 `COMMIT_STEP` paths at a time (a page with the looks moving onto it in one step). A look whose page is gone and that no
 rule places has its stale `entity:` cleared there (the board already reads it as unattached).
 
+**Why a look works (G196, owner 2026-12-05, `design_reading`).** "Classify the mechanism behind a look, not its
+aesthetic": the approach of a published talk on a taxonomy of visuals, taken without its category list. A look's
+record gains `reading: {aim, moves: [{name, how}], why, says, basis: picture | words, by: sleep | <harness>, model,
+at, of}`, rendered under `## Why it works` in its body (the record stays the truth; the body is its rendering). **Who
+writes it:** Sleep's tail (`_look_read_safely`, after the recording notes, the same engine rules: the engine's main model,
+a scheduled run on a plan only through ruling 4b's switch, a plan limit a pause, at most `look_read_per_run` looks
+(6; 0 off), demo banks none, one commit `Look readings <day>`, trigger `sleep/look-read`, the model as author, a failed
+commit putting every file back through `web_lookup.restore`); the person's click `POST /design/{id}/read` (the same read,
+committed alone, `design/read`); or the agent that saved the look (`cicada_save_design(reading=…)`, REST `reading`),
+stored as that agent's (`by`, `basis: picture`) and never read over by Sleep. **Pictures (ruling 68 (e) amended for
+Looks, owner 2026-12-05):** the screenshot and a save's other pictures (`more_images`, at most 3 beside it, under
+`assets/design/<id>.pic-<n>.<ext>`, committed and removed with the look) go to an engine that takes images (the Claude
+plan through the CLI's stream-json input, a Claude key as image blocks, a key whose model takes images), at most
+`MAX_PICTURES` = 4, each shrunk to 1,280 px JPEG by `image_decode.shrink_jpeg` (~1,400 input tokens each, ~6,000 a
+look); `CICADA_LOOK_PICTURES=off`, or an engine that takes none, reads the look from its words alone (title, site, the
+note and whose it is, the palette's words and roles, the computed type), `basis: words`, and the reply may say there is
+not enough (nothing written, not asked again until the words change). **Once per version:** `of` hashes the pictures'
+hashes, title, note and basis; a changed note is read again, a words reading is read once more from the pictures when
+they can go, a failure at most 3 times (`$CICADA_HOME/look-reads/<bank>.json`, outside every bank). **Vocabulary:** no
+list ships; each read is shown the move names already used (most used first) and reuses one when it is the same move;
+`design_refs.technique_key` (lowercase, punctuation and a leading article dropped) is a move's identity. **Moves the looks
+share** (`design_refs.sync_techniques`, rendered from the records alone, so always rebuildable): a move two or more looks
+use is `design/techniques/<key>.md` (frontmatter `name`, `looks`; a body of each look linked with how it does it and why it
+works there), removed when fewer than two remain; not an entity page and never read as a look (`list_refs` reads only
+`design/*.md`). A file the person named (`named_by: person`, `aliases`) keeps its name, folds its aliases' moves into it
+and stays while one look uses it (room for the save-reason work's renames; no door writes it yet); a move a person named
+on a look keeps `by`, and reading keys this module does not know ride along. **Projects:** `projects:` lists the project
+pages a look was saved for (`design_refs.set_projects`; a project page that exists, never one made; an agent links only
+its own look); each such page's `## Looks` section lists it (`refs_for` reads `entity` or `projects`), so a project's
+Design section shows it; a read links a project the person's OWN note names by title or alias as whole words (no model).
+Doors: `PATCH /design/{id}` `projects`, `POST /design` `projects`, `cicada_save_design(projects=…)`; a page merge
+repoints it. **Search:** the reading's words join the word leg and the note vector (`design_refs.words`,
+`describe_for_embedding`), filler words ("of", "that") no longer score, `GET /design/techniques` lists every move with
+its looks, and the board's rows carry `reading` and `projects`.
+
 **What is read locally, with no model:** the palette and its words, and the CSS tokens of the snippets (regular
 expressions over the text as given; nothing is fetched or run). **The palette (looks v2, `design_palette`)** reads
 pixels at ≤ 1600 px a side (256 averaged a 1 px rule into the ground), bins at 5 bits a channel, drops bins under

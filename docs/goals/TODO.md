@@ -3856,7 +3856,14 @@ A whole row moves to DONE only after its remaining implementation and required a
    mention or episode; a section the person or an agent wrote or pinned is never overwritten and, when both are theirs,
    no read runs; a failed read is retried at most 3 times, 12 hours apart; an item with no words gets no action
    (describing a picture needs an engine that takes images, undecided; so does whether a voice memo counts as the
-   person's own words). **Trigger to revisit (b):** the owner asks for the words in the
+   person's own words). **Amended for Looks (owner, 2026-12-05, G196):** asked whether Sleep may send a saved look's
+   screenshot to the engine to say why it works, the owner: "yes of course, and several pictures if needed." A saved
+   look's pictures (its screenshot, and the extra pictures of a save that has several: a carousel, a multi-image post,
+   a reel's frames) go to the engine the person chose, only one that takes images (the Claude plan and a Claude key;
+   a key whose model takes images), each shrunk to at most 1,280 px, at most 4 a look (`design_reading.MAX_PICTURES`:
+   about 1,400 input tokens a picture, so ~6,000 a look, about 2 US cents on a mid-tier model's list price, a share of
+   the plan otherwise), never at capture. On by default; `CICADA_LOOK_PICTURES=off` reads looks from their words alone.
+   Every other picture (photos, a phone's saved pictures, an added file) stays undecided. **Trigger to revisit (b):** the owner asks for the words in the
    page's markdown, knowing a committed transcript cannot be forgotten.
 
 70. **The inbox is ordered by the expected change in what gets read, on real reads (owner, 2026-11-06; G113, G115).**

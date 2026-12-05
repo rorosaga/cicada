@@ -174,6 +174,9 @@ struct LooksDetailColumn: View {
                             .textSelection(.enabled)
                     }
                 }
+                if let reading = summary.reading {
+                    section(Copy.Looks.whyItWorks) { LooksWhyItWorks(reading: reading) }
+                }
                 if !summary.palette.isEmpty {
                     section(Copy.Looks.palette) {
                         VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {

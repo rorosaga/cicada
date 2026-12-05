@@ -95,6 +95,17 @@ def inline_files(tool: str, arguments: dict) -> dict | str:
         args["image_base64"] = _b64(got)
     if tool == "cicada_save_design":
         _inline_specimens(args.get("tokens"))
+        paths = args.pop("more_image_paths", None)
+        if isinstance(paths, list) and paths:   # a save's other pictures (G196, 2026-12-05), carried like the first
+            from api.services import design_refs
+
+            carried = list(args.get("more_images_base64") or [])
+            for path in paths[:design_refs.MAX_MORE_IMAGES]:
+                got = _read_picture(path, design_refs.MAX_IMAGE_BYTES)
+                if isinstance(got, str):
+                    return got
+                carried.append(_b64(got))
+            args["more_images_base64"] = carried
     if tool == "cicada_record_capture":
         refusal = _inline_shots(args.get("shots"))
         if refusal:

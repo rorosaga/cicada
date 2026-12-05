@@ -75,6 +75,14 @@ NOTED_PREFIX = "## Noted by "
 AGENT = "agent"
 SNIPPETS_HEAD = "## Snippets"
 NO_NOTE = "_No note yet._"
+READING_HEAD = "## Why it works"
+TECHNIQUES_DIR = "techniques"
+MAX_PROJECTS = 8
+#: A technique becomes a file of its own only once two looks use it (the 2+ rule a page is held to).
+TECHNIQUE_MIN_LOOKS = 2
+#: Extra pictures one look may keep beside its screenshot (a carousel, a multi-image post, a reel's frames; owner
+#: 2026-12-05): with the screenshot, four pictures a look, the most a reading sends (`design_reading.MAX_PICTURES`).
+MAX_MORE_IMAGES = 3
 SHAPE = "design-2"
 ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]{0,60}$")
 _FENCE = re.compile(r"^```([A-Za-z0-9_+-]*)[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
@@ -104,6 +112,9 @@ class Reference:
     note: str = ""
     snippets: list[dict] = field(default_factory=list)   # [{lang, code}]
     specimens: list[dict] = field(default_factory=list)  # [{family, file, sha256, width, height}]
+    more_images: list[dict] = field(default_factory=list)  # [{file, sha256, width, height, bytes}], beside the screenshot
+    reading: dict = field(default_factory=dict)    # why it works (`design_reading`): aim, moves, why, says, basis, by
+    projects: list[str] = field(default_factory=list)  # the project pages it was saved for (never one created)
     extra: dict = field(default_factory=dict)
 
     @property
@@ -201,7 +212,7 @@ def _from_file(path: Path) -> Reference | None:
     snippets = [{"lang": (m.group(1) or "text").lower(), "code": m.group(2).rstrip("\n")}
                 for m in _FENCE.finditer(_section(parsed.body, SNIPPETS_HEAD))]
     known = {"title", "url", "site", "captured", "added_by", "session", "via", "image", "palette", "look", "tokens",
-             "tags", "entity", "region", "computed", "note_by", "specimens"}
+             "tags", "entity", "region", "computed", "note_by", "specimens", "reading", "projects", "more_images"}
     image = fm.get("image") if isinstance(fm.get("image"), dict) else {}
     return Reference(
         id=rid, title=str(fm.get("title") or ""), url=fm.get("url") or None, site=fm.get("site") or None,
@@ -214,6 +225,9 @@ def _from_file(path: Path) -> Reference | None:
         tags=[str(t) for t in (fm.get("tags") or [])], entity=fm.get("entity") or None,
         region=fm.get("region") if isinstance(fm.get("region"), dict) else None, note=note, snippets=snippets,
         specimens=_stored_specimens(rid, fm.get("specimens")),
+        reading=_stored_reading(fm.get("reading")),
+        more_images=[m for m in (fm.get("more_images") or []) if isinstance(m, dict) and m.get("file")][:MAX_MORE_IMAGES],
+        projects=[str(p) for p in (fm.get("projects") or []) if isinstance(p, str) and ENTITY_RE.match(p)][:MAX_PROJECTS],
         extra={k: v for k, v in fm.items() if k not in known})
 
 
@@ -317,6 +331,25 @@ def image_file(memory_path, ref: Reference) -> tuple[Path, str] | None:
         return None
     path = Path(memory_path) / rel
     return (path, MEDIA_TYPES[ext]) if path.is_file() else None
+
+
+def more_rel(ref_id: str, n: int, ext: str) -> str:
+    """Where a look's picture ``n`` (2 and on) lives beside its screenshot."""
+    return f"{'/'.join(ASSETS)}/{ref_id}.pic-{int(n)}.{ext}"
+
+
+def picture_files(memory_path, ref: Reference) -> list[tuple[Path, str]]:
+    """Every picture of a look that is here, the screenshot first: ``[(path, media type)]``, only files at their own
+    names inside the bank's ``assets/design/``."""
+    out = []
+    if (found := image_file(memory_path, ref)) is not None:
+        out.append(found)
+    for n, more in enumerate(ref.more_images, 2):
+        rel = str(more.get("file") or "")
+        ext = rel.rsplit(".", 1)[-1] if "." in rel else ""
+        if ext in IMAGE_EXTS and rel == more_rel(ref.id, n, ext) and (Path(memory_path) / rel).is_file():
+            out.append((Path(memory_path) / rel, MEDIA_TYPES[ext]))
+    return out
 
 
 def specimen_file(memory_path, ref: Reference, n: int) -> Path | None:
@@ -425,6 +458,8 @@ def _body(ref: Reference) -> str:
     parts = [f"# {title}", ""]
     if ref.image_path:
         parts += [f"![Screenshot](../{ref.image_path})", ""]
+    for n, more in enumerate(ref.more_images, 2):
+        parts += [f"![Picture {n}](../{more['file']})", ""]
     if ref.url:
         parts += [f"From <{ref.url}>", ""]
     explored = ref.extra.get("explored") if isinstance(ref.extra.get("explored"), dict) else None
@@ -433,6 +468,8 @@ def _body(ref: Reference) -> str:
                   f"{str(explored.get('captured_at') or '')[:10]} (the {explored.get('page_kind') or 'home'} page), "
                   f"capture {explored.get('capture')}.", ""]
     parts += [note_heading(ref), "", _HEADING.sub(lambda m: "#" * 4, ref.note) if ref.note else NO_NOTE, ""]
+    if ref.reading:
+        parts += [READING_HEAD, "", reading_markdown(ref.reading), ""]
     if ref.snippets:
         parts += [SNIPPETS_HEAD, ""]
         for s in ref.snippets:
@@ -470,6 +507,12 @@ def _frontmatter(ref: Reference) -> dict:
         fm["entity"] = ref.entity
     if ref.specimens:
         fm["specimens"] = ref.specimens
+    if ref.more_images:
+        fm["more_images"] = ref.more_images
+    if ref.reading:
+        fm["reading"] = ref.reading
+    if ref.projects:
+        fm["projects"] = ref.projects
     fm.update(ref.extra)
     return fm
 
@@ -528,7 +571,8 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
             snippets=None, tags=None, region=None, entity: str | None = None, via: str = "drop",
             author: str = USER, session: str | None = None, now: datetime | None = None,
             look: tuple[list[dict], list[str]] | None = None, explored: dict | None = None,
-            computed=None, note_by: str | None = None, specimens=None, attach_auto: bool = True) -> dict:
+            computed=None, note_by: str | None = None, specimens=None, attach_auto: bool = True,
+            projects=None, reading: dict | None = None, more_images=None) -> dict:
     """File one reference: ``{"action": "added", "ref", "paths"}``, or a refusal that wrote nothing.
 
     ``look`` is the palette and its words when the caller already read them (a route reads them before it takes
@@ -547,12 +591,27 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
     (and ``attach_auto``), :func:`subject_for` finds it — the one page whose trusted site is the look's, else the saved
     link's own page — or leaves the look unattached. An attached look's page gets its ``## Looks`` line in the same
     write (under the page lock); ``paths`` then carries the page, and ``attached`` says how (``given``, ``site``,
-    ``link``) or is None."""
+    ``link``) or is None.
+
+    ``projects`` (G196, 2026-12-05) are the project pages it was saved for (each must be a project that exists, else
+    the save is refused); each gets the look in its ``## Looks`` section. ``more_images`` are the save's other
+    pictures (bytes, at most :data:`MAX_MORE_IMAGES`, each held to the screenshot's rules), kept beside it. ``reading`` is the saving agent's own say on
+    why the look works (``design_reading.clean``'s shape), stored as that agent's (``by``), read from the picture."""
     bank = Path(memory_path).name
+    wanted_projects = list(dict.fromkeys(str(p or "").strip() for p in (projects or []) if str(p or "").strip()))
+    for pid in wanted_projects:
+        if not _project_page(memory_path, pid):
+            return _error(f"`{pid[:80]}` isn't a project in memory, so the look can't be linked to it.")
     try:
         ext = validate_image(image)
     except ValueError as exc:
         return _error(str(exc))
+    more_blobs: list[tuple[bytes, str]] = []
+    for blob in list(more_images or [])[:MAX_MORE_IMAGES]:
+        try:
+            more_blobs.append((blob, validate_image(blob)))
+        except ValueError as exc:
+            return _error(f"One of the other pictures: {exc}")
     sha = hashlib.sha256(image).hexdigest()
     for existing in list_refs(memory_path):
         if (existing.image or {}).get("sha256") == sha:
@@ -587,7 +646,11 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
         session=session or None, via=via if via in VIAS else "drop", palette=colours, look=words, tokens=tokens,
         computed=computed_kept, note_by=(str(note_by or "").strip() or author),
         tags=[_clean_line(t, 40) for t in list(tags or [])[:MAX_TAGS] if _clean_line(t, 40)],
-        entity=entity_id, region=_region(region), note=note_kept, snippets=kept_snippets)
+        entity=entity_id, region=_region(region), note=note_kept, snippets=kept_snippets,
+        projects=wanted_projects[:MAX_PROJECTS])
+    if reading:
+        kept_reading = _stored_reading({**reading, "by": (author or AGENT), "basis": "picture", "at": captured})
+        ref.reading = kept_reading
     if isinstance(explored, dict):
         ref.extra["explored"] = {k: _clean_line(str(explored[k]), 200) for k in
                                  ("site", "captured_at", "capture", "entity", "page_kind", "page_url")
@@ -601,6 +664,11 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
         ref.image = {"file": f"{'/'.join(ASSETS)}/{ref.id}.{ext}", "sha256": sha, "width": int(width),
                      "height": int(height), "bytes": len(image)}
         ref.specimens = [{**e, "file": specimen_rel(ref.id, i)} for i, e in enumerate(specimen_entries, 1)]
+        ref.more_images = []
+        for n, (blob, mext) in enumerate(more_blobs, 2):
+            mw, mh = entity_picture.dimensions(blob) or (0, 0)
+            ref.more_images.append({"file": more_rel(ref.id, n, mext), "sha256": hashlib.sha256(blob).hexdigest(),
+                                    "width": int(mw), "height": int(mh), "bytes": len(blob)})
         try:
             markdown_parser.write_new(root / f"{ref.id}.md", _frontmatter(ref), _body(ref))
         except FileExistsError:
@@ -610,6 +678,7 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
         return _error("Cicada couldn't find a free name for this reference.")
     files = [(assets / f"{ref.id}.{ext}", image)]
     files += [(Path(memory_path) / s["file"], blob) for s, blob in zip(ref.specimens, specimen_blobs)]
+    files += [(Path(memory_path) / m["file"], blob) for m, (blob, _e) in zip(ref.more_images, more_blobs)]
     written: list[Path] = []
     try:
         for target, data in files:
@@ -622,13 +691,17 @@ def add_ref(memory_path, *, image: bytes, url: str | None = None, title: str | N
             target.unlink(missing_ok=True)
         (root / f"{ref.id}.md").unlink(missing_ok=True)
         return _error(f"The screenshot couldn't be saved ({type(exc).__name__}).")
-    paths = [ref.path, ref.image_path, *(s["file"] for s in ref.specimens)]
-    if ref.entity:
+    paths = [ref.path, ref.image_path, *(s["file"] for s in ref.specimens), *(m["file"] for m in ref.more_images)]
+    pages = [e for e in dict.fromkeys([ref.entity, *ref.projects]) if e]
+    if pages:
         from api.services import page_lock
 
         with page_lock.page_lock(memory_path):
-            if (page := sync_page(memory_path, ref.entity)) is not None:
-                paths.append(page)
+            for eid in pages:
+                if (page := sync_page(memory_path, eid)) is not None:
+                    paths.append(page)
+    if ref.reading:
+        paths += sync_techniques(memory_path)
     return {"action": "added", "ref": ref, "paths": paths, "attached": how if ref.entity else None}
 
 
@@ -684,18 +757,28 @@ def remove_ref(memory_path, ref_id: str, *, author: str = USER) -> dict:
     if found is not None:
         found[0].unlink(missing_ok=True)
         paths.append(ref.image_path)
+    for n in range(2, MAX_MORE_IMAGES + 2):
+        for ext in IMAGE_EXTS:
+            more = Path(memory_path) / more_rel(ref.id, n, ext)
+            if more.is_file():
+                more.unlink(missing_ok=True)
+                paths.append(more_rel(ref.id, n, ext))
     for n in range(1, design_tokens.MAX_SPECIMENS + 1):
         spec = Path(memory_path) / specimen_rel(ref.id, n)   # a skipped (hand-broken) entry's file goes too
         if spec.is_file():
             spec.unlink(missing_ok=True)
             paths.append(specimen_rel(ref.id, n))
     (Path(memory_path) / ref.path).unlink(missing_ok=True)
-    if ref.entity:
+    pages = [e for e in dict.fromkeys([ref.entity, *ref.projects]) if e]
+    if pages:
         from api.services import page_lock
 
         with page_lock.page_lock(memory_path):
-            if (page := sync_page(memory_path, ref.entity)) is not None:
-                paths.append(page)
+            for eid in pages:
+                if (page := sync_page(memory_path, eid)) is not None:
+                    paths.append(page)
+    if ref.reading:
+        paths += sync_techniques(memory_path)
     return {"action": "removed", "ref": ref, "paths": paths}
 
 
@@ -718,7 +801,7 @@ def words(ref: Reference) -> str:
     generic = [str((t or {}).get("generic") or "") for t in ((ref.computed or {}).get("type") or {}).values()]
     bits = [ref.title, ref.site or "", ref.url or "", ref.note, " ".join(ref.look), " ".join(ref.tags),
             " ".join(fonts(ref)), " ".join(tokens.get("generic") or []), " ".join(g for g in generic if g),
-            " ".join(c["hex"] for c in ref.palette)]
+            " ".join(c["hex"] for c in ref.palette), reading_words(ref.reading)]
     return " ".join(b for b in bits if b).lower()
 
 
@@ -727,7 +810,7 @@ def describe_for_embedding(ref: Reference) -> str:
     names = fonts(ref)
     parts = [ref.title, ref.note, ("Looks " + ", ".join(ref.look)) if ref.look else "",
              ("Fonts: " + ", ".join(names)) if names else "",
-             (f"From {ref.site}") if ref.site else ""]
+             (f"From {ref.site}") if ref.site else "", reading_words(ref.reading)]
     return ". ".join(p.strip() for p in parts if p and p.strip())
 
 
@@ -763,8 +846,10 @@ def page_exists(memory_path, entity_id: str | None) -> bool:
 
 
 def refs_for(memory_path, entity_id: str, refs: list[Reference] | None = None) -> list[Reference]:
-    """The looks attached to one page, newest first."""
-    return [r for r in (refs if refs is not None else list_refs(memory_path)) if r.entity == entity_id]
+    """The looks on one page, newest first: those that show it (``entity``) and those saved for it, a project
+    (``projects``), so a project's ``## Looks`` section, and through it its Design section, lists them."""
+    return [r for r in (refs if refs is not None else list_refs(memory_path))
+            if r.entity == entity_id or entity_id in r.projects]
 
 
 def section_line(ref: Reference) -> str:
@@ -885,19 +970,24 @@ def attach(memory_path, ref_id: str, entity_id: str | None, *, author: str = USE
 def repoint(memory_path, old_id: str, new_id: str) -> list[str]:
     """A page merge (``entity_merge``): every look on ``old_id`` moves to ``new_id``, whose section is written again.
     The memory-relative paths written (the records, and the winner's page when its section changed)."""
-    moved = [r for r in list_refs(memory_path) if r.entity == old_id]
+    refs = list_refs(memory_path)
+    moved = [r for r in refs if r.entity == old_id]
     paths: list[str] = []
     for ref in moved:
         _set_entity(memory_path, ref, new_id)
         paths.append(ref.path)
-    if moved and (p := sync_page(memory_path, new_id)) is not None:
+    for ref in (r for r in refs if old_id in r.projects):
+        _set_projects(memory_path, ref, [new_id if p == old_id else p for p in ref.projects])
+        if ref.path not in paths:
+            paths.append(ref.path)
+    if paths and (p := sync_page(memory_path, new_id)) is not None:
         paths.append(p)
     return paths
 
 
 def repoint_footprint(memory_path, old_id: str, new_id: str) -> list[str]:
     """What :func:`repoint` would write, without writing (a merge's manifest, G183(e))."""
-    moved = [r.path for r in list_refs(memory_path) if r.entity == old_id]
+    moved = [r.path for r in list_refs(memory_path) if r.entity == old_id or old_id in r.projects]
     return moved + ([f"entities/{new_id}.md"] if moved else [])
 
 
@@ -941,3 +1031,254 @@ def subject_for(memory_path, url: str | None, *, pages=None) -> tuple[str | None
     if eid and page_exists(memory_path, eid):
         return eid, "link"
     return None, "none"
+
+
+# --------------------------------------------------------------------------- why a look works (owner 2026-12-05)
+#
+# "Classify the mechanism behind a look, not its aesthetic": what it does to the person looking, the moves that do
+# it, why they work and what the look says. `design_reading` writes it (Sleep on the person's engine, or the agent
+# that saved the look); it is stored in the record's frontmatter as `reading:` and rendered under "## Why it works".
+# The moves' names are the person's own vocabulary as it grows: no list ships with Cicada. A move two looks share
+# gets a file of its own under `design/techniques/`, its looks as its evidence (the 2+ rule a page is held to).
+
+READING_KEYS = ("aim", "moves", "why", "says", "basis", "by", "model", "at", "of")
+BASES = ("picture", "words")
+
+
+def _stored_reading(raw) -> dict:
+    """A record's ``reading:`` as stored, or ``{}`` when it is missing or not the shape (a hand edit, never fatal)."""
+    if not isinstance(raw, dict) or not str(raw.get("aim") or "").strip():
+        return {}
+    moves = []
+    for m in raw.get("moves") or []:
+        if isinstance(m, dict) and str(m.get("name") or "").strip():
+            move = {"name": str(m.get("name") or "").strip(), "how": str(m.get("how") or "").strip()}
+            if str(m.get("by") or "").strip():
+                move["by"] = str(m["by"]).strip()   # a move the person named (room for the save-reason ladder)
+            moves.append(move)
+    out = {k: raw[k] for k in READING_KEYS if k in raw and k != "moves" and raw[k] not in (None, "")}
+    out["moves"] = moves
+    # Keys this module does not know yet (what the person felt, what they set against it) ride along untouched.
+    out.update({k: v for k, v in raw.items() if k not in READING_KEYS and k not in out and v not in (None, "")})
+    return out
+
+
+def reading_words(reading: dict | None) -> str:
+    """What a word search and the note vector read of a look's reading."""
+    if not reading:
+        return ""
+    bits = [str(reading.get("aim") or "")]
+    for m in reading.get("moves") or []:
+        bits += [str(m.get("name") or ""), str(m.get("how") or "")]
+    bits += [str(reading.get("why") or ""), str(reading.get("says") or "")]
+    return " ".join(b for b in bits if b)
+
+
+def _sentence(text: str) -> str:
+    text = " ".join(str(text or "").split())
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    return text if text[-1] in ".!?" else text + "."
+
+
+def reading_byline(reading: dict) -> str:
+    """Who read it and from what, in words (never a provider doing a job: Sleep, or the agent that saved it)."""
+    day = str(reading.get("at") or "")[:10]
+    seen = "the picture" if reading.get("basis") == "picture" else "its words alone"
+    who = "Sleep" if reading.get("by") in (None, "", "sleep") else agent_label(str(reading.get("by")))
+    return f"Read by {who} from {seen}" + (f", {day}." if day else ".")
+
+
+def reading_markdown(reading: dict) -> str:
+    """The record's "Why it works" section: the aim, one line per move, why, what it says, who read it."""
+    lines = [_sentence(reading.get("aim") or ""), ""]
+    for m in reading.get("moves") or []:
+        how = _sentence(m.get("how") or "")
+        lines.append(f"- **{_clean_line(m.get('name'), 60)}**" + (f": {how}" if how else ""))
+    if reading.get("moves"):
+        lines.append("")
+    if reading.get("why"):
+        lines += [f"Why it works: {_sentence(reading['why'])}", ""]
+    if reading.get("says"):
+        lines += [f"What it says: {_sentence(reading['says'])}", ""]
+    lines.append(f"_{reading_byline(reading)}_")
+    return "\n".join(lines).strip()
+
+
+def _rewrite(memory_path, ref: Reference) -> None:
+    """The record written again from ``ref`` (frontmatter and body), every other key riding in ``ref.extra``."""
+    markdown_parser.write(_root(memory_path) / f"{ref.id}.md", _frontmatter(ref), _body(ref))
+
+
+def set_reading(memory_path, ref_id: str, reading: dict) -> dict:
+    """Store a look's reading (already cleaned by ``design_reading.clean``): ``{"action": "read", "ref", "paths"}``
+    — the record, the move files that changed — or a refusal. The caller holds the admission and commits."""
+    ref = get_ref(memory_path, ref_id)
+    if ref is None:
+        return {"action": "not_found", "error": "No such look."}
+    kept = _stored_reading(reading)
+    if not kept:
+        return _error("A reading needs at least what the look does.")
+    if kept == ref.reading:
+        return {"action": "unchanged", "ref": ref, "paths": []}
+    ref.reading = kept
+    _rewrite(memory_path, ref)
+    return {"action": "read", "ref": ref, "paths": [ref.path, *sync_techniques(memory_path)]}
+
+
+def _project_page(memory_path, entity_id: str) -> bool:
+    page = _page(memory_path, entity_id)
+    if page is None:
+        return False
+    try:
+        fm = markdown_parser.parse(page, ledger=False).frontmatter or {}
+    except Exception:  # noqa: BLE001 — an unreadable page is no project
+        return False
+    return str(fm.get("type") or "").lower() == "project"
+
+
+def _set_projects(memory_path, ref: Reference, projects: list[str]) -> None:
+    ref.projects = list(dict.fromkeys(projects))[:MAX_PROJECTS]
+    _rewrite(memory_path, ref)
+
+
+def set_projects(memory_path, ref_id: str, projects, *, author: str = USER) -> dict:
+    """The projects a look was saved for: project pages that exist, never one created (Sleep never makes a project).
+    ``{"action": "linked" | "unchanged", "ref", "paths"}`` — the record and every project page whose ``## Looks``
+    section changed — or a refusal that wrote nothing. An agent links only a look it added. The caller holds the
+    admission and the page lock, and commits."""
+    ref = get_ref(memory_path, ref_id)
+    if ref is None:
+        return {"action": "not_found", "error": "No such look."}
+    if author != USER and ref.added_by != author:
+        return _error("An agent links only the looks it added.")
+    wanted = [str(p or "").strip() for p in (projects or []) if str(p or "").strip()]
+    bad = [p for p in wanted if not _project_page(memory_path, p)]
+    if bad:
+        return _error(f"`{bad[0][:80]}` isn't a project in memory, so the look can't be linked to it.")
+    wanted = list(dict.fromkeys(wanted))[:MAX_PROJECTS]
+    if wanted == ref.projects:
+        return {"action": "unchanged", "ref": ref, "paths": []}
+    before = list(ref.projects)
+    _set_projects(memory_path, ref, wanted)
+    refs = list_refs(memory_path)
+    paths = [ref.path]
+    for eid in dict.fromkeys([*before, *wanted]):
+        if (p := sync_page(memory_path, eid, refs)) is not None:
+            paths.append(p)
+    return {"action": "linked", "ref": ref, "paths": paths}
+
+
+_ARTICLE = re.compile(r"^(?:a|an|the)\s+")
+
+
+def technique_key(name: str | None) -> str:
+    """One move's identity: its name lowercased, punctuation and a leading article dropped, as a file slug."""
+    text = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    text = _ARTICLE.sub("", text)
+    return re.sub(r"\s+", "-", text)[:60].strip("-")
+
+
+@dataclass
+class Technique:
+    key: str
+    name: str
+    looks: list[tuple[Reference, str]] = field(default_factory=list)   # (look, how this look does it)
+
+    @property
+    def path(self) -> str:
+        return f"{DESIGN_DIR}/{TECHNIQUES_DIR}/{self.key}.md"
+
+
+def techniques(refs: list[Reference], named: dict[str, dict] | None = None) -> list[Technique]:
+    """Every move the looks' readings name, most looks first; a move's name is the one its oldest look used, or the
+    person's (``named``: a technique file's ``named_by: person`` name, its ``aliases`` folding other names into it)."""
+    found: dict[str, Technique] = {}
+    alias_of: dict[str, str] = {}
+    for key, fm in (named or {}).items():
+        for alias in fm.get("aliases") or []:
+            if technique_key(alias):
+                alias_of[technique_key(alias)] = key
+    for ref in sorted(refs, key=lambda r: (r.captured, r.id)):
+        seen: set[str] = set()
+        for m in (ref.reading or {}).get("moves") or []:
+            key = technique_key(m.get("name"))
+            key = alias_of.get(key, key)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            own = (named or {}).get(key) or {}
+            t = found.setdefault(key, Technique(key=key, name=_clean_line(own.get("name") or m.get("name"), 60)))
+            t.looks.append((ref, str(m.get("how") or "")))
+    return sorted(found.values(), key=lambda t: (-len(t.looks), t.key))
+
+
+def person_named(memory_path) -> dict[str, dict]:
+    """The technique files the person named (``named_by: person``), by key: their frontmatter. Such a file stays
+    while any look uses the move, and Sleep's readings fold its ``aliases`` into it."""
+    folder = _root(memory_path) / TECHNIQUES_DIR
+    out: dict[str, dict] = {}
+    if folder.is_dir():
+        for f in folder.glob("*.md"):
+            try:
+                fm = dict(markdown_parser.parse(f, ledger=False).frontmatter or {})
+            except Exception:  # noqa: BLE001 — a hand-broken file names nothing
+                continue
+            if str(fm.get("named_by") or "") == "person":
+                out[f.stem] = fm
+    return out
+
+
+def technique_names(memory_path, refs: list[Reference] | None = None, *, cap: int = 60) -> list[str]:
+    """The move names already in the person's looks, most used first (a reading reuses one that fits)."""
+    named = person_named(memory_path)
+    found = techniques(refs if refs is not None else list_refs(memory_path), named)
+    return [t.name for t in found if t.looks or t.key in named][:cap]
+
+
+def _technique_body(t: Technique) -> str:
+    title = t.name[:1].upper() + t.name[1:]
+    lines = [f"# {title}", "", f"Seen in {len(t.looks)} looks you saved.", ""]
+    for ref, how in sorted(t.looks, key=lambda x: (x[0].captured, x[0].id), reverse=True):
+        name = _BRACKETS.sub("", ref.title or ref.site or "A look") or "A look"
+        line = f"- [{name}](../{ref.id}.md)"
+        if how:
+            line += f": {_sentence(how)}"
+        lines.append(line)
+        if ref.reading.get("why"):
+            lines.append(f"  Why it works there: {_sentence(ref.reading['why'])}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def sync_techniques(memory_path, refs: list[Reference] | None = None) -> list[str]:
+    """Write ``design/techniques/<key>.md`` for every move two or more looks share, remove the ones that no longer
+    are; the memory-relative paths that changed. Rendered from the records alone, so it can always be rebuilt."""
+    refs = refs if refs is not None else list_refs(memory_path)
+    folder = _root(memory_path) / TECHNIQUES_DIR
+    named = person_named(memory_path)
+    keep = {t.key: t for t in techniques(refs, named) if len(t.looks) >= TECHNIQUE_MIN_LOOKS or t.key in named}
+    changed: list[str] = []
+    for t in keep.values():
+        fm = {"name": t.name, "looks": [r.id for r, _ in t.looks]}
+        # What the person said of a move (its name, the names folded into it) is theirs: carried, never re-derived.
+        fm.update({k: v for k, v in (named.get(t.key) or {}).items() if k not in fm})
+        body = _technique_body(t)
+        target = folder / f"{t.key}.md"
+        if target.is_file():
+            try:
+                old = markdown_parser.parse(target, ledger=False)
+                if dict(old.frontmatter or {}) == fm and old.body.strip() == body.strip():
+                    continue
+            except Exception:  # noqa: BLE001 — a hand-broken file is written again
+                pass
+        folder.mkdir(parents=True, exist_ok=True)
+        markdown_parser.write(target, fm, body)
+        changed.append(t.path)
+    if folder.is_dir():
+        for f in folder.glob("*.md"):
+            if f.stem not in keep:
+                f.unlink(missing_ok=True)
+                changed.append(f"{DESIGN_DIR}/{TECHNIQUES_DIR}/{f.name}")
+    return changed

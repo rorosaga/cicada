@@ -2945,6 +2945,14 @@ def _recall(ctx: ToolContext, query: str) -> str:
     if saved_hits:
         output_parts.append(f"{saved_heading()}\n" + "\n".join(saved_lookup.line(h) for h in saved_hits))
 
+    # === G196 (owner 2026-12-05): saved looks the query's words find by how they work (local doors only, like the
+    # design tools: which scope a remote picture belongs under is still the owner's open question) ===
+    if not ctx.is_remote:
+        look_lines = _recall_look_lines(memory_path, query)
+        if look_lines:
+            output_parts.append("**Looks the person saved, by how they work** (cicada_design_search shows the "
+                                "screenshots):\n" + "\n".join(look_lines))
+
     # === Wikilink traversal: one hop out — only when the floor left a single page (2026-10-27) ===
     # With two or more pages shown, their own `Related:` lines already name the neighbours; the heads of pages no leg
     # ranked were most of what a recall carried and rarely what was asked.
@@ -8318,6 +8326,20 @@ def _design_line(ref, *, memory_path: Path | None = None, legs: list[str] | None
         line += "\n  type: " + "; ".join(
             f"{role} {t.get('family') or '?'}" + (f" {t['size']:g}px" if isinstance(t.get("size"), (int, float)) else "")
             for role, t in types.items())
+    reading = ref.reading or {}
+    if reading:
+        seen = "from the picture" if reading.get("basis") == "picture" else "from its words alone"
+        who = "Sleep" if reading.get("by") in (None, "", "sleep") else design_refs.agent_label(str(reading["by"]))
+        line += f"\n  why it works (read by {who} {seen}): {reading.get('aim')}"
+        if reading.get("moves"):
+            line += "\n  moves: " + "; ".join(
+                m["name"] + (f" ({m['how']})" if m.get("how") else "") for m in reading["moves"])
+        if reading.get("why"):
+            line += f"\n  why: {reading['why']}"
+        if reading.get("says"):
+            line += f"\n  says: {reading['says']}"
+    if ref.projects:
+        line += "\n  saved for: " + ", ".join(ref.projects)
     if memory_path is not None:
         found = design_refs.image_file(memory_path, ref)
         if found is not None:
@@ -8326,8 +8348,47 @@ def _design_line(ref, *, memory_path: Path | None = None, legs: list[str] | None
     return line
 
 
+_LOOK_STOP = frozenset("""a an the and or of to in on for with by from at as is are was be it its this that these those
+my me i you your our we they their them what which who how why when where about any some looks look saved save post
+posts thing things like liked one ones""".split())
+RECALL_LOOKS = 3
+
+
+def _recall_look_lines(memory_path: Path, query: str) -> list[str]:
+    """At most :data:`RECALL_LOOKS` looks whose reading (what it does, its moves, why, what it says) shares two or
+    more of the query's words, best first; nothing for a query about anything else. Words only: no embedding in
+    recall. A move the query names that two looks share is said once, with its count."""
+    from api.services import design_refs
+
+    terms = {t for t in re.findall(r"[a-z0-9]+", (query or "").lower()) if len(t) >= 3 and t not in _LOOK_STOP}
+    if len(terms) < 2:
+        return []
+    refs = [r for r in design_refs.list_refs(memory_path) if r.reading]
+    if not refs:
+        return []
+    scored = []
+    for ref in refs:
+        words = set(re.findall(r"[a-z0-9]+", design_refs.reading_words(ref.reading).lower()))
+        shared = {t for t in terms if t in words or any(w.startswith(t) and len(t) >= 4 for w in words)}
+        if len(shared) >= 2:
+            scored.append((len(shared), ref.captured, ref))
+    scored.sort(key=lambda x: x[1], reverse=True)   # newest first among equals
+    scored.sort(key=lambda x: -x[0])
+    lines = []
+    for _n, _c, ref in scored[:RECALL_LOOKS]:
+        name = ref.title or ref.site or ref.id
+        where = f" on page {ref.entity}" if ref.entity else ""
+        moves = "; ".join(m["name"] for m in ref.reading.get("moves") or [])
+        lines.append(f"- {name} (look {ref.id}{where}): {ref.reading.get('aim')}" + (f" Moves: {moves}." if moves else ""))
+    for t in design_refs.techniques(refs):
+        if len(t.looks) >= design_refs.TECHNIQUE_MIN_LOOKS and set(t.key.split("-")) <= terms | _LOOK_STOP:
+            lines.append(f"- The move \"{t.name}\" is in {len(t.looks)} of their looks ({t.path}).")
+    return lines
+
+
 def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_base64=None, title=None, snippets=None,
-                tags=None, region=None, tokens=None, subject=None) -> str:
+                tags=None, region=None, tokens=None, subject=None, *, projects=None, reading=None,
+                more_image_paths=None, more_images_base64=None) -> str:
     """`cicada_save_design` (design taste): a look the person likes, captured by their agent — the screenshot, the
     page, what they liked, and any HTML/CSS they pointed at. Written by the one writer (`design_refs`) as the harness,
     with the conversation as `Cicada-Session:`; refused in a demo bank and while Sleep runs. The palette is read from
@@ -8359,6 +8420,27 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
     if subject is not None and not design_refs.page_exists(memory_path, subject):
         return Reply(f"Not saved: there is no page `{subject[:80]}` in memory. Name a page recall returned, or leave "
                 "`subject` out and Cicada places it.", code="refused")
+    project_ids = [str(p).strip() for p in projects] if isinstance(projects, list) else []
+    # A save with several pictures (owner 2026-12-05): its others, beside the screenshot, under the same rules.
+    more: list[bytes] = []
+    for path in (more_image_paths if isinstance(more_image_paths, list) else [])[:design_refs.MAX_MORE_IMAGES]:
+        got = _design_image(ctx, memory_path, path, None)
+        if isinstance(got, str):
+            return got
+        more.append(got)
+    for raw in (more_images_base64 if isinstance(more_images_base64, list) else [])[:design_refs.MAX_MORE_IMAGES - len(more)]:
+        got = _design_image(ctx, memory_path, None, raw)
+        if isinstance(got, str):
+            return got
+        more.append(got)
+    kept_reading = None
+    if reading is not None:
+        from api.services import design_reading
+
+        kept_reading, reading_problems = design_reading.clean(reading, bank=memory_path.name)
+        if not kept_reading:
+            return Reply("Not saved: `reading` needs at least `aim`, what the look does to someone looking.",
+                         code="refused")
     look = design_refs.read_look(data, design_refs.declared_colours(snippets, computed))
     with write_admission.shared(memory_path), page_lock.page_lock(memory_path):   # G183: probe through commit
         if ctx.sleep_running():
@@ -8366,7 +8448,8 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
         result = design_refs.add_ref(memory_path, image=data, url=url, title=title, note=note, snippets=snippets,
                                      tags=tags if isinstance(tags, list) else None, region=region, via="agent",
                                      author=ctx.author, session=ctx.session_id, look=look, computed=computed,
-                                     specimens=specimens, entity=subject)
+                                     specimens=specimens, entity=subject, projects=project_ids,
+                                     reading=kept_reading, more_images=more)
         if result["action"] == "duplicate":
             return f"NOT saved: that screenshot is already on the board as {result['id']}."
         if result["action"] != "added":
@@ -8385,6 +8468,10 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
             paths=result["paths"], author=ctx.author, session=ctx.session_id)
     where = (f" It is on the page `{ref.entity}` (its Looks section)." if ref.entity else
              " It isn't on a page yet: no page in memory has that site as its own, so the person places it.")
+    if ref.projects:
+        where += " Linked to " + ", ".join(f"`{p}`" for p in ref.projects) + "."
+    if not ref.reading:
+        where += " Sleep will say why it works."
     head = f"Saved {ref.id}. Your note shows as yours, never as their words.{where}"
     detail = _design_line(ref)
     if problems:
@@ -8392,7 +8479,7 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
     return f"{head}\n{detail}"
 
 
-def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8) -> str:
+def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8, *, technique=None) -> str:
     """`cicada_design_search` (design taste): the person's saved looks, re-ranked by words, by meaning (EmbeddingGemma
     2's shared text–image space, when it is here) or by an example picture; no query lists the newest. Each row
     names the screenshot's file so a local agent can open it. Writes only the derived index outside the bank."""
@@ -8409,17 +8496,32 @@ def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=No
         if isinstance(got, str):
             return got.replace("Not saved", "Can't search with it")
         image = got
-    refs = {r.id: r for r in design_refs.list_refs(memory_path)}
+    every = design_refs.list_refs(memory_path)
+    refs = {r.id: r for r in every}
     if not refs:
         return ("The person's design board is empty. When they show you a site whose look they like, save it with "
                 "cicada_save_design (a screenshot, the link, what they liked).")
+    moves = design_refs.techniques(every)
+    move_line = ""
+    if moves:
+        move_line = "\nMoves their looks use, most used first: " + "; ".join(
+            f"{t.name} ({len(t.looks)})" for t in moves[:12])
+    only = design_refs.technique_key(technique) if technique else ""
+    if only:
+        refs = {rid: r for rid, r in refs.items()
+                if any(design_refs.technique_key(m.get("name")) == only for m in (r.reading or {}).get("moves") or [])}
+        if not refs:
+            return f"No saved look uses that move yet.{move_line}"
     if not (query or "").strip() and image is None:
         rows = [_design_line(r, memory_path=None if ctx.is_remote else memory_path) for r in list(refs.values())[:limit]]
-        return f"The person's design board, newest first ({len(refs)} saved):\n" + "\n".join(rows)
+        head = (f"The person's looks that use that move ({len(refs)}):" if only else
+                f"The person's design board, newest first ({len(refs)} saved):")
+        return head + "\n" + "\n".join(rows) + ("" if only else move_line)
     # Never embed the board while Sleep runs (the rail); the vectors already there still answer.
-    out = design_index.search(memory_path, query=query, image=image, limit=limit, embed=not ctx.sleep_running())
+    out = design_index.search(memory_path, query=query, image=image, limit=24 if only else limit,
+                              embed=not ctx.sleep_running())
     lines = []
-    for hit in out["results"]:
+    for hit in out["results"][: 24 if only else limit]:
         ref = refs.get(hit["id"])
         if ref is not None:
             lines.append(_design_line(ref, memory_path=None if ctx.is_remote else memory_path, legs=hit["legs"]))
@@ -8429,6 +8531,7 @@ def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=No
                      "so pictures were compared by their words only.")
     if "model" in out["missing"]:
         notes.append("Only words were compared: the on-device search model isn't installed.")
+    lines = lines[:limit]
     if not lines:
         return "Nothing on the person's design board matches that." + (f"\n{notes[0]}" if notes else "")
     return "The person's saved looks, best match first:\n" + "\n".join(lines) + ("\n" + "\n".join(notes) if notes else "")

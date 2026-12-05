@@ -594,7 +594,14 @@ the file read. A remote caller can never name a path. The palette is read before
 the screenshot's and reference's file paths so a local agent can open the picture. **Both are stdio-only in this slice**
 (`catalog.NEVER_REMOTE`): which scope a remote picture belongs under is an open question for the owner. CLI spellings
 `cicada design save` / `cicada design search` are proposed rows, not exposed. The portable skill
-`skills/design-taste/SKILL.md` tells an agent to search the board before building UI and to cite what it drew from. **A link's view (owner rulings 2026-10-14):** the tool's description teaches the link-title grammar (`storage.md`) —
+`skills/design-taste/SKILL.md` tells an agent to search the board before building UI and to cite what it drew from.
+**Why it works (G196, owner 2026-12-05):** `cicada_save_design` takes `reading` (`aim`, up to 3 `moves` of `name` and
+`how`, `why`, `says`: the agent's own say from the picture, stored as its), `projects` (project page ids, refused when
+not a project in memory) and a save's other pictures (`more_image_paths` stdio, `more_images_base64`, at most 3; the
+client inlines paths for a remote home); `cicada_design_search` takes `technique` (a move's name: only the looks that use
+it), lists the moves the looks share with no query, and each row adds "why it works (read by …)", the moves, why, what
+it says and "saved for". `cicada_recall` (stdio only, like the design tools) adds "Looks the person saved, by how they
+work": at most 3 looks whose reading shares two of the query's words, and a shared move the query names. **A link's view (owner rulings 2026-10-14):** the tool's description teaches the link-title grammar (`storage.md`) —
 `[Title](url "bookmark")` is a card; `mention`, `bookmark`, `screenshot`, `captures`, `look`, and `screenshot`/`look`
 with a ` yyyy-mm-dd` day — in the schema, not the handshake (the 1,800-token note does not grow, and R12 holds:
 `test_link_views` checks every view word the description names parses). An agent writes one only when it means it, alone

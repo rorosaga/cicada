@@ -97,6 +97,26 @@ class DesignColourRole(CamelModel):
     source: str = "pixels"
 
 
+class DesignMove(CamelModel):
+    name: str
+    how: str = ""
+    key: str = ""
+
+
+class DesignReading(CamelModel):
+    """Why a look works (G196, owner 2026-12-05): what it does to the person looking, the moves that do it, why they
+    work, what it says; ``basis`` says whether the picture was seen, ``by`` is ``sleep`` or the agent that saved it."""
+    aim: str
+    moves: list[DesignMove] = []
+    why: str = ""
+    says: str = ""
+    basis: str = "words"
+    by: str = "sleep"
+    by_kind: str = "sleep"
+    byline: str = ""
+    at: str = ""
+
+
 class DesignRefSummary(CamelModel):
     id: str
     title: str = ""
@@ -116,6 +136,8 @@ class DesignRefSummary(CamelModel):
     entity: str | None = None
     note_by: str = "user"
     note_by_kind: str = "user"
+    reading: DesignReading | None = None
+    projects: list[str] = []
 
 
 class DesignRefModel(DesignRefSummary):
@@ -143,6 +165,24 @@ class DesignBoard(CamelModel):
     refs: list[DesignRefSummary]
     vision: DesignVision
     indexed_images: int = 0
+
+
+class DesignTechniqueLook(CamelModel):
+    id: str
+    how: str = ""
+
+
+class DesignTechnique(CamelModel):
+    """A move the person's looks share: a file under ``design/techniques/`` once two looks use it (``path``)."""
+    key: str
+    name: str
+    count: int
+    looks: list[DesignTechniqueLook] = []
+    path: str | None = None
+
+
+class DesignTechniques(CamelModel):
+    techniques: list[DesignTechnique]
 
 
 class DesignHit(CamelModel):
@@ -215,7 +255,23 @@ def _summary(ref: design_refs.Reference, memory_path=None) -> DesignRefSummary:
         # The page the look shows (owner 2026-10-20) — only one that is there: a look whose page went is unattached.
         entity=ref.entity if memory_path is None or design_refs.page_exists(memory_path, ref.entity) else None,
         note_by=ref.note_by, note_by_kind="user" if ref.note_by == design_refs.USER else
-        (note_kind if note_kind != "user" else "harness"))
+        (note_kind if note_kind != "user" else "harness"),
+        reading=_reading(ref.reading),
+        projects=[p for p in ref.projects if memory_path is None or design_refs.page_exists(memory_path, p)])
+
+
+def _reading(reading: dict) -> DesignReading | None:
+    if not reading:
+        return None
+    by = str(reading.get("by") or "sleep")
+    kind = "sleep" if by == "sleep" else ("harness" if git_service.author_identity(by)[0] == "user" else
+                                          git_service.author_identity(by)[0])
+    return DesignReading(aim=str(reading.get("aim") or ""),
+                         moves=[DesignMove(name=m["name"], how=m.get("how") or "",
+                                           key=design_refs.technique_key(m["name"])) for m in reading.get("moves") or []],
+                         why=str(reading.get("why") or ""), says=str(reading.get("says") or ""),
+                         basis=str(reading.get("basis") or "words"), by=by, by_kind=kind,
+                         byline=design_refs.reading_byline(reading), at=str(reading.get("at") or ""))
 
 
 def _full(ref: design_refs.Reference, memory_path=None) -> DesignRefModel:
@@ -250,6 +306,26 @@ async def design_board(request: Request, response: Response, settings: Settings 
         refs = design_refs.list_refs(mp)
         return DesignBoard(refs=[_summary(r, mp) for r in refs], vision=_vision(),
                            indexed_images=design_index.status(mp)["images"])
+
+    return await run_in_threadpool(build)
+
+
+@router.get("/design/techniques", response_model=DesignTechniques)
+async def design_techniques(request: Request, response: Response, settings: Settings = Depends(get_settings)):
+    """Every move the looks' readings name, most looks first; ``path`` set for one two or more looks share (its file)."""
+    mp = settings.memory_path
+    etag = await run_in_threadpool(_etag, mp, "techniques")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+
+    def build() -> DesignTechniques:
+        out = []
+        for t in design_refs.techniques(design_refs.list_refs(mp)):
+            shared = len(t.looks) >= design_refs.TECHNIQUE_MIN_LOOKS
+            out.append(DesignTechnique(key=t.key, name=t.name, count=len(t.looks),
+                                       looks=[DesignTechniqueLook(id=r.id, how=how) for r, how in t.looks],
+                                       path=t.path if shared else None))
+        return DesignTechniques(techniques=out)
 
     return await run_in_threadpool(build)
 
@@ -357,7 +433,9 @@ async def add_design_ref(image: UploadFile = File(...), url: str | None = Form(N
                          note: str | None = Form(None), snippets: str | None = Form(None),
                          tags: str | None = Form(None), via: str | None = Form(None),
                          author: str | None = Form(None), tokens: str | None = Form(None),
-                         entity: str | None = Form(None), settings: Settings = Depends(get_settings)):
+                         entity: str | None = Form(None), projects: str | None = Form(None),
+                         reading: str | None = Form(None), more: list[UploadFile] | None = File(None),
+                         settings: Settings = Depends(get_settings)):
     mp = settings.memory_path
     if demo_guard.is_demo(mp):
         raise HTTPException(409, demo_guard.REFUSAL)
@@ -366,8 +444,30 @@ async def add_design_ref(image: UploadFile = File(...), url: str | None = Form(N
         design_refs.validate_image(data)
     except ValueError as exc:
         raise HTTPException(413 if len(data) > design_refs.MAX_IMAGE_BYTES else 400, str(exc)) from exc
+    more_data: list[bytes] = []
+    for extra in (more or [])[:design_refs.MAX_MORE_IMAGES]:
+        blob = await extra.read(design_refs.MAX_IMAGE_BYTES + 1)
+        if len(blob) > design_refs.MAX_IMAGE_BYTES:
+            raise HTTPException(413, "One of the other pictures is over 4 MB.")
+        if blob:
+            more_data.append(blob)
     snippet_list, tag_list = _json_list(snippets, "snippets"), _json_list(tags, "tags")
+    project_list = [str(p) for p in _json_list(projects, "projects")]
     writer = _author(author, via)
+    kept_reading = None
+    if reading:
+        # An agent's own say on why the look works (G196): never the person's door, which leaves it to Sleep.
+        if writer == design_refs.USER:
+            raise HTTPException(400, "A reading is an agent's; Sleep reads the person's looks.")
+        from api.services import design_reading
+
+        try:
+            raw_reading = json.loads(reading)
+        except ValueError:
+            raise HTTPException(400, "The reading couldn't be read: it is not JSON.") from None
+        kept_reading, _ = design_reading.clean(raw_reading, bank=mp.name)
+        if not kept_reading:
+            raise HTTPException(400, "The reading needs at least what the look does (aim).")
     # Off the event loop, like the decode below; the value caps in design_tokens keep it linear anyway.
     computed, _problems = await asyncio.to_thread(design_tokens.clean, tokens)
     if tokens and not computed and _problems and _problems[0] in ("tokens are not JSON", "tokens are an object",
@@ -385,7 +485,8 @@ async def add_design_ref(image: UploadFile = File(...), url: str | None = Form(N
         with page_lock.page_lock(mp):
             result = design_refs.add_ref(
                 mp, image=data, url=url, title=title, note=note, snippets=snippet_list, tags=tag_list,
-                via=via or "drop", author=writer, look=look, computed=computed, entity=subject)
+                via=via or "drop", author=writer, look=look, computed=computed, entity=subject,
+                projects=project_list, reading=kept_reading, more_images=more_data)
             if result["action"] == "added":
                 _commit_sync(mp, [p for p in result["paths"] if p], "created", author=result["ref"].added_by)
             return result
@@ -436,6 +537,8 @@ class EditBody(CamelModel):
     title: str | None = None
     url: str | None = None
     note: str | None = None
+    #: The projects the look was saved for (G196, 2026-12-05): project pages that exist; [] unlinks them all.
+    projects: list[str] | None = None
 
 
 @router.patch("/design/{ref_id}", response_model=DesignRefModel)
@@ -449,10 +552,20 @@ async def edit_design_ref(ref_id: str, body: EditBody, settings: Settings = Depe
     if demo_guard.is_demo(mp):
         raise HTTPException(409, demo_guard.REFUSAL)
     given = body.model_dump(exclude_unset=True, by_alias=False)
+    projects = given.pop("projects", None)
 
     def run() -> dict:
         with page_lock.page_lock(mp):
             result = design_refs.update_ref(mp, ref_id, **given)
+            if result["action"] in ("updated", "unchanged") and projects is not None:
+                linked = design_refs.set_projects(mp, ref_id, projects, author=design_refs.USER)
+                if linked["action"] == "error":
+                    if result.get("paths"):
+                        _commit_sync(mp, result["paths"], "updated")
+                    return linked
+                if linked["action"] == "linked":
+                    result = {**linked, "action": "updated",
+                              "paths": list(dict.fromkeys([*result.get("paths", []), *linked["paths"]]))}
             if result.get("paths"):
                 _commit_sync(mp, result["paths"], "updated")
             return result
@@ -496,6 +609,24 @@ async def attach_design_ref(ref_id: str, body: AttachBody, settings: Settings = 
         if result["action"] == "error":
             raise HTTPException(422, result["error"])
     return _full(result["ref"], mp)
+
+
+@router.post("/design/{ref_id}/read", response_model=DesignRefModel)
+async def read_design_ref(ref_id: str, settings: Settings = Depends(get_settings)):
+    """*Read why it works* (G196, 2026-12-05): the read Sleep runs, for one look, on the person's click, on the engine
+    they chose (the model outside the write window, the record committed alone inside it)."""
+    from api.services import design_reading
+
+    mp = settings.memory_path
+    try:
+        out = await design_reading.read_now(mp, settings, ref_id)
+    except design_reading.Refused as exc:
+        raise HTTPException(exc.status, exc.message) from None
+    if out["action"] != "read":
+        raise HTTPException(422, out.get("message") or "Cicada couldn't say why this look works.")
+    design_index.refresh_in_background(mp)
+    ref = await run_in_threadpool(design_refs.get_ref, mp, ref_id)
+    return _full(ref, mp)
 
 
 @router.get("/design/{ref_id}/similar", response_model=DesignSearchResult)

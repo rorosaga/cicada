@@ -385,6 +385,24 @@ final class LooksTests: XCTestCase {
         try png.write(to: url)
     }
 
+    /// G196: a look's reading decodes (and an older server's look, with none, still does).
+    func testALooksReadingDecodes() throws {
+        let json = """
+        {"id": "2026-12-05-a", "title": "A", "reading": {"aim": "Pulls the eye to one number",
+         "moves": [{"name": "one lit element", "how": "Only the count is coloured.", "key": "one-lit-element"}],
+         "why": "It is the only colour.", "says": "Calm.", "basis": "picture", "by": "sleep", "byKind": "sleep",
+         "byline": "Read by Sleep from the picture, 2026-12-05.", "at": "2026-12-05T09:00:00Z"},
+         "projects": ["beta-project"]}
+        """
+        let ref = try JSONDecoder().decode(DesignRefSummary.self, from: Data(json.utf8))
+        XCTAssertEqual(ref.reading?.moves.first?.name, "one lit element")
+        XCTAssertEqual(ref.reading?.basis, "picture")
+        XCTAssertEqual(ref.projects, ["beta-project"])
+        let old = try JSONDecoder().decode(DesignRefSummary.self, from: Data(#"{"id": "2026-10-15-b"}"#.utf8))
+        XCTAssertNil(old.reading)
+        XCTAssertEqual(old.projects, [])
+    }
+
     func testRenderThePageLooksForReview() throws {
         guard let dir = ProcessInfo.processInfo.environment["LOOKS_RENDER_DIR"], !dir.isEmpty else {
             throw XCTSkip("set LOOKS_RENDER_DIR to write the review renders")
@@ -397,7 +415,15 @@ final class LooksTests: XCTestCase {
         let tile: (DesignRefSummary) -> AnyView = { ref in
             AnyView(Image(nsImage: images[ref.id]!).resizable().scaledToFill())
         }
-        let open = refs[4]
+        var open = refs[4]
+        // G196: why it works, as Sleep would have read it (made-up words).
+        open.reading = DesignReading(
+            aim: "Pulls the eye to the one live number before anything else on the page.",
+            moves: [.init(name: "one lit element", how: "Only the count is coloured; every other panel is grey."),
+                    .init(name: "quiet ground", how: "Dark, even panels with no borders leave nothing to compete.")],
+            why: "The eye goes to the only saturated thing, so the number reads first without a heading.",
+            says: "The dashboard is calm and sure of what matters.", basis: "picture",
+            byline: "Read by Sleep from the picture, 2026-12-05.")
         let detail = DesignRef(summary: open, note: open.notePreview, snippets: [DesignSnippet(lang: "css", code:
             ":root { --bg: #14161c; --panel: #1d2029; --accent: #7c9cff; }\n.panel { border-radius: 10px; padding: 18px; }")],
             specimens: [DesignSpecimen(family: "Newsreader", generic: "serif",
