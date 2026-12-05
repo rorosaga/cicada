@@ -103,6 +103,8 @@ struct RecentlyDeletedEntry: Codable, Identifiable, Equatable {
 
     var isRequest: Bool { state == "requested" }
     var isForget: Bool { kind == "forget" }
+    /// A deleted bank (`kind == "bank"`): it has no Restore (a bank returns by hand), and `counts["bytes"]` is its size.
+    var isBank: Bool { kind == "bank" }
     var date: Date? { ChatRow.date(at) }
 }
 

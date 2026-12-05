@@ -350,7 +350,8 @@ async def lifespan(app: FastAPI):
     # carries on), outside Sleep's window.
     from api.services import hard_delete
 
-    asyncio.get_running_loop().create_task(hard_delete.schedule(lambda: get_settings().memory_path))
+    asyncio.get_running_loop().create_task(hard_delete.schedule(lambda: get_settings().memory_path,
+                                                                         lambda: get_settings().memory_root))
 
     entities_count = len(list((settings.memory_path / "entities").glob("*.md")))
     episodes_count = len(list((settings.memory_path / "episodes").glob("*.md")))

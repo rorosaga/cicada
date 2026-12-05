@@ -89,7 +89,9 @@ struct RecentlyDeletedPage: View {
             if !model.deletions.isEmpty {
                 section(Copy.RecentlyDeleted.deletedSection) {
                     list(model.deletions) { entry in
-                        TextButton(title: Copy.RecentlyDeleted.restore, help: Copy.RecentlyDeleted.rowRestoreHelp, inline: true) { Task { await model.restore(entry) } }
+                        if !entry.isBank {
+                            TextButton(title: Copy.RecentlyDeleted.restore, help: Copy.RecentlyDeleted.rowRestoreHelp, inline: true) { Task { await model.restore(entry) } }
+                        }
                         TextButton(title: Copy.RecentlyDeleted.deleteNow, help: Copy.RecentlyDeleted.rowDeleteNowHelp, inline: true) { confirmingNow = entry }
                     }
                 }

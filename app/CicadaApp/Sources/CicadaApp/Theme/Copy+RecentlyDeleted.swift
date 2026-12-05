@@ -44,6 +44,7 @@ extension Copy {
         static let confirmRequest = "Delete"
         static let kindDeleted = "Deleted"
         static let kindForgotten = "Deleted and forgotten"
+        static let kindBank = "Deleted bank"
         static let cantUndo = "This can't be undone."
         static let deleteNowTitle = "Delete this conversation now?"
         static func deleteAllTitle(_ n: Int) -> String {
