@@ -8318,6 +8318,13 @@ def _design_line(ref, *, memory_path: Path | None = None, legs: list[str] | None
     if legs:
         bits.append("matched by " + " + ".join(legs))
     line = " · ".join(bits)
+    # His own taste first (G191, from the save sheet), then the note, then Sleep's reading.
+    taste = design_refs.taste_of(ref)
+    said = ([design_refs.REJECT_WORDS] if taste["stance"] == design_refs.REJECT else []) + \
+        [f"feels {w}" for w in taste["felt"]] + [f"feels like {w}" for w in taste["felt_like"]] + \
+        [f"ingredient: {w}" for w in taste["ingredients"]]
+    if said:
+        line += "\n  he said: " + "; ".join(said)
     if ref.note:
         note = " ".join(ref.note.split())
         who = "liked" if ref.note_by == design_refs.USER else f"noted by {design_refs.agent_label(ref.note_by)}"
@@ -8382,8 +8389,9 @@ def _recall_look_lines(memory_path: Path, query: str) -> list[str]:
         moves = "; ".join(m["name"] for m in ref.reading.get("moves") or [])
         lines.append(f"- {name} (look {ref.id}{where}): {ref.reading.get('aim')}" + (f" Moves: {moves}." if moves else ""))
     for t in design_refs.techniques(refs):
-        if len(t.looks) >= design_refs.TECHNIQUE_MIN_LOOKS and set(t.key.split("-")) <= terms | _LOOK_STOP:
-            lines.append(f"- The move \"{t.name}\" is in {len(t.looks)} of their looks ({t.path}).")
+        if t.seen >= design_refs.TECHNIQUE_MIN_LOOKS and set(t.key.split("-")) <= terms | _LOOK_STOP:
+            against = f", and {len(t.against)} they said were not for them" if t.against else ""
+            lines.append(f"- The move \"{t.name}\" is in {len(t.looks)} of their looks{against} ({t.path}).")
     return lines
 
 
@@ -8510,7 +8518,8 @@ def find_saved(ctx: ToolContext, like=None, k=8) -> str:
                  + "\n".join(lines), data=got)
 
 
-def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8, *, technique=None) -> str:
+def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8, *, technique=None,
+                  feels=None, stance=None) -> str:
     """`cicada_design_search` (design taste): the person's saved looks, re-ranked by words, by meaning (EmbeddingGemma
     2's shared text–image space, when it is here) or by an example picture; no query lists the newest. Each row
     names the screenshot's file so a local agent can open it. Writes only the derived index outside the bank."""
@@ -8537,22 +8546,36 @@ def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=No
     if moves:
         move_line = "\nMoves their looks use, most used first: " + "; ".join(
             f"{t.name} ({len(t.looks)})" for t in moves[:12])
+    # G191: a look he said was not for him is left out unless asked for (`stance="reject"`: what to avoid).
+    rejects = str(stance or "").strip().lower() == design_refs.REJECT
+    refs = {rid: r for rid, r in refs.items() if design_refs.is_reject(r) == rejects}
+    if rejects and not refs:
+        return "The person hasn't said a look was not for them yet."
+    felt = " ".join(str(feels or "").split()).casefold()
+    if felt:
+        refs = {rid: r for rid, r in refs.items()
+                if any(felt in w.casefold() for k in ("felt", "felt_like") for w in design_refs.taste_of(r)[k])}
+        if not refs:
+            return f"No saved look was said to feel like that.{move_line}"
     only = design_refs.technique_key(technique) if technique else ""
     if only:
         refs = {rid: r for rid, r in refs.items()
-                if any(design_refs.technique_key(m.get("name")) == only for m in (r.reading or {}).get("moves") or [])}
+                if any(design_refs.technique_key(m.get("name")) == only for m in design_refs.moves_of(r))}
         if not refs:
             return f"No saved look uses that move yet.{move_line}"
     if not (query or "").strip() and image is None:
         rows = [_design_line(r, memory_path=None if ctx.is_remote else memory_path) for r in list(refs.values())[:limit]]
-        head = (f"The person's looks that use that move ({len(refs)}):" if only else
+        head = (f"Looks the person said were not for them, what to avoid ({len(refs)}):" if rejects else
+                f"The person's looks that use that move ({len(refs)}):" if only else
+                f"The person's looks that feel like that ({len(refs)}):" if felt else
                 f"The person's design board, newest first ({len(refs)} saved):")
-        return head + "\n" + "\n".join(rows) + ("" if only else move_line)
+        return head + "\n" + "\n".join(rows) + ("" if (only or rejects or felt) else move_line)
     # Never embed the board while Sleep runs (the rail); the vectors already there still answer.
-    out = design_index.search(memory_path, query=query, image=image, limit=24 if only else limit,
+    narrowed = bool(only or felt or rejects)
+    out = design_index.search(memory_path, query=query, image=image, limit=24 if narrowed else limit,
                               embed=not ctx.sleep_running())
     lines = []
-    for hit in out["results"][: 24 if only else limit]:
+    for hit in out["results"][: 24 if narrowed else limit]:
         ref = refs.get(hit["id"])
         if ref is not None:
             lines.append(_design_line(ref, memory_path=None if ctx.is_remote else memory_path, legs=hit["legs"]))

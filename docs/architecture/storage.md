@@ -2108,7 +2108,17 @@ use is `design/techniques/<key>.md` (frontmatter `name`, `looks`; a body of each
 works there), removed when fewer than two remain; not an entity page and never read as a look (`list_refs` reads only
 `design/*.md`). A file the person named (`named_by: person`, `aliases`) keeps its name, folds its aliases' moves into it
 and stays while one look uses it (room for the save-reason work's renames; no door writes it yet); a move a person named
-on a look keeps `by`, and reading keys this module does not know ride along. **Projects:** `projects:` lists the project
+on a look keeps `by`, and reading keys this module does not know ride along. **His taste on a look (G191, owner
+2026-12-05):** from the save sheet's ladder, written only by `design_refs.set_taste`: `stance: reject` (Not for me),
+`felt` and `felt_like` (his feelings and references, his words, never pages) and `ingredients` (moves he named). His
+ingredient is a move `by: person` (`design_refs.moves_of`): it counts toward the 2+ rule like a reading's, his name
+stands over a reading's for the same key, and a reading's `how` fills in its line. A reject's look is listed in the
+technique file under `## Against` (frontmatter `against`; `looks` stays the liked ones; the 2+ rule counts both).
+**Looks from saves** (`save_looks`, at Sleep, no model, nothing fetched): a link saved with *The design*, a taste chip
+or Not for me is offered once to `design_refs` as a look (`via: save`): the media page's stored preview (PNG or JPEG)
+as its picture, his reason's words as its note, on the save's own page only. The offered saves are kept outside the
+bank (`$CICADA_HOME/save-looks/<bank>.json`), so a removed look is never made again; a link that already has a look
+gets his taste on it; at most 20 new a night. A phone picture is never a look (its pixels stay out of every bank). **Projects:** `projects:` lists the project
 pages a look was saved for (`design_refs.set_projects`; a project page that exists, never one made; an agent links only
 its own look); each such page's `## Looks` section lists it (`refs_for` reads `entity` or `projects`), so a project's
 Design section shows it; a read links a project the person's OWN note names by title or alias as whole words (no model).

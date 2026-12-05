@@ -1980,6 +1980,37 @@ async def _media_read_safely(memory_path: Path, settings: Settings, *, user_trig
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
+async def _save_looks_safely(memory_path: Path) -> None:
+    """G191 — tonight's design saves offered to ``design_refs`` as looks (``save_looks``): the save's stored preview, his
+    words and taste. No model, nothing fetched; never on a demo bank. One commit as the person (``Looks from your saves
+    <date>``, trigger ``sleep/save-looks``); a failed commit puts every file back and offers them again next night.
+    Never raises."""
+    from api.services import demo_guard, design_reading, design_refs, save_looks, web_lookup, web_settle
+
+    if demo_guard.is_demo(memory_path):
+        return
+    report = design_reading.Report()
+    try:
+        ledger = await asyncio.to_thread(save_looks.offer, memory_path, report)
+    except Exception as exc:
+        logger.warning(f"Looks from saves failed: {type(exc).__name__}")
+        await asyncio.to_thread(web_lookup.restore, memory_path, report)
+        return
+    logger.info(f"Looks from saves: {report.written} made, {len(report.paths)} file(s)")
+    if report.paths and (memory_path / ".git").exists():
+        message = design_refs.commit_message(report.paths, action="added", subject="Looks from your saves",
+                                             trigger="sleep/save-looks", day=datetime.now().date().isoformat())
+        try:
+            async with _lock:
+                await asyncio.to_thread(web_settle.commit_sync, memory_path, message, report.paths)
+        except Exception as exc:
+            logger.warning(f"Looks from saves commit failed, undoing: {type(exc).__name__}")
+            await asyncio.to_thread(web_lookup.restore, memory_path, report)
+            return
+    if ledger is not None:
+        await asyncio.to_thread(save_looks.save_ledger, memory_path, ledger)
+
+
 async def _look_read_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
     """G196 (owner 2026-12-05, `design_reading`): each saved look read once for what it does to the person looking, the
     moves that do it, why they work and what it says; at most `look_read_per_run` looks, on the person's engine's main
@@ -2247,6 +2278,9 @@ async def _run_engine_independent_tail(
         await _where_to_check_safely(memory_path)
         # G235: before any poll's `git add -A`, so it cannot sweep this step's item.
         await _sensitive_review_safely(memory_path)
+        # G191 (owner 2026-12-05): a link he saved for its design, or with a taste chip, becomes a look. By code, no
+        # model, so before the model steps (and their reads see tonight's new looks).
+        await _save_looks_safely(memory_path)
         # Ruling 48 part 5: In short for long, busy pages — a model call on the bank alone (nothing from outside), so a
         # demo bank gets it too; never past a run that stopped at the plan's limit.
         if no_model:

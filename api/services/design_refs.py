@@ -64,7 +64,8 @@ MAX_TAGS = 12
 URL_CHARS = 2_000
 USER = "user"
 #: ``explore``: kept automatically from an explore visit whose reason was the design (G166 slice 2).
-VIAS = ("app_capture", "drop", "paste", "agent", "import", "demo", "explore")
+#: ``save``: made at Sleep from a link he saved for its design (``save_looks``, G191).
+VIAS = ("app_capture", "drop", "paste", "agent", "import", "demo", "explore", "save")
 SNIPPET_LANGS = ("html", "css", "js", "jsx", "tsx", "svg", "swift", "text")
 #: Type specimens (looks polish): at most ``design_tokens.MAX_SPECIMENS`` per look, each a transparent PNG this small.
 SPECIMEN_MAX_W, SPECIMEN_MAX_H = 400, 120
@@ -777,7 +778,7 @@ def remove_ref(memory_path, ref_id: str, *, author: str = USER) -> dict:
             for eid in pages:
                 if (page := sync_page(memory_path, eid)) is not None:
                     paths.append(page)
-    if ref.reading:
+    if ref.reading or taste_of(ref)["ingredients"]:
         paths += sync_techniques(memory_path)
     return {"action": "removed", "ref": ref, "paths": paths}
 
@@ -801,8 +802,17 @@ def words(ref: Reference) -> str:
     generic = [str((t or {}).get("generic") or "") for t in ((ref.computed or {}).get("type") or {}).values()]
     bits = [ref.title, ref.site or "", ref.url or "", ref.note, " ".join(ref.look), " ".join(ref.tags),
             " ".join(fonts(ref)), " ".join(tokens.get("generic") or []), " ".join(g for g in generic if g),
-            " ".join(c["hex"] for c in ref.palette), reading_words(ref.reading)]
+            " ".join(c["hex"] for c in ref.palette), reading_words(ref.reading), taste_words(ref)]
     return " ".join(b for b in bits if b).lower()
+
+
+def taste_words(ref: Reference) -> str:
+    """His taste on the look, in words a search reads: what it felt like, what it is like, what it is made of."""
+    taste = taste_of(ref)
+    bits = [f"feels {w}" for w in taste["felt"]] + [f"feels like {w}" for w in taste["felt_like"]] + taste["ingredients"]
+    if taste["stance"] == REJECT:
+        bits.insert(0, REJECT_WORDS)
+    return " ".join(bits)
 
 
 def describe_for_embedding(ref: Reference) -> str:
@@ -810,7 +820,7 @@ def describe_for_embedding(ref: Reference) -> str:
     names = fonts(ref)
     parts = [ref.title, ref.note, ("Looks " + ", ".join(ref.look)) if ref.look else "",
              ("Fonts: " + ", ".join(names)) if names else "",
-             (f"From {ref.site}") if ref.site else "", reading_words(ref.reading)]
+             (f"From {ref.site}") if ref.site else "", taste_words(ref), reading_words(ref.reading)]
     return ". ".join(p.strip() for p in parts if p and p.strip())
 
 
@@ -1173,6 +1183,73 @@ def set_projects(memory_path, ref_id: str, projects, *, author: str = USER) -> d
 _ARTICLE = re.compile(r"^(?:a|an|the)\s+")
 
 
+# --------------------------------------------------------------------------- his taste on a look (G191, 2026-12-05)
+#
+# The save sheet's taste ladder, carried onto the look a save became (`save_looks`): ``stance: reject`` for Not for me,
+# ``felt`` and ``felt_like`` (his feelings and references, his words, next to the reading's ``says``; never pages), and
+# ``ingredients``: the moves he named. They ride in the record's frontmatter (``Reference.extra``), and only this module
+# writes them. His ingredient is a move named by him (``by: person``): it counts toward a technique's 2+ rule like a
+# reading's, and his name for a move outranks the reading's. A reject's moves are listed under *Against*.
+
+TASTE_KEYS = ("felt", "felt_like", "ingredients")
+MAX_TASTE = 5
+REJECT = "reject"
+#: How a reject reads in words (a search line, the search text).
+REJECT_WORDS = "not for me"
+
+
+def _taste_list(raw) -> list[str]:
+    out: list[str] = []
+    for item in raw if isinstance(raw, list) else []:
+        text = _clean_line(str(item or ""), 60)
+        if text and text.casefold() not in {o.casefold() for o in out}:
+            out.append(text)
+    return out[:MAX_TASTE]
+
+
+def taste_of(ref: "Reference") -> dict:
+    """``{stance, felt, felt_like, ingredients}`` as the record holds them (``stance`` is ``like`` unless rejected)."""
+    out = {k: _taste_list(ref.extra.get(k)) for k in TASTE_KEYS}
+    out["stance"] = REJECT if str(ref.extra.get("stance") or "") == REJECT else "like"
+    return out
+
+
+def is_reject(ref: "Reference") -> bool:
+    return str(ref.extra.get("stance") or "") == REJECT
+
+
+def moves_of(ref: "Reference") -> list[dict]:
+    """The look's moves: his ingredients first (``by: person``), then the reading's that are not the same move."""
+    mine = [{"name": n, "how": "", "by": "person"} for n in taste_of(ref)["ingredients"]]
+    have = {technique_key(m["name"]) for m in mine}
+    return mine + [m for m in (ref.reading or {}).get("moves") or [] if technique_key(m.get("name")) not in have]
+
+
+def set_taste(memory_path, ref_id: str, taste: dict) -> dict:
+    """Store his taste on a look: ``{"action": "tasted"|"unchanged", "ref", "paths"}`` (the record, the move files that
+    changed). ``taste`` is ``{stance?, felt?, felt_like?, ingredients?}``; an empty list drops its key."""
+    ref = get_ref(memory_path, ref_id)
+    if ref is None:
+        return {"action": "not_found", "error": "No such look."}
+    before = dict(ref.extra)
+    for key in TASTE_KEYS:
+        if key in taste:
+            got = _taste_list(taste.get(key))
+            if got:
+                ref.extra[key] = got
+            else:
+                ref.extra.pop(key, None)
+    if "stance" in taste:
+        if str(taste.get("stance") or "") == REJECT:
+            ref.extra["stance"] = REJECT
+        else:
+            ref.extra.pop("stance", None)
+    if ref.extra == before:
+        return {"action": "unchanged", "ref": ref, "paths": []}
+    _rewrite(memory_path, ref)
+    return {"action": "tasted", "ref": ref, "paths": [ref.path, *sync_techniques(memory_path)]}
+
+
 def technique_key(name: str | None) -> str:
     """One move's identity: its name lowercased, punctuation and a leading article dropped, as a file slug."""
     text = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
@@ -1186,6 +1263,15 @@ class Technique:
     key: str
     name: str
     looks: list[tuple[Reference, str]] = field(default_factory=list)   # (look, how this look does it)
+    #: The looks he said were not for him that use it (G191): listed under *Against*, never as inspiration.
+    against: list[tuple[Reference, str]] = field(default_factory=list)
+    #: He named it on a save (an ingredient): his name stands over a reading's.
+    named_by_him: bool = False
+
+    @property
+    def seen(self) -> int:
+        """Every look that uses it, liked or not: the 2+ rule counts both."""
+        return len(self.looks) + len(self.against)
 
     @property
     def path(self) -> str:
@@ -1203,16 +1289,23 @@ def techniques(refs: list[Reference], named: dict[str, dict] | None = None) -> l
                 alias_of[technique_key(alias)] = key
     for ref in sorted(refs, key=lambda r: (r.captured, r.id)):
         seen: set[str] = set()
-        for m in (ref.reading or {}).get("moves") or []:
-            key = technique_key(m.get("name"))
-            key = alias_of.get(key, key)
+        hows = {technique_key(m.get("name")): str(m.get("how") or "") for m in (ref.reading or {}).get("moves") or []}
+        for m in moves_of(ref):
+            raw = technique_key(m.get("name"))
+            key = alias_of.get(raw, raw)
             if not key or key in seen:
                 continue
             seen.add(key)
             own = (named or {}).get(key) or {}
+            mine = m.get("by") == "person"
             t = found.setdefault(key, Technique(key=key, name=_clean_line(own.get("name") or m.get("name"), 60)))
-            t.looks.append((ref, str(m.get("how") or "")))
-    return sorted(found.values(), key=lambda t: (-len(t.looks), t.key))
+            if mine and not own.get("name") and not t.named_by_him:
+                t.name = _clean_line(m.get("name"), 60)   # his ingredient's name over a reading's
+            t.named_by_him = t.named_by_him or mine
+            # His ingredient carries no "how": the reading's line for the same move fills it in.
+            how = str(m.get("how") or "") or hows.get(raw, "")
+            (t.against if is_reject(ref) else t.looks).append((ref, how))
+    return sorted(found.values(), key=lambda t: (-len(t.looks), -len(t.against), t.key))
 
 
 def person_named(memory_path) -> dict[str, dict]:
@@ -1235,20 +1328,30 @@ def technique_names(memory_path, refs: list[Reference] | None = None, *, cap: in
     """The move names already in the person's looks, most used first (a reading reuses one that fits)."""
     named = person_named(memory_path)
     found = techniques(refs if refs is not None else list_refs(memory_path), named)
-    return [t.name for t in found if t.looks or t.key in named][:cap]
+    return [t.name for t in found if t.seen or t.key in named][:cap]
 
 
-def _technique_body(t: Technique) -> str:
-    title = t.name[:1].upper() + t.name[1:]
-    lines = [f"# {title}", "", f"Seen in {len(t.looks)} looks you saved.", ""]
-    for ref, how in sorted(t.looks, key=lambda x: (x[0].captured, x[0].id), reverse=True):
+def _technique_lines(pairs: list[tuple[Reference, str]], *, why: bool) -> list[str]:
+    lines = []
+    for ref, how in sorted(pairs, key=lambda x: (x[0].captured, x[0].id), reverse=True):
         name = _BRACKETS.sub("", ref.title or ref.site or "A look") or "A look"
         line = f"- [{name}](../{ref.id}.md)"
         if how:
             line += f": {_sentence(how)}"
         lines.append(line)
-        if ref.reading.get("why"):
+        if why and ref.reading.get("why"):
             lines.append(f"  Why it works there: {_sentence(ref.reading['why'])}")
+    return lines
+
+
+def _technique_body(t: Technique) -> str:
+    title = t.name[:1].upper() + t.name[1:]
+    seen = f"Seen in {len(t.looks)} looks you saved."
+    if t.against:
+        seen += f" {len(t.against)} not for you."
+    lines = [f"# {title}", "", seen, "", *_technique_lines(t.looks, why=True)]
+    if t.against:
+        lines += ["", "## Against", "", *_technique_lines(t.against, why=False)]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -1258,10 +1361,12 @@ def sync_techniques(memory_path, refs: list[Reference] | None = None) -> list[st
     refs = refs if refs is not None else list_refs(memory_path)
     folder = _root(memory_path) / TECHNIQUES_DIR
     named = person_named(memory_path)
-    keep = {t.key: t for t in techniques(refs, named) if len(t.looks) >= TECHNIQUE_MIN_LOOKS or t.key in named}
+    keep = {t.key: t for t in techniques(refs, named) if t.seen >= TECHNIQUE_MIN_LOOKS or t.key in named}
     changed: list[str] = []
     for t in keep.values():
         fm = {"name": t.name, "looks": [r.id for r, _ in t.looks]}
+        if t.against:
+            fm["against"] = [r.id for r, _ in t.against]
         # What the person said of a move (its name, the names folded into it) is theirs: carried, never re-derived.
         fm.update({k: v for k, v in (named.get(t.key) or {}).items() if k not in fm})
         body = _technique_body(t)

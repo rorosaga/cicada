@@ -138,6 +138,12 @@ class DesignRefSummary(CamelModel):
     note_by_kind: str = "user"
     reading: DesignReading | None = None
     projects: list[str] = []
+    #: His taste on the look (G191, from the save sheet): "reject" for Not for me, his feelings, references and
+    #: ingredients, his words. Additive: a look without them is "like" and empty lists.
+    stance: str = "like"
+    felt: list[str] = []
+    felt_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class DesignRefModel(DesignRefSummary):
@@ -179,6 +185,8 @@ class DesignTechnique(CamelModel):
     count: int
     looks: list[DesignTechniqueLook] = []
     path: str | None = None
+    #: The looks he said were not for him that use it (G191); ``count`` stays the liked ones.
+    against: list[DesignTechniqueLook] = []
 
 
 class DesignTechniques(CamelModel):
@@ -257,7 +265,8 @@ def _summary(ref: design_refs.Reference, memory_path=None) -> DesignRefSummary:
         note_by=ref.note_by, note_by_kind="user" if ref.note_by == design_refs.USER else
         (note_kind if note_kind != "user" else "harness"),
         reading=_reading(ref.reading),
-        projects=[p for p in ref.projects if memory_path is None or design_refs.page_exists(memory_path, p)])
+        projects=[p for p in ref.projects if memory_path is None or design_refs.page_exists(memory_path, p)],
+        **design_refs.taste_of(ref))
 
 
 def _reading(reading: dict) -> DesignReading | None:
@@ -321,10 +330,11 @@ async def design_techniques(request: Request, response: Response, settings: Sett
     def build() -> DesignTechniques:
         out = []
         for t in design_refs.techniques(design_refs.list_refs(mp)):
-            shared = len(t.looks) >= design_refs.TECHNIQUE_MIN_LOOKS
+            shared = t.seen >= design_refs.TECHNIQUE_MIN_LOOKS
             out.append(DesignTechnique(key=t.key, name=t.name, count=len(t.looks),
                                        looks=[DesignTechniqueLook(id=r.id, how=how) for r, how in t.looks],
-                                       path=t.path if shared else None))
+                                       path=t.path if shared else None,
+                                       against=[DesignTechniqueLook(id=r.id, how=how) for r, how in t.against]))
         return DesignTechniques(techniques=out)
 
     return await run_in_threadpool(build)
