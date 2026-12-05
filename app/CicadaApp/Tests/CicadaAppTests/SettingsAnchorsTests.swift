@@ -19,6 +19,7 @@ final class SettingsAnchorsTests: XCTestCase {
                    "Views/Settings/RelaySection.swift", "Views/Connect/Apps/ConnectedAppsView.swift"],
         .privacy: ["Views/Settings/PrivacyView.swift", "Views/Settings/SearchFilesView.swift",
                    "Views/Settings/FadePaceCard.swift", "Views/Settings/AgentReadFoldersGroup.swift"],
+        .storage: ["Views/Settings/StorageSettingsView.swift"],
     ]
 
     /// The anchors whose raw value is not their Swift name.
@@ -56,8 +57,8 @@ final class SettingsAnchorsTests: XCTestCase {
 
     func testEveryPageMapsToItsFiles() {
         XCTAssertEqual(Set(Self.pageFiles.keys), Set(SettingsSection.allCases))
-        XCTAssertEqual(SettingsSection.allCases, [.general, .you, .intelligence, .sleep, .devices, .privacy],
-                       "ruling 36 D6: six sections, in this order")
+        XCTAssertEqual(SettingsSection.allCases, [.general, .you, .intelligence, .sleep, .devices, .privacy, .storage],
+                       "ruling 36 D6's six sections, then Storage (owner 2026-12-05), in this order")
     }
 
     /// Every search entry and every page lands on a row its section draws.

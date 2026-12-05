@@ -10,6 +10,10 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     init(rawValue: String) { self.rawValue = rawValue }
     init(_ rawValue: String) { self.rawValue = rawValue }
 
+    // Storage (owner 2026-12-05): the total and bar, and Recently Deleted's link; each category is `storage:<id>`
+    // and each bank `storageBank:<name>`.
+    static let storageTotal = SettingsRowID("storageTotal")
+    static let storageRecentlyDeleted = SettingsRowID("storageRecentlyDeleted")
     // General (Task 1)
     static let appearance = SettingsRowID("appearance")
     static let textSize = SettingsRowID("textSize")

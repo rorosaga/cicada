@@ -509,6 +509,11 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders/remove": (OUTSIDE, None),
+    # G258: Settings → Storage. A snapshot and the app's totals in $CICADA_HOME; Clear empties caches outside the bank
+    # and the word index, a derived file never tracked, removed under its own index lock.
+    "POST /storage/refresh": (OUTSIDE, None),
+    "POST /storage/clear": (OUTSIDE, None),
+    "PUT /storage/app": (OUTSIDE, None),
     "POST /sources/folders": (ADMITTED, None),
     "POST /sources/keep-as-page": (ADMITTED, None),   # G246: the one stamp on a post's save, committed alone as the person
     "PUT /sources/folders/{folder_id}": (HELD, None),

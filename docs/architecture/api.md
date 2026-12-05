@@ -732,6 +732,16 @@ delete in the background (409 while Sleep writes or one already runs). `GET /rec
 `emptying: {step, entries, running}` and `problem` (a sentence, or null). Delete All with nothing listed masks any older
 version of a conversation that still names something deleted (`capture-and-sleep.md`, "Emptying is a hard delete").
 
+**Storage (G258, owner 2026-12-05; `storage_usage`, `routers/storage.py`).** `GET /storage` answers at once with the
+last snapshot (in memory, else `$CICADA_HOME/storage_usage.json`), with an ETag (a 304 when unchanged; the app's
+`StorageModel` holds it in memory, not a Store domain), and starts one measure in the background when it is over a minute
+old: `{format: 1, measuredAt, totalBytes, measuring, appReported, groups: [{id, label, bytes}], banks: [{name, active,
+bytes, rows, recentlyDeleted: {count, bytes}}], rows: [{id, group, label, bytes, clearable, note}]}`. Ids and plain labels
+only: no file name or path. `POST /storage/refresh` (202) measures now; `POST /storage/clear` `{kind: word_index | logos
+| previews | working}` clears one disposable row and answers `{kind, freedBytes}` (any other kind is a 422);
+`PUT /storage/app` `{caches, support}` is the app's own totals, which only the app measures. The server's own token only
+(`auth.MASTER_ONLY_PREFIXES`): a device's token and the remote connector never reach it; no MCP tool reads it.
+
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1

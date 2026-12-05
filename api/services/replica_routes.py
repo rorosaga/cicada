@@ -336,6 +336,10 @@ ROUTES: dict[str, str] = {
     "PUT /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders/remove": REFUSE,
+    # G258, Settings → Storage: this computer's own disk, measured and cleared here (caches and derived indexes only).
+    "POST /storage/refresh": LOCAL,
+    "POST /storage/clear": LOCAL,
+    "PUT /storage/app": LOCAL,
     "PUT /sources/connectors/{connector_id}/credentials": REFUSE,   # never sent across: the home's sign-ins
     "PUT /sources/connectors/{connector_id}/scope": REFUSE,   # what a sign-in may read: the home's, like the sign-in
     "PUT /sources/google-books": REFUSE,      # 2026-11-08: the person's own Google Books key is a secret on the home (lookups run there); never sent across

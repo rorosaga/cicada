@@ -3589,6 +3589,28 @@ actor APIClient {
         _ = try await post("/recently-deleted/empty") as Data
     }
 
+    // MARK: Settings → Storage (owner 2026-12-05) — not a Store domain: `StorageModel` holds it in memory with its ETag.
+
+    /// `GET /storage`: the last numbers at once, revalidated with the ETag held (a 304 keeps them).
+    func fetchStorage(etag: String?) async throws -> Conditional<StorageUsage> {
+        try await getConditional("/storage", etag: etag)
+    }
+
+    /// `POST /storage/refresh` (202): measure again now, in the background.
+    func refreshStorage() async throws {
+        _ = try await post("/storage/refresh") as Data
+    }
+
+    /// `POST /storage/clear`: clear one disposable row (the backend refuses any other).
+    func clearStorage(kind: String) async throws -> StorageClearAnswer {
+        try await post("/storage/clear", body: ["kind": kind])
+    }
+
+    /// `PUT /storage/app`: the app's own totals, which only the app measures (the backend never reads `~/Library`).
+    func putAppStorage(caches: Int64, support: Int64) async throws {
+        let _: StorageAppAnswer = try await put("/storage/app", body: ["caches": caches, "support": support])
+    }
+
     func setChatPinned(source: String, id: String, pinned: Bool) async throws {
         guard ["whatsapp", "telegram", "messages"].contains(source) else { throw APIError.serverUnreachable }
         let _: ChatPinAnswer = try await put("/sources/\(source)/settings",
