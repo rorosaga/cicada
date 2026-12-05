@@ -5,6 +5,7 @@ network, no model."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 
@@ -128,6 +129,33 @@ def test_a_resend_with_the_same_key_or_the_same_bytes_writes_nothing_twice(serve
     # The client's own id is the identity when it sends one.
     c = _send(client, token, HEIC, name="IMG_0001.HEIC", mime="image/heic", id="queue-item-7").json()
     assert c["status"] == "created" and c["episodeId"] != a["episodeId"]
+
+
+def test_a_picture_sent_at_once_by_the_share_sheet_and_the_app_is_kept_once(server, monkeypatch):
+    """The share sheet and the app's outbox may both send one picture together (same item id as the key; cicada-app
+    sync drill, 2026-12-05): one episode, and every copy of the request gets the same answer."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from api.services import idempotency
+
+    client, master, memory, _ = server
+    _, token = _phone(client, master)
+    real = idempotency._lookup
+    monkeypatch.setattr(idempotency, "_lookup", lambda *a, **kw: (time.sleep(0.05), real(*a, **kw))[1])
+    before = set((memory / "episodes").glob("ep_*.md"))
+    gate = Barrier(4)
+
+    def one(_):
+        gate.wait()
+        return _send(client, token, JPEG, key="sheet-picture-1", id="sheet-picture-1", caption="whiteboard")
+
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(one, range(4)))
+    assert {a.status_code for a in answers} == {200}, [a.text for a in answers]
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set((memory / "episodes").glob("ep_*.md")) - before) == 1
 
 
 def test_heic_and_pdf_are_kept_as_sent_and_the_type_comes_from_the_bytes(server):
