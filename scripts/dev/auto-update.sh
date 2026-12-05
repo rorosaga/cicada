@@ -20,8 +20,12 @@
 #
 # The app build takes the team's machine-wide heavy lock (`bin/heavy`: a directory made with mkdir, owner file
 # "<name> <pid>") when its parent folder exists, so an Xcode build never stacks on a worker's (2026-12-05: it did, and
-# the Mac overloaded). A held lock defers the whole update to the next tick (logged, nothing past the fast-forward done,
-# the stamp kept); a lock whose holder is gone is cleared. A Mac without that folder is unaffected.
+# the Mac overloaded). A held lock defers ONLY the app install: the tick still pulls, syncs the Python env, builds the
+# node and restarts the backend for api/mcp changes (workers hold the lock back to back for long suites, and a backend
+# fix must not wait behind them), and the installed stamp stays, so the app installs on a later tick. What the backend
+# side has already done is kept in logs/.auto-update-backend (the commit it was done for), so a deferred app does not
+# restart the backend every tick. An app deferred for 2 hours logs one WARNING line per tick. A lock whose holder is
+# gone is cleared. A Mac without that folder is unaffected.
 # CICADA_HEAVY_LOCK names another lock path.
 #
 # It never touches work in progress: it does nothing unless this checkout is ON
@@ -420,6 +424,13 @@ log "update ${installed:0:7} -> ${target:0:7}"
 known=1
 { [ -n "$installed" ] && git cat-file -e "$installed^{commit}" 2>/dev/null; } || known=0
 moved() { [ "$known" = 0 ] || ! git diff --quiet "$installed" "$target" -- "$@"; }
+# The backend side (Python env, the node, the restart) is measured from what it was last done for, which on the Mac can
+# be newer than the app's stamp while the app waits for the heavy lock. No usable record: the app's stamp, as ever.
+BACKEND_STAMP="$LOG_DIR/.auto-update-backend"
+bbase="$installed"; bknown="$known"
+bs="$(cat "$BACKEND_STAMP" 2>/dev/null || true)"
+if [ "$OS_NAME" != "Linux" ] && [ -n "$bs" ] && git cat-file -e "$bs^{commit}" 2>/dev/null; then bbase="$bs"; bknown=1; fi
+bmoved() { [ "$bknown" = 0 ] || ! git diff --quiet "$bbase" "$target" -- "$@"; }
 
 # The team's heavy lock, for the app build only (see the header). 0 held by us (or no such lock here), 1 someone holds it.
 HEAVY_LOCK="${CICADA_HEAVY_LOCK:-$HOME/code/cicada-work/bench/locks/heavy.lock}"
@@ -431,9 +442,9 @@ take_heavy_lock() {
     holder="$(cat "$HEAVY_LOCK/owner" 2>/dev/null)"; pid="${holder##* }"
     if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then   # its holder is gone: stale, as bin/heavy reads it
       rm -rf "$HEAVY_LOCK"
-      mkdir "$HEAVY_LOCK" 2>/dev/null || { log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"; return 1; }
+      mkdir "$HEAVY_LOCK" 2>/dev/null || { log "deferred: the heavy lock is held (${holder:-unknown}); only the app install waits for a later tick"; return 1; }
     else
-      log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"
+      log "deferred: the heavy lock is held (${holder:-unknown}); only the app install waits for a later tick"
       return 1
     fi
   }
@@ -450,7 +461,7 @@ build_tailnet() {
   local bin_dir="${CICADA_HOME:-$HOME/.cicada}/bin" dest tmp go_bin tags
   dest="$bin_dir/cicada-tailnet"
   [ -d tailnet ] || return 0
-  if [ -x "$dest" ] && ! moved tailnet; then return 0; fi
+  if [ -x "$dest" ] && ! bmoved tailnet; then return 0; fi
   go_bin="$(command -v go 2>/dev/null || true)"   # launchd's PATH is bare: Homebrew's and the installer's prefixes too
   if [ -z "$go_bin" ]; then
     for c in ${CICADA_AUTOUPDATE_GO_DIRS:-/opt/homebrew/bin /usr/local/go/bin /usr/local/bin}; do [ -x "$c/go" ] && { go_bin="$c/go"; break; }; done
@@ -501,11 +512,12 @@ if [ "$OS_NAME" = "Linux" ]; then
   exit 0
 fi
 
-# An app change is a full Xcode build: take the team's heavy lock first, or leave everything for the next tick
-# (the checkout is already fast-forwarded and the stamp unmoved, so the same update is tried again, whole).
-if moved app && ! take_heavy_lock; then exit 0; fi
+# An app change is a full Xcode build: it takes the team's heavy lock, and when that is held only the install waits
+# (below); everything else goes on.
+app_deferred=0
+if moved app && ! take_heavy_lock; then app_deferred=1; fi
 
-if moved api/pyproject.toml api/uv.lock; then
+if bmoved api/pyproject.toml api/uv.lock; then
   log "python deps may have changed: uv sync"
   (cd api && uv sync -q) >> "$LOG_DIR/auto-update.log" 2>&1 || log "fail: uv sync"
 fi
@@ -513,13 +525,27 @@ fi
 # Only runtime code restarts the backend: a test-only or benchmark-only merge does not (a frozen one always is).
 build_tailnet
 
-if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || moved api ":(exclude)api/tests" mcp; then
+if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || bmoved api ":(exclude)api/tests" mcp; then
   restart_backend
 fi
+echo "$target" > "$BACKEND_STAMP"
 
+DEFERRED_FILE="$LOG_DIR/.auto-update-app-deferred"
 if ! moved app; then
   echo "$target" > "$STAMP"
+  rm -f "$DEFERRED_FILE"
   log "no app changes; installed stamp moved to ${target:0:7}"
+  exit 0
+fi
+if [ "$app_deferred" = 1 ]; then
+  now="$(date +%s)"; first=""
+  [ -r "$DEFERRED_FILE" ] && read -r first < "$DEFERRED_FILE"
+  { [[ "$first" =~ ^[0-9]{1,12}$ ]] && [ "$((10#$first))" -le "$now" ]; } || first="$now"
+  first=$((10#$first))
+  echo "$first" > "$DEFERRED_FILE"
+  if [ $((now - first)) -ge 7200 ]; then
+    log "WARNING: the app update has waited $(((now - first) / 60)) minutes for the heavy lock; the installed app is still ${installed:0:7} and dev is ${target:0:7}"
+  fi
   exit 0
 fi
 flags=(--release)
@@ -527,6 +553,7 @@ pgrep -x CicadaApp >/dev/null 2>&1 && flags+=(--relaunch)
 # Unattended: install_app.sh bounds codesign, so a key prompt nobody answers skips this update instead of hanging.
 if CICADA_UNATTENDED=1 app/CicadaApp/install_app.sh "${flags[@]}" >> "$LOG_DIR/auto-update.log" 2>&1; then
   echo "$target" > "$STAMP"
+  rm -f "$DEFERRED_FILE"
   log "app installed (${target:0:7})"
 else
   log "fail: app build/install — the previous app is still installed"

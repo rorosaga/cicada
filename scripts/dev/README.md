@@ -107,10 +107,14 @@ comes back paused (reason `restart`) by the backend's own recovery.
 builds and full suites share (`~/code/cicada-work/bench/bin/heavy`), and on 2026-12-05 it stacked on workers' builds and
 overloaded the Mac. Now, when `app/` moved and the lock's parent folder (`~/code/cicada-work/bench/locks`, or the folder of
 `CICADA_HEAVY_LOCK`) exists, the update takes the lock the way `heavy` does (`mkdir`, an owner file `auto-update <pid>`),
-holds it through the whole update and frees it on exit. A lock held by a live process defers the update to the next tick
-with one log line (`deferred: the heavy lock is held (...)`): the checkout is already fast-forwarded, the installed stamp
-is kept and nothing else ran, so the same update is tried again whole. A lock whose holder is gone is cleared. Without
-that folder, or for a change that builds no app, nothing changes.
+holds it through the update and frees it on exit. A lock held by a live process defers **only the app install**
+(one log line, `deferred: the heavy lock is held (...)`): the tick still fast-forwards, syncs the Python env, builds the
+node and restarts the backend for `api`/`mcp` changes, because workers hold the lock back to back for long suites and a
+backend fix must not wait behind them. The installed stamp stays, so the app installs on a later tick; what the backend
+side has done is kept in `logs/.auto-update-backend` (the commit it was done for) so a waiting app does not restart the
+backend every tick. When the app has waited 2 hours, each tick logs one `WARNING: the app update has waited N minutes`
+line (the first deferral's time is `logs/.auto-update-app-deferred`, cleared when the app installs). A lock whose holder
+is gone is cleared. Without that folder, or for a change that builds no app, nothing changes.
 
 ## The auto-updater builds the tailnet node (G132, ruling 51g)
 
