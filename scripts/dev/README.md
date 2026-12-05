@@ -43,6 +43,8 @@ Once per Mac, make a self-signed code-signing certificate (free, no Apple accoun
 The auto-update installs with `CICADA_UNATTENDED=1`: `install_app.sh` then signs under a time limit
 (`CICADA_CODESIGN_TIMEOUT`, 120 s; `cicada_codesign_bounded`), and a key prompt nobody answers skips the update — the
 installed app kept, a log line naming `make signing-identity` — instead of hanging the job.
+Its relaunch (only when the app was running) is `open -g … --args -CicadaLaunchKind background`: the app comes back
+behind whatever the person is doing and takes no focus. `make dev` is the person's own launch and still comes forward.
 
 The install then says `Signed and verified with "Cicada Local" (<hash>)`. It finds the certificate in
 `security find-identity -p codesigning`, where an untrusted self-signed one is listed only without `-v`, and signs by

@@ -925,9 +925,12 @@ def app_launch(run: dict, args) -> None:
     marker.write_text(dt.datetime.now().isoformat())
     log = open(Path(run["run_dir"]) / "logs/app.log", "ab")
     env = env_for(run, extra={"CFFIXED_USER_HOME": run["env"]["HOME"]})
-    proc = subprocess.Popen([str(exe)], cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
+    # A verify copy starts behind the person's work (2026-12-05): the app's `background` launch kind takes no focus;
+    # `winctl activate` / `vh` bring it forward only when a step drives it.
+    argv = [str(exe), "-CicadaLaunchKind", "background"]
+    proc = subprocess.Popen(argv, cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
-    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": [str(exe)]}
+    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": argv}
     save(run)
 
     def refuse(why: str) -> None:

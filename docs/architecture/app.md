@@ -522,7 +522,8 @@ the demo; round 4); Keep memory working is the plain word "On" at a switch's hei
 login (`LoginItemService` over `SMAppService.mainApp`; an unsigned build that macOS does not keep says so), Show in
 menu bar (per viewer, on by default; hides the 18 × 18 menu-bar bookworm (ruling 18), the Dock icon stays); a login launch opens no
 window — the bookworm waits in the menu bar, and the Dock icon brings the window (`LaunchKind` from the 'oapp' event,
-`LaunchState`, R-OB18) and Keep memory working when
+`LaunchState`, R-OB18; a `-CicadaLaunchKind background` launch, which only the dev auto-updater's relaunch and a
+verify copy pass, shows its window behind the person's work and takes no focus, 2026-12-05) and Keep memory working when
 Cicada is closed (`BackendAgentService`: a read-only `launchctl print`, and Install runs
 `scripts/install-backend-agent.sh` from the app's own checkout after the click, `CICADA_CAPTURE=off`, then hands
 launchd the port). **Where your memory lives** (G181 phase 3; the first card of Settings → Devices since the settings

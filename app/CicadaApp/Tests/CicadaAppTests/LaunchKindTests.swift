@@ -79,6 +79,18 @@ final class LaunchKindTests: XCTestCase {
         XCTAssertEqual(state.kind, .interactive, "the launch event is heard once")
     }
 
+    /// 2026-12-05: the dev auto-updater's relaunch and a verify copy start with `-CicadaLaunchKind background`: the
+    /// window shows, behind the person's work, and nothing takes focus.
+    func testABackgroundRelaunchShowsItsWindowAndTakesNoFocus() {
+        XCTAssertEqual(LaunchKind.resolve(event: nil, arguments: ["-CicadaLaunchKind", "background"]), .background)
+        var activated = 0, closed = 0
+        let state = LaunchState(activate: { activated += 1 }, closeMainWindows: { closed += 1 })
+        state.record(.background)
+        XCTAssertEqual(state.firstWindowAction(), .show)
+        XCTAssertEqual(activated, 0)
+        XCTAssertEqual(closed, 0)
+    }
+
     func testShowMainWindowOpensOneWhenNoneExists() {
         let router = AppRouter()
         var opened = 0
