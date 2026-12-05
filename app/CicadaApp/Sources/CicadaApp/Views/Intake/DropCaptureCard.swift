@@ -9,11 +9,10 @@ import UniformTypeIdentifiers
 struct WindowDropDelegate: DropDelegate {
     @Binding var targeted: Bool
     @Binding var point: CGPoint?
-    let welcome: Bool
-    let perform: ([NSItemProvider]) -> Void
+    let drop: WindowDrop
 
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: welcome ? [.fileURL] : DropRouting.windowTypes)
+        info.hasItemsConforming(to: drop.types)
     }
 
     func dropEntered(info: DropInfo) {
@@ -34,8 +33,49 @@ struct WindowDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         targeted = false
         point = nil
-        perform(info.itemProviders(for: welcome ? [.fileURL] : DropRouting.windowTypes))
+        drop.perform(info.itemProviders(for: drop.types))
         return true
+    }
+}
+
+/// One drop on the window, one capture each thing, through a route that already exists (`DropCapture`): exports,
+/// folders, recordings and videos keep the intake door; pictures, documents, links and words open the drop card.
+/// While the Welcome shows, files only, staged on it (R-IB15).
+///
+/// It holds only the app's long-lived objects and reads whether the Welcome shows from the router at drop time
+/// (`IntakeRouter.welcomeActive`, kept in step with the window's `showFirstRun`), never a value copied from a view:
+/// SwiftUI on macOS can keep the delegate it was first given, and one that copied `showFirstRun` while the Welcome
+/// showed sent every later drop to the Welcome's door, so no card ever opened (real drag test, 2026-12-05).
+@MainActor
+struct WindowDrop {
+    let intake: IntakeRouter
+    let capture: DropCaptureCenter
+    let store: Store
+
+    var welcome: Bool { intake.welcomeActive }
+    var types: [UTType] { welcome ? [.fileURL] : DropRouting.windowTypes }
+
+    func perform(_ providers: [NSItemProvider]) {
+        let (intake, capture, store) = (intake, capture, store)
+        if welcome {
+            IntakeDrop.load(providers) { intake.accept(urls: $0.filter(\.isFileURL), from: .welcome) }
+            return
+        }
+        DropLoader.load(providers) { loaded in
+            let split = DropRouting.split(loaded.files)
+            if !split.intake.isEmpty { intake.accept(urls: split.intake, from: .windowDrop) }
+            Self.present(split.captures + loaded.items, capture: capture, store: store)
+        }
+    }
+
+    /// Opens the drop card on what was dropped, from the window or from a page's own drop target
+    /// (`IntakeRouter.onCaptures`).
+    static func present(_ items: [DropItem], capture: DropCaptureCenter, store: Store) {
+        guard !items.isEmpty else { return }
+        if capture.onSaved == nil {
+            capture.onSaved = { [store] in Task { await store.refresh([.sources, .sourcesOverview]) } }
+        }
+        if !capture.present(items) { store.toast = Copy.Drop.busy }
     }
 }
 

@@ -53,6 +53,46 @@ final class DropCaptureTests: XCTestCase {
 
     // MARK: Routing
 
+    /// Real drag test (2026-12-05): a page's own drop target (Sleep's room, an empty page) wins the drop over the
+    /// window's, so its pictures and documents must reach the drop card through the router, not search or the import.
+    func testAPageDropHandsPicturesAndDocumentsToTheCard() throws {
+        let png = try file("shot.png"), pdf = try file("paper.pdf")
+        let router = IntakeRouter(api: FakeIntakeAPI(), home: folder)
+        var carded: [DropItem] = [], media: [URL] = []
+        router.onCaptures = { carded += $0 }
+        router.onMedia = { media += $0 }
+        for origin: IntakeOrigin in [.sleepRoom, .emptyState(.graph), .home, .dock, .windowDrop] {
+            carded = []
+            XCTAssertEqual(router.accept(urls: [png, pdf], from: origin), .accepted, "\(origin)")
+            XCTAssertEqual(carded, [.file(png, .picture), .file(pdf, .document)], "\(origin)")
+        }
+        XCTAssertEqual(media, [], "a dropped picture is a save, never only added to search")
+    }
+
+    func testTheWelcomeAndThePickersKeepTheirFiles() throws {
+        let png = try file("shot.png")
+        let router = IntakeRouter(api: FakeIntakeAPI(), home: folder)
+        var carded: [DropItem] = []
+        router.onCaptures = { carded += $0 }
+        router.onMedia = { _ in }
+        for origin: IntakeOrigin in [.welcome, .fileMenu, .feedPlus(nil), .onboardingRow] {
+            _ = router.accept(urls: [png], from: origin)
+        }
+        XCTAssertEqual(carded, [])
+    }
+
+    /// The window's delegate reads the Welcome from the router at drop time: one made while the Welcome showed must
+    /// take anything once it closed (the stale `showFirstRun` that sent every drop to the Welcome's door).
+    func testTheWindowDropReadsTheWelcomeLive() {
+        let router = IntakeRouter(api: FakeIntakeAPI(), home: folder)
+        router.welcomeActive = true
+        let drop = WindowDrop(intake: router, capture: DropCaptureCenter(api: FakeDropAPI(), hold: {}), store: Store())
+        XCTAssertEqual(drop.types, [.fileURL])
+        router.welcomeActive = false
+        XCTAssertEqual(drop.types, DropRouting.windowTypes)
+    }
+
+
     func testPicturesAndDocumentsAreSavesAndExportsKeepTheIntakeDoor() throws {
         let png = try file("shot.png"), webp = try file("art.webp"), pdf = try file("paper.pdf")
         let txt = try file("thoughts.txt"), md = try file("notes.md")

@@ -26,6 +26,16 @@ extension IntakeOrigin {
     /// R-Z10, Z-B6). The router neither raises the overlay nor toasts for a
     /// refusal or a busy router there: the worm's line says it, once.
     var answersInPlace: Bool { self == .sleepRoom }
+
+    /// Drop anything (owner 2026-12-05): a door a person drags onto, where a picture or a document dropped is a save
+    /// of its own (the drop card), not an import. The Welcome stages files on itself (R-IB15); a picker, the `+`
+    /// sheet, a reminder and onboarding's rows ask for an export by name.
+    var opensDropCard: Bool {
+        switch self {
+        case .home, .windowDrop, .dock, .menuBar, .sleepRoom, .emptyState: true
+        case .welcome, .feedPlus, .fileMenu, .reminder, .onboardingRow: false
+        }
+    }
 }
 
 enum IntakeHost: Equatable { case overlay, feedPlus }
@@ -444,6 +454,11 @@ final class IntakeRouter {
     /// app's own reader (`MediaFileIndexer`), which transcribes and samples it here and posts only the derivatives.
     /// A closure so the router's tests see the hand-off without reading a file.
     @ObservationIgnored var onMedia: (([URL]) -> Void)?
+    /// Drop anything (owner 2026-12-05) — where the pictures and documents dropped on a door that `opensDropCard`
+    /// go: the window's drop card. The pages' own drop targets (Sleep's room, an empty page) sit inside the window's
+    /// and win the drop, so without this a picture dropped there was added to search and a PDF imported. A closure
+    /// so the router's tests see the hand-off; nil (tests, before the window attaches) keeps every file here.
+    @ObservationIgnored var onCaptures: (([DropItem]) -> Void)?
 
     init(api: any IntakeAPI = APIClient.shared,
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -495,6 +510,13 @@ final class IntakeRouter {
     /// (Z-B6) and is discardable everywhere else.
     @discardableResult
     func accept(urls: [URL], from origin: IntakeOrigin) -> IntakeAcceptance {
+        if origin.opensDropCard, let onCaptures {
+            let split = DropRouting.split(urls)
+            if !split.captures.isEmpty {
+                onCaptures(split.captures)
+                return split.intake.isEmpty ? .accepted : accept(urls: split.intake, from: origin)
+            }
+        }
         // Meaning index 2: recordings and videos go to search, read on this Mac — after the roots guard a door that
         // never walks passes (`refusedRoot`, Z-B5), so nothing under `~/.claude`, `~/.codex` or `~/.cicada` is read.
         let media = MediaFileIndexer.media(in: urls)

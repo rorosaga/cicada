@@ -95,6 +95,10 @@ struct ContentView: View {
             selectedTab = AppTab.restored(from: selectedTabRaw).landing(tracesPage: tracesPage)
             evaluateFirstRun()
             intake.welcomeActive = showFirstRun
+            // A page's own drop target hands its pictures and documents to the window's drop card.
+            intake.onCaptures = { [dropCapture, store] items in
+                WindowDrop.present(items, capture: dropCapture, store: store)
+            }
             resumePermissionStep()
         }
         // The gear's dot reads the engine the person chose (owner 2026-10-16), so the choice is read once the backend
@@ -297,6 +301,14 @@ struct ContentView: View {
         // (a drop, the Dock) takes the window back from it.
         .onChange(of: router.settingsOpen) { _, open in if open && paletteOpen { closePalette() } }
         .onChange(of: intake.isOverlayPresented) { _, shown in if shown { router.closeSettings() } }
+        // Drop anything (real drag test 2026-12-05): the drop card sits under the palette and the Settings panel, so a
+        // drop while either was open saved behind it and looked like nothing happened. The card takes the window back
+        // the way the intake's overlay does.
+        .onChange(of: dropCapture.isPresented) { _, shown in
+            guard shown else { return }
+            router.closeSettings()
+            if paletteOpen { closePalette() }
+        }
     }
 
     /// The shell and its window-wide layers (the drop veil, the Welcome,
@@ -390,27 +402,13 @@ struct ContentView: View {
         // after `.onDrop` would take a drag over the Welcome without delivering it.
         // A panel opened from the Welcome (`FoundRow`'s settings link) must own Esc alone.
         .overlay { welcomeLayer.disabled(router.settingsOpen) }
+        // The delegate reads the Welcome's state and routes the drop through the long-lived objects themselves, not
+        // through this view's values: SwiftUI on macOS can keep the delegate made while the Welcome showed, so a
+        // captured `showFirstRun` stayed true after Set up later and every drop went to the Welcome's door (real
+        // drag test, 2026-12-05).
         .onDrop(of: DropRouting.windowTypes,
-                delegate: WindowDropDelegate(targeted: $dropTargeted, point: $dropPoint, welcome: showFirstRun,
-                                             perform: windowDrop))
-    }
-
-    /// One drop, one capture each thing, through a route that already exists (`DropCapture`): exports, folders,
-    /// recordings and videos keep the intake door; pictures, documents, links and words open the drop card.
-    private func windowDrop(_ providers: [NSItemProvider]) {
-        if showFirstRun {
-            IntakeDrop.load(providers) { intake.accept(urls: $0.filter(\.isFileURL), from: .welcome) }
-            return
-        }
-        DropLoader.load(providers) { loaded in
-            let split = DropRouting.split(loaded.files)
-            if !split.intake.isEmpty { intake.accept(urls: split.intake, from: .windowDrop) }
-            let items = split.captures + loaded.items
-            if dropCapture.onSaved == nil {
-                dropCapture.onSaved = { [store] in Task { await store.refresh([.sources, .sourcesOverview]) } }
-            }
-            if !dropCapture.present(items) { store.toast = Copy.Drop.busy }
-        }
+                delegate: WindowDropDelegate(targeted: $dropTargeted, point: $dropPoint,
+                                             drop: WindowDrop(intake: intake, capture: dropCapture, store: store)))
     }
 
     /// Onboarding v3 (2026-10-24) — Cicada was reopened from the drag helper's *Reopen Cicada* (Screen Recording or Full
