@@ -252,7 +252,10 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("POST", "/capture/isbn"),
                             ("GET", "/capture/mine"), ("GET", "/capture/queue"),
                             # 2026-12-02: the phone's Devices screen (names, dots, last seen; never a key or a setup).
-                            ("GET", "/capture/devices")})
+                            ("GET", "/capture/devices"),
+                            # 2026-12-05: the share sheet's save choices (the four reasons and his taste chips),
+                            # read-only, so the phone's sheet offers the same choices as the Mac (ruling 95: reads).
+                            ("GET", "/capture/save-options")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route

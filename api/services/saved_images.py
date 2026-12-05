@@ -86,10 +86,17 @@ def parse_why(memory_path: Path, raw: str | None) -> Why | None:
         raise PictureRefused(422, "`why.reasons` must be a list of reason keys")
     if words is not None and not isinstance(words, str):
         raise PictureRefused(422, "`why.text` must be text")
-    if not reasons and not (words or "").strip():
+    # 2026-12-05 — the taste ladder rides a picture's reason too (a picture is a design save on the phone's sheet).
+    taste = {f: body.get(f) for f in saved_why.TASTE}
+    if not all(v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v)) for v in taste.values()):
+        raise PictureRefused(422, "`why` taste rows must be lists of words")
+    stance = body.get("stance")
+    if stance is not None and not isinstance(stance, str):
+        raise PictureRefused(422, "`why.stance` must be text")
+    if not reasons and not (words or "").strip() and stance != "reject" and not any(taste.values()):
         return None
     try:
-        answer = saved_why.validate(memory_path, reasons=reasons, project=None, text=words)
+        answer = saved_why.validate(memory_path, reasons=reasons, project=None, text=words, stance=stance, **taste)
         # A phone's outbox never expires: a reason said days ago is still its own (the link save's rule).
         at = saved_why.client_at(body.get("at"), max_age=None)
     except saved_why.SavedWhyError as e:

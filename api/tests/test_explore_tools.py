@@ -98,9 +98,10 @@ def test_the_why_the_merged_g191_writer_stores_steers_the_depth(tmp_path):
                             answer=saved_why.validate(memory, reasons=["design", "read_later"], project=None,
                                                       text="the type scale"))
     # G191 v3 added `edited_at` (when the person last changed the answer); the 2026-11-23 site-saves work added `via`
-    # (the origin key the answer came from) and `before` (the words an edited answer held earlier), always on the wire.
+    # (the origin key the answer came from) and `before` (the words an edited answer held earlier), always on the wire;
+    # the taste ladder (2026-12-05) added `stance` and the three taste rows, always on the wire too.
     assert set(look["saved_why"]) == {"reasons", "labels", "project", "text", "at", "added_at", "edited_at", "via",
-                                      "before"}
+                                      "before", "stance", "feels", "feels_like", "ingredients"}
     saved_why.attach(memory, url="https://proj.bob-example.org/", at="2026-10-14T09:05:00Z",
                      answer=saved_why.validate(memory, reasons=[], project="alpha-project", text=None))
     from api.services import bank_index

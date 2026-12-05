@@ -183,12 +183,15 @@ def find(memory_path: Path, text: str, *, k: int = 3, min_shared: int = 2,
         if len(stems) < min_shared:
             return []
         memory_path = Path(memory_path)
+        from api.services import search_service
+
+        keep_rejects = search_service.asks_for_rejects(text)
         if reader is not None:
-            return _find(memory_path, reader, stems, k, min_shared, exclude, episodes)
+            return _find(memory_path, reader, stems, k, min_shared, exclude, episodes, keep_rejects)
         if search_index.ensure_fresh(memory_path) not in ("ready", "stale"):
             return []
         with search_index.Reader(memory_path) as own:
-            return _find(memory_path, own, stems, k, min_shared, exclude, episodes)
+            return _find(memory_path, own, stems, k, min_shared, exclude, episodes, keep_rejects)
     except Exception as exc:  # noqa: BLE001 — a leg fewer, never a failed read
         logger.debug(f"saved lookup skipped ({type(exc).__name__})")
         return []
@@ -216,7 +219,7 @@ def _saved_no_page(conn) -> dict[int, str]:
 
 
 def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, exclude: frozenset[str],
-          episodes: bool) -> list[Hit]:
+          episodes: bool, keep_rejects: bool = False) -> list[Hit]:
     conn = reader.conn
     saved_docs: dict[int, str] = _saved_no_page(conn) if episodes else {}
     weights, rows = _weights(conn, stems, saved_docs)
@@ -232,7 +235,7 @@ def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, 
     order = sorted((d for d in score if held[d] >= min_shared and score[d] >= MIN_COVER * total),
                    key=lambda d: (-score[d], -d))[:CANDIDATES]
     docs = reader.docs(order)
-    out: list[Hit] = []
+    out: list[tuple[Hit, bool]] = []
     for d in order:
         doc = docs.get(d)
         if doc is None or doc.ref in exclude:
@@ -262,10 +265,13 @@ def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, 
             if min_shared > 1 and not strong:
                 continue
             hit = replace(hit, strong=strong)
-        out.append(hit)
-        if len(out) == k:
+        reject = not keep_rejects and doc.meta.get("stance") == "reject"
+        out.append((hit, reject))
+        if sum(1 for _h, r in out if not r) == k:
             break
-    return out
+    # 2026-12-05: a save he marked "Not for me" comes after every like, unless his words ask for what he didn't like.
+    out.sort(key=lambda pair: pair[1])
+    return [hit for hit, _reject in out][:k]
 
 
 def by_meaning(memory_path: Path, text: str, *, k: int = 2, exclude: frozenset[str] = frozenset()) -> list[Hit]:

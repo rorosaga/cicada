@@ -1116,6 +1116,16 @@ async def capture_devices(request: Request, settings: Settings = Depends(get_set
     return {"devices": rows}
 
 
+@router.get("/capture/save-options")
+async def capture_save_options(settings: Settings = Depends(get_settings)):
+    """The save sheet's choices for a paired phone (2026-12-05, the taste ladder): the same body as
+    ``GET /sources/saved-why/options`` (the four reasons, the bank, and ``taste``: his own chips, ranked by code).
+    Read-only; the phone keeps it in its App Group so the share sheet never waits on the network."""
+    from api.services import saved_why
+
+    return await asyncio.to_thread(saved_why.options, settings.memory_path)
+
+
 #: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
 QUEUE_ORIGIN_MAX = 40
 
