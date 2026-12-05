@@ -13,14 +13,14 @@ final class GraphPageViewsTests: XCTestCase {
         return d
     }
 
-    func testTheSwitchShowsFourViewsAndClustersIsOneOfThem() {
-        XCTAssertEqual(GraphPageView.allCases.map(\.title), ["Graph", "Clusters", "Map", "Grid"])
-        XCTAssertEqual(GraphPageView.showing(tab: .clusters, pageView: .map), .clusters)
+    func testTheSwitchShowsThreeViewsAndClustersIsOneOfThem() {
+        XCTAssertEqual(GraphPageView.allCases.map(\.title), ["Graph", "Clusters", "Grid"])
+        XCTAssertEqual(GraphPageView.showing(tab: .clusters, pageView: .grid), .clusters)
         XCTAssertEqual(GraphPageView.showing(tab: .graph, pageView: .grid), .grid)
         XCTAssertEqual(GraphPageView.showing(tab: .graph, pageView: .clusters), .graph)
-        XCTAssertNil(GraphPageView.showing(tab: .sources, pageView: .map))
+        XCTAssertNil(GraphPageView.showing(tab: .sources, pageView: .grid))
         XCTAssertEqual(GraphPageView.clusters.tab, .clusters)
-        XCTAssertEqual(GraphPageView.map.tab, .graph)
+        XCTAssertEqual(GraphPageView.grid.tab, .graph)
     }
 
     func testClustersLeftTheRailButEveryDoorStillLands() {
@@ -47,12 +47,22 @@ final class GraphPageViewsTests: XCTestCase {
         GraphPageMemory.remember(.clusters, d)
         XCTAssertEqual(GraphPageMemory.railTarget(current: .home, remembered: GraphPageMemory.stored(d)), .clusters)
         XCTAssertEqual(GraphPageMemory.initialPageView(d), .graph, "Clusters is its own tab")
-        GraphPageMemory.remember(.map, d)
+        GraphPageMemory.remember(.grid, d)
         XCTAssertEqual(GraphPageMemory.railTarget(current: .sleep, remembered: GraphPageMemory.stored(d)), .graph)
-        XCTAssertEqual(GraphPageMemory.initialPageView(d), .map)
+        XCTAssertEqual(GraphPageMemory.initialPageView(d), .grid)
         // On the page already, the cell is a reselect of the view showing.
-        XCTAssertEqual(GraphPageMemory.railTarget(current: .clusters, remembered: .map), .clusters)
+        XCTAssertEqual(GraphPageMemory.railTarget(current: .clusters, remembered: .grid), .clusters)
         XCTAssertEqual(GraphPageMemory.railTarget(current: .graph, remembered: .clusters), .graph)
+    }
+
+    /// The Map was dropped (owner 2026-12-05): a viewer who last stood on it comes back to the Grid.
+    func testAStoredMapViewLandsOnTheGrid() {
+        let d = defaults()
+        d.set("map", forKey: GraphPageMemory.key)
+        XCTAssertEqual(GraphPageMemory.stored(d), .grid)
+        XCTAssertEqual(GraphPageMemory.initialPageView(d), .grid)
+        XCTAssertEqual(GraphPageView(stored: "clusters"), .clusters)
+        XCTAssertNil(GraphPageView(stored: "nope"))
     }
 
     func testPickingAViewCarriesTheFindWords() {
@@ -62,13 +72,13 @@ final class GraphPageViewsTests: XCTestCase {
         var tab = AppTab.graph
         graphVM.pageView = .graph
         graphVM.findText = "riso"
-        GraphPageNav.pick(.map, selectedTab: &tab, graphVM: graphVM, saved: saved)
+        GraphPageNav.pick(.grid, selectedTab: &tab, graphVM: graphVM, saved: saved)
         XCTAssertEqual(tab, .graph)
-        XCTAssertEqual(graphVM.pageView, .map)
+        XCTAssertEqual(graphVM.pageView, .grid)
         XCTAssertEqual(saved.filter.query, "riso", "the graph's find is the saves' find")
         saved.filter.query = "poster"
-        GraphPageNav.pick(.grid, selectedTab: &tab, graphVM: graphVM, saved: saved)
-        XCTAssertEqual(saved.filter.query, "poster", "Map and Grid share one find")
+        GraphPageNav.pick(.graph, selectedTab: &tab, graphVM: graphVM, saved: saved)
+        XCTAssertEqual(graphVM.findText, "poster", "the saves' find comes back to the graph")
         GraphPageNav.pick(.clusters, selectedTab: &tab, graphVM: graphVM, saved: saved)
         XCTAssertEqual(tab, .clusters)
         GraphPageNav.pick(.graph, selectedTab: &tab, graphVM: graphVM, saved: saved)
@@ -76,12 +86,12 @@ final class GraphPageViewsTests: XCTestCase {
         XCTAssertEqual(graphVM.pageView, .graph)
     }
 
-    func testASavePickedOnTheMapIsTheFocusedNodeOnTheGraph() {
+    func testASavePickedOnTheGridIsTheFocusedNodeOnTheGraph() {
         let graphVM = GraphViewModel(store: Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI()))
         let saved = SavedItemsModel(api: NoSaves())
         var tab = AppTab.graph
-        graphVM.pageView = .map
+        graphVM.pageView = .grid
         saved.selected = "ig-riso"
         GraphPageNav.pick(.graph, selectedTab: &tab, graphVM: graphVM, saved: saved)
         XCTAssertEqual(graphVM.pendingReveal, "ig-riso")
@@ -101,16 +111,5 @@ private struct NoSaves: SavedItemsAPI {
     func fetchSavedItems(_ filter: SavedFilter, offset: Int, limit: Int, etag: String?) async throws
         -> Conditional<SavedItemsPage> {
         Conditional(value: SavedItemsPage(), etag: nil, notModified: false)
-    }
-}
-
-@MainActor
-final class SavedSourcesGridRowTests: XCTestCase {
-    func testASectionIsOneFullRow() {
-        // 7 tiles of 120 with 12 between fit in 912; an 8th would sit alone on a second row.
-        XCTAssertEqual(SavedSourcesGrid.perRow(width: 912, tileMin: 120, spacing: 12), 7)
-        XCTAssertEqual(SavedSourcesGrid.perRow(width: 2000, tileMin: 120, spacing: 12), SavedSourcesGrid.sectionTiles)
-        XCTAssertEqual(SavedSourcesGrid.perRow(width: 60, tileMin: 120, spacing: 12), 1)
-        XCTAssertEqual(SavedSourcesGrid.perRow(width: 0, tileMin: 120, spacing: 12), SavedSourcesGrid.sectionTiles)
     }
 }

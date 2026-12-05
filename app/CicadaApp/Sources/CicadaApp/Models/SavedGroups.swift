@@ -4,7 +4,7 @@ import Observation
 // G260 S5 — his groups of saves (the backend's `saved_groups`: `groups/groups.yaml` plus an append-only placements
 // ledger, one writer, his placements always win, undoable). Read from `GET /saved/groups`; each save's group and every
 // group's count ride the saves routes (`group` on a row, `groups` on the answer) under the shared `SavedFilter`, so the
-// groups column of Graph › Map and Grid, the Group menu on Sources › Saved and the Group row on a save's card agree.
+// groups column of Graph › Grid, the Group menu on Sources › Saved and the Group row on a save's card agree.
 // No model anywhere: every write here is the person's click.
 
 /// One of his groups.
@@ -170,48 +170,6 @@ final class SavedGroupsModel {
     }
 }
 
-extension SavedAreas {
-    /// G260 S5, Areas: *your groups* — one area per group of his that holds a save under the filter (in the order he
-    /// made them), then Other, then the saves not in a group yet. Each keeps the answer's order inside.
-    static func byGroup(_ answer: SavedMapAnswer, groups: [SavedGroup]) -> [Area] {
-        var held: [String: [SavedMapRow]] = [:]
-        for row in answer.items { held[row.group ?? SavedGroupIds.none, default: []].append(row) }
-        let known = Set(groups.map(\.id))
-        var areas = groups.compactMap { group -> Area? in
-            guard let rows = held[group.id], !rows.isEmpty else { return nil }
-            return Area(id: group.id, label: group.name, mark: nil, rows: rows)
-        }
-        // A group the column has not read yet (made in another window) still draws, under the answer's own name.
-        for facet in answer.groups where !known.contains(facet.id) && facet.id != SavedGroupIds.other
-            && facet.id != SavedGroupIds.none {
-            if let rows = held[facet.id], !rows.isEmpty {
-                areas.append(Area(id: facet.id, label: facet.name ?? "", mark: nil, rows: rows))
-            }
-        }
-        if let rows = held[SavedGroupIds.other], !rows.isEmpty {
-            areas.append(Area(id: SavedGroupIds.other, label: Copy.SavedGroups.other, mark: nil, rows: rows))
-        }
-        if let rows = held[SavedGroupIds.none], !rows.isEmpty {
-            areas.append(Area(id: SavedGroupIds.none, label: Copy.SavedGroups.notInAGroup, mark: nil, rows: rows))
-        }
-        return areas
-    }
-}
-
-/// How the Map draws its areas and the Grid its sections: by source (S4) or by his groups (S5). Remembered per viewer.
-enum SavedAreasMode: String, CaseIterable, Sendable {
-    case sources, groups
-
-    static let storageKey = "savedAreasMode"
-
-    var title: String {
-        switch self {
-        case .sources: Copy.SavedGroups.areasSources
-        case .groups: Copy.SavedGroups.areasGroups
-        }
-    }
-}
-
 extension Copy {
     /// G260 S5: his groups of saves.
     enum SavedGroups {
@@ -231,10 +189,6 @@ extension Copy {
         static let cancel = "Cancel"
         static let undo = "Undo"
         static func undoHelp(_ action: String) -> String { "Take back the last change (\(action))" }
-        static let areasLabel = "Areas"
-        static let areasHelp = "Draw areas by source or by your groups"
-        static let areasSources = "Sources"
-        static let areasGroups = "Your groups"
         static let groupLabel = "Group"
         static let groupHelp = "Show one of your groups"
         static let any = "Any"
@@ -245,9 +199,5 @@ extension Copy {
         static let noGroupsYet = "Make a group, then put saves in it from their card or with a right-click."
         static let busy = "Something changed your groups just now. Try again."
         static let couldntSave = "Couldn't change your groups. Try again when Cicada is reachable."
-        static func mapFoot(saves: Int, groups: Int) -> String {
-            "\(UsageFormat.count(saves)) \(saves == 1 ? "save" : "saves") in \(UsageFormat.count(groups)) "
-                + "\(groups == 1 ? "area" : "areas") · areas are your groups · scroll or pinch to zoom"
-        }
     }
 }

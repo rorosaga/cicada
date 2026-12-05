@@ -270,3 +270,29 @@ def test_the_demos_last_run_shows_a_fed_page_a_faded_page_and_a_bookkeeping_only
     assert [b.op for b in change.prose.blocks if b.op != "context"] == ["edited"]
     quiet = asyncio.run(sleep_page_change.build(bank, [sha], [], [], "note-taking"))
     assert quiet.change == "bookkeeping" and quiet.empty is True
+
+
+def test_demo_saves_get_their_own_synthetic_tiles_outside_the_bank(tmp_path, monkeypatch):
+    """G260 (graph_peek 2026-12-05): a demo save with no picture of its own gets a tile drawn in code, kept in the
+    previews cache the way a list's tile is, so the grids show pictures and a save's Look-alikes have something to
+    find. Each tile is its own (three alike would read as a site's placeholder); nothing in the bank moves."""
+    import hashlib
+    import subprocess
+
+    from api.services import demo_bank, media_preview
+
+    bank_dir = demo(tmp_path, index=False, showcase=True, today=None)
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    head = subprocess.run(["git", "-C", str(bank_dir), "status", "--porcelain"], capture_output=True, text=True).stdout
+    demo_bank._write_save_tiles(bank_dir)
+    saves = sorted(p.stem for p in (bank_dir / "entities").glob("media-*.md"))
+    tiled = {e: media_preview.posted_file(bank_dir.name, e) for e in saves}
+    tiled = {e: f for e, f in tiled.items() if f is not None}
+    assert len(tiled) >= 3
+    digests = {hashlib.sha256(f.read_bytes()).hexdigest() for f in tiled.values()}
+    assert len(digests) == len(tiled), "every tile is its own picture"
+    for eid in tiled:
+        fm = markdown_parser.parse(bank_dir / "entities" / f"{eid}.md").frontmatter
+        assert media_preview.served_path(bank_dir, eid, fm), eid
+    assert subprocess.run(["git", "-C", str(bank_dir), "status", "--porcelain"], capture_output=True,
+                          text=True).stdout == head, "nothing written in the bank"

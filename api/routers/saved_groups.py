@@ -1,6 +1,6 @@
 """G260 S5 — his groups of saves: list, create, rename, merge, split, delete, move saves, undo.
 
-Every write is the person's own click (the groups column of Graph › Map and Grid, the Group menu of Sources › Saved,
+Every write is the person's own click (the groups column of Graph › Grid, the Group menu of Sources › Saved,
 the Group row of a save's card), runs inside the bank's write admission, and commits ``groups/`` alone as the person.
 The store and its rules are `api/services/saved_groups.py`; no model is called anywhere here.
 """
@@ -26,8 +26,8 @@ _write_lock = write_admission.TransactionLock()
 @router.get("/saved/groups")
 async def list_groups(request: Request, response: Response, settings: Settings = Depends(get_settings)):
     """His live groups in the order he made them (id, name, named_by, technique, description), Other's id, and what
-    Undo would take back (``undo``: op, action, label; null when nothing). Counts ride `GET /saved/items` and
-    `GET /saved/map` (``groups``), under their filter. ETag'd on the two files."""
+    Undo would take back (``undo``: op, action, label; null when nothing). Counts ride `GET /saved/items` (``groups``),
+    under its filter. ETag'd on the two files."""
     mp = settings.memory_path
     etag = await sync_service.etag_for_async(mp, extra=f"saved-groups-1|{saved_groups.stamp(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:

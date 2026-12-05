@@ -150,40 +150,7 @@ def test_route_404s_an_unknown_filter(client):
     assert client.get("/saved/items", params={"order": "sideways"}).status_code == 404
 
 
-# --------------------------------------------------------------------------- G260 S4: Graph › Map and Grid
-
-
-def test_map_holds_the_same_set_as_the_grid_compact(bank):
-    for flt in (SavedFilter(), SavedFilter(source="instagram"), SavedFilter(source="instagram", folder="kitchen"),
-                SavedFilter(q="poster"), SavedFilter(order="oldest")):
-        grid = saved_items.read(bank, flt, limit=200)
-        out = saved_items.map_rows(bank, flt)
-        assert _ids(out) == _ids(grid)
-        assert out["total"] == grid["total"] and out["all"] == grid["all"] and out["sources"] == grid["sources"]
-    row = {r["id"]: r for r in saved_items.map_rows(bank, SavedFilter())["items"]}["x-thread"]
-    assert set(row) <= {"id", "title", "source", "day", "picture"}
-    assert row["source"] == "x" and row["title"] == "A thread on type"
-    assert row["picture"].startswith("/entities/x-thread/preview?v=")
-    assert "picture" not in {r["id"]: r for r in saved_items.map_rows(bank, SavedFilter())["items"]}["bm-one"]
-
-
-def test_map_never_carries_a_body_or_a_provider_url(bank):
-    text = json.dumps(saved_items.map_rows(bank, SavedFilter()))
-    assert "NEVER TRAVEL" not in text and "https://" not in text
-
-
-def test_map_refuses_an_unknown_filter(bank):
-    with pytest.raises(saved_items.UnknownFilter):
-        saved_items.map_rows(bank, SavedFilter(source="no-such-source"))
-
-
-def test_map_route_answers_304s_and_404s(client):
-    first = client.get("/saved/map")
-    assert first.status_code == 200 and len(first.json()["items"]) == 6
-    assert client.get("/saved/map", headers={"If-None-Match": first.headers["etag"]}).status_code == 304
-    assert client.get("/saved/map", params={"source": "instagram"}).headers["etag"] != first.headers["etag"]
-    assert client.get("/saved/map", headers={"If-None-Match": client.get("/saved/items").headers["etag"]}).status_code == 200
-    assert client.get("/saved/map", params={"source": "nope"}).status_code == 404
+# --------------------------------------------------------------------------- G260 S4: by look
 
 
 def test_by_look_puts_like_next_to_like_then_the_rest_newest(bank, monkeypatch):
@@ -192,7 +159,6 @@ def test_by_look_puts_like_next_to_like_then_the_rest_newest(bank, monkeypatch):
     monkeypatch.setattr(image_index, "look_order", lambda memory_path: ("s1", {"bm-one": 0, "ig-shelf": 1, "x-thread": 2}))
     out = saved_items.read(bank, SavedFilter(order="look"))
     assert _ids(out) == ["bm-one", "ig-shelf", "x-thread", "ig-calm", "ig-riso", "link-one"]
-    assert _ids(saved_items.map_rows(bank, SavedFilter(order="look"))) == _ids(out)
     assert saved_items.order_stamp(bank, "look") == "s1" and saved_items.order_stamp(bank, "newest") == ""
 
 

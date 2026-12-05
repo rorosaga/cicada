@@ -894,8 +894,8 @@ _LOOK_ORDERS: dict[str, tuple[str, tuple[str, dict[str, int]]]] = {}
 
 
 def look_order(memory_path) -> tuple[str, dict[str, int]]:
-    """G260 S4 — "by look": a 1-D order of the saves by their pictures, so like sits next to like on Graph › Map and in
-    any grid ordered that way. Each save with a picture in the index (a site's placeholder does not count) gets a
+    """G260 S4 — "by look": a 1-D order of the saves by their pictures, so like sits next to like in
+    any grid ordered that way (Sources › Saved, Graph › Grid). Each save with a picture in the index (a site's placeholder does not count) gets a
     position: its angle on the plane of the pictures' two main directions (the top two principal components of the
     unit vectors), the way a colour wheel orders hues. Returns ``(stamp, {entity_id: position})``; the stamp moves only
     when the picture space does (for an ETag), and is ``""`` with no index. Reads only the derived index: nothing

@@ -231,8 +231,8 @@ def test_group_filter_facets_and_rows(bank):
         ["ig-calm", "ig-riso", "x-thread"]
     ig = saved_items.read(bank, SavedFilter(source="instagram"))
     assert {g["id"]: g["count"] for g in ig["groups"]}[food] == 1
-    mapped = saved_items.map_rows(bank, SavedFilter(group=food))
-    assert [(r["id"], r["group"]) for r in mapped["items"]] == [("ig-soup", food), ("link-one", food)]
+    grouped = saved_items.read(bank, SavedFilter(group=food))
+    assert [(r["id"], r["group"]) for r in grouped["items"]] == [("ig-soup", food), ("link-one", food)]
     with pytest.raises(saved_items.UnknownFilter):
         saved_items.read(bank, SavedFilter(group="g-nope"))
 
@@ -260,7 +260,7 @@ def test_routes_round_trip_and_move_the_saves_etags(client, bank):
     assert client.get("/saved/groups/of/x-thread").json() == {"group": None, "by": None}
     assert client.get("/saved/items", headers={"If-None-Match": etag}).status_code == 200
     assert [r["id"] for r in client.get("/saved/items", params={"group": gid}).json()["items"]] == ["ig-soup"]
-    assert client.get("/saved/map", params={"group": "g-nope"}).status_code == 404
+    assert client.get("/saved/items", params={"group": "g-nope"}).status_code == 404
     assert client.patch(f"/saved/groups/{gid}", json={"name": "Recipes"}).status_code == 200
     split = client.post(f"/saved/groups/{gid}/split", json={"name": "Soups", "saves": ["ig-soup"]})
     assert split.status_code == 200

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// G260 S5 — his groups of saves in the app: the groups column at the left of Graph › Map and Grid, the Areas menu
-// (sources or your groups), the Group menu on Sources › Saved, the Move-to-group menu on a tile, and the Group row on a
+// G260 S5 — his groups of saves in the app: the groups column at the left of Graph › Grid, the Group menu on
+// Sources › Saved, the Move-to-group menu on a tile, and the Group row on a
 // save's card. Every write is his click through `SavedGroupsModel`; nothing is sorted into a group he did not make.
 //
 // Applies DR-34/48 (one row height from tokens, the hover and selected fills), DR-38 (a count said once, beside the
@@ -60,7 +60,8 @@ struct SavedGroupsColumn: View {
             .padding(.bottom, CicadaTheme.spacingLG)
         }
         .accessibilityLabel(Copy.SavedGroups.columnLabel)
-        .task { if !groups.loaded { await groups.refresh() } }
+        // Keyed on the revision: a bank switch's reset (at launch too) drops a read in flight, so read again after it.
+        .task(id: groups.revision) { if !groups.loaded { await groups.refresh() } }
         .alert(naming == .new ? Copy.SavedGroups.newGroup : Copy.SavedGroups.renameTitle,
                isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField(Copy.SavedGroups.namePrompt, text: $typed)
@@ -156,32 +157,6 @@ struct SavedGroupsColumn: View {
     }
 }
 
-/// Areas: by source or by his groups (the Map's areas, the Grid's sections).
-struct SavedAreasMenu: View {
-    @Binding var mode: SavedAreasMode
-
-    var body: some View {
-        Menu {
-            ForEach(SavedAreasMode.allCases, id: \.self) { option in
-                Button {
-                    Instant.run { mode = option }
-                } label: {
-                    if mode == option { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
-                }
-            }
-        } label: {
-            Text(mode.title)
-                .font(CicadaTheme.metaMediumFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(Copy.SavedGroups.areasHelp)
-        .accessibilityLabel(Copy.SavedGroups.areasLabel)
-        .accessibilityValue(mode.title)
-    }
-}
-
 /// Sources › Saved's Group menu: Any, or one of his groups (with its count under the source), Other, Not in a group.
 struct SavedGroupFilterMenu: View {
     let model: SavedItemsModel
@@ -212,7 +187,8 @@ struct SavedGroupFilterMenu: View {
         .help(Copy.SavedGroups.groupHelp)
         .accessibilityLabel(Copy.SavedGroups.groupLabel)
         .accessibilityValue(title)
-        .task { if !groups.loaded { await groups.refresh() } }
+        // Keyed on the revision: a bank switch's reset (at launch too) drops a read in flight, so read again after it.
+        .task(id: groups.revision) { if !groups.loaded { await groups.refresh() } }
     }
 
     private func choice(_ id: String?, _ label: String) -> some View {

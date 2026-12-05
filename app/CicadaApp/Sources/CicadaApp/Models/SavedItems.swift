@@ -2,8 +2,8 @@ import Foundation
 
 // G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES: on the Sources page he can filter by source to see
 // what he saved from each") — every save from every source, read from one route (`GET /saved/items`) under one filter.
-// Sources › Saved reads it now; Graph › Map and Grid (G260 S4) will read the same filter, so a filter set on one travels
-// to the others unchanged.
+// Sources › Saved and Graph › Grid (G260 S4) read the same filter, so a filter set on one travels to the other
+// unchanged.
 
 /// What the saves grid shows. Every field is optional: none is every save, newest first. The same fields the backend's
 /// `saved_items.SavedFilter` takes, by the same names.

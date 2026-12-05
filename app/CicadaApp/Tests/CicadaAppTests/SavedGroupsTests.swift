@@ -1,15 +1,14 @@
 import XCTest
 @testable import CicadaApp
 
-/// G260 S5 — his groups of saves in the app: the group filter's path, the answers' `groups` and each row's `group`,
-/// areas by group, and the model's writes (a refusal in his words, the revision that makes the views read again).
+/// G260 S5 — his groups of saves in the app: the group filter's path, the answer's `groups` and each row's `group`,
+/// and the model's writes (a refusal in his words, the revision that makes the views read again).
 @MainActor
 final class SavedGroupsTests: XCTestCase {
-    func testTheGroupRidesTheFilterOnBothRoutes() {
+    func testTheGroupRidesTheFilter() {
         var filter = SavedFilter(source: "instagram")
         filter.group = "g-food-a1b2c3"
         XCTAssertEqual(filter.path(offset: 0, limit: 60), "/saved/items?offset=0&limit=60&source=instagram&group=g-food-a1b2c3")
-        XCTAssertEqual(filter.mapPath, "/saved/map?source=instagram&group=g-food-a1b2c3")
         XCTAssertEqual(filter.choosing(source: nil).group, "g-food-a1b2c3", "a source change keeps the group")
     }
 
@@ -20,20 +19,9 @@ final class SavedGroupsTests: XCTestCase {
          "items": [{"id": "a", "title": "A", "source": "x", "group": "g-food-1"},
                    {"id": "b", "title": "B", "source": "x", "group": "other"}, {"id": "c", "title": "C", "source": "x"}]}
         """
-        let answer = try JSONDecoder().decode(SavedMapAnswer.self, from: Data(json.utf8))
+        let answer = try JSONDecoder().decode(SavedItemsPage.self, from: Data(json.utf8))
         XCTAssertEqual(answer.groups.map(\.id), ["g-food-1", "other", "none"])
         XCTAssertEqual(answer.items.map(\.group), ["g-food-1", "other", nil])
-        let areas = SavedAreas.byGroup(answer, groups: [SavedGroup(id: "g-food-1", name: "Food", technique: nil),
-                                                         SavedGroup(id: "g-empty", name: "Empty", technique: nil)])
-        XCTAssertEqual(areas.map(\.id), ["g-food-1", "other", "none"], "an empty group draws no area")
-        XCTAssertEqual(areas.map(\.label), ["Food", "Other", "Not in a group"])
-        XCTAssertTrue(areas.allSatisfy { $0.mark == nil })
-    }
-
-    func testAnUnreadGroupStillDrawsUnderTheAnswersName() {
-        let answer = SavedMapAnswer(groups: [SavedGroupCount(id: "g-new", name: "New one", count: 1)],
-                                    items: [SavedMapRow(id: "a", title: "A", source: "x", day: nil, picture: nil, group: "g-new")])
-        XCTAssertEqual(SavedAreas.byGroup(answer, groups: []).map(\.label), ["New one"])
     }
 
     func testWritesMoveTheRevisionAndARefusalSaysWhy() async {
