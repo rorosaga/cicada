@@ -133,8 +133,8 @@ enum PlaceStill {
         let image = NSImage(size: shot.image.size)
         image.lockFocus()
         shot.image.draw(at: .zero, from: .zero, operation: .copy, fraction: 1)
-        let ink = request.dark ? NSColor.white : NSColor(white: 0.08, alpha: 1)
-        let paper = request.dark ? NSColor(white: 0.12, alpha: 0.92) : NSColor(white: 1, alpha: 0.92)
+        let ink = CicadaTheme.mapLabelInk(dark: request.dark)
+        let paper = CicadaTheme.mapLabelPaper(dark: request.dark)
         func label(_ text: String, at p: NSPoint, size: CGFloat, weight: NSFont.Weight) {
             let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: weight),
                                                         .foregroundColor: ink]

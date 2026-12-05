@@ -199,7 +199,7 @@ struct MediaPreview: View {
                 // Play affordance overlay.
                 Image(systemName: "play.circle.fill")
                     .font(CicadaTheme.font(size: 48))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.92))
                     .shadow(radius: 6)
             }
             .frame(width: 360, height: 202)

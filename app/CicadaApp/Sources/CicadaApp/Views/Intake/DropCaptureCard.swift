@@ -232,7 +232,7 @@ enum DropCaptureArt {
 
     @MainActor
     private static func render(_ view: some View, box: CGSize) -> CGImage? {
-        let renderer = ImageRenderer(content: view.foregroundStyle(Color.black).frame(width: box.width, height: box.height))
+        let renderer = ImageRenderer(content: view.foregroundStyle(CicadaTheme.maskInk).frame(width: box.width, height: box.height))
         renderer.scale = 2
         return renderer.cgImage
     }

@@ -47,28 +47,28 @@ struct BookScanSheet: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            CicadaTheme.OverMedia.shade
             BookCameraPreview(session: camera.session, mirrored: camera.mirrored).accessibilityHidden(true)
             ScanHighlights(scene: scene, mirrored: camera.mirrored, locked: locked, reduceMotion: reduceMotion)
             if let line = cameraLine {
-                Text(line).font(CicadaTheme.rowFont).foregroundStyle(Color.white.opacity(0.9))
+                Text(line).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.9))
                     .multilineTextAlignment(.center).padding(CicadaTheme.spacingLG)
             }
             VStack(spacing: CicadaTheme.spacingSM) {
                 HStack {
                     if !entries.isEmpty {
                         Text(Copy.bookScanCount(entries.count)).font(CicadaTheme.metaMediumFont)
-                            .foregroundStyle(Color.white.opacity(0.9)).padding(.horizontal, CicadaTheme.spacingMD)
-                            .frame(height: CicadaTheme.scaled(28)).background(Capsule().fill(Color.black.opacity(0.5)))
+                            .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.9)).padding(.horizontal, CicadaTheme.spacingMD)
+                            .frame(height: CicadaTheme.scaled(28)).background(Capsule().fill(CicadaTheme.OverMedia.shade.opacity(0.5)))
                     }
                     Spacer(minLength: 0)
                     closeButton
                 }
                 Spacer(minLength: 0)
                 if let notice {
-                    Text(notice).font(CicadaTheme.metaMediumFont).foregroundStyle(Color.white)
+                    Text(notice).font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.OverMedia.ink)
                         .padding(.horizontal, CicadaTheme.spacingMD).frame(height: CicadaTheme.scaled(28))
-                        .background(Capsule().fill(Color.black.opacity(0.6)))
+                        .background(Capsule().fill(CicadaTheme.OverMedia.shade.opacity(0.6)))
                 }
                 ForEach(entries.suffix(3)) { entry in
                     ScanEntryCard(entry: entry) {
@@ -106,9 +106,9 @@ struct BookScanSheet: View {
 
     private var closeButton: some View {
         Button { dismiss() } label: {
-            Image(systemName: "xmark").font(CicadaTheme.metaMediumFont).foregroundStyle(Color.white)
+            Image(systemName: "xmark").font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.OverMedia.ink)
                 .frame(width: CicadaTheme.scaled(28), height: CicadaTheme.scaled(28))
-                .background(Circle().fill(Color.black.opacity(0.5)))
+                .background(Circle().fill(CicadaTheme.OverMedia.shade.opacity(0.5)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -193,19 +193,19 @@ private struct ScanHighlights: View {
                         path.addRect(CGRect(origin: .zero, size: geo.size))
                         path.addPath(Self.polygon(book))
                     }
-                    .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
-                    Self.polygon(book).stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    .fill(CicadaTheme.OverMedia.shade.opacity(0.45), style: FillStyle(eoFill: true))
+                    Self.polygon(book).stroke(CicadaTheme.OverMedia.ink.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
                 }
                 if let code {
                     let isBook = frame.barcodeIsBook
                     let mark = Self.polygon(code)
                     let centre = Self.centre(code)
                     ZStack {
-                        mark.fill(Color.white.opacity(locked ? 0.5 : (isBook ? 0.14 : 0.04)))
-                        mark.stroke(Color.white.opacity(isBook ? 1 : 0.5),
+                        mark.fill(CicadaTheme.OverMedia.ink.opacity(locked ? 0.5 : (isBook ? 0.14 : 0.04)))
+                        mark.stroke(CicadaTheme.OverMedia.ink.opacity(isBook ? 1 : 0.5),
                                     style: StrokeStyle(lineWidth: locked ? 4 : 2.5, lineJoin: .round))
                         if locked {
-                            Image(systemName: "checkmark").font(CicadaTheme.rowFont).foregroundStyle(Color.white)
+                            Image(systemName: "checkmark").font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.OverMedia.ink)
                                 .position(centre)
                         }
                     }
@@ -244,15 +244,15 @@ private struct ScanEntryCard: View {
             HStack(spacing: CicadaTheme.spacingMD) {
                 if entry.result?.cover != nil { BookCoverThumb(path: entry.result?.cover, points: 44) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(CicadaTheme.rowFont).foregroundStyle(Color.white).lineLimit(1)
-                    Text(detail).font(CicadaTheme.metaFont).foregroundStyle(Color.white.opacity(0.7)).lineLimit(1)
+                    Text(title).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.OverMedia.ink).lineLimit(1)
+                    Text(detail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.7)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .padding(CicadaTheme.spacingSM)
             .frame(maxWidth: CicadaTheme.scaled(420), alignment: .leading)
-            .background(shape.fill(Color.black.opacity(0.6)))
-            .overlay { shape.stroke(Color.white.opacity(0.12), lineWidth: 1) }
+            .background(shape.fill(CicadaTheme.OverMedia.shade.opacity(0.6)))
+            .overlay { shape.stroke(CicadaTheme.OverMedia.ink.opacity(0.12), lineWidth: 1) }
             .contentShape(shape)
         }
         .buttonStyle(.plain)

@@ -16,6 +16,7 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let storageRecentlyDeleted = SettingsRowID("storageRecentlyDeleted")
     // General (Task 1)
     static let appearance = SettingsRowID("appearance")
+    static let theme = SettingsRowID("theme")
     static let textSize = SettingsRowID("textSize")
     static let runSetup = SettingsRowID("runSetup")
     // General → the app's version (G182)

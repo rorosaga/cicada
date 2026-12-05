@@ -23,6 +23,15 @@ struct GraphView: NSViewRepresentable {
     var isActive: Bool = true
     @Environment(GraphViewModel.self) private var viewModel
     @Environment(\.colorScheme) private var colorScheme
+    /// G261 — the showing theme's id; an environment value, so a theme choice re-runs `updateNSView` like a mode flip.
+    @Environment(\.cicadaThemeID) private var themeID
+
+    /// The arguments of graph.js's `setTheme`: the mode as a JS string, then the theme's overrides when it has any.
+    static func themeArguments(mode: AppColorScheme, theme: CicadaPalette) -> String {
+        let name = "\"\(mode.rawValue)\""
+        guard let overrides = theme.graphOverrides else { return name }
+        return name + ", " + overrides
+    }
 
     func makeNSView(context: Context) -> WKWebView {
         Self.makeWebView(coordinator: context.coordinator)
@@ -99,8 +108,11 @@ struct GraphView: NSViewRepresentable {
         // the Graph each own a web view; with the other one ready, a new page was sent `setTheme` before graph.js
         // defined it, the call failed silently, and the latch then swallowed every later push — so a light window
         // drew the dark palette's white labels on a light canvas. The page's own ready pushes `wantsTheme`.
-        let theme = colorScheme == .light ? "light" : "dark"
-        context.coordinator.wantsTheme = theme
+        // G261 (DR-83): a theme other than the two defaults sends its own label, plate and edge colours with the mode;
+        // the defaults send the bare mode, so graph.js keeps its own table and the canvas is unchanged.
+        let mode: AppColorScheme = colorScheme == .light ? .light : .dark
+        context.coordinator.wantsTheme = Self.themeArguments(mode: mode,
+                                                                theme: ThemeCatalog.palette(id: themeID, for: mode))
         if let call = context.coordinator.themeCall() {
             webView.evaluateJavaScript(call, completionHandler: nil)
         }
@@ -210,7 +222,7 @@ struct GraphView: NSViewRepresentable {
         /// every unrelated `updateNSView` (R11).
         var lastTheme: String?
         /// What `updateNSView` last asked for, pushed when this page reports ready (looks pass 2026-10-23).
-        var wantsTheme = "dark"
+        var wantsTheme = "\"dark\""
         /// DS-3a R-DG9 — the last open-entity id pushed to `setSelectedNode`, latched like `lastTheme`.
         var lastSelected: String?
         var hasPushedSelection = false
@@ -274,7 +286,7 @@ struct GraphView: NSViewRepresentable {
         func themeCall() -> String? {
             guard isGraphReady, lastTheme != wantsTheme else { return nil }
             lastTheme = wantsTheme
-            return "setTheme(\"\(wantsTheme)\")"
+            return "setTheme(\(wantsTheme))"
         }
 
         /// The `setGraphActive` call to send, or nil, latching what it returns. Gated on this coordinator's own

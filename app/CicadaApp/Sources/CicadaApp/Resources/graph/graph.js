@@ -110,6 +110,8 @@ const PALETTES = {
 };
 let themeMode = "dark";
 let PALETTE = PALETTES.dark;
+// G261 (DR-83): the mode plus the overrides it was last set with, so the same theme never repaints twice.
+let themeKey = "dark{}";
 
 // Pushed from `GraphView.updateNSView` the same way setPanToggle /
 // setHoverSuppressed are. R10: this is a REPAINT — it swaps a table and asks
@@ -118,11 +120,28 @@ let PALETTE = PALETTES.dark;
 // not even a release, and a re-layout would throw away every node position
 // the person has dragged). An unknown mode falls back to dark rather than
 // leaving `undefined` in a fillStyle, which paints a silently black canvas.
-function setTheme(mode) {
+//
+// G261 (DR-83): a theme other than the two defaults sends its own colours as a
+// second argument. Only keys the mode's table has, and only CSS colour strings,
+// are taken; anything else is dropped, so a bad value can never leave an
+// `undefined` fillStyle. With no overrides PALETTE is the mode's own table.
+function themeOverrides(overrides, base) {
+    const out = {};
+    if (!overrides || typeof overrides !== "object") return out;
+    for (const k of Object.keys(base)) {
+        const v = overrides[k];
+        if (typeof v === "string" && /^(#[0-9A-Fa-f]{6}|rgba?\([0-9., ]+\))$/.test(v)) out[k] = v;
+    }
+    return out;
+}
+function setTheme(mode, overrides) {
     const next = PALETTES[String(mode)] ? String(mode) : "dark";
-    if (next === themeMode) return;
+    const extra = themeOverrides(overrides, PALETTES[next]);
+    const key = next + JSON.stringify(extra);
+    if (key === themeKey) return;
+    themeKey = key;
     themeMode = next;
-    PALETTE = PALETTES[next];
+    PALETTE = Object.keys(extra).length ? Object.assign({}, PALETTES[next], extra) : PALETTES[next];
     scheduleRedraw();
 }
 

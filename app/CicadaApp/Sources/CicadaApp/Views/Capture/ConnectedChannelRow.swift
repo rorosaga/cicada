@@ -240,19 +240,11 @@ struct ConnectedChannelRow: View {
     }
 
     static func tint(for id: String) -> Color {
+        // G261 (DR-83): a source's own hue is identity, never theme; it lives with the other brand hues.
+        if let hue = BrandHue.channel(id) { return hue }
         switch id {
-        case "rss": Color(hex: 0xEE802F)
-        case "calendar": Color(hex: 0xFF3B30)
-        // R4 — one row per browser, tinted like its `OriginIconography` origin.
-        case "chrome-bookmarks": Color(hex: 0x4285F4)
-        case "safari-bookmarks", "safari-tabs": Color(hex: 0x00A2E8)
-        case "notes": Color(hex: 0xFFCC00)
-        case "telegram": Color(hex: 0x26A5E4)
-        case "chat-export:claude", "chat-export:chatgpt", "chat-export:gemini": CicadaTheme.accent
-        case "files": Color(hex: 0x8896FF)
-        case "pinterest": Color(hex: 0xE60023)
-        case "reddit": Color(hex: 0xFF4500)
-        default: CicadaTheme.textSecondary
+        case "chat-export:claude", "chat-export:chatgpt", "chat-export:gemini": return CicadaTheme.accent
+        default: return CicadaTheme.textSecondary
         }
     }
 

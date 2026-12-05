@@ -194,9 +194,9 @@ struct CitationsPopover: View {
         .frame(height: contentHeight > 0 ? min(contentHeight, Self.maxHeight) : CicadaTheme.scaled(96))
         .mask {
             VStack(spacing: 0) {
-                Rectangle().fill(.black)
+                Rectangle().fill(CicadaTheme.maskInk)
                 if scrolls {
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [CicadaTheme.maskInk, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: Self.fade)
                 }
             }

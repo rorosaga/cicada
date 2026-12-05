@@ -129,7 +129,7 @@ struct MemoryImportFlow: View {
                         .foregroundStyle(CicadaTheme.success)
                 } else {
                     Text("\(n)").font(CicadaTheme.font(size: 11, weight: .semibold))
-                        .foregroundStyle(current ? Color.white : CicadaTheme.textSecondary)
+                        .foregroundStyle(current ? CicadaTheme.onAccent : CicadaTheme.textSecondary)
                 }
             }
             .frame(width: CicadaTheme.scaled(20), height: CicadaTheme.scaled(20))
