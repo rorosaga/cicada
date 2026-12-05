@@ -94,6 +94,19 @@ final class RecentlyDeletedTests: XCTestCase {
                        "alpha-agent asked to delete this · from Dec 1")
     }
 
+    func testADeletedBankIsARowWithItsSizeAndNoRestore() throws {
+        let json = """
+        {"entries":[{"id":"bank_alpha-20261101T100000Z","kind":"bank","state":"deleted","title":"alpha","day":"2026-11-01","at":"2026-11-01T10:00:00+00:00","by":"person","counts":{"bytes":2048000},"conversations":0,"days_left":21}],"days":30}
+        """
+        let entry = try JSONDecoder().decode(RecentlyDeletedList.self, from: Data(json.utf8)).entries[0]
+        XCTAssertTrue(entry.isBank)
+        XCTAssertEqual(RecentlyDeletedRowText.title(entry), "alpha")
+        let meta = RecentlyDeletedRowText.meta(entry, today: ISODay("2026-11-10")!, locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(meta.hasPrefix("Deleted bank · "), meta)
+        XCTAssertTrue(meta.hasSuffix("Nov 1"), meta)
+        XCTAssertEqual(Copy.RecentlyDeleted.daysLeft(entry.daysLeft), "21 days")
+    }
+
     func testDaysLeftReadsAsPhotosShowsIt() {
         XCTAssertEqual(Copy.RecentlyDeleted.daysLeft(30), "30 days")
         XCTAssertEqual(Copy.RecentlyDeleted.daysLeft(1), "1 day")

@@ -143,6 +143,14 @@ enum RecentlyDeletedRowText {
     /// More than one conversation says how many.
     static func meta(_ entry: RecentlyDeletedEntry, today: ISODay = .today(),
                      locale: Locale = .autoupdatingCurrent) -> String {
+        if entry.isBank {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(entry.counts["bytes"] ?? 0), countStyle: .file)
+            var parts = [Copy.RecentlyDeleted.kindBank, size]
+            if let day = ISODay(entry.day) {
+                parts.append(RelativeDay.absolute(day, today: today, locale: locale))
+            }
+            return parts.joined(separator: " · ")
+        }
         var parts = [entry.isRequest
                      ? Copy.RecentlyDeleted.askedBy(entry.by, forget: entry.isForget)
                      : entry.isForget ? Copy.RecentlyDeleted.kindForgotten : Copy.RecentlyDeleted.kindDeleted]

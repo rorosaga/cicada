@@ -616,15 +616,27 @@ def empty_expired(memory_path: Path) -> dict:
 _RUNNER = threading.Lock()
 
 
-def start(memory_path: Path, entry_ids: list[str] | None, *, expired: bool = False) -> bool:
+def _empty_banks(root: Path | None, entry_ids: list[str] | None, expired: bool) -> None:
+    """The trashed banks go on the same schedule and the same buttons (``bank_trash``). Nothing on a computer that
+    only keeps a copy."""
+    from api.services import bank_trash, replica_guard
+
+    if root is None or replica_guard.blocks():
+        return
+    bank_trash.purge(Path(root), None if entry_ids is None else set(entry_ids), expired=expired)
+
+
+def start(memory_path: Path, entry_ids: list[str] | None, *, expired: bool = False, root: Path | None = None) -> bool:
     """Start an emptying in the background (the person's Delete Now or Delete All, the daily pass). ``False`` when one
-    is already running. Its step shows in :func:`state`; a refusal or failure leaves a sentence there."""
+    is already running. Its step shows in :func:`state`; a refusal or failure leaves a sentence there. ``root`` is the
+    memory root whose `.trash/` holds deleted banks: they are emptied by the same call."""
     memory_path = Path(memory_path)
     if not _RUNNER.acquire(blocking=False):
         return False
 
     def run() -> None:
         try:
+            _empty_banks(root, entry_ids, expired)
             empty(memory_path, entry_ids, expired=expired)
             _last(memory_path, None)
         except EmptyRefused as exc:
@@ -664,7 +676,7 @@ FIRST_PASS_S = 300
 EVERY_S = 6 * 3600
 
 
-async def schedule(get_memory_path) -> None:
+async def schedule(get_memory_path, get_root=None) -> None:
     import asyncio
 
     await asyncio.sleep(FIRST_PASS_S)
@@ -673,13 +685,17 @@ async def schedule(get_memory_path) -> None:
             mp = Path(get_memory_path())
             from api.services import recently_deleted, replica_guard
 
+            root = Path(get_root()) if get_root else None
+            from api.services import bank_trash
+
             due = pending(mp) is not None or any(
                 e.get("state") == "deleted" and recently_deleted.days_left(e) <= 0 for e in recently_deleted.load(mp))
-            if due and not replica_guard.blocks():
+            banks_due = root is not None and bank_trash.due(root)
+            if (due or banks_due) and not replica_guard.blocks():
                 from api.services import write_admission
 
                 if not write_admission.probe():
-                    start(mp, None, expired=True)
+                    start(mp, None, expired=True, root=root)
         except Exception as exc:  # noqa: BLE001 - never stops the loop
             logger.warning(f"Recently Deleted's daily pass skipped ({type(exc).__name__})")
         await asyncio.sleep(EVERY_S)

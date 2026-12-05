@@ -99,7 +99,8 @@ work, update both.
   hash over the scrubbed body, edits in place with `processed: false` and a `revised` record Sleep reads as a revision
   (2026-11-03), deletions tombstoned, never unlinked).
 - **The person's Delete (rulings 97, 98):** one confirm; unread is never read; read keeps what it taught, or
-  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`).
+  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`); a deleted bank in
+  `.trash/` goes on the same 30 days and Delete All (`bank_trash`).
 - **Meetings are conversations (G95):** a recorder's transcript (Hex's Markdown folder, any
   folder of transcripts) is an episode Sleep consolidates — one per meeting, its own date, through the folder stager;
   unlike a `media_files` recording. Only a line the recorder labels `You`/`Me` is the person's (52a); every other is

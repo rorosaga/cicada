@@ -5895,3 +5895,18 @@ nothing. **What Cicada cannot reach**, and the app says so: the original source 
 service a conversation came from), Time Machine or any backup the person made of their Mac, and anything already sent
 to a model provider (what an engine read while Sleep ran). Tests: `api/tests/test_hard_delete.py` (a synthetic bank
 with a long history; every object of the repository checked).
+
+**A deleted bank is one more entry (ruling 98 (2), G139; `bank_trash`).** `DELETE /banks/<name>` moves a bank to
+`<root>/.trash/<name>-<UTC stamp>` and drops it from the registry; the stamp is the day it moved and the 30 days count
+from it, the same date arithmetic as a conversation's (30 left on the day it moved, emptied from day 30). Before this
+nothing emptied `.trash/`. It is the same sweeper: `hard_delete.schedule`'s pass (a few minutes after start, then every six
+hours) and the person's Delete All and Delete Now go through `hard_delete.start(root=…)`, which first calls
+`bank_trash.purge`. A purge is a plain recursive delete of the bank's folder, its own `.git` included, and the number
+vault parked beside it (`<dir>.numbers.json`, ruling 55); it needs no history rewrite because the whole bank leaves.
+`GET /recently-deleted` lists each as `kind: "bank"` (title = the bank's name, `counts.bytes`, `day`, `days_left`; never a
+page) and the app draws "Deleted bank · 12 MB · Dec 1" with Delete Now and no Restore: no restore route exists (a bank
+returns when its folder is moved back by hand, `phone_numbers._restore_parked`), so none is invented. Only a direct,
+non-symlink child of `.trash/` named `<slug>-<YYYYMMDDTHHMMSSZ>` is ever touched, and never one a registered bank
+resolves to; an unreadable registry empties nothing; a computer that keeps a copy (`replica_guard`) empties nothing. The
+purge needs no write admission (no bank is open), but the daily pass, like the rest, waits while Sleep writes. Tests:
+`api/tests/test_bank_trash_purge.py` (moved → kept on day 29 → gone on day 30; Delete All at once; the guards).

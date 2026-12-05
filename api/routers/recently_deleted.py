@@ -67,25 +67,32 @@ def _busy() -> HTTPException:
 
 @router.get("/recently-deleted")
 async def list_recently_deleted(settings: Settings = Depends(get_settings)) -> dict:
-    from api.services import recently_deleted
+    from api.services import bank_trash, hard_delete, recently_deleted
 
-    from api.services import hard_delete
+    def read() -> list[dict]:
+        # A deleted bank is one more deletion: its name, size and day, never a page (no Restore: a bank returns by hand).
+        banks = bank_trash.rows(settings.memory_root)
+        mine = recently_deleted.rows(settings.memory_path)
+        waiting = [r for r in mine if r["state"] == "requested"]
+        done = [r for r in mine if r["state"] != "requested"] + banks
+        return waiting + sorted(done, key=lambda r: str(r.get("at") or ""), reverse=True)
 
-    rows = await run_in_threadpool(recently_deleted.rows, settings.memory_path)
+    rows = await run_in_threadpool(read)
     return {"entries": rows, "days": recently_deleted.DAYS, "emptying": hard_delete.state(settings.memory_path),
             "problem": hard_delete.last_problem(settings.memory_path)}
 
 
 def _start_emptying(settings: Settings, ids: list[str] | None) -> dict:
-    from api.services import hard_delete, recently_deleted
+    from api.services import bank_trash, hard_delete, recently_deleted
 
     if write_admission.probe():
         raise _busy()
     if ids is not None:
         known = {e.get("id") for e in recently_deleted.load(settings.memory_path) if e.get("state") == "deleted"}
+        known |= bank_trash.ids(settings.memory_root)
         if not set(ids) & known:
             raise HTTPException(404, "It is no longer in Recently Deleted.")
-    if not hard_delete.start(settings.memory_path, ids):
+    if not hard_delete.start(settings.memory_path, ids, root=settings.memory_root):
         raise HTTPException(409, "Recently Deleted is already being emptied.")
     return {"emptying": True}
 
