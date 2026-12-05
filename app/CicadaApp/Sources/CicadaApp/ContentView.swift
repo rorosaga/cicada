@@ -304,9 +304,9 @@ struct ContentView: View {
             NavRail(
                 selectedTab: $selectedTab,
                 labelled: labelledSidebar,
-                // Owner 2026-12-01 (G253): the badge counts only what waits on the person now, agents' decisions;
-                // Sleep's questions come up in conversation (ruling 86) and wait on Home and in the Inbox.
-                inboxCount: inboxVM.decisions.count,
+                // Owner 2026-12-05 (G253, ruling 92 amendment): Home no longer draws an agent's decisions, so its
+                // badge counts only Sleep's questions, what Home shows. Decisions keep the Inbox and Chats.
+                inboxCount: inboxVM.badgeCount,
                 isSleeping: store.status.value?.sleep.status == "running" || sleepVM.isRunning,
                 needsAttention: connectionsVM.needsAttention(engine: sleepEngineVM.response)
             )

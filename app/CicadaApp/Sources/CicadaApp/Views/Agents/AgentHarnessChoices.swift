@@ -209,7 +209,7 @@ struct ChromeDebuggingRow: View {
     var body: some View {
         ConnectionLine(logo: nil, name: Copy.AgentHarness.debuggingName, bundleId: MacPermission.chromeBundleId,
                        systemFallback: "safari", detail: Copy.AgentHarness.debuggingLine,
-                       status: on == true ? (Copy.MacPermissions.allowed, true) : nil, detailLines: 1) {
+                       status: on == true ? (Copy.MacPermissions.allowed, true) : nil, detailLines: 2) {
             if on == false {
                 NeutralButton(title: Copy.AgentHarness.debuggingOpen, size: .compact) { open() }
                     .help(Copy.AgentHarness.debuggingHelp)
