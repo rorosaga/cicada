@@ -795,6 +795,21 @@ lists' `due` serves it first, inside the daily bound, never lifting a pause — 
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
 about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
 `read`, `failed`, `off`, `not_connected`, `noted`.
+**Every save, one filter (G260 S2, shape `saved-items-1`).** `GET /saved/items` takes `source` (a `/sources/overview`
+id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
+`oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
+404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its
+own items route lists (`channel_items.filtered_rows`), so a source page's "All N" and this list filtered to it agree;
+with no source it is their union, each save once under the first source that lists it. The body: `filter` (echoed),
+`sources` (`[{id, label, mark, channel, count, latest}]`, every saved source holding anything, newest first), `all`
+(every save, each once), for a chosen source `streams` (`[{id, label, count}]`, list-membership streams holding
+anything) and `folders` (`[{name, count}]`, the site's own folders among its rows, a stream's own list never one, at
+most 40, biggest first), then `total` (what the filter and find keep), `within` (before the find), `latest`, `offset`,
+`limit` and `items`: the items route's rows plus `source` and, when the save has a stored picture, `preview`
+(`/entities/{id}/preview?v=…`, `media_preview.served_path`: its own picture, else the tile its list's agent posted, G260 S1). Read-only, engine-free, nothing fetched; NOT a Store
+domain: the ETag rides `sources`, `episodes` and `entities` plus both shapes, the filter, the page, the mention-asks
+stamp and the earned stamp, and the app keeps each answer in memory (`SavedItemsModel`). Measured on a bank copy of
+~5,200 saves in 12 sources, inside the route's shared scans: about 70 ms warm.
 **Items by stream and folder (G245, shape `g161-23`).** `GET /sources/channels/{id}/items` takes `stream` (a stream id;
 404 for an unknown one) and `folder` (a name, any case, within it — a bookmark folder, a collection, a playlist): `all`
 is then that stream's or folder's. A stream that is the whole channel (a history, Notes) keeps every row. A saved-list

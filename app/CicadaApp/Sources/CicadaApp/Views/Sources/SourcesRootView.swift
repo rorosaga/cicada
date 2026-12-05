@@ -189,18 +189,7 @@ struct SourcesRootList: View {
             .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
     }
 
-    private var tabs: some View {
-        let all = SourcesRoot.tabs(cards).map { tab in TextTab<SourceShelf>(id: tab.shelf, label: tab.label, count: tab.count) }
-        let selection = Binding<SourceShelf?>(get: { SourcesRoot.effectiveTab(state.tab, cards: cards) }, set: { chosen in
-            // A tab switch is instant (DR-61), and it starts the walk again from the top.
-            Instant.run { state.tab = chosen; state.cursor = nil }
-        })
-        return ViewThatFits(in: .horizontal) {
-            TextTabs(tabs: all, selection: selection, large: true)
-            OverflowTextTabs(tabs: all, selection: selection)
-        }
-        .accessibilityLabel(Copy.Streams.kindsLabel)
-    }
+    private var tabs: some View { SourcesKindTabs(cards: cards, state: $state) }
 
     // MARK: Cards
 
@@ -230,6 +219,26 @@ struct SourcesRootList: View {
                 }
             }
         }
+    }
+}
+
+/// The root's kinds as text tabs with counts (DR-45): the cards' column and the Saved tab's saves (G260 S2) draw the same
+/// row, so choosing Saved never moves it.
+struct SourcesKindTabs: View {
+    let cards: [SourcesRoot.Card]
+    @Binding var state: SourcesRoot.State
+
+    var body: some View {
+        let all = SourcesRoot.tabs(cards).map { tab in TextTab<SourceShelf>(id: tab.shelf, label: tab.label, count: tab.count) }
+        let selection = Binding<SourceShelf?>(get: { SourcesRoot.effectiveTab(state.tab, cards: cards) }, set: { chosen in
+            // A tab switch is instant (DR-61), and it starts the walk again from the top.
+            Instant.run { state.tab = chosen; state.cursor = nil }
+        })
+        return ViewThatFits(in: .horizontal) {
+            TextTabs(tabs: all, selection: selection, large: true)
+            OverflowTextTabs(tabs: all, selection: selection)
+        }
+        .accessibilityLabel(Copy.Streams.kindsLabel)
     }
 }
 

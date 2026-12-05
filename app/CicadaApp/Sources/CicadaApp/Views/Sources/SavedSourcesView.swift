@@ -1,0 +1,401 @@
+import SwiftUI
+
+// G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES: on the Sources page he can filter by source to see
+// what he saved from each") — the Sources page's Saved tab as the saves themselves: the sources holding saves as narrow
+// rows (picking one IS the filter), its streams and folders as tabs, the grid of saves, and the save's entity card
+// beside it. One route under it (`GET /saved/items`), one filter (`SavedFilter`) Graph › Map and Grid will share.
+//
+// Applies DR-9 (a ring, never a border; the selected tile's ring is the text ink, never the accent: DR-5), DR-11 (the
+// column edge is the only rule), DR-27/28 (the card is the rightmost column; Esc closes it first), DR-30 (each column
+// scrolls on its own), DR-34/48 (one row height from tokens, the hover and selected fills), DR-38 (a tile on one source's
+// grid does not name the source), DR-43 (never blank: the last answer stays while another is read), DR-45 (tabs with
+// counts), DR-46 (the page's one find), DR-50 (empty states in words), DR-52 (a real mark), DR-58 (relative days
+// computed when read), DR-60 (keys never animate), DR-74 (the side card opens on its header).
+
+/// The Saved tab's whole width: the kinds and the find on top, then the three columns.
+struct SavedSourcesBrowser<Kinds: View>: View {
+    /// The page's kind tabs (the root's own, so the tab row never moves when Saved is chosen).
+    let kinds: Kinds
+    let gutter: CGFloat
+    /// ⏎ on a source row, or its name over the grid: the source's own page (connect, streams, pause), as before.
+    let openSource: (SavedSourceRow) -> Void
+
+    @Environment(SavedItemsModel.self) private var model
+    @FocusState private var railFocused: Bool
+
+    init(gutter: CGFloat, openSource: @escaping (SavedSourceRow) -> Void, @ViewBuilder kinds: () -> Kinds) {
+        self.gutter = gutter
+        self.openSource = openSource
+        self.kinds = kinds()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
+            controls.padding(.horizontal, gutter)
+            HStack(alignment: .top, spacing: 0) {
+                SavedSourceRail(page: model.shown, filter: model.filter, choose: choose, open: openSource)
+                    .frame(width: CicadaTheme.scaled(SavedLayout.railWidth))
+                    .focused($railFocused)
+                    .listKeys(move: move, enter: enter, escape: escape)
+                SavedGridColumn(openSource: openSource)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .columnEdge()
+                if let id = model.selected {
+                    ProjectEntityColumn(entityId: id, openProject: { _ in },
+                                        onClose: { Instant.run { model.selected = nil } },
+                                        onEscape: { escape() })
+                        .frame(width: CicadaTheme.scaled(SavedLayout.cardWidth))
+                        .columnEdge()
+                        .id(id)
+                }
+            }
+        }
+        .task(id: model.filter) {
+            // A find waits for the typing to settle; a click reads at once.
+            if !model.filter.words.isEmpty {
+                try? await Task.sleep(for: SourceSearch.debounce)
+                guard !Task.isCancelled else { return }
+            }
+            await model.refresh()
+        }
+    }
+
+    /// The kinds on the left, the find on the right while they fit; stacked when the page is too narrow for both.
+    private var controls: some View {
+        let query = Binding(get: { model.filter.query }, set: { model.filter.query = $0 })
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: CicadaTheme.spacingLG) {
+                kinds
+                Spacer(minLength: CicadaTheme.spacingSM)
+                CicadaSearchField(text: query, prompt: Copy.Saved.findPrompt)
+                    .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
+            }
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                CicadaSearchField(text: query, prompt: Copy.Saved.findPrompt)
+                kinds
+            }
+        }
+    }
+
+    private func choose(_ source: String?) {
+        Instant.run {
+            model.filter = model.filter.choosing(source: source)
+            model.selected = nil
+        }
+    }
+
+    /// ↑/↓ on the rail: the neighbouring source (All saves first).
+    private func move(_ delta: Int) {
+        let order: [String?] = [nil] + (model.shown?.sources.map(\.id) ?? [])
+        let at = order.firstIndex(of: model.filter.source) ?? 0
+        let next = min(max(at + delta, 0), order.count - 1)
+        if next != at { choose(order[next]) }
+    }
+
+    /// ⏎ on the rail opens the chosen source's own page; on All saves there is none.
+    private func enter() -> Bool {
+        guard let id = model.filter.source, let row = model.shown?.sources.first(where: { $0.id == id }) else { return false }
+        openSource(row)
+        return true
+    }
+
+    /// DR-28: the card first, then the find's words, then the source filter.
+    private func escape() {
+        Instant.run {
+            if model.selected != nil {
+                model.selected = nil
+            } else if !model.filter.query.isEmpty {
+                model.filter.query = ""
+            } else if model.filter.source != nil {
+                model.filter = model.filter.choosing(source: nil)
+            }
+        }
+    }
+}
+
+enum SavedLayout {
+    static let railWidth: CGFloat = 240
+    static let cardWidth: CGFloat = 340
+    /// A tile's picture: 4:5, the shape a saved post's tile has on the sites it comes from.
+    static let tileMin: CGFloat = 140
+    static let tileMax: CGFloat = 190
+    static let tileAspect: CGFloat = 4.0 / 5.0
+}
+
+/// The sources holding saves, as narrow rows: *All saves* first, then each source with its count. Picking a row is the
+/// filter; ⏎ (or the name over the grid) opens the source's own page.
+struct SavedSourceRail: View {
+    let page: SavedItemsPage?
+    let filter: SavedFilter
+    let choose: (String?) -> Void
+    let open: (SavedSourceRow) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                if let page {
+                    row(id: nil, label: Copy.Saved.allSaves, count: page.all) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(CicadaTheme.icon(.inline))
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .frame(width: CicadaTheme.scaled(24), height: CicadaTheme.scaled(24))
+                    }
+                    ForEach(page.sources) { source in
+                        row(id: source.id, label: source.label, count: source.count) {
+                            SourceLogoTile(origin: source.mark, size: .dense)
+                        }
+                        .contextMenu {
+                            Button(Copy.Saved.openSourcePage(source.label)) { open(source) }
+                        }
+                    }
+                    Text(Copy.Saved.railHint)
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, CicadaTheme.spacingMD)
+                        .padding(.horizontal, CicadaTheme.spacingSM)
+                } else {
+                    ListSkeleton(message: Copy.Saved.reading, rows: 6)
+                }
+            }
+            .padding(.horizontal, CicadaTheme.spacingSM)
+            .padding(.bottom, CicadaTheme.spacingLG)
+        }
+        .accessibilityLabel(Copy.Saved.railLabel)
+    }
+
+    private func row<Mark: View>(id: String?, label: String, count: Int, @ViewBuilder mark: () -> Mark) -> some View {
+        let selected = filter.source == id
+        return Button { choose(id) } label: {
+            HStack(spacing: CicadaTheme.spacingSM) {
+                mark()
+                Text(label)
+                    .font(CicadaTheme.rowFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                Text(UsageFormat.count(count))
+                    .font(CicadaTheme.metaFont)
+                    .monospacedDigit()
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            .padding(.horizontal, CicadaTheme.spacingSM)
+            .listRowSurface(height: RowMetrics.oneLine, selected: selected)
+        }
+        .buttonStyle(.cicadaPlain)
+        .accessibilityLabel("\(label), \(UsageFormat.count(count))")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// "What you saved on Instagram", its tabs and order, then the grid of saves.
+struct SavedGridColumn: View {
+    let openSource: (SavedSourceRow) -> Void
+
+    @Environment(SavedItemsModel.self) private var model
+
+    var body: some View {
+        let page = model.shown
+        let source = page?.sources.first { $0.id == model.filter.source }
+        ScrollView {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                header(page: page, source: source)
+                if let page, model.filter.source != nil, !page.chips(sourceCount: source?.count).isEmpty {
+                    chips(page, sourceCount: source?.count)
+                }
+                content(page: page, source: source)
+            }
+            .padding(.horizontal, CicadaTheme.spacingXL)
+            .padding(.bottom, CicadaTheme.spacingXL)
+        }
+        .opacity(model.isStale ? 0.6 : 1)
+    }
+
+    private func header(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+            if let source {
+                SourceLogoTile(origin: source.mark, size: .dense).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
+            Text(SavedGrid.title(source: source))
+                .font(CicadaTheme.headingFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+                .lineLimit(1)
+            if let page {
+                Text(SavedGrid.line(count: model.filter.source == nil ? page.all : (source?.count ?? page.within),
+                                    latest: source?.latest ?? page.latest, today: .today()))
+                    .font(CicadaTheme.metaFont)
+                    .monospacedDigit()
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if let source {
+                TextButton(title: Copy.Saved.openSourcePage(source.label), help: Copy.Saved.openSourceHelp, inline: true) {
+                    openSource(source)
+                }
+            }
+            orderMenu
+        }
+        .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
+    }
+
+    private var orderMenu: some View {
+        Menu {
+            ForEach(SavedFilter.Order.allCases, id: \.self) { order in
+                Button {
+                    Instant.run { model.filter.order = order }
+                } label: {
+                    if model.filter.order == order { Label(order.title, systemImage: "checkmark") } else { Text(order.title) }
+                }
+            }
+        } label: {
+            Text(model.filter.order.title)
+                .font(CicadaTheme.metaMediumFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Copy.Saved.orderHelp)
+        .accessibilityLabel(Copy.Saved.orderLabel)
+        .accessibilityValue(model.filter.order.title)
+    }
+
+    /// The source's streams and folders as tabs with counts, All first (DR-45); past the width, a menu holds the rest.
+    private func chips(_ page: SavedItemsPage, sourceCount: Int?) -> some View {
+        let chips = page.chips(sourceCount: sourceCount)
+        let all = [TextTab<String>(id: nil, label: Copy.Saved.allTab)]
+            + chips.map { TextTab<String>(id: $0.id, label: $0.label, count: $0.count) }
+        let selection = Binding<String?>(get: {
+            chips.first { SavedGrid.isOn($0, in: model.filter) }?.id
+        }, set: { chosen in
+            Instant.run {
+                model.filter = SavedGrid.choosing(chips.first { $0.id == chosen }, in: model.filter)
+                model.selected = nil
+            }
+        })
+        return ViewThatFits(in: .horizontal) {
+            TextTabs(tabs: all, selection: selection)
+            OverflowTextTabs(tabs: all, selection: selection, moreAccessibilityLabel: Copy.Saved.moreFolders)
+        }
+        .accessibilityLabel(Copy.Saved.chipsLabel)
+    }
+
+    @ViewBuilder
+    private func content(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
+        if let page {
+            if page.items.isEmpty {
+                if !model.filter.words.isEmpty {
+                    EmptyStateView(title: Copy.Catalog.noMatch(model.filter.words), message: "", showsDropHint: false)
+                } else {
+                    EmptyStateView(title: Copy.Saved.nothingYet, message: Copy.Saved.nothingYetMessage, showsDropHint: false)
+                }
+            } else {
+                grid(page, showsSource: model.filter.source == nil)
+                if page.items.count < page.total { more(page) }
+            }
+        } else {
+            switch model.phase {
+            case .failed(let why): note(why)
+            case .gone: EmptyStateView(title: Copy.Saved.nothingYet, message: Copy.Saved.nothingYetMessage, showsDropHint: false)
+            case .idle, .loading, .loaded: ListSkeleton(message: Copy.Saved.reading, rows: 4)
+            }
+        }
+    }
+
+    private func grid(_ page: SavedItemsPage, showsSource: Bool) -> some View {
+        let today = ISODay.today()
+        let sources = Dictionary(page.sources.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let columns = [GridItem(.adaptive(minimum: CicadaTheme.scaled(SavedLayout.tileMin),
+                                          maximum: CicadaTheme.scaled(SavedLayout.tileMax)),
+                                spacing: CicadaTheme.spacingMD, alignment: .top)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: CicadaTheme.spacingLG) {
+            ForEach(page.items) { save in
+                let from = save.source.flatMap { sources[$0] }
+                SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
+                          selected: model.selected == save.id) {
+                    Instant.run { model.selected = model.selected == save.id ? nil : save.id }
+                }
+            }
+        }
+    }
+
+    private func more(_ page: SavedItemsPage) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            TextButton(title: model.isLoadingMore ? Copy.capturedLoadingMore : Copy.capturedShowMore, inline: true,
+                       flushLeading: true) {
+                Task { await model.loadMore() }
+            }
+            .disabled(model.isLoadingMore)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            Text(Copy.capturedShown(page.items.count, of: page.total, noun: ("save", "saves")))
+                .font(CicadaTheme.metaFont).monospacedDigit().foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(CicadaTheme.metaFont)
+            .foregroundStyle(CicadaTheme.textTertiary)
+            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine), alignment: .leading)
+    }
+}
+
+/// One save: its picture (or its source's mark on a quiet ground), its title, and one line. The whole tile is one
+/// button; it opens the save's card beside the grid.
+struct SavedTile: View {
+    let save: SavedItem
+    let mark: String?
+    let line: String
+    let selected: Bool
+    let open: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+                picture
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(save.item.title)
+                        .font(CicadaTheme.metaMediumFont)
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if !line.isEmpty {
+                        Text(line)
+                            .font(CicadaTheme.metaFont)
+                            .monospacedDigit()
+                            .foregroundStyle(CicadaTheme.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .onHover { hovering = $0 }
+        .help(save.item.title)
+        .accessibilityLabel([save.item.title, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var picture: some View {
+        let shape = CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+        return Color.clear
+            .aspectRatio(SavedLayout.tileAspect, contentMode: .fit)
+            .overlay {
+                StoredPreview(path: SavedGrid.picture(save)) {
+                    ZStack {
+                        CicadaTheme.surfaceHover
+                        if let mark { SourceLogoTile(origin: mark, size: .dense) }
+                    }
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(selected ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
+                                   lineWidth: selected ? 2 : 1)
+            }
+    }
+}

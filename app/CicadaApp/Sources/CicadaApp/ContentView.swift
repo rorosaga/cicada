@@ -59,6 +59,7 @@ struct ContentView: View {
     @Environment(ReadingSitesCache.self) private var readingSitesCache
     @Environment(SourceStreamsModel.self) private var sourceStreams
     @Environment(ChannelItemsCache.self) private var channelItemsCache
+    @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
     @Environment(VideoStateCache.self) private var videoStateCache
     @Environment(ExploreCache.self) private var exploreCache
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -134,6 +135,7 @@ struct ContentView: View {
             projectsCache.reset()
             backlogCache.reset()
             channelItemsCache.reset()
+            savedItems?.reset()
             videoStateCache.reset()
             // G162 — a page on screen keeps its video rows: the reset forgot the answers, never what was asked.
             if videoStateCache.wantsReads { Task { await videoStateCache.revalidate() } }

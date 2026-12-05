@@ -414,6 +414,11 @@ def _media_pages(memory_path: Path) -> _MediaPages:
     return bank_index.derived(memory_path, "entities", "channel_items.media", _MediaPages)
 
 
+def media_pages(memory_path: Path) -> dict[str, dict]:
+    """Every media page's frontmatter by id (kept between reads; read-only)."""
+    return _media_pages(memory_path).pages
+
+
 def _person_pages(memory_path: Path) -> list:
     return bank_index.derived(memory_path, "entities", "channel_items.people",
                               lambda entries: [f for f in entries if (f.frontmatter or {}).get("type") == "person"])
@@ -1471,29 +1476,13 @@ def _posted(media: "_Media", row: dict) -> str | None:
     return None
 
 
-def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = LIMIT_DEFAULT,
-          q: str | None = None, collection: str | None = None, stream: str | None = None,
-          folder: str | None = None) -> dict | None:
-    """One page of what `channel_id` brought in, newest first — or None for a channel this bank does not know.
-
-    source-page-v3 (owner 2026-10-29): ``q`` narrows the list to what it finds (:func:`_search`); ``total`` is then
-    the matches' count and ``all`` the channel's whole count, and ``latest`` is the day the newest item came in
-    (:func:`_latest`, over the whole channel whatever ``q`` says). ``collection`` (2026-11-04) keeps one collection's
-    items (a calendar, a Reminders list, a Notes folder — :func:`collections`' ids); ``all`` and ``latest`` are then
-    that collection's.
-
-    G245: ``stream`` (a stream id from ``GET /sources/streams``) keeps the rows that stream holds — list membership, so a
-    post bookmarked first and liked later is in both — and ``folder`` one of the site's own folders (a bookmark folder, a
-    collection, a playlist), by name; ``all`` is then that stream's or folder's. A stream that is the whole channel (a
-    history, a notes list) keeps every row; an unknown stream raises :class:`UnknownStream`. A saved-list row gains
-    ``lists``, ``folders``, ``depth`` and ``posted`` (:func:`source_streams.row_fields`)."""
+def filtered_rows(memory_path: Path, channel_id: str, *, collection: str | None = None, stream: str | None = None,
+                  folder: str | None = None) -> list[dict]:
+    """Every row of a known channel, kept to one collection, stream or folder as :func:`items` documents — unpaged,
+    unsorted and with their private keys, for :func:`serve_rows`. G260 S2: the saves grid (`saved_items`) reads every saved
+    source's rows through this, so a source's "All N" and the grid filtered to it list the same set."""
     from api.services import source_streams
 
-    memory_path = Path(memory_path)
-    if not known(memory_path, channel_id):
-        return None
-    offset = max(0, int(offset))
-    limit = max(1, min(int(limit), LIMIT_MAX))
     rows = _collect(memory_path, channel_id)
     if collection:
         if channel_id in ("notes", "notion-api"):
@@ -1514,6 +1503,52 @@ def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = L
                 rows += [row for entity_id in sorted(held - have) if (row := media.row(entity_id)) is not None]
     if folder and text_fold.fold(folder).strip():
         rows = source_streams.folder_matches(memory_path, rows, _media_pages(memory_path).pages, folder)
+    return rows
+
+
+def search_rows(memory_path: Path, rows: list[dict], q: str | None) -> list[dict]:
+    """The rows a source page's one search finds (:func:`_search`); words that fold to nothing keep every row."""
+    query = str(q or "").strip()[:Q_MAX]
+    return _search(memory_path, rows, query) if text_fold.fold(query).strip() else rows
+
+
+def latest(rows: list[dict]) -> str | None:
+    """The day the newest of ``rows`` came in (:func:`_latest`)."""
+    return _latest(rows)
+
+
+def serve_rows(memory_path: Path, shown: list[dict]) -> list[dict]:
+    """The served shape of one page of rows: each enriched (:func:`_enrich`) with its list fields
+    (:func:`source_streams.row_fields`), every private key dropped."""
+    from api.services import source_streams
+
+    extras = source_streams.row_fields(memory_path, shown, _media_pages(memory_path).pages,
+                                       lambda row, media=_Media(memory_path): _posted(media, row))
+    return [{**_enrich(memory_path, r), **extras.get(r.get("id"), {})} for r in shown]
+
+
+def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = LIMIT_DEFAULT,
+          q: str | None = None, collection: str | None = None, stream: str | None = None,
+          folder: str | None = None) -> dict | None:
+    """One page of what `channel_id` brought in, newest first — or None for a channel this bank does not know.
+
+    source-page-v3 (owner 2026-10-29): ``q`` narrows the list to what it finds (:func:`_search`); ``total`` is then
+    the matches' count and ``all`` the channel's whole count, and ``latest`` is the day the newest item came in
+    (:func:`_latest`, over the whole channel whatever ``q`` says). ``collection`` (2026-11-04) keeps one collection's
+    items (a calendar, a Reminders list, a Notes folder — :func:`collections`' ids); ``all`` and ``latest`` are then
+    that collection's.
+
+    G245: ``stream`` (a stream id from ``GET /sources/streams``) keeps the rows that stream holds — list membership, so a
+    post bookmarked first and liked later is in both — and ``folder`` one of the site's own folders (a bookmark folder, a
+    collection, a playlist), by name; ``all`` is then that stream's or folder's. A stream that is the whole channel (a
+    history, a notes list) keeps every row; an unknown stream raises :class:`UnknownStream`. A saved-list row gains
+    ``lists``, ``folders``, ``depth`` and ``posted`` (:func:`source_streams.row_fields`)."""
+    memory_path = Path(memory_path)
+    if not known(memory_path, channel_id):
+        return None
+    offset = max(0, int(offset))
+    limit = max(1, min(int(limit), LIMIT_MAX))
+    rows = filtered_rows(memory_path, channel_id, collection=collection, stream=stream, folder=folder)
     everything = len(rows)
     latest = _latest(rows)
     query = str(q or "").strip()[:Q_MAX]
@@ -1521,10 +1556,7 @@ def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = L
         rows = _search(memory_path, rows, query)
     # A chat the person pinned lists first (2026-11-03, `_chat_rows`); every other row has no pin.
     rows.sort(key=lambda r: (not r.get("pinned"), -r["_sort"], r["title"].casefold(), r["id"]))
-    shown = rows[offset:offset + limit]
-    extras = source_streams.row_fields(memory_path, shown, _media_pages(memory_path).pages,
-                                       lambda row, media=_Media(memory_path): _posted(media, row))
-    page = [{**_enrich(memory_path, r), **extras.get(r.get("id"), {})} for r in shown]
+    page = serve_rows(memory_path, rows[offset:offset + limit])
     out = {"channel": channel_id, "total": len(rows), "all": everything, "latest": latest, "offset": offset,
            "limit": limit, "items": page}
     if channel_id == "notes":
