@@ -132,6 +132,51 @@ enum DropLoader {
     }
 }
 
+/// A page's own drop target (Sleep's room, a page's picture area) sits inside the window's and wins every drag over it,
+/// so it takes the types the window takes and keeps only what it uses: the room's files, a page's picture. Everything
+/// else goes up to the window's drop card, so a drop anywhere on a page opens it (owner 2026-12-05, G91).
+enum PageDrop {
+    static let types = DropRouting.windowTypes
+
+    /// Hands up what the page's target did not keep: files through the intake (it opens the card for pictures and
+    /// documents and keeps the door for exports), links, words and picture bytes straight to the card.
+    /// `takesPicture`: the first picture (a file or bytes) goes to `picture` instead. `takesFiles`: files stay with
+    /// the page's own door (the Sleep room feeds them itself).
+    @MainActor
+    static func handOver(_ loaded: DropLoader.Loaded, intake: IntakeRouter?, takesPicture: Bool = false,
+                         picture: (NSImage) -> Void = { _ in }) {
+        var taken = !takesPicture
+        var files: [URL] = []
+        var items: [DropItem] = []
+        for url in loaded.files {
+            if !taken, DropRouting.pictureExtensions.contains(url.pathExtension.lowercased()),
+               let image = NSImage(contentsOf: url) {
+                taken = true
+                picture(image)
+            } else {
+                files.append(url)
+            }
+        }
+        for item in loaded.items {
+            if !taken, case .pictureData(let data, _) = item, let image = NSImage(data: data) {
+                taken = true
+                picture(image)
+            } else {
+                items.append(item)
+            }
+        }
+        if !files.isEmpty { intake?.accept(urls: files, from: .windowDrop) }
+        if !items.isEmpty { intake?.onCaptures?(items) }
+    }
+
+    /// The providers a page's target did not take, read and handed up.
+    @MainActor
+    static func handOver(_ providers: [NSItemProvider], intake: IntakeRouter?) {
+        guard !providers.isEmpty else { return }
+        DropLoader.load(providers) { handOver($0, intake: intake) }
+    }
+}
+
 /// The bytes a dropped picture is sent as: JPEG, PNG and HEIC as they are when under the backend's 25 MB, anything
 /// else (or bigger) re-encoded as a JPEG no wider than 4096 px on its long side. Never kept on disk.
 enum DropPictureBytes {

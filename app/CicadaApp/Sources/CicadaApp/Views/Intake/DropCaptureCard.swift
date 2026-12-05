@@ -259,12 +259,12 @@ enum DropCaptureArt {
             return (await thumbnail { CGImageSourceCreateWithData(data as CFData, nil) }, false)
         case .file(let url, .document):
             if url.pathExtension.lowercased() == "pdf" {
-                let page = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                    guard let first = PDFDocument(url: url)?.page(at: 0) else { return nil }
-                    let image = first.thumbnail(of: NSSize(width: box.width * 2, height: box.height * 4), for: .mediaBox)
-                    return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                }.value
-                return (page, false)
+                // The first page, top of the page filling the card's width on white (an aspect-fill of the whole page
+                // showed its blank middle band, and a transparent page dithered to nothing); a PDF that will not open
+                // gets the document glyph and its name instead, never an empty box.
+                let page = await Task.detached(priority: .userInitiated) { pdfFirstPage(url: url, box: box) }.value
+                if let page { return (page, false) }
+                return (render(DocumentArt(name: url.lastPathComponent), box: box), true)
             }
             let head = await Task.detached(priority: .userInitiated) { () -> String in
                 guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
@@ -278,6 +278,27 @@ enum DropCaptureArt {
         case .text(let text):
             return (render(WordsArt(text: text), box: box), true)
         }
+    }
+
+    /// The first page of a PDF as a picture the size of the card's picture well (at 2x): the page's top, full width,
+    /// on white. Nil when the file has no first page to draw. Pure and offscreen; tested.
+    nonisolated static func pdfFirstPage(url: URL, box: CGSize) -> CGImage? {
+        guard let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
+        let width = max(1, Int(box.width * 2)), height = max(1, Int(box.height * 2))
+        let thumb = page.thumbnail(of: NSSize(width: CGFloat(width), height: CGFloat(width) * 4), for: .mediaBox)
+        guard thumb.size.width > 0, thumb.size.height > 0,
+              let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let drawnHeight = CGFloat(width) * thumb.size.height / thumb.size.width
+        // Origin is bottom left: a page taller than the well sits with its top at the well's top; a shorter one centres.
+        let y = drawnHeight >= CGFloat(height) ? CGFloat(height) - drawnHeight : (CGFloat(height) - drawnHeight) / 2
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: y, width: CGFloat(width), height: drawnHeight))
+        return ctx.makeImage()
     }
 
     private static func thumbnail(_ open: @escaping @Sendable () -> CGImageSource?) async -> CGImage? {
@@ -296,6 +317,18 @@ enum DropCaptureArt {
         let renderer = ImageRenderer(content: view.foregroundStyle(CicadaTheme.maskInk).frame(width: box.width, height: box.height))
         renderer.scale = 2
         return renderer.cgImage
+    }
+
+    /// A document that cannot be drawn: its glyph and its name.
+    struct DocumentArt: View {
+        let name: String
+        var body: some View {
+            VStack(spacing: 6) {
+                Image(systemName: "doc.text").font(CicadaTheme.font(size: 34, weight: .medium))
+                Text(name).font(CicadaTheme.metaFont).lineLimit(1).truncationMode(.middle)
+            }
+            .padding(.horizontal, CicadaTheme.spacingXL)
+        }
     }
 
     /// A link as a card: its glyph, its site, its path.
