@@ -5400,6 +5400,12 @@ class SaveWhy(CamelModel):
     model_config = ConfigDict(extra="forbid")
     reasons: list[str] = []
     text: Optional[str] = None
+    # 2026-12-05 — the taste ladder: "Not for me" (`reject`) or a like, and the three optional rows (at most 5 picks
+    # each, 40 characters each). Additive; sent only to a backend whose options carry `taste`.
+    stance: Optional[str] = None
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
     # When the person saved it on their device (aware ISO, not in the future). A phone's outbox may hold a save for
     # days, so this is not bounded by age; it dates the reason and, for a new link, the save itself.
     at: Optional[str] = None
@@ -5688,6 +5694,11 @@ class SavedWhyEarlier(CamelModel):
     text: Optional[str] = None
     at: Optional[str] = None
     via: Optional[str] = None
+    # 2026-12-05 — the taste ladder as stored: `like` (default) or `reject`, and his picks per row.
+    stance: str = "like"
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class SavedWhyRecord(CamelModel):
@@ -5707,6 +5718,11 @@ class SavedWhyRecord(CamelModel):
     via: Optional[str] = None
     # 2026-11-23 — what the answer said before each edit, oldest first (`at`: when those words were set).
     before: list[SavedWhyEarlier] = []
+    # 2026-12-05 — the taste ladder as stored: `like` (default) or `reject`, and his picks per row.
+    stance: str = "like"
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class BookmarkLeft(CamelModel):
@@ -5819,6 +5835,12 @@ class SavedWhyEditRequest(CamelModel):
     project: Optional[str] = None
     text: Optional[str] = None
     via: Optional[str] = None
+    # 2026-12-05 — the taste ladder: "Not for me" (`reject`) or a like, and the three optional rows (at most 5 picks
+    # each, 40 characters each). Additive; sent only to a backend whose options carry `taste`.
+    stance: Optional[str] = None
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class SavedWhyResponse(CamelModel):
@@ -5858,6 +5880,27 @@ class SavedWhyOptions(CamelModel):
     more: list[SavedWhyOption] = []
     projects: list[SavedWhyProject] = []
     max_text: int = 500
+    #: 2026-12-05 — the taste rows' chips (`saved_why.taste_options`); absent from an older backend.
+    taste: Optional["SavedWhyTaste"] = None
+
+
+class SavedWhyTasteChip(CamelModel):
+    label: str
+    uses: int = 0
+    last: Optional[str] = None
+    sites: list[str] = []
+
+
+class SavedWhyTaste(CamelModel):
+    """2026-12-05 — Feels, Feels like and Ingredients chips, best first, from his own past picks and words by code;
+    `design_sites`: sites where he picked The design on 2+ saves (a later save from one is a design save)."""
+
+    feels: list[SavedWhyTasteChip] = []
+    feels_like: list[SavedWhyTasteChip] = []
+    ingredients: list[SavedWhyTasteChip] = []
+    design_sites: list[str] = []
+    max_items: int = 5
+    max_chars: int = 40
 
 
 class SavedWhySuggestRequest(CamelModel):

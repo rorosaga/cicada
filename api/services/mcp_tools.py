@@ -2281,7 +2281,8 @@ def _answer_unstored_saves(memory_path: Path, unstored: list[tuple[str, dict]]) 
     for url, entry in unstored:
         for record in entry.get("answers") or []:
             answer = saved_why.Answer(reasons=tuple(str(k) for k in record.get("reasons") or ()), project=None,
-                                      project_name=None, text=record.get("text") or None)
+                                      project_name=None, text=record.get("text") or None,
+                                      **saved_why._taste_of(record))
             try:
                 result = saved_why.attach(memory_path, url=url, answer=answer, at=record.get("at"),
                                           added_at=record.get("added_at"), via=record.get("via"))

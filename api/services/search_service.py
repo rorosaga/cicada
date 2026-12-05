@@ -130,6 +130,23 @@ saved bookmarked bookmark bookmarks post posts reel reels tweet tweets pin pinne
 """.split())
 
 
+#: 2026-12-05 — words that ask for what he did not like ("the poster I said was not for me"): then a save he rejected
+#: ranks as any other; otherwise it ranks below every like.
+_REJECT_WORDS = frozenset("dislike disliked rejected reject hate hated avoid".split())
+_REJECT_PHRASES = ("not for me", "didn't like", "didnt like", "did not like", "don't like", "dont like", "do not like")
+
+
+def asks_for_rejects(q: str | None) -> bool:
+    """Does the query ask for a thing he marked "Not for me"?"""
+    text = " ".join(str(q or "").lower().replace("\u2019", "'").split())
+    return any(p in text for p in _REJECT_PHRASES) or bool(_REJECT_WORDS & set(text_fold.words(text)))
+
+
+def is_reject(meta: dict | None) -> bool:
+    """Is this indexed page a save he marked "Not for me" (``search_index``'s ``stance``)?"""
+    return str((meta or {}).get("stance") or "") == "reject"
+
+
 def asks_for_saved(q: str) -> bool:
     """G259: does the query ask for a thing the person saved ("a post I saved in X about …")? Then the best saved match
     answers it first (Find's top hit, recall's first page). The words are a hint about what it is, never a filter."""
@@ -500,7 +517,9 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
     # and the tier is applied BEFORE the cut, so an archived neighbour never
     # displaces a live page from the group.
     ranked = [pages[ref] for ref in order if ref in pages]
-    ranked.sort(key=lambda p: p.doc.meta.get("status") == "archived")
+    # 2026-12-05: a save he marked "Not for me" ranks below every like, unless the query asks for what he didn't like.
+    keep_rejects = asks_for_rejects(ctx.q)
+    ranked.sort(key=lambda p: (p.doc.meta.get("status") == "archived", not keep_rejects and is_reject(p.doc.meta)))
     chosen = ranked[: ctx.per_kind]
     bodies = {
         **ctx.reader.column("ent", "body", [p.doc.id for p in chosen if p.doc.kind == "entity"]),

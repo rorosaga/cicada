@@ -174,7 +174,8 @@ async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: s
     why = None
     if request.why is not None:
         try:
-            why = (saved_why.validate(memory_path, reasons=request.why.reasons, project=None, text=request.why.text),
+            why = (saved_why.validate(memory_path, reasons=request.why.reasons, project=None, text=request.why.text,
+                                       **saved_why.taste_args(request.why)),
                    saved_why.client_at(request.why.at, max_age=None), via)
         except saved_why.SavedWhyError as e:
             raise HTTPException(status_code=e.status, detail=str(e))
@@ -980,7 +981,8 @@ async def land_held_saves(settings: Settings) -> int:
             paths: list[str] = []
             for record in answers:
                 answer = saved_why.Answer(reasons=tuple(str(k) for k in record.get("reasons") or ()), project=None,
-                                          project_name=None, text=record.get("text") or None)
+                                          project_name=None, text=record.get("text") or None,
+                                          **saved_why._taste_of(record))
                 try:
                     result = await run_in_threadpool(
                         saved_why.attach, memory_path, url=address, answer=answer, at=record.get("at"),
@@ -1079,7 +1081,7 @@ def _later_answer(memory_path, request, *, editing: bool) -> SavedWhyResponse | 
     if later_saves.in_bank(Path(memory_path), site, key):
         return None
     answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
-                                editing=editing)
+                                editing=editing, **saved_why.taste_args(request))
     at = request.at if editing else (saved_why.client_at(request.at) or episode_ids.utc_now_seconds())
     record = saved_why._record(answer, at=at, added_at=None if editing else request.added_at,
                                via=saved_why.via_of(request.via))
@@ -1171,7 +1173,8 @@ async def save_why(request: SavedWhyRequest, settings: Settings = Depends(get_se
             # A save named by its words that Sleep kept out of the bank (G221, ruling 77e): written when it can be.
             land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
             return later
-        answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text)
+        answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
+                                    **saved_why.taste_args(request))
         said_at = saved_why.client_at(request.at)
         via = saved_why.via_of(request.via)
         saved_why.find_episode(memory_path, request.url)
@@ -1218,7 +1221,7 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
             land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
             return later
         answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
-                                    editing=True)
+                                    editing=True, **saved_why.taste_args(request))
         via = saved_why.via_of(request.via)
         saved_why.find_episode(memory_path, request.url)
     except saved_why.SavedWhyError as e:

@@ -509,6 +509,11 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
         reason = saved_join.page_reason(f.path.parent.parent, fm)
         if reason:
             meta["reason"] = reason
+            from api.services.saved_why import REJECT_LINE
+
+            if reason.startswith(REJECT_LINE):
+                # 2026-12-05: a save he marked "Not for me" (its reason line starts so); Find ranks it below a like.
+                meta["stance"] = "reject"
         doc_id = _insert_doc(conn, doc_key, "media", ref, f, meta)
         conn.execute(
             "INSERT INTO med(rowid, title, aliases, keywords, body) VALUES (?, ?, ?, ?, ?)",

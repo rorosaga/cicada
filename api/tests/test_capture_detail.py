@@ -171,3 +171,16 @@ def test_revoking_the_phone_ends_its_reading_at_once(server):
     assert gone.status_code == 401
     assert "Alpha Project" not in gone.text
     assert client.get("/capture/devices", headers=_auth(token)).status_code == 401
+
+
+def test_a_phone_reads_the_save_sheets_choices_and_nothing_wider(server):
+    client, master, memory = server
+    assert ("GET", "/capture/save-options") in auth.CAPTURE_ROUTES
+    assert ("POST", "/capture/save-options") not in auth.CAPTURE_ROUTES
+    _phone, token = _pair(client, master, "Phone A")
+    got = client.get("/capture/save-options", headers=_auth(token))
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert [r["key"] for r in body["reasons"]] == ["design", "product", "read_later", "someday"]
+    assert [c["label"] for c in body["taste"]["feels"]][:2] == ["Calm", "Playful"]
+    assert client.get("/sources/saved-why/options", headers=_auth(token)).status_code == 403
