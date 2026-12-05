@@ -329,6 +329,30 @@ def since_for(memory_path: Path, now: str) -> str:
         return data[key]
 
 
+def ask_deeper(memory_path: Path) -> list[str]:
+    """Depth on mention (G245) for every save joined to the person's own words: the ask ``mention_asks.offer`` leaves
+    for the person's agent (a provider video to the video queue, a walled post to the reading queue), newest join
+    first. Run on each Sleep, so a backfill's joins are asked about over the days the queue's bounds allow; a link
+    offered once is never offered again, and nothing is asked while agent reading or the save's list is off. The url
+    hashes asked. Never raises."""
+    try:
+        from api.services import mention_asks
+
+        rows = []
+        for stem, fm in _saves(Path(memory_path)):
+            if not fm.get(SAID_KEY) or mention_asks.list_key(fm.get("origin") or "", fm.get("folder") or "") is None:
+                continue
+            named = fm.get("named") if isinstance(fm.get("named"), dict) else {}
+            rows.append((str(named.get("at") or ""), stem, fm))
+        rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        saves = {stem: {"url": str(fm.get("url") or "").strip(), "origin": str(fm.get("origin") or ""),
+                        "folder": str(fm.get("folder") or "")} for _, stem, fm in rows}
+        return mention_asks.offer(Path(memory_path), saves) if saves else []
+    except Exception as exc:  # noqa: BLE001 - a later run asks
+        logger.warning(f"Joined saves not asked about: {type(exc).__name__}")
+        return []
+
+
 def join(memory_path: Path, *, at: str, backfill: bool = False, skip: frozenset[str] = frozenset()) -> list[str]:
     """Join each save to the person's own lines that hold its link: the live pass (new since the bank's first join) or,
     with ``backfill``, every pair. A path in ``skip`` (changed and not yet committed) is left for the next run. The

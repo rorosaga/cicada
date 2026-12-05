@@ -711,7 +711,9 @@ class SqliteVecIndexer:
 
                 reason = saved_join.page_reason(self.memory_path, fm)
                 if reason:
-                    text = f"{text}\nSaved because: {reason}"
+                    # Right under the title: a read's long description must never push it past the model's window.
+                    head, _, rest = text.partition("\n")
+                    text = f"{head}\nSaved because: {reason}" + (f"\n{rest}" if rest else "")
             staged.append((
                 filepath.stem,
                 text,

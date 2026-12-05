@@ -211,3 +211,68 @@ def test_the_backfill_writes_under_admission_and_refuses_while_sleep_holds_the_p
     monkeypatch.setattr(write_admission, "holding", lambda: False)
     assert saved_join_backfill.main(["--bank", str(memory), "--apply"]) == 0
     assert _fm(memory, save)["said_with"] and '"written": 1' in capsys.readouterr().out
+# --- depth for a save his words name: the ask, then the read's byline and day (G259 with G245) -------------------------
+
+
+def test_a_save_joined_to_his_words_is_asked_about_once_and_only_while_its_list_is_on(reading):
+    from api.services import reading_asks, reading_settings
+
+    _server, memory = reading
+    ep = _save(memory, REEL_SAVED)
+    _episode(memory, "ep_2026-11-20_001", f"user: {WHY}\n{REEL_SAID}\n")
+    saved_join.join(memory, at=AT, backfill=True)
+    reading_settings.update(saved_lists_={"instagram": False})
+    assert saved_join.ask_deeper(memory) == [] and reading_asks.all_rows(memory) == []
+    reading_settings.update(saved_lists_={"instagram": True})
+    assert saved_join.ask_deeper(memory) == [media_ingestor.url_hash(REEL_SAVED)]
+    [row] = reading_asks.all_rows(memory)
+    assert (row["origin"], row["list"], row["host_class"]) == ("mention", "instagram", "walled")
+    assert saved_join.ask_deeper(memory) == []          # a link is offered once
+    assert _fm(memory, ep)["said_with"]
+
+
+def test_a_read_fills_the_byline_and_day_a_word_less_save_lacks_and_its_card_shows_the_read(reading):
+    from _reading_fixtures import SUMMARY, record
+    from api.services import page_read, post_card, reading_settings
+
+    server, memory = reading
+    reading_settings.update(saved_lists_={"instagram": True})
+    ep = _save(memory, REEL_SAVED)
+    _episode(memory, "ep_2026-11-20_001", f"user: {WHY}\n{REEL_SAID}\n")
+    saved_join.join(memory, at=AT, backfill=True)
+    saved_join.ask_deeper(memory)
+    out = record(server, url=REEL_SAVED, author="@bob-example", posted="2026-11-02")
+    assert "error" not in out.lower()[:80], out
+    page = markdown_parser.parse(memory / "entities" / f"{_page_of(memory, ep)}.md").frontmatter
+    assert (page["media"]["channel"], page["media"]["posted"]) == ("@bob-example", "2026-11-02")
+    f = bank_index.file(memory, "episodes", f"{ep}.md")
+    card = post_card.of(memory, ep, f.frontmatter, f.body())
+    assert (card["author"], card["posted"], card["text_from"]) == ("@bob-example", "2026-11-02", "read")
+    assert card["text"].startswith(SUMMARY[:40]) and card["reason"] == WHY
+    # A second read never replaces the byline the first one kept, and a day in the future is never kept.
+    record(server, url=REEL_SAVED, author="@someone-else", posted="2999-01-01")
+    page = markdown_parser.parse(memory / "entities" / f"{_page_of(memory, ep)}.md").frontmatter
+    assert page["media"]["channel"] == "@bob-example"
+    assert page_read._posted_day("2999-01-01", None) is None and page_read._posted_day("not a day", None) is None
+
+
+def test_a_read_save_is_still_found_first_by_his_reason(reading):
+    """A read gives the page its real title and a long description; the person's reason must still carry it, and a
+    word-less save's stand-in name ("Post by @x") is never an exact hit for the word "post" in a sentence."""
+    from api.services import reading_settings
+
+    server, memory = reading
+    reading_settings.update(saved_lists_={"instagram": True})
+    _episode(memory, "ep_2026-11-20_008", f"user: {WHY}\n{REEL_SAID}\n")
+    save = _save(memory, REEL_SAVED)
+    _save(memory, POST_SAVED, origin="x-bookmarks", folder="Bookmarks", title="Post by @alice_example")
+    saved_join.join(memory, at=AT, backfill=True)
+    saved_join.ask_deeper(memory)
+    from _reading_fixtures import record
+
+    long = ("A short film about an illustrator's studio, the light through the windows, the paper stock, the ink, "
+            "the way the work is pinned to a wall and photographed for a book that is still being written. ") * 4
+    record(server, url=REEL_SAVED, summary=long[:1400], title="A studio at work")
+    resp = _search(memory, "a post I saved on X about mining patterns from pictures for alpha-project")
+    media = [h for h in resp.results if h.kind == "media"]
+    assert media and media[0].id == _page_of(memory, save)

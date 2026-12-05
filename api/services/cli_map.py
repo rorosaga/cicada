@@ -295,7 +295,7 @@ ROWS: tuple[Row, ...] = (
          _f("summary"), _f("via")), mutates=True),
     Row(("read", "record"), "cicada_record_read", "Record what a page read found.",
         (_p("url"), _p("outcome"), _f("summary"), _f("excerpts", "json"), _f("via"), _f("note"), _f("title"),
-         _f("facts", "json")),
+         _f("facts", "json"), _f("author"), _f("posted")),
         mutates=True),
     Row(("repo",), "cicada_repo_context", "Live git context for a repository Cicada knows about.",
         (_f("entity_id"), _f("path"))),

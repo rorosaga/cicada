@@ -66,6 +66,8 @@ RRF_K = 60
 # Candidates read per kind before re-ranking and filtering (the archived
 # tier, the media split, fusion), so a filter never starves a group.
 CANDIDATE_FACTOR = 4
+#: G259: content words a described query must share with a save's reason for the reason to vote (``_by_reason``).
+REASON_WORDS = 2
 # Inbox matches read before the visibility filter. An inbox is hundreds of
 # items at most, so this is "all of them" in practice — and when it is not,
 # the kind's total is omitted rather than guessed.
@@ -416,9 +418,35 @@ def _lexical_pages(ctx: _Ctx, tables: list[str]) -> list[_Page]:
                     seen.add(d)
                     rows.append((d, bm))
     docs = ctx.reader.docs([d for d, _ in rows])
-    pages = [_page(docs[d], ctx.tokens, bm) for d, bm in rows if d in docs and docs[d].meta.get("status") != "dropped"]
+    # G259: a described thing ranks names by its content words only: "post" or "saved" in a sentence never makes a
+    # stand-in name ("Post by @x", "Instagram post") an exact hit, nor a page a read gave its real title a miss.
+    named_by = ctx.terms if ctx.described else ctx.tokens
+    pages = [_page(docs[d], named_by, bm) for d, bm in rows if d in docs and docs[d].meta.get("status") != "dropped"]
     pages.sort(key=lambda p: p.sort)
     return pages
+
+
+def _by_reason(ctx: _Ctx, kind: str, lexical: list[_Page]) -> list[str]:
+    """G259: the saves whose reason, in the person's own words, shares at least :data:`REASON_WORDS` of a described
+    query's content words, ranked by bm25 over the reasons column alone (a rare shared word outweighs a common one):
+    its own vote, so a save stays found by why it was kept however long the page a read gave it grows (a long
+    description dilutes both its vector and its keyword rank)."""
+    if kind != "media" or not ctx.described:
+        return []
+    terms = set(ctx.terms)
+    expr = "aliases : (" + " OR ".join(f'"{t}"' for t in ctx.terms) + ")"   # whole words: "cool" is not "coolify"
+    try:
+        rows = ctx.reader.ranked("med", expr, ctx.per_kind * CANDIDATE_FACTOR)
+    except Exception:  # noqa: BLE001 - an expression FTS5 refuses is no vote, never a failed search
+        return []
+    docs = ctx.reader.docs([d for d, _ in rows])
+    out = []
+    for d, _bm in rows:
+        doc = docs.get(d)
+        reason = str((doc.meta.get("reason") if doc else "") or "")
+        if reason and len(terms & set(text_fold.words(reason))) >= REASON_WORDS:
+            out.append(doc.ref)
+    return out
 
 
 def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim"]) -> list[SearchHit]:
@@ -445,7 +473,7 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
         via_claim = _dedupe(via_claim)
     keys = [p.doc.ref for p in lexical]
     if ctx.legs is not None:
-        order, scores = _fuse(keys, _dedupe(vec), via_claim)
+        order, scores = _fuse(keys, _dedupe(vec), via_claim, _by_reason(ctx, kind, lexical))
         lately = lately_lift(page_use.lately_of(ctx.memory_path, scores), [p.doc.ref for p in lexical if p.label in ("name", "alias")])
         scores = {ref: v * (1.0 + LATELY_WEIGHT * lately.get(ref, 0.0)) for ref, v in scores.items()}
         if ctx.platforms and kind == "media":

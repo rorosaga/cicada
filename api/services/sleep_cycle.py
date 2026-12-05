@@ -2303,6 +2303,10 @@ async def _index_without_model_safely(memory_path: Path, *, tail_only: bool = Fa
         joined = await asyncio.to_thread(saved_join.join, memory_path, at=episode_ids.utc_now_iso(), skip=skip)
         if joined:
             logger.info(f"Saves joined to the person's own words: {len(joined)}")
+        # Depth on mention (G245) for a save his words name: its post read, its video watched, by his own agent.
+        asked = await asyncio.to_thread(saved_join.ask_deeper, memory_path)
+        if asked:
+            logger.info(f"Joined saves asked about: {len(asked)}")
     except Exception as exc:  # noqa: BLE001 - the next run joins it
         logger.warning(f"Saves not joined to the person's words: {type(exc).__name__}")
     # Ruling 80 (G246): once a local day a fixed number of the pile (older saves, a bulk, a save received long after it was

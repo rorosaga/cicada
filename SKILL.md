@@ -149,7 +149,7 @@ shell. The tool's own description says the rest; a tool your connection does not
 | `cicada_record_saved_list` | `platform`, `outcome`, `items?`, `via?`, `handle?`, `profile_url?`, `continues?`, `folder?`, `folder_names?`, `reached_end?` | not yet |
 | `cicada_record_substack_list` | `list`, `outcome`, `items?`, `via?`, `reached_end?` | not yet |
 | `cicada_record_profile` | `entity_id`, `url`, `outcome`, `company?`, `position?`, `quotes?`, `summary?`, `via?` | not yet |
-| `cicada_record_read` | `url`, `outcome`, `summary?`, `excerpts?`, `via?`, `note?`, `title?`, `facts?` | not yet |
+| `cicada_record_read` | `url`, `outcome`, `summary?`, `excerpts?`, `via?`, `note?`, `title?`, `facts?`, `author?`, `posted?` | not yet |
 | `cicada_repo_context` | `entity_id?`, `path?` | not yet |
 <!-- cicada-tools:end -->
 
