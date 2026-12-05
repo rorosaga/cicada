@@ -69,6 +69,8 @@ class Hit:
     #: cover :data:`NOTE_COVER` of the message's rare weight and :data:`TITLE_COVER` of the title's own subject words.
     #: The unasked note's strictness, measured here for every caller; recall, Ask and the hook let only a strong hit lead.
     strong: bool = False
+    #: G259: why the person saved it, in their own words (the reason they gave, a line of theirs holding its link).
+    reason: str = ""
 
 
 def subject_stems(text: str) -> list[str]:
@@ -109,6 +111,7 @@ def page_hit(memory_path: Path, ref: str) -> Hit | None:
         site=str(media.get("site") or "") or None,
         day=_local_day(fm.get("saved_at") or media.get("saved_at") or fm.get("created")),
         about=_about(entry.body()), page=ref, episode=episodes[0] if episodes else None,
+        reason=_reason(memory_path, fm),
         # Ruling 80: a save is read once Sleep or an agent read it; waiting for tonight, waiting its turn or holding
         # nothing to read, it is not, whatever its stored kind. A page several saves made is read when all are.
         read=not unread, state=unread[0] if unread else "read")
@@ -120,6 +123,15 @@ def _local_day(raw) -> str | None:
 
     d = episode_ids.local_day(raw) if raw else None
     return d.isoformat() if d else None
+
+
+def _reason(memory_path: Path, fm: dict) -> str:
+    from api.services import saved_join
+
+    try:
+        return saved_join.page_reason(memory_path, fm)
+    except Exception:  # noqa: BLE001 — a reason that cannot be read leaves the hit as it was
+        return ""
 
 
 def _unread_state(fm: dict | None) -> str:
@@ -234,7 +246,7 @@ def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, 
         if hit is None or hit.page in exclude or hit.episode in exclude:
             continue
         # The rule again on the words a line shows, never on a prefix alone: "port" is not "portfolio".
-        own = text_fold.subject_terms(f"{hit.title} {hit.about[:ABOUT_CHARS]}")
+        own = text_fold.subject_terms(f"{hit.title} {hit.about[:ABOUT_CHARS]} {hit.reason}")
         shared = [s for s in weights if s in own]
         if hit.page is not None and (len(shared) < min_shared or sum(weights[s] for s in shared) < MIN_COVER * total):
             continue
@@ -244,6 +256,9 @@ def _find(memory_path: Path, reader, stems: list[str], k: int, min_shared: int, 
             strong = bool(title) and ((len(shared) >= 2 or (bool(said) and said == title))
                       and len(said) >= TITLE_COVER * len(title)
                       and sum(weights[s] for s in shared) >= NOTE_COVER * total)
+            # G259: the person's own words about it count as its title does: two of them said is what it is about.
+            why = text_fold.subject_terms(hit.reason) & set(shared)
+            strong = strong or (len(why) >= 2 and sum(weights[s] for s in why) >= NOTE_COVER * total)
             if min_shared > 1 and not strong:
                 continue
             hit = replace(hit, strong=strong)
@@ -310,6 +325,8 @@ def line(hit: Hit) -> str:
     if hit.about:
         about = hit.about if len(hit.about) <= LINE_ABOUT_CHARS else hit.about[:LINE_ABOUT_CHARS - 1].rstrip() + "…"
         head += f": {about}"
+    if hit.reason:
+        head += f" (saved because, in the person's own words: {hit.reason[:LINE_ABOUT_CHARS]})"
     return head
 
 

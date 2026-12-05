@@ -242,7 +242,7 @@ final class FindPaletteModel {
             context.projectName = { names.name(for: $0) }
             let rows = FindServerRows.rows(response, query: q, context: context)
             let totals = FindServerRows.totals(response, rows: rows, kinds: kinds, perKind: perKind)
-            results = FindMerge.append(rows, totals: totals, to: results)
+            results = FindMerge.append(rows, totals: totals, to: results, top: FindServerRows.topKey(response))
             if selection.flatMap({ results.row(for: $0) }) == nil { selection = FindSelection.initial(sections) }
             indexState = response.indexState
             serverPhase = .done

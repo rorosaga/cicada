@@ -82,7 +82,7 @@ def _title_words(title: str) -> tuple[str, ...]:
 
 
 def _saves(memory_path: Path) -> _Saves:
-    from api.services import media_ingestor, mention_asks
+    from api.services import media_ingestor, mention_asks, saved_join
 
     out = _Saves()
     for f in bank_index.files(memory_path, "episodes"):
@@ -121,7 +121,9 @@ def _saves(memory_path: Path) -> _Saves:
             continue   # nothing to wake, no ask, and no page of its own to earn: a read tab group is named by nobody
         url = str(fm.get("url") or "").strip()
         if url:
-            by_link.setdefault(media_ingestor.url_hash(url), episode)
+            # G259: every spelling of the same post (``/p/`` and ``/reel/``, x.com and twitter.com) names it.
+            for key in saved_join.link_keys(url):
+                by_link.setdefault(key, episode)
         else:
             # A tab group holds its links in its body.
             try:
@@ -164,15 +166,15 @@ def _found(episode: dict, *indexes: tuple[dict, dict], limit: int | None = None)
     """``{episode id: why}``: the saves of ``indexes`` (each ``(by_link, by_first_word)``, searched in turn) one
     conversation names in the person's own words, at most ``limit`` (``None``: every one), links first, each in the
     order said."""
-    from api.services import media_ingestor
+    from api.services import saved_join
 
     found: dict[str, str] = {}
     own = _own_words(episode)
     for words in own:
         for url in _URL_RE.findall(words):
-            digest = media_ingestor.url_hash(url.rstrip(".,;:!?"))
+            digests = sorted(saved_join.link_keys(url.rstrip(".,;:!?")))
             for by_link, _by_first_word in indexes:
-                hit = by_link.get(digest)
+                hit = next((by_link[d] for d in digests if d in by_link), None)
                 if hit is not None:
                     found.setdefault(hit, WHY_LINK)
                     break

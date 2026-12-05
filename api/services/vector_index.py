@@ -705,6 +705,13 @@ class SqliteVecIndexer:
             text = _entity_embed_text(fm, parsed.body, filepath.stem, mode=mode)
             if not text:
                 continue
+            if fm.get("type") == "media":
+                # G259: a saved thing is found by why the person saved it, in their words (``saved_join``).
+                from api.services import saved_join
+
+                reason = saved_join.page_reason(self.memory_path, fm)
+                if reason:
+                    text = f"{text}\nSaved because: {reason}"
             staged.append((
                 filepath.stem,
                 text,

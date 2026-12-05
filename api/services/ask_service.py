@@ -1656,7 +1656,15 @@ def answer_query(
     for _eid in retrieved_ids:
         page_reads.count(memory_path, _eid, "ask")
     shown: dict = {}
-    saved_block = saved_words.ask_heading() + "\n" + "\n".join([*saved, *saved_near]) if saved_strong else ""
+    # G259: a question asking for a thing the person saved ("a post I saved about …") is answered from the saves first,
+    # as recall leads with one; otherwise only a save the question is plainly about leads.
+    from api.services import search_service
+
+    saved_leads = bool(saved_strong or (search_service.asks_for_saved(query) and (saved or saved_near)))
+    saved_block = saved_words.ask_heading() + "\n" + "\n".join([*saved, *saved_near]) if saved_leads else ""
+    if saved_block and not saved_strong:
+        saved_block = (saved_block + "\nThe question asks for something the person saved. If one of these lines may be it "
+                       "(by its words or by why the person saved it), name it first, then say what is not known about it.")
     prompt = _build_prompt(query, entities, memory_path=memory_path, source_words=source_words,
                            owner_name=_owner_name(memory_path, entities, people) if source_words else None,
                            searched=searched, shown=shown, saved_lead=saved_block)
@@ -1665,7 +1673,7 @@ def answer_query(
         # The words found nothing a turn holds: still nothing to ground on.
         return _gap_response(query)
     # A line only the vectors found never earns a model call by itself (the honest gap above), and is judged by it here.
-    if (saved or saved_near) and not saved_strong:
+    if (saved or saved_near) and not saved_leads:
         prompt += "\n\n" + saved_words.ask_heading() + "\n" + "\n".join([*saved, *saved_near])
     if watched:
         from datetime import datetime

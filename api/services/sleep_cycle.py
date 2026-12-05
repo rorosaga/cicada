@@ -2294,6 +2294,17 @@ async def _index_without_model_safely(memory_path: Path, *, tail_only: bool = Fa
         woken = await asyncio.to_thread(saved_mentions.wake_lit, memory_path, at=episode_ids.utc_now_iso(), skip=skip)
     except Exception as exc:  # noqa: BLE001 - a later run wakes it
         logger.warning(f"Saved pages not checked for mentions: {type(exc).__name__}")
+    joined: list[str] = []
+    # G259: a save and a line of the person's own words that holds its link, whichever came first, are joined; the
+    # line is the save's reason. No model. What is new since the bank's first join (older pairs: the backfill).
+    try:
+        from api.services import saved_join
+
+        joined = await asyncio.to_thread(saved_join.join, memory_path, at=episode_ids.utc_now_iso(), skip=skip)
+        if joined:
+            logger.info(f"Saves joined to the person's own words: {len(joined)}")
+    except Exception as exc:  # noqa: BLE001 - the next run joins it
+        logger.warning(f"Saves not joined to the person's words: {type(exc).__name__}")
     # Ruling 80 (G246): once a local day a fixed number of the pile (older saves, a bulk, a save received long after it was
     # saved) is released for this run to read, newest first, after his conversations. Never on a run that reads nothing.
     turns = history_index.Turns()
@@ -2306,7 +2317,7 @@ async def _index_without_model_safely(memory_path: Path, *, tail_only: bool = Fa
             logger.info(f"Saves released from the pile: {len(turns.released)} to read tonight "
                         f"({turns.pile - len(turns.released) - len(turns.emptied)} still waiting their turn), "
                         f"{len(turns.emptied)} with nothing to read")
-    paths = sorted(set(retired.paths) | {p for p in [*months.paths, *woken, *turns.paths] if p not in skip})
+    paths = sorted(set(retired.paths) | {p for p in [*months.paths, *woken, *joined, *turns.paths] if p not in skip})
     if retired.paths or months.created or months.updated:
         logger.info(f"Indexed without a model: {len(retired.paths)} queued episode(s) marked read "
                     f"({dict(sorted(retired.by_kind.items()))}), {months.created} month summary(ies) written, "

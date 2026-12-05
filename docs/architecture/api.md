@@ -1375,7 +1375,12 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
 - `GET /search` runs in the threadpool. `mode=prefix` (the per-keystroke pass) is FTS only and never
   loads the embedding model; `mode=hybrid` (the default) fuses FTS with the stored vectors and reports
   `mode: lexical` when no vector index answered. `totals` are exact **lexical** counts — semantic
-  neighbours are ranked, never counted. An `indexState` other than `ready`/`stale` means entities and
+  neighbours are ranked, never counted. **A described thing (G259):** a hybrid query of four words or more is also matched by any of its content words
+  (`search_service.described_terms`: function words and the hint words `post`, `saved`, a site's name … out), so a
+  sentence finds what it describes; a site the query names lifts that site's saves (`PLATFORM_LIFT`), never filters;
+  a query that asks for a saved thing (`asks_for_saved`) carries the additive `top: {kind: media, id}`, its best saved
+  match (absent otherwise). A media hit's snippet is the post's words or the person's reason, never the generated
+  "Saved …" line, and a save episode's never its filing lines. An `indexState` other than `ready`/`stale` means entities and
   media only, from the frontmatter cache. **Pictures** (vision item 3, 2026-10-28) are a kind of their own,
   asked for by name (`kinds=image`, or `images` / `pictures`) and never in the default or in "every kind" (`search_service.OPT_IN_KINDS`, outside `KINDS`, so `cicada find` with no `--kind` is unchanged): hybrid only (prefix returns
   none and never reaches the picture index), ranked by their lift over the query's mean across every picture and
