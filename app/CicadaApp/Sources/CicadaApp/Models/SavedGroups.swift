@@ -30,19 +30,40 @@ struct SavedGroupsUndo: Codable, Hashable, Sendable {
     let action: String
 }
 
+/// Sleep's newest sorting that is not taken back (`sorted` on `GET /saved/groups`): how many saves it placed, and when.
+struct SavedGroupsSort: Codable, Hashable, Sendable {
+    let op: String
+    let placed: Int
+    /// ISO 8601, as the ledger wrote it.
+    let at: String?
+
+    /// How long the line stays after the night it sorted; an older sorting stays undoable by the route, not on screen.
+    static let showFor: TimeInterval = 7 * 24 * 3600
+
+    func isFresh(now: Date) -> Bool {
+        guard placed > 0 else { return false }
+        guard let at, let when = ISO8601DateFormatter().date(from: at) else { return true }
+        return now.timeIntervalSince(when) <= Self.showFor
+    }
+}
+
 /// `GET /saved/groups` — lenient, so a backend a field ahead or behind never fails the column.
 struct SavedGroupsAnswer: Decodable, Hashable, Sendable {
     var groups: [SavedGroup] = []
     var undo: SavedGroupsUndo?
+    var sorted: SavedGroupsSort?
 
-    enum CodingKeys: String, CodingKey { case groups, undo }
+    enum CodingKeys: String, CodingKey { case groups, undo, sorted }
 
-    init(groups: [SavedGroup] = [], undo: SavedGroupsUndo? = nil) { self.groups = groups; self.undo = undo }
+    init(groups: [SavedGroup] = [], undo: SavedGroupsUndo? = nil, sorted: SavedGroupsSort? = nil) {
+        self.groups = groups; self.undo = undo; self.sorted = sorted
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         groups = (try? c.decodeIfPresent([SavedGroup].self, forKey: .groups)) ?? []
         undo = try? c.decodeIfPresent(SavedGroupsUndo.self, forKey: .undo)
+        sorted = try? c.decodeIfPresent(SavedGroupsSort.self, forKey: .sorted)
     }
 }
 
@@ -77,6 +98,8 @@ protocol SavedGroupsAPI: Sendable {
     /// `group` nil takes the saves out of any group.
     func moveSaves(_ ids: [String], to group: String?) async throws -> SavedGroupsWrite
     func undoSavedGroups(op: String?) async throws -> SavedGroupsWrite
+    /// `POST /saved/groups/undo-sort`: every save Sleep's newest sorting placed goes back, except those he has moved since.
+    func undoSleepSorting(op: String?) async throws -> SavedGroupsWrite
 }
 
 /// The groups column's, the Group menu's and the card row's one model (one per app; forgotten on a bank switch).
@@ -86,6 +109,8 @@ protocol SavedGroupsAPI: Sendable {
 final class SavedGroupsModel {
     private(set) var groups: [SavedGroup] = []
     private(set) var undo: SavedGroupsUndo?
+    /// Sleep's newest sorting that is still in place (its own Undo, apart from his last change's).
+    private(set) var sorted: SavedGroupsSort?
     private(set) var loaded = false
     /// Moves after each write that landed.
     private(set) var revision = 0
@@ -107,6 +132,7 @@ final class SavedGroupsModel {
         epoch &+= 1
         groups = []
         undo = nil
+        sorted = nil
         loaded = false
         problem = nil
         revision &+= 1
@@ -117,6 +143,7 @@ final class SavedGroupsModel {
         guard let answer = try? await api.fetchSavedGroups(), started == epoch else { return }
         groups = answer.groups
         undo = answer.undo
+        sorted = answer.sorted
         loaded = true
     }
 
@@ -145,6 +172,19 @@ final class SavedGroupsModel {
     func takeBack() async {
         guard let op = undo?.op else { return }
         await write { try await self.api.undoSavedGroups(op: op) }
+    }
+
+    /// The line under the groups: Sleep's sorting, while it is recent and not taken back.
+    func sortingToShow(now: Date = Date()) -> SavedGroupsSort? {
+        guard let sorted, sorted.isFresh(now: now) else { return nil }
+        return sorted
+    }
+
+    /// Undo Sleep's sorting. A refusal ("Sleep sorted again since") is said in the footer; the views read again either way.
+    func takeBackSorting() async {
+        guard let op = sorted?.op else { return }
+        await write { try await self.api.undoSleepSorting(op: op) }
+        if problem != nil { await refresh() }
     }
 
     @discardableResult
@@ -198,6 +238,8 @@ extension Copy {
         static let cancel = "Cancel"
         static let undo = "Undo"
         static func undoHelp(_ action: String) -> String { "Take back the last change (\(action))" }
+        static func sleepPlaced(_ n: Int) -> String { "Sleep placed \(n) \(n == 1 ? "save" : "saves")" }
+        static let sleepPlacedHelp = "Put the saves Sleep placed back where they were. Ones you moved stay."
         static let groupLabel = "Group"
         static let groupHelp = "Show one of your groups"
         static let any = "Any"

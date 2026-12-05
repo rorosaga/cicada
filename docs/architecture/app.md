@@ -489,8 +489,11 @@ provider. Applies DR-5, DR-9, DR-34, DR-38, DR-40, DR-50, DR-76.
 server (derived, at most one, never beside the suggestion card): *You keep saving things about <name>…*, the buttons the
 server's options (*Make it a group*, *Not now*), a typed name is his own for the group; a yes puts the saves Sleep found in
 it as lighter "sorted by look" placements, one Undo takes it back. Saves sorted by Sleep read as his groups already do (the
-column's counts, the filters); `GET /saved/groups` carries `sorted` for an "Undo Sleep's sorting" action, not drawn yet.
-Applies DR-5, DR-9, DR-34.
+column's counts, the filters); `GET /saved/groups` carries `sorted` (`op`, `placed`, `at`), which the groups column draws
+as one quiet line under the suggestion line: *Sleep placed 36 saves* and a text *Undo* (`SavedGroupsModel.sortingToShow`,
+`takeBackSorting` → `POST /saved/groups/undo-sort`). It is Sleep's own Undo, apart from the one for his last change; it
+goes after a week or when taken back, a refusal ("Sleep sorted again since") is said in the column's footer, and saves he
+moved since stay where he put them. Applies DR-5, DR-9, DR-34, DR-38, DR-60.
 
 **His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Grid has a
 **groups column** at its left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,

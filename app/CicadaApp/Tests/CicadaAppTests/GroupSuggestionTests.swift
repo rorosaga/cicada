@@ -157,4 +157,5 @@ private actor NoGroups: SavedGroupsAPI {
     func deleteSavedGroup(_ id: String) async throws -> SavedGroupsWrite { SavedGroupsWrite() }
     func moveSaves(_ ids: [String], to group: String?) async throws -> SavedGroupsWrite { SavedGroupsWrite() }
     func undoSavedGroups(op: String?) async throws -> SavedGroupsWrite { SavedGroupsWrite() }
+    func undoSleepSorting(op: String?) async throws -> SavedGroupsWrite { SavedGroupsWrite() }
 }
