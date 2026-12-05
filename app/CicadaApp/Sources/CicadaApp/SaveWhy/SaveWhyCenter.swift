@@ -221,6 +221,10 @@ final class SaveWhyCenter {
     // G191 v7 — suggested reasons from the bank, ranked on the Mac (`SaveWhySuggest`).
     /// The open panel's suggestions, in the order shown (empty until its link is known).
     private(set) var suggestions: [SavedWhyOptions.Reason] = []
+    /// 2026-12-05 — the taste rows' chips for the open panel's link, chosen once per link so a tap never reorders
+    /// them on screen (`SaveWhyTaste.chips`). Empty when the backend's options carry no `taste`.
+    private(set) var tasteChips: [SaveWhyTasteRow: [String]] = [:]
+    @ObservationIgnored private var tasteFor: String?
     /// When they appeared (uptime seconds): a tap on one inside `SaveWhyPolicy.armDelay` was aimed at what was there.
     @ObservationIgnored private(set) var suggestionsAt: TimeInterval?
     /// The link the suggestions were ranked for, so a later bind of the same link never re-ranks under the person.
@@ -449,6 +453,8 @@ final class SaveWhyCenter {
         suggestions = []
         suggestionsAt = nil
         suggestedFor = nil
+        tasteChips = [:]
+        tasteFor = nil
         state = panel
         shownAt = uptime()
         marks["shown"] = shownAt
@@ -465,7 +471,9 @@ final class SaveWhyCenter {
     /// when the backend has it installed and answers within `SaveWhyPolicy.suggestBudget`. Once per link: a later bind
     /// of the same link never reorders chips on screen. A reason already chosen (an answer being edited) leads.
     func considerSuggestions() {
-        guard let panel = state, panel.isOpen, let item = panel.item, suggestedFor != item.url else { return }
+        guard let panel = state, panel.isOpen, let item = panel.item else { return }
+        considerTaste(item)
+        guard suggestedFor != item.url else { return }
         if options.more.isEmpty, let cached = cachedOptions, !cached.more.isEmpty {
             // A panel opened before the options arrived (the four stood in): the bank the backend knows, now.
             options.more = cached.more
@@ -486,6 +494,21 @@ final class SaveWhyCenter {
             self.suggestionsAt = self.uptime()
             self.marks["suggested"] = self.suggestionsAt
         }
+    }
+
+    /// 2026-12-05 — the taste ladder for the open panel's link, once per link: whether it is a design save (the rows
+    /// show at once; nothing is ticked) and each row's chips. Only when the backend's options carry `taste`, so an
+    /// older backend is never sent a field it refuses.
+    func considerTaste(_ item: FreshBookmark) {
+        if options.taste == nil, let cached = cachedOptions?.taste { options.taste = cached }
+        guard let taste = options.taste, tasteFor != item.url, let panel = state else { return }
+        tasteFor = item.url
+        if SaveWhyTaste.isDesignSave(url: item.url, taste: taste) { state?.markDesignSave() }
+        var chips: [SaveWhyTasteRow: [String]] = [:]
+        for row in SaveWhyTasteRow.allCases {
+            chips[row] = SaveWhyTaste.chips(row, taste: taste, url: item.url, picked: panel.selection.picks(row))
+        }
+        tasteChips = chips
     }
 
     /// The installed search model's scores, or nil — no model, no answer, or none within the budget.
@@ -853,7 +876,7 @@ final class SaveWhyCenter {
     func input(_ event: SaveWhyPanelState.Event) {
         let guarded: Bool
         switch event {
-        case .tapReason, .dontAskForSite, .clickOutside, .submit, .touch: guarded = true
+        case .tapReason, .tapTaste, .dontAskForSite, .clickOutside, .submit, .touch: guarded = true
         default: guarded = false
         }
         if guarded, let shownAt, uptime() - shownAt < SaveWhyPolicy.armDelay {

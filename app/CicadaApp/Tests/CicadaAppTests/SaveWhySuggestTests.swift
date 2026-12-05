@@ -415,6 +415,53 @@ final class SaveWhySuggestTests: XCTestCase {
         XCTAssertEqual(posts.map(\.answer), [SavedWhyAnswer(reasons: ["design"])], "keeping what was chosen")
     }
 
+    // MARK: - The taste ladder (2026-12-05) on the real panel window
+
+    static let sampleTaste = SavedWhyOptions.Taste(
+        feels: ["Uncomfortable", "Calm", "Playful", "Nostalgic", "Tense", "Warm"].map { .init(label: $0) },
+        feelsLike: [.init(label: "An old zine", uses: 2), .init(label: "A 90s music video", uses: 1)],
+        ingredients: ["Flash lighting", "Mixed media", "Grain", "Big type", "Halftone dots"].map { .init(label: $0) })
+
+    func testADesignSaveShowsTheTasteRowsInsideTheWindowAndPostsThePicks() async throws {
+        let api = SuggestFakeAPI(more: bank, taste: Self.sampleTaste)
+        let controller = SaveWhyPanelController()
+        let center = await center(api, presenter: controller)
+        await center.noticed(look("https://dribbble.com/shots/42-night-poster", title: "Night poster"), live: true)
+        let panel = try XCTUnwrap(controller.window)
+        XCTAssertEqual(center.state?.showsTaste, true, "a design site shows the rows from the first frame")
+        XCTAssertEqual(center.state?.selection.reasons, [], "The design is never ticked for him")
+        XCTAssertEqual(center.tasteChips[.feels]?.count, SaveWhyTaste.notchChips)
+        // The tallest the card gets: the rows, six lines of words and the suggestions; it stays inside the window.
+        center.send(.draftChanged((1...6).map { "A thought, line \($0)" }.joined(separator: "\n")))
+        try await waitForSuggestions(center)
+        let reserved = panel.frame.height
+        for _ in 0..<60 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThan(panel.cardHeight, 100)
+        XCTAssertLessThanOrEqual(panel.cardHeight, reserved, "the window never resizes under him: the rows fit its reserve")
+        XCTAssertEqual(panel.frame.height, reserved)
+        center.input(.tapTaste(.ingredients, "Flash lighting"))
+        center.input(.tapTaste(.feels, "Uncomfortable"))
+        center.input(.submit)
+        await center.settle()
+        let posts = await api.posts
+        XCTAssertEqual(posts.first?.answer.ingredients, ["Flash lighting"])
+        XCTAssertEqual(posts.first?.answer.feels, ["Uncomfortable"])
+    }
+
+    func testWithoutTasteOptionsNoRowsShowAndNothingIsSent() async throws {
+        let api = SuggestFakeAPI(more: bank)
+        let center = await center(api)
+        await center.noticed(look("https://dribbble.com/shots/42", title: "A shot"), live: true)
+        XCTAssertEqual(center.tasteChips, [:], "an older backend's options: no rows, so no field it would refuse")
+        center.input(.tapReason("design"))
+        center.input(.submit)
+        await center.settle()
+        let posts = await api.posts
+        let keys = Set(try XCTUnwrap(posts.first).answer.body.keys)
+        XCTAssertTrue(keys.contains("reasons"))
+        XCTAssertTrue(keys.isDisjoint(with: ["stance", "feels", "feelsLike", "ingredients"]))
+    }
+
     // MARK: - Screenshots (a render harness: the real notch needs a Chrome bookmark)
 
     /// Renders the panel as it draws in the notch — 1, 3 and 6 lines; YouTube, Pinterest and GitHub suggestions — in
@@ -440,13 +487,21 @@ final class SaveWhySuggestTests: XCTestCase {
             ("youtube", "https://www.youtube.com/watch?v=demo", "Alpha launch film", ""),
             ("pinterest", "https://www.pinterest.com/pin/1234/", "Reading nook with warm light", ""),
             ("github", "https://github.com/alpha-example/beta-sync", "alpha-example/beta-sync: a local sync engine", ""),
+            // 2026-12-05 — the taste ladder on a design save.
+            ("taste", "https://dribbble.com/shots/42-night-poster", "Night market poster series",
+             "the colours fight each other on purpose"),
         ]
         for scheme in [ColorScheme.light, .dark] {
             for shot in cases {
-                let api = SuggestFakeAPI(more: bank)
+                let api = SuggestFakeAPI(more: bank, taste: shot.name == "taste" ? Self.sampleTaste : nil)
                 let center = await center(api)
                 await center.noticed(look(shot.url, title: shot.title), live: true)
                 try await waitForSuggestions(center)
+                if shot.name == "taste" {
+                    center.input(.tapReason("design"))
+                    center.input(.tapTaste(.feels, "Uncomfortable"))
+                    center.input(.tapTaste(.ingredients, "Flash lighting"))
+                }
                 if !shot.text.isEmpty { center.send(.draftChanged(shot.text)) }
                 let notch = SaveWhyNotchModel()
                 notch.collapsed = SaveWhyNotch.collapsed(notch: CGRect(x: 0, y: 0, width: 185, height: 32))
@@ -470,11 +525,11 @@ final class SaveWhySuggestTests: XCTestCase {
         // panel sets it); only the desktop behind it follows the appearance.
         let desktop = scheme == .dark ? Color(white: 0.12) : Color(white: 0.93)
         let root = view
-            .frame(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80, height: 360, alignment: .top)
+            .frame(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80, height: 480, alignment: .top)
             .background(desktop)
         let host = NSHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: CGSize(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80,
-                                                        height: 360))
+                                                        height: 480))
         host.appearance = NSAppearance(named: .darkAqua)
         let window = NSWindow(contentRect: host.frame.offsetBy(dx: -20_000, dy: -20_000),
                               styleMask: focus == nil ? [.borderless] : [.titled], backing: .buffered, defer: false)
@@ -500,14 +555,18 @@ private actor SuggestFakeAPI: SavedWhyAPI {
     let more: [SavedWhyOptions.Reason]
     let scores: [String: Double]?
     let delay: TimeInterval
+    /// 2026-12-05 — the taste ladder's chips the options carry (nil: an older backend's options).
+    let taste: SavedWhyOptions.Taste?
     var posts: [(url: String, answer: SavedWhyAnswer)] = []
     var edits: [(url: String, at: String, answer: SavedWhyAnswer)] = []
     var suggestAsked: [String] = []
 
-    init(more: [SavedWhyOptions.Reason], scores: [String: Double]? = nil, delay: TimeInterval = 0) {
+    init(more: [SavedWhyOptions.Reason], scores: [String: Double]? = nil, delay: TimeInterval = 0,
+         taste: SavedWhyOptions.Taste? = nil) {
         self.more = more
         self.scores = scores
         self.delay = delay
+        self.taste = taste
     }
 
     func freshBookmarks(_ bytes: BookmarkBytes) async throws -> BookmarkSyncResult {
@@ -517,6 +576,7 @@ private actor SuggestFakeAPI: SavedWhyAPI {
     func savedWhyOptions() async throws -> SavedWhyOptions {
         var options = SavedWhyOptions.basic
         options.more = more
+        options.taste = taste
         return options
     }
 
