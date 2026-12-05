@@ -1,14 +1,23 @@
 import SwiftUI
 
-/// Settings → Intelligence (ruling 36 D1/D6, G50, G217): who consolidates the memory. One list from `GET /providers`
-/// joined to `/connections`: the person's plans, then API keys — a local model only as a quiet last row, never pitched
-/// (D1) — and one *In use* row on top. It replaced Engines and Plans & keys; their anchors land here
-/// (`SettingsSection.retired`). The scheduled-plan switch (ruling 4c) sits below, worded as the ruling words it.
+/// Who consolidates the memory, drawn as parts of Settings → Sleep (ruling 36 D1/D6, G50, G217; folded into Sleep by
+/// the owner 2026-12-05, option A). One list from `GET /providers` joined to `/connections`: the person's plans, their
+/// own agent tools, then the pay-per-use API rows (keys, the `ant` sign-in) — a local model only as a quiet last row,
+/// never pitched (D1) — and one *Reads with* row on top. It replaced Engines and Plans & keys; their anchors, and the
+/// retired Intelligence page's, land on Sleep (`SettingsSection.retired`). The scheduled-plan switch (ruling 4c) sits in
+/// *When*, beside Runs, worded as the ruling words it.
+///
+/// `SettingsSleepView` lays the parts out in order: `.readsWith`, then its own *When* card (with `.scheduledRows`
+/// inside), then `.plans`, `.ownTools` and `.api`. Only `.readsWith` loads, so a page draws the data once.
 ///
 /// A key is pasted, checked with its provider (`PUT /connections/{id}/key`: 422 refused, nothing saved; 503 provider
 /// unreachable — *Save without checking*), and then shown only as its last four, where it lives and when it was
 /// checked, with the provider's own terms note (the Gemini free tier, Together's retention).
 struct IntelligenceView: View {
+    enum Part { case readsWith, scheduledRows, plans, ownTools, api }
+
+    let part: Part
+
     @Environment(Store.self) private var store
     @Environment(ConnectionsViewModel.self) private var connectionsVM
     @Environment(SleepEngineViewModel.self) private var engineVM
@@ -16,53 +25,64 @@ struct IntelligenceView: View {
     @State private var directory = ProviderDirectory.shared
 
     var body: some View {
-        SettingsPage(section: .intelligence) {
-            SettingsGroupCard {
+        switch part {
+        case .readsWith:
+            SettingsGroupCard(header: Copy.Intelligence.readsWith) {
                 inUse.settingsRow(.engineChoice)
             }
+            .task {
+                await directory.load()
+                if engineVM.response == nil { await engineVM.load() }
+                if sleepVM.runOptions == nil { await sleepVM.loadRunOptions() }
+            }
+            .refreshesMissingTools()
+        case .scheduledRows:
+            scheduledRows
+        case .plans:
             group(Copy.Intelligence.plans, kind: "plan").settingsRow(.plansAndKeys)
+        case .ownTools:
             ownTools
-            group(Copy.Intelligence.keys, kind: "key")
-            SettingsGroupCard {
-                SettingsRow(.sleepUsePlan, title: Copy.ServerPlan.usePlanTitle) {
-                    Toggle(Copy.ServerPlan.usePlanTitle, isOn: Binding(get: { usePlan }, set: { setUsePlan($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-                // R-E13 (Engines' switch, kept reachable): only where a plan is in use, off by default.
-                if let response = engineVM.response, EngineOption.showsOverageToggle(selectedMode: response.selected) {
-                    SettingsDivider()
-                    SettingsRow(.engineOverage, title: Copy.keepGoingOnExtraUsage) {
-                        Toggle(Copy.keepGoingOnExtraUsage, isOn: Binding(get: { response.allowOverage }, set: { on in
-                            Task { await engineVM.set(mode: response.mode, model: nil, disambiguationModel: nil,
-                                                      allowOverage: on) }
-                        }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
-                // G139's "Use my Claude plan when I start" — only under an API key, where it does something.
-                if engineVM.response?.mode == "byok", let plan = claudePlan, plan.showsSleepEngineToggle {
-                    SettingsDivider()
-                    SettingsRow(.engineAutoClaude, title: Copy.useClaudePlanWhenIStart) {
-                        Toggle(Copy.useClaudePlanWhenIStart, isOn: Binding(get: { plan.useForSleep }, set: { on in
-                            Task {
-                                await connectionsVM.setUseForSleep(plan.id, on: on)
-                                await engineVM.load()
-                            }
-                        }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
+        case .api:
+            group(Copy.Intelligence.apiGroup, kind: "api")
+            // D1: a model on this machine is never pitched, and it is not pay per use: a quiet card of its own.
+            group("", kind: "local")
+        }
+    }
+
+    /// The rows under Runs in *When*: the scheduled-plan switch and the two that follow it.
+    @ViewBuilder
+    private var scheduledRows: some View {
+        SettingsRow(.sleepUsePlan, title: Copy.ServerPlan.usePlanTitle) {
+            Toggle(Copy.ServerPlan.usePlanTitle, isOn: Binding(get: { usePlan }, set: { setUsePlan($0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        // R-E13 (Engines' switch, kept reachable): only where a plan is in use, off by default.
+        if let response = engineVM.response, EngineOption.showsOverageToggle(selectedMode: response.selected) {
+            SettingsDivider()
+            SettingsRow(.engineOverage, title: Copy.keepGoingOnExtraUsage) {
+                Toggle(Copy.keepGoingOnExtraUsage, isOn: Binding(get: { response.allowOverage }, set: { on in
+                    Task { await engineVM.set(mode: response.mode, model: nil, disambiguationModel: nil,
+                                              allowOverage: on) }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
             }
         }
-        .task {
-            await directory.load()
-            if engineVM.response == nil { await engineVM.load() }
-            if sleepVM.runOptions == nil { await sleepVM.loadRunOptions() }
+        // G139's "Use my Claude plan when I start" — only under an API key, where it does something.
+        if engineVM.response?.mode == "byok", let plan = claudePlan, plan.showsSleepEngineToggle {
+            SettingsDivider()
+            SettingsRow(.engineAutoClaude, title: Copy.useClaudePlanWhenIStart) {
+                Toggle(Copy.useClaudePlanWhenIStart, isOn: Binding(get: { plan.useForSleep }, set: { on in
+                    Task {
+                        await connectionsVM.setUseForSleep(plan.id, on: on)
+                        await engineVM.load()
+                    }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            }
         }
-        .refreshesMissingTools()
     }
 
     private var claudePlan: ConnectionStatus? {
@@ -93,7 +113,7 @@ struct IntelligenceView: View {
         let kept = response?.autoLocalKeptOn.map(Copy.EngineHeadline.keptLocal)
         return ConnectionLine(logo: mark, name: name, systemFallback: "cpu",
                               detail: response?.isPinnedByEnvironment == true ? Copy.Intelligence.pinned
-                                  : (kept ?? (isAuto ? Copy.Intelligence.auto : nil))) {
+                                  : (kept ?? (isAuto ? Copy.Intelligence.auto : Copy.Intelligence.sleepAndAsk))) {
             if let choice = modelChoice, let response {
                 Menu(response.model.isEmpty ? Copy.Intelligence.inUse : response.model) {
                     ForEach(choice.models, id: \.self) { model in
@@ -122,10 +142,17 @@ struct IntelligenceView: View {
 
     @ViewBuilder
     private func group(_ header: String, kind: String) -> some View {
-        let items = directory.intelligence.filter { kind == "plan" ? $0.item.kind == "plan" : $0.item.kind != "plan" }
-            .sorted { ($0.item.kind == "local" ? 1 : 0) < ($1.item.kind == "local" ? 1 : 0) }
+        // Plans bill against a subscription; the API group is what is paid per use (keys, the `ant` sign-in); a local
+        // model is its own quiet card, last.
+        let items = directory.intelligence.filter { pair in
+            switch kind {
+            case "plan": pair.item.kind == "plan"
+            case "local": pair.item.kind == "local"
+            default: pair.item.kind != "plan" && pair.item.kind != "local"
+            }
+        }
         if !items.isEmpty {
-            SettingsGroupCard(header: header) {
+            SettingsGroupCard(header: header.isEmpty ? nil : header) {
                 ForEach(Array(items.enumerated()), id: \.element.item.id) { index, pair in
                     if index > 0 { SettingsDivider() }
                     IntelligenceRow(umbrella: pair.umbrella, item: pair.item,
@@ -337,6 +364,8 @@ struct IntelligenceRow: View {
     private var isSignIn: Bool { connection?.login?.mode == "oauth" }
     /// 2026-12-05 (G237): the Anthropic API on the person's own `ant` sign-in; one click installs and signs in.
     private var isAnt: Bool { connection?.login?.mode == "ant" }
+    /// Named by id, so the row wears its words before `/connections` has loaded.
+    private var isAntRow: Bool { ProviderDirectory.connectionId(item.connection) == "anthropic-signin" }
     private var antWorking: Bool { isAnt && connectionsVM.antStep != nil }
     /// A plan whose tool isn't on this Mac: its words and the line to paste, in place of a button that can't work.
     private var installLine: String? { Self.installLine(for: connection, isKey: isKey, isLocal: isLocal) }
@@ -350,7 +379,7 @@ struct IntelligenceRow: View {
 
     var body: some View {
         ConnectionLine(logo: isLocal ? nil : umbrella.logo,
-                       name: isLocal ? Copy.Intelligence.local : item.label,
+                       name: isLocal ? Copy.Intelligence.local : (isAntRow ? Copy.Intelligence.antName : item.label),
                        systemFallback: isLocal ? "desktopcomputer" : "key",
                        detail: detail,
                        status: isLocal ? nil : (connected ? (isKey ? Copy.Status.saved : Copy.Status.connected)
@@ -393,7 +422,11 @@ struct IntelligenceRow: View {
         // The terms note shows before a key is pasted (the Gemini free tier, Together's retention) — and only then.
         if isKey, editing { return item.note ?? connection?.termsNote }
         // The sign-in row says how it bills once signed in, and what the click does before.
-        if isAnt, !antWorking { return connected ? connection?.how : connection?.detail }
+        // Owner 2026-12-05: it is the API on his Console account, not his Claude plan, so the row itself says how it bills.
+        if isAntRow {
+            return [Copy.Intelligence.antBilling, antWorking ? nil : (connected ? connection?.how : connection?.detail)]
+                .compactMap { $0 }.joined(separator: "\n")
+        }
         return nil
     }
 

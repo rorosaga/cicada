@@ -205,7 +205,6 @@ struct SettingsPanel: View {
         switch selection {
         case .general: SettingsGeneralView()
         case .you: YouView()
-        case .intelligence: IntelligenceView()
         case .sleep: SettingsSleepView()
         case .devices: DevicesSettingsView()
         case .privacy: PrivacyView()

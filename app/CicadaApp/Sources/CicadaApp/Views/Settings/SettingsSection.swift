@@ -5,14 +5,15 @@ import Foundation
 /// display strings — `title` computes the display string from `Copy.*`.
 ///
 /// Ruling 36 D6 (owner, 2026-10-22): Settings in six — General · You · Intelligence · Sleep · Devices · Privacy & data,
-/// under 400 words. Sources and Agents became sidebar pages; Skills already was one. Every retired raw value keeps a
+/// under 400 words. Owner 2026-12-05 (option A): Intelligence folded into Sleep, so the rows are General · You · Sleep ·
+/// Devices · Privacy & data · Storage; `intelligence` is a retired raw value that lands on Sleep. Sources and Agents became sidebar pages; Skills already was one. Every retired raw value keeps a
 /// home (`retired`): a saved selection, a deep link, a palette recent or a search hit that named a gone page lands on
 /// the row that inherited it, or on the page it became — never blank. `SettingsAnchorsTests` holds that.
 enum SettingsSection: String, CaseIterable, Identifiable {
     // Declared in sidebar order. Raw values are machine keys (R7) and `@AppStorage("cicada.settingsSection")`'s
-    // persisted identity: the five that survive keep theirs; `intelligence` is new.
+    // persisted identity: the five that survive keep theirs.
     // `storage` (owner 2026-12-05): Settings → Storage, the seventh row, after Privacy & data.
-    case general, you, intelligence, sleep, devices, privacy, storage
+    case general, you, sleep, devices, privacy, storage
 
     var id: String { rawValue }
 
@@ -20,7 +21,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: Copy.general
         case .you: Copy.youSection
-        case .intelligence: Copy.Intelligence.title
         case .sleep: Copy.sleepSettings
         case .devices: Copy.Devices.sidebar
         case .privacy: Copy.privacyAndData
@@ -39,7 +39,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .you: "person.crop.circle"
-        case .intelligence: "cpu"
         case .sleep: "moon"
         case .devices: "laptopcomputer"
         case .privacy: "hand.raised"
@@ -62,15 +61,17 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// keeps the old page header's id where docs and harness scripts name it), or the sidebar page it became.
     ///
     /// - B1 (2026-10-22): Memory → Privacy's search row (its fade explainer became the page cards' "?", UI-B);
-    ///   From anywhere → Devices; Plans & keys → Intelligence.
+    ///   From anywhere → Devices; Plans & keys → Intelligence (→ Sleep, 2026-12-05).
     /// - D6 (2026-10-22): Engines → Intelligence's In use row; Search & memory → Privacy's search row (its folders are
     ///   a source now); Integrations and Reading the web → the Sources page (per-site reading lives on sources);
     ///   Agents → the Agents page; Skills → the Skills page.
     static let retired: [String: SettingsHome] = [
         "memory": .settings(.privacy, .searchMeaning),
         "remote": .settings(.devices, .fromAnywhere),
-        "plansAndKeys": .settings(.intelligence, .plansAndKeys),
-        "engines": .settings(.intelligence, .engineChoice),
+        "plansAndKeys": .settings(.sleep, .plansAndKeys),
+        "engines": .settings(.sleep, .engineChoice),
+        // Owner 2026-12-05 (option A): the Intelligence page folded into Sleep; a saved selection, deep link or recent lands there.
+        "intelligence": .settings(.sleep, .engineChoice),
         "searchFiles": .settings(.privacy, .searchMeaning),
         "integrations": .page(.sources),
         "reading": .readingInBrowser,

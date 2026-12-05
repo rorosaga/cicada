@@ -1,6 +1,6 @@
 import Foundation
 
-/// R-E4 / R-E25 — every decision the engine row (Settings → Intelligence since
+/// R-E4 / R-E25 — every decision the engine row (Settings → Sleep since
 /// G139) makes, as pure functions with table tests, so `EngineChooser` is a
 /// renderer.
 ///
@@ -203,7 +203,7 @@ enum EngineOption {
     /// keeps the install's configured default (`byok` unless a pref or
     /// `CICADA_LLM_MODE` says otherwise), which `EngineReadiness` reports honestly.
     static func compactCandidates(_ candidates: [SleepEngineCandidate]) -> [SleepEngineCandidate] {
-        // G49/G50: the person's own Cursor, OpenCode or Grok wait in Settings → Intelligence; onboarding keeps its four.
+        // G49/G50: the person's own Cursor, OpenCode or Grok wait in Settings → Sleep; onboarding keeps its four.
         // Ruling 36 D1: a local model runs only when chosen and is never a first rung, so it stands last.
         let shown = candidates.filter { $0.id != "auto" && !isOwnTool($0) }
         return shown.filter { !isLocal($0.id) } + shown.filter { isLocal($0.id) }
@@ -238,7 +238,7 @@ enum EngineOption {
     }
 }
 
-/// Settings → Intelligence, Auto first (settings defaults pass 2, owner 2026-10-22; ruling 31): the page opens on one
+/// Settings → Sleep, Auto first (settings defaults pass 2, owner 2026-10-22; ruling 31): the page opens on one
 /// sentence saying what reads now and why, and every other engine waits under *Use a different engine*. Pure, so
 /// every state is tested without a view.
 struct EngineHeadline: Equatable {

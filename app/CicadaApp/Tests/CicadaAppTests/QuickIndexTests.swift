@@ -30,8 +30,8 @@ final class QuickIndexTests: XCTestCase {
     }
 
     func testSettingsActionsAndBanksReflectTheirState() {
-        // The page first (D6: Intelligence).
-        XCTAssertEqual(ids(index.query("intelligence"), .settings).first, SettingsSection.intelligence.rawValue)
+        // The retired page's name finds Sleep first (2026-12-05).
+        XCTAssertEqual(ids(index.query("intelligence"), .settings).first, SettingsSection.sleep.rawValue)
         XCTAssertEqual(index.query("consolidate").rows.first { $0.key.kind == .action }?.title, "Read now")
         XCTAssertEqual(index.query("beta").rows.first { $0.key.kind == .bank }?.destination, .bank(name: "beta-bank"))
         XCTAssertTrue(index.query("switch to default").rows.filter { $0.key.kind == .bank }.isEmpty,
@@ -105,11 +105,11 @@ final class QuickIndexTests: XCTestCase {
         XCTAssertEqual(size?.destination, .settings(.general, row: .textSize))
         XCTAssertEqual(size?.detail, Copy.PaletteSettings.detail(SettingsSection.general.title))
         XCTAssertEqual(index.query("extra usage").rows.first { $0.group == .settings }?.destination,
-                       .settings(.intelligence, row: .sleepUsePlan))
+                       .settings(.sleep, row: .sleepUsePlan))
         XCTAssertEqual(index.query("tailscale").rows.first { $0.group == .settings }?.destination,
-                       .settings(.devices, row: .fromAnywhere), "Hyrum audit B1: From anywhere's group on Devices")
+                       .settings(.devices, row: .tailscale), "the Tailscale card on Devices (G132)")
         XCTAssertEqual(index.query("intelligence").rows.first { $0.group == .settings }?.destination,
-                       .settings(.intelligence, row: nil), "a page lands on the page")
+                       .settings(.sleep, row: nil), "a page lands on the page")
     }
 
     /// R-HS21 — a page keeps its old key (a recent survives); rows are keyed by row id; none collide.

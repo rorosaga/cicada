@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ruling 36 D6 / G217 — the words of Settings → Intelligence, You's profiles, Devices and the Agents page. The owner's
+/// Ruling 36 D6 / G217 — the words of Settings → Sleep, You's profiles, Devices and the Agents page. The owner's
 /// bar (2026-10-22): less text everywhere, Settings under 400 words, a status is a dot and one word. Provider names
 /// appear only where they show the person's own choice or name the row's own product (CLAUDE.md, provider-neutral copy).
 extension Copy {
@@ -14,7 +14,7 @@ extension Copy {
         static let waiting = "Waiting"
         static let paired = "Paired"
         /// Installed or detected, not wired (ruling 39, 2026-10-24). Onboarding, the Agents page, Sources, Devices
-        /// and Settings → Intelligence say it in this word; "Found" and "Not set up" are never a status.
+        /// and Settings → Sleep say it in this word; "Found" and "Not set up" are never a status.
         static let notConnected = "Not connected"
     }
 
@@ -43,7 +43,18 @@ extension Copy {
     }
 
     enum Intelligence {
+        /// The retired Settings page's name: no row wears it since 2026-12-05 (it folded into Sleep); search still finds it.
         static let title = "Intelligence"
+        /// Settings → Sleep's group headers (option A, 2026-12-05).
+        static let readsWith = "Reads with"
+        static let when = "When"
+        /// The line under the engine in use: Ask reads on the same engine as Sleep.
+        static let sleepAndAsk = "Sleep and Ask both read with this."
+        /// The pay-per-use group (owner 2026-12-05): set apart from the plans, which bill against a subscription.
+        static let apiGroup = "API (pay per use)"
+        /// The `ant` sign-in row: the account type is named, and so is what it is not (the owner's own Console login).
+        static let antName = "Anthropic API · signed in with Anthropic's CLI"
+        static let antBilling = "Billed per use to your Anthropic Console account, not your Claude plan."
         static let inUse = "In use"
         static let auto = "Auto"
         static let useAuto = "Use Auto"

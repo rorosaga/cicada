@@ -29,8 +29,7 @@ MISSING = "Sign in installs Anthropic's `ant` tool first, from Anthropic's own s
 SIGNED_OUT = "Sign in with your Anthropic account in the browser. No key is stored."
 EXPIRED = "Your sign-in has expired. Sign in again."
 UNREADABLE = "Cicada couldn't read `ant auth status`."
-HOW = ("Signed in with Anthropic's `ant` tool on this Mac. Billed per token to your Anthropic account; Cicada never "
-       "sees the sign-in.")
+HOW = "Signed in with Anthropic's `ant` tool on this Mac; Cicada never sees the sign-in."
 
 _ACTIVE_PROFILE = re.compile(r"^\s*\(active\)\s*\*\s*Profile\b", re.M)
 _ACTIVE_ENV = re.compile(r"^\s*\(active\)\s*\*\s*ANTHROPIC_(?:API_KEY|AUTH_TOKEN)\b", re.M)

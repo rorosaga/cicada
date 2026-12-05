@@ -121,7 +121,7 @@ extension Copy {
     static let intelTitle = "Who reads your memory"
     /// Onboarding v3: the worm speaks, lightly, in the first person (HeyClicky's "I hear best on…").
     static let intelSubline = "I build your pages while you sleep."
-    /// The plan's card names the plan once (ruling 39, 2026-10-24: "avoid repetition"). Settings → Intelligence keeps
+    /// The plan's card names the plan once (ruling 39, 2026-10-24: "avoid repetition"). Settings → Sleep keeps
     /// its own headline (`Copy.EngineHeadline.usingPlan`); this card stands alone, so "you're signed in" goes unsaid.
     static func intelUsing(_ plan: String) -> String { "Using your \(plan)" }
     /// D1 — "that step says in words what will run": the person's own harness, on the plan the line above names. The
@@ -130,7 +130,7 @@ extension Copy {
     static let intelUseKey = "Use an API key"
     static let intelUsePlan = "Use my plan"
     static let intelMoreKeys = "More keys in"
-    static let intelMoreKeysWhere = "\(settings) → Intelligence"
+    static let intelMoreKeysWhere = "\(settings) → Sleep"
     static let intelNothing = "Nothing can read yet. Sign in to a plan or add a key."
 
     /// Agents.

@@ -3716,7 +3716,7 @@ of them may read (and no API key was chosen) the resolved copy carries `no_engin
 Stage 1 with that sentence and its fix (reason `engine`, nothing read, nothing spent, the queue intact), and every call
 built from such a copy anywhere (Ask, the link backfill, a rebuild) refuses before it is sent
 (`providers.resolve_llm_fn`) — as does a call from an Auto no caller resolved (its label reads `auto`, never
-`litellm`; the dedup sweep now resolves first). The sentence names only what the app does (*Connect a plan or choose a key in Settings → Intelligence*; the scheduled form, *Scheduled runs may use my plan* in Settings → Sleep) and no shell command: a Mac app person has no server. `cicada sleep status` adds the server's command to that error (`engine_readiness.cli_fix_for_error`, matched by `NO_ENGINE_LEAD` / `SCHEDULE_DEGRADED_LEAD`), the way the schedule warning already takes `CLI_FIX`. A plan limit (`EngineThrottled`/`Exhausted`/`Overage`, the breaker tripped by a swallowed per-episode throttle, or the
+`litellm`; the dedup sweep now resolves first). The sentence names only what the app does (*Connect a plan or choose a key in Settings → Sleep*; the scheduled form, *Scheduled runs may use my plan* in Settings → Sleep) and no shell command: a Mac app person has no server. `cicada sleep status` adds the server's command to that error (`engine_readiness.cli_fix_for_error`, matched by `NO_ENGINE_LEAD` / `SCHEDULE_DEGRADED_LEAD`), the way the schedule warning already takes `CLI_FIX`. A plan limit (`EngineThrottled`/`Exhausted`/`Overage`, the breaker tripped by a swallowed per-episode throttle, or the
 ChatGPT pre-flight's used-up sentence, whose snapshot `resets_at` rides along via `codex_engine.last_limit_resets_at`) is a **pause, not a failure**: the vendor's own sentence and reset time
 (`agent_engine.breaker_resets_at`) ride `drain.stop`, `error` stays null, and the run does **not** continue itself after the
 reset unless the person switched on *Continue after a plan reset* (off by default, ruling 15, below) — otherwise the person presses Continue. A cancel is the
@@ -3752,7 +3752,7 @@ an unclassified extraction rejection retains its legacy call retry. Calls outsid
 is sorted (`engine_cause`, text first, then litellm's class names) into a spending or credit limit reached, a refused
 key, an unknown model, or a rate limit, and the stop's sentence — the drain's, the paused record's and `error` — says
 that cause and its fix in provider-neutral words: raise the key's limit or add credit with the provider; check the key
-in Settings → Intelligence → Plans & keys; choose another engine in Settings → Intelligence, or change the model where it was set (Settings no longer edits a model id, 2026-10-22); continue later. A scheduled run that ruling 4
+in Settings → Sleep; choose another engine in Settings → Sleep, or change the model where it was set (Settings no longer edits a model id, 2026-10-22); continue later. A scheduled run that ruling 4
 kept off the plan (`engine_select.SCHEDULE_DEGRADED`) also names *Scheduled runs may use my plan* in Settings → Sleep
 as a fix — named, never flipped (ruling 4b). The provider's raw text never reaches the wire. A cause outranks G117's
 "no engine chosen" guess (a refused key on such an install names both doors); no recognised cause keeps the generic
@@ -3769,7 +3769,7 @@ gives one; output limits count tokens as they are produced, never `max_tokens`),
 `timeout` is checked as a wall clock while the answer arrives. A refusal (`stop_reason: refusal`) is `EngineRefused`: the
 conversation's own `refused`, never retried; a cut-off or empty answer is `EngineProtocolError`, one retry.
 **Or the person's own sign-in (2026-12-05).** The same engine may run on the person's sign-in through Anthropic's `ant`
-CLI instead of a stored key, when they choose it: the Anthropic sign-in row's *Use* in Settings → Intelligence stores
+CLI instead of a stored key, when they choose it: the Anthropic sign-in row's *Use* in Settings → Sleep stores
 `credential: signin` on the key's entry in `connections.json` (`anthropic_credential`; `key` is the default and stored as
 absent). The client is then built on their active `ant` profile, named explicitly (`credentials=CredentialsFile()`), so a
 stored key (which outranks a profile in the SDK's own chain) never shadows it; the SDK reads and renews the token itself

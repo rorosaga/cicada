@@ -52,6 +52,26 @@ final class AntSignInTests: XCTestCase {
         XCTAssertNil(IntelligenceView.anthropicCredential(using: .init(connection: "byok-openai", label: "", kind: "key")))
     }
 
+    /// Owner 2026-12-05: the sign-in is the API on a Console account, not the Claude plan; the row says so itself,
+    /// under the pay-per-use heading, and the page lays Sleep's groups in the owner's order.
+    func testTheSignInRowSaysItIsNotThePlan() throws {
+        XCTAssertEqual(Copy.Intelligence.antName, "Anthropic API · signed in with Anthropic's CLI")
+        XCTAssertEqual(Copy.Intelligence.antBilling, "Billed per use to your Anthropic Console account, not your Claude plan.")
+        XCTAssertEqual(Copy.Intelligence.apiGroup, "API (pay per use)")
+        func source(_ suffix: String) throws -> String {
+            let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix(suffix) }, suffix)
+            return try String(contentsOf: file, encoding: .utf8)
+        }
+        let row = try source("Views/Settings/IntelligenceView.swift")
+        XCTAssertTrue(row.contains("isAntRow ? Copy.Intelligence.antName : item.label"))
+        XCTAssertTrue(row.contains("Copy.Intelligence.antBilling"))
+        let page = try source("Views/Settings/SettingsSleepView.swift")
+        let order = [".readsWith", "Copy.Intelligence.when", ".scheduledRows", ".plans", ".ownTools", ".api", "part: .preview"]
+            .map { page.range(of: $0)?.lowerBound }
+        XCTAssertFalse(order.contains { $0 == nil })
+        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted(), "Reads with, When, Plans, tools, API, Scenery")
+    }
+
     func testTheChoiceDecodesAndAnOlderBackendMeansTheKey() throws {
         let row = #"{"id":"anthropic-signin","label":"Anthropic sign-in","kind":"usage","available":true,"connected":true,"billing":"usage","credential":"signin","login":{"mode":"ant","command":"ant auth login"}}"#
         let c = try JSONDecoder().decode(ConnectionStatus.self, from: Data(row.utf8))

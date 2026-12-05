@@ -1002,7 +1002,7 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
     if engine == "codex-cli":
         return (
             "Stage 1 extracted nothing: every episode failed on the ChatGPT plan engine. "
-            "Check ChatGPT is still signed in on Settings → Intelligence → Plans & keys. "
+            "Check ChatGPT is still signed in on Settings → Sleep. "
             "The queue is intact; trigger Sleep again once it is."
         )
     if engine in engine_select.CLI_ENGINE_LABELS:
@@ -1043,10 +1043,10 @@ def _stage1_failure_message(engine: str, engine_detail: str | None = None, *,
         # an engine names both doors.
         msg = said(cause)
         if cause == "auth" and nothing_chosen:
-            msg += " Or pick another engine in Settings → Intelligence."
+            msg += " Or pick another engine in Settings → Sleep."
         return msg
     if nothing_chosen:
-        return "Stage 1 extracted nothing: no engine chosen. Pick one in Settings → Intelligence."
+        return "Stage 1 extracted nothing: no engine chosen. Pick one in Settings → Sleep."
     return (
         "Stage 1 extracted nothing: every episode failed on the API engine "
         "(check the model id, and that the key still has credit). "

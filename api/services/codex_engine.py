@@ -85,12 +85,12 @@ DEFAULT_INSTRUCTIONS = (
 )
 INSTALL_HINT = install_hints.CODEX_INSTALL_SENTENCE
 SIGNED_OUT = (
-    "ChatGPT isn't signed in for Cicada. Sign in with ChatGPT on Settings → Intelligence → Plans & keys, "
+    "ChatGPT isn't signed in for Cicada. Sign in with ChatGPT on Settings → Sleep, "
     "then run Sleep again."
 )
 API_KEY_ACCOUNT = (
     "Codex is signed in to Cicada with an API key, not a ChatGPT plan, that bills per token. "
-    "Sign out and sign in with ChatGPT on Settings → Intelligence → Plans & keys."
+    "Sign out and sign in with ChatGPT on Settings → Sleep."
 )
 #: R-E15: strict schemas for the two shapes that are fully specifiable (2026-11-24: keyed by the shape a call states,
 #: never by its stage label, `engine_schemas.SHAPES`; a quick read states its own and gets none here, as before).

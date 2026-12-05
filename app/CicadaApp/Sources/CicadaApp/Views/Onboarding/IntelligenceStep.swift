@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Onboarding v2, step 2 (ruling 36 D1, G217, G50): who reads the memory. With a plan signed in, Auto already uses it —
 /// said once with what runs ("Using your Claude plan" · "Cicada runs your own Claude Code."), and *Use an API key
-/// instead* opens the same paste → Verify rows Settings → Intelligence draws (`IntelligenceRow`). With nothing that can
+/// instead* opens the same paste → Verify rows Settings → Sleep draws (`IntelligenceRow`). With nothing that can
 /// read, the plans and the keys show side by side, equal options. A local model is never offered here (D1). The step
 /// writes only on a click inside a row (Sign in, Verify, Use) — Continue and Skip change nothing, so an untouched
 /// step keeps the configured engine (R-OB5's rule, kept). DR-5 (no accent but the frame's one primary), DR-11, DR-37,
@@ -55,7 +55,7 @@ struct IntelligenceStep: View {
         }
     }
 
-    /// Settings → Intelligence's own rows for one kind — never the local row (D1: local is never pitched).
+    /// Settings → Sleep's own rows for one kind — never the local row (D1: local is never pitched).
     @ViewBuilder
     private func group(_ header: String, kind: String) -> some View {
         let items = directory.intelligence.filter { pair in
@@ -78,7 +78,7 @@ struct IntelligenceStep: View {
                 }
                 .settingsCardSurface()
                 if kind == "key" {
-                    OnboardingPointerLine(lead: Copy.intelMoreKeys, section: .intelligence,
+                    OnboardingPointerLine(lead: Copy.intelMoreKeys, section: .sleep,
                                           label: Copy.intelMoreKeysWhere)
                         .padding(.horizontal, CicadaTheme.spacingXS)
                 }
@@ -95,14 +95,12 @@ struct IntelligenceStep: View {
     private func use(_ item: ProviderIntelligence) {
         guard let response = engineVM.response else { return }
         let write = IntelligenceView.write(using: item, response: response)
-        if let credential = IntelligenceView.anthropicCredential(using: item) {
-            Task {
-                guard await connectionsVM.setAnthropicCredential(credential) else { return }
-                if let write { await engineVM.apply(write) } else { await engineVM.load() }
-            }
-            return
+        let credential = IntelligenceView.anthropicCredential(using: item)
+        guard write != nil || credential != nil else { return }
+        Task {
+            // The credential first, so the engine never runs a moment on the one not chosen.
+            if let credential, !(await connectionsVM.setAnthropicCredential(credential)) { return }
+            if let write { await engineVM.apply(write) } else { await engineVM.load() }
         }
-        guard let write else { return }
-        Task { await engineVM.apply(write) }
     }
 }

@@ -9,7 +9,7 @@ Precedence, and the reason for each rung:
   1. ``llm_mode`` of ``"agent"``, ``"codex"`` or ``"local"`` — deliberate
      configuration in ``api/.env``; it wins, and nothing is probed.
   2. G122 — a ``sleep-engine`` pref written by ``PUT /sleep/engine`` (the
-     Settings → Intelligence engine picker), read only when the env var was never
+     Settings → Sleep engine picker), read only when the env var was never
      set at all (``settings.model_fields_set``, R2) and only for a real
      ``Settings`` object (never the duck-typed stand-ins several hermetic
      Sleep tests pass) — so a UI choice can promote the configured mode
@@ -22,7 +22,7 @@ Precedence, and the reason for each rung:
      engine (ruling 36 D1 removed the local rung) (``NO_ENGINE``), never a metered API key by itself. A resolved copy then carries ``no_engine_reason`` and every
      call built from it refuses before it is made (``providers.resolve_llm_fn``).
   4. ``"byok"`` — the person CHOSE an API key (``CICADA_LLM_MODE=byok`` or the picker): it defers to the
-     ``use_for_sleep`` pref — once the Claude card's **Use for Sleep** toggle, now Settings → Intelligence' "Use my
+     ``use_for_sleep`` pref — once the Claude card's **Use for Sleep** toggle, now Settings → Sleep' "Use my
      Claude plan when I start a cycle", shown only under the API key card because this is the only rung that reads
      it (G139 final review) — and otherwise reads with the key.
 
@@ -59,7 +59,7 @@ CODEX_CONNECTION_ID = "chatgpt-plan"
 OLLAMA_CONNECTION_ID = "ollama-local"
 
 # G122 — the pseudo-connection id `Registry.set_pref`/`.prefs()` read/write
-# the Settings → Intelligence engine picker's choice under. Not a real adapter id
+# the Settings → Sleep engine picker's choice under. Not a real adapter id
 # (`Registry.get` would raise `KeyError` for it) — `set_pref`/`prefs()` never
 # validate `connection_id` against `adapters()` (see registry.py), so an
 # ordinary dict key here is all this needs.
@@ -82,12 +82,12 @@ CLI_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: to a metered key by itself). Never stamped on a call: every call from such a copy refuses first.
 NO_ENGINE_LABEL = "none"
 #: Why a resolved Auto has no engine (a person-started run, or a scheduled one whose plan is open).
-NO_ENGINE = "No engine for Sleep yet. Sign in to a plan, or choose a key or a local model in Settings → Intelligence."
+NO_ENGINE = "No engine for Sleep yet. Sign in to a plan, or choose a key or a local model in Settings → Sleep."
 #: The engine label of an UNRESOLVED Auto (a ``Settings`` no one resolved): never "litellm" — it reads with no key
 #: until resolved, and a call built from it refuses (``UNRESOLVED_AUTO``).
 AUTO_LABEL = "auto"
 UNRESOLVED_AUTO = ("Cicada had not chosen an engine for this call (Auto, unresolved): it never falls to an API key by "
-                   "itself. Connect your plan, or choose an engine in Settings → Intelligence (`cicada sleep engine --mode "
+                   "itself. Connect your plan, or choose an engine in Settings → Sleep (`cicada sleep engine --mode "
                    "…` on a server).")
 
 #: Engine label → (connection id, billing) for the two plan engines — the one
@@ -148,7 +148,7 @@ def no_engine_sentence(why: str | None) -> str:
     its own (``engine_readiness.cli_fix_for_error``), for a server where there is no app."""
     if why == SCHEDULE_USER_ONLY:
         return ("Scheduled runs don't use the engine you chose: it reads only when you start a read yourself. Start a "
-                "read, or choose another engine for scheduled runs in Settings → Intelligence. What was waiting is "
+                "read, or choose another engine for scheduled runs in Settings → Sleep. What was waiting is "
                 "still waiting.")
     if why == SCHEDULE_DEGRADED:
         return (f"{SCHEDULE_DEGRADED_LEAD}: your plan is off for scheduled runs and no key is chosen. Turn on "
@@ -156,11 +156,11 @@ def no_engine_sentence(why: str | None) -> str:
     if why == SCHEDULE_CURSOR_THIRD_PARTY:
         return ("Scheduled runs use Cursor only with its own models, and the model you chose there is billed "
                 "separately at list price. Start a read yourself, or choose one of Cursor's own models in Settings → "
-                "Intelligence. What was waiting is still waiting.")
+                "Sleep. What was waiting is still waiting.")
     # Ruling 46: an installed tool Auto skipped says why, after the sentence (``_cli_rungs``' notes ride ``NO_ENGINE``).
     notes = why[len(NO_ENGINE):].strip() if why and why.startswith(NO_ENGINE) else ""
     return (f"{NO_ENGINE_LEAD}: no plan is signed in, and an API key is used only when you choose it. Connect a plan "
-            "or choose a key in Settings → Intelligence. What was waiting is still waiting."
+            "or choose a key in Settings → Sleep. What was waiting is still waiting."
             + (f" {notes}" if notes else ""))
 
 
@@ -279,7 +279,7 @@ _VALID_PREF_MODES = ("auto", "agent", "codex", "byok", "local", *CLI_ENGINE_MODE
 
 
 def _prefs_mode(registry) -> str | None:
-    """The mode a Settings → Intelligence engine picker (G122) wrote, or ``None``
+    """The mode a Settings → Sleep engine picker (G122) wrote, or ``None``
     when there is no pref, the file is unreadable, or the stored value isn't
     one of the modes this module knows how to resolve. Defensive like
     ``use_for_sleep`` above — a corrupt or hand-edited prefs file must never
@@ -327,7 +327,7 @@ def powered_connection_id(settings, registry, connected_ids) -> str | None:
 
     A person present is assumed (user-triggered), so ruling 4's scheduled
     degradation is not applied here: the card answers "what runs when I
-    press Consolidate", and the Settings → Intelligence card already shows the
+    press Consolidate", and the Settings → Sleep card already shows the
     scheduled line separately (G122). The ``byok`` fallthrough names the key
     card the configured API model bills (``telemetry.connection_for_model``,
     the join ``consumption_stats`` already uses), so a default install's
@@ -538,7 +538,7 @@ def _one_provider_key(settings, updates: dict) -> dict:
 
 
 def _prefs_allow_overage(registry) -> bool:
-    """R-E13: the Settings → Intelligence "Keep going on extra usage" choice.
+    """R-E13: the Settings → Sleep "Keep going on extra usage" choice.
     Defensive like ``_prefs_mode`` — an unreadable prefs file reads as "not
     opted in", never as a reason to spend extra usage."""
     if registry is None:
@@ -678,7 +678,7 @@ async def resolve_llm_mode(
     """
     configured = (getattr(settings, "llm_mode", None) or "byok").strip().lower()
 
-    # G122, rung 2: a Settings → Intelligence engine picker choice, read only for a
+    # G122, rung 2: a Settings → Sleep engine picker choice, read only for a
     # real ``Settings`` (never the duck-typed stand-ins several hermetic
     # Sleep tests pass — `model_fields_set` doesn't exist on those, so this
     # whole block, registry touch included, is skipped for them, R2) and
@@ -736,7 +736,7 @@ async def resolve_llm_mode(
     # the agent rung — and (2026-10-19) never into a metered key either: no
     # engine, said in words, before the registry is ever touched.
     if configured not in ("byok", "auto"):
-        return "auto", f"unrecognized CICADA_LLM_MODE={configured!r}: choose an engine in Settings → Intelligence"
+        return "auto", f"unrecognized CICADA_LLM_MODE={configured!r}: choose an engine in Settings → Sleep"
 
     if registry is None:
         from api.services.connections.registry import get_registry
@@ -877,7 +877,7 @@ async def retire_auto_local_rung(settings, registry, *, runner=None, timeout: fl
                                  new_install: bool = False) -> str | None:
     """Ruling 36 D1, once per install: Auto no longer reaches a local model. A person whose Auto read through one —
     nothing chosen, no plan signed in, a local model running — keeps reading with it: their choice becomes an explicit
-    ``local``, recorded (``AUTO_LOCAL_RECORD_KEY``, ``kept_local``) so Settings → Intelligence says so in one line,
+    ``local``, recorded (``AUTO_LOCAL_RECORD_KEY``, ``kept_local``) so Settings → Sleep says so in one line,
     never silently. A person with a plan signed in gets a ``checked`` record, so their local model is never adopted later.
 
     It writes only on a DEFINITE answer (re-review, 2026-10-22): the local model's own short probe, then both plans'
@@ -957,7 +957,7 @@ async def resolve_settings(
         # model/overage overrides read the same prefs. With `registry=None`
         # (every Sleep cycle, the link backfill, the maintenance endpoint)
         # `resolve_llm_mode` fetched its own and `_model_overrides(None, …)`
-        # returned {} — a model picked in Settings → Intelligence reached the
+        # returned {} — a model picked in Settings → Sleep reached the
         # preview and never the cycle.
         from api.services.connections.registry import get_registry
 

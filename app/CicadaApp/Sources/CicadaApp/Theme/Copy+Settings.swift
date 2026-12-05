@@ -153,7 +153,7 @@ extension Copy {
     static let engines = "Engines"
     /// Settings defaults, pass 2 (owner 2026-10-22): what the page is for, in plain words, naming no provider or model.
     static let enginesSubtitle = "Who reads your conversations, and what it signs in with."
-    static let settingsEngines = "\(settings) → \(Intelligence.title)"
+    static let settingsEngines = "\(settings) → \(sleepSettings)"
     static let enginesChooseGroup = "Engine"
     /// The heading over the one switch that only matters on the API key card.
     static let apiKeyGroup = "API key"
@@ -461,7 +461,7 @@ extension Copy {
     static let openRouterFinishInBrowser = "Finish signing in in your browser. This card updates itself."
     static let openRouterCouldNotOpen = "Couldn't open OpenRouter's sign-in page. Paste a key instead."
 
-    // MARK: Who reads — Settings → Intelligence (R-AG11, R-AG12, R-AG14)
+    // MARK: Who reads — Settings → Sleep (R-AG11, R-AG12, R-AG14)
     /// The OpenRouter card's name where a preview line names it (`EngineOption.previewName`).
     static let openRouterName = "OpenRouter"
     static let leavesMacLead = "This is where information leaves your Mac."

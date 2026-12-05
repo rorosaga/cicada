@@ -19,18 +19,18 @@ post bytes, per-viewer UserDefaults, and the Swift-only presentation logic liste
 web door's remaining work; the entity card's bands are the first piece moved (`entity_bands`, `features.md`).
 
 **The connection model in the app (ruling 36 D6, G217, G212, G213, G50; 2026-10-22).** Three nouns: **Sources** feed
-Cicada (the Sources page), **Intelligence** consolidates it (Settings → Intelligence), **Agents** read and write it (the
+Cicada (the Sources page), **Intelligence** consolidates it (Settings → Sleep, since 2026-12-05), **Agents** read and write it (the
 Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
 
-- **Settings in six:** General · You · Intelligence · Sleep · Devices · Privacy & data (`SettingsSection`), one
+- **Settings in six (owner 2026-12-05, option A, amending ruling 36 D6):** General · You · Sleep · Devices · Privacy & data · Storage (`SettingsSection`; Intelligence folded into Sleep, its `cpu` row and the word gone, `retired["intelligence"]` → Sleep's *Reads with* row), one
   unlabelled sidebar group, no page subtitles, under 400 words (measured 295 on the demo bank with the inventory's AX
   counter, from ~2,030 across eleven sections). Every retired raw value has a home in `SettingsSection.retired` — a row on
-  a surviving page (`engines`/`plansAndKeys` → Intelligence, `memory`/`searchFiles` → Privacy's search row, `remote` →
+  a surviving page (`engines`/`plansAndKeys`/`intelligence` → Sleep, `memory`/`searchFiles` → Privacy's search row, `remote` →
   Devices) or a sidebar page (`integrations`/`reading` → Sources, `agents` → Agents, `skills` → Skills) — and every
   retired row id one in `SettingsIndex.retiredRows`; `AppRouter.open(_:)` and `SettingsSectionLink(home:)` follow either
   kind. A saved `cicada.settingsSection` naming a page opens General. `SettingsAnchorsTests` holds all of it.
-- **Intelligence** (`IntelligenceView`): one *In use* row (the engine's mark and name from `preview.manual`, a model menu
-  when the chosen card offers several, *Use Auto*), then *Plans* and *API keys* from `GET /providers` `intelligence[]`
+- **Sleep's engine groups** (`IntelligenceView(part:)`, laid out by `SettingsSleepView`: *Reads with*, *When* (Runs, then the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)*, then the scenery): one *Reads with* row (the engine's mark and name from `preview.manual`, a model menu
+  when the chosen card offers several, *Use Auto*; "Sleep and Ask both read with this."), then *Plans* and the pay-per-use rows from `GET /providers` `intelligence[]`
   joined to `/connections` (`ProviderDirectory` caches the static table in memory; `/providers` names the local engine
   `ollama`, `/connections` `ollama-local`). A local model is the quiet last key row, never pitched. A key is pasted,
   checked (`PUT /connections/{id}/key` with `check`; 422 refused — nothing saved; 503 — *Save without checking*), then
@@ -56,7 +56,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   ruling 36 D1: it runs only when chosen), so a stranger is never steered to the one card that cannot run on most Macs.
   **The row changes without quitting:** `GET /connections` caches a probe 30 s, so coming back to the app (activation)
   re-reads it fresh, then `GET /sleep/engine`, but only while some plan is still missing (`MissingTools.waiting`,
-  `refreshesMissingTools()` on Settings → Intelligence, the Intelligence step and the Getting-started card); a Mac with
+  `refreshesMissingTools()` on Settings → Sleep, the Intelligence step and the Getting-started card); a Mac with
   everything in place never probes on activation.
   **Your agent tools (G49/G50, 2026-10-28)** sits between Plans and API keys: one `OwnToolRow` per Cursor, OpenCode,
   Grok or Antigravity card from `GET /sleep/engine` (mark, *Connected* / *Not connected* / *Not installed*, the tool's billing note or
@@ -183,7 +183,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   write; a removal is optimistic with rollback.
 - **Status words** (fix round; words ruling 39, 2026-10-24): a dot and one word from one vocabulary — *Connected*,
   *Not connected*, *Off* (the person turned it off), *Needs sign-in* — across onboarding, the Agents page, Sources and
-  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: a paired device is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before (an agent on the Agents page needs current evidence, below) — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected* (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Intelligence nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
+  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: a paired device is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before (an agent on the Agents page needs current evidence, below) — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected* (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Sleep nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
   Connect for me, Open in Cursor, the copied prompt) for the product picked among its umbrella's.
 - **Sleep:** the study room's preview first, the hours, then the scenery's source (the weather sentence in one line) and
   the mascot.
@@ -523,7 +523,7 @@ links every run); Agents has no `make install` card; Engines' Plans & keys group
 value already set (`api/.env`, the environment, the bank's prefs, `~/.cicada`, UserDefaults) is still honoured; the
 routes, `GET /status`'s `envOverrides` and `settings` blocks (`api.md`) and the `cicada` commands (`cicada sleep engine
 --model`, `cicada index use|install|rebuild`) stay for developers. The full control table is in PR #405 and
-`docs/research/2026-10-22-hyrum-audit.md`. **Pass 2 (same day):** Engines opens on Auto (below, "Settings → Intelligence");
+`docs/research/2026-10-22-hyrum-audit.md`. **Pass 2 (same day):** Engines opens on Auto (below, "Settings → Sleep");
 Plans & keys says each card's state in words (`ConnectionsView.howLine` and `unconnectedDetail` map the plans', the
 local model's and the keys' backend sentences — a CLI, `localhost:…`, a key file's path, the variables Cicada strips —
 to `Copy.ConnectionLine`; an install hint keeps the backend's sentence, and `cicada engine list` prints them all
@@ -911,8 +911,8 @@ reached step in `textSecondary`, one still to come in `textTertiary`, the count 
 PUT alone and first (G117 R1; a file dropped here waits for it) — *Try the demo*; *Set up later* is the top-corner exit.
 *Intelligence* (`IntelligenceStep`, ruling 36 D1): `IntelligenceStepState` — a signed-in plan (Auto resolving to it, or
 chosen) is pre-selected, the plan said once ("Using your Claude plan" / "Cicada runs your own Claude Code.", ruling 39,
-2026-10-24 — Settings' own headline keeps "— you're signed in.") as the first of two equal rows (`OnboardingChoice`: a `textPrimary` ring and a filled check on the chosen one, DR-5; ROR-118), *Use an API key* the second, which opens Settings → Intelligence's own `IntelligenceRow`s for four keys (`featuredKeys`;
-paste → Verify, the 422/503 sentences) with "More keys in Settings → Intelligence"; with nothing that can read, the plans
+2026-10-24 — Settings' own headline keeps "— you're signed in.") as the first of two equal rows (`OnboardingChoice`: a `textPrimary` ring and a filled check on the chosen one, DR-5; ROR-118), *Use an API key* the second, which opens Settings → Sleep's own `IntelligenceRow`s for four keys (`featuredKeys`;
+paste → Verify, the 422/503 sentences) with "More keys in Settings → Sleep"; with nothing that can read, the plans
 and those keys show side by side. A local model is never offered. The step writes only from a row's click (Sign in,
 Verify, *Use* through `IntelligenceView.write(using:)`); Continue and Skip change nothing.
 *Agents* (`AgentsStep`, fix round 2026-10-22): one row per provider umbrella (`ProviderDirectory`, `GET /providers`,
@@ -990,7 +990,7 @@ and menu-bar switches stay in Settings → General (Keep it running turned none 
 Inbox, Home's all-empty block) lead with one SF Symbol (DR-50 amendment, 2026-10-22). Getting started continues on Home,
 and once `OnboardingState.isOnboarded` it never asks again what onboarding covered (`GettingStartedFold`): rows already on
 or coming in fold into one line ("N things already set up"), only open rows stay, and the past-chats and *Also on this
-Mac* offers go. Settings → Intelligence's In use row says in one line when ruling 36 D1's one-time step kept a local model
+Mac* offers go. Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local model
 as the person's choice (`autoLocalKeptOn`).
 
 **Onboarding v3 (2026-10-24, after HeyClicky's onboarding; DR-5, DR-13, DR-39, DR-59, DR-60, DR-61, DR-66; §9).**
@@ -3803,8 +3803,9 @@ also checks every new night frame. The preview includes the same clock leaf. Mot
 
 **Settings → Sleep, in order (D6, 2026-10-22):** the study room's preview, the Runs card (no header repeating its one
 row's title, DR-38), the scenery's source and Mascot. Scheduled runs and the engine moved to Intelligence.
+**Settings → Sleep, in order (owner 2026-12-05, option A):** *Reads with*, *When* (Runs, time, the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)* (the keys, the Anthropic sign-in row, "Anthropic API · signed in with Anthropic's CLI", whose own line says "Billed per use to your Anthropic Console account, not your Claude plan"; a local model is a quiet card of its own after them), then the study room's preview, its scenery source and Mascot. Search finds the retired page's words (Intelligence, model, engine) on Sleep.
 
-**Settings → Intelligence → Scheduled runs (TODO ruling 4b, owner 2026-10-16; on Sleep until D6).** One switch, *Scheduled runs may use my
+**Settings → Sleep → Scheduled runs (TODO ruling 4b, owner 2026-10-16; on Sleep until D6).** One switch, *Scheduled runs may use my
 plan* (`SettingsRowID.sleepUsePlan`, in the find index), **on unless the person turned it off** (ruling 4c, 2026-10-19;
 an older server that sends no value reads as off): the machine's `scheduledUsePlan` on
 `/sleep/run-options` (`SleepRunOptionsChange.scheduledUsePlan`). Its detail says what it costs while on

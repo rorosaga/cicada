@@ -84,9 +84,9 @@ enum SettingsIndex {
     /// D6 (2026-10-22): rows that left Settings with their page, by id, with their new home — a palette recent, a
     /// harness script or a doc that names one still lands (`AppRouter.open(_:)`). `SettingsAnchorsTests` holds it.
     static let retiredRows: [SettingsRowID: SettingsHome] = [
-        .sleepEngine: .settings(.intelligence, .engineChoice),
-        .enginePreview: .settings(.intelligence, .engineChoice),
-        .engineAsk: .settings(.intelligence, .engineChoice),
+        .sleepEngine: .settings(.sleep, .engineChoice),
+        .enginePreview: .settings(.sleep, .engineChoice),
+        .engineAsk: .settings(.sleep, .engineChoice),
         .searchFolders: .page(.sources),
         .calendarApp: .page(.sources), .contactsApp: .page(.sources), .saveWhy: .page(.sources),
         .readingAgent: .readingInBrowser, .readingExploreSignedIn: .readingInBrowser, .readingNeverExplore: .readingInBrowser,
@@ -135,19 +135,19 @@ enum SettingsIndex {
         // The pre-D6 GitHub handle shows as a profile link.
         SettingsEntry(.ownerHandle, .you, Copy.ownerHandleTitle, keywords: ["github", "username"], anchor: .ownerProfiles),
         SettingsEntry(.ownerPage, .you, Copy.ownerPageTitle, keywords: ["my page", "graph"], anchor: .ownerName),
-        // Intelligence (D6) — Engines and Plans & keys, merged; their old names still find it.
-        SettingsEntry(.engineChoice, .intelligence, Copy.Intelligence.inUse,
-                      keywords: ["engine", "engines", "model", "llm", "claude", "chatgpt", "codex", "auto", "back to auto",
+        // Intelligence (D6) folded into Sleep (2026-12-05): Engines, Plans & keys and Intelligence's old names still find Sleep.
+        SettingsEntry(.engineChoice, .sleep, Copy.Intelligence.readsWith,
+                      keywords: ["intelligence", "in use", "engine", "engines", "model", "llm", "claude", "chatgpt", "codex", "auto", "back to auto",
                                  "who reads", "different engine", "ask"]),
-        SettingsEntry(.plansAndKeys, .intelligence, Copy.plansAndKeys,
+        SettingsEntry(.plansAndKeys, .sleep, Copy.plansAndKeys,
                       keywords: ["sign in", "keys", "api key", "plan", "subscription", "credentials", "openrouter",
                                  "gemini", "xai", "grok", "groq", "mistral", "together", "fireworks", "deepinfra", "ollama",
-                                 "local model"]),
-        SettingsEntry(.sleepUsePlan, .intelligence, Copy.ServerPlan.usePlanTitle,
+                                 "local model", "api", "pay per use", "console", "anthropic", "ant"]),
+        SettingsEntry(.sleepUsePlan, .sleep, Copy.ServerPlan.usePlanTitle,
                       keywords: ["plan", "subscription", "scheduled", "nightly", "server", "limits"]),
-        SettingsEntry(.engineOverage, .intelligence, Copy.keepGoingOnExtraUsage, keywords: ["extra usage", "overage", "limit"],
+        SettingsEntry(.engineOverage, .sleep, Copy.keepGoingOnExtraUsage, keywords: ["extra usage", "overage", "limit"],
                       anchor: .sleepUsePlan),
-        SettingsEntry(.engineAutoClaude, .intelligence, Copy.useClaudePlanWhenIStart,
+        SettingsEntry(.engineAutoClaude, .sleep, Copy.useClaudePlanWhenIStart,
                       keywords: ["claude plan", "subscription", "use for sleep", "api key"], anchor: .sleepUsePlan),
         // Sleep's hours
         SettingsEntry(.sleepRuns, .sleep, Copy.runsTitle, keywords: ["schedule", "nightly", "daily", "interval", "automatic", "consolidate", "when", "hours"]),
@@ -231,7 +231,7 @@ enum SettingsIndex {
     }
 
     static let formerNames: [SettingsSection: [String]] = [
-        .intelligence: [Copy.engines, Copy.plansAndKeys],
+        .sleep: [Copy.Intelligence.title, Copy.engines, Copy.plansAndKeys],
         .privacy: [Copy.SearchFiles.formerSidebar, Copy.SearchFiles.sidebar],
         .devices: [Copy.Devices.formerSidebar, Copy.fromAnywhere],
     ]
@@ -239,7 +239,7 @@ enum SettingsIndex {
     /// Names and ids only: a connection's account line and any token stay out, so typing in Settings never matches —
     /// or displays — a secret. D6: channels, harnesses, agents and skills left with their pages.
     static func dynamicEntries(connections: [ConnectionStatus]) -> [SettingsEntry] {
-        connections.map { SettingsEntry(.connection($0.id), .intelligence, $0.label,
+        connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
                                         keywords: [$0.planLabel ?? "", "sign in", "key", "plan"].filter { !$0.isEmpty }) }
     }
 
