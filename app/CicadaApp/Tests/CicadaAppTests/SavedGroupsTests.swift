@@ -1,4 +1,5 @@
 import XCTest
+import CicadaUI
 @testable import CicadaApp
 
 /// G260 S5 — his groups of saves in the app: the group filter's path, the answer's `groups` and each row's `group`,
@@ -54,6 +55,44 @@ final class SavedGroupsTests: XCTestCase {
         XCTAssertEqual(undone, ["op-2"])
     }
 
+    func testSleepsSortingIsReadAndTakenBack() async throws {
+        let json = #"{"groups": [], "undo": null, "sorted": {"op": "s-1", "label": "sorted 36 saves", "placed": 36, "at": "2026-12-05T03:10:00+00:00"}}"#
+        let answer = try JSONDecoder().decode(SavedGroupsAnswer.self, from: Data(json.utf8))
+        XCTAssertEqual(answer.sorted?.placed, 36)
+        let none = try JSONDecoder().decode(SavedGroupsAnswer.self, from: Data(#"{"groups": [], "sorted": null}"#.utf8))
+        XCTAssertNil(none.sorted, "an older backend or no sorting reads as none")
+
+        let api = FakeGroups()
+        await api.sort(SavedGroupsSort(op: "s-1", placed: 36, at: "2026-12-05T03:10:00+00:00"))
+        let model = SavedGroupsModel(api: api)
+        await model.refresh()
+        let morning = ISO8601DateFormatter().date(from: "2026-12-05T08:00:00+00:00")!
+        XCTAssertEqual(model.sortingToShow(now: morning)?.placed, 36)
+        XCTAssertNil(model.sortingToShow(now: morning.addingTimeInterval(8 * 24 * 3600)), "a week on, the line goes")
+
+        let before = model.revision
+        await model.takeBackSorting()
+        let taken = await api.sortUndone
+        XCTAssertEqual(taken, ["s-1"])
+        XCTAssertNil(model.sorted)
+        XCTAssertEqual(model.revision, before + 1, "the saves views read again")
+    }
+
+    func testASortingSleepRedidIsRefusedInWordsAndReadAgain() async {
+        let api = FakeGroups()
+        await api.sort(SavedGroupsSort(op: "s-2", placed: 1, at: nil))
+        let model = SavedGroupsModel(api: api)
+        await model.refresh()
+        await api.refuseNext(#"{"detail": {"message": "Sleep sorted again since. Undo that first."}}"#)
+        await model.takeBackSorting()
+        XCTAssertEqual(model.problem, "Sleep sorted again since. Undo that first.")
+        XCTAssertEqual(model.sorted?.op, "s-2", "still there: nothing was taken back")
+        XCTAssertEqual(Copy.SavedGroups.sleepPlaced(1), "Sleep placed 1 save")
+        XCTAssertEqual(Copy.SavedGroups.sleepPlaced(36), "Sleep placed 36 saves")
+        XCTAssertNotNil(model.sortingToShow(), "no date: shown")
+        XCTAssertFalse(SavedGroupsSort(op: "x", placed: 0, at: nil).isFresh(now: Date()), "nothing placed: no line")
+    }
+
     func testAResetForgetsTheBanksGroups() async {
         let model = SavedGroupsModel(api: FakeGroups())
         _ = await model.create("Food")
@@ -69,6 +108,10 @@ private actor FakeGroups: SavedGroupsAPI {
     private var ops = 0
     private var last: SavedGroupsUndo?
     private var refusal: String?
+    private var sorting: SavedGroupsSort?
+    private(set) var sortUndone: [String] = []
+
+    func sort(_ one: SavedGroupsSort?) { sorting = one }
     private(set) var moved: [([String], String?)] = []
     private(set) var undone: [String] = []
 
@@ -88,7 +131,7 @@ private actor FakeGroups: SavedGroupsAPI {
     }
 
     func fetchSavedGroups() async throws -> SavedGroupsAnswer {
-        SavedGroupsAnswer(groups: groups, undo: last)
+        SavedGroupsAnswer(groups: groups, undo: last, sorted: sorting)
     }
 
     func createSavedGroup(name: String, technique: String?) async throws -> SavedGroupsWrite {
@@ -123,6 +166,13 @@ private actor FakeGroups: SavedGroupsAPI {
         try check()
         undone.append(op ?? "")
         last = nil
+        return SavedGroupsWrite(undo: nil)
+    }
+
+    func undoSleepSorting(op: String?) async throws -> SavedGroupsWrite {
+        try check()
+        sortUndone.append(op ?? "")
+        sorting = nil
         return SavedGroupsWrite(undo: nil)
     }
 }

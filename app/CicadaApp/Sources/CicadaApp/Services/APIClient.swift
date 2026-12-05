@@ -6143,6 +6143,10 @@ extension APIClient: SavedGroupsAPI {
     func undoSavedGroups(op: String?) async throws -> SavedGroupsWrite {
         try await post("/saved/groups/undo", body: op.map { ["op": $0] } ?? [:])
     }
+
+    func undoSleepSorting(op: String?) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/undo-sort", body: op.map { ["op": $0] } ?? [:])
+    }
 }
 
 // MARK: - Sleep's suggested groups (G260 S6)

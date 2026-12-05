@@ -5,6 +5,8 @@ import CicadaUI
 // Sources › Saved, the Move-to-group menu on a tile, and the Group row on a
 // save's card. Every write is his click through `SavedGroupsModel`; nothing is sorted into a group he did not make.
 //
+// The quiet line after a night's sort (G260 S7) applies DR-5, DR-38 and DR-60.
+//
 // Applies DR-34/48 (one row height from tokens, the hover and selected fills), DR-38 (a count said once, beside the
 // name), DR-45 (a row is a filter; a tap on the chosen one is All), DR-5 (no accent: nothing here is the page's primary
 // action), DR-50 (the empty column says what to do in words), DR-60 (keys never animate).
@@ -38,6 +40,7 @@ struct SavedGroupsColumn: View {
         ScrollView {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 GroupSuggestionLine()
+                sortingLine
                 row(id: nil, label: Copy.SavedGroups.allSaves, count: all, systemImage: "square.grid.2x2")
                 ForEach(groups.groups) { group in
                     row(id: group.id, label: group.name, count: count(group.id) ?? 0, systemImage: "folder")
@@ -69,6 +72,25 @@ struct SavedGroupsColumn: View {
             TextField(Copy.SavedGroups.namePrompt, text: $typed)
             Button(naming == .new ? Copy.SavedGroups.make : Copy.SavedGroups.save) { commit() }
             Button(Copy.SavedGroups.cancel, role: .cancel) { naming = nil }
+        }
+    }
+
+    /// Sleep's night of sorting, said once with its own Undo (DR-38: the count is the only number, DR-5: no accent).
+    @ViewBuilder
+    private var sortingLine: some View {
+        if let sort = groups.sortingToShow() {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(Copy.SavedGroups.sleepPlaced(sort.placed))
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextButton(title: Copy.SavedGroups.undo, help: Copy.SavedGroups.sleepPlacedHelp, inline: true,
+                           flushLeading: true) {
+                    Task { await groups.takeBackSorting() }
+                }
+            }
+            .padding(.horizontal, CicadaTheme.spacingSM)
+            .padding(.bottom, CicadaTheme.spacingSM)
         }
     }
 
