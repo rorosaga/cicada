@@ -6,7 +6,9 @@ import Foundation
 /// `keyAELaunchedAsLogInItem`. That event is current only while `applicationDidFinishLaunching` runs, so
 /// `CicadaAppDelegate` asks there and nowhere else.
 enum LaunchKind: Equatable, Sendable {
-    case interactive, loginItem
+    /// `background` (owner rule 2026-12-05: "agents' windows never take the front"): a test copy started by an agent
+    /// (`cv app launch`) shows its window behind the person's work and never activates. Only from the argument.
+    case interactive, background, loginItem
 
     /// For the orchestrator's live check (`open -a Cicada --args -CicadaLaunchKind loginItem`). Read from this
     /// process's arguments, never from defaults — a stray `defaults write` would silence every launch — and it can
@@ -24,11 +26,11 @@ enum LaunchKind: Equatable, Sendable {
     }
 
     static func resolve(event: NSAppleEventDescriptor?, arguments: [String]) -> LaunchKind {
-        if let i = arguments.firstIndex(of: argument), arguments.indices.contains(i + 1),
-           arguments[i + 1] == "loginItem" {
-            return .loginItem
-        }
-        return from(event: event)
+        let asked = arguments.firstIndex(of: argument).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+        if asked == "loginItem" { return .loginItem }
+        let marked = from(event: event)
+        if marked == .loginItem { return .loginItem }          // the quietest kind wins
+        return asked == "background" ? .background : marked
     }
 }
 
@@ -69,6 +71,7 @@ final class LaunchState {
         self.kind = kind
         switch kind {
         case .interactive: activate()
+        case .background: break                               // the window shows, behind; nothing takes focus
         case .loginItem: if firstWindowSeen && !userAsked { closeMainWindows() }
         }
     }

@@ -34,6 +34,19 @@ final class LaunchKindTests: XCTestCase {
         XCTAssertEqual(LaunchKind.resolve(event: event(propData: OSType(keyAELaunchedAsLogInItem)),
                                           arguments: ["-CicadaLaunchKind", "interactive"]), .loginItem)
         XCTAssertEqual(LaunchKind.resolve(event: nil, arguments: ["-CicadaLaunchKind"]), .interactive)
+        XCTAssertEqual(LaunchKind.resolve(event: nil, arguments: ["-CicadaLaunchKind", "background"]), .background)
+        XCTAssertEqual(LaunchKind.resolve(event: event(propData: OSType(keyAELaunchedAsLogInItem)),
+                                          arguments: ["-CicadaLaunchKind", "background"]), .loginItem)
+    }
+
+    /// Owner rule 2026-12-05: a copy an agent starts shows its window but never takes the front.
+    func testABackgroundLaunchShowsItsWindowAndNeverActivates() {
+        var activated = 0, closed = 0
+        let state = LaunchState(activate: { activated += 1 }, closeMainWindows: { closed += 1 })
+        state.record(.background)
+        XCTAssertEqual(activated, 0)
+        XCTAssertEqual(state.firstWindowAction(), .show)
+        XCTAssertEqual(closed, 0)
     }
 
     func testOnlyAMarkedLaunchNobodyAskedAboutClosesItsFirstWindow() {

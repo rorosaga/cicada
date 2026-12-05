@@ -925,9 +925,12 @@ def app_launch(run: dict, args) -> None:
     marker.write_text(dt.datetime.now().isoformat())
     log = open(Path(run["run_dir"]) / "logs/app.log", "ab")
     env = env_for(run, extra={"CFFIXED_USER_HOME": run["env"]["HOME"]})
-    proc = subprocess.Popen([str(exe)], cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
+    # Owner rule 2026-12-05: an agent's copy never takes the front. The app shows its window behind the person's work
+    # and never activates (`LaunchKind.background`); drive and shoot it with vh and `cv app shot`, which need no focus.
+    argv = [str(exe), "-CicadaLaunchKind", "background"]
+    proc = subprocess.Popen(argv, cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
-    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": [str(exe)]}
+    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": argv}
     save(run)
 
     def refuse(why: str) -> None:
