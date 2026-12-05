@@ -13,10 +13,12 @@ and ``GET /entities/{id}/preview`` serves the stored copy.
    ``i.ytimg.com/vi/<id>/hqdefault.jpg``, built from the id ``video_urls.resolve`` already validated. It is a still
    image on Cicada's own pin, not the video and not a stream (the G162 rail: never download a video, never derive a
    stream), and nothing a provider returned is used to build it;
-3. a PDF the person saved as a direct link (not an arXiv or DOI paper — G133 never fetches one — and not a walled
+3. a GitHub repository with none stored: GitHub's own social preview for that owner/name (``GITHUB_PREVIEW``, G260 S1),
+   built on Cicada's pin from the validated path, never from anything a provider returned;
+4. a PDF the person saved as a direct link (not an arXiv or DOI paper — G133 never fetches one — and not a walled
    host): page 1, rendered in the backend (``pdf_page``); a saved direct image link is its own picture.
 
-A ``person`` page never has one (it is not a ``media`` page), and a paper keyed by arXiv/DOI has none of the three:
+A ``person`` page never has one (it is not a ``media`` page), and a paper keyed by arXiv/DOI has none of these:
 its picture is the person's own PDF (``POST /entities/{id}/picture/pdf``, rung 1) or its monogram.
 
 **A book** (ruling 61, :func:`_book_source`) has its own ladder: the cover of the person's own copy, read by the app from
@@ -37,9 +39,15 @@ PNG, JPEG, GIF or WebP by their magic bytes, whatever the header says; an SVG is
 
 **The gates.** ``GET /entities/{id}/preview`` is the app asking to draw a card, exactly like ``GET /logo``: it
 fetches only while ``CICADA_ALLOW_LOGO_FETCH`` is on (the picture-fetch gate; the suite runs with it off). A caller
-that runs unattended (``unattended=True``; nothing does yet — no Sleep step warms previews) also needs
+that runs unattended (``unattended=True``: the warm-up below) also needs
 ``CICADA_ALLOW_CONNECTOR_FETCH``. A gated-off request is never recorded as a miss. The person's own PDF upload
 fetches nothing and is not gated.
+
+**The warm-up** (G260 S1, owner 2026-12-05): :func:`warm_previews` is that unattended caller. Sleep's engine-independent
+tail asks it for at most ``WARM_LIMIT`` saves a night, newest first, so a save's own named picture is on this Mac (and in
+the local picture index) before anyone draws its card. It asks only what a card would ask (the same :func:`source_for`,
+the same :func:`ensure_preview` rail), under both gates, four at a time and two per host, and never the covers host
+(Open Library's terms: no bulk download, nothing warms a cover). A stored copy or a remembered miss is skipped.
 """
 from __future__ import annotations
 
@@ -83,6 +91,10 @@ COVERS_HOST = "covers.openlibrary.org"
 COVER_BY_ID = "https://" + COVERS_HOST + "/b/id/{id}-M.jpg?default=false"
 COVER_BY_ISBN = "https://" + COVERS_HOST + "/b/isbn/{isbn}-M.jpg?default=false"
 _ISBN_RE = re.compile(r"97[89]\d{10}")
+#: GitHub's public social preview for a repository (G260 S1): the card GitHub itself shows when a repo link is shared,
+#: built on our own pin from the validated owner/name. A private repository answers 404: a miss, nothing else.
+GITHUB_PREVIEW = "https://opengraph.githubassets.com/1/{owner}/{repo}"
+_GITHUB_REPO_RE = re.compile(r"/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})/?")
 _LOCAL_COVER_RE = re.compile(r"[0-9a-f]{12}")
 #: Their limit is 100 lookups by ISBN per IP per 5 minutes, a 403 past it. We stay under it with room for anything else
 #: on the same address; over this budget a cover is simply not asked yet, never recorded as a miss.
@@ -150,6 +162,20 @@ def _youtube_id(url: str) -> str | None:
     return ref.video_id if _YOUTUBE_ID_RE.fullmatch(ref.video_id) else None
 
 
+def _github_repo(url: str) -> tuple[str, str] | None:
+    """``(owner, name)`` of a ``https://github.com/<owner>/<name>`` page, or None (anything deeper or odder)."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in ("github.com", "www.github.com"):
+        return None
+    m = _GITHUB_REPO_RE.fullmatch(parsed.path or "")
+    if not m or m.group(2) in (".", "..") or m.group(2).endswith(".git"):
+        return None
+    return m.group(1), m.group(2)
+
+
 def youtube_video_id(url: str) -> str | None:
     """The YouTube video id a page's URL names (the pin `YOUTUBE_STILL` is built from), else None."""
     return _youtube_id(url or "")
@@ -208,6 +234,9 @@ def source_for(fm: dict) -> Source | None:
     vid = _youtube_id(page_url)
     if vid:
         return Source("image", YOUTUBE_STILL.format(id=vid))
+    repo = _github_repo(page_url) if media.get("kind") == "repository" else None
+    if repo:
+        return Source("image", GITHUB_PREVIEW.format(owner=repo[0], repo=repo[1]))
     try:
         path = urlparse(page_url).path.lower()
     except ValueError:
@@ -512,7 +541,7 @@ async def ensure_preview(memory_path, entity_id: str, *, fetcher: Fetcher | None
             return stored_file(bank, entity_id)
         source = source_for(fm)
         if source is None:
-            return None
+            return posted_file(bank, entity_id)   # a walled list's tile, as the person's agent sent it (G260 S1)
         if source.kind == "local":
             # The person's own copy's cover: kept outside the bank, served as it is, no network and no gate.
             from api.services import book_covers
@@ -564,6 +593,156 @@ async def ensure_preview(memory_path, entity_id: str, *, fetcher: Fetcher | None
                                 {"hit": {"key": source.key, "ext": ext, "at": at, "kind": source.kind}})
         _picture_stored(memory_path)
         return target
+
+
+# --- a walled list's tile (G260 S1) ----------------------------------------------------------------------------
+#
+# A post saved on X, Instagram, TikTok, LinkedIn, Reddit or Pinterest has no picture Cicada may fetch: the site is
+# walled and the backend never browses it. The list the person's own agent reads already shows each post's tile, so
+# the agent sends that picture's bytes (the image the page loaded, or a capture of the tile) and they are kept here like
+# any preview, under ``kind: posted``. Only for a save with no source of its own: one precedence, the page's own
+# picture first. Raster only, within the same bound, by magic bytes; a newer tile replaces an older one.
+
+POSTED = "posted"
+
+
+def posted_file(bank: str, entity_id: str) -> Path | None:
+    """The stored tile for a save whose picture came from its list, or None."""
+    hit = read_meta(bank, entity_id).get("hit")
+    if not isinstance(hit, dict) or hit.get("kind") != POSTED:
+        return None
+    return stored_file(bank, entity_id)
+
+
+def store_posted(memory_path, entity_id: str, data: bytes, *, now: datetime | None = None) -> str:
+    """Keep a tile the person's agent sent for ``entity_id``. Returns ``stored``, ``same``, ``not_a_save``,
+    ``has_own_picture`` or ``not_an_image``. Writes nothing in the bank."""
+    memory_path = Path(memory_path)
+    bank = logo_service.bank_name(memory_path)
+    page = memory_path / "entities" / f"{entity_id}.md"
+    if _meta_path(bank, entity_id) is None or not page.is_file():
+        return "not_a_save"
+    try:
+        fm = markdown_parser.parse(page).frontmatter or {}
+    except Exception:  # noqa: BLE001
+        return "not_a_save"
+    if str(fm.get("type") or "").strip().lower() != "media":
+        return "not_a_save"
+    if source_for(fm) is not None:
+        return "has_own_picture"
+    ext = accept_image(data)
+    if ext is None:
+        return "not_an_image"
+    key = f"{POSTED}:{hashlib.sha256(data).hexdigest()[:12]}"
+    hit = read_meta(bank, entity_id).get("hit")
+    if isinstance(hit, dict) and hit.get("key") == key and stored_file(bank, entity_id) is not None:
+        return "same"
+    target = _inside(_root(bank), f"{entity_id}.{ext}")
+    if target is None:
+        return "not_a_save"
+    _write_atomic(target, data)
+    for other in EXTS:
+        if other != ext and (old := _inside(_root(bank), f"{entity_id}.{other}")) is not None:
+            old.unlink(missing_ok=True)
+    at = (now or datetime.now(timezone.utc)).isoformat()
+    _write_meta(bank, entity_id, {"hit": {"key": key, "ext": ext, "at": at, "kind": POSTED}})
+    return "stored"
+
+
+def entity_for_url(memory_path, url: str) -> str | None:
+    """The save a post's link names (``url_index``, the list's own spellings too), or None."""
+    from api.services import media_ingestor, saved_lists
+
+    idx = media_ingestor.load_url_index(Path(memory_path))
+    if not idx or not isinstance(url, str) or not url.strip():
+        return None
+    spellings = [url.strip()]
+    for key in saved_lists.PLATFORMS:
+        found = saved_lists.canonical(key, url)
+        if found:
+            spellings += [found[0], *found[1]]
+    for spelling in spellings:
+        entry = idx.get(media_ingestor._primary(idx, media_ingestor.url_hash(spelling)))
+        if isinstance(entry, dict) and isinstance(entry.get("media_entity_id"), str):
+            return entry["media_entity_id"]
+    return None
+
+
+# --- the warm-up (G260 S1) ---------------------------------------------------------------------------------------
+
+WARM_LIMIT = 600
+WARM_CONCURRENCY = 4
+WARM_PER_HOST = 2
+
+
+@dataclass(frozen=True)
+class WarmItem:
+    """One save the warm-up would ask for: its page, its origin (an enum), the source's host and kind. No title."""
+
+    entity_id: str
+    origin: str
+    host: str
+    kind: str
+    saved_at: str = ""
+
+
+def warm_plan(memory_path, *, now: datetime | None = None) -> list[WarmItem]:
+    """Every save whose own picture a card would fetch and that has neither a stored copy for its source nor a fresh
+    miss: newest saved first, the id breaking ties. Pure reads (no network, nothing created)."""
+    from api.services import bank_index
+
+    memory_path = Path(memory_path)
+    bank = logo_service.bank_name(memory_path)
+    out: list[WarmItem] = []
+    for f in bank_index.files(memory_path, "entities"):
+        fm = f.frontmatter or {}
+        if fm.get("type") != "media" or fm.get("status") == "dropped" or fm.get("removed_at"):
+            continue
+        source = source_for(fm)
+        if source is None or source.kind == "local":
+            continue
+        host = (urlparse(source.url).hostname or "").lower()
+        if not host or host == COVERS_HOST:
+            continue
+        meta = read_meta(bank, f.stem)
+        hit = meta.get("hit") if isinstance(meta.get("hit"), dict) else None
+        if hit and hit.get("key") == source.key and stored_file(bank, f.stem) is not None:
+            continue
+        if fresh_miss(meta, source.key, now=now):
+            continue
+        media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
+        saved = str(fm.get("saved_at") or media.get("saved_at") or fm.get("created") or "")
+        out.append(WarmItem(f.stem, str(fm.get("origin") or ""), host, source.kind, saved))
+    out.sort(key=lambda item: item.entity_id)
+    out.sort(key=lambda item: item.saved_at, reverse=True)
+    return out
+
+
+async def warm_previews(memory_path, *, limit: int = WARM_LIMIT, fetcher: Fetcher | None = None,
+                        now: datetime | None = None) -> dict:
+    """Ask for at most ``limit`` saves' own pictures (:func:`warm_plan` order), unattended: both gates, or nothing.
+    Returns counts only: ``{"asked", "stored", "missed"}``. Never raises for one page."""
+    counts = {"asked": 0, "stored": 0, "missed": 0}
+    if fetcher is None and not fetch_allowed(unattended=True):
+        return counts
+    memory_path = Path(memory_path)
+    items = (await asyncio.to_thread(warm_plan, memory_path, now=now))[:max(0, limit)]
+    overall = asyncio.Semaphore(WARM_CONCURRENCY)
+    per_host: dict[str, asyncio.Semaphore] = {}
+
+    async def one(item: WarmItem) -> None:
+        host_gate = per_host.setdefault(item.host, asyncio.Semaphore(WARM_PER_HOST))
+        async with overall, host_gate:
+            counts["asked"] += 1
+            try:
+                got = await ensure_preview(memory_path, item.entity_id, fetcher=fetcher, unattended=True, now=now)
+            except Exception as exc:  # noqa: BLE001 — one page never stops the warm-up
+                logger.debug(f"preview warm: {type(exc).__name__}")
+                got = None
+            counts["stored" if got is not None else "missed"] += 1
+
+    await asyncio.gather(*(one(item) for item in items))
+    return counts
 
 
 # --- a watched video's still (Sources v4, owner 2026-10-19) --------------------------------------------------------

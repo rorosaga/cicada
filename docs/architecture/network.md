@@ -454,14 +454,20 @@ already gated by `CICADA_ALLOW_CONNECTOR_FETCH`; no extra request. Apple Books' 
 **Media previews ride the picture gate (`CICADA_ALLOW_LOGO_FETCH`), like logos.** `GET /entities/{id}/preview` is the
 app drawing a card; the first request for a page's source fetches it once (`media_preview.ensure_preview`) and every
 later one is served from `$CICADA_HOME/previews/<bank>/`. With the gate off nothing is fetched and nothing is recorded
-as a miss. A caller that runs on its own (`unattended=True`) also needs `CICADA_ALLOW_CONNECTOR_FETCH`; none does
-today — no Sleep step warms previews. The fetch is the rail's: `net_guard` before the first request and every redirect
+as a miss. A caller that runs on its own (`unattended=True`) also needs `CICADA_ALLOW_CONNECTOR_FETCH`: the
+Sleep tail's warm-up (`media_preview.warm_previews`, G260 S1) asks at most 600 saves a night, newest first, four at a
+time and two per host, exactly what a card would ask, and never the covers host (nothing warms a cover). The fetch is the rail's: `net_guard` before the first request and every redirect
 hop (≤ 3, never delegated to the client), 4 s, at most 512 KB read, no cookies, one fixed User-Agent; a walled host is
 never asked, a 401/403/407/451 or a redirect onto a login host is a miss and is never retried with other headers.
 Raster only, by magic bytes (PNG, JPEG, GIF, WebP; SVG refused; nothing under 16 px). A saved `.pdf` link is fetched
 under the same 512 KB bound and its first page rendered in a child process (`pdf_page`); an arXiv or DOI paper is
 never fetched (below). A YouTube video oEmbed gave no thumbnail for (embedding off) uses its standard still, a URL
-Cicada builds on its own pin from the validated id. The person's own PDF (`POST /entities/{id}/picture/pdf`) fetches
+Cicada builds on its own pin from the validated id. A GitHub repository with no picture of its own uses GitHub's public social preview
+(`opengraph.githubassets.com/1/<owner>/<name>`, G260 S1), built the same way from the validated path; a private
+repository answers 404, a miss. **A walled list's tile** (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest) is never
+fetched by the backend: the person's own agent, reading the list in their browser, writes the picture each tile already
+shows to a file and `cicada saved tiles` posts the bytes (`POST /sources/saved/tiles`); they are kept like a preview
+(`kind: posted`), only for a save with no source of its own, raster only, at most 512 KB. The person's own PDF (`POST /entities/{id}/picture/pdf`) fetches
 nothing and is not gated.
 
 **Paper details (G133) ride the first gate, not a fourth.** The unattended Sleep-tail lookup is behind

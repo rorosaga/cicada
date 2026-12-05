@@ -447,6 +447,19 @@ async def _warm_logos_safely(memory_path: Path) -> None:
         logger.warning(f"Logo warm-up failed: {type(e).__name__}: {e}")
 
 
+async def _warm_previews_safely(memory_path: Path) -> None:
+    """G260 S1: a bounded share of the saves' own pictures, fetched before any card asks (``media_preview
+    .warm_previews``: both gates, the preview rail, newest first, never the covers host). Never fatal."""
+    try:
+        from api.services.media_preview import warm_previews
+
+        counts = await warm_previews(memory_path)
+        if counts["asked"]:
+            logger.info(f"Preview warm-up: {counts['stored']} stored, {counts['missed']} missed")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Preview warm-up failed: {type(e).__name__}")
+
+
 async def _poll_connectors_safely(memory_path: Path) -> None:
     """G71 §2 (+ Task 14): pull new Pinterest pins, Reddit saves, and X
     bookmarks on the nightly cycle.
@@ -2243,6 +2256,7 @@ async def _run_engine_independent_tail(
             "media/feed/calendar commit"
         )
     await _warm_logos_safely(memory_path)
+    await _warm_previews_safely(memory_path)
     await _embed_indexed_episodes_safely(memory_path)
     if not outcome.questions_refreshed:
         # Staleness is a function of TIME, not of episodes: a cycle that never

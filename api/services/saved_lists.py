@@ -391,7 +391,7 @@ def cadence_of(memory_path: Path, key: str) -> timedelta:
     to its end (or its bound) backs off: a first read that found nothing new may only have started."""
     base = PLATFORMS[key].cadence or CADENCE
     entry = last(memory_path, key)
-    if entry.get("whole") is not True:
+    if entry.get("whole") is not True or _tiles_pending(key, entry):
         return base
     empty = int(entry.get("empty_reads") or 0)
     return max([base] + [after for reads, after in BACKOFF if empty >= reads])
@@ -532,10 +532,28 @@ def clean_profile_url(key: str, value) -> str | None:
     return f"https://{host}{parsed.path}"
 
 
+#: G260 S1 (owner 2026-12-05): the sites whose list tiles carry each post's picture (``TILES_WORDS``). A list of these
+#: read to its end before tiles were kept is read to its end once more, through the same offer (the person's own yes),
+#: so the posts already in memory get their pictures too; ``tiles`` on its entry marks that pass done.
+TILE_SITES = frozenset({"x", "instagram", "linkedin", "reddit", "pinterest", "tiktok"})
+
+
+def _tiles_pending(key: str, entry: dict) -> bool:
+    p = PLATFORMS[key]
+    return (base_of(key) in TILE_SITES and p.kind == "posts" and not p.bounded and entry.get("whole") is True
+            and entry.get("tiles") is not True)
+
+
+def tiles_pending(memory_path: Path, key: str) -> bool:
+    """Was ``key``'s list read to its end before its tiles were kept, with no whole read since?"""
+    return _tiles_pending(key, last(memory_path, key))
+
+
 def whole(memory_path: Path, key: str) -> bool:
-    """Has a read of ``key``'s list reached its end (:data:`WHOLE_PASS_CALLS`)? Until one has, the list is not all in
-    memory and the next read is asked to go to the end."""
-    return last(memory_path, key).get("whole") is True
+    """Has a read of ``key``'s list reached its end (:data:`WHOLE_PASS_CALLS`), since tiles are kept for a site that
+    shows them (G260 S1)? Until one has, the list is not all in memory and the next read is asked to go to the end."""
+    entry = last(memory_path, key)
+    return entry.get("whole") is True and not _tiles_pending(key, entry)
 
 
 def pass_calls(memory_path: Path, key: str) -> int:
@@ -549,7 +567,7 @@ def _few_calls(key: str, entry: dict) -> bool:
     its end, or a timeline with a bound, can only grow by a little. An ``accounts`` list never does: it is read whole every
     time (a row is gone only when two whole reads agree), and its own row cap (``follows_people``) is the bound."""
     p = PLATFORMS[key]
-    return p.kind != "accounts" and (entry.get("whole") is True or p.bounded)
+    return p.kind != "accounts" and ((entry.get("whole") is True and not _tiles_pending(key, entry)) or p.bounded)
 
 
 def pass_open(memory_path: Path, key: str, now: datetime | None = None) -> bool:
@@ -642,6 +660,8 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
             entry.update(read_at=moment.isoformat(), items=int(items))
             if reached_end:
                 entry["whole"] = True
+                if base_of(key) in TILE_SITES:
+                    entry["tiles"] = True   # G260 S1: this whole read was asked for its tiles too
             pauses.pop(base, None)
             failures.pop(base, None)
         elif outcome in PAUSING:
@@ -855,6 +875,14 @@ def is_own_post(url: str, author: str, handle: str) -> bool:
 # --- the offer ------------------------------------------------------------------------------------
 
 
+#: G260 S1: the picture each post's tile already shows becomes that save's picture. The agent keeps the bytes the page
+#: loaded (or a capture of the tile), never opens a post or another page for one, never a video; the CLI sends them.
+TILES_WORDS = ("If a post's tile shows a picture, keep it as that save's picture: write the image the page already "
+               "loaded for the tile (or a capture of just the tile) to a file, never opening the post or any other page "
+               "for it and never a video, and list it in a JSON file of `[{url, file}]` (the post's link). After "
+               "recording, send them with `cicada saved tiles <that file>`, then delete the files.")
+
+
 def screens_words(memory_path: Path, key: str) -> str:
     """How far this read goes, in the words the agent gets (G245): the first read of a list catches up; a later one stops
     where the list reaches what is already kept. A list with a screens bound (a timeline has no end) is never asked to
@@ -865,6 +893,12 @@ def screens_words(memory_path: Path, key: str) -> str:
                 "recording as you go in calls of up to 200 posts, newest first, and stop there even if posts keep coming. "
                 f"On the last call set `reached_end=true`: here it only says you went {p.max_screens} screens deep (or the "
                 "page really ran out sooner), and the reply never calls the list complete.")
+    if tiles_pending(memory_path, key):
+        return ("Cicada now keeps the picture each post's tile shows, and the posts already in memory have none yet, so "
+                "read all of this list once more: keep scrolling until the list stops growing, recording as you go in "
+                "calls of up to 200 posts, newest first, with their tiles. Posts already in memory are no reason to stop "
+                "this time. On the last call set `reached_end=true`; if you have to stop before the end, leave it out "
+                "and the next read carries on.")
     if not whole(memory_path, key):
         return ("This list has not been read to its end yet, so read all of it this time: keep scrolling until the list "
                 "stops growing (a few more tries bring no new post), however long it is, recording as you go in calls "
@@ -906,6 +940,8 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
             "Open each and record it with `folder=\"<its name>\"` and `continues=true` (scroll at most "
             f"{FOLDER_SCREENS} screens; its posts need no `folders`). One read of this list, all its calls together, "
             "counts once.")
+    if can_record:
+        lines.append(TILES_WORDS)
     tail = (f"Record it with `cicada_record_saved_list(platform, outcome, items=[{{url, author, text, posted}}], via)` "
             f"(platform `{p.key}`); when a read takes more than one call, set `continues=true` on every call after the "
             f"first. If {p.name} asks you to sign in, do not sign in or type credentials: record "

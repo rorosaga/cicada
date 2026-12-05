@@ -433,8 +433,72 @@ def sources(memory_path, *, include_archived: bool = False, ids: bool = False, c
     return report
 
 
+#: Why a save has no picture on this Mac (G260 S1). One per save, the first that applies.
+SAVE_REASONS = (
+    "not_fetched_yet",   # its own picture is named and not asked yet (the nightly warm-up will, both gates on)
+    "fetch_missed",      # asked, and the source had nothing usable (a fresh miss)
+    "tile_not_posted",   # a walled list's post: waits for the tile the person's agent sends
+    "cover_elsewhere",   # a book whose own cover is on another computer
+    "paper", "no_url", "no_preview_declared",   # media_preview.missing_reason
+)
+
+
+def saves(memory_path, *, include_archived: bool = False, ids: bool = False) -> dict:
+    """G260 S1: every save (a ``media`` page) and whether its picture is on this Mac for the local picture index, by
+    origin (an enum), with one reason for each one without. Reads only: nothing fetched, nothing created."""
+    from api.services import bank_index, image_index, logo_service, media_preview
+
+    memory_path = Path(memory_path)
+    bank = logo_service.bank_name(memory_path)
+    have = {p.entity_id for p in image_index.sources(memory_path) if p.entity_id}
+    by_origin: dict[str, dict] = {}
+    reasons: Counter = Counter()
+    examples: dict[str, list[str]] = defaultdict(list)
+    for f in bank_index.files(memory_path, "entities"):
+        fm = f.frontmatter or {}
+        if fm.get("type") != "media" or not _live(fm, include_archived):
+            continue
+        row = by_origin.setdefault(str(fm.get("origin") or "unknown"), {"saves": 0, "with_picture": 0, "none": Counter()})
+        row["saves"] += 1
+        if f.stem in have:
+            row["with_picture"] += 1
+            continue
+        source = media_preview.source_for(fm)
+        if source is None:
+            reason = media_preview.missing_reason(fm) or "no_url"
+            if reason == "walled":
+                reason = "tile_not_posted"
+        elif source.kind == "local":
+            reason = "cover_elsewhere"
+        elif media_preview.fresh_miss(media_preview.read_meta(bank, f.stem), source.key):
+            reason = "fetch_missed"
+        else:
+            reason = "not_fetched_yet"
+        row["none"][reason] += 1
+        reasons[reason] += 1
+        if ids and len(examples[reason]) < 5:
+            examples[reason].append(f.stem)
+    total = sum(r["saves"] for r in by_origin.values())
+    pictured = sum(r["with_picture"] for r in by_origin.values())
+    out = {"saves": total, "with_picture": pictured, "share": pictured / total if total else 0.0,
+           "reasons": dict(reasons.most_common()),
+           "by_origin": {o: {"saves": r["saves"], "with_picture": r["with_picture"], "none": dict(r["none"].most_common())}
+                         for o, r in sorted(by_origin.items(), key=lambda kv: -kv[1]["saves"])}}
+    if ids:
+        out["ids"] = dict(examples)
+    return out
+
+
 def text(kind: str, report: dict) -> str:
     """The CLI's lines for one report: totals, then the biggest buckets."""
+    if kind == "saves":
+        lines = [f"{report['with_picture']} of {report['saves']} save(s) have a picture on this Mac "
+                 f"({report['share']:.0%})."]
+        lines.append("No picture, because: " + (", ".join(f"{k} {v}" for k, v in report["reasons"].items()) or "-"))
+        for origin, row in report["by_origin"].items():
+            none = ", ".join(f"{k} {v}" for k, v in row["none"].items())
+            lines.append(f"  {origin}: {row['with_picture']}/{row['saves']}" + (f", none: {none}" if none else ""))
+        return "\n".join(lines)
     if kind == "pictures":
         lines = [f"{report['with_picture']} of {report['pages']} page(s) show a picture ({report['share']:.0%})."]
         lines.append("Gates: " + ", ".join(f"{k} {'on' if v else 'off'}" for k, v in report["gates"].items()))
@@ -460,4 +524,5 @@ def text(kind: str, report: dict) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["CITATION_ORIGINS", "REASONS", "RUNGS", "WRITERS", "pictures", "sources", "text", "writer_of"]
+__all__ = ["CITATION_ORIGINS", "REASONS", "RUNGS", "SAVE_REASONS", "WRITERS", "pictures", "saves", "sources", "text",
+           "writer_of"]

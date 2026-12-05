@@ -1020,6 +1020,12 @@ else, below).
   Once whole, a read scrolls at most 4 screens (a folder's page: 5) and stops where the
   reply says `Known ground` — a run of 3 posts in a row (a short call: all of them) already on that list and, for a folder page,
   already filed there. Nothing about the lists is claimed to be complete: a post unsaved or unliked on the site stays kept here.
+* **Tiles (G260 S1, owner 2026-12-05).** A post list's read also keeps the picture each tile shows (`TILES_WORDS`: the
+  bytes the page loaded or a capture of the tile, never a new page, never a video; `cicada saved tiles` posts them to
+  `POST /sources/saved/tiles`). A list of X, Instagram, LinkedIn, Reddit, Pinterest or TikTok read whole before tiles
+  were kept counts as not whole once more (`saved_lists.tiles_pending`) until a read reaches its end again (`tiles` on
+  its entry): the same offer, the person's own yes, one site at a time within the day's bound; an unattended read
+  never takes that pass.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
@@ -2501,11 +2507,13 @@ the CLI.
     down: `page list [--type --status]` and `graph` (`graph_builder`, pages only), `page history <entity>`
     (`git_service.get_entity_history`), `find <query> [--kind --limit]` (`search_service.search`, every kind unless
     `--kind`), `inbox all [--kind]` (`inbox_service.load_inbox`: every kind, deferred hidden), `sleep history`,
-    `feed list`, `bank list`, `coverage pictures|sources [--ids --archived]` (`coverage_report`, vision items 1-2,
-    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`).
+    `feed list`, `bank list`, `coverage pictures|sources|saves [--ids --archived]` (`coverage_report`, vision items 1-2,
+    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`; `saves` is G260 S1's per-origin picture
+    coverage).
   - `via="backend"` — the running backend's own routes with the token, because the state is the backend's: `sleep
     status|start [--continue]|stop|end|schedule [--mode --at --every]|engine [--mode --model]|options [--batch-size
-    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`,
+    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`, `saved tiles <manifest>` (G260 S1:
+    the files the agent wrote, read here, posted to `POST /sources/saved/tiles`),
     `connector list|connect <id>|disconnect <id>|sync <id>` (ruling 47 tier 2: `connect` reads the token from standard
     input only — a hidden prompt in a terminal — never an argument, and the backend checks it before saving; the
     three that act are the person's, refused from an agent's shell),

@@ -60,8 +60,9 @@ async def coverage(report: str, ids: bool = Query(False), archived: bool = Query
     only (``coverage_report``). Request/response like the report above: computed on each ask, never cached or sent."""
     from api.services import coverage_report
 
-    builders = {"pictures": coverage_report.pictures, "sources": coverage_report.sources}
+    builders = {"pictures": coverage_report.pictures, "sources": coverage_report.sources,
+                "saves": coverage_report.saves}
     if report not in builders:
-        raise HTTPException(status_code=404, detail="No such report: pictures or sources.")
+        raise HTTPException(status_code=404, detail="No such report: pictures, sources or saves.")
     data = await run_in_threadpool(builders[report], settings.memory_path, include_archived=archived, ids=ids)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
