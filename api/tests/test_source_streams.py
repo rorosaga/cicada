@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from api.tests._app_source import app_source
 from fastapi.testclient import TestClient
 
 from api import config, main
@@ -133,8 +134,9 @@ def test_every_emitted_source_id_is_one_the_apps_catalogue_uses(bank, more_lists
 
 
 def test_the_pinned_ids_are_still_in_the_catalogue_source():
-    swift = Path(__file__).resolve().parents[2] / "app/CicadaApp/Sources/CicadaApp/Models/SourceCatalog.swift"
-    if not swift.exists():
+    try:
+        swift = app_source("Models/SourceCatalog.swift")
+    except FileNotFoundError:
         pytest.skip("the app is not in this checkout")
     text = swift.read_text(encoding="utf-8")
     literal = set(re.findall(r'SourceCatalogEntry\(id: "([a-z-]+)"', text))

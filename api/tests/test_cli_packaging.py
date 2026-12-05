@@ -27,11 +27,12 @@ from _stdio_server import stdio_server
 from _synthetic_bank import _bank
 from api.services import cli_map, runtime_layout
 from api.version import __version__
+from api.tests._app_source import app_source
 
 REPO = Path(__file__).resolve().parents[2]
 WRITE_LAUNCHERS = REPO / "scripts" / "release" / "write-launchers.sh"
 INSTALL_CLI = REPO / "scripts" / "install-cli.sh"
-SWIFT_RUNTIME = REPO / "app" / "CicadaApp" / "Sources" / "CicadaApp" / "Support" / "CicadaRuntime.swift"
+SWIFT_RUNTIME = app_source("Support/CicadaRuntime.swift")
 TICKED = re.compile(r"`(cicada [^`]*)`")
 
 

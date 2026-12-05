@@ -16,6 +16,7 @@ from api.services import anthropic_engine, engine_errors, providers, sleep_cycle
 from api.tests.anthropic_stub import StubAnthropic
 from api.tests.test_engine_parity import CONVERSATIONS, _answer
 from benchmarks import engine_parity
+from api.tests._app_source import app_source
 
 KEY = "anthropic/claude-haiku-5-5"
 
@@ -322,7 +323,7 @@ def test_a_call_outside_a_run_is_not_limited_and_shows_in_the_ledger(monkeypatch
 
 
 def test_the_words_say_what_the_limit_does_not_cover():
-    swift = (Path(__file__).parents[2] / "app/CicadaApp/Sources/CicadaApp/Theme/Copy+SleepV5.swift").read_text(encoding="utf-8")
+    swift = app_source("Theme/Copy+SleepV5.swift").read_text(encoding="utf-8")
     words = swift.split("static let spendHelp =", 1)[1].split("static let", 1)[0]
     for said in ("Sleep runs only", "about one read over at most"):
         assert said in words, said

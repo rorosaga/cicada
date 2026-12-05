@@ -16,6 +16,7 @@ import pytest
 
 from api.services import (bank_index, claims, graph_builder, history_index, hub_builder, markdown_parser, media_kinds,
                           quiet_pages, saved_posts)
+from api.tests._app_source import app_source
 
 X = "https://x.com/alex_example/status/1234567890123"
 SAVE = "ep_2026-11-20_001"
@@ -160,7 +161,7 @@ def test_a_saved_another_way_page_wears_its_sites_mark(site):
     page = {"name": "x", "type": "media", "media": {"kind": "list"},
             "list": {"stream": f"{site}.another-way", "site": site, "source": ""}}
     mark = media_kinds.origin_of(page)
-    app_marks = (Path(__file__).resolve().parents[2] / "app/CicadaApp/Sources/CicadaApp/Views/Capture/OriginIconography.swift").read_text()
+    app_marks = app_source("Views/Capture/OriginIconography.swift").read_text()
     assert mark and f'"{mark}"' in app_marks
 
 

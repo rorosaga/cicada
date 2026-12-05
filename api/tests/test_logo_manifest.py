@@ -13,9 +13,10 @@ attribution row whose licence no longer matches the manifest all fail here.
 import hashlib
 import json
 from pathlib import Path
+from api.tests._app_source import app_source
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_LOGOS = _REPO_ROOT / "app/CicadaApp/Sources/CicadaApp/Resources/logos"
+_LOGOS = app_source("Resources/logos")
 _MANIFEST = _LOGOS / "logos.manifest.json"
 _ATTRIBUTION = _LOGOS / "LOGOS.md"
 
