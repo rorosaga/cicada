@@ -183,6 +183,11 @@ def connected_sites() -> dict[str, tuple[str, ...]]:
     signed-in session, and for a site they said never to explore, a private workspace or a vendor's own host (`reading_hosts.classify`)."""
     if not signed_in_switch() or not reading_settings.agent_enabled() or not reading_settings.explore_signed_in():
         return {}
+    # G92 (owner 2026-12-05): *Let agents use your browser* off stops Cicada's own agent's signed-in reads too.
+    from api.services import agent_harness
+
+    if not agent_harness.browser_allowed():
+        return {}
     keys = set(reading_settings.allowed_sites())
     keys |= {k.split("-")[0] for k in reading_settings.saved_lists()}
     if reading_settings.youtube_lists():

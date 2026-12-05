@@ -99,7 +99,7 @@ struct LiveMacPermissionAsker: MacPermissionAsker {
         case .notifications:
             guard ReminderAvailability.current else { return }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-        case .chrome, .notes:
+        case .chrome, .notes, .systemEvents:
             guard case .automation(let bundleId) = permission.way,
                   let launch = await Self.launchQuietly(bundleId) else { return }
             _ = await Task.detached(priority: .userInitiated) {

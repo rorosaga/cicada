@@ -249,7 +249,7 @@ struct OnboardingView: View {
     private func pageContent(width: CGFloat, snapshots s: [SetupRowSnapshot]) -> some View {
         switch page {
         case .intelligence: IntelligenceStep()
-        case .agents: AgentsStep(live: live)
+        case .agents: AgentsStep(live: live, rerun: mode == .rerun)
         case .sources:
             // D2 (owner 2026-12-03): Your Mac — what Cicada may read, then what macOS asks for, on one page.
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {

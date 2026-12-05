@@ -29,6 +29,7 @@ extension Copy {
             case .accessibility: "Accessibility"
             case .screenRecording: "Screen Recording"
             case .localNetwork: Copy.LocalNetwork.name
+            case .systemEvents: "Automation"
             }
         }
 
@@ -45,6 +46,7 @@ extension Copy {
             case .accessibility: "Window titles in traces"
             case .screenRecording: "Screenshots in traces"
             case .localNetwork: Copy.LocalNetwork.unlocks
+            case .systemEvents: Copy.AgentHarness.automationLine
             }
         }
 

@@ -198,7 +198,19 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   `agent_catalog` note says only what its vendor's current docs allow (Instinct: its Messages chats, no connect path). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
   automatically* for a harness with hooks. *Add an agent token* (DR-75) makes a G213 token and shows its paragraph once;
-  active tokens list with Revoke; *Browser for agents* (G250, ROR-162; `AgentBrowserCard`) sits above the command-line
+  active tokens list with Revoke; *What agents may do* (G92, ruling 99; `AgentHarnessChoices`, the same view as onboarding's
+  Agents step) holds *Let agents use your computer* and *Let agents use your browser*, each a switch off until the person
+  turns it on (`GET/PUT /agents/harness`). On, a choice unfolds only its own steps: the computer's Accessibility, Screen
+  Recording and Automation (System Events) rows (`PermissionList`, live, asked only on a row's click, each line saying what
+  agents can do), the browser's profile (*Separate profile*, the default, or *Your own profile*: the agent browser's
+  `for_agents` switch) and, for the own profile, *Remote debugging in Chrome* (live by whether Chrome's `DevToolsActivePort`
+  exists, never read; *Open in Chrome* opens `chrome://inspect/#remote-debugging`). Off asks once, saying what stops. Two
+  cards with the bundled GitHub mark open each harness's repository on the click and say what is installed (the Skills
+  catalog's entry, the one place for the repo and the reviewed commit). While the computer choice is on, the app keeps the
+  harness's helper started as its own child (`AgentHarnessHost`, a quiet `macos-harness doctor` every ten minutes), so the
+  grants given to Cicada are the ones agents' calls run with. Chrome's source page offers the profile again once Chrome
+  is synced (`AgentBrowserSourceOffer`). *Browser for agents* (G250, ROR-162; `AgentBrowserCard`) now sits under the
+  browser's separate profile, above the command-line
   tool: *Open* runs the launcher as the app's own child on the click (`CicadaRuntime.agentBrowserArgv`, never the
   backend; it starts the browser or brings the running one forward). A short guided flow (owner 2026-12-01): its state
   first, a dot and a word (*Running* / *Not running* / *Not set up yet*; `GET /agents/browser`, polled every 4 s while shown,

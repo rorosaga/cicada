@@ -14,7 +14,9 @@ final class MacPermissionsTests: XCTestCase {
                        "traces are off by default: their two permissions stay out of the list (ruling 38)")
         XCTAssertFalse(MacPermissionRows.visible(tracesOn: false, chromeInstalled: false).contains(.chrome))
         XCTAssertEqual(MacPermissionRows.visible(tracesOn: true, chromeInstalled: true),
-                       MacPermission.allCases.filter { $0 != .localNetwork })
+                       MacPermission.allCases.filter { $0 != .localNetwork && $0 != .systemEvents })
+        XCTAssertFalse(MacPermissionRows.visible(tracesOn: true, chromeInstalled: true).contains(.systemEvents),
+                       "Automation for agents is asked only by Let agents use your computer (G92)")
         XCTAssertFalse(MacPermissionRows.visible(tracesOn: true, chromeInstalled: true).contains(.localNetwork),
                        "Local Network is asked only at the person's first share or add-device click (G132, owner D4)")
     }
@@ -26,7 +28,7 @@ final class MacPermissionsTests: XCTestCase {
         XCTAssertEqual(MacPermissionRows.action(.accessibility, state: .notYet), .drag(.accessibility))
         XCTAssertEqual(MacPermissionRows.action(.screenRecording, state: .notYet), .drag(.screenRecording))
         for permission in [MacPermission.contacts, .calendars, .reminders, .notifications, .chrome, .notes,
-                           .localNetwork] {
+                           .localNetwork, .systemEvents] {
             XCTAssertEqual(MacPermissionRows.action(permission, state: .notYet), .ask, "\(permission): macOS's prompt")
             XCTAssertEqual(MacPermissionRows.action(permission, state: .denied), .openSettings,
                            "\(permission): refused once, macOS never asks again — the exact list instead")
@@ -57,6 +59,7 @@ final class MacPermissionsTests: XCTestCase {
             .accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
             .screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
             .localNetwork: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork",
+            .systemEvents: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
         ]
         for permission in MacPermission.allCases {
             XCTAssertEqual(permission.settingsURL(bundleId: "com.example.app").absoluteString, expected[permission])
