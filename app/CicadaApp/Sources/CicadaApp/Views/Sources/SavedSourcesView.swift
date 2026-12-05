@@ -70,11 +70,11 @@ struct SavedSourcesBrowser<Kinds: View>: View {
             HStack(alignment: .center, spacing: CicadaTheme.spacingLG) {
                 kinds
                 Spacer(minLength: CicadaTheme.spacingSM)
-                CicadaSearchField(text: query, prompt: Copy.Saved.findPrompt)
+                CicadaSearchField(text: query, prompt: Copy.Saved.findPromptPicture, onPicture: { model.find(picture: $0) })
                     .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
             }
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                CicadaSearchField(text: query, prompt: Copy.Saved.findPrompt)
+                CicadaSearchField(text: query, prompt: Copy.Saved.findPromptPicture, onPicture: { model.find(picture: $0) })
                 kinds
             }
         }
@@ -107,6 +107,8 @@ struct SavedSourcesBrowser<Kinds: View>: View {
         Instant.run {
             if model.selected != nil {
                 model.selected = nil
+            } else if model.pictureFind != .none {
+                model.clearPictureFind()
             } else if !model.filter.query.isEmpty {
                 model.filter.query = ""
             } else if model.filter.source != nil {
@@ -209,6 +211,10 @@ struct SavedGridColumn: View {
         ScrollView {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
                 header(page: page, source: source)
+                if model.pictureFind != .none {
+                    SavedPictureResults(find: model.pictureFind, open: { id in Instant.run { model.selected = id } },
+                                        clear: { model.clearPictureFind() })
+                }
                 if let page, model.filter.source != nil, !page.chips(sourceCount: source?.count).isEmpty {
                     chips(page, sourceCount: source?.count)
                 }
@@ -218,6 +224,7 @@ struct SavedGridColumn: View {
             .padding(.bottom, CicadaTheme.spacingXL)
         }
         .opacity(model.isStale ? 0.6 : 1)
+        .pictureInput { model.find(picture: $0) }
     }
 
     private func header(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
@@ -424,5 +431,50 @@ struct SavedOrderMenu: View {
         .help(Copy.Saved.orderHelp)
         .accessibilityLabel(Copy.Saved.orderLabel)
         .accessibilityValue(model.filter.order.title)
+    }
+}
+
+
+/// G260 S8 — what a dropped or pasted picture found, above the grid: the saves that look like it, as the Look-alikes
+/// row draws them, with one way back. Applies DR-9 (tiles' resting ring), DR-5 (no accent), DR-38 (said once, in the
+/// title), DR-50 (an empty answer in words).
+struct SavedPictureResults: View {
+    let find: PictureFind
+    let open: (String) -> Void
+    let clear: () -> Void
+
+    private let columns = [GridItem(.adaptive(minimum: CicadaTheme.scaled(96), maximum: CicadaTheme.scaled(130)),
+                                    spacing: CicadaTheme.spacingSM, alignment: .top)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                Text(Copy.SavedPicture.title)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                TextButton(title: Copy.SavedPicture.clear, help: Copy.SavedPicture.clearHelp, inline: true, action: clear)
+            }
+            switch find {
+            case .none: EmptyView()
+            case .searching: note(Copy.SavedPicture.searching)
+            case .needsModel: note(Copy.SavedPicture.needsModel)
+            case .failed: note(Copy.SavedPicture.failed)
+            case .found(let items):
+                if items.isEmpty {
+                    note(Copy.SavedPicture.nothing)
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                        ForEach(items) { item in LookAlikeTile(item: item) { open(item.id) } }
+                    }
+                }
+            }
+        }
+        .padding(.bottom, CicadaTheme.spacingSM)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
     }
 }

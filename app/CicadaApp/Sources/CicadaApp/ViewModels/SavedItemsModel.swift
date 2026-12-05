@@ -40,11 +40,50 @@ final class SavedItemsModel {
     /// The last answer drawn, for any filter: what stays on screen while another is read.
     private(set) var lastShown: SavedItemsPage?
 
+    /// G260 S8: what a picture dropped or pasted into the find found. Never kept past this session's view of it.
+    private(set) var pictureFind: PictureFind = .none
+
     @ObservationIgnored private let api: any SavedItemsAPI
+    @ObservationIgnored private let pictureAPI: any SavedPictureFindAPI
+    @ObservationIgnored private var pictureTask: Task<Void, Never>?
     @ObservationIgnored private var tags: [SavedFilter: (limit: Int, etag: String)] = [:]
     @ObservationIgnored private var epoch = 0
 
-    init(api: any SavedItemsAPI = APIClient.shared) { self.api = api }
+    init(api: any SavedItemsAPI = APIClient.shared, pictureAPI: any SavedPictureFindAPI = APIClient.shared) {
+        self.api = api
+        self.pictureAPI = pictureAPI
+    }
+
+    /// G260 S8: find the saves that look like a picture (PNG bytes). A newer picture replaces an older read.
+    func find(picture data: Data) {
+        pictureTask?.cancel()
+        selected = nil
+        pictureFind = .searching
+        let started = epoch
+        pictureTask = Task { [pictureAPI] in
+            let result: PictureFind
+            do {
+                let got = try await pictureAPI.findSaved(picture: data)
+                switch got.unavailable {
+                case "picture_model": result = .needsModel
+                case .some: result = .failed
+                case .none: result = .found(got.items)
+                }
+            } catch {
+                guard !SyncCancellation.isCancellation(error) else { return }
+                result = .failed
+            }
+            guard !Task.isCancelled, started == self.epoch else { return }
+            self.pictureFind = result
+        }
+    }
+
+    /// Back to the words' list.
+    func clearPictureFind() {
+        pictureTask?.cancel()
+        pictureTask = nil
+        pictureFind = .none
+    }
 
     /// The answer for the current filter, else the last one shown (never blank while a new filter is read).
     var shown: SavedItemsPage? { pages[filter] ?? lastShown }
@@ -70,6 +109,7 @@ final class SavedItemsModel {
         lastShown = nil
         selected = nil
         filter = SavedFilter()
+        clearPictureFind()
     }
 
     /// Read (or revalidate) the current filter's first page — as many rows as are held, so a revalidation never drops

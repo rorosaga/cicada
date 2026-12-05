@@ -1251,9 +1251,10 @@ TOOLS = [
         # G260 S3: saves that look like one save (local picture and word vectors); stdio and the command line only,
         # like the other picture reads (`catalog.NEVER_REMOTE`).
         "name": "cicada_find_saved",
-        "description": "Saves from any source that look like one save (by its picture, else its words). `like`: a saved page's id.",
-        "inputSchema": {"type": "object", "required": ["like"], "properties": {
-            "like": {"type": "string"}, "k": {"type": "integer", "minimum": 1, "maximum": 24}}},
+        "description": "Find saves from any source, by one of: `like` (a save's id), `query` (words), or a picture (`image_path`/`image_base64`).",
+        "inputSchema": {"type": "object", "properties": {
+            "like": {"type": "string"}, "query": {"type": "string"}, "image_path": {"type": "string"},
+            "image_base64": {"type": "string"}, "k": {"type": "integer", "minimum": 1, "maximum": 24}}},
     },
     {
         # Every door (piece 2b): the body runs in the home. A write: the caller is the author.
@@ -1838,7 +1839,8 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
                                        technique=arguments.get("technique"), feels=arguments.get("feels"),
                                        stance=arguments.get("stance"))
     elif name == "cicada_find_saved":
-        return mcp_tools.find_saved(_ctx(), arguments.get("like"), arguments.get("k", 8))
+        return mcp_tools.find_saved(_ctx(), arguments.get("like"), arguments.get("k", 8), arguments.get("query"),
+                                    arguments.get("image_path"), arguments.get("image_base64"))
     elif name == "cicada_add_book":
         return mcp_tools.add_book(_ctx(), arguments.get("isbn", ""), bool(arguments.get("preview", False)))
     elif name == "cicada_skills":

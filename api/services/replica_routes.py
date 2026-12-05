@@ -309,6 +309,7 @@ ROUTES: dict[str, str] = {
     "POST /sources/poll-feeds": FORWARD,
     "POST /sources/rss": FORWARD,
     "POST /sources/saved-why": FORWARD,
+    "POST /saved/find": FORWARD,   # G260 S8: a read, but the picture index is the home's (derived, never copied)
     "POST /sources/saved/tiles": FORWARD,   # G260 S1: the home keeps the previews
     "POST /saved/groups": FORWARD,   # G260 S5: his groups are files in the home's bank
     "PATCH /saved/groups/{group_id}": FORWARD,   # G260 S5: his groups are files in the home's bank

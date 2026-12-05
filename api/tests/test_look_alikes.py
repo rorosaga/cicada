@@ -202,3 +202,115 @@ def test_the_route(bank, monkeypatch):
         assert c.get("/sources/saved/red-one/like", params={"k": 99}).status_code == 422
     finally:
         config.get_settings.cache_clear()
+
+
+# --------------------------------------------------------------------------- G260 S8: search by words and by picture
+
+
+def _query(colour: str):
+    """A stand-in text encoder: every query lands where ``colour``'s saves sit."""
+    axis = np.zeros(DIM, dtype=np.float32)
+    axis[AXES[colour]] = 1.0
+    return lambda texts, is_query=False: np.stack([axis] * len(texts))
+
+
+def _picture_embedder(colour: str):
+    return (lambda blobs: np.stack([_vec(colour, 6000)] * len(blobs))), "test-model"
+
+
+def test_a_text_query_finds_saves_by_how_they_look_and_what_they_say(bank):
+    got = image_index.search_saves(bank, "anything", 8, embed_fn=_query("blue"))
+    ids = _ids(got)
+    assert {"blue-one", "blue-two"} <= set(ids)
+    assert "words-blue" in ids, "a save with no picture is found by its words"
+    assert not {"red-one", "green-one", "a-person", "red-dropped"} & set(ids)
+    assert not {"stock-a", "stock-b", "stock-c"} & set(ids), "a site's placeholder is never a hit"
+    by_id = {i["entity_id"]: i for i in got["items"]}
+    assert by_id["blue-one"]["via"] == ["picture", "words"] and by_id["words-blue"]["via"] == ["words"]
+    assert [i["score"] for i in got["items"]] == sorted((i["score"] for i in got["items"]), reverse=True)
+
+
+def test_a_text_query_that_nothing_matches_shows_nothing(bank):
+    assert image_index.search_saves(bank, "   ", 8, embed_fn=_query("blue")) == {"items": []}
+    broken = lambda texts, is_query=False: np.full((len(texts), DIM), np.nan, dtype=np.float32)  # noqa: E731
+    assert image_index.search_saves(bank, "no vector", 8, embed_fn=broken) == {"items": []}
+
+
+def test_a_text_query_with_no_text_model_here_finds_nothing_and_fetches_nothing(bank):
+    # No embed_fn and no model stamp in the index: the query is never embedded, so never a download or a network call.
+    assert image_index.search_saves(bank, "blue", 8) == {"items": []}
+
+
+def test_a_picture_finds_the_saves_that_look_like_it_across_sources(bank):
+    got = image_index.search_saves_by_picture(bank, b"png-bytes", 8, embedder=_picture_embedder("red"))
+    assert got["basis"] == "picture"
+    assert {"red-one", "red-two", "red-three"} <= set(_ids(got))
+    assert not {"blue-one", "green-one", "stock-a", "red-dropped", "a-person"} & set(_ids(got))
+    # another page of one link counts once
+    assert not {"red-one", "red-again"} <= set(_ids(got))
+
+
+def test_a_picture_with_no_encoder_or_one_that_cannot_read_it_says_why_and_writes_nothing(bank):
+    assert image_index.search_saves_by_picture(bank, b"x", 8, embedder=None) == {
+        "basis": None, "items": [], "unavailable": "picture_model"}
+    bad = (lambda blobs: np.full((len(blobs), DIM), np.nan, dtype=np.float32)), "m"
+    assert image_index.search_saves_by_picture(bank, b"x", 8, embedder=bad)["unavailable"] == "unreadable"
+    before = {p: p.stat().st_mtime_ns for p in bank.rglob("*") if p.is_file()}
+    image_index.search_saves_by_picture(bank, b"x", 8, embedder=_picture_embedder("blue"))
+    assert before == {p: p.stat().st_mtime_ns for p in bank.rglob("*") if p.is_file()}
+
+
+def test_the_search_body_names_each_save_and_says_what_matched(bank):
+    got = look_alikes.search(bank, "q", None, 3, embed_fn=_query("red"))
+    assert got["by"] == "words" and 0 < len(got["items"]) <= 3
+    assert set(got["items"][0]) == {"id", "title", "url", "site", "picture", "score", "via"}
+    got = look_alikes.search(bank, None, b"png", 3, embedder=_picture_embedder("green"))
+    assert got["by"] == "picture" and {i["id"] for i in got["items"]} >= {"green-one", "green-two"}
+    assert look_alikes.search(bank, None, b"png", 3, embedder=None)["unavailable"] == "picture_model"
+
+
+def test_the_tool_finds_by_words_or_picture_and_wants_exactly_one_ask(bank, monkeypatch):
+    import base64
+
+    from api.services import entity_picture
+
+    ctx = _ctx(bank)
+    assert mcp_tools.find_saved(ctx, None).code == "invalid_arguments"
+    assert mcp_tools.find_saved(ctx, "red-one", 8, "words").code == "invalid_arguments"
+    real = image_index.search_saves
+    monkeypatch.setattr(image_index, "search_saves", lambda mp, q, k, embed_fn=None: real(mp, q, k, embed_fn=embed_fn or _query("blue")))
+    out = mcp_tools.find_saved(ctx, None, 8, "something blue")
+    assert "those words" in out and "page `blue-one`" in out and "by picture and words" in out
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 32).decode()
+    assert entity_picture.sniff(base64.b64decode(png)) is not None
+    monkeypatch.setattr(image_index, "default_embedder", lambda: _picture_embedder("green"))
+    out = mcp_tools.find_saved(ctx, None, 8, None, None, png)
+    assert "that picture" in out and "page `green-one`" in out
+    monkeypatch.setattr(image_index, "default_embedder", lambda: None)
+    assert mcp_tools.find_saved(ctx, None, 8, None, None, png).code == "unavailable"
+    assert mcp_tools.find_saved(ctx, None, 8, None, None, base64.b64encode(b"not a picture").decode()).startswith("Can't search with it")
+
+
+def test_the_saved_find_route_takes_words_or_a_picture_by_post(bank, monkeypatch):
+    import base64
+
+    from api import config, main
+
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    config.get_settings.cache_clear()
+    real = image_index.search_saves
+    monkeypatch.setattr(image_index, "search_saves", lambda mp, q, k, embed_fn=None: real(mp, q, k, embed_fn=embed_fn or _query("red")))
+    monkeypatch.setattr(image_index, "default_embedder", lambda: _picture_embedder("blue"))
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 32).decode()
+    try:
+        c = TestClient(main.app)
+        r = c.post("/saved/find", json={"q": "red things"})
+        assert r.status_code == 200 and r.json()["by"] == "words" and {"red-two", "red-three"} <= {i["id"] for i in r.json()["items"]}
+        r = c.post("/saved/find", json={"image_base64": png, "k": 5})
+        assert r.status_code == 200 and r.json()["by"] == "picture" and "blue-one" in {i["id"] for i in r.json()["items"]}
+        assert c.post("/saved/find", json={}).status_code == 400
+        assert c.post("/saved/find", json={"q": "a", "image_base64": png}).status_code == 400
+        assert c.post("/saved/find", json={"image_base64": "!!"}).status_code == 400
+        assert c.post("/saved/find", json={"image_base64": base64.b64encode(b"text").decode()}).status_code == 400
+    finally:
+        config.get_settings.cache_clear()

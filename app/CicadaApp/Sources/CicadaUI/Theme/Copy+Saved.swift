@@ -14,6 +14,7 @@ extension Copy {
         public static let orderLabel = "Order"
         public static let orderHelp = "Order the saves"
         public static let findPrompt = "Find a save"
+        public static let findPromptPicture = "Find a save, or drop a picture"
         public static let reading = "Reading your saves…"
         public static let couldntRead = "Couldn't read your saves. They come back when Cicada is reachable."
         public static let nothingYet = "Nothing saved here yet"
@@ -36,5 +37,19 @@ extension Copy {
         public static let byPictureHelp = "Saves from any source whose picture is like this one's"
         public static let byWordsHelp = "This save has no picture yet, so these are alike in what they say"
         public static func open(_ title: String) -> String { "Open \(title)" }
+    }
+}
+
+extension Copy {
+    /// G260 S8: the Saved find by a picture.
+    public enum SavedPicture {
+        public static let title = "Looks like your picture"
+        public static let searching = "Looking through your saves…"
+        public static let nothing = "No save looks like it."
+        public static let needsModel = "Searching by picture needs the picture model. Add it in Settings, then drop the picture again."
+        public static let failed = "Couldn't read that picture."
+        public static let clear = "Back to all saves"
+        public static let clearHelp = "Clear the picture and show your saves again"
+        public static let drop = "Drop to find saves that look like it"
     }
 }

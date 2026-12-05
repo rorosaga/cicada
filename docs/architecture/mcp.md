@@ -573,12 +573,18 @@ write. Stdio and the command line only (`catalog.NEVER_REMOTE`); the CLI spellin
 The primer names it in one clause of item 4 (contract 16).
 **`cicada_backlog`**, **`cicada_add_backlog_item`** and **`cicada_add_backlog_note`** (G150) read and file a
 project's backlog — see Backlogs.
-**`cicada_find_saved`** (G260 S3, 2026-12-05): saves from every source that look like one save, `like` (a saved
-page's id) and `k` (default 8, at most 24): by its picture, else by its words, best first, each with its site, page id
-and score; the same body as the app's `GET /sources/saved/{id}/like` (`look_alikes.find`, `storage.md` "Look-alikes").
-`not_found` for an id that is no live save, `invalid_arguments` with no `like`. Stdio, the device door and the CLI map
-(`saved like`, not a command yet); never remote (`catalog.NEVER_REMOTE`: it reads the person's pictures, the design
-tools' reason). A later picture-as-query search (S8) takes the same tool, not a new one.
+**`cicada_find_saved`** (G260 S3, S8, 2026-12-05): finds saves from every source, best first, each with its site, page id,
+score and (a words or picture find) what matched. Exactly one ask: `like` (a saved page's id: the saves that look like
+it, by its picture else its words; `look_alikes.find`), `query` (words: matched against what the saves look like, the
+text vector against every save's picture vector, and against what they say, `image_index.search_saves`), or a picture,
+`image_path` (an absolute PNG or JPEG the agent itself saved, stdio only) or `image_base64` (`image_index.
+search_saves_by_picture`: embedded in the picture child, never kept); `k` default 8, at most 24. The same bodies as the
+app's `GET /sources/saved/{id}/like` and `POST /saved/find` (`look_alikes.find` / `look_alikes.search`, `storage.md`
+"Look-alikes"). `not_found` for a `like` that is no live save, `invalid_arguments` with none or several asks,
+`unavailable` for a picture when the picture encoder is not installed (never fetched here: the model is the person's
+own click), `refused` for a picture that cannot be read. Local and read-only: the vectors never leave the Mac and the
+query is never kept or logged. Stdio, the device door and the CLI map (`saved like`, not a command yet); never remote
+(`catalog.NEVER_REMOTE`: it reads the person's pictures, the design tools' reason).
 
 **`cicada_save_design`** and **`cicada_design_search`** (design taste, 2026-10-14; `design_refs`, `design_index`).
 Save: when the person says they like how a site or screen looks, the agent sends the screenshot it took — `image_path`

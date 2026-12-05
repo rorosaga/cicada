@@ -8499,20 +8499,27 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
     return f"{head}\n{detail}"
 
 
-def find_saved(ctx: ToolContext, like=None, k=8) -> str:
-    """`cicada_find_saved` (G260 S3): the saves that look like one save, from every source, by its picture (else its
-    words), best first: the body the app's Look-alikes row reads too (`look_alikes.find`). Local and read-only."""
+def find_saved(ctx: ToolContext, like=None, k=8, query=None, image_path=None, image_base64=None) -> str:
+    """`cicada_find_saved` (G260 S3, S8): saves from every source, best first, by one of three asks: `like` (the saves
+    that look like one save, by its picture else its words), `query` (words: matched against what the saves look like
+    and what they say), or a picture (`image_path` / `image_base64`: the saves that look like it). The body the app's
+    Look-alikes row and Saved find read too (`look_alikes.find` / `look_alikes.search`). Local and read-only; the
+    query and the picture are never kept."""
     from api.services import look_alikes
 
     like = str(like or "").strip()
-    if not like:
-        return Reply("Give `like`: a saved page's id (a `media` page, as recall or a saved line names it).",
-                     code="invalid_arguments")
+    query = str(query or "").strip()
+    given = [bool(like), bool(query), bool(image_path or image_base64)]
+    if sum(given) != 1:
+        return Reply("Give one of `like` (a saved page's id), `query` (words) or a picture (`image_path` or "
+                     "`image_base64`).", code="invalid_arguments")
     try:
         k = max(1, min(int(k or look_alikes.K_DEFAULT), 24))
     except (TypeError, ValueError):
         k = look_alikes.K_DEFAULT
     memory_path = ctx.memory_path()
+    if not like:
+        return _find_saved_search(ctx, memory_path, query, image_path, image_base64, k)
     try:
         got = look_alikes.find(memory_path, like, k)
     except look_alikes.NotASave:
@@ -8527,6 +8534,31 @@ def find_saved(ctx: ToolContext, like=None, k=8) -> str:
              + f" · page `{item['id']}` · {item['score']:.2f}" for item in got["items"]]
     return Reply(f"Saves like `{like}`, by {by}, best first (score: how far above its usual likeness):\n"
                  + "\n".join(lines), data=got)
+
+
+def _find_saved_search(ctx: ToolContext, memory_path: Path, query: str, image_path, image_base64, k: int) -> str:
+    from api.services import look_alikes
+
+    image = None
+    if not query:
+        got = _design_image(ctx, memory_path, image_path, image_base64)
+        if isinstance(got, str):
+            return got.replace("Not saved", "Can't search with it")
+        image = got
+    found = look_alikes.search(memory_path, query, image, k)
+    if found.get("unavailable") == "picture_model":
+        return Reply("Can't search by a picture here: the picture model isn't on this Mac yet (the person adds it in "
+                     "Cicada's settings).", code="unavailable", data=found)
+    if found.get("unavailable"):
+        return Reply("Can't search with it: that picture couldn't be read.", code="refused", data=found)
+    what = "that picture" if image is not None else "those words"
+    if not found["items"]:
+        return Reply(f"No save is much like {what}.", data=found)
+    lines = [f"- {item['title'][:RECALL_HOP_CHARS]}" + (f" · {item['site']}" if item.get("site") else "")
+             + f" · page `{item['id']}` · {item['score']:.2f}"
+             + (f" · by {' and '.join(item['via'])}" if item.get("via") else "") for item in found["items"]]
+    return Reply(f"Saves that match {what}, best first (score: how far above the usual match):\n" + "\n".join(lines),
+                 data=found)
 
 
 def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8, *, technique=None,

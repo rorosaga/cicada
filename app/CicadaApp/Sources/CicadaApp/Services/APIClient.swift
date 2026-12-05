@@ -5228,6 +5228,11 @@ actor APIClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// G260 S8: `POST /saved/find` (a POST, so a picture or a find never lands in a URL).
+    func postSavedFind(_ json: Data) async throws -> SavedFound {
+        try await postData("/saved/find", json: json)
+    }
+
     private func putData<T: Decodable>(_ path: String, json: Data) async throws -> T {
         var request = makeRequest(path, method: "PUT")
         request.httpBody = json

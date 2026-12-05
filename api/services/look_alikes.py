@@ -37,6 +37,45 @@ def _picture(memory_path: Path, entity_id: str, fm: dict, thumb: str | None) -> 
     return thumb or media_preview.served_path(memory_path, entity_id, fm)
 
 
+def _named(memory_path: Path, hit: dict) -> dict | None:
+    eid = hit["entity_id"]
+    fm = image_index.save_page(memory_path, eid)
+    if fm is None:
+        return None
+    url = image_index.url_of(fm)
+    return {"id": eid, "title": str(fm.get("name") or eid), "url": url or None, "site": site_of(url) or None,
+            "picture": _picture(memory_path, eid, fm, hit.get("thumb")), "score": hit["score"]}
+
+
+def search(memory_path, query: str | None = None, image: bytes | None = None, k: int = K_DEFAULT, *,
+           embed_fn=None, embedder="default") -> dict:
+    """G260 S8 — find saves from every source by words or by a picture. One body for both doors (the app's Saved find
+    through ``POST /saved/find``, an agent through ``cicada_find_saved(query=… | image_…=…)``).
+
+    ``{"by": "words" | "picture", "items": [{"id", "title", "url", "site", "picture", "score", "via"}], "unavailable"?}``,
+    best first, at most ``k``. ``via`` says what matched: ``picture`` (what it looks like), ``words`` (what it says).
+    With a picture it is looked up by that picture alone; the query text and the picture's bytes are never kept or
+    logged, and nothing here fetches a model (``unavailable: "picture_model"`` says the encoder is not on this Mac)."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or K_DEFAULT), image_index.NEIGHBOURS_MAX))
+    if image is not None:
+        got = image_index.search_saves_by_picture(memory_path, image, k, embedder=embedder)
+        by = "picture"
+    else:
+        got = image_index.search_saves(memory_path, query or "", k, embed_fn=embed_fn)
+        by = "words"
+    items = []
+    for hit in got["items"]:
+        item = _named(memory_path, hit)
+        if item is not None:
+            item["via"] = hit.get("via", [])
+            items.append(item)
+    out = {"by": by, "items": items}
+    if got.get("unavailable"):
+        out["unavailable"] = got["unavailable"]
+    return out
+
+
 def find(memory_path, entity_id: str, k: int = K_DEFAULT) -> dict:
     """``{"of", "basis" ("picture" | "words" | None), "items": [{"id", "title", "url", "site", "picture", "score"}]}``,
     best first, at most ``k`` (1 to ``image_index.NEIGHBOURS_MAX``). ``basis`` None: the save has neither a picture
@@ -46,15 +85,6 @@ def find(memory_path, entity_id: str, k: int = K_DEFAULT) -> dict:
     if not entity_id or "/" in entity_id or entity_id.startswith(".") or image_index.save_page(memory_path, entity_id) is None:
         raise NotASave(entity_id)
     got = image_index.neighbours(memory_path, entity_id, k)
-    items = []
-    for hit in got["items"]:
-        eid = hit["entity_id"]
-        fm = image_index.save_page(memory_path, eid)
-        if fm is None:
-            continue
-        url = image_index.url_of(fm)
-        item = {"id": eid, "title": str(fm.get("name") or eid), "url": url or None, "site": site_of(url) or None,
-                "picture": _picture(memory_path, eid, fm, hit.get("thumb")), "score": hit["score"]}
-        items.append(item)
+    items = [item for hit in got["items"] if (item := _named(memory_path, hit)) is not None]
     return {"of": entity_id, "basis": got["basis"], "items": items}
 

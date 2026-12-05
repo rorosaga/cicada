@@ -2760,6 +2760,22 @@ of pictures alike by eye; one call 20–130 ms warm, 0.6–2 s the first time. `
 doors (`api.md`, `mcp.md`). Same-ingredient look-alikes (looks sharing a technique, `design_refs`) would be a second
 list in that body, not a second route.
 
+**Search the saves by words or a picture (G260 S8, 2026-12-05).** The same tables, one more way in. A **text query**
+(`image_index.search_saves`) is embedded with the text model already on this Mac (EmbeddingGemma 2, the model the
+picture vectors share a space with; never fetched, never the picture encoder) and scored twice: against every save's
+**picture** vector (text to picture, leave-one-out lift over the saves' own mean, shown at `QUERY_PICTURE_LIFT_MIN`
+0.10) and against every save's page **words** (`WORDS_LIFT_MIN` 0.14); a save found both ways keeps its better
+score and says `via` both. A **picture** (`search_saves_by_picture`) is embedded in the picture child with the encoder
+the person installed (none installed: `unavailable: "picture_model"`, nothing fetched), scored picture to picture at
+`NEIGHBOUR_LIFT_MIN`, one row per picture; unlike a look-alike the same save's own picture is a hit (dropping a save's
+screenshot finds the save). A site's placeholder is never a hit; a dropped or gone save never shows. Nothing is written:
+the query, the picture's bytes and its vector live for the call (the text query vector sits in recall's cached query
+vectors for a minute, keyed by a hash). Measured on a copy of a real bank (counts only; 3,851 saves' pictures and 5,484
+saves' words): the best picture lift for a topic that is saved is 0.13–0.25 and the twelfth 0.09–0.13, for a query
+nothing was saved about 0.06–0.10 (so 0.10 shows nothing for it); a words lift at 0.14 keeps a few real hits and not the
+title-shaped noise a gibberish query matches at 0.10; a text find 45–100 ms warm (3 s the first, loading the text
+model); a picture find about 2 s (the encoder). `look_alikes.search` names the hits for both doors (`api.md`, `mcp.md`).
+
 **When it embeds — never on a search and never by Sleep.** `image_index.start_refresh` runs one refresh per bank at
 a time (a trigger during a run runs it once more), only where the person's click installed the image encoder, never
 while Sleep runs (it gives way between steps of 16, `RefreshStopped`, keeping what it wrote). Triggers: 30 s after the

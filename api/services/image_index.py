@@ -1038,6 +1038,186 @@ def neighbours(memory_path, entity_id: str, k: int = 8) -> dict:
     return {"basis": basis, "items": items}
 
 
+# --------------------------------------------------------------------------- search the saves (G260 S8)
+
+
+#: A hit's leave-one-out lift over the saves' own mean cosine, by what the query is matched to. Measured on a copy of a
+#: real bank (5 Dec, counts only; 3,851 saves' pictures, 5,484 saves' words, EmbeddingGemma 2): for a topic that
+#: is saved the best picture lifts 0.13–0.25 and the twelfth 0.09–0.13; for a query nothing was saved about (a
+#: sentence, a number, gibberish) the best lifts 0.06–0.10, so 0.10 shows nothing for them. Words run higher (a page's
+#: title is closer to a query than its picture): 0.14 keeps the few real hits and not the title-shaped noise gibberish matches.
+QUERY_PICTURE_LIFT_MIN = 0.10
+WORDS_LIFT_MIN = 0.14
+
+
+def _query_vector(model: str | None, dim, query: str, embed_fn=None) -> np.ndarray | None:
+    """The unit vector of ``query`` in ``model``'s text space, or None when this Mac has no such text model. Never
+    fetches a model, never the network, never the query in a log (the class of an error only)."""
+    try:
+        from api.services.vector_index import _cached_query_vector, _named
+
+        if embed_fn is not None:
+            qvec = np.asarray(embed_fn([query], is_query=True), dtype=np.float32)[0]
+        elif _named(model):
+            from api.services.providers import resolve_embed_fn_for_model
+
+            fn, _m = resolve_embed_fn_for_model(model)
+            qvec = _cached_query_vector(model, dim, query,
+                                        lambda: np.asarray(fn([query], is_query=True), dtype=np.float32)[0])
+        else:
+            return None
+        qvec = np.asarray(qvec, dtype=np.float32).reshape(-1)
+    except Exception as exc:  # noqa: BLE001 — the class only (K9)
+        logger.debug(f"image_index: the query didn't embed ({type(exc).__name__})")
+        return None
+    if not np.all(np.isfinite(qvec)):
+        return None
+    return qvec / max(float(np.linalg.norm(qvec)), 1e-12)
+
+
+def _save_rows(space: _Space | None, saves: set[str] | None) -> np.ndarray:
+    """The rows of ``space`` that are saves with a real look (or real words): not a site's placeholder, and (when the
+    saves' ids are known) a media page."""
+    if space is None:
+        return np.zeros(0, dtype=int)
+    return np.array([i for i, (e, h) in enumerate(zip(space.ids, space.hashes))
+                     if h not in space.placeholder and (saves is None or e in saves)], dtype=int)
+
+
+def _lifted(space: _Space, rows: np.ndarray, q: np.ndarray, lift_min: float, *, lone_min: float | None) -> list[tuple[int, float]]:
+    """``[(row, lift)]`` best first for the rows whose cosine to ``q`` lifts over the mean of the others."""
+    if rows.size == 0 or q.size != space.x.shape[1]:
+        return []
+    x = space.x[rows]
+    cos = x @ q
+    mean = float(q @ x.mean(axis=0))
+    out = []
+    for j in np.argsort(-cos, kind="stable"):
+        score = clears(float(cos[j]), mean, int(rows.size), lift_min=lift_min, lone_min=lone_min)
+        if score is None:
+            break
+        out.append((int(rows[int(j)]), float(score)))
+    return out
+
+
+def _collect(memory_path: Path, hits: dict[str, dict], k: int) -> list[dict]:
+    """Best first, at most ``k``: each a live save, one per link and one per picture."""
+    items, urls_seen = [], set()
+    for eid, hit in sorted(hits.items(), key=lambda kv: (-kv[1]["score"], kv[0])):
+        fm = save_page(memory_path, eid)
+        if fm is None:
+            continue
+        url = url_of(fm)
+        if url and url in urls_seen:
+            continue
+        urls_seen.add(url)
+        item = {"entity_id": eid, "score": round(hit["score"], 4), "via": sorted(hit["via"])}
+        if hit.get("thumb"):
+            item["thumb"] = hit["thumb"]
+        items.append(item)
+        if len(items) >= k:
+            break
+    return items
+
+
+def search_saves(memory_path, query: str, k: int = 8, *, embed_fn=None) -> dict:
+    """The saves a text ``query`` finds by what they look like and by what they say, best first: ``{"items":
+    [{"entity_id", "score", "via": ["picture" | "words"], "thumb"?}]}``.
+
+    By **picture**: the query's text vector against every save's picture vector (EmbeddingGemma 2's shared text and
+    image space, the vectors look-alikes use), leave-one-out lift over the saves' own mean, shown at :data:`LIFT_MIN`.
+    By **words**: the query against every save's page words, at :data:`WORDS_LIFT_MIN`. A save found both ways keeps its
+    better score and says both. A site's placeholder is never a hit. Local and read-only: the text model is the one
+    already on this Mac (nothing is fetched or embedded into the index), the query is never kept or logged."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    query = (query or "").strip()
+    if not query or not _db(memory_path).exists():
+        return {"items": []}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"items": []}
+    hits: dict[str, dict] = {}
+    try:
+        stamps = _stamps(conn)
+        pictures = _space(conn, memory_path, KIND)
+        words = _space(conn, memory_path, "entities")
+        saves = set(words.ids) if words is not None else None
+        pic_model = stamps.get(f"model:{_serving(conn, stamps)}")
+        qpic = _query_vector(pic_model, stamps.get(f"dim:{_serving(conn, stamps)}"), query, embed_fn) if pictures else None
+        if qpic is not None and pictures is not None:
+            lone = LONE_PICTURE_COSINE_MIN if calibrated(pic_model) else None
+            for row, score in _lifted(pictures, _save_rows(pictures, saves), qpic, QUERY_PICTURE_LIFT_MIN, lone_min=lone):
+                hits.setdefault(pictures.ids[row], {"score": score, "via": set(), "thumb": pictures.thumbs[row]})["via"].add("picture")
+        if words is not None:
+            w_model = stamps.get("model:entities")
+            qw = qpic if (qpic is not None and w_model == pic_model) else _query_vector(
+                w_model, stamps.get("dim:entities"), query, embed_fn)
+            if qw is not None:
+                for row, score in _lifted(words, _save_rows(words, saves), qw, WORDS_LIFT_MIN, lone_min=None):
+                    hit = hits.setdefault(words.ids[row], {"score": score, "via": set(), "thumb": ""})
+                    hit["score"] = max(hit["score"], score)
+                    hit["via"].add("words")
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: saves search failed ({type(exc).__name__})")
+        return {"items": []}
+    finally:
+        conn.close()
+    return {"items": _collect(memory_path, hits, k)}
+
+
+def search_saves_by_picture(memory_path, data: bytes, k: int = 8, *, embedder="default") -> dict:
+    """The saves that look like a picture the person handed over (dropped, pasted, or sent by an agent), best first:
+    ``{"basis": "picture" | None, "items": [...], "unavailable"?: "picture_model" | "unreadable"}``. The picture is embedded in the
+    picture child with the encoder already on this Mac and scored like a look-alike (lift at
+    :data:`NEIGHBOUR_LIFT_MIN`); a site's placeholder is never a hit. The bytes and their vector live for this call only:
+    nothing is written, fetched or logged but an exception's class. No encoder installed answers
+    ``unavailable: "picture_model"``: the model is fetched only on the person's own click, never here."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    if embedder == "default":
+        embedder = default_embedder()
+    if embedder is None:
+        return {"basis": None, "items": [], "unavailable": "picture_model"}
+    if not _db(memory_path).exists():
+        return {"basis": None, "items": []}
+    try:
+        fn, _model = embedder
+        row = np.asarray(fn([bytes(data)]), dtype=np.float32).reshape(-1)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: the picture didn't embed ({type(exc).__name__})")
+        return {"basis": None, "items": [], "unavailable": "unreadable"}
+    if row.size < 2 or not np.all(np.isfinite(row)):
+        return {"basis": None, "items": [], "unavailable": "unreadable"}
+    q = row / max(float(np.linalg.norm(row)), 1e-12)
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    hits: dict[str, dict] = {}
+    try:
+        pictures = _space(conn, memory_path, KIND)
+        words = _space(conn, memory_path, "entities")
+        saves = set(words.ids) if words is not None else None
+        if pictures is None:
+            return {"basis": None, "items": []}
+        seen: set[str] = set()
+        for r, score in _lifted(pictures, _save_rows(pictures, saves), q, NEIGHBOUR_LIFT_MIN, lone_min=None):
+            if pictures.hashes[r] in seen:
+                continue
+            seen.add(pictures.hashes[r])
+            hits[pictures.ids[r]] = {"score": score, "via": {"picture"}, "thumb": pictures.thumbs[r]}
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: picture search failed ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    finally:
+        conn.close()
+    return {"basis": "picture", "items": _collect(memory_path, hits, k)}
+
+
 def calibrated(model: str | None) -> bool:
     """Whether the lone-item cosine floors were measured on ``model``: EmbeddingGemma 2 at its full 768 width only — a
     cut-down width (``:256``) puts cosines on another scale (review of #529)."""

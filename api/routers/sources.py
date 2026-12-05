@@ -2175,7 +2175,7 @@ async def list_saved_items(
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
                                   order=order or "newest", q=q or None, group=group or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
-    look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order) if flt.order == "look" else ""
+    look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
@@ -2358,6 +2358,44 @@ async def get_saved_video_still(media_entity_id: str, request: Request, settings
             raise HTTPException(404, "no picture for this video")
         path = await media_preview.ensure_video_still(memory_path, video_id)
     return _serve_still(request, path)
+
+
+class SavedFindRequest(BaseModel):
+    """G260 S8 — the Saved find by a picture: ``image_base64`` (a PNG or JPEG the person dropped or pasted, ≤ 4 MB), or
+    ``q`` (words). A POST, so neither lands in a URL or an access log."""
+    q: str | None = Field(None, max_length=channel_items.Q_MAX)
+    image_base64: str | None = None
+    k: int = Field(24, ge=1, le=24)
+
+
+@router.post("/saved/find")
+async def find_saved(body: SavedFindRequest, settings: Settings = Depends(get_settings)):
+    """G260 S8 (owner 2026-12-05: search saves by words or by a picture): the saves, from every source, that match words
+    (what they look like and what they say) or a picture (what looks like it), best first, at most `k`, the body
+    `cicada_find_saved` returns (`look_alikes.search`). Local and read-only: the vectors never leave the Mac, the picture
+    is embedded in the picture child and never kept, nothing is fetched (`unavailable: "picture_model"` when the
+    encoder is not installed), the query is never logged. 400: neither or both, a picture that is not base64, a PNG
+    or JPEG, or is over 4 MB."""
+    import base64
+    import binascii
+
+    from api.services import entity_picture, look_alikes
+
+    words = (body.q or "").strip()
+    if bool(words) == bool(body.image_base64):
+        raise HTTPException(400, "send words (q) or a picture (image_base64), not both or neither")
+    image = None
+    if body.image_base64:
+        raw = body.image_base64.split(",", 1)[1] if body.image_base64.startswith("data:") and "," in body.image_base64 else body.image_base64
+        if len(raw) > (4 * 1024 * 1024 * 4) // 3 + 8:
+            raise HTTPException(400, "that picture is over 4 MB")
+        try:
+            image = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(400, "image_base64 is not base64") from None
+        if entity_picture.sniff(image) is None:
+            raise HTTPException(400, "that picture is not a PNG or JPEG")
+    return await run_in_threadpool(look_alikes.search, settings.memory_path, words, image, body.k)
 
 
 @router.get("/sources/saved/{media_entity_id}/like")
