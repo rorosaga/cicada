@@ -111,7 +111,9 @@ def test_the_inbox_etag_recipe_is_unchanged():
     # G251: a chat question's short words, its service and its details are served at read.
     assert 'f"|{chat_follow.SHAPE}"' in src
     # G260 S6: the card for Sleep's suggested groups lives outside the bank; its stamp rides the recipe.
-    assert 'f"|{group_suggest.stamp(settings.memory_path)}")' in src
+    assert 'f"|{group_suggest.stamp(settings.memory_path)}"' in src
+    # G260 S7: so does the stamp of Sleep's one new-group question.
+    assert 'f"|{group_sort.stamp(settings.memory_path)}")' in src
 
 
 def test_reading_checkability_writes_nothing_fetches_nothing_and_calls_no_model(memory, monkeypatch):

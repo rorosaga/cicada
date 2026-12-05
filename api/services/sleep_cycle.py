@@ -2079,6 +2079,35 @@ async def _group_suggest_safely(memory_path: Path, settings: Settings, *, user_t
                     + (f" ({report.reason})" if report.reason else ""))
 
 
+async def _group_sort_safely(memory_path: Path, settings: Settings, *, user_triggered: bool, no_model: bool) -> None:
+    """G260 S7: Sleep sorts his saves into the groups he accepted (`group_sort`). The local vote (picture and words
+    vectors, no model) runs on every exit; the engine's word vote only with an engine the person's setup allows and
+    ``no_model`` false (a plan limit pauses it). Placements go through `saved_groups.sort_saves`, one action a night, his
+    own moves never touched; at most one new-group question. Counts and enums only in the log. Never raises."""
+    from api.services import agent_engine, group_sort, web_lookup
+
+    cycle_id = _state.cycle_id
+    drain = _state.drain
+    batch_id = f"{cycle_id}-sort" if (cycle_id and drain is not None) else cycle_id
+    report = group_sort.Report()
+    try:
+        if drain is not None and batch_id:
+            sleep_drain.register_batch(batch_id, drain)
+        with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
+            await group_sort.run_tail(memory_path, settings, user_triggered=user_triggered, no_model=no_model,
+                                      report=report)
+    except Exception as exc:
+        logger.warning(f"Group sort failed: {type(exc).__name__}")
+        return
+    finally:
+        if drain is not None and batch_id:
+            sleep_drain.unregister_batch(batch_id)
+    if report.reason not in ("no_groups", "demo") or report.candidates:
+        logger.info(f"Group sort: {report.candidates} to sort, {report.engine_read} read by the engine in {report.batches} "
+                    f"batches, {report.held_back} held back, placed {dict(report.placed)}, skipped {dict(report.skipped)}"
+                    + (", one question" if report.question else "") + (f" ({report.reason})" if report.reason else ""))
+
+
 async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: list[dict], *, run_policy: bool,
                              engine: str | None, corrected: dict[str, str] | None = None) -> None:
     """Ruling 29 — Sleep tends the inbox (`inbox_tend`): what this batch's conversations answered in the person's own
@@ -2323,6 +2352,9 @@ async def _run_engine_independent_tail(
             await _look_read_safely(memory_path, settings, user_triggered=user_triggered)
             # G260 S6: groups for his saves suggested in his words; a suggestion, never a write to his groups.
             await _group_suggest_safely(memory_path, settings, user_triggered=user_triggered)
+        # G260 S7: his saves sorted into the groups he accepted. The local vote needs no model, so it runs on every exit;
+        # the engine's word vote is skipped like the other model steps at a limit or on an idle night.
+        await _group_sort_safely(memory_path, settings, user_triggered=user_triggered, no_model=no_model)
         from api.services import demo_guard
 
         if demo_guard.is_demo(memory_path):

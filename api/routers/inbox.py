@@ -7,7 +7,7 @@ from loguru import logger
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
                                 InboxResolveRequest, SettledCheck)
-from api.services import (chat_follow, evidence_window, group_suggest, inbox_service, inbox_wording, question_order, question_origin, same_name,
+from api.services import (chat_follow, evidence_window, group_sort, group_suggest, inbox_service, inbox_wording, question_order, question_origin, same_name,
                           same_name_pick, source_check, sync_service, sync_ticker, which_one_file)
 
 router = APIRouter()
@@ -58,7 +58,9 @@ async def list_inbox(
                                                        # G251: a chat question's short words, its service and its details.
                                                        f"|{chat_follow.SHAPE}"
                                                        # G260 S6: the card for Sleep's suggested groups, outside the bank.
-                                                       f"|{group_suggest.stamp(settings.memory_path)}")
+                                                       f"|{group_suggest.stamp(settings.memory_path)}"
+                                                       # G260 S7: Sleep's one question about a new group, outside the bank.
+                                                       f"|{group_sort.stamp(settings.memory_path)}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop (inbox lag, 2026-10-17): the read parses every inbox file and the pages they name, and a
@@ -421,7 +423,37 @@ async def resolve_inbox(
         elif action != "look":
             raise HTTPException(400, "Suggested groups take optionKey 'look' or 'dismiss'.")
         return {"status": "resolved" if action == "dismiss" else "open", "id": item_id, "action": action}
+    if group_sort.is_item_id(item_id):
+        # G260 S7: Sleep's one question about a new group is the person's tap alone. "make" (his own name in `answer`, if he
+        # typed one) makes the group his and puts the saves Sleep found in it, in one action with one Undo, inside the
+        # bank's write admission; "dismiss" closes it and remembers the name.
+        if (request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote:
+            raise HTTPException(403, "A new group is the person's to make, in the app.")
+        action = (request.option_key or request.action or "").strip().lower()
+        if action not in ("make", "dismiss") and (request.answer or "").strip() and not request.option_key:
+            action = "make"     # a name he typed in the free-text box is a yes with his own words
+        if action not in ("make", "dismiss"):
+            raise HTTPException(400, "A group question takes optionKey 'make' or 'dismiss'.")
+        done = await _answer_group_question(settings, item_id.removeprefix(group_sort.PREFIX), action, request.answer)
+        if done is None:
+            raise HTTPException(404, f"Inbox item {item_id} not found")
+        return {"status": "resolved", "id": item_id, "action": action}
     return await inbox_service.resolve(item_id, request, settings)
+
+
+async def _answer_group_question(settings: Settings, question_id: str, action: str, name: str | None):
+    from api.services import saved_groups, write_admission
+    from api.services.sleep_refusal import SleepWriting
+
+    def run():
+        with write_admission.admitted(settings.memory_path, refuse=lambda: SleepWriting(
+                "Sleep is writing memory right now. Try again in a moment.")):
+            return group_sort.answer(settings.memory_path, question_id, action, name)
+
+    try:
+        return await asyncio.to_thread(run)
+    except saved_groups.GroupError as exc:
+        raise HTTPException(exc.status, {"message": str(exc)}) from None
 
 
 @router.post("/sensitive/remove")

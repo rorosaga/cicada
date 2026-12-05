@@ -2076,6 +2076,31 @@ carry counts and enums only. **Acceptance** is `saved_groups.create_many`: the g
 merged, removed or added) are made in ONE action (one Undo), `named_by: person`; an ingredient's or taken name is
 skipped and named; nothing is placed in any group (S7 sorts).
 
+**Sleep sorts his saves (G260 S7, `api/services/group_sort.py`).** Placements are his ledger's (`groups/placements.jsonl`),
+written only through `saved_groups.sort_saves`: ONE action a night (`action: sort`, `by: sleep`, the op line holds each
+save's state before and the count), a commit with the model in its `Cicada-Engine`/`Cicada-Author` trailers (trigger
+`sleep/group-sort`); inside the lock a save he pinned (his newest line, taking a save out of every group included), a group
+that is gone and a save already there are skipped. A sort op is not in `last_op` (his Undo stays his own);
+`saved_groups.undo_sort` takes Sleep's newest night back as `undo` lines, only for saves still where Sleep put them.
+**Two votes.** *Local* (no model, every exit): centroids per group from his placements and Sleep's word-voted ones
+(never a `look` one), in the picture space and the words space, centred on the space's mean, at least 3 seeds; a save is
+voted in its picture's space where it has one, else its words'; nearest centroid by cosine ≥ 0.25 and ≥ 0.05 ahead of the
+next. *Engine* (words, the person's engine on its small tier, plan first, a plan limit a pause): batches of 100 saves
+(≤ 70 a night) as one scrubbed line each against the group list with descriptions: a group tag, `other` or `unsure`; a
+Look's picture goes as a contact sheet only to an engine that takes pictures; a save whose words may be sensitive is not
+sent. **The rule:** engine sure of a group or of none → `sleep` (a group, or Other); engine unsure and local sure → `look`
+(lighter, tried again by the engine later); neither → Other by `sleep`; the engine did not read it → local alone may
+place it as `look`, else it waits unplaced. **Nightly:** the unplaced and the `look` ones never read; when his groups
+changed (a hash of live ids, names and descriptions kept outside the bank) Sleep's Other is read again too.
+**The one question.** When Sleep's Other holds ≥ 10 % of his saves, or a dense cluster of it (≥ 12 saves and ≥ 3 %,
+cosine to its centre ≥ 0.5, ≥ 0.35 when Other is over the tenth) sits outside every group, the engine is shown up to 30 of
+its saves and may name a group (1 to 4 words, never about bodies, looks, health, sexuality or ethnicity; not a taken name,
+an ingredient's, or one he declined). One derived card (`group_question`, outside the bank:
+`$CICADA_HOME/group-sorting/<bank>.json`, which also keeps the groups' hash, the saves the engine has not read, the
+declined names and when he last answered): *Make it a group* (his own name in the free text) makes the group his and puts
+those saves in it as `look` placements, in one Undo (`saved_groups.make_from`); *Not now* is remembered; nothing is
+asked again for 14 days, never while a suggestion waits. No engine, no question.
+
 ### Design references — looks, on the pages of the things they show (design taste, owner 2026-10-14; 2026-10-20)
 
 A look the person likes is memory: **one markdown file per reference** at `<bank>/design/<id>.md` plus its screenshot

@@ -316,6 +316,7 @@ ROUTES: dict[str, str] = {
     "POST /saved/groups/{group_id}/split": FORWARD,   # G260 S5: his groups are files in the home's bank
     "DELETE /saved/groups/{group_id}": FORWARD,   # G260 S5: his groups are files in the home's bank
     "PUT /saved/groups/placements": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "POST /saved/groups/undo-sort": FORWARD,   # G260 S7: Sleep's sorting is placements in the home's bank
     "POST /saved/groups/undo": FORWARD,   # G260 S5: his groups are files in the home's bank
     "POST /saved/groups/suggestion/accept": FORWARD,    # G260 S6: his groups are files in the home's bank
     "POST /saved/groups/suggestion/ask": FORWARD,       # G260 S6: the home's Sleep makes the suggestion

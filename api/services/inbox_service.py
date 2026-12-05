@@ -647,12 +647,12 @@ def served_counts(memory_path: Path) -> tuple[int, dict[str, int]]:
     # Speed 2026-10-29: when the built list is current (Home and the Inbox read it), the count IS that list's — no
     # second walk of every item's subject. Otherwise the header walk below, remembered on the same inputs as the
     # built list's (what it reads is what `load_inbox` reads) plus the agent requests'.
-    from api.services import agent_requests, group_suggest
+    from api.services import agent_requests, group_sort, group_suggest
 
     with bank_index.shared_scans():
         built = _built_if_current(memory_path, today)
         key = None if built is not None else (_built_inputs(memory_path, today), agent_requests.mtime(memory_path),
-                                              group_suggest.stamp(memory_path))
+                                              group_suggest.stamp(memory_path), group_sort.stamp(memory_path))
     if built is not None:
         items = top_items(memory_path) + built
         return len(items), dict(Counter(i.kind.value for i in items))
@@ -673,10 +673,13 @@ _COUNTS: dict[str, tuple[tuple, tuple[int, dict[str, int]]]] = {}
 def _served_counts_walk(memory_path: Path, today: str) -> tuple[int, dict[str, int]]:
     requests = len(agent_request_items(memory_path))
     suggested = len(group_suggestion_items(memory_path))
-    total = requests + suggested
+    asked = len(group_question_items(memory_path))
+    total = requests + suggested + asked
     by_kind: Counter = Counter({"agent_request": requests} if requests else {})
     if suggested:
         by_kind["group_suggestion"] = suggested
+    if asked:
+        by_kind["group_question"] = asked
     for f in bank_index.files(memory_path, "inbox"):
         if not f.stem.startswith("inbox-"):
             continue
@@ -716,9 +719,20 @@ def group_suggestion_items(memory_path: Path) -> list[InboxItem]:
     return [InboxItem(**item)] if item else []
 
 
+def group_question_items(memory_path: Path) -> list[InboxItem]:
+    """G260 S7: Sleep's one question about a new group while it waits (`group_sort`, outside the bank). Never in a demo bank."""
+    from api.services import demo_guard, group_sort
+
+    if demo_guard.is_demo(memory_path):
+        return []
+    item = group_sort.as_inbox_item(memory_path)
+    return [InboxItem(**item)] if item else []
+
+
 def top_items(memory_path: Path) -> list[InboxItem]:
-    """The cards served above the questions that are not files of the bank: an agent's requests, then Sleep's groups."""
-    return agent_request_items(memory_path) + group_suggestion_items(memory_path)
+    """The cards served above the questions that are not files of the bank: an agent's requests, then Sleep's groups,
+    then its one question about a new group (at most one of each of the last two, never both)."""
+    return agent_request_items(memory_path) + group_suggestion_items(memory_path) + group_question_items(memory_path)
 
 
 def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[InboxItem]:

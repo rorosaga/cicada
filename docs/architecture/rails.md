@@ -274,8 +274,14 @@ work, update both.
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver
     Sleep only suggests groups (S6): a suggestion is a derived file outside the bank, never a group until his one click;
   none is about people's bodies, looks, health, sexuality or ethnicity (`group_suggest.barred`, whatever the engine
-  says); a save whose words may be sensitive never enters the sample. Guarded by `test_saved_groups.py` and
-  `test_group_suggest.py` in the crucial tier.
+  says); a save whose words may be sensitive never enters the sample. Sleep sorts (S7) only into groups he has made
+  (`group_sort`): its placements are one `sort` action a night through `saved_groups.sort_saves` (inside the ledger's
+  lock a save he pinned is skipped, so his move, keep or rename wins even when it lands mid-night; one `undo_sort`
+  takes the night back and never his hand); a save whose words may be sensitive is never sent to an engine; the
+  engine's small model reads words, only a Look's picture goes, only to an engine that takes pictures; the local vote
+  needs no model and runs on every exit; Sleep asks at most one question about a new group, never beside a
+  suggestion, and a no is remembered. Guarded by `test_saved_groups.py`, `test_group_suggest.py` and `test_group_sort.py`
+  in the crucial tier.
 - **Site captures (G166, ruling 25):** one append-only dated record per visit, a thumbnail in the bank only
   when the look changed, full images and page text outside every bank; one writer (`site_captures`).
   Depth follows the person's reason through a plan Cicada computes with no model (`explore_plan`); each site's map is

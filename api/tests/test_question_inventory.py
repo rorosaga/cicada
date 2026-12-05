@@ -107,6 +107,8 @@ STORED: dict[tuple[str, str, str], dict] = {
     ("agent_request", "", ""): {"kind": "agent_request", "title": "Your agent needs you to sign in to a site"},
     # G260 S6: Sleep's suggested groups, derived from the suggestion outside the bank (`group_suggest.as_inbox_item`).
     ("group_suggestion", "", ""): {"kind": "group_suggestion", "title": "Sleep found 7 groups"},
+    # G260 S7: Sleep's one question about a new group (`group_sort.as_inbox_item`).
+    ("group_question", "", ""): {"kind": "group_question", "title": "A group for programming talks?"},
     ("sensitive", "", ""): {"kind": "sensitive", "title": "A conversation may hold something sensitive"},
     ("chat_follow", "", ""): {"kind": "chat_follow", "title": "Follow your chat with Zed Example?"},
     # G253: an agent's own question, stored in its words with its options (`decisions.ask`).

@@ -3055,6 +3055,7 @@ class InboxKind(str, Enum):
     # G260 S6: Sleep suggests groups for his saves (`group_suggest`, outside the bank); one card above the questions, the
     # person's alone: `look` opens the sheet, `dismiss` closes it. Making the groups is `POST /saved/groups/suggestion/accept`.
     group_suggestion = "group_suggestion"
+    group_question = "group_question"
     # G235: the one review of what may be sensitive, one row per conversation. The person's alone (`sensitive_flags`).
     sensitive = "sensitive"
     # G251: read the person's chat with someone while it's relevant? One per (source, page), the person's alone, in the
