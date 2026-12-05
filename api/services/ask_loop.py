@@ -461,10 +461,11 @@ def step_llm_fn(resolved, *, completion=None, runner=None) -> Callable[..., str]
             if completion is None:
                 import litellm
 
-                engine = litellm.completion
+                fn = resolve_llm_fn(resolved, model=resolved.litellm_model, stage="ask", runner=runner,
+                                    completion=litellm.completion)
             else:
-                engine = completion
-            fn = resolve_llm_fn(resolved, model=resolved.litellm_model, stage="ask", runner=runner, completion=engine)
+                fn = resolve_llm_fn(resolved, model=resolved.litellm_model, stage="ask", runner=runner,
+                                    completion=completion)
             response = fn(messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
                           response_format={"type": "json_object"}, extra_body=STEP_EXTRA_BODY, timeout=timeout)
             return response.choices[0].message.content or ""
