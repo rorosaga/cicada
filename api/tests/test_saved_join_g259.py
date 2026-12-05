@@ -196,3 +196,18 @@ def test_a_save_found_by_its_filing_lines_never_shows_them(reading):
     resp = _search(memory, "a post by alice about laptop retrieval notes")
     rows = [h for h in resp.results if h.kind == "episode"]
     assert rows and all("Source:" not in h.snippet and "URL:" not in h.snippet for h in rows)
+
+
+def test_the_backfill_writes_under_admission_and_refuses_while_sleep_holds_the_pages(reading, monkeypatch, capsys):
+    from api.scripts import saved_join_backfill
+    from api.services import write_admission
+
+    _, memory = reading
+    save = _save(memory, REEL_SAVED)
+    _episode(memory, "ep_2026-11-20_009", f"user: {WHY}\n{REEL_SAID}\n")
+    monkeypatch.setattr(write_admission, "holding", lambda: True)
+    assert saved_join_backfill.main(["--bank", str(memory), "--apply"]) == 3
+    assert not _fm(memory, save).get("said_with")
+    monkeypatch.setattr(write_admission, "holding", lambda: False)
+    assert saved_join_backfill.main(["--bank", str(memory), "--apply"]) == 0
+    assert _fm(memory, save)["said_with"] and '"written": 1' in capsys.readouterr().out

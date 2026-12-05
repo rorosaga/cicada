@@ -8,12 +8,12 @@ The live Sleep pass joins only what is new since a bank's first join; a pair old
 feature, a save imported before it) waits for this. Writing to an existing bank is the owner's call, after a dry run read
 item by item (``--items`` prints the save's page, its door, and the person's words found for it, to this terminal only:
 never paste it into a commit, a PR or a test). ``--apply`` writes ``said_with`` (and the ``named`` mark when absent) on
-each save's episode, frontmatter only, and commits them in one commit. No model, no fetch. Exit 0 done, 2 not a bank.
+each save's episode, frontmatter only, and commits them in one commit, under the bank's write admission and page lock like the backend's own writers. No
+model, no fetch. Exit 0 done, 2 not a bank, 3 Sleep holds the pages.
 """
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import sys
 from collections import Counter
@@ -52,15 +52,21 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         print(json.dumps(report, indent=2))
         return 0
-    at = episode_ids.utc_now_iso()
-    paths = saved_join.join(bank, at=at, backfill=True)
-    report["written"] = len(paths)
-    if paths and (bank / ".git").exists():
-        from api.services import git_service
+    from api.services import git_service, page_lock, write_admission
 
-        asyncio.run(git_service.commit_paths(
-            bank, f"Saves joined to the person's own words ({len(paths)})\n\nCicada-Author: cicada", paths))
-        report["committed"] = True
+    # The live backend's own write path: admission held shared (Sleep cannot open its window meanwhile, and a Sleep
+    # holding the pages refuses this), then the page lock, then git's write lock inside the commit (R-B1).
+    try:
+        with write_admission.admitted(bank), page_lock.page_lock(bank):
+            paths = saved_join.join(bank, at=episode_ids.utc_now_iso(), backfill=True)
+            report["written"] = len(paths)
+            if paths and (bank / ".git").exists():
+                git_service.commit_paths_sync(
+                    bank, f"Saves joined to the person's own words ({len(paths)})\n\nCicada-Author: cicada", paths)
+                report["committed"] = True
+    except write_admission.SleepHolding:
+        print(json.dumps({"error": "Sleep is holding this bank's pages: run it again once Sleep has finished"}))
+        return 3
     print(json.dumps(report, indent=2))
     return 0
 
