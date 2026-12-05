@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (plan 3.1) — the root's cards: one truth for the state word, the order, the two lines, the tabs, find and keys.
 @MainActor

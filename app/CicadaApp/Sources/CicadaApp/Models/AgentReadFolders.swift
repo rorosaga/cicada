@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // Ruling 84 (2026-11-26) — the folders Cicada's own agent may read: `GET/PUT/POST /settings/agent-folders`. The rule on the
 // backend proposes (a notes folder, documents) and the person disposes: a switch per folder, and a folder of their own added by

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Home — the front door at ⌘1 (G108, ruled 2026-09-23 as spec decision 12;
 /// design §6), drawn in Direction D (DS-3b, R-HS2; the painted band retired

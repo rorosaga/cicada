@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A quoted passage with its neighbourhood (design §1.3, §4.2): the words
 /// before and after in a quiet colour, the cited words in the quote face

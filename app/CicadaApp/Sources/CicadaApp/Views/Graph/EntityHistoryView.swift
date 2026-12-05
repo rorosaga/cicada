@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // DR-77 / ruling 48 part 14 (part B, 2026-10-29): the History tab. The owner, 2026-10-28: "take a little inspiration
 // from GitKraken-like graphs: a line traced through time showing how the page changed; hover gives the details (who,

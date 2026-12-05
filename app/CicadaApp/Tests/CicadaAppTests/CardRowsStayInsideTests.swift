@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's page in a wide card drew its main column off the left edge: belief text clipped, only the rows' clocks
 /// showing. A flow (contributors, tags, related, a belief's footer) reported its widest child's ideal width even when

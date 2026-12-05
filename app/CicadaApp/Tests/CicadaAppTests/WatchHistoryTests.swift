@@ -1,6 +1,7 @@
 import SQLite3
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G71 (2026-10-16) — a synthetic Chrome `History` database (the schema `api/tests/fixtures/chrome_history_tables.sql`
 /// the backend's test builds too), placeholder titles only. Never the person's own Chrome profile.

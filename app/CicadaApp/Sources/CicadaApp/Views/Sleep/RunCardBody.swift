@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - The opened card (owner 2026-11-24)
 //

@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The wiki page at owner scale (`WikiPageFixture`: ~180 KB of prose, ~1,700 lines): what drawing it used to cost
 /// (`MarkdownBody`, every line laid out at once) against the article (`WikiArticle` rows built once off the main actor,

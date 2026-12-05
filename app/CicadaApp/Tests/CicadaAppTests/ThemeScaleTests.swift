@@ -2,6 +2,7 @@ import Observation
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G130 slice 1a: `uiScale` is the one value ⌘+/⌘−/⌘0 change, and every font
 /// and spacing token derives from it so a reader that observes any token

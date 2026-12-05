@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G212 — one machine on `GET /devices/status`: this server first (by its own Computer Name, never "this Mac"), then
 /// each device by the name the person gave it, with whether it is connected, how, and what of its waits for Sleep.

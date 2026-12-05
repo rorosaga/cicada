@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (arrival join, owner 2026-11-24: "yes ofc join ... and let him say no"): a first name Sleep joined to the person who
 /// newly appeared the same week is said on the connection's row and in the page's History, each with "Not them"; the notes'

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → General (G130 R8, re-laid for G139): Appearance (now with
 /// System, R-O4), Text size (a direct binding onto `CicadaTheme.uiScale`, so

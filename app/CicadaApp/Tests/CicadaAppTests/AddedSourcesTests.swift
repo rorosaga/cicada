@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G61 (owner 2026-10-26) — the "Reading in your browser" area's quick add: a link with a page is that page's source,
 /// the person's own; with no page it is saved as a link; the list shows who added each and removes as the person.

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The card under a meeting's title (owner, 2026-11-23: "something at the top that maybe can be hidden … always the top
 /// with the title"): the recorder's summary, the meeting's facts and, when a tool on this Mac split the voices, a line

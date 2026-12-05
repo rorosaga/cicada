@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 // G181 phase 3 — the person's devices (`GET /devices`), where memory came from, and the connection this app uses.
 // None of this is a Store domain: `/devices` lives outside every bank (`$CICADA_HOME/devices`), so it is read on

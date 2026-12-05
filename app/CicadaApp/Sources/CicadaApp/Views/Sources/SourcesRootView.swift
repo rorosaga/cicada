@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G245 (ruling 78, plan 3.1) — the Sources root: one column, one shape for every source. Since D6 (owner 2026-12-03,
 // DESIGN_RULES §9) each section is one grouped block with a source per row (`softCardGroup`, `softGroupRow`), not a card

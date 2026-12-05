@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Every sentence the local-source rows say, as pure functions (`LocalSourcesSurfaceTests`).
 /// Plain and friendly (the owner's rule for app copy): no jargon, no prices,

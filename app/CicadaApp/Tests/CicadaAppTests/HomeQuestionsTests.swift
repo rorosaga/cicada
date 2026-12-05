@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 48 (1), (2), (8) — the questions on Home and on each page, and the catch-up chat (owner 2026-10-28).
 /// Synthetic items, placeholder names.

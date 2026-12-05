@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G217 / G212 / G213 — the connection model's wire, decoded leniently (a backend a field ahead or behind never blanks a
 // page). None of these is a Store domain: `/providers` is static per release (fetched once, kept in memory),

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The G122 engine picker, as a row of cards with
 /// real marks (R-E4): Auto, Claude plan, ChatGPT plan, OpenRouter, Ollama, API key — the

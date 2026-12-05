@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// EventKit, faked: what macOS answers, what the calendars hold, and a change feed the test drives.
 final class FakeCalendarStore: CalendarStore, @unchecked Sendable {

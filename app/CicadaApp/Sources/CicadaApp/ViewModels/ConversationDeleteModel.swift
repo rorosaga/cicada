@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — one Delete, wherever a conversation shows: the request a surface hands the shared
 /// confirm. The confirm asks `preview` for the dry-run counts, and `perform(forget)` runs the person's choice. `done`

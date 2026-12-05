@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Pure presentation for one `SleepHistoryEntry` (G125 R4/R5) — how long a
 /// cycle took, its one-line summary, and its git-short date, each a static

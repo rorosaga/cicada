@@ -1,5 +1,6 @@
 import CoreGraphics
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2 (G217, G92, ruling 36 D1/D6; 2026-10-22) — seven steps, one verb each, a visible Skip on the working
 /// steps: Welcome · Intelligence · Agents · Permissions · Sources · Saved lists · Meet your bookworm · Done.

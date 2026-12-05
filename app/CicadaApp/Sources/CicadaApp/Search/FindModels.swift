@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The ⌘K palette's vocabulary (G136; round-3 design §3.3). Pure values: the
 /// instant tier (`QuickIndex`), the server tier (`FindServerRows`), the merge

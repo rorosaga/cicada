@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G191 v3 — the bookmark history in the menu bar (owner 2026-10-15, after Maccy's clipboard history: "one of the
 /// options in the Cicada taskbar is bookmarks, and it shows the history of the websites bookmarked with the icon or a

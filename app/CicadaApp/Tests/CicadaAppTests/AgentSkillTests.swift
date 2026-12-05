@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G76 (2026-12-05): the Agents page's Agent skill row reads `cicada skill status --json` and says it in words.
 final class AgentSkillTests: XCTestCase {

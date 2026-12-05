@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One labelled number. Lived in `UsageView.swift` until G124 deleted that
 /// page; the Advanced section and the harness panel keep using it for their

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Design §4.2 / §4.10 — every evidence kind has a plain label; a derived
 /// match never says "You said"; an agent with no known harness is "The

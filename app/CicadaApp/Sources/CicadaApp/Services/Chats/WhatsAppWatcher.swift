@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G179 (2026-10-28) — the WhatsApp chats the person ticked, read by the APP from WhatsApp Desktop's store and posted
 /// per memory: the Messages model (`MessagesWatcher`), for a second app.

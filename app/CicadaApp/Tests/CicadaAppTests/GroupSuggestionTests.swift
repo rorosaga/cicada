@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G260 S6 — Sleep's suggested groups in the app: the answer's decoding, the card's kind, the sheet's draft (rename,
 /// merge, remove, add), "Make these mine" in one call with his final list, Not now, and the copy naming no provider.

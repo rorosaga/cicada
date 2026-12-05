@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Connect claude.ai and ChatGPT (owner 2026-12-01: "the simplest UI for the user to do it"): three steps, each with at
 /// most one thing to press. Pure, so every state is tested (`RemoteConnectFlowTests`); the view only draws it.

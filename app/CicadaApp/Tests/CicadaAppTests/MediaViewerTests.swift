@@ -3,6 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-117 / G43 — an added recording, video or photo plays or shows in the app. Decisions made before a player
 /// exists (R-V6): where a hit lands, which surface, what a moved file says, what closing does. Fixtures only; no

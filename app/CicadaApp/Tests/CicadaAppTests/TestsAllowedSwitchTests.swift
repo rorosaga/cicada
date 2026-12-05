@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G252 — this computer's own "Agents may run tests on this computer": the wire shape, the switch, its words.
 @MainActor

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 // G50: provider connections — probe/connect/disconnect through the vendor CLIs.
 /// Thin projection over `Store.connections` (§5.5), moved from a per-view

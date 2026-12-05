@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23 (DESIGN_RULES §9, amends DR-80 and how a page draws links): a link is a chip wearing the page's own
 /// name, a cited passage ends in one cluster of its sources' marks, the References list has no numbers, and a source

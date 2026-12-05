@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Decision 5 / R-AG14 — "this is where information leaves your Mac", shown only for an engine that sends what
 /// it reads to someone else, naming who. Ollama has no note (and the words never mention it), and Auto has none

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 protocol WatchHistorySyncAPI: Sendable {
     func syncWatchHistory(_ payload: WatchHistoryPayload) async throws -> WatchHistorySyncResult

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 80 (owner 2026-11-24: "if I save it already has a reason") — every sentence the app says about a save says what
 /// Cicada did or will do with it, in plain words, and none of Cicada's own words for its parts reach the person ("What

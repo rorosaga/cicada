@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Serves the dumped lists and the dumped day, by channel — never the network.
 private final class DumpAPI: ChannelItemsAPI, @unchecked Sendable {

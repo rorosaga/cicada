@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CicadaUI
 
 /// Round 4 C8 — the selected agent's numbered steps: a header ("Connect <name>", found on this Mac or in the
 /// cloud, "● Connected" once Cicada has seen it), one row per `AgentStep`, then the autosave honesty line and an

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Production blocker (2026-11-06) — the backend that dies under a running app: what the person is told, how soon a
 /// backend this app started comes back, and that a page never calls an unread memory empty.

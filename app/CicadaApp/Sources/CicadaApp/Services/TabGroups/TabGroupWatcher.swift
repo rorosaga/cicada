@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Round 4 (G160 first slice; decisions addendum 3) — Chrome's open tab groups, read by the APP from the default
 /// profile's `Sessions/` file and posted to the backend, which keeps one snapshot episode per group.

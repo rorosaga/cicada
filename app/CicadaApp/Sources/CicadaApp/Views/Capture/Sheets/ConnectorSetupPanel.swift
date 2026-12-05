@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// The pure copy decisions, hoisted so they are testable without SwiftUI.
 enum ConnectorSetupState {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G117 round 4 (T-Demo) — which bank is the demo (the server's flag, never the name), the order the way home takes
 /// (seam 1 for the bank the server chose), and the ids the tour opens inside the demo, pinned to the generator.

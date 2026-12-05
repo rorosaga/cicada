@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Inbox in progressive columns (DESIGN_RULES §5.3, the owner's Direction D). With nothing open
 /// it is the questions alone at full width; a click narrows them to the triage column and opens the

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G139 / A3 — Engines owns engine choice; Sleep keeps when; Plans & keys
 /// keeps credentials (R-O8, R-O9, R-O10).

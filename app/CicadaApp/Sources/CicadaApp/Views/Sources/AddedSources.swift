@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G61 (owner 2026-10-26) — the "Reading in your browser" area's quick add and its list. The owner: "the ones that are
 // reading in my browser — I should be able to quickly add more, like manually add a link. An agent can also do this

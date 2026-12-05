@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G245 (ruling 78, plan 5; owner 2026-11-24: "respect the folder structure, pins, recently modified and all these
 // dynamics the app has itself, replicate it in cicada") — Apple Notes and Notion's pages, laid out the way their own app

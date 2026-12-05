@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G191 v7 — the panel's field grows with what is written (owner 2026-10-23: "for the first couple of newlines, have
 /// the text input vertically expand smoothly until a limit arrives where it becomes scrollable").

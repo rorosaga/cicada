@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-PP10…R-PP12, R-PP16 — the band's marks and where each one's words come from, pure, on the demo's wire at
 /// T = 2026-09-23 and a 600-unit band (the rover spans Jul 15 → Nov 2: 110 days, 60/11 units a day).

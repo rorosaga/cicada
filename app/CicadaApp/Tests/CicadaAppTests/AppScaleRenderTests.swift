@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Offscreen review renders for the large-bank fixes (never the app): the owner's Content in a wide card (two columns)
 /// and the Graph's column (stacked), with "What you're connected to", the paged beliefs and the Source view's fold —

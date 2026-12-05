@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G191 v2 — one switch that works (owner 2026-10-14: bookmarked in Chrome, nothing appeared). Measured cause: "Ask why"
 /// was off, and so was the bookmark watch of every browser — two switches the person did not know about, and the

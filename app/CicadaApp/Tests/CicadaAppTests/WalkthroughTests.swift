@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The import walkthroughs (G64): every vendor must carry a real, reachable
 /// settings URL and a short numbered step list. These strings are the whole

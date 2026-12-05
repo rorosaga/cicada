@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // G162 — the app half of the watch run: the wire, the shared rules, the cache, the words, the button table, the run's
 // model and progress, the copy's neutrality and the Sleep row.
@@ -577,8 +578,8 @@ final class VideoCopyNeutralityTests: XCTestCase {
     private func sources() throws -> [(String, String)] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        let files = ["Theme/Copy+Videos.swift", "Support/WatchLeavesMacNote.swift", "Theme/Copy+SleepTabs.swift",
-                     "Views/Common/NeutralCheckToggleStyle.swift"]
+        let files = ["Theme/Copy+Videos.swift", "Support/WatchLeavesMacNote.swift", "../CicadaUI/Theme/Copy+SleepTabs.swift",
+                     "../CicadaUI/Common/NeutralCheckToggleStyle.swift"]
         let feed = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Views/Feed").path)
             .filter { $0.hasPrefix("Video") && $0.hasSuffix(".swift") }.map { "Views/Feed/" + $0 }
         XCTAssertGreaterThanOrEqual(feed.count, 8, "the scan found the video views")

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Files in the app (2026-10-29) — the find palette's Files group: a recording's words with where in it, a video's
 /// kept frame with its own thumbnail or no mark at all, asked only by the hybrid pass, never a "More…" that fetches

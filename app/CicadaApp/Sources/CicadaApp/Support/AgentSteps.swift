@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One numbered step of an agent's setup (C8's `AgentSetupSteps`), decided purely so the view is a renderer.
 struct AgentStep: Identifiable, Equatable {

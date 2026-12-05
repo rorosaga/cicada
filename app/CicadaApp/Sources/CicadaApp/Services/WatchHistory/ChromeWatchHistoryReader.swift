@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One visit to a YouTube video page, as Chrome's History recorded it — the only thing that leaves the app.
 struct WatchHistoryVisit: Codable, Equatable, Sendable {

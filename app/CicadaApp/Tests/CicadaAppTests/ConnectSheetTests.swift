@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The connect sheets' shape (DESIGN_RULES §9, 2026-10-29): the country picker's values, the one-time code's filter,
 /// one primary per connector step, and the Telegram sheet's single "Done" only once connected.

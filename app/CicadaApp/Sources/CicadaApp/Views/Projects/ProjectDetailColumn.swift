@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §5.3 STATE 1 — one project beside the list, top to bottom (Projects v3, decisions 9, 10 and 17, owner 2026-10-28):
 /// the heading (DR-16's H1 role) with the person's line, ONE line of where it stands and what's next, the band, the Log

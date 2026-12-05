@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The Skills page — a rail page at ⌘4 (DR-22). Managing skills, the owner's fourth take (2026-12-01): "actual good
 /// design and easy management". One list: each skill's name and one muted line, the agents that have it as their

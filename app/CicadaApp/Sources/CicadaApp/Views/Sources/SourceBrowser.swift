@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // 2026-11-04 (owner: "sources like Apple notes, reminders, contacts, calendar … should have a better user experience
 // and UI"; "replicate this layout inside Apple Notes, starting from those that are iCloud … and then you go into it, and

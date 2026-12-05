@@ -1,4 +1,5 @@
 import AppKit
+import CicadaUI
 
 /// The backend calls a local source makes — `APIClient` in the app, a fake in
 /// tests (the same injection `BrowserWatcher.performSync` uses).

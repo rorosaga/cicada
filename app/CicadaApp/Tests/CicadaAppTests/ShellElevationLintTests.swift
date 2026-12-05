@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-9 / DR-10 / DR-11 / DR-12, scoped to the files this track creates (R-DS28): no shadow, no
 /// border stroke, no divider, no bare rounded rectangle. The app-wide versions are page-track

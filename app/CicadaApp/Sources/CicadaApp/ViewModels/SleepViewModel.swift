@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Backs the Sleep dashboard. `status` is still `SleepStatusResponse` (richer
 /// than `Store.status`'s `StatusSnapshot.Sleep` — it carries the per-cycle

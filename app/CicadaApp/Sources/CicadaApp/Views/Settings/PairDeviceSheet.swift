@@ -1,6 +1,7 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+import CicadaUI
 
 /// G212 — *Pair a device*: a one-time code from `POST /devices/pairing`, drawn here as a QR (CoreImage, correction
 /// level H with the pixel bookworm's head in the middle, ruling 51g; inside a ring — never a shadow, DR-9) beside the code itself for typing (DR-19: it is copied, so mono), a

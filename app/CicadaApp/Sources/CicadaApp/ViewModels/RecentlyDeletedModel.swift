@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — Recently Deleted's state: the list from `GET /recently-deleted`, kept in memory (not
 /// a Store domain), and the person's four moves on it: Restore, Delete Now, Delete All, and the OK or Dismiss of an

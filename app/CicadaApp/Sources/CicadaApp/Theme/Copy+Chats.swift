@@ -1,6 +1,6 @@
 import Foundation
+import CicadaUI
 
-/// G179 (2026-10-28) — WhatsApp and Telegram on the Sources page. Provider-neutral: nothing here names who reads.
 extension Copy {
     enum Chats {
         static let whatsAppTitle = "WhatsApp"
@@ -97,34 +97,5 @@ extension Copy {
         static let consentYes = "They agreed"
         static let consentCancel = "Cancel"
         static let theOtherPerson = "the other person"
-    }
-
-    /// 2026-11-03 — a chat source's page: the chats Cicada holds, and one chat's stored conversation in the panel.
-    enum ChatPage {
-        /// The round down-arrow button over a chat scrolled up from its newest message (`JumpToLatestButton`).
-        static let jumpToLatest = "Jump to the newest message"
-        static let today = "Today"
-        static let yesterday = "Yesterday"
-        static let synced = "Synced"
-        static func lastSynced(_ ago: String) -> String { "Last synced \(ago)" }
-        static let notSyncing = "Not syncing"
-        static let pin = "Pin to Top"
-        static let unpin = "Unpin"
-        static let pinned = "Pinned"
-        static let pinFailed = "Cicada couldn't pin this chat. Try again."
-        static let openHelp = "Show this chat's messages"
-        static let closeHelp = "Close the chat (Esc)"
-        static let close = "Close"
-        static let earlier = "Earlier messages"
-        static let loading = "Loading messages…"
-        static let failed = "Cicada couldn't load this chat's messages."
-        static let empty = "No messages stored for this chat yet."
-        /// An unticked chat: its name, picture and recency, never its words (G179's ticked-only rail).
-        static let notTicked = "Cicada isn't syncing this chat, so its messages aren't shown here. Tick it in Choose… "
-            + "to sync it."
-        static func rowLabel(_ name: String, sync: String, recency: String?, pinned: Bool) -> String {
-            [name, pinned ? pinned_ : nil, sync, recency].compactMap { $0 }.joined(separator: ", ")
-        }
-        private static let pinned_ = "pinned"
     }
 }

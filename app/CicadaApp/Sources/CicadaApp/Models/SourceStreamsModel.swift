@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G245 — what `GET /sources/streams` last said, in memory for the app. **Not a Store domain, on purpose** (CLAUDE.md,
 /// Sync: a read that is not a Store domain says so and caches in memory): a Store domain is hydrated from disk and moves

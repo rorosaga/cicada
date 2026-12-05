@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Round 4 (T-Sources; the owner, 2026-09-24: "showing the last sync of apps that are connected and such is
 /// massive") — one row for a source that keeps up: its mark, its name, what it brings in, what it is doing right now,

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // MARK: - Permissions, one row each (owner 2026-11-03, G92)
 

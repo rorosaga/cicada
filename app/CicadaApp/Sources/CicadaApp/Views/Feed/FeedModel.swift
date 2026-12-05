@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// R-DL13 (DR-45) — what a saved item is, for the kind tabs and the row's glyph. A paper says so (G133); a video is one
 /// `VideoRef` resolves — a provider's player or a direct file (Track V); a bookmark came from a bookmarks file or a

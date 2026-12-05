@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// C11 (G146 plan R-PE10) — one picture write, run by `Store.perform` like every write the app sends. Its paint is
 /// computed by the twin, so it is only ever what the server will answer: an upload shows its own URL at once (the bytes

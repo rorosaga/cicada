@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Report a problem (tester readiness, 2026-10-26) — the text a person reads in the sheet before it leaves the Mac, and
 /// where it goes when they press Send. Pure: the sheet passes in what it has, so the words are tested without a window.

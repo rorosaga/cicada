@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G50 — one card per provider connection. Subscriptions are probed through the
 /// vendor CLI (Cicada never holds a token); API keys go to `secrets.env` in Cicada's home (never named on screen).

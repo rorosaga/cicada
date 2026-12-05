@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import CicadaUI
 
 struct ContentView: View {
     /// Home is the front door (G108, R-IB2); a stored selection still wins.

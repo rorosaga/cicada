@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G139 (Settings v3) — the kit every page is built from. Pure facts and
 /// source lints: a SwiftUI layout is not unit-testable here, the rules that
@@ -90,7 +91,7 @@ final class SettingsKitTests: XCTestCase {
     }
 
     func testPillPickerExposesARealPickerToAccessibility() throws {
-        XCTAssertTrue(try source("Views/Common/PillPicker.swift").contains(".accessibilityRepresentation"))
+        XCTAssertTrue(try source("../CicadaUI/Common/PillPicker.swift").contains(".accessibilityRepresentation"))
     }
 
     func testTheSidebarGlyphsAcknowledgeHover() throws {
@@ -99,7 +100,7 @@ final class SettingsKitTests: XCTestCase {
 
     func testSettingsContentNeverUsesGlass() throws {
         for file in ["Views/Settings/SettingsRow.swift", "Views/Settings/SettingsDetailHeader.swift",
-                     "Views/Common/PillPicker.swift"] {
+                     "../CicadaUI/Common/PillPicker.swift"] {
             let text = try source(file)
             XCTAssertFalse(text.contains("liquidGlass("), file)
             XCTAssertFalse(text.contains(".glassCard("), file)

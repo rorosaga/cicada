@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import OSLog
+import CicadaUI
 
 /// G251 (owner 2026-11-30: "this should all happen automatically") — a `chat_follow` question is time-sensitive (the
 /// chat is live), so the notch offers it once, through the notch's own window (`NotchPanelHost`), beside the Inbox card

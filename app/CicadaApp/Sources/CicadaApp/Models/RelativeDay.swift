@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A calendar day as the Projects wire sends it — `YYYY-MM-DD` (G141 R-PJ6: absolute only). Arithmetic is whole days
 /// in the proleptic Gregorian calendar with no time zone in it (Hinnant's days-from-civil), so "24 days" is 24 across

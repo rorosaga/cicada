@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → Sleep (G106 amendment; G125 Task 7 — schedule modes): when
 /// the Sleep cycle runs on its own. This IS settings-shaped configuration

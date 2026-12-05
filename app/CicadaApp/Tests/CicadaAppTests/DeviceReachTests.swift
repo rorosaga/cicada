@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G212 (owner 2026-10-29): Settings → Devices' guided reach step and each device's kind and key state, from the
 /// backend's words alone. Synthetic answers; nothing runs Tailscale, nothing touches a keychain.

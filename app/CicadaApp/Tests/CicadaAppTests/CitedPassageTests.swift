@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// QA 2026-10-16 (P1): the Reader said "1 of 3 cited here" and moved between the spans, but no turn showed the wash or
 /// the underline — from an entity chip and from the Inbox alike. Cause: the passage was a selectable `Text`, and on
@@ -90,7 +91,7 @@ final class CitedPassageTests: XCTestCase {
     /// The passage is one `Text`: no second copy laid out behind it (the copy is what drifted).
     func test_thePassageDrawsNoSecondCopy() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp/Views/Common/CitedSpan.swift")
+            .deletingLastPathComponent().appendingPathComponent("Sources/CicadaUI/Common/CitedSpan.swift")
         let source = try String(contentsOf: root, encoding: .utf8)
         let body = try XCTUnwrap(source.range(of: "struct CitedPassage: View {")).upperBound
         let rest = source[body...]

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23 — a waiting episode's marker (new / updated / deleted at its source) and, in the Reader, what
 /// changed since Sleep last read it.

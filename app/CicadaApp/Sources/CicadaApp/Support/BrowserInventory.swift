@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CicadaUI
 
 /// What Cicada reads from a browser — the words a row's meta line says (`Copy.browserReads`).
 enum BrowserReadable: String, Sendable, CaseIterable {

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G260 S4 (owner 2026-12-05) — one Graph page with three views: Graph (every page, the d3-force canvas, unchanged),
 // Clusters (the old Clusters page, pages by type: it folded in, out of the sidebar) and Grid (every save: Sources ›

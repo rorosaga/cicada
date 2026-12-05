@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Track I T5 — the one intake's wire types, decoded tolerantly: every field has
 /// a default, so a response from an older backend (or a 202 carrying only a job)

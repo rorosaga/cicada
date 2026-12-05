@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Sources v4 (owner 2026-10-19: "remove the graph and just put what the source is. Avoid repetition. There's so much
 /// repetition." … "just have a 'Consolidate now' button at the top, with how many things are pending from that

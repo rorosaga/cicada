@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The entity card's decisions, pure (Direction D, DS-3a; DESIGN_RULES §10 Entity card). The views render these;
 /// `EntityHeaderTests`, `EntityContentTests` and `EntityTabsContentTests` pin them.

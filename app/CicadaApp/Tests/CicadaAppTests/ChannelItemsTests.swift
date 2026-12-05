@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// A `ChannelItemsAPI` that answers from a queue and records what each call asked for.
 @MainActor

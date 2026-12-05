@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The state of the Sources page (G166). Last-known-good: a fetch that fails keeps the previous answer (the
 /// never-blank rule). Collaborators are injected so a test drives it with no network, like `AutoRecallModel`. Not a Store

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Sleep's chrome timings. Sprite frame timings are sheet data within CicadaMotion's caps (ruling 18).
 /// Reduce Motion jumps chrome transitions and holds sprite key frames.

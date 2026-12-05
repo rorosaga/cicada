@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G141 PJ-5, v2 (owner 2026-10-19; DESIGN_RULES §9, §10) — the Projects page: a list page in progressive columns
 /// (§5.3). STATE 0 is Current — the projects in motion as calm two-line rows, sub-projects indented under them, then

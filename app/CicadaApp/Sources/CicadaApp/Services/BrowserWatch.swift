@@ -1,5 +1,6 @@
 import CoreServices
 import Foundation
+import CicadaUI
 
 /// G129 slice 1 — a bookmark saved in a browser reaches the queue in seconds,
 /// without a button and without a timer.

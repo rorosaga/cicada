@@ -5,6 +5,7 @@ import Foundation
 import ImageIO
 import Speech
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// Meaning index 2 (owner via the coordinator, 2026-10-28: "go with the recommendation") — a recording or a video the
 /// person picks or drops becomes searchable by meaning. **The app reads, the backend parses bytes** (G195): this

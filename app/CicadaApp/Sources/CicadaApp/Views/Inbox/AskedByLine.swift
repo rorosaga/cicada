@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Who asked this question and when, in one quiet line (owner 2026-11-24, DESIGN_RULES §9; DR-38, DR-54, DR-58):
 /// "Asked 13 days ago by Sleep's duplicate check". Secondary text in the card's header row, so it adds no height and

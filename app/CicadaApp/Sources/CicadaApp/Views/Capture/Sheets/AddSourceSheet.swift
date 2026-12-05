@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// The Capture page's "+" picker (G62). Three levels (2026-09-02 brief):
 /// a logo-first grid of `ImportFamily` tiles, each opening into its member

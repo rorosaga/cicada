@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One piece of a line on an entity page (owner 2026-11-23, DESIGN_RULES §9: a link is a chip, a passage ends in one
 /// cluster of its sources' marks): its words, each link, its sources. `PageText` lays the pieces of a run of rows out as

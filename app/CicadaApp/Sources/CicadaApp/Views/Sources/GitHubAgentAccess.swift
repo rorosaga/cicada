@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G252 — what agents read of the person's GitHub through Cicada, on GitHub's source page: every read in the last 30 days
 // (which harness, what it opened, how it ended; never what it saw) and the clones Cicada keeps for agents, with one

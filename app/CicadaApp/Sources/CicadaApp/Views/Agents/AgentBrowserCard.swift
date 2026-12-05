@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-162 (G250) — the Agents page's *Browser for agents*: a Chrome of its own, on its own profile and loopback port,
 /// that agents drive without Chrome's "Allow remote debugging?" sheet. A short guided flow (owner 2026-12-01): its state

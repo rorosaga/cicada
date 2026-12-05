@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// DS-2 — every sentence the Inbox's columns say, in one place (DR-59: sentence case, plain verbs,
 /// no "!", no bare "%", no ids — DR-54). Its own file for the reason `Copy+Provenance.swift` gives:

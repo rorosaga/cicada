@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G135 (R-R7, R-R34) — every decision the "From anywhere" page makes is a pure
 /// function with a table test, the brief's sentences are pinned word for word,

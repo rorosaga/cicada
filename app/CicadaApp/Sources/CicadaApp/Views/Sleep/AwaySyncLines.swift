@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G229 — under the machines strip, the sync each machine's app does after it was closed: one quiet line per machine
 /// syncing ("Syncing Messages and Notes — 14 new conversations so far. 9 conversations came in while you were away.")

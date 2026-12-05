@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-PP5 / DR-58 — every relative word on the Projects page is computed at read, here, from an absolute day.
 final class RelativeDayTests: XCTestCase {

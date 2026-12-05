@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (ruling 78, plan 3.2) — the source page's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown
 /// window, never the running app) from the stage-1 streams fixture and placeholder items: X (connected, several streams,

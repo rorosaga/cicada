@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-10-19 — the "What made you save this?" panel, round 6 (owner, with a screenshot of the panel beside Chrome's
 /// own "Edit bookmark" bubble):

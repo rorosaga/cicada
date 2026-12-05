@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-20 — the PR's before/after, rendered offscreen (an `NSHostingView` in a never-shown window, never the
 /// running app). Sleep › Saved rows and Sleep › Waiting rows of synthetic saved links and one conversation. "Before" is

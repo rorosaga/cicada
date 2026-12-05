@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I part b (design §4.2, R-IB18–R-IB20) — the card as pure functions.
 final class GettingStartedProgressTests: XCTestCase {

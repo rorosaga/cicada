@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 @MainActor
 final class FakeMessagesAPI: MessagesAPI {

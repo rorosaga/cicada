@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import CicadaUI
 
 /// Owner 2026-10-23 — on the *Meet your bookworm* step's Continue, the worm "appears in the taskbar": it shrinks and
 /// flies from the step to its place in the menu bar, and the real status item takes over where it lands.

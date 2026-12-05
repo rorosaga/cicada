@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// §10 Feed / R-DL15 — one saved item as the detail column: what it is, the item itself (a player where the provider
 /// has one, the page's card otherwise), why it is saved and where it came from. It is the retired

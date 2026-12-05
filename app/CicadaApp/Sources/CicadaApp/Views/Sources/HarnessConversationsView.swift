@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A harness's conversations (G124 §2): title, age, the pages each wrote, Resume when the backend says `resumable`.
 /// Fetched on demand through `/conversations/recent?harness=` (R5) — no Store domain, like the contributor commit

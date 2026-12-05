@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The pure decisions of choosing what a sign-in may read (owner 2026-11-09), hoisted so they are testable without
 /// SwiftUI. The choice itself lives behind the backend (`/sources/connectors/{id}/scope`); the app is one client.

@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Chat images (owner 2026-11-04: "I don't see images appearing when I open the chat inside the app") — against
 /// synthetic stores only (placeholder JIDs, handles and files): a turn's attachment is the file the chat app holds,

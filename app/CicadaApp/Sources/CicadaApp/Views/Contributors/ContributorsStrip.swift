@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-S6 — *who wrote your memory*, in one strip.
 ///

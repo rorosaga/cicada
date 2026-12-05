@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-43 / R-DI21 — every variant renders inside the focus card, and nothing in it is rigid: at the
 /// question column's floor (440) and its cap (720), at 1× and 1.4×, the card never wants more width

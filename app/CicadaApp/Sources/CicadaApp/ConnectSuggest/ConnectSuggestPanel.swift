@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G231 — a panel that never takes the keyboard: no field, so nothing in it needs keys, and the app the person just
 /// entered keeps every keystroke (the G191 lessons: no activation, no key window, no stray key pressing a button).

@@ -1,6 +1,7 @@
+@testable import CicadaApp
 import SwiftUI   // `ControlActiveState`
 import XCTest
-@testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T4 (R-IA16), D5 (owner 2026-12-03) — the one meadow pill is a system `.borderedProminent` tinted meadow.
 /// Its plate goes in a window that is not key (as the accent one does), so its ink is `onMeadow` only while key.
@@ -12,7 +13,7 @@ final class MeadowPillTests: XCTestCase {
     }
 
     func testThePillIsTheSystemProminentButton() throws {
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Theme/LiquidGlass.swift") })
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("CicadaUI/Theme/LiquidGlass.swift") })
         let text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(text.contains("content.buttonStyle(.borderedProminent).tint(CicadaTheme.meadow)"))
         XCTAssertFalse(text.contains("MeadowCapsuleButtonStyle"), "D5: no hand-drawn capsule")

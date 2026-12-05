@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - Cards on an entity page (owner 2026-11-23, DESIGN_RULES §9: "i would copy more the ui of superwhisper look")
 //

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// What an opened page change says and draws, pure so `RunPageChangeModelTests` holds every rule without a view (owner
 /// 2026-11-24: "pages render normally, not as raw markdown, because it's harder to read what the actual changes were —

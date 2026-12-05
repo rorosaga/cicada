@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // The owner's request (2026-09-23): "in the mascot page there should be a quick and easy way to
 // change which model to use for consolidation." DESIGN_RULES §10 (Sleep), §9 2026-09-23.

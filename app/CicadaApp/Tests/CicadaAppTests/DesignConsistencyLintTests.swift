@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass (2026-10-20, §9; DR-39, DR-40, DR-43, DR-53, DR-74; round 2: DR-48, DR-75, DR-76, §5.3): one component per thing, so the pages
 /// cannot drift apart again. Before it, sixteen folds drew their chevron at five sizes, two ways, Skills' and Looks' side columns set their titles
@@ -13,7 +14,7 @@ final class DesignConsistencyLintTests: XCTestCase {
     }
 
     private func viewSources() throws -> [URL] {
-        try ThemeTokenTests.swiftSources().filter { $0.path.contains("/Views/") }
+        try ThemeTokenTests.swiftSources().filter { ($0.path.contains("/Views/") || $0.path.contains("/CicadaUI/Common/")) }
     }
 
     /// DR-39 / DR-53 — every fold draws `DisclosureChevron` (or `DisclosureHeader`, or `DisclosureButton` for a fold
@@ -81,7 +82,7 @@ final class DesignConsistencyLintTests: XCTestCase {
     func testNoPageUsesTheNativeBorderedButton() throws {
         let sheetDirs = ["/Views/Settings/", "/Views/Capture/Sheets/", "/Views/Intake/", "/Views/Connections/"]
         // D5 (owner 2026-12-03): the shared kinds are system buttons inside; a page reaches them only through these.
-        let kinds = ["/Views/Common/NeutralButton.swift", "/Views/Onboarding/OnboardingParts.swift"]
+        let kinds = ["/CicadaUI/Common/NeutralButton.swift", "/Views/Onboarding/OnboardingParts.swift"]
         var offenders: [String] = []
         for file in try viewSources()
         where !sheetDirs.contains(where: { file.path.contains($0) }) && !kinds.contains(where: { file.path.hasSuffix($0) }) {

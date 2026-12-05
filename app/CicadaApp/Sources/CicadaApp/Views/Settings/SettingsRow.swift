@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One Claude-style setting (design §1.3): title and an optional one-line
 /// detail on the left, the control right-aligned, optional content below

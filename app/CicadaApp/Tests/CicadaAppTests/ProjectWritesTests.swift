@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-PP19…R-PP21 — every Projects write is a `Mutation`: painted where the answer is known, rolled back in words, and
 /// never a relative word sent as a value.

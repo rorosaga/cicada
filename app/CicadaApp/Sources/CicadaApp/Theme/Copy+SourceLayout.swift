@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 extension Copy {
     /// The standard source page (`SourcePageLayout`, owner 2026-11-04): the words its slots draw, short and said once.
@@ -45,13 +46,5 @@ extension Copy {
         /// The drop zone on a source's own page: what to drop, said once (the full how-to is its hover).
         static let dropExport = "Drop the export here"
         static let chooseFile = "Choose a file…"
-    }
-}
-
-extension Copy {
-    /// Ruling 96 (G255): an AI chat app's window, read by Accessibility.
-    enum ChatWindow {
-        static let needsAccessibility = "Needs Accessibility"
-        static let allow = "Allow"
     }
 }

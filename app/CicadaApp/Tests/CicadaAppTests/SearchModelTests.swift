@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G182 phase 3 — Settings → Search & memory → Advanced → Search version (was Memory → Search model): the wire, the
 /// key's one road out, the detail line in words and the pick routing.

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-23 — "for conversations like those in instinct i get the episodes thing but shouldnt it be just one
 /// chat with the green marker (bc new messages), and per chat the number of new messages in total?". A chat is stored

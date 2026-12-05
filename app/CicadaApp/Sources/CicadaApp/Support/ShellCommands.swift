@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The shell's menu commands (R-DS15, R-DS23).
 ///

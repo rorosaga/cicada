@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C8 / R-AG2 / R-AG3 / R-AG19 — what each agent's numbered steps say and offer, as a pure table.
 final class AgentStepsTests: XCTestCase {

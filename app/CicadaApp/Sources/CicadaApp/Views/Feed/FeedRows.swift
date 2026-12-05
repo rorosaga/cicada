@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Sleep › Saved and Videos (the Feed's list until it folded into Sleep, 2026-10-16) — the list column beside an open
 /// item (STATE 1, §5.3): the find row above its own scroll, then the rows. With nothing open the same rows

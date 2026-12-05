@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-12-01 — "Bring your memory": pick an AI app, then three steps with one button each (copy the prompt
 /// tuned to that app, open it, paste its answer), then what the answer holds, then Add — with Undo after. One view for

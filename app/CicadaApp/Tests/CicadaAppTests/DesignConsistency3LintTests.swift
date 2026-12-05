@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass, round 3 (2026-10-20, §9): round 2's leftover inventory — the menu-bar menu, onboarding, the
 /// ⌘K palette and the Reader's noted row — and a last sweep of literals that duplicate a theme token. Source lints, as

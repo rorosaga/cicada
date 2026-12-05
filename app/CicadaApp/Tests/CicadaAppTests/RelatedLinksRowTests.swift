@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner page, 2026-10-14 — the owner's card lagged on open. Its Details row drew `entity.related` as one chip per entry
 /// (2,024 for the owner), each chip scanning the whole graph for its page. Details now shows the first few and

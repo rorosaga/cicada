@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-S18 — the durable half of critique B1.
 ///
@@ -44,8 +45,8 @@ final class CountLiteralLintTests: XCTestCase {
         "/Views/Home/",
         "/Views/Onboarding/",
         "/Views/Shell/",
-        "/Views/Common/TextTabs.swift",
-        "/Views/Common/EyebrowRow.swift",
+        "/CicadaUI/Common/TextTabs.swift",
+        "/CicadaUI/Common/EyebrowRow.swift",
         "/Views/Inbox/",
         "/Views/Provenance/ReaderColumn.swift",
         "/Views/Provenance/SourceSpansView.swift",

@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import MapKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Part B of the page redesign (ruling 48 parts 5, 6 and 14; DR-77): the History tab's rows from the backend's own
 /// `api/tests/fixtures/page_history.json`, its filters and words; the place map's phases and its rail (a private place

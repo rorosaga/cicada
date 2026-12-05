@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G230 — GitHub's row on the Sources page: connecting with a code (owner 2026-11-03: "why are you asking for a token
 // for github? cant we just do oauth? like a connect?"), then the repositories the person owns, each with its page —

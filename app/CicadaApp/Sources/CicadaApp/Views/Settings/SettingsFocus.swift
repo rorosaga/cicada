@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Landing on a row (G139, design §2.4): navigate, scroll, wash, announce —
 /// one object per Settings panel, handed down the environment, so a row

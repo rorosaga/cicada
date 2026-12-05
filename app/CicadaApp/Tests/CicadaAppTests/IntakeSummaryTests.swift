@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T5 — the sentences, pinned in en_US (every count goes through
 /// `UsageFormat.count`, so another locale groups its own way).

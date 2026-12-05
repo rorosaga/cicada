@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (track B2) — the views' pure rules: LinkedIn's Connections by month, a notes page laid out as Notes lays it, the
 /// folder tree, a person's links wearing their sites' marks, the tabs of a page with a history or with people, and the

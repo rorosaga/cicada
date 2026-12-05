@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CicadaUI
 
 enum FoundTurnOnResult: Equatable {
     /// On; the line is the row's new detail (a sync's own result), or nil for the default.

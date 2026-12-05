@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A browser / social / feed / messaging / import source's list (G124): under the one header (`SourceDetailHead`, which
 /// holds the channel's state and Sync/Poll now since Sources v4), the removals proposed against it, folder/device

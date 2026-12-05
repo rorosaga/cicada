@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C11 / R-PE4, R-PE15 — what the picture menu offers for each source, in words.
 final class PictureMenuTests: XCTestCase {

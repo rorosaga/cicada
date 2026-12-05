@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Connect one app (owner 2026-12-02): pick the provider, make this Mac reachable if it is not yet, open the provider's
 /// page with the address already copied, follow its steps (with the floating guide pointing at them when the person

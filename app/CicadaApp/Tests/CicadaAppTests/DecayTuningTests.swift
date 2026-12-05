@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G147 (plan R-FD6 … R-FD8) — Settings → Search & memory's pace rows. The wire decodes leniently,
 /// the rows are a pure function of the response and the viewer's "Not now"s, and the copy

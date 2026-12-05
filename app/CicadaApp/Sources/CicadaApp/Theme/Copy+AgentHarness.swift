@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // MARK: - Let agents use your computer, let agents use your browser (G92, owner 2026-12-05)
 

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// F-12 (G146 plan R-PE16) — one cell of the person card's facts strip: a label, a value, and the compressed provenance
 /// line under it. A cell exists only when there is something true to put in it — never a placeholder.

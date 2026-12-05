@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → Sleep. Per-viewer scenery only; no action here starts work or fetches weather.
 struct ScenerySettings: View {

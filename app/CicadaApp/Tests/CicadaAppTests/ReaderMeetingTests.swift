@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-142 follow-up (2026-11-23): a meeting transcript's reader — speakers said in words, every run named, the
 /// recorder's summary a header card and never a bubble, and the facts and the voices note under the title.

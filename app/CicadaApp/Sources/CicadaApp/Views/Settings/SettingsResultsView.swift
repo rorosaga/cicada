@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The detail pane while a query is active (design §2.4): hits grouped by
 /// section in sidebar order, each with its section glyph, the title with the

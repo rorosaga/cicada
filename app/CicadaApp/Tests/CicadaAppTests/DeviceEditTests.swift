@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-12-04 (after Rex's Edit Host sheet and menu): each machine's picture and name, and the menu bar menu's
 /// standard items. Placeholder names only.

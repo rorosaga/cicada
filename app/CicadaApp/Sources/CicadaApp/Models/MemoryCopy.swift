@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G132 phase 1 — one memory on every device: what Settings → Devices shows about sharing this computer's memory
 /// (`/sync/publish`, the home) and keeping a copy of another computer's (`/sync/replica`). Not a Store domain: read when

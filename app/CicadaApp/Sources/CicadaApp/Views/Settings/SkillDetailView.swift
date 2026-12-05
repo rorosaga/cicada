@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One recommended skill (the sub-page, R-O5): why, where it comes from, what
 /// it needs in plain words, the terms note, Cicada's own note, and per agent

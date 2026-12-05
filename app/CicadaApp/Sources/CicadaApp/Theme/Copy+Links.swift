@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Links show as what they are (owner rulings 2026-10-14) — the link cards' and the view switcher's words (DR-59:
 /// sentence case, plain verbs). Provider-neutral (owner 2026-09-30): a card says what Cicada knows and when, never who

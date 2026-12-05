@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Reader's chat layout (owner, 2026-10-19): which documents are chats, the rows (sides, runs, day separators,
 /// folding, Cicada's gap note), the keys, the speed on a long conversation, and that nothing outgrows the column.

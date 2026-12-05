@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// G155 — Apple Mail, read by the APP through Mail's own AppleScript and posted to the backend, which keeps what is worth
 /// remembering (`mail_importance`, no model) as one episode per thread. `RemindersReader`'s rules: never read before the

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Owner 2026-12-01 — bring the memory another AI app holds, one provider at a time: copy a prompt tuned to that app,
 /// open it, paste its answer, see what is new, add it. The backend owns the prompts, the reading of the answer and

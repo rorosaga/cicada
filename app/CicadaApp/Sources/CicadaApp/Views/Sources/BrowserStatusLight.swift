@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G129 — the per-browser status light.
 ///

@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DI6 / DR-31 — the Reader is never pushed off-window and never wants more than its column. The
 /// clipped-text bug had two possible roots — a rigid child inside the Reader, or a page beside it

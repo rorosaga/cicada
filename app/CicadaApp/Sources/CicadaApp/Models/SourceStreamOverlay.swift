@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G245 — the app's overlay on `GET /sources/streams` (plan 2.1 `owner`, 3.3; critic app6). A stream the backend marks
 // `owner: app` is one whose truth only this Mac holds: the reader's own on/off switch, a permission macOS gave or did

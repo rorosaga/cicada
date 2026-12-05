@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// F-03 (G145; owner: "a see how video per provider that shows a browser like zooming into each step … with a button
 /// to take you to the website") — a floating sheet over Import (DR-9/DR-10, `floatingSurface`): text tabs Claude ·

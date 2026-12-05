@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// the Agents page → "Editing pages" (G198, owner ruling 2026-10-14: "a list of trusted models or agents that we give
 /// permission to write into the page directly"). One row per agent on this Mac with a switch: an agent that is on

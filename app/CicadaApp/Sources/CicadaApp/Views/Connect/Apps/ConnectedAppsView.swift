@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Settings → Devices → Connected apps (owner 2026-12-02: "separate claude from chatgpt connection, and make it so
 /// that maybe that connecting to external service menu is dynamic, so i can select the provider (custom can be an

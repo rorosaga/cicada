@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The standard source page's PR screenshots for GitHub (owner 2026-11-04), rendered offscreen — an `NSHostingView` in
 /// a never-shown window, never the running app — from synthetic repositories (placeholder names only): not connected,

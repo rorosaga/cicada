@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-06 — a stranger's first engine and first file. The plan row says what to run when its tool isn't on the Mac
 /// and notices when it arrives; a file that doesn't go in is named, explained and never read out of an exception.

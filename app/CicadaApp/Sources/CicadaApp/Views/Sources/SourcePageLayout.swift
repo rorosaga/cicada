@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // The standard source page (owner 2026-11-04: "we should standardize the layout for all the sources pages"; "so much
 // text"). Every source's detail column is drawn by `SourcePageLayout`, four slots top to bottom:

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G191 v2 (owner 2026-10-14: "the thing coming down out of the notch … the same black as the notch … seamless") —
 /// where the panel sits and the shape it grows from. Pure, so it is tested against a notch rect and a plain screen

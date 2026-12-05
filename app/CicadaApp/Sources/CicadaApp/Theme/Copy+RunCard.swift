@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The run card (owner 2026-10-26: "this consolidation ran at this time and it included this thing, with a dropdown")
 /// — every word Past nights' cards and their dropdown say. Provider-neutral: an engine or a model is named only as the

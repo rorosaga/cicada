@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-23 — "when I right click on a specific episode, I'd like the option for it to take me to that
 /// app/website/claude code session": where a queued episode's original opens, decided with no view in it

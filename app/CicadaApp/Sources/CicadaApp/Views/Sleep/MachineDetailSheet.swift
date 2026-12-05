@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// 2026-12-01 (owner: "everything else goes behind one Details…") — a machine's whole detail, grouped, each thing
 /// listed once: Status (version, how it compares with the main machine, its updater, when it synced, Caffeinate),

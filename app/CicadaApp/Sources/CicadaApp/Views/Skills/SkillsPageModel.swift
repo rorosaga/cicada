@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// The Skills page's state (owner 2026-10-15). Not a Store domain: `GET /skills` is a read of a few folders the page
 /// loads when shown and after each action, cached here in memory. Every decision is the backend's

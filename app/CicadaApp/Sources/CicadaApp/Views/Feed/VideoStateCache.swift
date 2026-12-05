@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G162 — the honest state of every saved video and the person's queue, in memory. `ProjectsCache` / `BacklogCache`'s
 /// twin: one for the app (owned by `CicadaApp`), revalidated with the server's ETag when a page that shows it appears

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Who wrote it" (G198, owner ruling 2026-10-14: "who changed what and at what time, the same as a doc in git"):
 /// inside "Where this comes from", one row per part of the page's text — who last changed its lines, how many, when,

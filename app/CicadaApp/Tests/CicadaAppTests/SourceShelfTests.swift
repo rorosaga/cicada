@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-118 — the Sources page's six kinds (the root's tabs, G245) and the website-reading card's scene, all pure. The
 /// shelves' grids, the add overlay and the week strip left with the card root (ruling 78).

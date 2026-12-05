@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G251 — the live presenter of the follow offer: the notch's own window (`NotchPanelHost`, never key, never taking
 /// the keyboard), hosting `ChatFollowOfferPanelView`.

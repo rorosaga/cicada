@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Caffeinate's door (G243, ROR-161; owner 2026-11-30: "a coffee mug icon button that opens the feature's settings").
 /// A mug: plain when off, filled when on (the selected fill, never the accent — DR-5), with an amber dot when Sleep

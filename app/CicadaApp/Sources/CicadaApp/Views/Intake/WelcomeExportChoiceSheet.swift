@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-126 — an export staged on the Welcome is committed only when the person begins, so this is where they choose
 /// what it brings in first: the same start date and ticks as the intake preview (`ExportChoiceView`), one section per

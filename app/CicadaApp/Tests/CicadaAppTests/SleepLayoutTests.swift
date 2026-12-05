@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z §4.1 (R-A1 amended), and the Sleep redesign (2026-10-16, DESIGN §3.2/§6.5) — the room's sentence, control and
 /// whisper keep the 760 pt text column; the art left its card and takes a WHOLE number of points per lattice cell,

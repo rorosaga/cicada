@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// marks-2's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window, never the running app) from
 /// placeholder rows: a YouTube saved list whose videos draw their stills. (The Sources root's saved rows with their

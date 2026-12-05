@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G253 — an agent's decision for the person: the kind decodes with its record, is drawn as a top card (never a question
 /// row), and the card says who asked and how long it waits. Invented values only.

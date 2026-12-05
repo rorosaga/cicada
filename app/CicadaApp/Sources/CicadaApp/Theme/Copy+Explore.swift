@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G166 exploring (owner 2026-10-14) — the Explore sheet on Sources, the run card and the Settings switch. Provider-
 /// neutral (owner 2026-09-30): the person's own agent does the visiting, and no line names a provider or promises what

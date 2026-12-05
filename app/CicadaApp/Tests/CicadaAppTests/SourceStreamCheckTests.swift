@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (plan 3.3) — Check now ends every stream that is on in one definite word and a time.
 @MainActor

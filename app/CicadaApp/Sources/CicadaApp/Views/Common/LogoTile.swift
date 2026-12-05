@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G217 (owner 2026-10-22: "all logos the same size and style"): the one tile a third-party mark sits in wherever a
 /// connection is listed — Settings → Sleep, the Agents page, Devices, You's profiles, and (UI-B) Sources.

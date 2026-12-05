@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G221 (B) — a save inside a site, recognised from the control the person clicked: by where it sits and what changes,
 /// never by a word. Synthetic rows only; the labels are deliberately in several languages and never compared to text.

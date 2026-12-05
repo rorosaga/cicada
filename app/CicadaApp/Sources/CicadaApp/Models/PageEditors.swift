@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G198 (owner ruling 2026-10-14) — the agents the person lets edit a page's words directly: `GET/PUT
 // /settings/editors`, a machine-wide file the backend keeps outside every bank. Not a Store domain (no ETag): read

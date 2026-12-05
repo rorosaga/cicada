@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class RoomClockTests: XCTestCase {
     private let utc = TimeZone(secondsFromGMT: 0)!

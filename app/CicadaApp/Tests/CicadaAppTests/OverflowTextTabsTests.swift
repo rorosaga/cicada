@@ -1,7 +1,8 @@
+@testable import CicadaApp
 import AppKit
 import SwiftUI
 import XCTest
-@testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's ruling for the Inbox's kind tabs (2026-10-16): when they do not fit — 1200 pt with the Reader open, and
 /// 1100 — All and the selected kind stay on the row and the rest go under "More", with their counts. Never a truncated

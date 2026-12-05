@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // MARK: - "Where this comes from" (owner 2026-10-14, G61)
 //

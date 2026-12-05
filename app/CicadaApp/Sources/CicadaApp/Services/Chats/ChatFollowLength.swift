@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G251 (owner 2026-11-30) — following a chat is granted for a time the person chooses, like sharing live location:
 /// Today, 1 week, 1 month, a date they pick, or Always. These are the question's own lengths (the backend's option keys

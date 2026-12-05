@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Every in-page "no match" ends with this row (design §3.7): the same words,
 /// searched everywhere — it opens the ⌘K palette prefilled.

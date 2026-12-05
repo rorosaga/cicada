@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Sleep page's Devices row (owner 2026-11-30, modelled on the Devices row in the Claude iOS app): a "Devices"
 /// heading with a + at its right, and below it one chip per machine — a laptop or phone glyph, a 7 pt light, its name,

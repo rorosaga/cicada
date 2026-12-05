@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CicadaUI
 
 /// Owns the menu-bar `NSStatusItem`, the bookworm sprite animation, and the
 /// dropdown. Driven by ``StatusSnapshot``s pushed in from the App's poll loop

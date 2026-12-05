@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// A chat source the follow can find a chat in and start reading (WhatsApp, Messages, Telegram). The conformances live
 /// beside each reader: only the reader knows its own list and its own cursor.

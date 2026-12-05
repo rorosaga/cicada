@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G217 (ruling 36 D6) — the Sources page's one catalogue: every way information comes into Cicada, each with one status
 /// word. It replaces the old Integrations page's list and the "Add a source" sheet's grid (two catalogues of the same

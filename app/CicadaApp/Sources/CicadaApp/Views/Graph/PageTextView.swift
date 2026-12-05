@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - The article's text engine (owner 2026-11-23: "ok rebuild"; DESIGN_RULES §9)
 //

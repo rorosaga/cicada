@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G231 — Settings → General's row for the notch's connect suggestion (on by default), and under it each app the
 /// person said No to, with Suggest again. Per Mac, like the suggestion's own memory (`ConnectSuggestStore`).

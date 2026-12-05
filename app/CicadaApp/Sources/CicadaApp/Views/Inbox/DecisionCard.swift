@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G253 (owner 2026-12-01) — an agent's decision for the person, above the questions: who asked and how long it waits,
 /// the question, why, then one button per option (the recommended one carries a check) and "Something else…" for their

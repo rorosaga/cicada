@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 extension Copy {
     /// G253 — the Chats page.

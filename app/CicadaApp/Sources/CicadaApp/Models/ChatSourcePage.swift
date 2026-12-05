@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // 2026-11-03 — the owner's Sources feedback, the pure half (tested without a view): which page actions a source shows,
 // and a chat source's list and panel.

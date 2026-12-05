@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// §5.3 STATE 1 — C's focus card (DR-42, DR-43): the header, the question stated once, the evidence
 /// (`QuestionEvidenceView`: the quote, or the conversation as bubbles, and where it came from in a person's

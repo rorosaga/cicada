@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G260 S6 — Sleep suggests groups for his saves. The backend's `group_suggest` reads a cluster-stratified sample of his
 // saves in his words (Looks as pictures only for an engine that takes them) and keeps ONE suggestion outside the bank;

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // DR-43 / R-DI15 — the focus card's bodies that are not option rows. Each one only builds a
 // `QuestionResolution` and hands it to `onAnswer`; the Store holds it for its Undo window (R-DI2),

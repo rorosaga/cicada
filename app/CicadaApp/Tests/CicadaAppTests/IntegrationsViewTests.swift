@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G126 — Settings → Integrations. `IntegrationCategory.of(channelId:)` is
 /// the pure map every channel id in `api/services/channel_registry.py::

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G71 §2 — guided credential entry for the two direct-API connectors. The
 /// panel never sees a credential value coming back: the backend reports only

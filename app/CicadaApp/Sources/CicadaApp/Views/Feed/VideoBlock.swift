@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G162 — "What Cicada has from this video", inside a saved video's detail column (the Feed) and the entity card's
 /// media block (M6). What the server says Cicada holds — a `Tag`, who recorded it (data: the harness's app, the model

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §10 Clusters in progressive columns (Direction D, DS-3c; F-11 since G146; DR-25…DR-31, DR-45, DR-46, DR-68): with
 /// nothing open, mock A's icon-led cards — each type a card of pictures, names and one line in words; a click narrows

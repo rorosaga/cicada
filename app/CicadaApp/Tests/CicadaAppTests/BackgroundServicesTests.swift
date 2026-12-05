@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// A login-item seam that records calls and answers what the test says.
 final class FakeLoginItem: LoginItemControlling, @unchecked Sendable {

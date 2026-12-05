@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - A link is a chip (owner 2026-11-23, DESIGN_RULES §9; amends how a page draws links)
 //

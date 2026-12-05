@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Looks v2 (owner, 2026-10-15) — "Save its look" on a saved link: one click queues a design visit for it in the
 /// explore queue (`POST /explore/look`; ruling 25's starter is the person's click). The person's own agent

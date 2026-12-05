@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-10 (round-4 decisions 6, 8, 11; R-HO16, R-HO17) — Settings → General's groups and words, the new *Show in menu
 /// bar*, and the command bar without its stack glyph.

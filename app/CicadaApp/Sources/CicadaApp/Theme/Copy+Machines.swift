@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G212 — the Sleep page's machines strip.
 extension Copy {

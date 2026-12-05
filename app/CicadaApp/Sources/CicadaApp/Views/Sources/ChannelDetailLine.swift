@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// R-S5 — the one place a channel's state line is composed.
 ///

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A passage's sources, as the one cluster of marks that ends it (owner 2026-11-23, DESIGN_RULES §9, amends DR-80: no
 /// superscript numbers anywhere on the page). Pure, so `PageInlineTests` holds the rule; `SourceCluster` draws it.

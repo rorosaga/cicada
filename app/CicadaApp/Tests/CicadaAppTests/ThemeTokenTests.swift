@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G68 §2.7 — the four semantic state colours are mode-aware, exactly like
 /// `entityColor`, and no view hardcodes their hexes any more.
@@ -90,8 +91,7 @@ final class ThemeTokenTests: XCTestCase {
             .deletingLastPathComponent()   // Tests
             .deletingLastPathComponent()   // CicadaApp
         let sources = packageRoot.appendingPathComponent("Sources/CicadaApp")
-        guard let walker = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil) else { return [] }
-        return walker.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        return SourceWalk.files(under: sources).filter { $0.pathExtension == "swift" }
     }
 
     // MARK: - G137 Meadow (spec R-M1/R-M2; plan R-M8 … R-M11)

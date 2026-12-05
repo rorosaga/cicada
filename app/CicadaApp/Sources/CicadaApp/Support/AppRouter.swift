@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import CicadaUI
 
 /// G126 R9 — the import hand-off (the Feed's, until it folded into Sleep). CLAUDE.md's Companion App section confirms
 /// "The app has no NotificationCenter-based cross-window messaging today";

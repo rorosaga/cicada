@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Chat images (owner 2026-11-04) — one attachment of a chat-source turn, under its bubble, in the chat panel and the
 /// Reader alike: the picture itself where the chat app holds it on this Mac (or, for Telegram, where the person's own

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Server hits → palette rows (G136 S4; round-3 design §3.3). Pure.
 enum FindServerRows {

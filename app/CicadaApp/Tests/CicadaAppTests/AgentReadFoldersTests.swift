@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 84 (2026-11-26) — the folders Cicada's own agent may read: the list decodes, protected folders are one sentence and
 /// never rows, a locked folder cannot be switched, a refusal puts the switch back with the backend's own sentence, and the app

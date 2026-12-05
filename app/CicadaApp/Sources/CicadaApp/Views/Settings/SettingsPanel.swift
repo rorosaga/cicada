@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings, as a panel inside the main window (DR-33; the owner, 2026-09-23: "a window inside
 /// the app, like the one in claude desktop app"). It replaced the `Settings{}` scene.

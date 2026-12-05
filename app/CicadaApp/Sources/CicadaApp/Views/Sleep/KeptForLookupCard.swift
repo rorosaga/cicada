@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-23 — "it would be nice to see what was kept ... in a nice orderly manner". The Waiting list's last
 /// card. Ruling 80 (owner 2026-11-24: saving is already a reason) changed what it holds, never how it looks: the older

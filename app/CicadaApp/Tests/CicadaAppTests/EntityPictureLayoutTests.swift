@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C11 / R-PE14 — the one avatar's shapes, sizes and D fallback, pure.
 final class EntityPictureLayoutTests: XCTestCase {

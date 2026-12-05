@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G166 (DESIGN_RULES §9, 2026-09-30) — a site's mark, drawn like the icon on a browser tab: the site's own favicon at
 /// its natural shape, a 4 pt corner on the favicon alone so a square icon does not bleed, never a circle and never a ring around a real icon (an entity's circle is

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Projects v3 (decisions 9, 10 and 17, owner 2026-10-28) — the page with no folds: the pulse, the open capped
 /// sections and their "All N", Pages in this project. DR-59: sentence case, plain verbs, no "!";

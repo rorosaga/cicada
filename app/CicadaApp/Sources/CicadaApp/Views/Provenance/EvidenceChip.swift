@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Where did this come from?" as one small control (G118 slice 2, design
 /// §4.2/§4.3). Replaces the inert `EpisodePill` (A9) everywhere a claim is

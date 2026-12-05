@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The entity card's leftovers from the 2026-10-16 QA rounds: one row of tabs, no "Timeline 0", the day said once.
 final class EntityCardPolishTests: XCTestCase {

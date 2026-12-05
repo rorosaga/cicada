@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - The entity page's blocks (ruling 48, 2026-10-28; DR-78…DR-81)
 //

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Looks on the page of the thing they show (owner rulings 2026-10-20: "the Looks page might be better not to have;
 /// this should be ingrained in the markdown of a specific thing"). The page's markdown carries the `## Looks` section

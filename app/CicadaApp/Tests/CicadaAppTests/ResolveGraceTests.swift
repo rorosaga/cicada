@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-42 — one tap resolves, and Undo is a SEND DELAY: nothing is POSTed until the window closes,
 /// the next answer starts, the bank changes, the window closes or the app quits. An undone answer

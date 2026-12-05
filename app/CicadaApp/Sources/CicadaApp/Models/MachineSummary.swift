@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// 2026-12-01 (owner: the machine popover was "a disaster of repetition") — what the popover says in a few lines, and
 /// how the Details sheet groups the rest so each thing is listed once. Pure, so the words are unit tests

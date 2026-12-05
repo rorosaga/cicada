@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A page a link on an entity page points at, as the chip shows it (owner 2026-11-23, DESIGN_RULES §9): the page's own
 /// name and, where it has one, its picture — never the words the link happened to be written under.

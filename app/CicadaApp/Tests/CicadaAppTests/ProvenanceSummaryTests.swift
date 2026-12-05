@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Design §4.5 / §4.10 — "Where this came from" in sentences: zero, one and
 /// many conversations, mixed agents, harness authors, legacy-only pages, and

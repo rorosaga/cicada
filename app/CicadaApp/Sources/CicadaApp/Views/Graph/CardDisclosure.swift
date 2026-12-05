@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// DR-39 — a section of the entity card that waits for a click: a chevron and the section's name, a few words of what
 /// is inside while closed, and the content only once open. The content is not built while closed, so whatever it reads

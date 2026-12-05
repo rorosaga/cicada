@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The opened page change (owner 2026-11-24: "pages render normally, not as raw markdown … and I don't get why a page
 /// was modified, what influenced this change?"), from the SHARED fixtures the backend writes

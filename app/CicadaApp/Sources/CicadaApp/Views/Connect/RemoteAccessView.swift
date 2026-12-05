@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// One connector: mark · label · scope chips · expiry · last use · Rotate · Revoke (R-R35).
 struct RemoteConnectorRow: View {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Settings → Storage (owner 2026-12-05): the wire shape, what the page lists, and the app's own folders measured on
 /// an invented library.

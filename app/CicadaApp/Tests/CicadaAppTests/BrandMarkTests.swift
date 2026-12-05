@@ -1,5 +1,6 @@
-import XCTest
 @testable import CicadaApp
+import XCTest
+@testable import CicadaUI
 
 /// R-AG8, amended 2026-12-02: Claude Code and the Claude app both draw the plain Claude mark (no `>_` badge: the owner
 /// called it noise, one rule for the phone and the Mac); no mark file is edited, and the two byte-identical rasters

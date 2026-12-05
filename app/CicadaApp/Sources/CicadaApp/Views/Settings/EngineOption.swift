@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// R-E4 / R-E25 — every decision the engine row (Settings → Sleep since
 /// G139) makes, as pure functions with table tests, so `EngineChooser` is a

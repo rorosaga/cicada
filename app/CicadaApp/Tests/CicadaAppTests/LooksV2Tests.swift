@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Looks v2 (2026-10-15) — whose words a note is, the page's type and colour roles on the wire, the strip that no
 /// longer hides the ink, and "Save its look". Synthetic only; a fake API, nothing reaches a backend or the clipboard.

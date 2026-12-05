@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-118 round 6 - the words beside the study room (title, status slot, run bar) are one block exactly as tall as the
 /// room, so the pair reads as one balanced row in every state: the free height is shared by two springs rather than

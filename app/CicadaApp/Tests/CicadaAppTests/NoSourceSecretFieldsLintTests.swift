@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-05 (ROR-113): "Any one that you ask for a token, find a way to sync it properly, either direct
 /// integration, syncing some other type of way, or browser as last resort." So no source a person sees offers a secret

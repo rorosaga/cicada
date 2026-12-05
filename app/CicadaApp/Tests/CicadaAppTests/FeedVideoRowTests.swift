@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-V5: the Feed row says an item is a video before you open it. The preview
 /// sheet this file also sized retired with R-DL16 — the player is as wide as the

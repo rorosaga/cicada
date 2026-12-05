@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-12 (plan R-PE16) — the facts strip, pure: every cell from something true, never a placeholder.
 final class PersonFactsTests: XCTestCase {

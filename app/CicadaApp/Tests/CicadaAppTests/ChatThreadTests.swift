@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-23 — a chat's card opens what waits of it as ONE conversation (never a sitting at a time), under a
 /// faded snippet of what Sleep already read and a dotted line; and a source that changed since Sleep read it shows

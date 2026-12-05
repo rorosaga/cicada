@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner ruling 2026-10-14, "Graduate + Needs you first", and the Home design review's #1–#11 — the graduation rule,
 /// the order, the empty page, the hit targets and the words, as pure rules and source checks (`HomeLayoutTests`'
@@ -150,7 +151,7 @@ final class HomeFrontDoorTests: XCTestCase {
         let size = try XCTUnwrap(ImageRenderer(content: picker.fixedSize()).nsImage).size
         XCTAssertEqual(size.height, CicadaTheme.scaled(28), accuracy: 0.5)
 
-        let text = try source("Views/Common/PillPicker.swift")
+        let text = try source("CicadaUI/Common/PillPicker.swift")
         XCTAssertFalse(text.contains("CicadaTheme.border"), "DR-9 — a ring, never the opaque border")
         XCTAssertFalse(text.contains(".semibold"), "DR-16 — semibold is reserved")
         XCTAssertTrue(text.contains(".ringed(in: Capsule())"))

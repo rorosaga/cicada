@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-14 (G61) — "Where this comes from": the wire (`GET /entities/{id}/sources/overview`, pinned by the
 /// backend's own `api/tests/fixtures/page_sources_overview.json`), its words, the way back from a belief to its

@@ -1,5 +1,6 @@
 import Foundation
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Synthetic rows for the G136 palette tests — placeholders only
 /// (alpha-project, bob-example, beta-bank, example.com), never a bank.

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// F-11 (G146 plan R-PE12) — All with nothing open, pure: which sections share a row, how many tiles each shows, and
 /// the order the keys walk. ROR-118 round 1: the page leads with faces (people as a strip of portraits), then project

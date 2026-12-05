@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import SQLite3
+import CicadaUI
 
 /// G250 (owner 2026-12-01: "when i allow, it should see if any logged in cookies … already exist and use that") — carries
 /// the person's sign-ins to the sites agents read over from their everyday Google Chrome into the browser kept for agents,

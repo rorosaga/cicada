@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 48 part 5 (part B, 2026-10-29; mock 01's slot 2): "In short" — the 2–3 sentences Sleep wrote for a long page
 /// the person talks about often (`page_blocks.summary`). A `Sleep` `Tag` with its day says who wrote it (DR-44, DR-77's

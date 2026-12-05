@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - Links show as what they are (owner rulings 2026-10-14)
 //

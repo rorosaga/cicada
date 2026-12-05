@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Fakes a day read for the cache's test; lists nothing.
 final class FakeWatchedDayAPI: ChannelItemsAPI, @unchecked Sendable {

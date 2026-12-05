@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - ImageThumbnail (G11; owner rulings 2026-10-14)
 //

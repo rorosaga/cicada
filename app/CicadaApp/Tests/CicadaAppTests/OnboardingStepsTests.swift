@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Onboarding v2 (G217, G92, ruling 36; 2026-10-22) — what each working step shows, as data.
 @MainActor

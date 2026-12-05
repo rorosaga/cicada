@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The one in-page search field (G136 S5; round-3 design §1.3, §3.7). Graph,
 /// Clusters, the Feed and a source's conversations all use it, so

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Sleep page's list row (DESIGN §3.4, DR-45): the four tabs with their counts in tabular `textTertiary`, then the
 /// selected list's tools — Saved's View menu and find (⌘F) on a list of saved items. With nothing open it is the sticky

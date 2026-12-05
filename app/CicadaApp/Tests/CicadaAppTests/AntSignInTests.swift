@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-12-05 (G237) — the Anthropic API on the person's own `ant` sign-in: the pinned install, the row's words, and
 /// which row is in use. No network unless `CICADA_NETWORK_TESTS=1` (the one real install, into a scratch folder).

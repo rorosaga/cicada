@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ⌘K panel (G52, spec §5.9): a question field over `POST /ask`, rendering a
 /// grounded markdown answer with wikilink-style citation chips, an explicit

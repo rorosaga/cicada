@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// DR-5 use 5 — a link: 12 medium in `accentText`, no fill, the label's own words (a "›" when it
 /// goes to another page). One definition for Needs you's *Open Inbox* and the Sleep menu's

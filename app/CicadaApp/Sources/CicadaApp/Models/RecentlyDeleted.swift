@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Ruling 98 (owner 2026-12-04) — what Delete's second choice would also remove, counts only: `POST
 /// /recently-deleted/preview`, `GET /chats/{id}/forget` and `GET /sleep/episodes/{id}/forget` answer this one shape.

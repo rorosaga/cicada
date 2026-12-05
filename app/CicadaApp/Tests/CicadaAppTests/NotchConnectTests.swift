@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (plan section 7, 7.1; owner 2026-11-24: "make sure the notch message appears correctly and works to connect the
 /// source correctly when I'm inside the app or website") — the notch's Yes goes through the one connect plan, says only

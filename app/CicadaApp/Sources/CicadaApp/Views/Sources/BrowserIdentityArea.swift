@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// ROR-114 (owner: "inside that source its easy to see what is the link where your profile is and what your handle is
 /// for each … if I'm logged out Cicada should detect this") — under the head of a source read through the person's own

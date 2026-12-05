@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G218 — the traces browser: a day, its spans (time range, app, title, site) and a search; screenshots stay hidden
 // until Touch ID or the login password (`TraceAuthenticator`). Pixels and screenshot text are fetched only after a

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G48 §4 — "open the conversation that wrote this", from an entity-history
 /// row or a contributor commit.

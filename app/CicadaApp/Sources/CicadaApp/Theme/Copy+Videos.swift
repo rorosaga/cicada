@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G162 — every string of the video surfaces (the Feed's Videos tab, the picker and run card, the detail block, the
 /// Sleep row). One file, so `VideoCopyNeutralityTests` scans it once. DR-59: sentence case, plain verbs, no "!", no

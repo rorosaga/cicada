@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // Projects v3 (ruling 48: DESIGN_RULES §9 2026-10-28 (9), (10), (17); DR-81, DR-38, DR-45, DR-74,
 // §3.8) — the project page with no folds. A section with nothing in it is not drawn; a section with something is open

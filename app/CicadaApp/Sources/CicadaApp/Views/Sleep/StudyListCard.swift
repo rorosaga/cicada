@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - Pure state for one queue row (G125 v3 Task 6)
 

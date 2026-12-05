@@ -1,5 +1,6 @@
 @testable import CicadaApp
 import XCTest
+@testable import CicadaUI
 
 /// G92 (owner 2026-12-05): *Let agents use your computer* and *Let agents use your browser*.
 final class AgentHarnessTests: XCTestCase {

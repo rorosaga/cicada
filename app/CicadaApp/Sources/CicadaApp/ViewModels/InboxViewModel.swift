@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Single ViewModel backing the unified Inbox tab. Thin projection over
 /// `Store.inbox` (§5.5): `items` reads straight from the snapshot so a tab

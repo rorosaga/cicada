@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The titlebar's command bar (DR-23): a 520 × 32 pt bar centred in the 52 pt titlebar.
 ///

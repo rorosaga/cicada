@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// "Where this came from", as sentences (design §4.5, §4.10
 /// `ProvenanceSummaryTests`). Pure over the `/provenance` payload, so the

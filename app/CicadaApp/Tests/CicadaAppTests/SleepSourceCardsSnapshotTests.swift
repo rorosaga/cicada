@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Sleep page's Waiting list as source cards holding episode cards (owner 2026-11-23), light and dark, offscreen.
 /// Env-gated: `CICADA_SLEEP_CARDS_SNAPSHOTS=<dir>`. Synthetic titles only.

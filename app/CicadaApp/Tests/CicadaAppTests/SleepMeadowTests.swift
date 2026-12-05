@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z Z10 — the Meadow pass on the Sleep page (spec decision 6; Z-B12 …
 /// Z-B15): the sentence in Meadow's faces, one prominent action, one motion

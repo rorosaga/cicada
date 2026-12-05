@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// T3/T4 (R-L7) — the bundled brand marks are square, big enough, and
 /// transparent in the corners unless they are a declared opaque plate; every

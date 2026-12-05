@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G179 — the app's Messages reader against a synthetic `chat.db` (`SyntheticChatDB`). What may never cross: another
 /// chat's words, a group chat, the handle (a phone number), an attachment's path.

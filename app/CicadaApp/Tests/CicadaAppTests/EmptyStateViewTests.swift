@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G117 — every empty-state message is one sentence a person can read at a
 /// glance (the same ≤60-char rule G125 R8 applies to the Sleep bubble).

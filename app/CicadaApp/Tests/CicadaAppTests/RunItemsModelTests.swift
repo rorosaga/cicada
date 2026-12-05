@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The opened Past sleeps card (owner 2026-11-24: "an easy view to see the pages affected per source, if it was an
 /// update, creation or deletion of entity pages"): which source fed which conversation, which conversation fed which

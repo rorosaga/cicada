@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G182 phase 5 — the updater's state machine, every effect faked: inert outside a release, the automatic switch as
 /// the gate for anything the app starts on its own, a found update staged in the background, never installed while

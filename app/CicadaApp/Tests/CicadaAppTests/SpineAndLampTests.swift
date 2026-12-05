@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z §7 — the room's props as controls. Every label, help string and
 /// popover line is a pure function, so what a spine or the lamp SAYS can be

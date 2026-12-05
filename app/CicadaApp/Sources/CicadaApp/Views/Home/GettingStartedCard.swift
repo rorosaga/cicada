@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Track I part b (design §4.2, T9b) — Getting started: the Welcome continued on
 /// Home. It renders three things and decides none of them: `SetupRunner`'s

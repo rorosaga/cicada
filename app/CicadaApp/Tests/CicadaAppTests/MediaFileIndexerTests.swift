@@ -3,6 +3,7 @@ import CoreText
 import ImageIO
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Meaning index 2 — a recording or video the person adds: read on this Mac, only derivatives posted, Speech
 /// Recognition asked for only by the person's own drop. Fixtures only: no recogniser runs, no prompt is raised.

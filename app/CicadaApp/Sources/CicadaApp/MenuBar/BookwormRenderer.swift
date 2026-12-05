@@ -1,4 +1,5 @@
 import AppKit
+import CicadaUI
 
 /// The small mascot's own cache (P13). Room frames use each sheet's crop cache directly.
 enum BookwormRenderer {

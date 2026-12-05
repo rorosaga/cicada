@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// What the entity card knows about its own provenance payload.
 enum ProvenanceSectionState {

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G251 — the question to read a chat, drawn like the sensitive review (a card above the questions, never a question
 /// row): the stored title and sentence, then the server's options as buttons. Names only, never a message. The

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G166 exploring — the app's half: the click starts a run and keeps the prompt to copy, the run card's progress line,
 /// one tap stops it, the wire decodes leniently, the sync components that revalidate it, and Settings' signed-in switch

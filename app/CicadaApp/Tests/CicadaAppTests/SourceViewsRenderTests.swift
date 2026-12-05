@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (track B2) — the views' PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window, never the
 /// running app) from placeholder data: LinkedIn's Connections by month, a person's links wearing their sites' marks, Apple

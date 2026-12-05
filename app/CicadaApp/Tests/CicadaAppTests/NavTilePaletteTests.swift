@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-24 (DESIGN_RULES §9, §3.9): the sidebar's icon tiles. The palette is nine hues in the theme, each with
 /// a dark and a light value; this holds every number the rule states — the glyph's contrast, the tile's against its

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G246 (ruling 81, plan 1.6) — one dated line on Home when saved posts moved under their lists: "412 saved posts now
 /// show under their lists (since 24 Nov). Open one to keep it as a page." So thousands of dots do not just disappear

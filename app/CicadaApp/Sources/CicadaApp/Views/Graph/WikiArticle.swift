@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import CicadaUI
 
 // MARK: - The wiki page (owner 2026-10-09)
 //

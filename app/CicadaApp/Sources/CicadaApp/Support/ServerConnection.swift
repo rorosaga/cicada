@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import CicadaUI
 
 /// G181 phase 3 — where this app's memory lives: *This Mac* (its own backend on loopback, as always) or *A server* the
 /// person runs elsewhere and reaches over an overlay of their own (a tailnet name, an SSH tunnel). Decided once at

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G166 — how a saved link was read, and whether an agent may be asked to read it: `GET /sources`'s `read` block on a
 /// row. Every field is lenient (an older backend sends no block at all, and a value this build cannot read is dropped

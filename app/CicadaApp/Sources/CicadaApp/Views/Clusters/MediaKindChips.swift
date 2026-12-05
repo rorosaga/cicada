@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-138 follow-up (owner 2026-11-06) — Media's kinds, visible at a glance on the Media tab: one chip row under the
 /// tab row, "All" then each kind that holds something, with its count. The same selection the View menu edits

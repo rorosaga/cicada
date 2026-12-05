@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's Sleep page at rest (2026-10-16): one headline, one row of controls (Consolidate · engine · Options),
 /// one schedule sentence. No italic, no orange "overdue", the lamp-off fact said once, "Reading options…" in the row as

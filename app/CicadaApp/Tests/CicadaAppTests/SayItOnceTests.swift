@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Say it once" (owner 2026-10-19: "Avoid repetition … For every page in the app, if I press the button in the side
 /// panel again, it should take me to the main page of that page.") — the rules each page applies, pure where they can

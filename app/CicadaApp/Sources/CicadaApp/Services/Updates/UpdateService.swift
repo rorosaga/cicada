@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// Where the updater stands (G182). Every case is what Settings → General says in one line.
 enum UpdateState: Equatable {

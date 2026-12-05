@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CicadaUI
 
 /// What Settings → Devices → Connected apps, the Connect sheet and the guide all read: the connector's status, the
 /// public address as Tailscale says it is now (ruling 59), the connectors, and the sign-ins waiting for a code. One

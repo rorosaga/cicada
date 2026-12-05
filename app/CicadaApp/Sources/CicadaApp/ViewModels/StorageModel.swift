@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import WebKit
+import CicadaUI
 
 /// Settings → Storage (owner 2026-12-05: "how much storage cicada is taking and a breakdown, snappy").
 ///

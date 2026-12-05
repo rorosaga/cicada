@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Every sentence the Sleep page's Details and engine menu say about cost, as pure functions of the
 /// wire values (2026-09-28 ruling; `CycleUsageTextTests`). Strings and figures are built here, in

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class RecordingRunner: AgentProcessRunning, @unchecked Sendable {
     var calls: [(argv: [String], env: [String: String])] = []

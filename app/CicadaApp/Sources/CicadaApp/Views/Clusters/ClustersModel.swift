@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// §10 Clusters (DR-25, DR-45, DR-46; R-DL9; F-11/F-12 since G146, R-PE12/R-PE13) — what the list shows, pure. The View menu is the ONE filter (the Graph's
 /// types, labels); the tabs are navigation over what it lets through; find (⌘F) ranks by name across every group.

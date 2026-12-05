@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G183(d) — every mutating request names the bank its operation started in (`X-Cicada-Bank`); the server refuses
 /// one whose bank is no longer active (`bank_mismatch`).

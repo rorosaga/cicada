@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Observation
+import CicadaUI
 
 /// Round-4 D4 (R-FA6, C7) — the clock's current scene, observable, so Home's band and the Welcome's hero repaint when
 /// the sun crosses a line. It holds the CLOCK only — the sky's `phase` (C7) and, since round-4 T-Home (R-HO1), the

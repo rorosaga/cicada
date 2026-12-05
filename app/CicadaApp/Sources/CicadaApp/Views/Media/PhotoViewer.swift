@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// ROR-117 / ROR-131 — a photo in the viewer sheet and in the lightbox (one zoomable surface, not two). Fit to the
 /// pane; pinch, the buttons, a double click or the keys (+ − 0) zoom, and a zoomed photo scrolls. The zoom reads as a

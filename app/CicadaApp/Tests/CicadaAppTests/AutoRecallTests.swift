@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G149 — Settings → Agents → Remembers automatically: decode tolerance, the
 /// state/action table, the allowlist pinned to the backend's own argv fixture

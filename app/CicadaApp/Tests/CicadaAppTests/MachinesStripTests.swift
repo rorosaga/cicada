@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G212 — the Sleep page's machines: each by its own name; a machine's queue. 2026-11-24: drawn as chips in the title
 /// row (a light, the name, a house for the home, what waits) and narrowing the Queue and Past sleeps.

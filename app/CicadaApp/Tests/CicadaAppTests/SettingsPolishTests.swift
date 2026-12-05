@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Settings polish (onboarding UX review, owner's go 2026-12-04).
 final class SettingsPolishTests: XCTestCase {

@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner clicked a person's two-line Summary and the full text drew over the picture line and the facts strip,
 /// with a selection highlight on top. A selectable `Text` is an AppKit `SelectionTextField`; clicking one opens a field

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The pure half of the G115 card, kept out of the views so it is testable:
 /// the cause line, the age phrase (same wording as the server's

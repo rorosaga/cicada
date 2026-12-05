@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// the Sources page (G126) groups every `GET /sources/channels` row
 /// into one of six sections — a different cut than the Sources grid's

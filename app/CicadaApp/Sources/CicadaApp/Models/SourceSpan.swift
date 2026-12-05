@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G244 (ruling 76, owner 2026-11-23) — who edited the words of a source directly: an agent that changed a transcript or a
 /// note in a watched folder. The harness, the model its last turn named (when it was known) and when. Beside

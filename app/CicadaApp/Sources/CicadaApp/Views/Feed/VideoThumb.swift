@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G162 — a saved video's frame: Cicada's stored copy of the video's picture (`MediaFeedItem.preview` — oEmbed's
 /// thumbnail, or YouTube's standard still for the id, fetched once by the backend), with its length in a corner badge

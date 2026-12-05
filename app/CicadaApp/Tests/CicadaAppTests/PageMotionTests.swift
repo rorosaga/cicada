@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-84 — page loads: `pageIn`, `rowIn` and the loading breath, and the phone keeping the same numbers.
 @MainActor

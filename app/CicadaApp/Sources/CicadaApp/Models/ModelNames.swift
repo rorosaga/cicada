@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Round-4 C3/C4 (D1, R-FA14) — a model id as a person reads it and an effort level in words, for every surface
 /// that names who wrote a belief. D1 lifted G49's reservation for harness writes: capture records the model and

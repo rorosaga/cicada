@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-11-03 — the owner's Sources feedback: the page actions only where they apply, connected sources first, a chat
 /// source's list (recency as the apps say it, the sync line, pins on the wire, the panel's sittings), a chat's face

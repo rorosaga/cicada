@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G179 (live report, 2026-10-16): on the Sleep page in dark appearance a waiting conversation with no Contacts photo
 /// drew as a near-black disc with a hairline letter — the ground-coloured ring was stroked OVER the monogram's own hue

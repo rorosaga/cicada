@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G155 — what the app sends `POST /sources/apple-mail/screen` and `/sync`. The app reads Mail through its own AppleScript
 /// (the `~/Library` rail: never a file under `~/Library/Mail`); the backend decides what is worth remembering

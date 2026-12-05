@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G245 (ruling 79 (b), owner 2026-11-24: "Should the accounts you follow be read?" "2. yes") — X's Following: the accounts
 // the person follows, newest first, as a plain list with a find and a count. A row is a face (the matched page's picture

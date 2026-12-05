@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CicadaUI
 
 enum BookwormArtSet: Equatable { case room, small }
 

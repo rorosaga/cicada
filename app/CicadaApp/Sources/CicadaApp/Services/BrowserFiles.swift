@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The four files this Mac's browsers keep under `~/Library` that Cicada
 /// imports from. **The app reads them, the backend parses the bytes (R1)**:

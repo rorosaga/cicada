@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G249 (owner 2026-11-30) — a saved link's episode read as the post it is (`GET /episodes/{id}/text` → `post`,
 /// `post_card.of` on the backend). The app only draws it: who, when, the words, the picture Cicada stores, the person's

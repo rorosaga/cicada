@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// One origin, one mark, at any size: the installed app's icon → a bundled
 /// PNG → the origin's SF Symbol in its colour (R-L1). The Sleep queue rows,

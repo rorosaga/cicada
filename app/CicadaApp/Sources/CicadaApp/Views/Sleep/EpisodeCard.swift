@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Owner 2026-11-23 — a waiting episode's marker: "a small marker of a color maybe like yellowish to signify that it
 /// was updated … for a new note then just green, for a deleted one maybe just red". A dot before the title, its

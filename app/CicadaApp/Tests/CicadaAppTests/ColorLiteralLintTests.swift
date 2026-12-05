@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G261, DR-83 — every view reads tokens. A colour written into a view does not follow the theme the person chose, so
 /// outside `Theme/` no source may spell one: no hex, no RGB or white components, no named system colour. A colour that
@@ -38,7 +39,7 @@ final class ColorLiteralLintTests: XCTestCase {
     }
 
     func testNoSourceOutsideThemeSpellsAColour() throws {
-        let sources = try ThemeTokenTests.swiftSources().filter { !$0.path.contains("/Sources/CicadaApp/Theme/") }
+        let sources = try ThemeTokenTests.swiftSources().filter { !$0.path.contains("/Sources/CicadaApp/Theme/") && !$0.path.contains("/Sources/CicadaUI/Theme/") }
         XCTAssertGreaterThan(sources.count, 100, "found too few sources: the lint would pass vacuously")
         var offenders: [String] = []
         for file in sources where Self.allowed[file.lastPathComponent] == nil {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// A `FindSearchAPI` that never touches a network. Every call is recorded.
 final class FakeFindSearch: FindSearchAPI, @unchecked Sendable {

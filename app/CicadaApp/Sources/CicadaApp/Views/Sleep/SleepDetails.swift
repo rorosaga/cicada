@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Whether Past reads › Last cycle has anything to say (Track Z §4.1 F). The
 /// four inputs are exactly the four banners' own conditions, so the section

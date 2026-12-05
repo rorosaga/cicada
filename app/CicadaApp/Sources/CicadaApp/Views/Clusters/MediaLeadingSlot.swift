@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-138 follow-up (owner 2026-11-06: "each row shows a small logo of where it came from, so they can tell at a
 /// glance") — the one leading slot of a Media row in Clusters. Every row spends the same 3:2 well (the size a media

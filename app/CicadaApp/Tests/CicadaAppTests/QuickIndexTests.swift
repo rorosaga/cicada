@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G136 S3 / plan R-SU5, R-SU13 — the instant tier indexes what the app
 /// already holds, and nothing twice.

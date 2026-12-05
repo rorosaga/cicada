@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G76 (2026-12-05): Cicada's own agent skill in this Mac's agents, as `cicada skill status --json` reports it.
 /// The app runs its own launcher (the target the Command-line tool row links), never a shell, with the agent-session

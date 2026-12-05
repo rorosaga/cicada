@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Consolidate reads everything" (G163, TODO ruling 13) — the app half over the server's real wire.
 ///

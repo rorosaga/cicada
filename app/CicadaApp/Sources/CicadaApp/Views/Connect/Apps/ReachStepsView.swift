@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Making this Mac reachable (owner 2026-12-01, kept on 2026-12-02): Tailscale on this Mac, then the public address,
 /// one thing to press at a time (`RemoteConnectFlow`). *Turn on* runs exactly the command the backend shows (ruling

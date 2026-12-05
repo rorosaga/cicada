@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z, Z2 — the sentence slot (R-Z5, R-Z13, design §5). Every row of the
 /// lead table (L1–L11, plus this plan's L8b) and the tail table (T1–T14) is

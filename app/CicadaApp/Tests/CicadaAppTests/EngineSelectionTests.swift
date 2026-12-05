@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G74(a) — the Claude card can be made the Sleep engine, and the Sleep page
 /// names whichever engine actually ran.

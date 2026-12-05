@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G92 (owner 2026-12-05) — `GET /agents/harness`: *Let agents use your computer* and *Let agents use your browser*,
 /// each on or off, the browser's profile, and each harness's card (its GitHub repository, the reviewed tag and commit,

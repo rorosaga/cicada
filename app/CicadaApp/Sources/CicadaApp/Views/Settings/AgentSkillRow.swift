@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G76 (2026-12-05) — the Agents page's *Agent skill* row, beside the Command-line tool row: which agents have
 /// Cicada's skill, in words, and one neutral Set up button only while a click would change something (DR-40). The

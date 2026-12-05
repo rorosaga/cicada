@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's decisions after the app hunt and headless QA (2026-10-16): bookmarks catch up on a bank switch like the
 /// other readers (per-memory seen-state, never the demo); the outbox never lets another memory's refused post block the

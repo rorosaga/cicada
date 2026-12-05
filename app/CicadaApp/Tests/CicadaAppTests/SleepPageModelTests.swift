@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z, Z1 — every number and state the Sleep page draws (design §9),
 /// resolved once from fixtures. The SSE-over-REST precedence the Store has

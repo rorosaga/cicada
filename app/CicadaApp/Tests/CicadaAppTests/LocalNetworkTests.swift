@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G132 ruling 51f, slice 1 — the app's side of the home-network door: when Local Network is asked (owner D4), what
 /// Bonjour posts, when a network hint goes, the route in words (never an address), the relay under Advanced (D9), and

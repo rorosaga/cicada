@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G245 (owner 2026-11-24, answer 6) — the card that shows the one shell line for the person's own scheduler. Cicada
 /// starts nothing and schedules nothing, so the card's words are the whole safety story: what it runs, who is watching,

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The standard source page (owner 2026-11-04; DESIGN_RULES §9 2026-11-04): its pure parts, and the source guards that
 /// keep every source page on it.

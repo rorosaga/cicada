@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Onboarding, step 5 (owner 2026-10-26: "maybe when first onboarding you ask the user 'Do you want an agent to go through
 /// your saved posts?'"; ruling 39's dated line). Every list the person's own agent can keep current from their signed-in

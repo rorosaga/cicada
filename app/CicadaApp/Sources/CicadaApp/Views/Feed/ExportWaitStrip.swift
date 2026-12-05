@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Track I part b (design §5.5, R-IB22) — the text twin of an export reminder, at the head of Sleep › Saved (the
 /// Feed's list, where it stood until the Feed folded into Sleep, 2026-10-16): it needs no notification permission, so

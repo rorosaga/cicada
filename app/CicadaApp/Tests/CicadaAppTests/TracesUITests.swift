@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // G218 — the traces UI's pure parts, on fakes only: no real permission is read, System Settings is never opened,
 // LocalAuthentication is never asked, and no Apple Event is sent.

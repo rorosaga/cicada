@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G150 (R-B19) — a project's backlog, under Plan: text tabs Open · Doing · Done · All (DR-45; a dropped item shows
 /// only under All, R-PP6's precedent), one row per item — its id (R-B24: the address people cite, never monospace,

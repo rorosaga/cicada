@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G150 (R-B20, R-B21) — one backlog item as the Projects page's third column: its title as the detail heading
 /// (`DetailHeader`, DR-16's H1 role — no new `displayFont` call site, DR-17) with who added it and when; its state,

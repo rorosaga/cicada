@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-29: "In home when i click All 465 questions the app gets stuck for a bit." What an "All N" list costs
 /// the main thread on the click, at ~2,000 rows: the Inbox page's derived lists (built once per change, not once per
@@ -266,7 +267,7 @@ final class InboxAllListBenchTests: XCTestCase {
         XCTAssertTrue(list.contains("LazyVStack("))
         XCTAssertTrue(list.contains("InboxUndoRow(held: held, item: item, style: style, shortcutEnabled: false"))
         XCTAssertTrue(list.contains("UndoShortcutKeeper(undo: undo)"))
-        let sheet = try String(contentsOf: root.appendingPathComponent("Views/Common/FullListSheet.swift"),
+        let sheet = try String(contentsOf: root.appendingPathComponent("../CicadaUI/Common/FullListSheet.swift"),
                                encoding: .utf8)
         XCTAssertTrue(sheet.contains("LazyVStack("))
     }

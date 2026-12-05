@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - The hero readout (G125 v3, spec R-A4…R-A7)
 

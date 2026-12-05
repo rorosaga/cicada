@@ -1,5 +1,6 @@
 import QuartzCore
 import SwiftUI
+import CicadaUI
 
 // The run object's two live marks, both breathing on their own Core Animation layer (2026-11-26; the stage stepper
 // they used to belong to retired the same day). Neither goes through a `TimelineView` — the pattern app.md measured

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The entity card's article: the page's prose as rows (`WikiArticle`), drawn lazily — only the rows on screen are laid
 /// out — from `WikiArticleCache`, so a reopen or a re-render never parses again. Until the whole article is read (off

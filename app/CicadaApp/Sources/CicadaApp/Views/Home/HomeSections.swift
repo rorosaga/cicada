@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Today / Needs you / Last read (design §6.3, R-IB9). Thin renderers over
 /// `HomeFigures`: every number here is computed there and table-tested, so a

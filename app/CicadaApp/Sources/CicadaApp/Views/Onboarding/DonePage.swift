@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Onboarding's last step (G92, G153; v3 2026-10-24, after HeyClicky's "Meet your Clickys"): it ends on the person's
 /// own memory, not on "You're set." The menu-bar worm stands over the card, as on *Meet your bookworm* (the same

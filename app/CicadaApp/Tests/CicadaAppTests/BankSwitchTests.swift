@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G183(d), review findings 1–2 — a bank switch is ONE serialized transition. The fake server here is bank-aware:
 /// it moves its active bank BEFORE answering the activation (as `routers/banks.py` does, ahead of its migrations),

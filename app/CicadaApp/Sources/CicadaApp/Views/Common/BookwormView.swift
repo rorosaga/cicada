@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The in-app mascot on the shared sprite clock. State and response precedence remain the matrix's.
 struct BookwormView: View {

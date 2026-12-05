@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-84 — every page root arrives through `pageIn`, applied once where its pages are switched, and every pointer path
 /// that switches them asks for `CicadaMotion.pageIn` while a key stays `Instant` (DR-60). A source lint: which
@@ -57,7 +58,7 @@ final class PageRootLintTests: XCTestCase {
     func testPageRootIsUsedOnlyByTheListedContainers() throws {
         let listed = Set(Self.containers.map(\.file))
         var offenders: [String] = []
-        for file in try ThemeTokenTests.swiftSources() where !file.path.hasSuffix("Theme/CicadaMotion.swift") {
+        for file in try ThemeTokenTests.swiftSources() where !file.path.hasSuffix("CicadaUI/Theme/CicadaMotion.swift") {
             let text = try String(contentsOf: file, encoding: .utf8)
             guard text.contains(".pageRoot(") else { continue }
             if !listed.contains(where: { file.path.hasSuffix("Sources/CicadaApp/" + $0) }) {

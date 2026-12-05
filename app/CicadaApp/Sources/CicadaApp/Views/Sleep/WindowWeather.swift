@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Base weather is environment art. A lightning flash remains refused.
 enum WindowWeather: String, CaseIterable, Identifiable, Equatable {

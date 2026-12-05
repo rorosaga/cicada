@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track S (R-S1 … R-S4). Every decision the Sources grid makes is a pure
 /// function with a table test, so the card can be a renderer and a reviewer

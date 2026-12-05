@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Sleep page's schedule words (G139, R-O10), pure so they are tested.
 /// "Next run" is the server's `nextSleepAt` — computed per request by

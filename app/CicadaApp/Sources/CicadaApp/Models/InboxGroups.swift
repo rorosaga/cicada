@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Inbox in groups (owner 2026-10-26: "the inbox looks super dense … I think grouping things would be best").
 ///

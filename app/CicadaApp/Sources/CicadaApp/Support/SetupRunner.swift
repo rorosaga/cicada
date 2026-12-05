@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// What a Start step does in the world — injected so the order and the
 /// failure rules are tested without a window (SetupRunnerTests).

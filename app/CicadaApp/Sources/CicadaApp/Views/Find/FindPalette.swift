@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The ⌘K palette's chrome (G136; DR-23, R-DS17): an overlay on `ContentView`'s root — 640 pt,
 /// `cornerRadius`, an opaque `bgMenu` floating surface (no glass: DR-14 does not list it), its top

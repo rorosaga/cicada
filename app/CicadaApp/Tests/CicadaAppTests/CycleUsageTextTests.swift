@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-09-28 ruling (TODO ruling 12) — what a Sleep cycle cost, on the Sleep page's Details and its
 /// engine menu. Every string is decided here from synthetic wire values; nothing reaches the network.

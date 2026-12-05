@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Ruling 48 — the entity page's blocks in words. Pure, so every line the page draws is pinned by a test
 /// (`PagesV2Tests`); the views only lay them out.

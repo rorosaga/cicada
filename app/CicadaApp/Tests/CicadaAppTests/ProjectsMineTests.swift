@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Projects v2 (ruling 45, wire g141-7; ruling 56, g141-10): the list is the person's own, nothing is suggested, the
 /// header is theirs, and the knowledge panel says why each conversation is tied. Synthetic demo fiction only.

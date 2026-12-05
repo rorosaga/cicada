@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Production blocker (tester report 2026-11-06) — the app and its backend, told apart in words.
 ///

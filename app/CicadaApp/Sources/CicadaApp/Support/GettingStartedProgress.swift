@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One row of the Getting started card: a connection the person turned on at
 /// the Welcome (or later), or an export dropped this session.

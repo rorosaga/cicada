@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G106 amendment: the Sleep debt model's pure Swift-side logic —
 /// SSE-vs-REST resolution, mood derivation, and the bracket-text/color

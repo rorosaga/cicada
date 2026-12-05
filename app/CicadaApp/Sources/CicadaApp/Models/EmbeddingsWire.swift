@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G182 phase 3 — Settings → Privacy & data (was Memory → Search model). The wire of `GET /embeddings` (and the
 // same shape back from `POST /embeddings/choice` and `/embeddings/install`), plus the pure

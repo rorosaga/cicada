@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G233 — the book scanner: this Mac's camera in a window over the app, the way the iPhone scans a document. It outlines
 // the book it sees (the rest dimmed), locks a tighter mark onto the barcode's own corners, takes the number by itself

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G122/G126 — Settings is a sidebar of sections, not a tab bar; since DR-33 that sidebar
 /// lives in the in-app panel (`SettingsPanel`, pinned by `SettingsPanelTests`), which replaced

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G68 §2.8 — one voice, one place. A cross-page pointer names its
 /// destination exactly as the sidebar/Settings spells it, and no view

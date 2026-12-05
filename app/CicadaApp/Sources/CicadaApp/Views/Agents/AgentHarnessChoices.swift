@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The choices' live state: `GET /agents/harness` read on show, and again after a click and when an install job ends.
 @MainActor

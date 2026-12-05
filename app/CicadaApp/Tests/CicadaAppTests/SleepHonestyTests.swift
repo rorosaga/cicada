@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z, Z0 — the honesty fixes (design §13.1–§13.3) and the hoists later
 /// tasks read. Every case asserts an exact value.

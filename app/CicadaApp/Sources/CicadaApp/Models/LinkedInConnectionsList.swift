@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G245 (ruling 78 (c), owner 2026-11-24: "who i have connected with and in chronological order which to me is super
 // important") — the wire shape and the words of LinkedIn's Connections stream: `GET /sources/linkedin-connections/list`.

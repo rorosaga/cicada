@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Onboarding's Permissions step and Settings → Privacy & data's card (owner 2026-11-03, G92): one row per macOS
 /// permission, its state by preflight only, one button that does the right thing for its kind. Everything here runs on

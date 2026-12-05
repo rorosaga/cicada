@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G124 — the Sources page: wire model tolerance, grid order, the count lines
 /// a card shows per kind, the harness title filter, and folder grouping.

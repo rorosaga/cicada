@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G253 (owner 2026-12-01, ruling 92) — the person's chats from every provider in one list. The second way in: agents
 /// raise what waits on the person in conversation first; here the same decisions sit on top as cards. Then the
