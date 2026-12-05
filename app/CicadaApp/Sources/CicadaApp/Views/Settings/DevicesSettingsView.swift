@@ -314,6 +314,8 @@ struct DevicesSettingsView: View {
     /// Rex's Remote Address row: the node's HTTPS address (or why there is none yet), Copy, and Pair.
     private var remoteAddressRow: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
+            // The address is the node's own on the tailnet: Tailscale's mark, its light or dark variant by theme.
+            LogoTile(logo: "tailscale", name: Copy.DevicesPage.Tailnet.title)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 Text(Copy.DevicesPage.Tailnet.addressTitle)
                     .font(CicadaTheme.rowFont)

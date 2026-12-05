@@ -70,7 +70,7 @@ final class LogoAssetTests: XCTestCase {
     /// (its README: they publish no bare glyph at the top rung); `LogoTile` and `PlatformTile` clip every mark to
     /// their curvature.
     static let opaquePlate: Set<String> = [
-        "amp", "grok", "hermes", "instinct", "notion", "opencode", "openrouter", "tailscale", "warp",
+        "amp", "grok", "hermes", "instinct", "notion", "opencode", "openrouter", "warp",
         "wispr", "x", "readwise", "devin", "devin-dark", "goodreads", "comet", "zoom", "microsoft-teams", "granola", "circleback",
     ]
 

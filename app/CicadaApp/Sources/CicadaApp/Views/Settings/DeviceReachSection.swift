@@ -34,6 +34,7 @@ struct DeviceReachSection: View {
         if !unavailable {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 HStack(spacing: CicadaTheme.spacingSM) {
+                    LogoTile(logo: "tailscale", name: Copy.DevicesPage.Tailnet.title, density: .dense)
                     Text(Copy.DevicesPage.Reach.title)
                         .font(CicadaTheme.rowFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
