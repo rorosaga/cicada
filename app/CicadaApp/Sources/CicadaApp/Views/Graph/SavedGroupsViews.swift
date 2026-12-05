@@ -66,7 +66,7 @@ struct SavedGroupsColumn: View {
         }
         .accessibilityLabel(Copy.SavedGroups.columnLabel)
         // Keyed on the revision: a bank switch's reset (at launch too) drops a read in flight, so read again after it.
-        .task(id: groups.revision) { if !groups.loaded { await groups.refresh() } }
+        .task(id: groups.revision) { await groups.refresh() }   // each time it shows: Sleep may have sorted overnight
         .alert(naming == .new ? Copy.SavedGroups.newGroup : Copy.SavedGroups.renameTitle,
                isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField(Copy.SavedGroups.namePrompt, text: $typed)
@@ -212,7 +212,7 @@ struct SavedGroupFilterMenu: View {
         .accessibilityLabel(Copy.SavedGroups.groupLabel)
         .accessibilityValue(title)
         // Keyed on the revision: a bank switch's reset (at launch too) drops a read in flight, so read again after it.
-        .task(id: groups.revision) { if !groups.loaded { await groups.refresh() } }
+        .task(id: groups.revision) { await groups.refresh() }   // each time it shows: Sleep may have sorted overnight
     }
 
     private func choice(_ id: String?, _ label: String) -> some View {
