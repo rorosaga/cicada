@@ -12,6 +12,18 @@
 # (a server env stays a server env: `scripts/sync-server-env.sh`), and has no
 # app to build — the stamp moves once the backend side is done.
 #
+# The tailnet node (G132, ruling 51g): when `tailnet/` moved, or the program is missing, the update builds
+# `cicada-tailnet` from the pulled commit with `make tailnet`'s tags and flags into `$CICADA_HOME/bin` (the place
+# `api/services/tailnet_node.binary()` looks first on a dev install), as a temp file moved over the old one in one
+# step, and restarts the backend when the node was running so it starts the new program. No Go is a log line, never
+# a failure; a failed build keeps the program already there.
+#
+# The app build takes the team's machine-wide heavy lock (`bin/heavy`: a directory made with mkdir, owner file
+# "<name> <pid>") when its parent folder exists, so an Xcode build never stacks on a worker's (2026-12-05: it did, and
+# the Mac overloaded). A held lock defers the whole update to the next tick (logged, nothing past the fast-forward done,
+# the stamp kept); a lock whose holder is gone is cleared. A Mac without that folder is unaffected.
+# CICADA_HEAVY_LOCK names another lock path.
+#
 # It never touches work in progress: it does nothing unless this checkout is ON
 # `dev`, has no tracked changes, and can fast-forward. Untracked files are fine.
 # It also waits out Sleep, but only what is in flight: while the backend reports a
@@ -409,6 +421,58 @@ known=1
 { [ -n "$installed" ] && git cat-file -e "$installed^{commit}" 2>/dev/null; } || known=0
 moved() { [ "$known" = 0 ] || ! git diff --quiet "$installed" "$target" -- "$@"; }
 
+# The team's heavy lock, for the app build only (see the header). 0 held by us (or no such lock here), 1 someone holds it.
+HEAVY_LOCK="${CICADA_HEAVY_LOCK:-$HOME/code/cicada-work/bench/locks/heavy.lock}"
+HEAVY_HELD=0
+take_heavy_lock() {
+  [ -d "$(dirname "$HEAVY_LOCK")" ] || return 0
+  local holder pid
+  mkdir "$HEAVY_LOCK" 2>/dev/null || {
+    holder="$(cat "$HEAVY_LOCK/owner" 2>/dev/null)"; pid="${holder##* }"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then   # its holder is gone: stale, as bin/heavy reads it
+      rm -rf "$HEAVY_LOCK"
+      mkdir "$HEAVY_LOCK" 2>/dev/null || { log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"; return 1; }
+    else
+      log "deferred: the heavy lock is held (${holder:-unknown}); the app build waits for the next tick"
+      return 1
+    fi
+  }
+  echo "auto-update $$" > "$HEAVY_LOCK/owner"
+  HEAVY_HELD=1
+  trap 'rmdir "$LOCK"; rm -rf "$HEAVY_LOCK"' EXIT
+  return 0
+}
+
+# The tailnet node, built from the pulled commit. Sets tailnet_restart=1 when a running node needs the backend
+# restarted (the node is its child) to pick up the new program. Never fails the tick.
+tailnet_restart=0
+build_tailnet() {
+  local bin_dir="${CICADA_HOME:-$HOME/.cicada}/bin" dest tmp go_bin tags
+  dest="$bin_dir/cicada-tailnet"
+  [ -d tailnet ] || return 0
+  if [ -x "$dest" ] && ! moved tailnet; then return 0; fi
+  go_bin="$(command -v go 2>/dev/null || true)"   # launchd's PATH is bare: Homebrew's and the installer's prefixes too
+  if [ -z "$go_bin" ]; then
+    for c in ${CICADA_AUTOUPDATE_GO_DIRS:-/opt/homebrew/bin /usr/local/go/bin /usr/local/bin}; do [ -x "$c/go" ] && { go_bin="$c/go"; break; }; done
+  fi
+  if [ -z "$go_bin" ]; then
+    log "tailnet node: Go is not installed, so cicada-tailnet was not built (make tailnet, or install Go)"
+    return 0
+  fi
+  tags="$(tr -d '[:space:]' < tailnet/build-tags 2>/dev/null)"
+  mkdir -p "$bin_dir" || { log "fail: tailnet node: cannot create $bin_dir"; return 0; }
+  tmp="$bin_dir/.cicada-tailnet.new.$$"
+  if (cd tailnet && PATH="$(dirname "$go_bin"):$PATH" CGO_ENABLED=0 "$go_bin" build -tags "$tags" -trimpath -ldflags="-s -w" -o "$tmp" .) >> "$LOG_DIR/auto-update.log" 2>&1 \
+     && chmod 755 "$tmp" && mv -f "$tmp" "$dest"; then
+    log "tailnet node built (${target:0:7}) into $bin_dir"
+    pgrep -f "$dest --dir" >/dev/null 2>&1 && tailnet_restart=1
+  else
+    rm -f "$tmp"
+    log "fail: tailnet node build — the previous program (if any) is kept"
+  fi
+  return 0
+}
+
 if [ "$OS_NAME" = "Linux" ]; then
   # A venv without the larger search model's runtime was made by sync-server-env.sh
   # (install-server.sh, Homebrew); a full `uv sync` would pull torch and CUDA into it.
@@ -424,7 +488,8 @@ if [ "$OS_NAME" = "Linux" ]; then
       bash scripts/sync-server-env.sh -q >> "$LOG_DIR/auto-update.log" 2>&1 || { log "fail: sync-server-env.sh"; ok=0; }
     fi
   fi
-  if [ "$ok" = 1 ] && { [ "$frozen" = 1 ] || { moved api ":(exclude)api/tests" mcp && [ -n "$unit_text" ]; }; }; then
+  build_tailnet
+  if [ "$ok" = 1 ] && { [ "$frozen" = 1 ] || { { moved api ":(exclude)api/tests" mcp || [ "$tailnet_restart" = 1 ]; } && [ -n "$unit_text" ]; }; }; then
     restart_backend; [ "$?" = 1 ] && ok=0
   fi
   if [ "$ok" = 0 ]; then
@@ -436,13 +501,19 @@ if [ "$OS_NAME" = "Linux" ]; then
   exit 0
 fi
 
+# An app change is a full Xcode build: take the team's heavy lock first, or leave everything for the next tick
+# (the checkout is already fast-forwarded and the stamp unmoved, so the same update is tried again, whole).
+if moved app && ! take_heavy_lock; then exit 0; fi
+
 if moved api/pyproject.toml api/uv.lock; then
   log "python deps may have changed: uv sync"
   (cd api && uv sync -q) >> "$LOG_DIR/auto-update.log" 2>&1 || log "fail: uv sync"
 fi
 
 # Only runtime code restarts the backend: a test-only or benchmark-only merge does not (a frozen one always is).
-if [ "$frozen" = 1 ] || moved api ":(exclude)api/tests" mcp; then
+build_tailnet
+
+if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || moved api ":(exclude)api/tests" mcp; then
   restart_backend
 fi
 

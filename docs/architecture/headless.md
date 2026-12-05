@@ -822,6 +822,11 @@ HTTPS is off for the tailnet).
   kept, and the same name again changes nothing. Every write of the switch is one locked read-change-write through its
   own temporary file (two saves at once once lost the race on a shared `on.tmp`, a 500).
 
+- **A dev Mac gets the program from the auto-update (2026-12-05).** `scripts/dev/auto-update.sh` builds `cicada-tailnet`
+  from the pulled commit (`make tailnet`'s tags and flags) into `$CICADA_HOME/bin` when `tailnet/` moved or the program is
+  missing, replaces the old one in one step, restarts the backend when the node was running, and logs (never fails) when
+  Go is absent (`scripts/dev/README.md`). Before this a Mac that only followed `dev` read `missing` on Settings > Devices.
+
 - **What it serves.** The backend's HTTP API on its HTTPS name (`:443`, Tailscale's certificate), bytes forwarded to
   `127.0.0.1:<port>`, the shape of the person's own `tailscale serve`: the backend still binds loopback and still asks
   every request for its token. And the door's port, forwarded to the loopback door (sealed frames, pairing keys).
