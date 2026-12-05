@@ -6,7 +6,7 @@ guitar teacher and the partner up again. After each night the bank's open name q
 exactly one each for the two who came up again after night two, none for the swimming teacher. The plan, Sonnet main and
 Haiku judge; no key.
 
-    api/.venv/bin/python -m benchmarks.consolidation.name_ask_e2e --out ~/cicada-bench/fable/askname/e2e-1
+    api/.venv/bin/python -m benchmarks.consolidation.name_ask_e2e --out ~/code/cicada-work/bench/fable/askname/e2e-1
 """
 from __future__ import annotations
 

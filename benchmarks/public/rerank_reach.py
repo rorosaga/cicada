@@ -1,6 +1,6 @@
 """Does a cross-encoder move the answer turns up? The reranker arms' free half: no plan call, no judge.
 
-    api/.venv/bin/python -m benchmarks.public.rerank_reach --cache ~/cicada-bench-public --run <run dir> [--out f.json]
+    api/.venv/bin/python -m benchmarks.public.rerank_reach --cache ~/code/cicada-work/bench-public --run <run dir> [--out f.json]
 
 For every question of a run whose banks exist (the run's own, or what ``--banks-from`` cloned into it), the turn
 search's pool (``conversation_search.search``, :data:`retrieval_arms.POOL_K` hits) is read once, then ranked three

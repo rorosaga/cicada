@@ -7,7 +7,7 @@ from benchmarks.public import judges as J
 from api.config import Settings
 from api.services import providers
 label,N,out,runs,path=sys.argv[1],int(sys.argv[2]),sys.argv[3],sys.argv[4].split(','),sys.argv[5]
-B=os.path.expanduser('~/cicada-bench-public/runs/')
+B=os.path.expanduser('~/code/cicada-work/bench-public/runs/')
 def run_dir(r):return r if os.path.isabs(r) else B+r   # a run's name under the default cache, or its full path
 fn=providers.resolve_llm_fn(Settings(_env_file=None,llm_mode='agent',agent_model='haiku'),stage='judge',is_async=False)
 items=[]

@@ -31,13 +31,13 @@ From a worktree, with the verify-cicada skill (scratch HOME, CICADA_HOME, bank a
 
 ```sh
 CV=.claude/skills/verify-cicada/bin/cv
-$CV launch --run-id newuser --no-owner --search-model --evidence ~/cicada-verify-evidence/newuser
+$CV launch --run-id newuser --no-owner --search-model --evidence ~/code/cicada-work/verify-evidence/newuser
 api/.venv/bin/python -m benchmarks.newuser.load --run /tmp/cicada-verify/newuser      # owner, imports, hooks
 CICADA_VERIFY_RUN=/tmp/cicada-verify/newuser $CV sleep --timeout 3600                  # one drain, plan + haiku
 api/.venv/bin/python -m benchmarks.newuser.load --run /tmp/cicada-verify/newuser --start-projects  # her one project
 api/.venv/bin/python -m benchmarks.newuser.ask --run /tmp/cicada-verify/newuser --repeats 3 \
-    --out ~/cicada-verify-evidence/newuser/results.jsonl
-api/.venv/bin/python -m benchmarks.newuser.ask --summary ~/cicada-verify-evidence/newuser/results.jsonl
+    --out ~/code/cicada-work/verify-evidence/newuser/results.jsonl
+api/.venv/bin/python -m benchmarks.newuser.ask --summary ~/code/cicada-work/verify-evidence/newuser/results.jsonl
 api/.venv/bin/python -m benchmarks.newuser.ask --compare before.jsonl after.jsonl
 $CV cleanup --run /tmp/cicada-verify/newuser
 ```

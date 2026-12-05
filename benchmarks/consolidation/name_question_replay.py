@@ -2,9 +2,9 @@
 
 For every open "What's <description>'s name?" question (`asks: name`) in the banks under the given roots, did the person's
 page rest on one conversation (`role_people.heard_again` false: the question would not have been asked, and Sleep's
-`name_once` rule would retire it) or on two or more (asked as before)? Reads copies under ~/cicada-bench only.
+`name_once` rule would retire it) or on two or more (asked as before)? Reads copies under ~/code/cicada-work/bench only.
 
-    api/.venv/bin/python -m benchmarks.consolidation.name_question_replay ~/cicada-bench/fable --show 10
+    api/.venv/bin/python -m benchmarks.consolidation.name_question_replay ~/code/cicada-work/bench/fable --show 10
 """
 from __future__ import annotations
 

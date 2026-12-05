@@ -355,7 +355,7 @@ def test_no_page_or_line_is_ever_titled_with_a_qualifier_on_any_exit_of_the_plac
 
 # Defect 3: two spellings are not "apart for good". Stage 1 writes the qualifier for both people of a conversation that names
 # two (every one of 66 replayed two-person conversations: both qualified, never a bare name beside a qualified one;
-# `~/cicada-bench/fable/both/s1-final-raw.jsonl`), and one person it described twice it wrote as ONE entity (12 of 12
+# `~/code/cicada-work/bench/fable/both/s1-final-raw.jsonl`), and one person it described twice it wrote as ONE entity (12 of 12
 # controls). So two qualified is the conversation telling them apart; a bare name beside a qualified one is a shape Stage 1
 # did not produce in either kind of replay, and it is held in doubt, never decided.
 

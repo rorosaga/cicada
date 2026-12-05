@@ -12,7 +12,7 @@ Shell state does not persist between an agent's Bash calls. Start every call wit
 
 ```sh
 CV="$(git rev-parse --show-toplevel)/.claude/skills/verify-cicada/bin/cv"
-$CV launch --run-id my-check --evidence ~/cicada-verify-evidence/my-check      # prints the run dir
+$CV launch --run-id my-check --evidence ~/code/cicada-work/verify-evidence/my-check      # prints the run dir
 ```
 
 ```sh
@@ -24,7 +24,7 @@ $CV doctor
 Every verb but `launch`, `residue`, `deny` and `selftest` refuses without the run, and refuses a directory `launch`
 did not create under the run root (`$CICADA_VERIFY_ROOT`, else `$TMPDIR/cicada-verify`). Run ids are letters, digits,
 `.` and `-`, so the app's bundle id is the run id itself. Evidence defaults to `$CICADA_VERIFY_EVIDENCE`, else
-`~/cicada-verify-evidence/<id>`, never inside the run dir; every `--save` and evidence name stays inside it.
+`~/code/cicada-work/verify-evidence/<id>`, never inside the run dir; every `--save` and evidence name stays inside it.
 
 ## What isolation means here
 
@@ -134,7 +134,7 @@ $CV app windows        # our pid's windows as JSON
 
 `app launch` starts the copy with `-CicadaLaunchKind background`: its window shows behind the person's work and the
 app never activates (owner rule 2026-12-05: an agent's window never takes the front). Never Raise or activate it, and
-never use `cv app click` (winctl activates the window first): drive it with `vh` and `vclick` (AX presses and
+`cv app click` posts its click to the app's pid without raising it, but prefer: drive it with `vh` and `vclick` (AX presses and
 `set_value`, which work on a background window) and shoot it with `cv app shot`. A step that truly needs the window in
 front is a question for the orchestrator, not something to do.
 
