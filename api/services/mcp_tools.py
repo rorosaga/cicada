@@ -27,6 +27,7 @@ a commit per write under its app (R-R11, R-R22..R-R25, R-R28).
 """
 from __future__ import annotations
 
+import contextvars
 import functools
 import json
 import os
@@ -55,35 +56,58 @@ def _loopback_post(url: str, payload: dict, headers: dict[str, str], timeout: fl
 
 
 SLEEP_PROBE_TIMEOUT_S = 2.0
+#: The second, patient ask after a quick one timed out: a loaded live backend measured 4-11 s (2026-12-04).
+SLEEP_PROBE_PATIENT_S = 15.0
+
+#: Set by `_backend_sleep_state` when the last probe in this context could not tell: `ToolContext.sleep_running`
+#: reads it, so a tool can say "too busy to say" and never "consolidating" for a backend that never answered.
+_PROBE_UNKNOWN: contextvars.ContextVar[bool] = contextvars.ContextVar("cicada_sleep_probe_unknown", default=False)
 
 
-def _backend_sleep_running(backend_url: str, headers: dict[str, str]) -> bool:
-    """Is the backend mid-Sleep, holding the pages? Asked by a stdio ``write_claim`` before it
-    commits (G135 final review). A module function so the suite can pin it —
-    no test may reach a live backend on loopback.
-
-    Refused connection or any HTTP error → False: no backend means no cycle,
-    and the commit goes ahead. A timeout → True: a backend too busy to answer
-    in 2 s is the likeliest to be consolidating, and leaving the page dirty is
-    the pre-G135 behaviour, never a lost write."""
+def _ask_sleep_status(backend_url: str, headers: dict[str, str], timeout: float) -> str:
+    """One ``GET /sleep/status``: ``"running"``, ``"idle"`` or ``"unknown"``. A timeout is unknown, never running:
+    a slow answer says nothing about Sleep (2026-12-04: every write refused for minutes while Sleep was idle)."""
     import socket
     import urllib.error
     import urllib.request
 
     req = urllib.request.Request(f"{backend_url}/sleep/status", headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=SLEEP_PROBE_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             # `writing` (G177) is "Sleep holds the bank's pages": a drain between
             # batches is running but not writing, and a claim committed then is
             # not swept into a batch commit. An older backend sends only `status`.
-            return bool(body["writing"]) if "writing" in body else body.get("status") == "running"
+            running = bool(body["writing"]) if "writing" in body else body.get("status") == "running"
+            return "running" if running else "idle"
     except (TimeoutError, socket.timeout):
-        return True
+        return "unknown"
     except urllib.error.URLError as exc:
-        return isinstance(exc.reason, (TimeoutError, socket.timeout))
+        return "unknown" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "idle"
     except Exception:  # noqa: BLE001 — a probe never blocks a write
-        return False
+        return "idle"
+
+
+def _backend_sleep_state(backend_url: str, headers: dict[str, str]) -> str:
+    """Ask quickly, and if that timed out ask once more, patiently. Still no answer → ``"unknown"``."""
+    state = _ask_sleep_status(backend_url, headers, SLEEP_PROBE_TIMEOUT_S)
+    if state == "unknown":
+        state = _ask_sleep_status(backend_url, headers, SLEEP_PROBE_PATIENT_S)
+    _PROBE_UNKNOWN.set(state == "unknown")
+    return state
+
+
+def _backend_sleep_running(backend_url: str, headers: dict[str, str]) -> bool:
+    """Is the backend mid-Sleep, holding the pages? Asked by a stdio write before it commits (G135 final review).
+    A module function so the suite can pin it — no test may reach a live backend on loopback.
+
+    No backend (refused connection) or any HTTP error → False: no backend means no cycle. Idle → False, running →
+    True. **Unknown** (no answer even to the patient ask) → True here, because a stdio write goes into the pages
+    in-process and this probe is its only gate: leaving the page dirty is the pre-G135 behaviour, never a lost
+    write. But unknown is not "Sleep running": ``ToolContext.sleep_unknown`` is set, and a decorated tool refuses
+    with the "too busy to say" sentence (`SLEEP_UNKNOWN`), never "consolidating". The backend's own routes never
+    come here: their admission (`write_admission`) is the authority."""
+    return _backend_sleep_state(backend_url, headers) != "idle"
 
 
 @dataclass
@@ -129,6 +153,8 @@ class ToolContext:
     # Audit 2026-10-05 P1-2: Sleep's answer, asked once by `_holding_pages`
     # before the page lock is taken and reused for the rest of that call.
     sleep_answer: bool | None = None
+    # The probe got no answer at all (not "running"): `_holding_pages` refuses with `SLEEP_UNKNOWN`.
+    sleep_unknown: bool = False
     # G181 phase 2 — a call that arrived over HTTP from a client machine (`tool_door`): it runs in the backend as
     # a stdio call on this machine would, except that it never reads a file path the caller names (the path is on
     # the caller's machine: the backend never opens a path a request names), it asks Sleep in-process instead of
@@ -222,7 +248,10 @@ class ToolContext:
             return self.sleep_answer
         if self.sleep_probe is not None:
             return bool(self.sleep_probe())
-        return _backend_sleep_running(self.backend_url, self.backend_headers())
+        _PROBE_UNKNOWN.set(False)
+        running = _backend_sleep_running(self.backend_url, self.backend_headers())
+        self.sleep_unknown = running and _PROBE_UNKNOWN.get()
+        return running
 
     def pages_held(self) -> bool:
         """Is Sleep holding the bank's pages right now (G177's ``writing``)? Unlike
@@ -293,6 +322,11 @@ def _placeholder(name: str) -> str:
     return cli_map.Placeholder(name)
 
 
+#: A write whose Sleep probe got no answer (a busy backend, not a running Sleep): nothing was written.
+SLEEP_UNKNOWN = ("Not recorded: Cicada is too busy to say whether it is consolidating memory right now, so nothing "
+                 "was written. Try again in a minute.")
+
+
 def _holding_pages(fn):
     """Audit 2026-10-05 P1-2: a page-writing tool holds the bank's page lock
     (`page_lock`) across its write AND its commit, so no other writer — this
@@ -314,7 +348,10 @@ def _holding_pages(fn):
             # process) is held from the probe through the commit, so a window cannot open between the answer and
             # the write. The probe is bounded (2 s); the page lock is taken after it, never around it.
             with write_admission.shared(memory_path):
+                ctx.sleep_unknown = False
                 ctx.sleep_answer = ctx.sleep_running()
+                if ctx.sleep_unknown:
+                    return Reply(SLEEP_UNKNOWN, code="refused")
                 with page_lock.page_lock(memory_path):
                     return fn(ctx, *args, **kwargs)
         finally:
@@ -1827,8 +1864,8 @@ MAX_SAVED_LIST_ITEMS = 200
 #: A post's words as the list shows them: a title's share and a description's (the X archive's own bounds).
 SAVED_TITLE_MAX = 80
 SAVED_TEXT_MAX = 500
-#: The probe that decides this (`_backend_sleep_running`) answers "running" for a backend too busy to answer in time
-#: as well, so the sentence says both (found 2026-11-24: on a loaded Mac it said "consolidating" with no Sleep running).
+#: The probe that decides this (`_backend_sleep_running`) fails closed for a backend that never answered (a decorated tool says
+#: `SLEEP_UNKNOWN` then; the inline checks keep this sentence, which names both).
 SAVED_LIST_SLEEPING = ("Not recorded: Cicada is consolidating memory right now, or too busy to say, and this list is "
                        "written into it. Nothing was saved. Keep what you read and record it with "
                        "`cicada_record_saved_list` in a few minutes.")

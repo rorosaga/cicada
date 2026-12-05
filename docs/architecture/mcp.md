@@ -1052,7 +1052,12 @@ else, below).
   the Bookmarks tab and what it is called; (3) that the profile's Posts tab is still where reposts show. On LinkedIn's Saved posts, 5 of 76 results showed no link to their post, only the
   author's profile: the queue tells the agent to build it from the result's own `data-chameleon-result-urn`; 1 of 76 was a
   saved article (`urn:li:article`), which `canonical` now takes. A refusal while the backend is too busy to answer says so
-  ("consolidating memory right now, or too busy to say"): the stdio probe cannot tell the two apart and fails closed.
+  ("consolidating memory right now, or too busy to say"): an inline check on a stdio write fails closed on an unanswered
+  probe. The probe itself tells them apart (2026-12-05): a timeout is *unknown*, never "running" — it asks once more
+  with a 15 s budget (a loaded backend answered in 4-11 s while Sleep was idle and every write was refused for minutes),
+  and a page-writing tool behind `_holding_pages` that still gets no answer refuses with `SLEEP_UNKNOWN` ("too busy to
+  say", nothing written), not "consolidating". The remote door and the `/tool` door never probe over HTTP; the backend's
+  own `write_admission` stays the authority for every write that reaches it.
 * **Who posted it.** A row's `author` is kept as the save's channel (`media.channel` on the page, a `**Channel:**` line
   in the episode), the field a video's channel and a feed's publication use and the words index reads. Until 2026-11-24
   it only titled a post that showed no words, so 57 of 76 LinkedIn saves named nobody (their link is a urn). A save kept
