@@ -867,10 +867,24 @@
       "origin": "set",
       "restrictions": "Trademark of Tailscale Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
       "setFile": "app/assets/logo-set/tailscale.svg",
-      "sha256": "2f5d38ca6b496e66ff7f09b86e18f12fdaefc24f03e776d1927884d9101b3bdf",
-      "sourceTier": "official site",
-      "sourceUrl": "https://tailscale.com/favicon.svg",
-      "svgSha256": "a5bad3bf6a94e50a9f7969283721f75a80da92a4086ded04e709830a2086c001",
+      "sha256": "6a1aba55dc07d6f335736f56fa79fa24ed9cd1bf017d70e8b66f23d1e6654a1f",
+      "sourceTier": "official brand assets (press kit)",
+      "sourceUrl": "https://cdn.sanity.io/files/w77i7m8x/production/a426ba5f63316745e108a18a6dbbfed6970752fd.zip?dl=",
+      "svgSha256": "f809040e6675344eafa6945ebcdbba83d1d9503ea12281c0db3f6c6952bada63",
+      "umbrella": "Tailscale"
+    },
+    {
+      "derivedFrom": "tailscale.png (this manifest) — the vendor's white mark: tailscale.svg with its one fill #1e1e1f → #FFFFFF",
+      "file": "tailscale-dark.png",
+      "id": "tailscale-dark",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "recut",
+      "restrictions": "Trademark of Tailscale Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/tailscale.svg",
+      "sha256": "b109276ff4bd83ad0fca932bacb7074f004a1e75a08986d359881cebe61c6729",
+      "sourceTier": "official brand assets (press kit)",
+      "sourceUrl": "https://cdn.sanity.io/files/w77i7m8x/production/a426ba5f63316745e108a18a6dbbfed6970752fd.zip?dl=",
+      "svgSha256": "f809040e6675344eafa6945ebcdbba83d1d9503ea12281c0db3f6c6952bada63",
       "umbrella": "Tailscale"
     },
     {
