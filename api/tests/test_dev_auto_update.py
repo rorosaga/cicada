@@ -495,7 +495,7 @@ def test_no_go_logs_and_builds_nothing(rig):
     sysbin.mkdir()
     for d in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"):
         for entry in os.scandir(d) if os.path.isdir(d) else ():
-            if entry.name not in ("go", "gofmt") and not (sysbin / entry.name).exists():
+            if entry.name not in ("go", "gofmt") and not os.path.lexists(sysbin / entry.name):
                 (sysbin / entry.name).symlink_to(entry.path)
     out = rig.run(PATH=f"{rig.bin}:{sysbin}", CICADA_AUTOUPDATE_GO_DIRS=str(rig.tmp / "nowhere"))
     assert out.returncode == 0
