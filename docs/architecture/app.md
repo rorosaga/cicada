@@ -444,43 +444,39 @@ titles column. Left as rows (DR-37 as amended): the Inbox's grouped question tab
 names, Settings and the permission and run tables. `SourceCardChrome` (the Sleep page's source card, ring-only hover) is the one
 near-copy left, to be pointed at `softCard` when its hover fill may change.
 
-**The Graph page's four views (G260 S4, owner 2026-12-05: "the clusters and graph page can be merged").** Graph |
-Clusters | Map | Grid, as text tabs (`GraphPageSwitch`, DR-45, instant) at the page's top left: floating on the graph's
-canvas (§10, a canvas's chrome floats), leading the eyebrow row in the other three (`EyebrowRow.lead`, in place of the
+**The Graph page's three views (G260 S4, owner 2026-12-05: "the clusters and graph page can be merged").** Graph |
+Clusters | Grid, as text tabs (`GraphPageSwitch`, DR-45, instant) at the page's top left: floating on the graph's
+canvas (§10, a canvas's chrome floats), leading the eyebrow row in the other two (`EyebrowRow.lead`, in place of the
 page's name), so it never jumps. **Clusters** is today's Clusters page (pages by type, not saves), kept as its own view
 and out of the rail: `AppTab.clusters` keeps its raw value, a stored selection, ⌘3 (`RailItem`, a hidden key in
 `NavRail`), ⌘K's "Go to Clusters" and every route to it (`routeToClustersEntity`, the tour), and its `railCell` is
-Graph's. Graph, Map and Grid share the `.graph` tab, told apart by `GraphViewModel.pageView`; any reveal of a node lands
+Graph's. Graph and Grid share the `.graph` tab, told apart by `GraphViewModel.pageView`; any reveal of a node lands
 on Graph. The view last shown is remembered per viewer (`GraphPageMemory`, `cicada.graph.view`): the rail's Graph cell
-and ⌘2 return to it. **Map** (`SavedMapCanvas`, its own WKWebView over `Resources/map/`, no force layout) draws every
-save at once (`GET /saved/map`, `SavedMapModel`, never blank) as squarified areas, one per source (`SavedAreas`; by his
-groups since S5), each sized by its count, its saves newest first; scroll pans, a pinch zooms (WebKit's gesture events),
-the − + and fit buttons sit by the find; a tap picks a save (its entity card is the right column, led by "Show in
-Graph") and its look-alikes (S3's `/sources/saved/{id}/like`) gather around it in a ring. Pictures come through
-`MapPictureScheme` (`cicada-pic://local/<api path>`): the picture Cicada stores, shrunk to a 192 px square on the Mac
-(`PictureStore.bytes`, ImageIO), only for tiles on screen and at least 14 pt, ten at a time; nothing is fetched by the
-page. Frame budget, measured in an offscreen WKWebView on a made-up bank of 5,690 saves in 16 sources: the fitted view
-4 ms a frame, zoomed or pinching 0 to 2 ms, the gather 1 ms. **Grid** (`SavedSourcesGrid`) is the quick view: one section
-per source, its eight newest and "See all ›" (that source's every save). One shared state across the views and with
-Sources › Saved: the filter (`SavedItemsModel.filter`: the source chips under the eyebrow row, the find), the save
-picked (`SavedItemsModel.selected`: a save picked on Map or Grid is the focused node on Graph, a saved page focused on
-Graph is the save picked on Map or Grid) and the find words (`GraphViewModel.findText`). "See on the map ›" on Sources ›
-Saved and on a save's card on Graph opens Map with the same filter.
+and ⌘2 return to it. **Grid** (`SavedViewsPage`) is Sources › Saved's own gallery (`SavedGridColumn`, reused, not a
+second grid): the source chips under the switch, his groups column at the left, then the heading, the stream tabs,
+the order (`showsGroupMenu: false`: the column already filters by group), the pictures with titles and days and "Show
+more", reading `GET /saved/items` pages through `SavedItemsModel`; a picked save's card is the right column, led by
+"Show in Graph" and carrying its Group row and its Look-alikes row (a look-alike opens in its place). **No Map.** A
+Map view (every save on one zoomable canvas, `GET /saved/map`) shipped in S4; the owner could not tell it from the
+Grid, a cloud-by-look redesign followed, and he dropped it the same evening ("lowkey I just wouldn't do the Maps
+page"): its canvas, route and types are gone, and a stored `map` view (`GraphPageView(stored:)`) opens the Grid. One
+shared state across the views and with Sources › Saved: the filter (`SavedItemsModel.filter`: the source chips, the
+find), the save picked (`SavedItemsModel.selected`: a save picked on Grid is the focused node on Graph, a saved page
+focused on Graph is the save picked on Grid) and the find words (`GraphViewModel.findText`).
 
-**His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Map and Grid gain a
-**groups column** at their left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,
+**His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Grid has a
+**groups column** at its left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,
 Other, Not in a group (only while some save is), then *New group* and, after a change, *Undo*. A row is the group
 filter (`SavedFilter.group`, a tap on the chosen one is All); a group's context menu renames it, merges it into another
 group or Other, or deletes it (undoable, so no confirm). A refused name says why in the column ("You already have a
-group called …", an ingredient's name). The header's **Areas** menu (`SavedAreasMenu`, remembered per viewer as
-`savedAreasMode`) draws the Map's areas and the Grid's sections by source or by *your groups* (`SavedAreas.byGroup`:
-his groups in his order, then Other, then Not in a group; "See all ›" on a group sets the group filter). A Grid tile's
-context menu and Sources › Saved's tile's have **Move to group**; Sources › Saved's header gains a **Group** menu (Any,
-his groups with their counts under the source, Other, Not in a group) once he has a group. A save's card carries a
-**Group** row (`SavedGroupRow`: a menu that moves it; read from `GET /saved/groups/of/{id}`), under "Show in Graph" on
-Map and Grid and above Look-alikes on Sources › Saved. One app-level `SavedGroupsModel` (forgotten on a bank switch)
-makes every write; its `revision` moves after each, and the saves views read again on it (their ETags ride the
-groups' files). Nothing is sorted into a group he did not make; Sleep's suggestions (S6) and sorting (S7) come later.
+group called …", an ingredient's name). The column, the Group menu and the card's Group row read his groups again
+after a bank switch's reset (their tasks ride `SavedGroupsModel.revision`, so a read the reset dropped at launch is
+made again). A tile's context menu has **Move to group**; Sources › Saved's header gains a **Group** menu (Any, his
+groups with their counts under the source, Other, Not in a group) once he has a group. A save's card carries a
+**Group** row (`SavedGroupRow`: a menu that moves it; read from `GET /saved/groups/of/{id}`) above Look-alikes, on
+Grid and on Sources › Saved. One app-level `SavedGroupsModel` (forgotten on a bank switch) makes every write; its
+`revision` moves after each, and the saves views read again on it (their ETags ride the groups' files). Nothing is
+sorted into a group he did not make; Sleep's suggestions (S6) and sorting (S7) come later.
 
 **Navigation (Direction D, DS-1).** A 56 pt icon rail (`Views/Shell/NavRail.swift`): Home, Graph, Clusters, Skills,
 Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (Clusters left the rail for the Graph
@@ -1187,7 +1183,7 @@ A preview line or the Sleep page's button that runs on an `openrouter/` model na
 
 **The Sources root is one column of source cards (G245, ruling 78, owner 2026-11-24; `SourcesRootView.swift`, `SourcesColumns.swift`; DESIGN_RULES §9 2026-11-24 — it replaces the shelves, the grid of apps, the bento, the Add source button and `SourceAddOverlay`, and every paragraph above about them).** With nothing open: the header (`Sources · N on`, `N` from `SourceCatalog.onCount`) holds one button, **Check connections** (`SourceStreamCheckModel`, owned by `SourcesPageView`, which binds the readers it runs through `SourceReaderRun` once they are in the environment; "Checking…" while it runs, "Checked <ago>" or the failure beside it afterwards); under it the find and the kinds as `TextTabs` with counts (All · Conversations · Documents · Events · Work · Saved · Media, an empty kind not drawn, the root's `SourcesRoot.State` kept by the page so the words outlive an opened source), then one column capped at `SleepLayout.pageWidth` and left-aligned under the header (`SourcesRootLayout`), then the quiet Statistics disclosure (who wrote your memory, the counts; the contributor column still opens from it). A card (`SourceRootCard`, `softCardRow(ground: .page)` — `sourceCardChrome` is for a card that holds cards) is the same shape for every source: the source's mark, its name, at the trailing edge the state word and when it last read, and a quiet second line of the streams that are on ("Bookmarks 214 · Likes 1,032 · 3 folders"), or, for a source not connected, what it could read in the tertiary ink. The whole card opens the source; its one button — **Connect**, or the fix a needs-you card names (Sign in, Give access, Try again, Connect the AI you use) — is a compact `NeutralButton` outside that tap target. Order: needs you (amber word), connected (most recently read first), then not connected under the one label; Chat exports and Files and links only while they hold something. **Connect** runs `SourceConnect.plan` through `SourceConnect.Deps.live`: a site's saved list (and noticing saves) turns on in place when agent reading has a current acknowledgement, else `AppRouter.pendingConsent` raises the first-use sheet at page level (`ReadingFirstUseSheet(consent:)` flips any list by the contract's words); a Mac reader has no one-click start yet (the readers share no protocol), so its card opens its page, where the reader's own Connect is. Try again runs that source's check; Sign in and Give access open the page, where the sign-in and the permission row are. Beside an open source the list is the narrow DR-34 rows (`SourceCatalogList`) in the same three groups and order (`SourcesRoot.narrow`); tabs and find are the root's. Keys: the field's ↑/↓ and the list's (`listKeys`, DR-68) walk the visible kind, ⏎ opens the lit card, Esc clears the find; none animates (DR-60). There is no import action on the page — a file still comes in by the window's drop, ⇧⌘I, the palette, Home, the Agents page and onboarding — and a hand-off that used to open an add (`AppRouter.routeToAddSource`) now opens the tile's own source page (`pendingCatalogEntry`). `SourcesRootRenderTests` writes the root's PNGs (env-gated).
 
-**Sources › Saved is the saves themselves (G260 S2, owner 2026-12-05: "SAVED becomes an extension of SOURCES"; `SavedSourcesView.swift`, `Models/SavedItems.swift`, `SavedItemsModel`).** On the root, choosing the Saved kind swaps the column of cards for the page's whole width (the kinds row stays where it was, `SourcesKindTabs`, beside a find for saves): at the left the sources holding saves as narrow DR-34 rows with their counts, *All saves* first (`SavedSourceRail`); picking a row is the filter, ⏎ on it (or *Open <source>* over the grid, or its context menu) opens the source's own page. In the middle "What you saved on <source>" with its count and newest day, the source's streams and folders as text tabs with counts (one on at a time, All first, an overflow menu past the width), the order menu (Newest, Oldest), then the grid of saves (`SavedTile`: the stored preview, else a saved video's still, else the source's mark on a quiet ground; the title and one line, the source named only on the grid of every source; the selected tile's ring is the text ink, never the accent) and Show more. Selecting a save opens DS-3a's `EntityDetailCard` as the rightmost column through `ProjectEntityColumn`; Esc closes it, then clears the find, then the source filter (DR-28). One filter model, `SavedFilter` (source, stream, folder, order, query), read through `GET /saved/items`; Graph › Map and Grid (S4) will share it. `SavedItemsModel` is app-level and in memory, never a Store domain: each filter's answer is kept and revalidated with its ETag, the last answer stays on screen (dimmed) while a new filter is read, a failure keeps what is held, a bank switch forgets it all. A saved source page's "All N" under its cards (`SourceCatalogDetail.allSaves`) sets the same filter (`SavedFilter.from(listKey:source:)`) and asks for the tab (`wantsTab`); the page closes the open source and shows that grid, so there is one saves grid, not two. Sleep's own Saved and Videos tabs are untouched. Not in this slice: groups (S5), look-alikes (S3), "See on the map" (S4), sort by look.
+**Sources › Saved is the saves themselves (G260 S2, owner 2026-12-05: "SAVED becomes an extension of SOURCES"; `SavedSourcesView.swift`, `Models/SavedItems.swift`, `SavedItemsModel`).** On the root, choosing the Saved kind swaps the column of cards for the page's whole width (the kinds row stays where it was, `SourcesKindTabs`, beside a find for saves): at the left the sources holding saves as narrow DR-34 rows with their counts, *All saves* first (`SavedSourceRail`); picking a row is the filter, ⏎ on it (or *Open <source>* over the grid, or its context menu) opens the source's own page. In the middle "What you saved on <source>" with its count and newest day, the source's streams and folders as text tabs with counts (one on at a time, All first, an overflow menu past the width), the order menu (Newest, Oldest), then the grid of saves (`SavedTile`: the stored preview, else a saved video's still, else the source's mark on a quiet ground; the title and one line, the source named only on the grid of every source; the selected tile's ring is the text ink, never the accent) and Show more. Selecting a save opens DS-3a's `EntityDetailCard` as the rightmost column through `ProjectEntityColumn`; Esc closes it, then clears the find, then the source filter (DR-28). One filter model, `SavedFilter` (source, stream, folder, order, query), read through `GET /saved/items`; Graph › Grid (S4) shares it. `SavedItemsModel` is app-level and in memory, never a Store domain: each filter's answer is kept and revalidated with its ETag, the last answer stays on screen (dimmed) while a new filter is read, a failure keeps what is held, a bank switch forgets it all. A saved source page's "All N" under its cards (`SourceCatalogDetail.allSaves`) sets the same filter (`SavedFilter.from(listKey:source:)`) and asks for the tab (`wantsTab`); the page closes the open source and shows that grid, so there is one saves grid, not two. Sleep's own Saved and Videos tabs are untouched. Not in this slice: groups (S5), look-alikes (S3), sort by look.
 
 **Look-alikes on a save's card (G260 S3; `LookAlikesRow.swift`, `Models/LookAlikes.swift`).** On Sources › Saved the
 card beside the grid shows a **Look-alikes** row under the save's own head: "Look-alikes" and, once, its basis ("By

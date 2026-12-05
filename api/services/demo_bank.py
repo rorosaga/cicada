@@ -206,6 +206,55 @@ def populate(bank_dir: Path, today: date | None = None) -> None:
     _write_showcase(bank_dir, today)   # round 4 T-Demo — so no id or byte the scenario tests pin moves
     _write_source_kinds(bank_dir, today)   # ROR-16 — last, for the same reason
     _write_retired(bank_dir, today)   # G125 — a decay archive and a removal, the last Sleep run: nothing earlier moves
+    _write_save_tiles(bank_dir)   # G260 — outside the bank (the previews cache): no byte or commit above moves
+
+
+#: G260 — the demo's saves' tiles, drawn in code (`demo_pictures`, never a real picture). A topic is the id's first
+#: word after `media-`. A topic with two saves or more is a page in its own colours, each save a different cut of it
+#: (`_PAGE_CUTS`): measured with the picture model, cuts of one page sit at 0.95 to 0.98 (alike, under the 0.98 that
+#: reads as one picture), another page's colours at about 0.91, a mark or a portrait at about 0.75, so a topic's saves
+#: are each other's Look-alikes. A lone save is a mark or a portrait (two cuts of one generator read as one picture).
+_PAGE_COLOURS = (
+    ((24, 28, 38), (255, 255, 255), (228, 232, 240), (120, 200, 160)),
+    ((246, 242, 232), (255, 255, 255), (40, 40, 44), (210, 90, 60)),
+    ((232, 240, 252), (255, 255, 255), (30, 50, 90), (60, 110, 220)),
+)
+_PAGE_CUTS = ({}, {"width": 600, "height": 900}, {"dense": True, "centred": True, "rounded": 30})
+_LONE_LOOKS = (
+    ("mark", ((205, 225, 250), (235, 245, 255), (40, 80, 160))),
+    ("avatar", ((248, 222, 205), (255, 244, 234), (155, 85, 62))),
+    ("mark", ((60, 20, 16), (120, 40, 20), (250, 170, 60))),
+    ("avatar", ((40, 90, 60), (90, 150, 110), (230, 240, 220))),
+)
+
+
+def _write_save_tiles(bank_dir: Path) -> None:
+    """G260 (graph_peek 2026-12-05: "the demo makes no pictures for saves, so Map's tap gathers nothing") — every
+    demo save with no picture of its own gets a synthetic tile, kept the way a list's tile is
+    (`media_preview.store_posted`: the previews cache, nothing written in the bank, a save with its own picture
+    refused). Deterministic: topics take their looks in sorted order, a topic's saves its cuts in id order."""
+    from api.services import demo_pictures, media_preview
+
+    pages = sorted((bank_dir / "entities").glob("media-*.md"))
+    topics: dict[str, list[str]] = {}
+    for page in pages:
+        topics.setdefault(page.stem.split("-")[1] if page.stem.count("-") >= 1 else page.stem, []).append(page.stem)
+    shared = [t for t in sorted(topics) if len(topics[t]) > 1]
+    lone = [t for t in sorted(topics) if len(topics[t]) == 1]
+    for n, topic in enumerate(shared):
+        for k, eid in enumerate(topics[topic]):
+            image = demo_pictures.website(*_PAGE_COLOURS[n % len(_PAGE_COLOURS)], **_PAGE_CUTS[k % len(_PAGE_CUTS)])
+            _store_tile(media_preview, bank_dir, eid, image)
+    for n, topic in enumerate(lone):
+        kind, colours = _LONE_LOOKS[n % len(_LONE_LOOKS)]
+        _store_tile(media_preview, bank_dir, topics[topic][0], getattr(demo_pictures, kind)(*colours))
+
+
+def _store_tile(media_preview, bank_dir: Path, eid: str, image: bytes) -> None:
+    try:
+        media_preview.store_posted(bank_dir, eid, image)
+    except OSError:
+        pass   # a tile is an extra: the demo stands without it
 
 
 def _write_scenario_ownership(bank_dir: Path, today: date) -> None:

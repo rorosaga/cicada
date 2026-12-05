@@ -3,7 +3,7 @@ import SwiftUI
 // G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES: on the Sources page he can filter by source to see
 // what he saved from each") — the Sources page's Saved tab as the saves themselves: the sources holding saves as narrow
 // rows (picking one IS the filter), its streams and folders as tabs, the grid of saves, and the save's entity card
-// beside it. One route under it (`GET /saved/items`), one filter (`SavedFilter`) Graph › Map and Grid will share.
+// beside it. One route under it (`GET /saved/items`), one filter (`SavedFilter`) Graph › Grid shares.
 //
 // Applies DR-9 (a ring, never a border; the selected tile's ring is the text ink, never the accent: DR-5), DR-11 (the
 // column edge is the only rule), DR-27/28 (the card is the rightmost column; Esc closes it first), DR-30 (each column
@@ -117,7 +117,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 
 enum SavedLayout {
     static let railWidth: CGFloat = 240
-    /// G260 S5: the groups column of Graph › Map and Grid.
+    /// G260 S5: the groups column of Graph › Grid.
     static let groupsWidth: CGFloat = 220
     static let cardWidth: CGFloat = 340
     /// A tile's picture: 4:5, the shape a saved post's tile has on the sites it comes from.
@@ -192,13 +192,15 @@ struct SavedSourceRail: View {
     }
 }
 
-/// "What you saved on Instagram", its tabs and order, then the grid of saves.
+/// "What you saved on Instagram", its tabs and order, then the grid of saves. Also Graph › Grid itself (G260: one
+/// gallery, not two), where the groups column already filters by group and no source page is a click away.
 struct SavedGridColumn: View {
-    let openSource: (SavedSourceRow) -> Void
+    /// The source's own page; nil hides the link (Graph › Grid).
+    var openSource: ((SavedSourceRow) -> Void)? = nil
+    /// The group filter menu over the grid; off where a groups column sits beside it (Graph › Grid, DR-38).
+    var showsGroupMenu = true
 
     @Environment(SavedItemsModel.self) private var model
-    @Environment(GraphViewModel.self) private var graphVM: GraphViewModel?
-    @Environment(AppRouter.self) private var router: AppRouter?
 
     var body: some View {
         let page = model.shown
@@ -235,15 +237,9 @@ struct SavedGridColumn: View {
                     .lineLimit(1)
             }
             Spacer(minLength: CicadaTheme.spacingSM)
-            if let source {
+            if let source, let openSource {
                 TextButton(title: Copy.Saved.openSourcePage(source.label), help: Copy.Saved.openSourceHelp, inline: true) {
                     openSource(source)
-                }
-            }
-            // G260 S4 — the same filter on Graph › Map (the filter is one, so it travels as it is).
-            if let graphVM {
-                TextButton(title: Copy.GraphViews.seeOnMap, help: Copy.GraphViews.seeOnMapHelp, inline: true) {
-                    GraphPageNav.seeOnMap(model.selected, router: router, graphVM: graphVM, saved: model)
                 }
             }
             orderMenu
@@ -254,7 +250,7 @@ struct SavedGridColumn: View {
     private var orderMenu: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             // G260 S5: one of his groups, under the chosen source (counts within it).
-            if let page = model.shown, page.groups.count > 2 || model.filter.group != nil {
+            if showsGroupMenu, let page = model.shown, page.groups.count > 2 || model.filter.group != nil {
                 SavedGroupFilterMenu(model: model, counts: page.groups)
             }
             SavedOrderMenu(model: model)
@@ -404,7 +400,7 @@ struct SavedTile: View {
     }
 }
 
-/// The saves' order (Newest, Oldest, By look): one filter, so Sources › Saved, Graph › Map and Graph › Grid share it.
+/// The saves' order (Newest, Oldest, By look): one filter, so Sources › Saved and Graph › Grid share it.
 struct SavedOrderMenu: View {
     let model: SavedItemsModel
 

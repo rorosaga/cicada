@@ -60,7 +60,6 @@ struct ContentView: View {
     @Environment(SourceStreamsModel.self) private var sourceStreams
     @Environment(ChannelItemsCache.self) private var channelItemsCache
     @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
-    @Environment(SavedMapModel.self) private var savedMap: SavedMapModel?
     @Environment(SavedGroupsModel.self) private var savedGroups: SavedGroupsModel?
     @Environment(VideoStateCache.self) private var videoStateCache
     @Environment(ExploreCache.self) private var exploreCache
@@ -142,7 +141,6 @@ struct ContentView: View {
             backlogCache.reset()
             channelItemsCache.reset()
             savedItems?.reset()
-            savedMap?.reset()
             savedGroups?.reset()
             videoStateCache.reset()
             // G162 — a page on screen keeps its video rows: the reset forgot the answers, never what was asked.

@@ -1,8 +1,8 @@
 """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save, from every source, in one list.
 
 `GET /saved/items` reads this: what the person saved on purpose (the Sources overview's ``saved`` rows), filtered by one
-:class:`SavedFilter` — the source, one of its streams, one of its folders, the order and the find — that Graph › Map,
-Graph › Grid and Sources › Saved will share, so a filter set on one travels to the others unchanged.
+:class:`SavedFilter` — the source, one of its streams, one of its folders, the order and the find — that Graph › Grid
+and Sources › Saved share, so a filter set on one travels to the others unchanged.
 
 **One set, never a second.** A source's saves are exactly the rows its own page lists
 (``channel_items.filtered_rows`` on the source's channel), so a source page's "All N" and this grid filtered to that
@@ -140,8 +140,8 @@ def _sort(memory_path: Path, rows: list[dict], order: str) -> list[dict]:
 
 def _select(memory_path: Path, flt: SavedFilter) -> dict:
     """What ``flt`` keeps, before the page: the sources' rows, a chosen source's chips, and the kept rows in order.
-    Raises :class:`UnknownFilter` for a source, stream or order this bank cannot list. :func:`read` and
-    :func:`map_rows` share it, so Sources › Saved, Graph › Map and Graph › Grid hold one set under one filter."""
+    Raises :class:`UnknownFilter` for a source, stream or order this bank cannot list. :func:`read` is its reader:
+    Sources › Saved and Graph › Grid hold one set under one filter."""
     if flt.order not in ORDERS:
         raise UnknownFilter(flt.order)
     listed = _sources(memory_path)
@@ -242,34 +242,3 @@ def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = L
     return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "streams": sel["streams"],
             "folders": sel["folders"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
             "latest": sel["latest"], "offset": offset, "limit": limit, "items": items}
-
-
-#: The most saves one Map answer carries; past it the canvas says how many more the find would narrow.
-MAP_MAX = 20_000
-
-
-def map_rows(memory_path: Path, flt: SavedFilter) -> dict:
-    """G260 S4 — every save under ``flt`` at once, compact, for Graph › Map and Graph › Grid: the canvas lays out the
-    whole set, so it is one answer, not pages. Each row is ``id``, ``title``, ``source``, ``day`` and, when Cicada
-    stores one, ``picture`` (the save's preview path, or a saved video's still) — never a body, never a provider URL.
-    The same :func:`_select` as :func:`read`, so a filter set on Sources › Saved draws the same set here."""
-    memory_path = Path(memory_path)
-    sel = _select(memory_path, flt)
-    kept = sel["kept"]
-    pages = channel_items.media_pages(memory_path)
-    items = []
-    for row in kept[:MAP_MAX]:
-        item = {"id": row["id"], "title": row.get("title") or "", "source": sel["source_of"].get(row["id"])}
-        if group := (sel["placed"].get(row["id"]) or {}).get("group"):
-            item["group"] = group
-        if day := row.get("day"):
-            item["day"] = str(day)[:10]
-        if row.get("kind") == "media":
-            page = pages.get(row["id"]) or {}
-            if path := media_preview.served_path(memory_path, row["id"], page):
-                item["picture"] = path
-            elif media_preview.youtube_video_id(str(row.get("_url") or "")):
-                item["picture"] = f"/sources/saved/{row['id']}/still"   # a saved video's still, as the grid draws it
-        items.append(item)
-    return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "groups": sel["groups"],
-            "total": len(kept), "within": sel["within"], "latest": sel["latest"], "items": items}

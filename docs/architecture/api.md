@@ -819,13 +819,9 @@ live saved page. Read-only and local: nothing embedded or fetched, the id never 
 when it opens). The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`, `mcp.md`).
 
 
-**Every save at once, compact (G260 S4).** `GET /saved/map` takes the same `source`, `stream`, `folder`, `order` and
-`q` as `/saved/items` (no page) and answers `filter`, `sources`, `all`, `total`, `within`, `latest` and `items`: every
-row the filter keeps (at most 20,000), each only `id`, `title`, `source`, `day` and, when Cicada stores one, `picture`
-(the save's preview path, or a saved video's still `/sources/saved/{id}/still`), never a body or a provider URL. One
-`saved_items._select` under both routes, so Graph › Map, Graph › Grid and Sources › Saved hold one set. Read-only,
-engine-free, nothing fetched; NOT a Store domain: the ETag rides what `/saved/items`'s does plus `map` and the filter,
-and the app keeps each answer in memory (`SavedMapModel`).
+**No Map route (G260).** `GET /saved/map` (every save at once, for Graph › Map's canvas) shipped in S4 and was
+removed when the Map was dropped (owner 2026-12-05 19:10): Graph › Grid reads `/saved/items` pages as Sources › Saved
+does.
 **Items by stream and folder (G245, shape `g161-23`).** `GET /sources/channels/{id}/items` takes `stream` (a stream id;
 404 for an unknown one) and `folder` (a name, any case, within it — a bookmark folder, a collection, a playlist): `all`
 is then that stream's or folder's. A stream that is the whole channel (a history, Notes) keeps every row. A saved-list
@@ -845,7 +841,7 @@ ETag, not a Store domain, never cached, nothing fetched. Only an http(s) link wi
 A note's place is Notes' own `x-coredata://` id from the notes index or the episode's header, never a body. A locked note
 is never listed, so it never answers, and the route is not on the remote connector.
 
-**His groups of saves (G260 S5, shape `saved-items-2`).** `/saved/items` and `/saved/map` take `group` (a group id,
+**His groups of saves (G260 S5, shape `saved-items-2`).** `/saved/items` takes `group` (a group id,
 `other`, or `none` for the saves not in a group yet; an unknown one answers 404), put `group` on each row that sits in
 one, and answer `groups`: his live groups in the order he made them, then Other and none, each with its count under
 the filter before the group and the find. Their ETags ride `saved_groups.stamp`. `GET /saved/groups` lists his groups

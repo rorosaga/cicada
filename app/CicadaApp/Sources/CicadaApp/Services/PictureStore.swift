@@ -77,29 +77,6 @@ actor PictureStore {
         return image
     }
 
-    /// G260 S4 — a picture's stored bytes for a canvas that draws thousands at once (Graph › Map): the disk copy, else
-    /// one fetch written to disk like `image`'s, but never decoded or held in memory here; the caller keeps its own small
-    /// copy. A miss is remembered like `image`'s.
-    func bytes(_ url: PictureURL, bank: String) async -> Data? {
-        let k = key(url, bank)
-        let file = fileURL(k, bank: bank)
-        if let data = try? Data(contentsOf: file) { return data }
-        if misses.contains(k) { return nil }
-        if let running = inFlight[k] {
-            _ = await running.value
-            return try? Data(contentsOf: file)
-        }
-        let data: Data?
-        do { data = try await fetch(url) } catch { return nil }
-        guard let data, NSImage(data: data) != nil else {
-            misses.insert(k)
-            return nil
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
-        return data
-    }
-
     /// R-PE10 — an upload's own bytes under the URL the server will answer, so the new picture never re-downloads.
     func prime(_ url: PictureURL, bank: String, data: Data) {
         guard let image = NSImage(data: data) else { return }

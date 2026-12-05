@@ -12,7 +12,7 @@ struct GraphFindOverlay: View {
     let close: () -> Void
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(AppRouter.self) private var router
-    /// G260 S4 — the words live on the view model so they travel to Map and Grid's find and back (`GraphPageNav`); a
+    /// G260 S4 — the words live on the view model so they travel to Grid's find and back (`GraphPageNav`); a
     /// closed find forgets them, as before.
     private var query: String { graphVM.findText }
     private var queryBinding: Binding<String> { Binding(get: { graphVM.findText }, set: { graphVM.findText = $0 }) }
