@@ -619,6 +619,7 @@ def capture_transcript(
     hook_event: str | None = None,
     workspace=None,
     host: str | None = None,
+    revise_only: bool = False,
 ) -> CaptureResult:
     """Validate (R2), extract, and write or update the session's one episode (R3).
 
@@ -696,7 +697,7 @@ def capture_transcript(
         result = write_session(memory_path, harness=harness, session_id=session_id, conv=conv, existing=existing,
                                cwd=cwd, bank=bank, effort=effort, bank_paths=bank_paths, hook_event=hook_event,
                                registry_workspace=registry_workspace, read_bytes=read_bytes, source_path=path,
-                               extra=host_extra(host))
+                               extra=host_extra(host), revise_only=revise_only)
     saw_host(host, result)
     return result
 
@@ -844,7 +845,7 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
                   cwd: str | None, bank: str | None, effort: str | None, bank_paths, hook_event: str | None,
                   registry_workspace, read_bytes: int | None = None, source_path: Path | None = None,
                   extra: dict | None = None, stored=None, source_size: int | None = None,
-                  utc_offset_minutes: int | None = None) -> CaptureResult:
+                  utc_offset_minutes: int | None = None, revise_only: bool = False) -> CaptureResult:
     """Write or update the session's ONE episode from ``conv`` (R3, G104).
 
     The caller holds ``_lock`` and the bank's episode lock and has found
@@ -925,6 +926,11 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
         logger.info(f"capture: {episode_id} already holds a later read of this {harness} session; kept")
         return CaptureResult("superseded", episode_id, kept["user"], kept["assistant"], conv.summary)
     if fm.get("content_hash") == content_hash:
+        if revise_only:
+            # The one-time recapture (``session_recapture``) writes a changed BODY only: a session already whole is
+            # left byte for byte, its metadata with it.
+            _record(harness, session_id, "unchanged", conv, bank, event=hook_event)
+            return CaptureResult("unchanged", episode_id, kept["user"], kept["assistant"], conv.summary)
         moved = _apply_meta(fm, meta, continues, registry_workspace)
         if any(fm.get(k) != v for k, v in extra.items()):
             fm.update(extra)
