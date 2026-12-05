@@ -147,7 +147,9 @@ struct SettingsPanel: View {
                                                            hoveredSection = SettingsSidebarHover.next(
                                                                hoveredSection, row: section, inside: inside)
                                                        }) {
-                                        selection = section
+                                        withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) {
+                                            selection = section
+                                        }
                                         pickedSinceTyping = true
                                         focus.endSettle()
                                     }
@@ -182,7 +184,8 @@ struct SettingsPanel: View {
                                     liveValue: { SettingsLiveValue.text(for: $0.id, liveInputs) },
                                     open: open)
             } else {
-                detailView
+                // DR-84: the detail is a page root; a sidebar click settles it in, a search or a key lands at once.
+                ZStack { detailView.pageRoot(selection) }
             }
         }
         .softBottomScrollEdge()

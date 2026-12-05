@@ -53,7 +53,7 @@ struct GraphPage: View {
                                     .offset(x: -ColumnResizeHandle.hitWidth / 2)
                             }
                         }
-                        .transition(.opacity)
+                        .transition(.pageIn)   // DR-84: the column's page arrives as every page does
                 } else if let entity = graphVM.selectedEntity {
                     EntityDetailCard(entity: entity, style: .column, onClose: { close() }, onEscape: { escape() })
                         // One card identity per entity: following a wikilink must not reuse A's state under B's name.
@@ -66,7 +66,7 @@ struct GraphPage: View {
                                     .offset(x: -ColumnResizeHandle.hitWidth / 2)
                             }
                         }
-                        .transition(.opacity)
+                        .transition(.pageIn)   // DR-84: the column's page arrives as every page does
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)

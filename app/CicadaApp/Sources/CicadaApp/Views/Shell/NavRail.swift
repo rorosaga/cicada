@@ -65,12 +65,12 @@ struct NavRail: View {
         .accessibilityLabel(Copy.pages)
     }
 
-    /// ROR snappy: a click fades the page (`pageFade`); the key holds ⌘ and lands in one frame (DR-60).
+    /// DR-84: a click settles the page in (`pageIn`); the key holds ⌘ and lands in one frame (DR-60).
     private func switchTo(_ tab: AppTab) {
         if NSEvent.modifierFlags.contains(.command) {
             Instant.run { selectedTab = tab }
         } else {
-            withAnimation(CicadaMotion.pageFade(reduceMotion: reduceMotion)) { selectedTab = tab }
+            withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) { selectedTab = tab }
         }
     }
 
