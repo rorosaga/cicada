@@ -750,6 +750,14 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /design/{ref_id}/entity": (ADMITTED, None),
     "PATCH /design/{ref_id}": (ADMITTED, None),          # the person's own words on a look   # a look onto a page: the record and both pages' sections
     "POST /design/search": (OUTSIDE, None),           # the derived index in $CICADA_HOME only
+    # G260 S5: his groups of saves, `groups/` in the bank, one writer (`saved_groups`), committed alone as the person.
+    "POST /saved/groups": (ADMITTED, None),
+    "PATCH /saved/groups/{group_id}": (ADMITTED, None),
+    "POST /saved/groups/{group_id}/merge": (ADMITTED, None),
+    "POST /saved/groups/{group_id}/split": (ADMITTED, None),
+    "DELETE /saved/groups/{group_id}": (ADMITTED, None),
+    "PUT /saved/groups/placements": (ADMITTED, None),
+    "POST /saved/groups/undo": (ADMITTED, None),
     # G166 exploring: the queue file in $CICADA_HOME only; the bank is written by cicada_record_capture alone.
     "POST /explore/batches": (OUTSIDE, None),
     "POST /explore/stop": (OUTSIDE, None),
@@ -1016,6 +1024,8 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "GET /sources": (NONE, "G221: names `save_folders` — reads each save's folders and their reasons"),
     "GET /capture/save-options": (NONE, "G191: a paired phone's read of the save sheet's choices (the reasons and "
                                         "`save_taste`'s chips); the phone keeps them, this route writes nothing"),
+    "GET /saved/groups/of/{save_id}": (NONE, "G260 S5: reads one save's group from `saved_groups.placements`; "
+                                             "writes nothing"),
     "GET /sources/save-folders": (NONE, "G221: reads a site's folders and their reasons; writes nothing"),
     "GET /sleep/kept": (NONE, "ruling 80: names `history_index.save_state` — reads a save's state from the cached header"),
     "GET /entities/{entity_id}/history": (NONE, "reads commits"),

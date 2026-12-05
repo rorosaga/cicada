@@ -59,6 +59,7 @@ struct CicadaApp: App {
     @State private var savedItems = SavedItemsModel()
     /// G260 S4 — Graph › Map and Grid: every save at once under the same filter; app-level for the same reason.
     @State private var savedMap = SavedMapModel()
+    @State private var savedGroups = SavedGroupsModel()
     /// G162 — every saved video's state and the person's video queue; app-level for ProjectsCache's reason, never a
     /// Store domain.
     @State private var videoStateCache = VideoStateCache()
@@ -484,6 +485,7 @@ struct CicadaApp: App {
             .environment(channelItemsCache)
             .environment(savedItems)
             .environment(savedMap)
+            .environment(savedGroups)
             .environment(videoStateCache)
             .environment(exploreCache)
             .environment(readingSitesCache)

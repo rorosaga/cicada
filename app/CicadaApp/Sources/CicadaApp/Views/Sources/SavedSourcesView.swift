@@ -21,6 +21,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
     let openSource: (SavedSourceRow) -> Void
 
     @Environment(SavedItemsModel.self) private var model
+    @Environment(SavedGroupsModel.self) private var groups
     @FocusState private var railFocused: Bool
 
     init(gutter: CGFloat, openSource: @escaping (SavedSourceRow) -> Void, @ViewBuilder kinds: () -> Kinds) {
@@ -51,7 +52,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
                 }
             }
         }
-        .task(id: model.filter) {
+        .task(id: "\(model.filter.hashValue)|\(groups.revision)") {
             // A find waits for the typing to settle; a click reads at once.
             if !model.filter.words.isEmpty {
                 try? await Task.sleep(for: SourceSearch.debounce)
@@ -116,6 +117,8 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 
 enum SavedLayout {
     static let railWidth: CGFloat = 240
+    /// G260 S5: the groups column of Graph › Map and Grid.
+    static let groupsWidth: CGFloat = 220
     static let cardWidth: CGFloat = 340
     /// A tile's picture: 4:5, the shape a saved post's tile has on the sites it comes from.
     static let tileMin: CGFloat = 140
@@ -248,7 +251,15 @@ struct SavedGridColumn: View {
         .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
     }
 
-    private var orderMenu: some View { SavedOrderMenu(model: model) }
+    private var orderMenu: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            // G260 S5: one of his groups, under the chosen source (counts within it).
+            if let page = model.shown, page.groups.count > 2 || model.filter.group != nil {
+                SavedGroupFilterMenu(model: model, counts: page.groups)
+            }
+            SavedOrderMenu(model: model)
+        }
+    }
 
     /// The source's streams and folders as tabs with counts, All first (DR-45); past the width, a menu holds the rest.
     private func chips(_ page: SavedItemsPage, sourceCount: Int?) -> some View {
@@ -304,6 +315,9 @@ struct SavedGridColumn: View {
                 SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
                           selected: model.selected == save.id) {
                     Instant.run { model.selected = model.selected == save.id ? nil : save.id }
+                }
+                .contextMenu {
+                    Menu(Copy.SavedGroups.moveTo) { SavedMoveItems(saves: [save.id], current: save.group) }
                 }
             }
         }

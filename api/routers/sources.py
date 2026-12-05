@@ -79,6 +79,7 @@ from api.services import (
     reader_catch_up,
     safari_tabs,
     saved_at as saved_at_service,
+    saved_groups,
     saved_items,
     saved_posts,
     save_folders,
@@ -2157,6 +2158,7 @@ async def list_saved_items(
     folder: str | None = Query(None, max_length=200),
     order: str = Query("newest", max_length=20),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
+    group: str | None = Query(None, max_length=80),
     offset: int = Query(0, ge=0),
     limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
     settings: Settings = Depends(get_settings),
@@ -2171,7 +2173,7 @@ async def list_saved_items(
     which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None)
+                                  order=order or "newest", q=q or None, group=group or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order) if flt.order == "look" else ""
     with sync_ticker.request_scans(memory_path):
@@ -2179,7 +2181,7 @@ async def list_saved_items(
             memory_path, "sources", "episodes", "entities",
             extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
                    f"|{look}"
-                   f"|{mention_asks.stamp(memory_path)}"
+                   f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
@@ -2187,7 +2189,7 @@ async def list_saved_items(
         try:
             return await run_in_threadpool(saved_items.read, memory_path, flt, offset=offset, limit=limit)
         except saved_items.UnknownFilter:
-            raise HTTPException(status_code=404, detail="Unknown source, stream or order")
+            raise HTTPException(status_code=404, detail="Unknown source, stream, group or order")
 
 
 @router.get("/saved/map")
@@ -2199,6 +2201,7 @@ async def list_saved_map(
     folder: str | None = Query(None, max_length=200),
     order: str = Query("newest", max_length=20),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
+    group: str | None = Query(None, max_length=80),
     settings: Settings = Depends(get_settings),
 ):
     """G260 S4 (owner 2026-12-05: one Graph page, Graph | Clusters | Map | Grid) — every save under the same filter as
@@ -2210,14 +2213,14 @@ async def list_saved_map(
     which rides the same components and inputs as `/saved/items` plus the filter (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None)
+                                  order=order or "newest", q=q or None, group=group or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order) if flt.order == "look" else ""
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
             extra=(f"{saved_items.SHAPE}|map|{channel_items.SHAPE}|{flt.key()}|{look}"
-                   f"|{mention_asks.stamp(memory_path)}"
+                   f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
@@ -2225,7 +2228,7 @@ async def list_saved_map(
         try:
             return await run_in_threadpool(saved_items.map_rows, memory_path, flt)
         except saved_items.UnknownFilter:
-            raise HTTPException(status_code=404, detail="Unknown source, stream or order")
+            raise HTTPException(status_code=404, detail="Unknown source, stream, group or order")
 
 
 @router.get("/sources/channels/{channel_id}/items/{item_id}/place")

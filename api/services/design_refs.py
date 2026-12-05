@@ -1235,6 +1235,11 @@ def set_taste(memory_path, ref_id: str, taste: dict) -> dict:
     for key in TASTE_KEYS:
         if key in taste:
             got = _taste_list(taste.get(key))
+            if key == "ingredients" and got:
+                # G260 rule 1: one namespace with his groups; a name either store holds keeps its spelling.
+                from api.services import saved_groups
+
+                got = _taste_list([saved_groups.spelling(memory_path, n) for n in got])
             if got:
                 ref.extra[key] = got
             else:

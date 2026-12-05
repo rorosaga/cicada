@@ -67,6 +67,7 @@ from api.routers import (
     videos,
     sleep,
     save_keep,
+    saved_groups,
     sources,
     state,
     status,
@@ -560,6 +561,7 @@ app.include_router(agents.router, tags=["agents"])
 app.include_router(agent_methods.router, tags=["agent-methods"])
 app.include_router(sources.router, tags=["sources"])
 app.include_router(save_keep.router, tags=["sources"])
+app.include_router(saved_groups.router, tags=["sources"])
 app.include_router(state.router, tags=["state"])
 app.include_router(banks.router, tags=["banks"])
 app.include_router(settings_router.router, tags=["settings"])

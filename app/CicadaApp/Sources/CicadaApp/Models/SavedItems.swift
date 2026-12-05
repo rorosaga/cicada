@@ -31,6 +31,8 @@ struct SavedFilter: Hashable, Sendable {
     var order: Order = .newest
     /// The find's words; empty is no find.
     var query = ""
+    /// G260 S5: one of his groups (`SavedGroup.id`), `other`, or `none` (not in a group yet); nil is any.
+    var group: String?
 
     /// The words the route is asked with: trimmed and cut like a source page's one search.
     var words: String { SourceSearch.normalized(query) }
@@ -61,6 +63,7 @@ struct SavedFilter: Hashable, Sendable {
         if let folder, !folder.isEmpty { path += "&folder=" + encoded(folder) }
         if order != .newest { path += "&order=" + order.rawValue }
         if !words.isEmpty { path += "&q=" + encoded(words) }
+        if let group, !group.isEmpty { path += "&group=" + encoded(group) }
         return path
     }
 }
@@ -94,12 +97,14 @@ struct SavedItem: Codable, Hashable, Identifiable, Sendable {
     let source: String?
     /// `/entities/{id}/preview?v=…`, loaded with the bearer (`StoredPreview`); nil draws the placeholder.
     let preview: String?
+    /// G260 S5: the group it sits in (`SavedGroup.id` or `other`); nil when it is not in a group yet.
+    var group: String?
     var id: String { item.id }
 
-    enum CodingKeys: String, CodingKey { case source, preview }
+    enum CodingKeys: String, CodingKey { case source, preview, group }
 
-    init(item: ChannelItem, source: String?, preview: String? = nil) {
-        self.item = item; self.source = source; self.preview = preview
+    init(item: ChannelItem, source: String?, preview: String? = nil, group: String? = nil) {
+        self.item = item; self.source = source; self.preview = preview; self.group = group
     }
 
     init(from decoder: Decoder) throws {
@@ -107,6 +112,7 @@ struct SavedItem: Codable, Hashable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         source = try c.decodeIfPresent(String.self, forKey: .source)
         preview = try c.decodeIfPresent(String.self, forKey: .preview)
+        group = try? c.decodeIfPresent(String.self, forKey: .group)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -114,6 +120,7 @@ struct SavedItem: Codable, Hashable, Identifiable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(source, forKey: .source)
         try c.encodeIfPresent(preview, forKey: .preview)
+        try c.encodeIfPresent(group, forKey: .group)
     }
 }
 
@@ -127,6 +134,8 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
     var all = 0
     var streams: [Stream] = []
     var folders: [Folder] = []
+    /// G260 S5: his groups with their counts under the filter (before the group and the find), then Other and none.
+    var groups: [SavedGroupCount] = []
     /// What the filter and the find keep.
     var total = 0
     /// What the filter keeps before the find.
@@ -135,7 +144,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
     var offset = 0
     var items: [SavedItem] = []
 
-    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, total, within, latest, offset, items }
+    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, groups, total, within, latest, offset, items }
 
     init(sources: [SavedSourceRow] = [], all: Int = 0, streams: [Stream] = [], folders: [Folder] = [], total: Int = 0,
          within: Int = 0, latest: String? = nil, offset: Int = 0, items: [SavedItem] = []) {
@@ -149,6 +158,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
         all = (try? c.decodeIfPresent(Int.self, forKey: .all)) ?? 0
         streams = (try? c.decodeIfPresent([Stream].self, forKey: .streams)) ?? []
         folders = (try? c.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
+        groups = (try? c.decodeIfPresent([SavedGroupCount].self, forKey: .groups)) ?? []
         total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
         within = (try? c.decodeIfPresent(Int.self, forKey: .within)) ?? total
         latest = try? c.decodeIfPresent(String.self, forKey: .latest)

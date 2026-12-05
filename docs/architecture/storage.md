@@ -2017,6 +2017,45 @@ idea, later findings are notes. Both reads ETag over the `backlog` sync componen
 is a Store domain (`BacklogCache` in the app, like `ProjectsCache`). A note's model and effort are joined to its turn at
 read once round 4's per-turn join lands; until then a note names its harness.
 
+### His groups of saves (G260 S5)
+
+His categories of saves ("Food", "Talks", "Flash lighting") are **his decisions, stored as truth in the bank**: never
+an entity page, never a project, never derived. Two files under `<bank>/groups/`, **one writer**
+(`api/services/saved_groups.py`):
+
+- `groups.yaml`: every group ever made, in the order he made it. `id` (`g-<slug>-<hex>`, fixed at birth: a rename
+  never moves it), `name`, `named_by` (`person` once he made or renamed it; Sleep never renames such a group), `made`,
+  optional `description`, `technique` (an ingredient's key: a group made from an ingredient points at
+  `design/techniques/<key>.md` and leaves that file alone), `was` (his older names), `split_from`, and two tombstones,
+  `merged_into` and `deleted`, so a placement that names an old group still resolves. `other` is reserved: Other
+  always exists and is never renamed, merged away or deleted.
+- `placements.jsonl`: **append-only; no line is ever dropped.** A placement line puts one save in one group
+  (`{save, group, by: person|sleep|look, at, op}`); an op line records each of his actions with the group records it
+  changed (`before`) and the saves it moved with their state before (`moved`); an undo appends `by: undo` lines that
+  restore exactly those states and one `undo` op naming what it took back (`undoes`). Undo is a stack: it takes back
+  his newest action not yet undone, and refuses (409) when the app names an older one.
+
+**Reading.** The ledger is read in order: a `person` line sets a save's group and pins it, a `sleep` or `look` line
+(S7) moves only a save no `person` line pinned, an undo line restores. Placements hold ids, never names: a merged
+group's saves follow `merged_into`; a deleted group's saves are not in a group again (Sleep may sort them later;
+nothing he placed is moved into another group). A save with no line is *not in a group yet*. Memoised on both files'
+size and mtime (`saved_groups.stamp`), which the saves routes' ETags ride.
+
+**One vocabulary with the ingredients.** `saved_groups.resolve(name)` is the one resolver a name he types goes
+through, across groups and looks_mechanism's technique files, with `design_refs.technique_key` normalisation and the
+technique files' `aliases`. A new group named like an ingredient points at it under the ingredient's own name, and its
+looks that are saves (a look's `entity:`) join it as `sleep` placements, his to move; a rename or split to an
+ingredient's name is refused. An ingredient chip on a look takes a group's spelling when one holds the name
+(`saved_groups.spelling` in `design_refs.set_taste`).
+
+**Writes** are his clicks only (`routers/saved_groups.py`): `POST /saved/groups` (create), `PATCH
+/saved/groups/{id}` (rename), `POST /saved/groups/{id}/merge`, `POST /saved/groups/{id}/split`, `DELETE
+/saved/groups/{id}`, `PUT /saved/groups/placements` (move saves, or take them out of any group), `POST
+/saved/groups/undo`. Each runs inside the bank's write admission (409 while Sleep holds the pages), is refused in a
+demo bank, and commits `groups/` alone as `Groups: <what he did>` with `Cicada-Author: user`, trigger
+`user/companion_app`. No model is called anywhere. Sleep's suggestions (S6) and sorting (S7) will write only `sleep`
+and `look` lines and groups he accepts.
+
 ### Design references — looks, on the pages of the things they show (design taste, owner 2026-10-14; 2026-10-20)
 
 A look the person likes is memory: **one markdown file per reference** at `<bank>/design/<id>.md` plus its screenshot

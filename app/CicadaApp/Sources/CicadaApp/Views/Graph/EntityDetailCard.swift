@@ -561,6 +561,7 @@ struct EntityDetailCard: View {
                 }
             }
             if let openLookAlike, entity.type == .media, listBlock == nil, !showRawMarkdown {
+                SavedGroupRow(entityId: entity.id)   // G260 S5: the save's group, his to change
                 LookAlikesRow(entityId: entity.id, open: openLookAlike)
             }
             // A list's own page says its one line inside `ListPageCard`: the rendered body would say it twice (DR-38).

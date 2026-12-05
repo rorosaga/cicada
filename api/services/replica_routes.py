@@ -310,6 +310,13 @@ ROUTES: dict[str, str] = {
     "POST /sources/rss": FORWARD,
     "POST /sources/saved-why": FORWARD,
     "POST /sources/saved/tiles": FORWARD,   # G260 S1: the home keeps the previews
+    "POST /saved/groups": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "PATCH /saved/groups/{group_id}": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "POST /saved/groups/{group_id}/merge": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "POST /saved/groups/{group_id}/split": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "DELETE /saved/groups/{group_id}": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "PUT /saved/groups/placements": FORWARD,   # G260 S5: his groups are files in the home's bank
+    "POST /saved/groups/undo": FORWARD,   # G260 S5: his groups are files in the home's bank
     "POST /sources/site-save": FORWARD,
     "POST /sources/site-unsave": FORWARD,
     "POST /sources/site-change": FORWARD,             # G221: a save or an unsave, decided on the home's bank
