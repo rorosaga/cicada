@@ -292,6 +292,9 @@ work, update both.
   emerge from the person's looks (no category list ships); a move two looks share is a file under `design/techniques/`
   that `design_refs` alone renders, never an entity page; a look's `projects:` are project pages that exist, never one
   made. Its pictures go only to an engine that takes images, at most 4, ≤ 1,280 px (ruling 68 (e) amended).
+  **A phone picture he tagged is a look too (owner 2026-12-05 evening):** only the tagged one, only after the no-model
+  `picture_check` passes (a chat, an email, a number or a password-like word keeps it out and its card says so), and the bank
+  keeps a ≤ 1,280 px JPEG copy with no EXIF; the original stays outside every bank.
 - **`_state.md` is a cursor, never a copy**; it commits ALONE, the read path too (the G85-class smear). **The handshake is
   ≤ 1,800 tokens, and R12 holds: every argument a primer names exists in the tool schema.**
 - **Derived indexes are disposable** (vectors, FTS): rebuilt, never an error; never tracked by git; **the query is never

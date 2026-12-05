@@ -753,7 +753,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   ($1 / $5 per million tokens) a one-hour recording is ~7,500 tokens of words plus ~900 of directions in and ~250 out:
   about $0.01. **Looks from saves** (`_save_looks_safely` → `save_looks.offer`, G191, owner 2026-12-05): before
   the model steps (it needs none, and runs past a plan limit), a link saved for its design or with a taste chip becomes
-  a look from its stored preview, once (`storage.md`, "Looks from saves"); one commit as the person (`Looks from your
+  a look from its stored preview (a phone picture: a 1,280 px copy, after the no-model `picture_check`), once (`storage.md`, "Looks from saves"); one commit as the person (`Looks from your
   saves <day>`, trigger `sleep/save-looks`), every file put back on a failed commit. **Look readings** (`_look_read_safely` → `design_reading.run_tail`, G196, owner 2026-12-05): the same
   slot, after the recording notes; each saved look read once for what it does to someone looking, the moves that do it,
   why and what it says, on the engine's main model, with its pictures when the engine takes them (ruling 68 (e) amended

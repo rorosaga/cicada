@@ -79,4 +79,13 @@ final class PostCardTests: XCTestCase {
         let old = try JSONDecoder().decode(EpisodeText.self, from: Data(#"{"episode":"e","text":"x"}"#.utf8))
         XCTAssertNil(old.post, "an older backend's document is drawn as text")
     }
+
+    func testAPictureKeptOutOfTheLooksSaysSoInAPlainSentence() throws {
+        let json = #"{"episode":"e","text":"x","post":{"platform":"picture","look":{"state":"out","why":"chat","message":"This looks like a chat, so it stays out of your Looks."}}}"#
+        let post = try XCTUnwrap(try JSONDecoder().decode(EpisodeText.self, from: Data(json.utf8)).post)
+        XCTAssertEqual(post.look?.state, "out")
+        XCTAssertEqual(post.look?.message, "This looks like a chat, so it stays out of your Looks.")
+        let none = try XCTUnwrap(try JSONDecoder().decode(EpisodeText.self, from: Data(#"{"episode":"e","text":"x","post":{"platform":"picture","look":{"state":"x","message":""}}}"#.utf8)).post)
+        XCTAssertNil(none.look)
+    }
 }
