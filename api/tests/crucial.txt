@@ -330,3 +330,9 @@ test_saved_groups.py::test_create_rename_and_the_files_are_his
 test_saved_groups.py::test_move_pins_and_a_sleep_line_never_moves_his_save
 test_saved_groups.py::test_undo_walks_back_one_action_at_a_time_and_drops_no_line
 test_saved_groups.py::test_no_group_takes_an_ingredients_name_by_rename_or_split
+
+## Sleep suggests groups (G260 S6): a suggestion, never a write to his groups; no group about bodies, looks, health, sexuality or ethnicity; a save that may be sensitive never enters the sample
+test_group_suggest.py::test_sleep_stores_a_suggestion_and_writes_nothing_to_his_groups
+test_group_suggest.py::test_a_group_the_filter_or_the_resolver_refuses_is_dropped_and_its_saves_wait_for_other
+test_group_suggest.py::test_a_save_whose_words_may_be_sensitive_never_enters_the_sample
+test_group_suggest.py::test_accepting_makes_his_groups_in_one_action_and_one_undo_takes_them_back

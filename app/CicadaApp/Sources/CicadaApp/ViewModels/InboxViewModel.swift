@@ -71,6 +71,7 @@ final class InboxViewModel {
     var agentRequests: [InboxItem] { derived.agentRequests }
     var sensitiveReviews: [InboxItem] { derived.sensitiveReviews }
     var chatFollowQuestions: [InboxItem] { derived.chatFollow }
+    var groupSuggestions: [InboxItem] { derived.groupSuggestions }
     var decisions: [InboxItem] { derived.decisions }
     var whereToCheckReviews: [InboxItem] { derived.whereToCheckReviews }
 
@@ -90,6 +91,7 @@ final class InboxViewModel {
         let whereToCheckReviews: [InboxItem]
         let sensitiveReviews: [InboxItem]
         let chatFollow: [InboxItem]
+        let groupSuggestions: [InboxItem]
         let decisions: [InboxItem]
         let visible: [InboxItem]
         let sections: [InboxGroups.Section]
@@ -129,6 +131,7 @@ final class InboxViewModel {
             whereToCheckReviews: items.filter(\.isWhereToCheckReview),
             sensitiveReviews: items.filter { $0.kind == .sensitive },
             chatFollow: items.filter { $0.kind == .chatFollow },
+            groupSuggestions: items.filter { $0.kind == .groupSuggestion },
             decisions: items.filter { $0.kind == .decision },
             visible: sections.flatMap(\.items),
             sections: sections,

@@ -58,6 +58,7 @@ struct InboxTopCards: View {
     let reviews: [InboxItem]
     var sensitive: [InboxItem] = []
     var chatFollow: [InboxItem] = []
+    var groupSuggestions: [InboxItem] = []
     var decisions: [InboxItem] = []
     let answer: (InboxItem, QuestionResolution) -> Void
     var openPage: (String) -> Void = { _ in }
@@ -65,7 +66,8 @@ struct InboxTopCards: View {
     @State private var notifier = AgentRequestNotifier.shared
 
     var body: some View {
-        if !requests.isEmpty || !reviews.isEmpty || !sensitive.isEmpty || !chatFollow.isEmpty || !decisions.isEmpty {
+        if !requests.isEmpty || !reviews.isEmpty || !sensitive.isEmpty || !chatFollow.isEmpty || !decisions.isEmpty
+            || !groupSuggestions.isEmpty {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 // G253: an agent waits on each, and each ends; the soonest first, as the server serves them.
                 ForEach(decisions) { item in
@@ -83,6 +85,9 @@ struct InboxTopCards: View {
                         }
                     }
                     .padding(.horizontal, CicadaTheme.scaled(10))
+                }
+                ForEach(groupSuggestions) { item in
+                    GroupSuggestionCard(item: item, answer: answer)
                 }
                 ForEach(chatFollow) { item in
                     ChatFollowCard(item: item)

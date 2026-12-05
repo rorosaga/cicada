@@ -2053,8 +2053,28 @@ ingredient's name is refused. An ingredient chip on a look takes a group's spell
 /saved/groups/{id}`, `PUT /saved/groups/placements` (move saves, or take them out of any group), `POST
 /saved/groups/undo`. Each runs inside the bank's write admission (409 while Sleep holds the pages), is refused in a
 demo bank, and commits `groups/` alone as `Groups: <what he did>` with `Cicada-Author: user`, trigger
-`user/companion_app`. No model is called anywhere. Sleep's suggestions (S6) and sorting (S7) will write only `sleep`
-and `look` lines and groups he accepts.
+`user/companion_app`. No model is called anywhere. Sleep's sorting (S7) will write only `sleep` and `look` lines.
+
+**Sleep suggests groups (G260 S6, `api/services/group_suggest.py`).** Derived and disposable, so **not in the bank**:
+`$CICADA_HOME/group-suggestions/<bank>.json` holds the one pending suggestion (its groups with a one-line description for
+the sorter, an estimated count over every save, two examples and the sample's saves each would hold), whether he asked
+Sleep to look again, and when he dismissed or accepted one. It is made by Sleep's tail (`_group_suggest_safely`, after
+the look readings, only with a model) when the bank holds ≥ 150 saves and he has no group, or when he asked, and never
+twice while one waits; a dismissal waits for him to ask. **The sample** (no model): the saves' local vectors (the
+picture's where the index holds one, else the words') clustered by k-means (`image_index.save_vectors`); about 240 saves
+from every cluster (about the square root of its size, newest and oldest first) and every source; a save whose words
+may be sensitive (`sensitive_text`) is left out before any engine, and the engine layer holds back what is on record
+besides. **The engine** is the person's own (`design_reading.engine_for`: a plan first, a scheduled run on a plan only
+through ruling 4b's switch, a plan limit a pause, never a metered key nobody chose) and reads words: title, site, the
+list or folder, his own words from the reason he gave, the page's description, under one line per cluster. **Looks** go
+as pictures, as contact sheets of 48 numbered cells (≤ 1,280 px wide, at most two sheets), only to an engine that takes
+pictures and while `CICADA_LOOK_PICTURES` is not off (the ruling of 2026-12-05 for Looks); otherwise by their words.
+**What the answer may not be:** a group about people's bodies, looks, health, sexuality or ethnicity (`barred`, applied
+to every name and description whatever the prompt said), one under an ingredient's name or another group's (the shared
+resolver), a repeat, or Other; its saves wait for Other; each save in at most one group; 4 to 12 groups or none. Logs
+carry counts and enums only. **Acceptance** is `saved_groups.create_many`: the groups he left on the sheet (renamed,
+merged, removed or added) are made in ONE action (one Undo), `named_by: person`; an ingredient's or taken name is
+skipped and named; nothing is placed in any group (S7 sorts).
 
 ### Design references — looks, on the pages of the things they show (design taste, owner 2026-10-14; 2026-10-20)
 

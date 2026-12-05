@@ -824,6 +824,7 @@ private extension CicadaTheme {
             // G198: a proposed edit is a question the person answers — clarification's hue, no new colour.
             case .pageEdit: Color(hex: 0x8896FF)
             case .agentRequest: Color(hex: 0x8896FF)
+            case .groupSuggestion: Color(hex: 0x8896FF)
             case .sensitive: Color(hex: 0x8896FF)
             case .chatFollow: Color(hex: 0x8896FF)
             case .decision: Color(hex: 0x8896FF)
@@ -972,6 +973,7 @@ private extension CicadaTheme {
             case .followup: Color(hex: 0x5A62E0)
             case .pageEdit: Color(hex: 0x5A62E0)
             case .agentRequest: Color(hex: 0x5A62E0)
+            case .groupSuggestion: Color(hex: 0x5A62E0)
             case .sensitive: Color(hex: 0x5A62E0)
             case .chatFollow: Color(hex: 0x5A62E0)
             case .decision: Color(hex: 0x5A62E0)

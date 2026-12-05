@@ -58,6 +58,7 @@ struct CicadaApp: App {
     /// reason, never a Store domain.
     @State private var savedItems = SavedItemsModel()
     @State private var savedGroups = SavedGroupsModel()
+    @State private var groupSuggestion = GroupSuggestionModel()
     /// G162 — every saved video's state and the person's video queue; app-level for ProjectsCache's reason, never a
     /// Store domain.
     @State private var videoStateCache = VideoStateCache()
@@ -483,6 +484,7 @@ struct CicadaApp: App {
             .environment(channelItemsCache)
             .environment(savedItems)
             .environment(savedGroups)
+            .environment(groupSuggestion)
             .environment(videoStateCache)
             .environment(exploreCache)
             .environment(readingSitesCache)

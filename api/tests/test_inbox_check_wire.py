@@ -109,7 +109,9 @@ def test_the_inbox_etag_recipe_is_unchanged():
     # Ruling 83 (2026-11-26): a which-one question about one conversation serves `scopeEpisodes`, read from its own file.
     assert 'f"|{which_one_file.SHAPE}"' in src
     # G251: a chat question's short words, its service and its details are served at read.
-    assert 'f"|{chat_follow.SHAPE}")' in src
+    assert 'f"|{chat_follow.SHAPE}"' in src
+    # G260 S6: the card for Sleep's suggested groups lives outside the bank; its stamp rides the recipe.
+    assert 'f"|{group_suggest.stamp(settings.memory_path)}")' in src
 
 
 def test_reading_checkability_writes_nothing_fetches_nothing_and_calls_no_model(memory, monkeypatch):

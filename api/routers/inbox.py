@@ -7,7 +7,7 @@ from loguru import logger
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
                                 InboxResolveRequest, SettledCheck)
-from api.services import (chat_follow, evidence_window, inbox_service, inbox_wording, question_order, question_origin, same_name,
+from api.services import (chat_follow, evidence_window, group_suggest, inbox_service, inbox_wording, question_order, question_origin, same_name,
                           same_name_pick, source_check, sync_service, sync_ticker, which_one_file)
 
 router = APIRouter()
@@ -56,14 +56,16 @@ async def list_inbox(
                                                        # Ruling 83: `scopeEpisodes`, read from the question's own file.
                                                        f"|{which_one_file.SHAPE}"
                                                        # G251: a chat question's short words, its service and its details.
-                                                       f"|{chat_follow.SHAPE}")
+                                                       f"|{chat_follow.SHAPE}"
+                                                       # G260 S6: the card for Sleep's suggested groups, outside the bank.
+                                                       f"|{group_suggest.stamp(settings.memory_path)}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop (inbox lag, 2026-10-17): the read parses every inbox file and the pages they name, and a
         # synchronous call here held every other request — the SSE stream, the other panes — behind it.
         items = await asyncio.to_thread(inbox_service.load_inbox, settings.memory_path)
     # G205: requests sit above the questions.
-    items = await asyncio.to_thread(inbox_service.agent_request_items, settings.memory_path) + items
+    items = await asyncio.to_thread(inbox_service.top_items, settings.memory_path) + items
     # Ruling 70: each item's place in the served list, so a client never re-derives the order from `priority`. A copy
     # per item: `load_inbox` hands out its cached objects, which no caller edits.
     items = [i.model_copy(update={"order_index": n}) for n, i in enumerate(items)]
@@ -406,6 +408,19 @@ async def resolve_inbox(
         if done is None:
             raise HTTPException(404, f"Inbox item {item_id} not found")
         return done
+    if group_suggest.is_item_id(item_id):
+        # G260 S6: the card for Sleep's suggested groups is the person's tap alone: "dismiss" closes it; "look" only opens
+        # the sheet (the app does that) and leaves it. Making the groups is the sheet's own route.
+        if (request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote:
+            raise HTTPException(403, "Suggested groups are the person's to answer, in the app.")
+        action = (request.option_key or request.action or "").strip().lower()
+        if action == "dismiss":
+            done = await asyncio.to_thread(group_suggest.dismiss, settings.memory_path, item_id.removeprefix(group_suggest.PREFIX))
+            if not done:
+                raise HTTPException(404, f"Inbox item {item_id} not found")
+        elif action != "look":
+            raise HTTPException(400, "Suggested groups take optionKey 'look' or 'dismiss'.")
+        return {"status": "resolved" if action == "dismiss" else "open", "id": item_id, "action": action}
     return await inbox_service.resolve(item_id, request, settings)
 
 

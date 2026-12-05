@@ -3052,6 +3052,9 @@ class InboxKind(str, Enum):
     # so it can read a page). Machine-wide outside the bank (`agent_requests`), served here above the questions,
     # resolved only by the person's tap (`done` | `dismiss`), never in a conversation.
     agent_request = "agent_request"
+    # G260 S6: Sleep suggests groups for his saves (`group_suggest`, outside the bank); one card above the questions, the
+    # person's alone: `look` opens the sheet, `dismiss` closes it. Making the groups is `POST /saved/groups/suggestion/accept`.
+    group_suggestion = "group_suggestion"
     # G235: the one review of what may be sensitive, one row per conversation. The person's alone (`sensitive_flags`).
     sensitive = "sensitive"
     # G251: read the person's chat with someone while it's relevant? One per (source, page), the person's alone, in the

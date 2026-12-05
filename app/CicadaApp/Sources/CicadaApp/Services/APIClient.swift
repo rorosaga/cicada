@@ -6144,6 +6144,29 @@ extension APIClient: SavedGroupsAPI {
     }
 }
 
+// MARK: - Sleep's suggested groups (G260 S6)
+
+extension APIClient: GroupSuggestionAPI {
+    private struct Done: Decodable {}
+
+    func fetchGroupSuggestion() async throws -> GroupSuggestionAnswer {
+        try await get("/saved/groups/suggestion")
+    }
+
+    func askGroupSuggestion() async throws {
+        let _: Done = try await post("/saved/groups/suggestion/ask", body: [:])
+    }
+
+    func dismissGroupSuggestion(id: String) async throws {
+        let _: Done = try await post("/saved/groups/suggestion/dismiss", body: ["id": id])
+    }
+
+    func acceptGroupSuggestion(id: String, groups: [(name: String, description: String)]) async throws -> GroupSuggestionMade {
+        try await post("/saved/groups/suggestion/accept",
+                       body: ["id": id, "groups": groups.map { ["name": $0.name, "description": $0.description] }])
+    }
+}
+
 extension APIClient: SavedGroupOfAPI {
     private struct GroupOf: Decodable { let group: String? }
 

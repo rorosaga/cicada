@@ -61,6 +61,7 @@ struct ContentView: View {
     @Environment(ChannelItemsCache.self) private var channelItemsCache
     @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
     @Environment(SavedGroupsModel.self) private var savedGroups: SavedGroupsModel?
+    @Environment(GroupSuggestionModel.self) private var groupSuggestion: GroupSuggestionModel?
     @Environment(VideoStateCache.self) private var videoStateCache
     @Environment(ExploreCache.self) private var exploreCache
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -142,6 +143,7 @@ struct ContentView: View {
             channelItemsCache.reset()
             savedItems?.reset()
             savedGroups?.reset()
+            groupSuggestion?.reset()
             videoStateCache.reset()
             // G162 — a page on screen keeps its video rows: the reset forgot the answers, never what was asked.
             if videoStateCache.wantsReads { Task { await videoStateCache.revalidate() } }
@@ -292,6 +294,16 @@ struct ContentView: View {
         .conversationDeleteSheet(Binding(get: { router.deleteRequest }, set: { router.deleteRequest = $0 }))
         // Owner 2026-11-06 — the text size's percentage, a moment after each zoom; it never takes a click.
         .overlay(alignment: .top) { ZoomPill() }
+        // G260 S6 — Sleep's suggested groups: the groups column's line and the Inbox card open it here, wherever he is.
+        .sheet(isPresented: Binding(get: { groupSuggestion?.sheetOpen ?? false }, set: { groupSuggestion?.sheetOpen = $0 })) {
+            if let groupSuggestion, let savedGroups {
+                GroupSuggestionSheet(model: groupSuggestion, groups: savedGroups) { Task { await store.refresh([.inbox]) } }
+            }
+        }
+        // The card and the suggestion go together: a new card, or its answer elsewhere, reads the suggestion again.
+        .onChange(of: inboxVM.groupSuggestions.map(\.id), initial: true) { _, _ in
+            Task { await groupSuggestion?.refresh() }
+        }
         // Report a problem… (tester readiness 2026-10-26): the Help menu and Settings → General open it here.
         .sheet(isPresented: Binding(get: { router.reportProblemOpen }, set: { router.reportProblemOpen = $0 })) {
             ReportProblemSheet { router.reportProblemOpen = false }

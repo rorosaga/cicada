@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
-from api.services import demo_guard, saved_groups, sync_service, write_admission
+from api.services import demo_guard, group_suggest, saved_groups, sync_service, write_admission
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
@@ -135,3 +135,59 @@ async def move_saves(body: MoveBody, settings: Settings = Depends(get_settings))
 @write_admission.route(refuse=lambda: SleepWriting(BUSY))
 async def undo_groups(body: UndoBody, settings: Settings = Depends(get_settings)):
     return await _run(settings, saved_groups.undo, body.op)
+
+
+# --------------------------------------------------------------------------- G260 S6: Sleep's suggested groups
+
+
+@router.get("/saved/groups/suggestion")
+async def get_suggestion(request: Request, response: Response, settings: Settings = Depends(get_settings)):
+    """Sleep's suggestion for his groups, when one waits: ``{"suggestion": {id, made, basis, total, groups: [{key, name,
+    description, count, examples: [{id, title}]}]} | null, "asked": bool}``. Nothing here is his until
+    ``POST .../accept``. ETag'd on the stored suggestion."""
+    mp = settings.memory_path
+    etag = await sync_service.etag_for_async(mp, extra=f"saved-group-suggestion-1|{group_suggest.stamp(mp)}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    return await run_in_threadpool(group_suggest.wire, mp)
+
+
+@router.post("/saved/groups/suggestion/ask")
+async def ask_suggestion(settings: Settings = Depends(get_settings)):
+    """He asks Sleep to look again: its next run makes a suggestion (one that waits stands). No model runs here."""
+    if demo_guard.is_demo(settings.memory_path):
+        raise HTTPException(409, demo_guard.REFUSAL)
+    return await run_in_threadpool(group_suggest.ask, settings.memory_path)
+
+
+class SuggestionBody(CamelModel):
+    id: str = Field(..., max_length=80)
+
+
+class GroupSpec(CamelModel):
+    name: str = Field("", max_length=200)
+    description: str = Field("", max_length=400)
+
+
+class AcceptBody(CamelModel):
+    id: str = Field(..., max_length=80)
+    #: His final list: the sheet's groups as he left them (renamed, merged, removed or added).
+    groups: list[GroupSpec] = Field(..., max_length=40)
+
+
+@router.post("/saved/groups/suggestion/dismiss")
+async def dismiss_suggestion(body: SuggestionBody, settings: Settings = Depends(get_settings)):
+    """"Not now": the suggestion closes and Sleep does not suggest again until he asks."""
+    done = await run_in_threadpool(group_suggest.dismiss, settings.memory_path, body.id)
+    if not done:
+        raise HTTPException(404, {"message": "That suggestion is no longer there."})
+    return {"status": "dismissed"}
+
+
+@router.post("/saved/groups/suggestion/accept")
+@write_admission.route(refuse=lambda: SleepWriting(BUSY))
+async def accept_suggestion(body: AcceptBody, settings: Settings = Depends(get_settings)):
+    """"Make these mine": the groups he left on the sheet become his, in one action (one Undo). Names an ingredient or
+    another group already holds are skipped and named in ``skipped``. Nothing is sorted into them here."""
+    return await _run(settings, group_suggest.accept, body.id,
+                      [{"name": g.name, "description": g.description} for g in body.groups])

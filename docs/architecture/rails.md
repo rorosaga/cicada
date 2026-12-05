@@ -272,7 +272,10 @@ work, update both.
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver
-  spells a name across groups and ingredients (`storage.md`). Guarded by `test_saved_groups.py` in the crucial tier.
+    Sleep only suggests groups (S6): a suggestion is a derived file outside the bank, never a group until his one click;
+  none is about people's bodies, looks, health, sexuality or ethnicity (`group_suggest.barred`, whatever the engine
+  says); a save whose words may be sensitive never enters the sample. Guarded by `test_saved_groups.py` and
+  `test_group_suggest.py` in the crucial tier.
 - **Site captures (G166, ruling 25):** one append-only dated record per visit, a thumbnail in the bank only
   when the look changed, full images and page text outside every bank; one writer (`site_captures`).
   Depth follows the person's reason through a plan Cicada computes with no model (`explore_plan`); each site's map is

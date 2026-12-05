@@ -34,6 +34,7 @@ extension Copy {
             case .followup: "Plans that went quiet or passed their date. Say how they went."
             case .pageEdit: "Changes an agent proposed to a page's words. Apply each one, or dismiss it."
             case .agentRequest: "Things an agent needs you to do."
+            case .groupSuggestion: "Groups for what you saved, in your words. Nothing is sorted until you make them yours."
             case .sensitive: "Conversations that may hold a password, a card or an ID number."
             case .chatFollow: "Chats you were talking about, if Cicada may read them while they matter."
             case .decision: "Agents waiting on your call. Each closes when you answer, here or with any agent, or when it ends."
