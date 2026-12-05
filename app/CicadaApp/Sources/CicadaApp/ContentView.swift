@@ -60,6 +60,7 @@ struct ContentView: View {
     @Environment(SourceStreamsModel.self) private var sourceStreams
     @Environment(ChannelItemsCache.self) private var channelItemsCache
     @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
+    @Environment(SavedMapModel.self) private var savedMap: SavedMapModel?
     @Environment(VideoStateCache.self) private var videoStateCache
     @Environment(ExploreCache.self) private var exploreCache
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -140,6 +141,7 @@ struct ContentView: View {
             backlogCache.reset()
             channelItemsCache.reset()
             savedItems?.reset()
+            savedMap?.reset()
             videoStateCache.reset()
             // G162 — a page on screen keeps its video rows: the reset forgot the answers, never what was asked.
             if videoStateCache.wantsReads { Task { await videoStateCache.revalidate() } }
@@ -169,6 +171,10 @@ struct ContentView: View {
             graphVM.resetNavigationHistory()
         }
         .onChange(of: router.pendingPalette) { _, _ in consumePaletteRequest() }
+        // G260 S4 — the Graph page's view last shown, for the rail's Graph cell and ⌘2.
+        .onChange(of: GraphPageView.showing(tab: selectedTab, pageView: graphVM.pageView)) { _, view in
+            if let view { GraphPageMemory.remember(view) }
+        }
         // G218 — the recorder's answer decides the Traces page; before it answers, the last answer stands. A Wipe (or
         // traces never turned on) takes the page away, and a page left showing lands on Sources.
         .onChange(of: traceRecorder?.pageShown, initial: true) { _, shown in
@@ -668,7 +674,8 @@ struct ContentView: View {
         case .graph:
             EmptyView()
         case .clusters:
-            ClustersPage()
+            // G260 S4 — a view of the Graph page: its switch leads the page's eyebrow row.
+            ClustersPage(viewSwitch: AnyView(GraphPageSwitch(selectedTab: $selectedTab)))
         case .sleep:
             // An entity chip in the consolidation history's expanded detail
             // navigates the same way an Ask citation (or a Sources

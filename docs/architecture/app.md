@@ -444,8 +444,32 @@ titles column. Left as rows (DR-37 as amended): the Inbox's grouped question tab
 names, Settings and the permission and run tables. `SourceCardChrome` (the Sleep page's source card, ring-only hover) is the one
 near-copy left, to be pointed at `softCard` when its hover fill may change.
 
+**The Graph page's four views (G260 S4, owner 2026-12-05: "the clusters and graph page can be merged").** Graph |
+Clusters | Map | Grid, as text tabs (`GraphPageSwitch`, DR-45, instant) at the page's top left: floating on the graph's
+canvas (§10, a canvas's chrome floats), leading the eyebrow row in the other three (`EyebrowRow.lead`, in place of the
+page's name), so it never jumps. **Clusters** is today's Clusters page (pages by type, not saves), kept as its own view
+and out of the rail: `AppTab.clusters` keeps its raw value, a stored selection, ⌘3 (`RailItem`, a hidden key in
+`NavRail`), ⌘K's "Go to Clusters" and every route to it (`routeToClustersEntity`, the tour), and its `railCell` is
+Graph's. Graph, Map and Grid share the `.graph` tab, told apart by `GraphViewModel.pageView`; any reveal of a node lands
+on Graph. The view last shown is remembered per viewer (`GraphPageMemory`, `cicada.graph.view`): the rail's Graph cell
+and ⌘2 return to it. **Map** (`SavedMapCanvas`, its own WKWebView over `Resources/map/`, no force layout) draws every
+save at once (`GET /saved/map`, `SavedMapModel`, never blank) as squarified areas, one per source (`SavedAreas`, until
+S5's groups), each sized by its count, its saves newest first; scroll pans, a pinch zooms (WebKit's gesture events),
+the − + and fit buttons sit by the find; a tap picks a save (its entity card is the right column, led by "Show in
+Graph") and its look-alikes (S3's `/sources/saved/{id}/like`) gather around it in a ring. Pictures come through
+`MapPictureScheme` (`cicada-pic://local/<api path>`): the picture Cicada stores, shrunk to a 192 px square on the Mac
+(`PictureStore.bytes`, ImageIO), only for tiles on screen and at least 14 pt, ten at a time; nothing is fetched by the
+page. Frame budget, measured in an offscreen WKWebView on a made-up bank of 5,690 saves in 16 sources: the fitted view
+4 ms a frame, zoomed or pinching 0 to 2 ms, the gather 1 ms. **Grid** (`SavedSourcesGrid`) is the quick view: one section
+per source, its eight newest and "See all ›" (that source's every save). One shared state across the views and with
+Sources › Saved: the filter (`SavedItemsModel.filter`: the source chips under the eyebrow row, the find), the save
+picked (`SavedItemsModel.selected`: a save picked on Map or Grid is the focused node on Graph, a saved page focused on
+Graph is the save picked on Map or Grid) and the find words (`GraphViewModel.findText`). "See on the map ›" on Sources ›
+Saved and on a save's card on Graph opens Map with the same filter.
+
 **Navigation (Direction D, DS-1).** A 56 pt icon rail (`Views/Shell/NavRail.swift`): Home, Graph, Clusters, Skills,
-Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (`RailItem`; a page switch is instant). The pages sit in three groups told apart by a 12 pt gap, never a line — Home, Graph, Clusters · Skills, Sleep, Sources · Projects, Agents, Traces (`ShellMetrics.navGroups`, contiguous runs of the ⌘ order, so no digit moves); the labelled sidebar's rows are 40 pt with a soft `cornerRadius` selected fill, the icon rail's cells stay 36 pt (2026-11-23).
+Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (Clusters left the rail for the Graph
+page's switch on 2026-12-05 and keeps ⌘3, G260 S4) (`RailItem`; a page switch is instant). The pages sit in three groups told apart by a 12 pt gap, never a line — Home, Graph, Clusters · Skills, Sleep, Sources · Projects, Agents, Traces (`ShellMetrics.navGroups`, contiguous runs of the ⌘ order, so no digit moves); the labelled sidebar's rows are 40 pt with a soft `cornerRadius` selected fill, the icon rail's cells stay 36 pt (2026-11-23).
 **Icon tiles (owner 2026-11-24, DR-82, DESIGN_RULES §3.9).** Each page's symbol is white (13 pt medium) on a flat 24 pt rounded tile of that page's own hue, in the labelled row (tile, 10 pt gap, name) and in the rail's 36 pt cell alike: `NavRailCell.glyph` draws it with `CicadaTheme.navTile(tab, increasedContrast:)`. The nine hues are `Theme/NavTilePalette.swift`'s tokens (`tileHome` … `tileTraces`), each with a dark and a light value, separate from the accent and the data hues; the Inbox, which draws no cell, wears Home's. The tile and its glyph scale with the text size (`ShellMetrics.navTile`, `scaled`), the radius (`radiusTile`, 6) does not. State never touches a tile: selection is `bgSelected` and a primary label, hover `bgRailHover`; a badge stays beside the row or off the rail cell's corner; Sleep's tile holds a white spinner while a cycle runs; Increase Contrast draws the same hue 25 % deeper. `NavTilePaletteTests` holds the contrast and colour-vision floors.
 **The Inbox left the rail (ruling 48 (2), owner 2026-10-28):** its questions live on Home and on each page, and the
 full grouped list is Home's sub-view — `AppTab.inbox` stays a destination (⌘K, the menu bar, a notification, Home's

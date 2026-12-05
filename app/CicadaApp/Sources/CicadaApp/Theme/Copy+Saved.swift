@@ -10,6 +10,7 @@ extension Copy {
         static func newestOn(_ day: String) -> String { "newest \(day)" }
         static let newest = "Newest"
         static let oldest = "Oldest"
+        static let byLook = "By look"
         static let orderLabel = "Order"
         static let orderHelp = "Order the saves"
         static let findPrompt = "Find a save"

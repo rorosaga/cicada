@@ -10,11 +10,14 @@ import Foundation
 struct SavedFilter: Hashable, Sendable {
     enum Order: String, CaseIterable, Sendable {
         case newest, oldest
+        /// G260 S4: like next to like, by the saves' pictures (the local picture index); the rest newest first.
+        case look
 
         var title: String {
             switch self {
             case .newest: Copy.Saved.newest
             case .oldest: Copy.Saved.oldest
+            case .look: Copy.Saved.byLook
             }
         }
     }

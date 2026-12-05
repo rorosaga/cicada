@@ -21,8 +21,9 @@ from api.services import channel_items, id_utils, media_preview, source_overview
 
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
 SHAPE = "saved-items-1"
-#: How the grid is ordered. "By look" (the local picture vectors, G260 S3/S4) is not here until it exists.
-ORDERS = ("newest", "oldest")
+#: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
+#: like), then the rest newest first.
+ORDERS = ("newest", "oldest", "look")
 LIMIT_DEFAULT = 60
 LIMIT_MAX = channel_items.LIMIT_MAX
 #: The most folder chips one source offers; the rest are reached through the find.
@@ -113,24 +114,33 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
     return [{"name": shown[k], "count": counts[k]} for k in ordered[:FOLDERS_MAX]]
 
 
-def _sort(rows: list[dict], order: str) -> list[dict]:
+def order_stamp(memory_path: Path, order: str) -> str:
+    """What else an order's answer rides, for the routes' ETags: the picture space for "look", nothing for a day order."""
+    if order != "look":
+        return ""
+    from api.services import image_index
+
+    return image_index.look_order(memory_path)[0]
+
+
+def _sort(memory_path: Path, rows: list[dict], order: str) -> list[dict]:
     if order == "oldest":
         return sorted(rows, key=lambda r: (r["_sort"], r["title"].casefold(), r["id"]))
+    if order == "look":
+        from api.services import image_index
+
+        place = image_index.look_order(memory_path)[1]
+        last = len(place)
+        return sorted(rows, key=lambda r: (place.get(r["id"], last), -r["_sort"], r["title"].casefold(), r["id"]))
     return sorted(rows, key=lambda r: (-r["_sort"], r["title"].casefold(), r["id"]))
 
 
-def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = LIMIT_DEFAULT) -> dict:
-    """One page of saves under ``flt``, with what the filter can move to next.
-
-    The body: ``sources`` (each saved source holding anything: its id, label, mark, channel, count and newest day, newest
-    first), ``all`` (every save, each once), and for a chosen source its ``streams`` and ``folders`` chips with their
-    counts; then ``total`` (what the filter and the find keep), ``latest``, the page and its ``items`` — the items route's
-    rows, each naming its ``source`` and, when it has one, its stored ``preview`` path. Raises :class:`UnknownFilter` for a source or stream this bank cannot list."""
-    memory_path = Path(memory_path)
+def _select(memory_path: Path, flt: SavedFilter) -> dict:
+    """What ``flt`` keeps, before the page: the sources' rows, a chosen source's chips, and the kept rows in order.
+    Raises :class:`UnknownFilter` for a source, stream or order this bank cannot list. :func:`read` and
+    :func:`map_rows` share it, so Sources › Saved, Graph › Map and Graph › Grid hold one set under one filter."""
     if flt.order not in ORDERS:
         raise UnknownFilter(flt.order)
-    offset = max(0, int(offset))
-    limit = max(1, min(int(limit), LIMIT_MAX))
     listed = _sources(memory_path)
 
     sources = []
@@ -169,21 +179,64 @@ def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = L
             raise UnknownFilter(flt.stream)   # a stream is always one source's
         tagged = list(union.values())
 
-    everything = len(tagged)
     kept = [row for _, row in tagged]
     latest = channel_items.latest(kept)
     kept = channel_items.search_rows(memory_path, kept, flt.q)
-    kept = _sort(kept, flt.order)
+    kept = _sort(memory_path, kept, flt.order)
+    return {"sources": sources, "all": len(union), "streams": streams, "folders": folders, "within": len(tagged),
+            "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}}
+
+
+def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = LIMIT_DEFAULT) -> dict:
+    """One page of saves under ``flt``, with what the filter can move to next.
+
+    The body: ``sources`` (each saved source holding anything: its id, label, mark, channel, count and newest day, newest
+    first), ``all`` (every save, each once), and for a chosen source its ``streams`` and ``folders`` chips with their
+    counts; then ``total`` (what the filter and the find keep), ``latest``, the page and its ``items`` — the items route's
+    rows, each naming its ``source`` and, when it has one, its stored ``preview`` path. Raises :class:`UnknownFilter` for a source or stream this bank cannot list."""
+    memory_path = Path(memory_path)
+    offset = max(0, int(offset))
+    limit = max(1, min(int(limit), LIMIT_MAX))
+    sel = _select(memory_path, flt)
+    kept = sel["kept"]
     shown = kept[offset:offset + limit]
-    source_of = {row["id"]: sid for sid, row in tagged}
     pages = channel_items.media_pages(memory_path)
     items = []
     for row in channel_items.serve_rows(memory_path, shown):
-        row["source"] = source_of.get(row["id"])
+        row["source"] = sel["source_of"].get(row["id"])
         # The save's picture as Cicada stores it (`GET /entities/{id}/preview`), when it has one; never a provider URL.
         if row.get("kind") == "media" and (path := media_preview.served_path(memory_path, row["id"], pages.get(row["id"]) or {})):
             row["preview"] = path
         items.append(row)
-    return {"filter": asdict(flt), "sources": sources, "all": len(union), "streams": streams, "folders": folders,
-            "total": len(kept), "within": everything, "latest": latest, "offset": offset, "limit": limit,
-            "items": items}
+    return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "streams": sel["streams"],
+            "folders": sel["folders"], "total": len(kept), "within": sel["within"], "latest": sel["latest"],
+            "offset": offset, "limit": limit, "items": items}
+
+
+#: The most saves one Map answer carries; past it the canvas says how many more the find would narrow.
+MAP_MAX = 20_000
+
+
+def map_rows(memory_path: Path, flt: SavedFilter) -> dict:
+    """G260 S4 — every save under ``flt`` at once, compact, for Graph › Map and Graph › Grid: the canvas lays out the
+    whole set, so it is one answer, not pages. Each row is ``id``, ``title``, ``source``, ``day`` and, when Cicada
+    stores one, ``picture`` (the save's preview path, or a saved video's still) — never a body, never a provider URL.
+    The same :func:`_select` as :func:`read`, so a filter set on Sources › Saved draws the same set here."""
+    memory_path = Path(memory_path)
+    sel = _select(memory_path, flt)
+    kept = sel["kept"]
+    pages = channel_items.media_pages(memory_path)
+    items = []
+    for row in kept[:MAP_MAX]:
+        item = {"id": row["id"], "title": row.get("title") or "", "source": sel["source_of"].get(row["id"])}
+        if day := row.get("day"):
+            item["day"] = str(day)[:10]
+        if row.get("kind") == "media":
+            page = pages.get(row["id"]) or {}
+            if path := media_preview.served_path(memory_path, row["id"], page):
+                item["picture"] = path
+            elif media_preview.youtube_video_id(str(row.get("_url") or "")):
+                item["picture"] = f"/sources/saved/{row['id']}/still"   # a saved video's still, as the grid draws it
+        items.append(item)
+    return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "total": len(kept),
+            "within": sel["within"], "latest": sel["latest"], "items": items}

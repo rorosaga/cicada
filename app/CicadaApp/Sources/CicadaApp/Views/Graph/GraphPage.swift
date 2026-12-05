@@ -24,7 +24,17 @@ struct GraphPage: View {
     /// Audit A07 — the window's occlusion state: minimized, hidden or fully covered reads false.
     @State private var windowVisible = true
 
-    private var isVisible: Bool { selectedTab == .graph }
+    /// G260 S4 — the Map's and Grid's page, built the first time one of them shows and kept mounted after, so the
+    /// Map's canvas keeps its zoom across a view switch (as the graph's does).
+    @State private var savesMounted = false
+    @Environment(SavedItemsModel.self) private var saved: SavedItemsModel?
+    @Environment(SavedMapModel.self) private var savedMap: SavedMapModel?
+
+    /// The graph canvas shows: the Graph tab, on its Graph view (G260 S4: Map and Grid share the tab).
+    private var isVisible: Bool { selectedTab == .graph && graphVM.pageView == .graph }
+    private var savesView: GraphPageView? {
+        selectedTab == .graph && graphVM.pageView.showsSaves ? graphVM.pageView : nil
+    }
 
     private var dismissState: GraphDismiss.State {
         GraphDismiss.State(findOpen: findOpen, legendOpen: legendOpen,
@@ -33,6 +43,26 @@ struct GraphPage: View {
     }
 
     var body: some View {
+        ZStack(alignment: .topLeading) {
+            graphBody
+                .opacity(graphVM.pageView == .graph ? 1 : 0)
+                .allowsHitTesting(graphVM.pageView == .graph)
+                .accessibilityHidden(graphVM.pageView != .graph)
+            if savesMounted || savesView != nil {
+                SavedViewsPage(selectedTab: $selectedTab, view: savesView ?? .map, isVisible: savesView != nil)
+                    .opacity(savesView != nil ? 1 : 0)
+                    .allowsHitTesting(savesView != nil)
+                    .accessibilityHidden(savesView == nil)
+                    .onAppear { savesMounted = true }
+            }
+        }
+        // G260 S4 — the find words came back from Map or Grid: the graph's find opens with them.
+        .onChange(of: graphVM.pageView) { _, view in
+            if view == .graph, isVisible, !graphVM.findText.trimmingCharacters(in: .whitespaces).isEmpty { openFind() }
+        }
+    }
+
+    private var graphBody: some View {
         GeometryReader { geo in
             let plan = GraphColumns.plan(pageWidth: geo.size.width, scale: CGFloat(CicadaTheme.uiScale),
                                          entityOpen: graphVM.selectedEntity != nil, readerOpen: provenance.isPresented,
@@ -55,7 +85,28 @@ struct GraphPage: View {
                         }
                         .transition(.pageIn)   // DR-84: the column's page arrives as every page does
                 } else if let entity = graphVM.selectedEntity {
-                    EntityDetailCard(entity: entity, style: .column, onClose: { close() }, onEscape: { escape() })
+                    VStack(alignment: .leading, spacing: 0) {
+                        // G260 S4 — a save's page: its place on the Map, one click away ("Show in Graph" there comes back).
+                        if savedMap?.isSave(entity.id) == true {
+                            InlineLink(title: Copy.GraphViews.seeOnMap, help: Copy.GraphViews.seeOnMapHelp) {
+                                Instant.run {
+                                    var tab = selectedTab
+                                    GraphPageNav.pick(.map, selectedTab: &tab, graphVM: graphVM, saved: saved)
+                                    selectedTab = tab
+                                    saved?.selected = entity.id
+                                }
+                            }
+                            .padding(.horizontal, CicadaTheme.scaled(28))
+                            .padding(.top, CicadaTheme.spacingSM)
+                        }
+                        EntityDetailCard(entity: entity, style: .column, onClose: { close() }, onEscape: { escape() })
+                    }
+                    .background(CicadaTheme.bgBase)
+                    .task(id: entity.type == .media ? entity.id : nil) {
+                        // Which pages are saves: the unfiltered Map answer, read once and revalidated with its ETag.
+                        guard entity.type == .media, let savedMap else { return }
+                        await savedMap.refresh(SavedFilter())
+                    }
                         // One card identity per entity: following a wikilink must not reuse A's state under B's name.
                         .id(entity.id)
                         .frame(width: plan.entity, height: geo.size.height)
@@ -142,9 +193,22 @@ struct GraphPage: View {
                 GraphHoverCardLayer(model: graphVM.hover)
             }
 
+            // G260 S4 — the Graph page's view switch, floating at the canvas's top left (§10: a canvas's chrome floats),
+            // where the other views draw it in their eyebrow row, so it never jumps. Drawn only while the graph shows:
+            // a hidden copy would be a second switch to VoiceOver.
+            if isVisible {
+                GraphPageSwitch(selectedTab: $selectedTab)
+                    .padding(CicadaTheme.scaled(3))
+                    .floatingSurface(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+                    .padding(.leading, CicadaTheme.spacingGutter - CicadaTheme.scaled(3))
+                    .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding
+                                                      + (EyebrowRow<EmptyView>.minHeight - TextTabs<GraphPageView>.height) / 2 - 3))
+            }
+
             if findOpen {
                 GraphFindOverlay(isActive: isVisible, close: { findOpen = false })
                     .padding(inset)
+                    .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.minHeight + EyebrowRow<EmptyView>.topPadding))
             } else if let bubble = graphVM.openBubble {
                 GraphBubbleChip(bubble: bubble)
                     .padding(inset)

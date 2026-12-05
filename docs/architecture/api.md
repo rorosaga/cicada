@@ -818,6 +818,14 @@ picture there), `null` when it has neither; `picture` is the API path the tile l
 live saved page. Read-only and local: nothing embedded or fetched, the id never logged, no ETag (the card reads it once
 when it opens). The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`, `mcp.md`).
 
+
+**Every save at once, compact (G260 S4).** `GET /saved/map` takes the same `source`, `stream`, `folder`, `order` and
+`q` as `/saved/items` (no page) and answers `filter`, `sources`, `all`, `total`, `within`, `latest` and `items`: every
+row the filter keeps (at most 20,000), each only `id`, `title`, `source`, `day` and, when Cicada stores one, `picture`
+(the save's preview path, or a saved video's still `/sources/saved/{id}/still`), never a body or a provider URL. One
+`saved_items._select` under both routes, so Graph › Map, Graph › Grid and Sources › Saved hold one set. Read-only,
+engine-free, nothing fetched; NOT a Store domain: the ETag rides what `/saved/items`'s does plus `map` and the filter,
+and the app keeps each answer in memory (`SavedMapModel`).
 **Items by stream and folder (G245, shape `g161-23`).** `GET /sources/channels/{id}/items` takes `stream` (a stream id;
 404 for an unknown one) and `folder` (a name, any case, within it — a bookmark folder, a collection, a playlist): `all`
 is then that stream's or folder's. A stream that is the whole channel (a history, Notes) keeps every row. A saved-list

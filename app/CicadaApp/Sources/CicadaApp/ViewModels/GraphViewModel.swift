@@ -70,6 +70,11 @@ final class GraphViewModel {
         observerRoster.count > 1
     }
     var selectedEntity: Entity?
+    /// G260 S4 — which of the Graph page's own views shows under the `.graph` tab: Graph, Map or Grid (Clusters is its
+    /// own tab). Starts from the view last shown (`GraphPageMemory`); every reveal of a node lands on Graph.
+    var pageView: GraphPageView = GraphPageMemory.initialPageView()
+    /// The Graph view's find words (⌘F), kept here so they travel to Map and Grid's find and back (`GraphPageNav`).
+    var findText = ""
     /// Bug 3 / G108 — the entity card's "go deeper, then come back" trail for
     /// the graph tab's floating card. Pure logic lives in
     /// `EntityNavigationStack` (unit tested independently); this VM just
@@ -578,6 +583,7 @@ final class GraphViewModel {
     /// while the viewport stays wherever it was left. A click on the canvas
     /// itself does not: you are already looking at the node you hit.
     func revealEntity(id: String) {
+        pageView = .graph   // G260 S4: a node is shown on the Graph view, whichever view was showing
         pendingReveal = id
         selectEntity(id: id)
     }
