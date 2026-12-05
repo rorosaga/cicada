@@ -387,7 +387,7 @@ async def run_unit(job: dict) -> int:
     calls.phase = "answer"
     from . import agent_loop, retrieval_arms
 
-    if todo and {"ask", "recall", "hook", "agent-recall", "agent-hook", *agent_loop.LOOP_PATHS,
+    if todo and {"ask", "ask-loop", "recall", "hook", "agent-recall", "agent-hook", *agent_loop.LOOP_PATHS,
                  *retrieval_arms.ARM_PATHS} & set(paths):
         from api.services import search_index
 
@@ -435,6 +435,9 @@ async def run_unit(job: dict) -> int:
         door = agent_loop.Door(Path(__file__).resolve().parents[2])
         loops = Checkpoint(out / "loops.jsonl")
         answer_fn.update({p: make_looper(door, p, job, out, loops) for p in agent_loop.LOOP_PATHS})
+
+    if any(p == "ask-loop" for _q, p in todo):
+        answer_fn["ask-loop"] = make_ask_loop(bank, answer_settings, job)
 
     def answer_one(item):
         q, path = item
@@ -485,6 +488,11 @@ async def run_unit(job: dict) -> int:
             if "picked" in seen:
                 picked = evidence_shown(unit, q, seen["picked"] or "")
                 extra.update(picked_turns=picked["evidence_shown"])
+        if path == "ask-loop":
+            # Ask as shipped (G257): what its loop read, its steps and calls, and how long the person waited.
+            shown = seen.get("door") or ""
+            extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown),
+                     **{k: seen.get(k) for k in ("loop_model", "trace")}}
         if path in agent_loop.LOOP_PATHS:
             # What the loop read (every tool reply), what it cost on the plan, and how many calls it made.
             shown = seen.get("door") or ""
@@ -729,6 +737,23 @@ def make_looper(door, path: str, job: dict, out: Path, loops: "Checkpoint"):
             "tool_calls_refused": res["tool_calls_refused"], "num_turns": res["num_turns"],
             "cost_usd": res["cost_usd"], "usage": res["usage"], "loop_seconds": res["seconds"],
             "tools": [c["tool"] for c in res["calls"] if not c.get("refused_cap")]}}
+    return answer
+
+
+def make_ask_loop(bank: Path, settings, job: dict):
+    """The ``ask-loop`` path: Ask as every door runs it (``ask_loop.answer``), on the unit's counted plan engine with
+    the loop model, its single-prompt fallback and inner ``cicada_ask`` on the same engine, as in production."""
+    from api.services import ask_loop, ask_service
+
+    model = job.get("loop_model") or job["answer_model"]
+    loop_settings = settings.model_copy(update={"agent_model": model})
+
+    def answer(question: str, _qid: str) -> dict:
+        trace = ask_loop.Trace()
+        response = ask_loop.answer(bank, question, 6, llm_call=ask_loop.step_llm_fn(loop_settings),
+                                   single_llm_fn=ask_service.scoped_llm_fn(loop_settings), trace=trace)
+        door = "\n\n".join(c.text for c in trace.calls)
+        return {**response, "_bench": {"door": door, "loop_model": model, "trace": trace.counts()}}
     return answer
 
 

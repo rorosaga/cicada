@@ -38,7 +38,7 @@ HOME_MARKER = "_bench_home.yaml"
 BANK_MARKER = "_bench.yaml"
 RUN_MARKER = "_bench_run.yaml"
 PATHS = ("ask", "full-context", "closed-book", "wrong-bank", "recall", "hook", "agent-recall", "agent-hook", "doors", "reach",
-         "loop-raw", "loop-pages", "loop-both", "turns-fused", "turns-rerank-minilm", "turns-rerank-bge",
+         "loop-raw", "loop-pages", "loop-both", "ask-loop", "turns-fused", "turns-rerank-minilm", "turns-rerank-bge",
          "picker-local", "picker-haiku")
 #: The run's settings that must match on --resume (anything else would mix two experiments in one table).
 PINNED = ("dataset", "sleep_model", "disambiguation_model", "answer_model", "judge_model", "paths",
@@ -357,6 +357,7 @@ def parser() -> argparse.ArgumentParser:
                    "history), closed-book (no memory), wrong-bank (another unit's memory); recall, hook (an agent holding only "
                    "that door's words answers); agent-recall, agent-hook (the same words, with leave to use general knowledge); doors (what Ask, recall, the "
                    "hook and pending hand over per question: no model call, no judge); reach (only Ask's prompt per question and which answer turns it holds: no model call, no judge); "
+                   "ask-loop (Ask as shipped: the production loop, `ask_loop`, on --loop-model); "
                    "loop-raw, loop-pages, loop-both (an agent that calls Cicada's tools in a loop: the stored "
                    "conversations, the pages and Ask, or both; see agent_loop); turns-fused, turns-rerank-minilm, "
                    "turns-rerank-bge, picker-local, picker-haiku (small fast models over the turn search: a "
