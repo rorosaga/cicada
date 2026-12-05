@@ -159,3 +159,27 @@ def test_the_tiles_route_finds_the_save_by_its_link(tmp_path, monkeypatch):
     assert r.status_code == 200
     assert r.json()["counts"] == {"stored": 1, "not_a_save": 1, "not_an_image": 1}
     assert media_preview.posted_file("work", "a-post") is not None
+
+
+def test_a_list_read_whole_before_tiles_is_offered_whole_once_more(tmp_path, monkeypatch):
+    import json
+
+    from api.services import saved_lists
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    memory = tmp_path / "bank"
+    memory.mkdir()
+    saved_lists.note(memory, "instagram", "read", items=1, reached_end=True)
+    assert saved_lists.whole(memory, "instagram") and not saved_lists.tiles_pending(memory, "instagram")
+    # A list read whole before tiles were kept: its entry has `whole` and no `tiles`.
+    path = tmp_path / "home" / saved_lists.FILENAME
+    data = json.loads(path.read_text())
+    for bank in data.get("banks", {}).values():
+        bank.get("instagram", {}).pop("tiles", None)
+    path.write_text(json.dumps(data))
+    assert saved_lists.tiles_pending(memory, "instagram") and not saved_lists.whole(memory, "instagram")
+    assert "once more" in saved_lists.screens_words(memory, "instagram")
+    assert saved_lists.pass_calls(memory, "instagram") == saved_lists.WHOLE_PASS_CALLS
+    saved_lists.note(memory, "instagram", "read", items=1, reached_end=True)
+    assert saved_lists.whole(memory, "instagram")
+    assert "once more" not in saved_lists.screens_words(memory, "instagram")

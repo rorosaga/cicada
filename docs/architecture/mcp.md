@@ -1020,6 +1020,12 @@ else, below).
   Once whole, a read scrolls at most 4 screens (a folder's page: 5) and stops where the
   reply says `Known ground` — a run of 3 posts in a row (a short call: all of them) already on that list and, for a folder page,
   already filed there. Nothing about the lists is claimed to be complete: a post unsaved or unliked on the site stays kept here.
+* **Tiles (G260 S1, owner 2026-12-05).** A post list's read also keeps the picture each tile shows (`TILES_WORDS`: the
+  bytes the page loaded or a capture of the tile, never a new page, never a video; `cicada saved tiles` posts them to
+  `POST /sources/saved/tiles`). A list of X, Instagram, LinkedIn, Reddit, Pinterest or TikTok read whole before tiles
+  were kept counts as not whole once more (`saved_lists.tiles_pending`) until a read reaches its end again (`tiles` on
+  its entry): the same offer, the person's own yes, one site at a time within the day's bound; an unattended read
+  never takes that pass.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
