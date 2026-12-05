@@ -9,6 +9,8 @@ struct ProjectEntityColumn: View {
     let openProject: (String) -> Void
     let onClose: () -> Void
     let onEscape: () -> Void
+    /// G260 S3 — Sources › Saved: the card's Look-alikes row, a click opening that save. Nil elsewhere (no row).
+    var openLookAlike: ((String) -> Void)? = nil
 
     @Environment(GraphViewModel.self) private var graphVM
     @State private var fullEntity: Entity?
@@ -26,7 +28,7 @@ struct ProjectEntityColumn: View {
                         .padding(.top, CicadaTheme.spacingSM)
                 }
                 EntityDetailCard(entity: entity, showsCloseButton: true, navigation: cardNavigation, style: .column,
-                                 onClose: onClose, onEscape: onEscape)
+                                 onClose: onClose, onEscape: onEscape, openLookAlike: openLookAlike)
                     .id(entity.id)
             } else {
                 ListSkeleton(message: Copy.Projects.readingCard).padding(CicadaTheme.spacingXL)

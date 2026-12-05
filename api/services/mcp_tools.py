@@ -8480,6 +8480,36 @@ def save_design(ctx: ToolContext, url=None, note=None, image_path=None, image_ba
     return f"{head}\n{detail}"
 
 
+def find_saved(ctx: ToolContext, like=None, k=8) -> str:
+    """`cicada_find_saved` (G260 S3): the saves that look like one save, from every source, by its picture (else its
+    words), best first: the body the app's Look-alikes row reads too (`look_alikes.find`). Local and read-only."""
+    from api.services import look_alikes
+
+    like = str(like or "").strip()
+    if not like:
+        return Reply("Give `like`: a saved page's id (a `media` page, as recall or a saved line names it).",
+                     code="invalid_arguments")
+    try:
+        k = max(1, min(int(k or look_alikes.K_DEFAULT), 24))
+    except (TypeError, ValueError):
+        k = look_alikes.K_DEFAULT
+    memory_path = ctx.memory_path()
+    try:
+        got = look_alikes.find(memory_path, like, k)
+    except look_alikes.NotASave:
+        return Reply(f"`{like}` is not a saved page in this memory.", code="not_found")
+    if got["basis"] is None:
+        return Reply("Nothing to compare yet: this save has no picture and no words of its own in the index.",
+                     data=got)
+    by = "its picture" if got["basis"] == "picture" else "its words (it has no picture in the index)"
+    if not got["items"]:
+        return Reply(f"No other save is much like it, by {by}.", data=got)
+    lines = [f"- {item['title'][:RECALL_HOP_CHARS]}" + (f" · {item['site']}" if item.get("site") else "")
+             + f" · page `{item['id']}` · {item['score']:.2f}" for item in got["items"]]
+    return Reply(f"Saves like `{like}`, by {by}, best first (score: how far above its usual likeness):\n"
+                 + "\n".join(lines), data=got)
+
+
 def design_search(ctx: ToolContext, query=None, image_path=None, image_base64=None, limit=8, *, technique=None) -> str:
     """`cicada_design_search` (design taste): the person's saved looks, re-ranked by words, by meaning (EmbeddingGemma
     2's shared text–image space, when it is here) or by an example picture; no query lists the newest. Each row

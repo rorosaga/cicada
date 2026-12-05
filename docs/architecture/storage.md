@@ -2649,6 +2649,23 @@ floor there: an unrelated query's spread over pictures is a quarter of a related
 best picture reaches a right one's z (2.6 vs 2.2–3.3). The 0.06 floor was
 calibrated on synthetic shapes; real screenshots should re-check it (one constant).
 
+**Look-alikes (G260 S3, 2026-12-05): a save's neighbours, from the same tables.** `image_index.neighbours(entity_id,
+k)` answers "which saves look like this one" from vectors already stored, embedding nothing: the save's **picture**
+against every other save's picture (`images`, the serving generation, one row per save), else its page's **words**
+against every other save's words (`entities`, `type: media` rows); `basis` says which, `None` when it has neither.
+Scored like `search`: a neighbour's lift is its cosine minus the save's mean cosine to the other saves in that space,
+shown at `NEIGHBOUR_LIFT_MIN` (0.08). Never itself, never another page of its own link, never one picture twice
+(the same hash, or cosine ≥ 0.98: one video's still under another link). **A placeholder is no look:** one picture held
+by 3+ saves with different links is a site's stand-in (a default card), and so is one text held by 3+ (word-less saves
+titled "Instagram post"): never a neighbour, never a basis. The saves' vectors are kept in memory per bank and read
+again only when a row's id or hash moves (a signature over the rows; the file's own stamp moves on every
+connection). Measured on a copy of a real bank (counts only): 4,391 saves' pictures and 5,676 saves' words; a random
+other save lifts ≈ 0.00, the fifth nearest 0.11–0.19 (p10–p90); five probe saves (a video, a repository, a book cover,
+an X post, an Instagram save) gave 5, 5, 5, 5 and 0 neighbours (the Instagram save held only a stock title), each row
+of pictures alike by eye; one call 20–130 ms warm, 0.6–2 s the first time. `look_alikes.find` names them for both
+doors (`api.md`, `mcp.md`). Same-ingredient look-alikes (looks sharing a technique, `design_refs`) would be a second
+list in that body, not a second route.
+
 **When it embeds — never on a search and never by Sleep.** `image_index.start_refresh` runs one refresh per bank at
 a time (a trigger during a run runs it once more), only where the person's click installed the image encoder, never
 while Sleep runs (it gives way between steps of 16, `RefreshStopped`, keeping what it wrote). Triggers: 30 s after the

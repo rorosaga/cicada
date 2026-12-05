@@ -810,6 +810,14 @@ most 40, biggest first), then `total` (what the filter and find keep), `within` 
 domain: the ETag rides `sources`, `episodes` and `entities` plus both shapes, the filter, the page, the mention-asks
 stamp and the earned stamp, and the app keeps each answer in memory (`SavedItemsModel`). Measured on a bank copy of
 ~5,200 saves in 12 sources, inside the route's shared scans: about 70 ms warm.
+**Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
+source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
+`picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no
+picture there), `null` when it has neither; `picture` is the API path the tile loads (the indexed picture, else
+`media_preview.served_path`); `score` is the lift (`image_index.neighbours`, `storage.md` "Look-alikes"). 404: not a
+live saved page. Read-only and local: nothing embedded or fetched, the id never logged, no ETag (the card reads it once
+when it opens). The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`, `mcp.md`).
+
 **Items by stream and folder (G245, shape `g161-23`).** `GET /sources/channels/{id}/items` takes `stream` (a stream id;
 404 for an unknown one) and `folder` (a name, any case, within it — a bookmark folder, a collection, a playlist): `all`
 is then that stream's or folder's. A stream that is the whole channel (a history, Notes) keeps every row. A saved-list

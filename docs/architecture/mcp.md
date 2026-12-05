@@ -573,6 +573,13 @@ write. Stdio and the command line only (`catalog.NEVER_REMOTE`); the CLI spellin
 The primer names it in one clause of item 4 (contract 16).
 **`cicada_backlog`**, **`cicada_add_backlog_item`** and **`cicada_add_backlog_note`** (G150) read and file a
 project's backlog — see Backlogs.
+**`cicada_find_saved`** (G260 S3, 2026-12-05): saves from every source that look like one save, `like` (a saved
+page's id) and `k` (default 8, at most 24): by its picture, else by its words, best first, each with its site, page id
+and score; the same body as the app's `GET /sources/saved/{id}/like` (`look_alikes.find`, `storage.md` "Look-alikes").
+`not_found` for an id that is no live save, `invalid_arguments` with no `like`. Stdio, the device door and the CLI map
+(`saved like`, not a command yet); never remote (`catalog.NEVER_REMOTE`: it reads the person's pictures, the design
+tools' reason). A later picture-as-query search (S8) takes the same tool, not a new one.
+
 **`cicada_save_design`** and **`cicada_design_search`** (design taste, 2026-10-14; `design_refs`, `design_index`).
 Save: when the person says they like how a site or screen looks, the agent sends the screenshot it took — `image_path`
 (an absolute path to a PNG or JPEG it saved, ≤ 4 MB) or `image_base64` — with `url`, a `note` on what they liked, and any

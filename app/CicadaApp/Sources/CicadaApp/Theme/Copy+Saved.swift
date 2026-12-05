@@ -25,3 +25,15 @@ extension Copy {
         static let openSourceHelp = "Open this source's own page: connect, streams, pause"
     }
 }
+
+extension Copy {
+    /// G260 S3: the Look-alikes row on a save's card.
+    enum LookAlikes {
+        static let title = "Look-alikes"
+        static let byPicture = "By picture"
+        static let byWords = "By words"
+        static let byPictureHelp = "Saves from any source whose picture is like this one's"
+        static let byWordsHelp = "This save has no picture yet, so these are alike in what they say"
+        static func open(_ title: String) -> String { "Open \(title)" }
+    }
+}

@@ -2355,6 +2355,21 @@ async def get_saved_video_still(media_entity_id: str, request: Request, settings
     return _serve_still(request, path)
 
 
+@router.get("/sources/saved/{media_entity_id}/like")
+async def get_saved_look_alikes(media_entity_id: str, k: int = Query(8, ge=1, le=24),
+                                settings: Settings = Depends(get_settings)):
+    """G260 S3 (owner 2026-12-05): the saves that look like this one, from every source, for the entity card's
+    Look-alikes row: by its picture against every other save's picture, else by its words (`basis`), lift-scored, best
+    first, at most `k`. The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`). Read-only, local: nothing
+    embedded or fetched, the id never logged. 404: not a saved page in this bank."""
+    from api.services import look_alikes
+
+    try:
+        return await run_in_threadpool(look_alikes.find, settings.memory_path, media_entity_id, k)
+    except look_alikes.NotASave:
+        raise HTTPException(404, "not a save") from None
+
+
 def _serve_still(request: Request, path):
     import hashlib
 

@@ -128,13 +128,16 @@ struct EntityDetailCard: View {
     /// DR-28 — the page decides what Esc closes (the Reader first). Clusters passes its own Esc order, so Esc there
     /// no longer clears the Graph's selection behind it. Nil: Esc does nothing here.
     let onEscape: (() -> Void)?
+    /// G260 S3 — set where the card shows a save's Look-alikes row (Sources › Saved first): a look-alike's click opens
+    /// that save's card. Nil: no row.
+    let openLookAlike: ((String) -> Void)?
 
     /// `defaultRaw` opens the card on the verbatim Source view — used by the
     /// graph's click-to-preview overlay so a node tap shows raw markdown first.
     init(
         entity: Entity, defaultRaw: Bool = false, showsCloseButton: Bool = true,
         navigation: EntityCardNavigation? = nil, style: EntityCardStyle = .card,
-        onClose: (() -> Void)? = nil, onEscape: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil, onEscape: (() -> Void)? = nil, openLookAlike: ((String) -> Void)? = nil
     ) {
         self.entity = entity
         self.showsCloseButton = showsCloseButton
@@ -142,6 +145,7 @@ struct EntityDetailCard: View {
         self.style = style
         self.onClose = onClose
         self.onEscape = onEscape
+        self.openLookAlike = openLookAlike
         _showRawMarkdown = State(initialValue: defaultRaw)
     }
 
@@ -551,6 +555,9 @@ struct EntityDetailCard: View {
                     VideoBlock(feedId: entity.id + "|" + media.url, url: media.url, title: entity.name,
                                mediaEntityId: entity.id)
                 }
+            }
+            if let openLookAlike, entity.type == .media, listBlock == nil, !showRawMarkdown {
+                LookAlikesRow(entityId: entity.id, open: openLookAlike)
             }
             // A list's own page says its one line inside `ListPageCard`: the rendered body would say it twice (DR-38).
             if showRawMarkdown { rawMarkdownView } else if listBlock == nil { renderedMarkdownView }
