@@ -281,6 +281,8 @@ struct SourceCatalogDetail: View {
     @State private var peopleTab: String?
     @State private var drill: SourceDrill?
     @Environment(ChannelItemsCache.self) private var itemsCache: ChannelItemsCache?
+    /// G260 S2 — a saved source's "All N" opens its saves on Sources › Saved, the one saves grid.
+    @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
     @Environment(BrowserWatcher.self) private var watcher
     @Environment(SyncActivity.self) private var activity: SyncActivity?
     @Environment(InboxViewModel.self) private var inboxVM
@@ -1086,7 +1088,7 @@ struct SourceCatalogDetail: View {
                 if let cards = cardChannel {
                     // G245 — a list source's saves are cards under one tab per stream (plan 3.2 item 3).
                     SourceStreamItemsSection(channel: cards, streams: pageStreams, query: query, startTab: startTab,
-                                             historyChannel: historyChannel, onAll: { drill = .all(channel: $0) },
+                                             historyChannel: historyChannel, onAll: { allSaves($0) },
                                              onDrill: { drill = $0 })
                 }
                 ForEach(listChannels.filter { $0.id != cardChannel && $0.id != historyChannel }, id: \.id) { list in
@@ -1105,6 +1107,16 @@ struct SourceCatalogDetail: View {
                     }
                 }
             }
+        }
+    }
+
+    /// "All N" under a saved source's cards: the same list (its stream and folder) on Sources › Saved, so there is one
+    /// saves grid, not two (G260 S2). A source whose saves that grid does not hold keeps its own whole list here.
+    private func allSaves(_ key: String) {
+        if let savedItems, let source = overviewRows.first(where: { $0.intent == .saved })?.id {
+            savedItems.open(SavedFilter.from(listKey: key, source: source))
+        } else {
+            drill = .all(channel: key)
         }
     }
 

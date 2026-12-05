@@ -54,6 +54,9 @@ struct CicadaApp: App {
     @State private var backlogCache = BacklogCache()
     /// G161 — what each source brought in, by name; app-level for ProjectsCache's reason, never a Store domain.
     @State private var channelItemsCache = ChannelItemsCache()
+    /// G260 S2 — Sources › Saved: every save by source, its filter and what was read; app-level for ProjectsCache's
+    /// reason, never a Store domain.
+    @State private var savedItems = SavedItemsModel()
     /// G162 — every saved video's state and the person's video queue; app-level for ProjectsCache's reason, never a
     /// Store domain.
     @State private var videoStateCache = VideoStateCache()
@@ -477,6 +480,7 @@ struct CicadaApp: App {
             .environment(projectsCache)
             .environment(backlogCache)
             .environment(channelItemsCache)
+            .environment(savedItems)
             .environment(videoStateCache)
             .environment(exploreCache)
             .environment(readingSitesCache)

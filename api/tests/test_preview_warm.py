@@ -111,6 +111,10 @@ def test_a_posted_tile_is_kept_served_and_indexed(tmp_path, monkeypatch):
     served = asyncio.run(media_preview.ensure_preview(memory, "a-post"))
     assert served is not None and served.read_bytes() == png()
     assert "preview:a-post" in {p.key for p in image_index.sources(memory)}
+    # G260 S2: the saves grid asks for it by the tile's own key (a newer tile is a new path).
+    fm = {"type": "media", "media": {"url": "https://walled.example/p/1"}}
+    assert media_preview.served_path(memory, "a-post", fm).startswith("/entities/a-post/preview?v=posted%3A")
+    assert media_preview.served_path(memory, "nobody", fm) is None
     report = __import__("api.services.coverage_report", fromlist=["saves"]).saves(memory)
     assert report["by_origin"]["instagram-saved"] == {"saves": 1, "with_picture": 1, "none": {}}
 

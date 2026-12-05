@@ -1,0 +1,213 @@
+import Foundation
+
+// G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES: on the Sources page he can filter by source to see
+// what he saved from each") — every save from every source, read from one route (`GET /saved/items`) under one filter.
+// Sources › Saved reads it now; Graph › Map and Grid (G260 S4) will read the same filter, so a filter set on one travels
+// to the others unchanged.
+
+/// What the saves grid shows. Every field is optional: none is every save, newest first. The same fields the backend's
+/// `saved_items.SavedFilter` takes, by the same names.
+struct SavedFilter: Hashable, Sendable {
+    enum Order: String, CaseIterable, Sendable {
+        case newest, oldest
+
+        var title: String {
+            switch self {
+            case .newest: Copy.Saved.newest
+            case .oldest: Copy.Saved.oldest
+            }
+        }
+    }
+
+    /// A `/sources/overview` id holding saves (`instagram`, `chrome-bookmarks`); nil is every source.
+    var source: String?
+    /// One of the source's streams (`instagram.saved`), as `GET /sources/streams` names it.
+    var stream: String?
+    /// One of the site's own folders (a collection, a bookmark folder, a playlist), by name.
+    var folder: String?
+    var order: Order = .newest
+    /// The find's words; empty is no find.
+    var query = ""
+
+    /// The words the route is asked with: trimmed and cut like a source page's one search.
+    var words: String { SourceSearch.normalized(query) }
+
+    /// Choosing a source starts its chips again: a stream or folder is always one source's.
+    func choosing(source: String?) -> SavedFilter {
+        var next = self
+        next.source = source
+        next.stream = nil
+        next.folder = nil
+        return next
+    }
+
+    /// The source's own page's "All N" (`SourceListKey.make(channel, stream:, folder:)`): the same list, here.
+    static func from(listKey key: String, source: String) -> SavedFilter {
+        let parts = SourceListKey.streamParts(key)
+        return SavedFilter(source: source, stream: parts?.stream, folder: parts?.folder)
+    }
+
+    /// `GET /saved/items?…`: every value but the unreserved characters encoded, so `&`, `=`, `+` and `#` stay words.
+    func path(offset: Int, limit: Int) -> String {
+        func encoded(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? ""
+        }
+        var path = "/saved/items?offset=\(max(0, offset))&limit=\(max(1, limit))"
+        if let source, !source.isEmpty { path += "&source=" + encoded(source) }
+        if let stream, !stream.isEmpty { path += "&stream=" + encoded(stream) }
+        if let folder, !folder.isEmpty { path += "&folder=" + encoded(folder) }
+        if order != .newest { path += "&order=" + order.rawValue }
+        if !words.isEmpty { path += "&q=" + encoded(words) }
+        return path
+    }
+}
+
+/// One source holding saves: the rail's row.
+struct SavedSourceRow: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    /// An `OriginIconography` key.
+    let mark: String
+    /// The items route's channel its rows live under.
+    let channel: String
+    let count: Int
+    let latest: String?
+}
+
+/// A stream or a folder chip of the chosen source.
+struct SavedChip: Hashable, Identifiable, Sendable {
+    enum Kind: Hashable, Sendable { case stream, folder }
+    let kind: Kind
+    /// A stream's id, or a folder's name.
+    let value: String
+    let label: String
+    let count: Int
+    var id: String { "\(kind)|\(value)" }
+}
+
+/// One save: the items route's row, the source it came from, and its stored picture's path.
+struct SavedItem: Codable, Hashable, Identifiable, Sendable {
+    let item: ChannelItem
+    let source: String?
+    /// `/entities/{id}/preview?v=…`, loaded with the bearer (`StoredPreview`); nil draws the placeholder.
+    let preview: String?
+    var id: String { item.id }
+
+    enum CodingKeys: String, CodingKey { case source, preview }
+
+    init(item: ChannelItem, source: String?, preview: String? = nil) {
+        self.item = item; self.source = source; self.preview = preview
+    }
+
+    init(from decoder: Decoder) throws {
+        item = try ChannelItem(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        preview = try c.decodeIfPresent(String.self, forKey: .preview)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try item.encode(to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(preview, forKey: .preview)
+    }
+}
+
+/// `GET /saved/items` — lenient, so a backend a field ahead or behind never fails the page.
+struct SavedItemsPage: Decodable, Hashable, Sendable {
+    struct Stream: Decodable, Hashable, Sendable { let id: String; let label: String; let count: Int }
+    struct Folder: Decodable, Hashable, Sendable { let name: String; let count: Int }
+
+    var sources: [SavedSourceRow] = []
+    /// Every save, each once.
+    var all = 0
+    var streams: [Stream] = []
+    var folders: [Folder] = []
+    /// What the filter and the find keep.
+    var total = 0
+    /// What the filter keeps before the find.
+    var within = 0
+    var latest: String?
+    var offset = 0
+    var items: [SavedItem] = []
+
+    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, total, within, latest, offset, items }
+
+    init(sources: [SavedSourceRow] = [], all: Int = 0, streams: [Stream] = [], folders: [Folder] = [], total: Int = 0,
+         within: Int = 0, latest: String? = nil, offset: Int = 0, items: [SavedItem] = []) {
+        self.sources = sources; self.all = all; self.streams = streams; self.folders = folders; self.total = total
+        self.within = within; self.latest = latest; self.offset = offset; self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sources = (try? c.decodeIfPresent([SavedSourceRow].self, forKey: .sources)) ?? []
+        all = (try? c.decodeIfPresent(Int.self, forKey: .all)) ?? 0
+        streams = (try? c.decodeIfPresent([Stream].self, forKey: .streams)) ?? []
+        folders = (try? c.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
+        total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+        within = (try? c.decodeIfPresent(Int.self, forKey: .within)) ?? total
+        latest = try? c.decodeIfPresent(String.self, forKey: .latest)
+        offset = (try? c.decodeIfPresent(Int.self, forKey: .offset)) ?? 0
+        items = (try? c.decodeIfPresent([SavedItem].self, forKey: .items)) ?? []
+    }
+
+    /// The chosen source's chips: its streams, then its folders, each with its count. A source's only stream holding
+    /// every save it has is All again, so it is not drawn (DR-38).
+    func chips(sourceCount: Int?) -> [SavedChip] {
+        let shown = streams.count == 1 && streams[0].count == sourceCount ? [] : streams
+        return shown.map { SavedChip(kind: .stream, value: $0.id, label: $0.label, count: $0.count) }
+            + folders.map { SavedChip(kind: .folder, value: $0.name, label: $0.name, count: $0.count) }
+    }
+}
+
+/// The saves grid's pure rules.
+enum SavedGrid {
+    /// One page of saves; "Show more" reads the next.
+    static let pageSize = 60
+
+    /// A chip is on when the filter names it; "All" (no chip) is on when it names neither.
+    static func isOn(_ chip: SavedChip, in filter: SavedFilter) -> Bool {
+        switch chip.kind {
+        case .stream: filter.stream == chip.value
+        case .folder: filter.folder.map { $0.caseInsensitiveCompare(chip.value) == .orderedSame } ?? false
+        }
+    }
+
+    /// A chip's click (one chip is on at a time, DR-45): a stream, or a folder across the whole source; nil is All.
+    static func choosing(_ chip: SavedChip?, in filter: SavedFilter) -> SavedFilter {
+        var next = filter
+        next.stream = chip?.kind == .stream ? chip?.value : nil
+        next.folder = chip?.kind == .folder ? chip?.value : nil
+        return next
+    }
+
+    /// The header over the grid: "What you saved on Instagram", or every source's.
+    static func title(source: SavedSourceRow?) -> String {
+        source.map { Copy.Saved.fromSource($0.label) } ?? Copy.Saved.everySource
+    }
+
+    /// The line beside it: how many, and the newest day ("169 · newest 28 Nov").
+    static func line(count: Int, latest: String?, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
+        let n = UsageFormat.count(count, locale: locale)
+        guard let day = ISODay(latest) else { return n }
+        return Eyebrow.text(n, Copy.Saved.newestOn(RelativeDay.phrase(day, today: today, locale: locale)))
+    }
+
+    /// A tile's picture: its stored preview, else a saved video's still (`GET /sources/saved/{id}/still`).
+    static func picture(_ save: SavedItem) -> String? { save.preview ?? SavedItemText.stillPath(save.item) }
+
+    /// A tile's line under its title: the source when the grid holds every source, then one day.
+    static func tileLine(_ save: SavedItem, source: SavedSourceRow?, today: ISODay,
+                        locale: Locale = .autoupdatingCurrent) -> String {
+        var parts: [String] = []
+        if let source { parts.append(source.label) }
+        if let posted = ISODay(save.item.posted) {
+            parts.append(RelativeDay.phrase(posted, today: today, locale: locale))
+        } else if let day = ISODay(save.item.day) {
+            parts.append(RelativeDay.phrase(day, today: today, locale: locale))
+        }
+        return parts.joined(separator: " · ")
+    }
+}

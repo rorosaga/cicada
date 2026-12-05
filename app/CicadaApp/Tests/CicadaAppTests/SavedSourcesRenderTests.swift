@@ -1,0 +1,105 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import CicadaApp
+
+/// G260 S2 — Sources › Saved's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window, never the
+/// running app) from a synthetic answer: every source's saves, and one source with its streams and folders.
+///
+/// Skipped unless `SAVED_SOURCES_RENDER_DIR` names a folder; the PNGs land there as `saved-*.png`. Run:
+///
+///     SAVED_SOURCES_RENDER_DIR=<folder> swift test --filter SavedSourcesRenderTests
+///
+/// Pictures come from Cicada's API, which is offline under XCTest, so every tile draws its source's mark.
+@MainActor
+final class SavedSourcesRenderTests: XCTestCase {
+    private let titles = ["A calm sensor dashboard", "Riso poster, two inks", "Kitchen shelf ideas", "Hand-lettered menu",
+                          "Studio with north light", "Glass lamp, 1970s", "Onboarding, three screens", "Tiny robot arm",
+                          "Cafe in Lisbon", "Type scale cheatsheet", "Ceramic mugs", "Gallery wall layout",
+                          "Night market", "Ink sketch, birds", "Bauhaus chair", "App icon set", "Brutalist stairs",
+                          "Linen palette"]
+
+    private func sources() -> [SavedSourceRow] {
+        [("instagram", "Instagram", "instagram-saved", 169, "2026-11-28"), ("x", "X", "x-bookmarks", 380, "2026-11-27"),
+         ("youtube", "YouTube", "youtube-playlist", 371, "2026-11-26"),
+         ("chrome-bookmarks", "Chrome bookmarks", "chrome-bookmark", 887, "2026-11-20"),
+         ("github", "GitHub", "github", 144, "2026-11-12"), ("pinterest", "Pinterest", "pinterest", 5, "2026-10-02")]
+            .map { SavedSourceRow(id: $0.0, label: $0.1, mark: $0.2, channel: $0.0, count: $0.3, latest: $0.4) }
+    }
+
+    private func page(source: String?) -> SavedItemsPage {
+        let marks = ["instagram", "x", "youtube", "chrome-bookmarks"]
+        let items = titles.enumerated().map { n, title in
+            SavedItem(item: ChannelItem(kind: .media, id: "save-\(n)", title: title,
+                                        day: "2026-11-\(String(format: "%02d", 28 - n))"),
+                      source: source ?? marks[n % marks.count])
+        }
+        let chosen = source != nil
+        return SavedItemsPage(sources: sources(), all: 1_956,
+                              streams: chosen ? [.init(id: "instagram.saved", label: "Saved", count: 169)] : [],
+                              folders: chosen ? [.init(name: "Kitchen", count: 22), .init(name: "Studio", count: 31),
+                                                 .init(name: "Type", count: 18)] : [],
+                              total: chosen ? 169 : 1_956, within: chosen ? 169 : 1_956, latest: "2026-11-28",
+                              items: items)
+    }
+
+    private func model(_ filter: SavedFilter) async -> SavedItemsModel {
+        let api = FakeSavedItemsAPI()
+        api.replies = [.success(Conditional(value: page(source: filter.source), etag: "\"a\"", notModified: false))]
+        let model = SavedItemsModel(api: api)
+        model.filter = filter
+        await model.refresh()
+        return model
+    }
+
+    func testRenderTheSavedTab() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["SAVED_SOURCES_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set SAVED_SOURCES_RENDER_DIR to render Sources › Saved")
+        }
+        let base = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        CicadaTheme.uiScale = 1.0
+        let held = CicadaTheme.mode
+        defer { CicadaTheme.mode = held }
+        let tabs = [TextTab<String>(id: nil, label: "All", count: 31), TextTab<String>(id: "c", label: "Conversations", count: 8),
+                    TextTab<String>(id: "d", label: "Documents", count: 5), TextTab<String>(id: "s", label: "Saved", count: 9),
+                    TextTab<String>(id: "m", label: "Media", count: 3)]
+        for (name, filter) in [("all", SavedFilter()), ("instagram", SavedFilter(source: "instagram"))] {
+            let model = await model(filter)
+            for dark in [true, false] {
+                CicadaTheme.mode = dark ? .dark : .light
+                let view = SavedSourcesBrowser(gutter: CicadaTheme.spacingGutter, openSource: { _ in }) {
+                    TextTabs(tabs: tabs, selection: .constant("s"), large: true)
+                }
+                .environment(model)
+                try write(view, size: CGSize(width: 1_400, height: 900), dark: dark,
+                          to: base.appendingPathComponent("saved-\(name)-\(dark ? "dark" : "light").png"))
+            }
+        }
+    }
+
+    private func write<V: View>(_ view: V, size: CGSize, dark: Bool, to url: URL) throws {
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        let root = view
+            .padding(.top, CicadaTheme.spacingLG)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(CicadaTheme.bgBase)
+            .environment(store)
+            .environment(AppRouter())
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = host.appearance
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: url)
+    }
+}

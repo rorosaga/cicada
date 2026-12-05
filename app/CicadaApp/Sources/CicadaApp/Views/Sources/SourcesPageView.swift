@@ -61,6 +61,8 @@ struct SourcesPageView: View {
     /// G245 — the first-use acknowledgement a Connect or a switch asked for (`AppRouter.pendingConsent`), raised here
     /// because the notch's panel and a card cannot hold the sheet.
     @State private var consent: ReadingConsent?
+    /// G260 S2 — the Saved tab's saves, by source (app-level, so it comes back as it was left).
+    @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
 
     private var rows: [SourceOverview] { SourceOverview.gridOrder(store.sourcesOverview.value ?? []) }
 
@@ -148,6 +150,8 @@ struct SourcesPageView: View {
             SourcesModel.present(rows: rows, contributors: contributorsVM.contributors, catalog: catalog).contains($0)
         } ?? false
         let trailingOpen = provenance.isPresented || chatPanel.isPresented
+        // G260 S2 — on the root, the Saved tab is the saves themselves at the page's whole width.
+        let savesShown = !detailOpen && savedItems != nil && SourcesRoot.effectiveTab(rootState.tab, cards: cards) == .saved
         ProgressiveColumns(panel: "sources", hasDetail: detailOpen, hasTrailing: trailingOpen,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: Eyebrow.text(Copy.sources, Copy.Catalog.eyebrow(SourceCatalog.onCount(catalog))),
@@ -157,10 +161,14 @@ struct SourcesPageView: View {
                 // (plan 3.3). No add: every source is on the page (ruling 78 amends DR-75's Sources adopter).
                 if !detailOpen { checkButton(catalog) }
             }
-            .frame(maxWidth: detailOpen || trailingOpen ? .infinity : SourcesRootLayout.headerWidth(gutter: plan.gutter),
-                   alignment: .leading)
+            .frame(maxWidth: detailOpen || trailingOpen || savesShown ? .infinity
+                       : SourcesRootLayout.headerWidth(gutter: plan.gutter), alignment: .leading)
         } list: { plan in
-            if plan.listStyle == .wide {
+            if plan.listStyle == .wide, savesShown {
+                SavedSourcesBrowser(gutter: plan.gutter, openSource: { openSaved($0, catalog: catalog) }) {
+                    SourcesKindTabs(cards: cards, state: $rootState)
+                }
+            } else if plan.listStyle == .wide {
                 SourcesOverviewColumn(cards: cards,
                                       hasLoaded: store.sourcesOverview.value != nil || store.channels.value != nil,
                                       onOpen: { select($0) }, onSelectEntity: onSelectEntity, state: $rootState,
@@ -242,6 +250,9 @@ struct SourcesPageView: View {
         .onAppear { openPendingEntry() }
         .onChange(of: router.pendingCatalogEntry) { _, _ in openPendingEntry() }
         .onDisappear { router.pendingCatalogEntry = nil }
+        // G260 S2 — a source page's "All N" asked for its saves on the Saved tab.
+        .onAppear { openSavedTab() }
+        .onChange(of: savedItems?.wantsTab) { _, _ in openSavedTab() }
         .onChange(of: contributorsVM.contributors.map(\.author)) { _, _ in reconcile() }
     }
 
@@ -320,6 +331,29 @@ struct SourcesPageView: View {
             columns.open(next)
             if provenance.isPresented { provenance.close() }
         }
+    }
+
+    /// G260 S2 — the Saved tab, asked for by a source page's "All N" (its filter is already set): the open source closes
+    /// and the root shows that source's saves. Instant, like every hand-off (DR-60).
+    private func openSavedTab() {
+        guard let savedItems, savedItems.wantsTab else { return }
+        savedItems.wantsTab = false
+        Instant.run {
+            provenance.close()
+            chatPanel.close()
+            columns.close()
+            rootState.tab = .saved
+            rootState.cursor = nil
+        }
+    }
+
+    /// G260 S2 — a saves source's own page (⏎ on its row, or its name): the catalogue entry that speaks for it.
+    private func openSaved(_ source: SavedSourceRow, catalog: [SourceCatalogRow]) {
+        let entry = catalog.first { $0.entry.overviewId == source.id }
+            ?? catalog.first { $0.entry.channels.contains(source.id) || $0.entry.channels.contains(source.channel) }
+            ?? catalog.first { $0.id == source.id }
+        guard let entry else { return }
+        openByKey(.entry(entry.id))
     }
 
     /// DR-28 — the Reader (or a chat's panel), then the detail (back to the grid).

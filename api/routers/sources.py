@@ -79,6 +79,7 @@ from api.services import (
     reader_catch_up,
     safari_tabs,
     saved_at as saved_at_service,
+    saved_items,
     saved_posts,
     save_folders,
     saved_why,
@@ -2142,6 +2143,45 @@ async def list_channel_items(
     if page is None:
         raise HTTPException(status_code=404, detail="Unknown channel")
     return page
+
+
+@router.get("/saved/items")
+async def list_saved_items(
+    request: Request,
+    response: Response,
+    source: str | None = Query(None, max_length=120),
+    stream: str | None = Query(None, max_length=120),
+    folder: str | None = Query(None, max_length=200),
+    order: str = Query("newest", max_length=20),
+    q: str | None = Query(None, max_length=channel_items.Q_MAX),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
+    settings: Settings = Depends(get_settings),
+):
+    """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest, `q`) that Sources › Saved, and later
+    Graph › Map and Grid, share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
+    to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
+    chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
+
+    Read-only and engine-free; NOT a Store domain: the app keeps each answer in memory and revalidates it with this ETag,
+    which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
+    memory_path = settings.memory_path
+    flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
+                                  order=order or "newest", q=q or None)
+    with sync_ticker.request_scans(memory_path):
+        etag = await sync_service.etag_for_async(
+            memory_path, "sources", "episodes", "entities",
+            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
+                   f"|{mention_asks.stamp(memory_path)}"
+                   + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
+        )
+        if (early := sync_service.conditional(request, response, etag)) is not None:
+            return early
+        try:
+            return await run_in_threadpool(saved_items.read, memory_path, flt, offset=offset, limit=limit)
+        except saved_items.UnknownFilter:
+            raise HTTPException(status_code=404, detail="Unknown source, stream or order")
 
 
 @router.get("/sources/channels/{channel_id}/items/{item_id}/place")

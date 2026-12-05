@@ -606,6 +606,17 @@ async def ensure_preview(memory_path, entity_id: str, *, fetcher: Fetcher | None
 POSTED = "posted"
 
 
+def served_path(memory_path, entity_id: str, fm: dict) -> str | None:
+    """The API path a save's picture is served at: its own (:func:`preview_path`), else the tile its list's agent sent
+    (``kind: posted``, keyed by the tile's own digest so a newer tile is a new path), else None. G260 S2's grid."""
+    if path := preview_path(entity_id, fm):
+        return path
+    hit = read_meta(logo_service.bank_name(Path(memory_path)), entity_id).get("hit")
+    if isinstance(hit, dict) and hit.get("kind") == POSTED and hit.get("key"):
+        return f"/entities/{quote(entity_id, safe='')}/preview?v={quote(str(hit['key']), safe='')}"
+    return None
+
+
 def posted_file(bank: str, entity_id: str) -> Path | None:
     """The stored tile for a save whose picture came from its list, or None."""
     hit = read_meta(bank, entity_id).get("hit")
