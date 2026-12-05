@@ -230,10 +230,8 @@ struct HomeView: View {
             }
         case .needsYou:
             if mode == .blocks {
-                // G253: an agent waits on each decision, and each ends, so they come first on Home too.
-                ForEach(inboxVM.decisions) { item in
-                    DecisionCard(item: item, answer: { _ = inboxVM.answer($0, $1) })
-                }
+                // Owner 2026-12-05 (ruling 92, Home only): an agent's decisions are not drawn here; Sleep's own
+                // questions and the status line are. Decisions stay in the Inbox, on Chats and in the sidebar count.
                 NeedsYouSection(empty: empty.needsYouEmpty, selectedTab: $selectedTab,
                                 answerIsPrimary: !gettingStartedVisible,
                                 openPage: { open(.entity(id: $0)) },
