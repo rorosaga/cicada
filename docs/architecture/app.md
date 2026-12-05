@@ -453,8 +453,8 @@ and out of the rail: `AppTab.clusters` keeps its raw value, a stored selection, 
 Graph's. Graph, Map and Grid share the `.graph` tab, told apart by `GraphViewModel.pageView`; any reveal of a node lands
 on Graph. The view last shown is remembered per viewer (`GraphPageMemory`, `cicada.graph.view`): the rail's Graph cell
 and ⌘2 return to it. **Map** (`SavedMapCanvas`, its own WKWebView over `Resources/map/`, no force layout) draws every
-save at once (`GET /saved/map`, `SavedMapModel`, never blank) as squarified areas, one per source (`SavedAreas`, until
-S5's groups), each sized by its count, its saves newest first; scroll pans, a pinch zooms (WebKit's gesture events),
+save at once (`GET /saved/map`, `SavedMapModel`, never blank) as squarified areas, one per source (`SavedAreas`; by his
+groups since S5), each sized by its count, its saves newest first; scroll pans, a pinch zooms (WebKit's gesture events),
 the − + and fit buttons sit by the find; a tap picks a save (its entity card is the right column, led by "Show in
 Graph") and its look-alikes (S3's `/sources/saved/{id}/like`) gather around it in a ring. Pictures come through
 `MapPictureScheme` (`cicada-pic://local/<api path>`): the picture Cicada stores, shrunk to a 192 px square on the Mac
@@ -466,6 +466,21 @@ Sources › Saved: the filter (`SavedItemsModel.filter`: the source chips under 
 picked (`SavedItemsModel.selected`: a save picked on Map or Grid is the focused node on Graph, a saved page focused on
 Graph is the save picked on Map or Grid) and the find words (`GraphViewModel.findText`). "See on the map ›" on Sources ›
 Saved and on a save's card on Graph opens Map with the same filter.
+
+**His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Map and Grid gain a
+**groups column** at their left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,
+Other, Not in a group (only while some save is), then *New group* and, after a change, *Undo*. A row is the group
+filter (`SavedFilter.group`, a tap on the chosen one is All); a group's context menu renames it, merges it into another
+group or Other, or deletes it (undoable, so no confirm). A refused name says why in the column ("You already have a
+group called …", an ingredient's name). The header's **Areas** menu (`SavedAreasMenu`, remembered per viewer as
+`savedAreasMode`) draws the Map's areas and the Grid's sections by source or by *your groups* (`SavedAreas.byGroup`:
+his groups in his order, then Other, then Not in a group; "See all ›" on a group sets the group filter). A Grid tile's
+context menu and Sources › Saved's tile's have **Move to group**; Sources › Saved's header gains a **Group** menu (Any,
+his groups with their counts under the source, Other, Not in a group) once he has a group. A save's card carries a
+**Group** row (`SavedGroupRow`: a menu that moves it; read from `GET /saved/groups/of/{id}`), under "Show in Graph" on
+Map and Grid and above Look-alikes on Sources › Saved. One app-level `SavedGroupsModel` (forgotten on a bank switch)
+makes every write; its `revision` moves after each, and the saves views read again on it (their ETags ride the
+groups' files). Nothing is sorted into a group he did not make; Sleep's suggestions (S6) and sorting (S7) come later.
 
 **Navigation (Direction D, DS-1).** A 56 pt icon rail (`Views/Shell/NavRail.swift`): Home, Graph, Clusters, Skills,
 Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (Clusters left the rail for the Graph

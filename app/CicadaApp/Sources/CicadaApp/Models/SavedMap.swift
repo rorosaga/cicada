@@ -16,29 +16,34 @@ struct SavedMapRow: Codable, Hashable, Identifiable, Sendable {
     let day: String?
     /// The stored picture's API path (`/entities/{id}/preview?v=…`, or a saved video's still); nil draws the source mark.
     let picture: String?
+    /// G260 S5: the group it sits in (`SavedGroup.id` or `other`); nil when it is not in a group yet.
+    var group: String? = nil
 }
 
 /// `GET /saved/map` — lenient, so a backend a field ahead or behind never fails the page.
 struct SavedMapAnswer: Decodable, Hashable, Sendable {
     var sources: [SavedSourceRow] = []
     var all = 0
+    /// G260 S5: his groups with their counts under the filter, then Other and none.
+    var groups: [SavedGroupCount] = []
     var total = 0
     var within = 0
     var latest: String?
     var items: [SavedMapRow] = []
 
-    enum CodingKeys: String, CodingKey { case sources, all, total, within, latest, items }
+    enum CodingKeys: String, CodingKey { case sources, all, groups, total, within, latest, items }
 
-    init(sources: [SavedSourceRow] = [], all: Int = 0, total: Int = 0, within: Int = 0, latest: String? = nil,
-         items: [SavedMapRow] = []) {
-        self.sources = sources; self.all = all; self.total = total; self.within = within; self.latest = latest
-        self.items = items
+    init(sources: [SavedSourceRow] = [], all: Int = 0, groups: [SavedGroupCount] = [], total: Int = 0, within: Int = 0,
+         latest: String? = nil, items: [SavedMapRow] = []) {
+        self.sources = sources; self.all = all; self.groups = groups; self.total = total; self.within = within
+        self.latest = latest; self.items = items
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sources = (try? c.decodeIfPresent([SavedSourceRow].self, forKey: .sources)) ?? []
         all = (try? c.decodeIfPresent(Int.self, forKey: .all)) ?? 0
+        groups = (try? c.decodeIfPresent([SavedGroupCount].self, forKey: .groups)) ?? []
         total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
         within = (try? c.decodeIfPresent(Int.self, forKey: .within)) ?? total
         latest = try? c.decodeIfPresent(String.self, forKey: .latest)

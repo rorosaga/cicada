@@ -6108,3 +6108,47 @@ extension APIClient: ChatFollowAPI {
 }
 
 extension APIClient: DropCaptureAPI {}
+
+// MARK: - His groups of saves (G260 S5)
+
+extension APIClient: SavedGroupsAPI {
+    func fetchSavedGroups() async throws -> SavedGroupsAnswer {
+        try await get("/saved/groups")
+    }
+
+    func createSavedGroup(name: String, technique: String?) async throws -> SavedGroupsWrite {
+        var body: [String: Any] = ["name": name]
+        if let technique { body["technique"] = technique }
+        return try await post("/saved/groups", body: body)
+    }
+
+    func renameSavedGroup(_ id: String, name: String) async throws -> SavedGroupsWrite {
+        try await patch("/saved/groups/\(pathSafe(id))", body: ["name": name])
+    }
+
+    func mergeSavedGroup(_ id: String, into: String) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/\(pathSafe(id))/merge", body: ["into": into])
+    }
+
+    func deleteSavedGroup(_ id: String) async throws -> SavedGroupsWrite {
+        let data = try await delete("/saved/groups/\(pathSafe(id))")
+        return (try? decoder.decode(SavedGroupsWrite.self, from: data)) ?? SavedGroupsWrite()
+    }
+
+    func moveSaves(_ ids: [String], to group: String?) async throws -> SavedGroupsWrite {
+        try await put("/saved/groups/placements", body: ["saves": ids, "group": group ?? NSNull()])
+    }
+
+    func undoSavedGroups(op: String?) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/undo", body: op.map { ["op": $0] } ?? [:])
+    }
+}
+
+extension APIClient: SavedGroupOfAPI {
+    private struct GroupOf: Decodable { let group: String? }
+
+    func fetchGroup(of id: String) async throws -> String? {
+        let answer: GroupOf = try await get("/saved/groups/of/\(pathSafe(id))")
+        return answer.group
+    }
+}

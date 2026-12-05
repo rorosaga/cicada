@@ -32,16 +32,26 @@ struct SavedViewsPage: View {
 
     @Environment(SavedItemsModel.self) private var saved
     @Environment(SavedMapModel.self) private var map
+    @Environment(SavedGroupsModel.self) private var groups
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(AppRouter.self) private var router: AppRouter?
     @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    /// G260 S5: areas by source or by his groups, remembered per viewer.
+    @AppStorage(SavedAreasMode.storageKey) private var areasMode: SavedAreasMode = .sources
     @State private var rings: [String] = []
     @State private var zoom: SavedMapZoom.Request?
     @State private var canvasTick = 0
 
     private var filter: SavedFilter { saved.filter }
     private var answer: SavedMapAnswer? { map.shown(for: filter) }
-    private var areas: [SavedAreas.Area] { answer.map(SavedAreas.bySource) ?? [] }
+    private var areas: [SavedAreas.Area] {
+        guard let answer else { return [] }
+        return areasMode == .groups ? SavedAreas.byGroup(answer, groups: groups.groups) : SavedAreas.bySource(answer)
+    }
+
+    /// What a read rides: the filter, and his groups' revision (a move or a rename reads again; the ETag says whether
+    /// anything changed).
+    private struct ReadKey: Hashable { let filter: SavedFilter; let revision: Int }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -50,8 +60,15 @@ struct SavedViewsPage: View {
                 .padding(.horizontal, CicadaTheme.spacingGutter)
                 .padding(.bottom, CicadaTheme.spacingMD)
             HStack(spacing: 0) {
+                SavedGroupsColumn(counts: answer?.groups ?? [], all: answer.map { $0.groups.reduce(0) { $0 + $1.count } },
+                                  selection: Binding(get: { saved.filter.group }, set: { picked in
+                                      saved.filter.group = picked
+                                      saved.selected = nil
+                                  }))
+                    .frame(width: CicadaTheme.scaled(SavedLayout.groupsWidth))
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .columnEdge()
                 if let id = saved.selected {
                     SavedSaveColumn(id: id, onClose: close, onEscape: escape)
                         .frame(width: CicadaTheme.scaled(SavedLayout.cardWidth))
@@ -61,7 +78,7 @@ struct SavedViewsPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task(id: isVisible ? filter : nil) {
+        .task(id: isVisible ? ReadKey(filter: filter, revision: groups.revision) : nil) {
             guard isVisible else { return }
             if !filter.words.isEmpty {
                 try? await Task.sleep(for: SourceSearch.debounce)
@@ -93,6 +110,7 @@ struct SavedViewsPage: View {
                           // Only while shown: a hidden copy would be a second switch to VoiceOver.
                           lead: isVisible ? AnyView(GraphPageSwitch(selectedTab: $selectedTab)) : nil) {
             HStack(spacing: CicadaTheme.spacingSM) {
+                SavedAreasMenu(mode: $areasMode)
                 SavedOrderMenu(model: saved)
                 if view == .map { zoomControls }
                 CicadaSearchField(text: query, prompt: Copy.GraphViews.findPrompt, findEnabled: isVisible)
@@ -159,7 +177,14 @@ struct SavedViewsPage: View {
                     .accessibilityHidden(view != .map)
                 if view == .grid {
                     SavedSourcesGrid(areas: areas, filter: filter, selected: saved.selected, pick: pick,
-                                     seeAll: { source in Instant.run { saved.filter = saved.filter.choosing(source: source) } })
+                                     whole: areasMode == .groups ? filter.group != nil : filter.source != nil,
+                                     seeAll: { id in
+                                         Instant.run {
+                                             if areasMode == .groups { saved.filter.group = id } else {
+                                                 saved.filter = saved.filter.choosing(source: id)
+                                             }
+                                         }
+                                     })
                 }
             }
         }
@@ -171,9 +196,10 @@ struct SavedViewsPage: View {
                            selected: saved.selected, rings: rings, isActive: isVisible && view == .map, zoom: zoom,
                            onSelect: { id in pick(id) }, onBackground: { close() }, onEscape: { escape() },
                            onReady: { canvasTick &+= 1 })
-            Text(saved.selected == nil
-                 ? Copy.GraphViews.mapFoot(saves: areas.reduce(0) { $0 + $1.rows.count }, sources: areas.count)
-                 : Copy.GraphViews.tapHint)
+            Text(saved.selected != nil ? Copy.GraphViews.tapHint
+                 : areasMode == .groups
+                 ? Copy.SavedGroups.mapFoot(saves: areas.reduce(0) { $0 + $1.rows.count }, groups: areas.count)
+                 : Copy.GraphViews.mapFoot(saves: areas.reduce(0) { $0 + $1.rows.count }, sources: areas.count))
                 .font(CicadaTheme.metaFont)
                 .monospacedDigit()
                 .foregroundStyle(CicadaTheme.textTertiary)
@@ -185,7 +211,10 @@ struct SavedViewsPage: View {
     }
 
     /// A new source or find fits the whole map again; a new answer for the same filter keeps the camera.
-    private var scopeKey: String { "\(filter.source ?? "")|\(filter.stream ?? "")|\(filter.folder ?? "")|\(filter.words)" }
+    private var scopeKey: String {
+        "\(areasMode.rawValue)|\(filter.source ?? "")|\(filter.stream ?? "")|\(filter.folder ?? "")|\(filter.group ?? "")"
+            + "|\(filter.words)"
+    }
 
     private func pick(_ id: String) {
         Instant.run { saved.selected = saved.selected == id ? nil : id }
@@ -218,6 +247,8 @@ struct SavedSaveColumn: View {
             }
             .padding(.horizontal, CicadaTheme.scaled(28))
             .padding(.top, CicadaTheme.spacingSM)
+            SavedGroupRow(entityId: id)   // G260 S5: the save's group, his to change
+                .padding(.horizontal, CicadaTheme.scaled(28))
             ProjectEntityColumn(entityId: id, openProject: { _ in }, onClose: onClose, onEscape: onEscape)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -232,6 +263,8 @@ struct SavedSourcesGrid: View {
     let filter: SavedFilter
     let selected: String?
     let pick: (String) -> Void
+    /// Every save of each area (one source, or one group, is chosen), not one row and "See all ›".
+    var whole: Bool? = nil
     let seeAll: (String) -> Void
 
     /// The most a section shows before "See all ›": one full row, never a tile left alone on a second.
@@ -268,7 +301,7 @@ struct SavedSourcesGrid: View {
     }
 
     private func section(_ area: SavedAreas.Area) -> some View {
-        let whole = filter.source != nil
+        let whole = self.whole ?? (filter.source != nil)
         let rows = whole ? area.rows : Array(area.rows.prefix(across))
         return VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
@@ -295,6 +328,9 @@ struct SavedSourcesGrid: View {
                 ForEach(rows) { row in
                     SavedMapTile(row: row, mark: area.mark, line: SavedMapTile.line(row, source: nil),
                                  selected: selected == row.id) { pick(row.id) }
+                        .contextMenu {
+                            Menu(Copy.SavedGroups.moveTo) { SavedMoveItems(saves: [row.id], current: row.group) }
+                        }
                 }
             }
         }

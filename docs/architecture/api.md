@@ -845,6 +845,18 @@ ETag, not a Store domain, never cached, nothing fetched. Only an http(s) link wi
 A note's place is Notes' own `x-coredata://` id from the notes index or the episode's header, never a body. A locked note
 is never listed, so it never answers, and the route is not on the remote connector.
 
+**His groups of saves (G260 S5, shape `saved-items-2`).** `/saved/items` and `/saved/map` take `group` (a group id,
+`other`, or `none` for the saves not in a group yet; an unknown one answers 404), put `group` on each row that sits in
+one, and answer `groups`: his live groups in the order he made them, then Other and none, each with its count under
+the filter before the group and the find. Their ETags ride `saved_groups.stamp`. `GET /saved/groups` lists his groups
+(id, name, named_by, technique, description) and `undo` (op, action, label, or null); `GET /saved/groups/of/{save}`
+answers one save's `group` and `by`. Writes (each inside write admission, 409 while Sleep holds the pages or on a
+clash, `detail.existing` naming the group that holds a name): `POST /saved/groups` `{name, description?,
+technique?}`, `PATCH /saved/groups/{id}` `{name}`, `POST /saved/groups/{id}/merge` `{into}`, `POST
+/saved/groups/{id}/split` `{name, saves}`, `DELETE /saved/groups/{id}`, `PUT /saved/groups/placements` `{saves,
+group}` (null takes them out), `POST /saved/groups/undo` `{op?}`. Each answers `op`, `action` and the new `undo`. The
+store is `storage.md`'s *His groups of saves*.
+
 **Where a source's items live (2026-11-04, shape `g161-16`).** `GET /sources/channels/{id}/collections` answers `{channel,
 accounts: [{name, provider, count, collections: [{id, name, count, latest}]}]}` for `notes`, `calendar-local` and
 `reminders-local`, and no accounts for any other channel the bank knows; an unknown channel is a 404. `notes` adds

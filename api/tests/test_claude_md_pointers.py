@@ -19,7 +19,8 @@ BASES = ("", "docs", "docs/architecture", "docs/goals", "docs/design", "api/test
 FILE_RE = re.compile(r"`([A-Za-z0-9_./~-]+\.(?:py|md|sh|swift|json|jsonl|yml|yaml|txt|toml))`")
 NAME_RE = re.compile(r"`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`")
 # Files a person's bank or home holds, never a path in this tree.
-NOT_IN_TREE = {"_state.md", "_bank.yaml", "~/.claude.json", "~/.cicada/secrets.env"}
+NOT_IN_TREE = {"_state.md", "_bank.yaml", "~/.claude.json", "~/.cicada/secrets.env",
+               "groups/groups.yaml", "groups/placements.jsonl"}
 
 
 def _code_words() -> set[str]:

@@ -17,10 +17,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from api.services import channel_items, id_utils, media_preview, source_overview, source_streams, text_fold
+from api.services import (channel_items, id_utils, media_preview, saved_groups, source_overview, source_streams,
+                          text_fold)
 
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
-SHAPE = "saved-items-1"
+SHAPE = "saved-items-2"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
 #: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
 #: like), then the rest newest first.
 ORDERS = ("newest", "oldest", "look")
@@ -42,10 +43,12 @@ class SavedFilter:
     folder: str | None = None
     order: str = "newest"
     q: str | None = None
+    #: G260 S5: one of his groups (`saved_groups`), ``other``, or ``none`` (the saves not in a group yet).
+    group: str | None = None
 
     def key(self) -> str:
         """One stable line for the ETag (the find rides it, never a log)."""
-        return "|".join(str(v or "") for v in (self.source, self.stream, self.folder, self.order, self.q))
+        return "|".join(str(v or "") for v in (self.source, self.stream, self.folder, self.order, self.q, self.group))
 
 
 def _saved_specs() -> list[source_overview.SourceSpec]:
@@ -179,12 +182,38 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
             raise UnknownFilter(flt.stream)   # a stream is always one source's
         tagged = list(union.values())
 
+    placed = saved_groups.placements(memory_path)
+    groups = _group_facets(memory_path, [row["id"] for _, row in tagged], placed)
+    if flt.group:
+        if flt.group not in {g["id"] for g in groups} | {saved_groups.OTHER, saved_groups.NONE}:
+            raise UnknownFilter(flt.group)
+        tagged = [(sid, row) for sid, row in tagged if _group_key(placed, row["id"]) == flt.group]
+
     kept = [row for _, row in tagged]
     latest = channel_items.latest(kept)
     kept = channel_items.search_rows(memory_path, kept, flt.q)
     kept = _sort(memory_path, kept, flt.order)
     return {"sources": sources, "all": len(union), "streams": streams, "folders": folders, "within": len(tagged),
-            "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}}
+            "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}, "groups": groups,
+            "placed": placed}
+
+
+def _group_key(placed: dict[str, dict], save_id: str) -> str:
+    return (placed.get(save_id) or {}).get("group") or saved_groups.NONE
+
+
+def _group_facets(memory_path: Path, ids: list[str], placed: dict[str, dict]) -> list[dict]:
+    """G260 S5 — his groups with how many of the filter's saves (before the group and the find) each holds, in the
+    order he made them; then Other and the saves not in a group yet, always listed (each with its count)."""
+    counts: dict[str, int] = {}
+    for sid in ids:
+        key = _group_key(placed, sid)
+        counts[key] = counts.get(key, 0) + 1
+    out = [{"id": g.id, "name": g.name, "technique": g.technique, "count": counts.get(g.id, 0)}
+           for g in saved_groups.live_groups(memory_path)]
+    for gid, name in ((saved_groups.OTHER, "Other"), (saved_groups.NONE, None)):
+        out.append({"id": gid, "name": name, "technique": None, "count": counts.get(gid, 0)})
+    return out
 
 
 def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = LIMIT_DEFAULT) -> dict:
@@ -204,13 +233,15 @@ def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = L
     items = []
     for row in channel_items.serve_rows(memory_path, shown):
         row["source"] = sel["source_of"].get(row["id"])
+        if group := (sel["placed"].get(row["id"]) or {}).get("group"):
+            row["group"] = group
         # The save's picture as Cicada stores it (`GET /entities/{id}/preview`), when it has one; never a provider URL.
         if row.get("kind") == "media" and (path := media_preview.served_path(memory_path, row["id"], pages.get(row["id"]) or {})):
             row["preview"] = path
         items.append(row)
     return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "streams": sel["streams"],
-            "folders": sel["folders"], "total": len(kept), "within": sel["within"], "latest": sel["latest"],
-            "offset": offset, "limit": limit, "items": items}
+            "folders": sel["folders"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
+            "latest": sel["latest"], "offset": offset, "limit": limit, "items": items}
 
 
 #: The most saves one Map answer carries; past it the canvas says how many more the find would narrow.
@@ -229,6 +260,8 @@ def map_rows(memory_path: Path, flt: SavedFilter) -> dict:
     items = []
     for row in kept[:MAP_MAX]:
         item = {"id": row["id"], "title": row.get("title") or "", "source": sel["source_of"].get(row["id"])}
+        if group := (sel["placed"].get(row["id"]) or {}).get("group"):
+            item["group"] = group
         if day := row.get("day"):
             item["day"] = str(day)[:10]
         if row.get("kind") == "media":
@@ -238,5 +271,5 @@ def map_rows(memory_path: Path, flt: SavedFilter) -> dict:
             elif media_preview.youtube_video_id(str(row.get("_url") or "")):
                 item["picture"] = f"/sources/saved/{row['id']}/still"   # a saved video's still, as the grid draws it
         items.append(item)
-    return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "total": len(kept),
-            "within": sel["within"], "latest": sel["latest"], "items": items}
+    return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "groups": sel["groups"],
+            "total": len(kept), "within": sel["within"], "latest": sel["latest"], "items": items}
