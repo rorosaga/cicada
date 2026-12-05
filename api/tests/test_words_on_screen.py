@@ -17,6 +17,7 @@ from drain_harness import settings
 from api.services import (bank_index, history_index, markdown_parser, media_ingestor, mcp_tools, recall_text,
                           saved_lookup, saved_words, search_index, source_overview, source_streams)
 from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
+from api.tests._app_source import app_source
 
 #: The words that name Cicada's parts, never the person's or an agent's.
 INTERNAL = ("lookup", "indexed", "index-only", "index only", "lean ", "its turn", "findable")
@@ -360,7 +361,7 @@ def test_what_a_watched_day_and_a_citation_count_say_is_plain():
 def test_the_traces_page_says_kept_to_search_never_to_look_up():
     import pathlib
 
-    swift = pathlib.Path(__file__).resolve().parents[2] / "app/CicadaApp/Sources/CicadaApp/Theme/Copy+Traces.swift"
+    swift = app_source("Theme/Copy+Traces.swift")
     text = swift.read_text().lower()
     for word in ("to look up", "lookup", "indexed", "index-only"):
         assert word not in text, word

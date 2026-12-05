@@ -19,6 +19,7 @@ from _synthetic_bank import _bank
 from api import config, main
 from api.services import (bank_index, demo_guard, markdown_parser, media_ingestor, saved_exports, sync_state,
                           watch_history)
+from api.tests._app_source import app_source
 
 ROOT = Path(__file__).resolve().parents[2]
 VID_A, VID_B, VID_C = "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"
@@ -373,7 +374,7 @@ def test_the_chrome_route_refuses_what_it_cannot_trust(client, monkeypatch):
 
 # --- the app's query, on a synthetic Chrome History database -------------------------------------------------------
 
-READER = ROOT / "app/CicadaApp/Sources/CicadaApp/Services/WatchHistory/ChromeWatchHistoryReader.swift"
+READER = app_source("Services/WatchHistory/ChromeWatchHistoryReader.swift")
 
 
 def _app_sql() -> str:

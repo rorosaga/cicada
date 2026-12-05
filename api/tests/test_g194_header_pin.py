@@ -6,8 +6,9 @@ import re
 from pathlib import Path
 
 from api.services import source_dates
+from api.tests._app_source import app_source
 
-SWIFT = Path(__file__).resolve().parents[2] / "app" / "CicadaApp" / "Sources" / "CicadaApp" / "Models" / "EntityPresentation.swift"
+SWIFT = app_source("Models/EntityPresentation.swift")
 
 
 def test_the_app_header_and_the_prompts_share_the_old_material_threshold():

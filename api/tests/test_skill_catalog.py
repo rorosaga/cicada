@@ -11,11 +11,12 @@ import pytest
 
 from _stdio_server import stdio_server
 from api.services import skill_catalog
+from api.tests._app_source import app_source
 
 CATALOG = skill_catalog.load()
 SKILLS = CATALOG["skills"]
 BY_ID = {s["id"]: s for s in SKILLS}
-LOGOS = Path(__file__).resolve().parents[2] / "app/CicadaApp/Sources/CicadaApp/Resources/logos"
+LOGOS = app_source("Resources/logos")
 
 
 def test_the_brief_s_list_is_the_catalog():
