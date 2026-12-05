@@ -490,7 +490,14 @@ def test_no_go_logs_and_builds_nothing(rig):
     (rig.bin / "go").unlink()
     rig.push_change("tailnet/main.go")
     rig.sleep_status()
-    out = rig.run(PATH=f"{rig.bin}:/usr/bin:/bin:/usr/sbin:/sbin", CICADA_AUTOUPDATE_GO_DIRS=str(rig.tmp / "nowhere"))
+    # The system dirs, minus any real Go: Linux runners ship one in /usr/bin, and it must not count here.
+    sysbin = rig.tmp / "sysbin"
+    sysbin.mkdir()
+    for d in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+        for entry in os.scandir(d) if os.path.isdir(d) else ():
+            if entry.name not in ("go", "gofmt") and not (sysbin / entry.name).exists():
+                (sysbin / entry.name).symlink_to(entry.path)
+    out = rig.run(PATH=f"{rig.bin}:{sysbin}", CICADA_AUTOUPDATE_GO_DIRS=str(rig.tmp / "nowhere"))
     assert out.returncode == 0
     assert "Go is not installed" in rig.log()
     assert not _node(rig).exists()
