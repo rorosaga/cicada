@@ -711,3 +711,141 @@ extension CicadaMotion {
     /// The last stretch once the rows on the way are measured (a lazy stack's end moves as they are).
     static let jumpToLatestSettleDuration: TimeInterval = 0.12
 }
+
+// MARK: - Page loads (DR-84; ui-research §4 PR 1, owner ruling 2026-12-05 01:28 (4): "modern animations", Rex the feel)
+// One vocabulary for a page arriving, applied where pages are switched (the rail's container, the Settings detail, the
+// Graph's entity column), never per view. The phone's `src/constants/motion.ts` (cicada-app #28) spells the same
+// numbers under the same names: 180 ms and 6 pt for `pageIn`, 40 ms apart and at most 8 rows for `rowIn`.
+extension CicadaMotion {
+    /// A page's content as it first draws: there on its first frame, settling from 6 pt below and fading in, no delay.
+    static let pageInDuration: TimeInterval = 0.18
+    static let pageInDistance: CGFloat = 6
+    /// The loading skeleton's slow breath: one half of the pulse, and how far the bars dim. A loop while a first fetch
+    /// is out, not a transition, so it sits outside the 300 ms UI ceiling like the ambient periods do.
+    static let loadingBreathPeriod: TimeInterval = 1.1
+    static let loadingDim: Double = 0.55
+    /// How long a list's stagger stays open after its first row draws: the last staggered row's wait plus its settle
+    /// (8 × 40 ms + 180 ms = 500 ms). A row that draws later, on a refresh or a scroll, is simply there (DR-67).
+    static var rowInWindow: TimeInterval { revealStagger * Double(revealMaxRows) + pageInDuration }
+
+    /// A page arriving by the pointer. nil under Reduce Motion: the page is simply there. A key never asks for it: its
+    /// `Instant.run` transaction carries no animation, so the same transition lands in one frame (DR-60).
+    static func pageIn(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : CicadaCurve.out(pageInDuration)
+    }
+    /// Row `index` of a list's first appearance: `pageIn`'s settle, 40 ms after the row above it. Past `revealMaxRows`
+    /// a row waits no longer than the eighth, capped and never dropped.
+    static func rowIn(index: Int, reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil
+            : CicadaCurve.out(pageInDuration).delay(revealStagger * Double(min(max(index, 0), revealMaxRows)))
+    }
+    /// One half of the skeleton's breath. nil under Reduce Motion: the bars hold still.
+    static func loading(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : CicadaCurve.inOut(loadingBreathPeriod)
+    }
+}
+
+/// DR-84: a page arriving. It is drawn on its first frame at no opacity and 6 pt low, and settles in the transaction
+/// that inserted it; it leaves by a fade, so two pages cross rather than leave a blank frame between them. Movement is
+/// gated, not only its animation (DR-66): under Reduce Motion the pose has no offset.
+struct PageInTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(PageInPose(phase: phase))
+    }
+}
+
+/// The pose `PageInTransition` puts a page in, pure so a test can read it.
+struct PageInPose: ViewModifier {
+    let phase: TransitionPhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func opacity(_ phase: TransitionPhase) -> Double { phase.isIdentity ? 1 : 0 }
+    static func offset(_ phase: TransitionPhase, reduceMotion: Bool) -> CGFloat {
+        phase == .willAppear && !reduceMotion ? CicadaMotion.pageInDistance : 0
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(Self.opacity(phase))
+            .offset(y: CicadaTheme.scaled(Self.offset(phase, reduceMotion: reduceMotion)))
+    }
+}
+
+extension Transition where Self == PageInTransition {
+    /// DR-84: a page's content arriving (`PageInTransition`).
+    static var pageIn: PageInTransition { PageInTransition() }
+}
+
+extension View {
+    /// DR-84: this view is a page root, one per value of `id`. A new value is a new page that arrives through
+    /// `pageIn` in the caller's transaction: a pointer path wraps its change in
+    /// `withAnimation(CicadaMotion.pageIn(reduceMotion:))`, a key path in `Instant.run` (DR-60). The parent must let
+    /// two pages overlap while they cross (a `ZStack`). `PageRootLintTests` holds every page container to it.
+    func pageRoot<ID: Hashable>(_ id: ID) -> some View {
+        self.id(id).transition(.pageIn)
+    }
+
+    /// DR-84 / DR-67: row `index` of the list named `list` staggers in the first time that list draws rows in this run
+    /// of the app, and never again: not on a sync refresh, a return to the page or a scroll (`RowInLedger`).
+    func rowIn(_ index: Int, of list: String) -> some View { modifier(RowIn(index: index, list: list)) }
+
+    /// DR-84 / DR-43: a loading skeleton's bars breathe together while a first fetch is out (`PhaseAnimator`): one
+    /// slow dim and back, never a shimmer sweeping across them. Still under Reduce Motion.
+    func cicadaLoading() -> some View { modifier(LoadingBreath()) }
+}
+
+/// When each list first drew rows in this run of the app. A list staggers only inside `CicadaMotion.rowInWindow` of
+/// that moment (DR-67: a stagger is for a rare first appearance).
+@MainActor
+enum RowInLedger {
+    private static var opened: [String: Date] = [:]
+
+    /// Whether a row of `list` drawing at `now` still staggers; the first call for a list opens its window.
+    static func staggers(_ list: String, now: Date = Date()) -> Bool {
+        let start = opened[list] ?? now
+        if opened[list] == nil { opened[list] = start }
+        return now.timeIntervalSince(start) < CicadaMotion.rowInWindow
+    }
+
+    /// Tests only: forget every list.
+    static func reset() { opened = [:] }
+}
+
+struct RowIn: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Seeded once, when the row is first made: false only inside its list's first-appearance window.
+    @State private var settled: Bool
+
+    init(index: Int, list: String) {
+        self.index = index
+        _settled = State(initialValue: !RowInLedger.staggers(list))
+    }
+
+    func body(content: Content) -> some View {
+        let waiting = !settled && !reduceMotion
+        content
+            .opacity(waiting ? 0 : 1)
+            .offset(y: waiting ? CicadaTheme.scaled(CicadaMotion.pageInDistance) : 0)
+            .onAppear {
+                guard !settled else { return }
+                withAnimation(CicadaMotion.rowIn(index: index, reduceMotion: reduceMotion)) { settled = true }
+            }
+    }
+}
+
+struct LoadingBreath: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.phaseAnimator([false, true]) { view, dim in
+                view.opacity(dim ? CicadaMotion.loadingDim : 1)
+            } animation: { _ in
+                CicadaMotion.loading(reduceMotion: false)
+            }
+        }
+    }
+}

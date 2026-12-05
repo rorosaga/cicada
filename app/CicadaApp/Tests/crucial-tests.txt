@@ -45,6 +45,8 @@ StoreTests/testStaleBankResponseIsDiscarded
 ## Design direction D: SF only, durations in CicadaMotion, glass only in the chrome, depth is a ring
 FontLiteralLintTests/testNoCustomFontOutsideTheTheme
 MotionLiteralLintTests
+PageRootLintTests
+PageMotionTests
 LiquidGlassLintTests/testGlassAPIsLiveInOneFile
 ElevationLintTests/testShadowsLiveInTheTheme
 OnboardingPagesTests/testTheKeyboardNeverAnimatesAndThePointerRidesTheDrawer

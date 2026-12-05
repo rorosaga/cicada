@@ -105,7 +105,8 @@ extension View {
     }
 }
 
-/// DR-43 — a first fetch says so in words over a still skeleton (no shimmer), as the Inbox's does.
+/// DR-43 — a first fetch says so in words over a skeleton, as the Inbox's does. DR-84: the bars breathe together
+/// (`cicadaLoading`), never a shimmer, and hold still under Reduce Motion; the sentence never dims.
 struct ListSkeleton: View {
     let message: String
     /// A list inside a detail column (a source's conversations or what came in) draws fewer bars (round 2, 2026-10-20).
@@ -117,11 +118,14 @@ struct ListSkeleton: View {
             Text(message)
                 .font(CicadaTheme.detailBodyFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
-            ForEach(Array(Self.bars.prefix(max(rows, 1)).enumerated()), id: \.offset) { _, fraction in
-                CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
-                    .fill(CicadaTheme.bgSelected)
-                    .frame(width: CicadaTheme.scaled(520 * fraction), height: CicadaTheme.scaled(12))
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(24)) {
+                ForEach(Array(Self.bars.prefix(max(rows, 1)).enumerated()), id: \.offset) { _, fraction in
+                    CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+                        .fill(CicadaTheme.bgSelected)
+                        .frame(width: CicadaTheme.scaled(520 * fraction), height: CicadaTheme.scaled(12))
+                }
             }
+            .cicadaLoading()
         }
         .padding(.horizontal, CicadaTheme.scaled(10))
         .accessibilityElement(children: .ignore)

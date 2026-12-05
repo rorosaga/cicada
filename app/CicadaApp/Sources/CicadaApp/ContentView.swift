@@ -190,7 +190,7 @@ struct ContentView: View {
                 router.pendingTabByKey = false
                 Instant.run { selectedTab = newTab }
             } else {
-                withAnimation(CicadaMotion.standard(reduceMotion: reduceMotion)) { selectedTab = newTab }
+                withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) { selectedTab = newTab }
             }
             router.pendingTab = nil
         }
@@ -653,8 +653,9 @@ struct ContentView: View {
                 .allowsHitTesting(selectedTab == .graph)
                 .accessibilityHidden(selectedTab != .graph)
             if selectedTab != .graph {
-                otherTabContent
-                    .transition(.opacity)   // ROR snappy: the rail's click fades pages (`pageFade`); a key is `Instant`
+                // DR-84: every page but the graph is a page root here, once: a pointer's switch settles it in
+                // (`pageIn`), a key's lands in one frame (DR-60).
+                otherTabContent.pageRoot(selectedTab)
             }
         }
     }

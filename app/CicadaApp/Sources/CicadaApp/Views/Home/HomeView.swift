@@ -122,6 +122,7 @@ struct HomeView: View {
                                               joinsToday: id == .lastRead && index > 0 && arrangement.order[index - 1] == .today,
                                               takesLastRead: id == .today && index + 1 < arrangement.order.count
                                                   && arrangement.order[index + 1] == .lastRead)
+                                            .rowIn(index, of: "home.blocks")   // DR-84 / DR-67: once per launch
                                     }
                                 }
                                 .onChange(of: HiddenPostsStrip.hidden(in: store), initial: true) { _, now in
