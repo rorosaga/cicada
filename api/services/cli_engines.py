@@ -228,7 +228,7 @@ def metered_refusal(spec: EngineSpec, model: str) -> str | None:
     if spec is OPENCODE and model and not opencode_is_plan_model(model):
         return (f"OpenCode would run {model} on an API key or paid credit, not a subscription, Sleep runs OpenCode "
                 f"only on GitHub Copilot or OpenCode Go. Choose one of those models, or choose an API key as "
-                f"Sleep's engine in Settings → Intelligence. Nothing was read.")
+                f"Sleep's engine in Settings → Sleep. Nothing was read.")
     if spec is GROK and model and not grok_is_builtin(model):
         return (f"{model} isn't one of xAI's own Grok models, so Grok would run it through a key or another "
                 f"provider set in its own settings, not your subscription, Sleep runs Grok only on its grok-… "
@@ -598,7 +598,7 @@ def complete(spec: EngineSpec, *, messages: list[dict], model: str, stage: str |
         if not model:
             exc = engine_errors.EngineUnavailable(
                 f"{spec.name} lists no model Sleep may read with on your plan; choose one in Settings → "
-                f"Intelligence. Nothing was read.")
+                f"Sleep. Nothing was read.")
             exc.spawned = False
             raise exc
     refused = metered_refusal(spec, model)

@@ -96,9 +96,9 @@ final class AppRouterTests: XCTestCase {
 
     func testTwoOpensOfOneSectionAreTwoRequests() {
         let router = AppRouter()
-        router.openSettings(.intelligence)
+        router.openSettings(.sleep)
         let first = router.pendingSettings
-        router.openSettings(.intelligence)
+        router.openSettings(.sleep)
         XCTAssertNotEqual(first, router.pendingSettings, "the nonce makes a second link re-land")
     }
 

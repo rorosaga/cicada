@@ -546,7 +546,7 @@ struct SleepView: View {
                          vm: sleepVM,
                          // GitHub connects on its own source's page; keys on Settings' Plans & keys.
                          openGitHub: { appRouter.routeToSourceDetail("github") },
-                         openKeysSettings: { _ = appRouter.openSettings(.intelligence, row: .plansAndKeys) })
+                         openKeysSettings: { _ = appRouter.openSettings(.sleep, row: .plansAndKeys) })
             .padding(.horizontal, gutter)
             .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
             .sheet(isPresented: $pairingDevice) {

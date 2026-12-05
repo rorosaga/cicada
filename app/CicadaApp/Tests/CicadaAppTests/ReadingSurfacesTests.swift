@@ -295,10 +295,10 @@ final class ReadingSurfacesTests: XCTestCase {
         XCTAssertEqual(SettingsIndex.retiredRows[.agentsReading], .readingInBrowser)
     }
 
-    /// The surviving raw values never moved (D6 kept general, you, sleep, devices and privacy; `intelligence` is new);
-    /// every retired one opens its home (`SettingsSection.retired`).
+    /// The surviving raw values never moved (D6 kept general, you, sleep, devices and privacy; `storage` came later);
+    /// every retired one, `intelligence` included (folded into Sleep 2026-12-05), opens its home (`SettingsSection.retired`).
     func testSettingsSectionRawValuesDidNotMove() {
-        let raw = ["general", "you", "intelligence", "sleep", "devices", "privacy"]
+        let raw = ["general", "you", "sleep", "devices", "privacy", "storage"]
         XCTAssertEqual(SettingsSection.allCases.map(\.rawValue), raw)
         for value in raw { XCTAssertEqual(SettingsSection.restored(from: value).rawValue, value) }
         for value in ["memory", "remote", "plansAndKeys", "engines", "searchFiles"] {

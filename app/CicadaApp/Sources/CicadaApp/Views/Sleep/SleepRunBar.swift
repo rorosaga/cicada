@@ -68,7 +68,7 @@ enum EngineLabelHelp {
     }
 }
 
-/// The engine, plain: its mark and name, opening Settings → Intelligence (as the label always did).
+/// The engine, plain: its mark and name, opening Settings → Sleep (as the label always did).
 struct RunBarEngine: View {
     @Environment(SleepEngineViewModel.self) private var engineVM
     @Environment(SleepViewModel.self) private var sleepVM
@@ -86,7 +86,7 @@ struct RunBarEngine: View {
                               size: .compact,
                               help: EngineLabelHelp.text(runKeepsEngine: sleepVM.isRunning && response.runKeepsEngine),
                               quiet: true) {
-                    router.openSettings(.intelligence, row: .engineChoice)
+                    router.openSettings(.sleep, row: .engineChoice)
                 }
                 .accessibilityLabel(Copy.EngineMenu.buttonAccessibility(full))
             }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// G217 (owner 2026-10-22: "all logos the same size and style"): the one tile a third-party mark sits in wherever a
-/// connection is listed — Settings → Intelligence, the Agents page, Devices, You's profiles, and (UI-B) Sources.
+/// connection is listed — Settings → Sleep, the Agents page, Devices, You's profiles, and (UI-B) Sources.
 ///
 /// One size per density, never a per-call number: `.regular` is a 26 pt mark in a 36 pt tile, `.dense` an 18 pt mark
 /// in a 24 pt tile for long lists, and `.roomy` (ROR-118 round 3, onboarding's rows alone) a 36 pt mark in a 48 pt tile. The tile is the neutral elevated surface with the resting 1 pt ring (DR-9, never a
@@ -87,7 +87,7 @@ struct LogoTile: View {
 
 /// The marks in the shared set (`app/assets/logo-set/manifest.json`, G217) that no origin, channel or agent pill
 /// claims yet: the provider table's umbrellas (`GET /providers` names them by slug, drawn by the Agents page and
-/// Settings → Intelligence) and the source marks the Sources page (UI-B) and You's profiles draw. `LogoAssetTests`
+/// Settings → Sleep) and the source marks the Sources page (UI-B) and You's profiles draw. `LogoAssetTests`
 /// reads this list so an orphaned file still fails.
 enum LogoSet {
     static let umbrellaMarks: [String] = [

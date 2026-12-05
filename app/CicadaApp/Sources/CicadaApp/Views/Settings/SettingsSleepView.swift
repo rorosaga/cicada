@@ -18,10 +18,9 @@ import SwiftUI
 /// picker's date (R-O10), and a schedule write refreshes `.status` so it
 /// follows at once.
 ///
-/// The engine moved to Settings → Intelligence (G139, A3); this page shows it
-/// read-only — both ruling-4 previews, each wearing its engine's mark through
-/// `EngineChooser.previewRow` (a named service shows its real mark), and a
-/// pointer to where it changes.
+/// Owner 2026-12-05 (option A): the Intelligence page folded in. Top to bottom: *Reads with* (the engine in use and
+/// its model), *When* (Runs, and the scheduled-plan switch ruling 4c words), *Plans*, *Your agent tools*, *API (pay per
+/// use)*, then the scenery. The parts are `IntelligenceView(part:)`'s.
 struct SettingsSleepView: View {
     @Environment(SleepViewModel.self) private var sleepVM
     @Environment(Store.self) private var store
@@ -44,11 +43,9 @@ struct SettingsSleepView: View {
 
     var body: some View {
         SettingsPage(section: .sleep) {
-            // D6 (owner brief, 2026-10-22): the study room's preview at the top, the hours below. The engine and the
-            // scheduled-plan switch moved to Intelligence (ruling 4c's words unchanged there).
-            ScenerySettings(mood: mood, lampLit: sleepVM.schedule.enabled, part: .preview)
-            // DR-38: the card's one row is already titled Runs, so the card carries no header repeating it.
-            SettingsGroupCard {
+            IntelligenceView(part: .readsWith)
+            // DR-38: the card's header says When, so its first row is Runs.
+            SettingsGroupCard(header: Copy.Intelligence.when) {
                 // The four pills sit in the row's below slot, not beside the
                 // detail: next to a multi-word sentence ("Starts about 10
                 // minutes after…") they truncated or squeezed the title
@@ -81,6 +78,8 @@ struct SettingsSleepView: View {
                             .font(CicadaTheme.bodyFont)
                     }
                 }
+                SettingsDivider()
+                IntelligenceView(part: .scheduledRows)
                 // Owner decision 2 (2026-10-16): a schedule with no engine it may use says so here, plan first.
                 if mode != "manual",
                    let warning = Copy.ServerPlan.warningLine(sleepVM.schedule.warning, code: sleepVM.schedule.warningCode) {
@@ -91,7 +90,11 @@ struct SettingsSleepView: View {
                         .accessibilityIdentifier("sleep.scheduleWarning")
                 }
             }
-            // D6: where the scenery comes from follows the hours; the preview leads the page (above).
+            IntelligenceView(part: .plans)
+            IntelligenceView(part: .ownTools)
+            IntelligenceView(part: .api)
+            // The study room closes the page (option A): its preview, then where its scenery comes from.
+            ScenerySettings(mood: mood, lampLit: sleepVM.schedule.enabled, part: .preview)
             ScenerySettings(mood: mood, lampLit: sleepVM.schedule.enabled, part: .source)
             MascotSettings()
         }

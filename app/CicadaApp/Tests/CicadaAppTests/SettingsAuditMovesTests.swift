@@ -36,19 +36,20 @@ final class SettingsAuditMovesTests: XCTestCase {
         XCTAssertEqual(positions, positions.sorted())
     }
 
-    /// D6 (owner brief): the study room's preview leads, the hours follow, then the scenery and the character. The
-    /// engine and the scheduled-plan switch moved to Intelligence.
+    /// Owner 2026-12-05 (option A): Reads with leads, the hours follow (the scheduled-plan switch inside them), then the
+    /// plans, tools and API rows, then the scenery's preview and source and the character.
     func testSleepLeadsWithTheStudyRoomThenTheHours() throws {
         let sleep = try source("Views/Settings/SettingsSleepView.swift")
-        let marks = ["part: .preview)", "SettingsRow(.sleepRuns,", "part: .source)", "MascotSettings()"]
+        let marks = ["part: .readsWith", "SettingsRow(.sleepRuns,", "part: .scheduledRows", "part: .plans", "part: .api",
+                     "part: .preview)", "part: .source)", "MascotSettings()"]
         let positions = try marks.map { try XCTUnwrap(sleep.range(of: $0), $0).lowerBound }
-        XCTAssertEqual(positions, positions.sorted(), "preview · hours · scenery · character")
+        XCTAssertEqual(positions, positions.sorted(), "reads with · hours · plans · api · scenery · character")
         XCTAssertFalse(sleep.contains("SettingsRow(.sleepUsePlan,"))
         XCTAssertFalse(sleep.contains("SettingsRow(.sleepEngine,"))
     }
 
     /// D6: Ask follows the engine; its old row lands on Intelligence's In use.
     func testAskLandsOnIntelligence() {
-        XCTAssertEqual(SettingsIndex.retiredRows[.engineAsk], .settings(.intelligence, .engineChoice))
+        XCTAssertEqual(SettingsIndex.retiredRows[.engineAsk], .settings(.sleep, .engineChoice))
     }
 }

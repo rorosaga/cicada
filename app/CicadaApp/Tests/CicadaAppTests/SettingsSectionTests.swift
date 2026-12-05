@@ -21,7 +21,6 @@ final class SettingsSectionTests: XCTestCase {
     func testEveryTitleComesFromCopy() {
         XCTAssertEqual(SettingsSection.general.title, Copy.general)
         XCTAssertEqual(SettingsSection.sleep.title, Copy.sleepSettings)
-        XCTAssertEqual(SettingsSection.intelligence.title, Copy.Intelligence.title)
         XCTAssertEqual(SettingsSection.you.title, Copy.youSection)
         XCTAssertEqual(SettingsSection.privacy.title, Copy.privacyAndData)
         XCTAssertEqual(SettingsSection.devices.title, Copy.Devices.sidebar)
@@ -33,7 +32,10 @@ final class SettingsSectionTests: XCTestCase {
         XCTAssertEqual(SettingsSection.sleep.rawValue, "sleep")
         XCTAssertEqual(SettingsSection.devices.rawValue, "devices")
         XCTAssertEqual(SettingsSection.privacy.rawValue, "privacy")
-        XCTAssertEqual(SettingsSection.intelligence.rawValue, "intelligence")
+        // Owner 2026-12-05: the Intelligence page folded into Sleep; its raw value is retired, not lost.
+        XCTAssertNil(SettingsSection(rawValue: "intelligence"))
+        XCTAssertEqual(SettingsSection.restored(from: "intelligence"), .sleep)
+        XCTAssertEqual(SettingsSection.restoredLanding(from: "intelligence", legacyAgentsMode: nil).row, .engineChoice)
     }
 
     func testEverySubtitleComesFromCopyAndNoIconImpliesAPrice() {

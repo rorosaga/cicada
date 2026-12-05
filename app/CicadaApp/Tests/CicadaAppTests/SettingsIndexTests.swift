@@ -16,12 +16,14 @@ final class SettingsIndexTests: XCTestCase {
         for entry in SettingsIndex.pageEntries { XCTAssertEqual(entry.anchor, .page(entry.section)) }
     }
 
-    func testRankingFixtures() {
+    func testRankingFixtures() throws {
         XCTAssertEqual(SettingsIndex.search("zoom", in: all).first?.entry.id, .textSize)
         XCTAssertEqual(SettingsIndex.search("phone", in: all).first?.entry.id, .remoteSwitch)
         XCTAssertEqual(SettingsIndex.search("dark", in: all).first?.entry.id, .appearance)
         XCTAssertTrue(SettingsIndex.search("schedule", in: all).contains { $0.entry.id == .sleepRuns })
-        XCTAssertEqual(SettingsIndex.search("intelligence", in: all).first?.entry.id, .page(.intelligence))
+        let old = try XCTUnwrap(SettingsIndex.search("intelligence", in: all).first?.entry)
+        XCTAssertEqual(old.section, .sleep, "the old page name finds Sleep")
+        XCTAssertEqual(SettingsIndex.search("model", in: all).first?.entry.section, .sleep)
         XCTAssertEqual(SettingsIndex.search("tele", in: all).first?.entry.id, .telemetry)
         XCTAssertEqual(SettingsIndex.search("backup", in: all).first?.entry.id, .bankExport)
     }
@@ -43,7 +45,7 @@ final class SettingsIndexTests: XCTestCase {
                                           tier: nil, account: "bob-example@example.com", priceUsdMonth: nil,
                                           priceNote: nil, billing: "usage", engineRole: nil, detail: nil, login: nil)
         let entries = SettingsIndex.dynamicEntries(connections: [connection])
-        XCTAssertTrue(entries.contains { $0.id == .connection("byok-openai") && $0.section == .intelligence })
+        XCTAssertTrue(entries.contains { $0.id == .connection("byok-openai") && $0.section == .sleep })
         let text = entries.map { ([$0.title, $0.detail ?? ""] + $0.keywords).joined(separator: " ") }.joined()
         XCTAssertFalse(text.contains("example.com"), "an account line is not a search keyword")
         XCTAssertFalse(text.contains("/x/repo"), "a command is not a search keyword")
@@ -53,7 +55,7 @@ final class SettingsIndexTests: XCTestCase {
         let hits = SettingsIndex.search("engine", in: all)
         let groups = SettingsIndex.grouped(hits).map(\.section)
         XCTAssertEqual(groups, SettingsSection.allCases.filter { groups.contains($0) }, "results read in sidebar order")
-        XCTAssertEqual(SettingsIndex.counts(hits)[.intelligence], hits.filter { $0.entry.section == .intelligence }.count)
+        XCTAssertEqual(SettingsIndex.counts(hits)[.sleep], hits.filter { $0.entry.section == .sleep }.count)
     }
 
     func testLiveValues() {

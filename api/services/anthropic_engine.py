@@ -93,8 +93,8 @@ def _build_signin_client(http_client=None):
 
 #: Said when the person chose to sign in and this machine holds no sign-in, or holds one that can no longer renew.
 SIGNED_OUT = ("You chose to sign in for the API, and this Mac isn't signed in. Sign in again in Settings → "
-              "Intelligence → Plans & keys.")
-SIGNIN_EXPIRED = "Your API sign-in has expired. Sign in again in Settings → Intelligence → Plans & keys."
+              "Sleep.")
+SIGNIN_EXPIRED = "Your API sign-in has expired. Sign in again in Settings → Sleep."
 
 
 def make_client(*, timeout: float | None = None, max_retries: int | None = None):

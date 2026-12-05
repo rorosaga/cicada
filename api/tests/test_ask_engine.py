@@ -1,4 +1,4 @@
-"""R-E23 — Ask follows the engine chosen in Settings → Intelligence."""
+"""R-E23 — Ask follows the engine chosen in Settings → Sleep."""
 from __future__ import annotations
 
 import json

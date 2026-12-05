@@ -115,10 +115,10 @@ final class SettingsDefaultsTests: XCTestCase {
     /// Each kept control: drawn on its page, and a plain search lands on it.
     func testEveryTrustControlIsStillDrawnAndFound() throws {
         let kept: [(id: SettingsRowID, section: SettingsSection, query: String)] = [
-            (.sleepUsePlan, .intelligence, "scheduled runs may use my plan"),  // ruling 4c
-            (.engineChoice, .intelligence, "engine"),                           // ruling 31
-            (.engineOverage, .intelligence, "extra usage"),                     // ruling 15
-            (.engineAutoClaude, .intelligence, "claude plan"),
+            (.sleepUsePlan, .sleep, "scheduled runs may use my plan"),  // ruling 4c
+            (.engineChoice, .sleep, "engine"),                           // ruling 31
+            (.engineOverage, .sleep, "extra usage"),                     // ruling 15
+            (.engineAutoClaude, .sleep, "claude plan"),
             (.autoUpdate, .general, "install updates automatically"),           // G182
             (.bankExport, .privacy, "export"),
             (.bankDelete, .privacy, "delete a bank"),

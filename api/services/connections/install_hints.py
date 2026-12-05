@@ -23,5 +23,5 @@ CLAUDE_INSTALL_SENTENCE = (
 )
 CODEX_INSTALL_SENTENCE = (
     f"{CODEX_MISSING} Run `{CODEX_INSTALL_COMMAND}` in Terminal, then sign in with ChatGPT on "
-    "Settings → Intelligence → Plans & keys."
+    "Settings → Sleep."
 )

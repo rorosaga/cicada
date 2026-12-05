@@ -17,7 +17,7 @@ enum IntelligenceStepState: Equatable {
     case nothing
 
     /// The keys onboarding offers (the person's likely providers, one router); every other key waits in Settings →
-    /// Intelligence, one link away, so the step stays a choice rather than a catalogue.
+    /// Sleep, one link away, so the step stays a choice rather than a catalogue.
     static let featuredKeys: Set<String> = ["byok-anthropic", "byok-openai", "byok-gemini", "byok-openrouter"]
 
     static func of(_ response: SleepEngineResponse?) -> IntelligenceStepState {

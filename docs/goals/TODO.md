@@ -20,6 +20,13 @@
 
 ## Current state and evidence
 
+- **2026-12-05 — Settings in six again: Intelligence folds into Sleep, and the API is set apart from the plan (amends ruling 36
+  D6; G237, option A of the UI research; `intelligence-tab`).** Owner (relayed): "make it obvious this is NOT his Claude
+  plan." Settings → Sleep reads *Reads with*, *When*, *Plans*, *Your agent tools*, *API (pay per use)*, then the scenery; the
+  Intelligence row, the word and its `cpu` glyph are gone, and every old link (the raw value, deep links, search, the Sleep
+  page's switch) lands on Sleep. The Anthropic sign-in row is "Anthropic API · signed in with Anthropic's CLI" and says on
+  itself "Billed per use to your Anthropic Console account, not your Claude plan." Connection ids and routes unchanged.
+
 - **2026-12-05 — ruling 99 recorded: agents use the person's computer and browser only by their choice, and the browser on
   a separate profile by default (G92; `onboarding-harness`).** Owner (relayed): "macos and browser harness should be part of
   the onboarding, with all the permissioning and everything", "as a way to allow the agents to computer use or browser use",

@@ -108,13 +108,13 @@ def sentence(code: str, resets_at: int | None = None) -> str:
 
         return anthropic_engine.SIGNIN_EXPIRED
     if code == "model_unknown":
-        return ("The provider does not know the model you chose. Choose another engine in Settings → Intelligence, "
+        return ("The provider does not know the model you chose. Choose another engine in Settings → Sleep, "
                 "or change the model where it was set.")
     if code == "engine_unavailable":
         return ("The engine you chose isn't signed in or can't be started here. Sign in to it again, or choose "
-                "another engine in Settings → Intelligence.")
+                "another engine in Settings → Sleep.")
     if code == "timeout":
-        return "The engine took too long to answer. Ask again, or choose a faster engine in Settings → Intelligence."
+        return "The engine took too long to answer. Ask again, or choose a faster engine in Settings → Sleep."
     if code == "offline":
         return "The connection to the engine dropped. Ask again once this computer is online."
     raise ValueError(f"unknown ask failure code {code!r}")

@@ -12,11 +12,11 @@ final class SettingsAnchorsTests: XCTestCase {
         .general: ["Views/Settings/SettingsGeneralView.swift", "Views/Settings/SettingsDemoTourGroup.swift",
                    "Views/Settings/ConnectSuggestSetting.swift"],
         .you: ["Views/Settings/YouView.swift"],
-        .intelligence: ["Views/Settings/IntelligenceView.swift"],
-        .sleep: ["Views/Settings/SettingsSleepView.swift", "Views/Settings/ScenerySettings.swift",
-                 "Views/Settings/MascotSettings.swift"],
+        .sleep: ["Views/Settings/SettingsSleepView.swift", "Views/Settings/IntelligenceView.swift",
+                 "Views/Settings/ScenerySettings.swift", "Views/Settings/MascotSettings.swift"],
         .devices: ["Views/Settings/DevicesSettingsView.swift", "Views/Settings/MemoryCopySetting.swift",
-                   "Views/Settings/RelaySection.swift", "Views/Connect/Apps/ConnectedAppsView.swift"],
+                   "Views/Settings/RelaySection.swift", "Views/Settings/TailnetSection.swift",
+                   "Views/Settings/DeviceReachSection.swift", "Views/Connect/Apps/ConnectedAppsView.swift"],
         .privacy: ["Views/Settings/PrivacyView.swift", "Views/Settings/SearchFilesView.swift",
                    "Views/Settings/FadePaceCard.swift", "Views/Settings/AgentReadFoldersGroup.swift"],
         .storage: ["Views/Settings/StorageSettingsView.swift"],
@@ -57,7 +57,7 @@ final class SettingsAnchorsTests: XCTestCase {
 
     func testEveryPageMapsToItsFiles() {
         XCTAssertEqual(Set(Self.pageFiles.keys), Set(SettingsSection.allCases))
-        XCTAssertEqual(SettingsSection.allCases, [.general, .you, .intelligence, .sleep, .devices, .privacy, .storage],
+        XCTAssertEqual(SettingsSection.allCases, [.general, .you, .sleep, .devices, .privacy, .storage],
                        "ruling 36 D6's six sections, then Storage (owner 2026-12-05), in this order")
     }
 
@@ -74,7 +74,7 @@ final class SettingsAnchorsTests: XCTestCase {
     /// inherited it, or the sidebar page it became — never blank.
     func testEveryRetiredSectionOpensWhereItMoved() throws {
         XCTAssertEqual(Set(SettingsSection.retired.keys),
-                       ["memory", "remote", "plansAndKeys", "engines", "searchFiles", "integrations", "reading",
+                       ["memory", "remote", "plansAndKeys", "engines", "intelligence", "searchFiles", "integrations", "reading",
                         "agents", "skills"])
         for (raw, home) in SettingsSection.retired {
             XCTAssertNil(SettingsSection(rawValue: raw), "\(raw) is retired")
@@ -128,9 +128,9 @@ final class SettingsAnchorsTests: XCTestCase {
         router.open(.readingInBrowser)
         XCTAssertEqual(router.pendingTab, .sources)
         XCTAssertTrue(router.pendingReadingSheet, "the Sources page opens Reading in your browser")
-        router.open(.settings(.intelligence, .plansAndKeys))
+        router.open(.settings(.sleep, .plansAndKeys))
         XCTAssertTrue(router.settingsOpen)
-        XCTAssertEqual(router.pendingSettings?.section, .intelligence)
+        XCTAssertEqual(router.pendingSettings?.section, .sleep)
         XCTAssertEqual(router.pendingSettings?.row, .plansAndKeys)
     }
 
@@ -165,7 +165,7 @@ final class SettingsAnchorsTests: XCTestCase {
         let retired = [
             "Memory\\b", "From\(gap)anywhere", "Plans\(gap)&\(gap)keys", "Search\(gap)&\(gap)files",
             "Search\(gap)&\(gap)memory", "Devices\(gap)&\(gap)access", "Agents\\b", "General\(gap)→\(gap)Command",
-            "Engines\\b", "Integrations\\b", "Reading\(gap)the\(gap)web", "Skills\\b",
+            "Engines\\b", "Intelligence\\b", "Integrations\\b", "Reading\(gap)the\(gap)web", "Skills\\b",
         ].map { try! NSRegularExpression(pattern: "Settings\(gap)→\(gap)" + $0) }
         func caught(_ text: String) -> Bool {
             retired.contains { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
@@ -174,7 +174,8 @@ final class SettingsAnchorsTests: XCTestCase {
         XCTAssertTrue(caught("open Settings → Plans & keys"))
         XCTAssertFalse(caught("open Settings → Devices → Apps outside this machine"))
         XCTAssertTrue(caught("Settings → Search & memory"))
-        XCTAssertFalse(caught("Settings → Intelligence"))
+        XCTAssertTrue(caught("Settings → Intelligence"), "folded into Sleep, 2026-12-05")
+        XCTAssertFalse(caught("Settings → Sleep"))
         let roots = ["app/CicadaApp/Sources", "api", "mcp", "skills", "plugins", "scripts", "Makefile", "CLAUDE.md",
                      "install.md", "docs/architecture", "docs/design", "docs/connect-remote-apps.md",
                      "docs/settings-outside-the-app.md", "docs/RELEASING.md", ".claude/skills/verify-cicada"]

@@ -4530,7 +4530,7 @@ class ScheduleResponse(ScheduleConfig):
 
 
 # --------------------------------------------------------------------------- #
-# G122 — GET/PUT /sleep/engine: the Settings → Intelligence engine & model picker.
+# G122 — GET/PUT /sleep/engine: the Settings → Sleep engine & model picker.
 # --------------------------------------------------------------------------- #
 
 
@@ -4704,7 +4704,7 @@ class SleepEngineResponse(CamelModel):
     source: str  # "env" | "prefs" | "default"
     candidates: list[SleepEngineCandidate]
     preview: SleepEnginePreviews
-    allow_overage: bool = False  # R-E13: Settings → Intelligence "Keep going on extra usage"
+    allow_overage: bool = False  # R-E13: Settings → Sleep "Keep going on extra usage"
     # R-AG12: ``mode`` is what runs; ``selected`` is the CARD that choice
     # belongs to (``openrouter`` for a ``byok`` mode with an ``openrouter/``
     # model, else the mode itself), so the app highlights the right card
