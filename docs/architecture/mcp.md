@@ -2211,6 +2211,23 @@ answer text. **The MCP tool's direct path** (backend down) resolves the engine a
 backend that takes the request and outlasts the wait (`ask_failure.ASK_WAIT_S`, 600 s, the engine's 300 s a call twice) is
 not answered again directly: the tool says Ask is still working, so the job runs once.
 
+**Ask is a loop over Cicada's read tools (G257, 2026-12-05).** Every door (`POST /ask`, so the app and the CLI, and
+`cicada_ask`'s direct path) calls one body, `ask_loop.ask`. On an engine that loops, the engine answers one JSON object
+per call, either up to 3 tool calls or the answer in Ask's fields, and Cicada runs the tools in-process and calls again.
+The tools are `cicada_search_conversations`, `cicada_sources`, `cicada_recall`, `cicada_recall_detail` and `cicada_ask`
+(the single prompt, `answer_query`, in-process). They are the MCP bodies, checked by `tool_contract` against the MCP
+schemas (`test_ask_loop` holds them equal). Each step is an ordinary call through `resolve_llm_fn` (stage `ask`, Ask's
+role model, its own breaker scope), so a plan call keeps `--safe-mode`, `--tools ""` and no `--mcp-config`. The loop is
+read only: no episode, no write, only the read counts Ask already makes. A caller without `sources` gets the page tools
+alone. **Bounds:** 10 tool calls, 6 engine calls, 6,000 characters a result, 48,000 in all, 150 s; past any bound the
+next step must answer. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
+Ask's own answer for it. Two unreadable replies, or a loop with no answer, gives the single prompt's answer. The answer
+cites only page and `ep_` ids a tool showed. **Engines:** the plan CLIs (Claude, ChatGPT, Cursor, OpenCode, Grok,
+Antigravity), a key (the provider SDK or litellm) and the `ant` sign-in loop. A model on this Mac (`local`, or an
+`ollama/` id) keeps the single prompt. `CICADA_ASK_LOOP=0` keeps the single prompt everywhere, for comparison only. The
+one log line per loop holds counts and enums (`outcome`, steps, calls per tool, seconds), never text. Ask does not
+stream, before or after this change. The bench path is `ask-loop` (`benchmarks/public`).
+
 **Ask grounding (G93/G118, 2026-10-07).** `/ask` and `cicada_ask` use the same
 validity-aware context. Each structured claim sent to synthesis has its id,
 observer/trust, current flag, start, close, stated end and successor; historical
