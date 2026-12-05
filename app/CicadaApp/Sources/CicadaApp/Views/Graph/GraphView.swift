@@ -15,6 +15,14 @@ final class ClickableWebView: WKWebView {
     /// would load a dropped export INTO the canvas. Never registering lets the drop
     /// fall through to the window's one intake.
     override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {}
+    /// Not registering is not enough: AppKit finds a drag's destination with `_hitTest:dragTypes:`, and WebKit answers
+    /// it for itself whatever was registered. The graph's web view stays mounted under every page, so it took every
+    /// drag over the window and the window's drop target (the veil, the drop card, the intake) never heard one (real
+    /// drag test 2026-12-05: AppKit's lookup returned this view at every point of the window). Answering nil sends the
+    /// search on to the views beside it, the window's target among them. If AppKit stops asking this, the method is
+    /// simply never called.
+    @objc(_hitTest:dragTypes:)
+    func dragDestination(at point: UnsafeMutablePointer<NSPoint>, types: NSSet) -> NSView? { nil }
 }
 
 struct GraphView: NSViewRepresentable {
