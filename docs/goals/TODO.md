@@ -4633,6 +4633,28 @@ A whole row moves to DONE only after its remaining implementation and required a
     launched in the background and is unproven until it is opened once in the foreground. **Revisit** when a vendor ships a
     hook that reaches the Mac for a plain chat (the plugin spike of 2026-12-03 found none), which would replace the reader
     for that app.
+100. **A captured session is kept whole up to 1M characters; Sleep is its compaction (owner, 2026-12-04, via the
+    coordinator; answered 2026-12-05, verbatim: "yes, keep sessions whole up to 1M (per-turn cap 16k, session cap 1M); build the model digest only past 1M"; amends G110 A2/B2 and ruling 20 B; G110).** The owner, verbatim: "how
+    we ingest information about Claude code or other agent sessions that are huge and not digested completely which I
+    saw get cutoff. Maybe we can consider doing some sort of "/compact" and consolidating that. And raw conversation
+    keep the first few number of messages/tokens. But only in big ass conversations. Smaller ones like job application
+    for example can probably be consolidated completely." **Measured first** (234 captured Claude Code sessions,
+    2026-09-17 to 12-04, counts only; Cicada's own extractor run on each transcript with and without its caps; no
+    model): capture kept 62.5% of the extracted text (4.7M of 7.5M characters); 27.9% of the distinctive facts in it
+    (numbers, ids, names, paths, a model-free stand-in for a benchmark answer) were only in the dropped text, 12.4% of
+    the person's own; a session under 100k still lost about 12% (965 replies and 44 person turns over 2,000), one over
+    250k 68%; 20 hit the session cap. 35 of 269 sessions' transcripts were already gone from disk (the harness's own
+    cleanup), so what capture drops cannot be read again later. **(1) Every turn keeps up to 16,000 characters** (the
+    first person message's allowance, now every turn's; a reply over it keeps head + gap + tail as before). **(2) The
+    session cap is 1,000,000** (head 600k, tail 400k): a ceiling against a runaway, not a budget; the largest session
+    measured was 566k. With both, 0.0% of those facts are lost, for about 2.8M more characters over the 11 weeks
+    (about 5% of the bank's episode text). **(3) No digest before Sleep.** Stage 1 already reads a body in 12,000-character
+    chunks and a recaptured session's new turns as a revision (G104), so Sleep is the "/compact": what it learns cites
+    the words said (G118), and no model runs on or near the capture path. **(4) Over the ceiling** the head and tail stay
+    and the capture ledger row says so (`session_cap_hit`, `refused_turns`). The owner's digest (a Claude-plan model,
+    after capture, marked relayed, never the person's words, chained per session and deleted with its episode under
+    rulings 97/98) is the design for that case, built only once a session reaches it. **Revisit** when a capture ledger
+    row shows `session_cap_hit`, or if Sleep's cost on long sessions is measured as a problem.
 98. **Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never
     feeds memory (owner, 2026-12-04, via the coordinator; amends ruling 97; G255).** The owner asked for one
     conversation to be gone, "not just hidden", then widened it, verbatim: "i think it would be cool for cicada to have a

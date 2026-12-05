@@ -58,10 +58,13 @@ from api.services.agent_turns import clean_effort, clean_model  # round 4 C1: on
 
 HARNESSES = ("claude-code", "codex", "antigravity")
 
-#: Later person turns keep their head; final replies keep head + tail plus a
-#: recorded gap, all within 2k. The first eligible person message gets 16k
-#: after the same scrub, inside the unchanged whole-session cap (G110 A2).
-TURN_CAP_CHARS = 2000
+#: Every turn keeps up to 16k after the scrub: a person turn its head, a final
+#: reply its head + tail plus a recorded gap (G110 A2). Until 2026-12-04 only the
+#: first person message had 16k and every other turn 2k; measured on 234 real
+#: sessions, the 2k cap left 12% of the distinctive facts of even a small
+#: session (names, numbers, ids, paths) only in the text it dropped, and a 16k
+#: cap leaves 0.0% (ruling 100).
+TURN_CAP_CHARS = 16_000
 FIRST_USER_CAP_CHARS = 16_000
 #: The session cap (R6), in characters of kept turn text. Under it every turn
 #: is kept. Over it (G110 gate B2, ruling 2026-10-07) the first
@@ -70,8 +73,13 @@ FIRST_USER_CAP_CHARS = 16_000
 #: and the rest is the TAIL: the latest turns, starting on a multiple of
 #: ``TAIL_BLOCK_TURNS`` so the tail advances in blocks of whole turns rather
 #: than on every Stop. The middle is dropped, counted, and marked in the body
-#: (``evidence.gap_line``). At the default that is a 60k head and a 40k tail.
-SESSION_CAP_CHARS = 100_000
+#: (``evidence.gap_line``). At the default that is a 600k head and a 400k tail.
+#: Ruling 100 (2026-12-04, amends ruling 20 B): the cap was 100k, and 20 of 234
+#: sessions lost their middle before Sleep could read it (68% of the facts of a
+#: session over 250k); at 1M every measured session is kept whole (the largest
+#: was 566k) and Sleep consolidates all of it, a long session's new turns read
+#: as revisions (G104). The cap is now a ceiling against a runaway, not a budget.
+SESSION_CAP_CHARS = 1_000_000
 HEAD_SHARE = (3, 5)
 TAIL_BLOCK_TURNS = 10
 
@@ -744,7 +752,7 @@ def clean_turn(role: str, text: str, *, first: bool, ts: str | None = None,
     return (b.turns[0] if b.turns else None), counts
 
 
-def window(turns: list[Turn], gap: Gap | None, *, session_cap: int = SESSION_CAP_CHARS,
+def window(turns: list[Turn], gap: Gap | None, *, session_cap: int | None = None,
            tail_block: int = TAIL_BLOCK_TURNS) -> tuple[list[Turn], Gap | None]:
     """Gate B2 for a session held turn by turn (``turn_capture``), where the
     dropped middle is gone and cannot be re-read. Without a gap this is
@@ -752,6 +760,7 @@ def window(turns: list[Turn], gap: Gap | None, *, session_cap: int = SESSION_CAP
     never move, the property B2 exists for — and the tail sheds its oldest turns
     a block at a time into the gap until it fits the tail share, never the
     latest turn."""
+    session_cap = session_cap or SESSION_CAP_CHARS   # read per call, like the extractors
     if gap is None:
         b = _Builder("posted", keep_assistant=True, turn_cap=TURN_CAP_CHARS, session_cap=session_cap,
                      tail_block=tail_block)

@@ -21,7 +21,7 @@ place they become an episode. The backend never opens a path for them.
 
 The episode is the state. A posted turn is cleaned exactly like a transcript
 turn (``transcript_extract.clean_turn``: code fences stripped, secrets scrubbed,
-16k for the first person message, 2k for every other turn), merged into the
+16k a turn, ruling 100), merged into the
 turns the session's ONE episode already holds (G104), windowed by the same
 session cap (``transcript_extract.window``: the head stays, the tail slides, the
 middle is counted and marked), and written by ``transcript_capture.write_session``
@@ -343,7 +343,8 @@ def _kept_elsewhere(episodes_dir: Path, relay: dict, first: str | None, said_at:
 
     if relay_match_key(first) is None:
         return None
-    # A later turn keeps a 2k head where a first keeps 16k: the same words, however the other door held them.
+    # The same words as a later turn would keep them, however the other door held them (16k either way since ruling 100;
+    # a turn stored under the old 2k cap, before 2026-12-04, is not matched by a longer message).
     later, _ = clean_turn("user", first, first=False)
     said = {first} | ({later.text} if later is not None else set())
     now = datetime.fromisoformat(said_at.replace("Z", "+00:00")).astimezone(timezone.utc)

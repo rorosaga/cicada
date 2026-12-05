@@ -156,6 +156,7 @@ def test_acceptance_1_a_later_prompt_with_no_captured_reply_is_disclosed(env):
     assert "has no captured reply" in out
 
 
+@pytest.mark.usefixtures("old_capture_caps")   # ruling 100: the mechanism at its original sizes
 def test_acceptance_1_over_the_cap_keeps_the_latest_turns_under_b2(env):
     """Gate B2 (ruling 2026-10-07), at the real cap: a 120-turn session whose
     decision, rejection, failing test and next action sit in its last turns,

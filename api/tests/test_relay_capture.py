@@ -12,7 +12,7 @@ from _synthetic_bank import _bank
 from api import config
 from api.remote import catalog
 from api.remote.runtime import DENIED_TEXT, RemoteRuntime
-from api.services import demo_guard, episode_staging, evidence, markdown_parser, promotion, turn_capture
+from api.services import demo_guard, episode_staging, evidence, markdown_parser, promotion, transcript_extract, turn_capture
 
 TODAY = date.today().isoformat()
 FIRST = "Help me plan the alpha-project launch for next week, starting with the checklist."
@@ -93,11 +93,13 @@ def test_capture_scrubs_and_caps_like_a_hook(memory):
     handle = _handle(runtime, connector)
     secret = "sk-" + "A1b2C3d4E5f6G7h8J9k0"
     _capture(runtime, connector, handle, f"{FIRST} my key is {secret}")
-    _capture(runtime, connector, handle, "x " * 5000, "y " * 5000)
+    long = transcript_extract.TURN_CAP_CHARS   # "x " * long is twice the cap
+    _capture(runtime, connector, handle, "x " * long, "y " * long)
     body = markdown_parser.parse(_relayed(memory)[0]).body
     assert secret not in body
     later = body.split("\nuser: ")[-1]
-    assert len(later) <= 2100  # a later person turn keeps a 2k head, as on /capture/turn
+    # A later person turn keeps a 16k head (ruling 100), as on /capture/turn.
+    assert len(later) <= transcript_extract.TURN_CAP_CHARS + 100
 
 
 def test_capture_is_not_stopped_by_sleep_but_never_writes_a_demo_bank(memory):

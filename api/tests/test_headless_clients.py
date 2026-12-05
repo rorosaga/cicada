@@ -275,6 +275,7 @@ def _conv(turns, **extra):
     return {"kept": [{"role": r, "text": t} for r, t in turns], "gap": None, "summary": {}, **extra}
 
 
+@pytest.mark.usefixtures("old_capture_caps")   # ruling 100: the mechanism at its original sizes
 def test_what_arrives_is_checked_again_caps_scrub_and_the_session_cap():
     secret = "sk-ant-api03-" + "A" * 40
     conv = session_post.from_wire(_conv([("user", f"key {secret}"), ("assistant", "ok")]), harness="claude-code",
