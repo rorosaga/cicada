@@ -35,6 +35,19 @@ final class GroupSuggestionTests: XCTestCase {
         XCTAssertEqual(Copy.GroupSuggestion.found(1), "Sleep found 1 group")
     }
 
+    /// G260 S7: Sleep's one new-group question is an ordinary question row of its own kind, not a top card.
+    func testTheNewGroupQuestionIsAQuestionRowOfItsOwnKind() throws {
+        XCTAssertEqual(InboxKind(rawValue: "group_question"), .groupQuestion)
+        let item = try JSONDecoder().decode(InboxItem.self, from: Data(#"""
+        {"id":"groupq-gq-1","kind":"group_question","requiredInput":"choice","title":"A group for recipes?","status":"pending",
+         "question":"You keep saving things about recipes: 40 so far. Want a group for them?",
+         "options":[{"key":"make","label":"Make it a group"},{"key":"dismiss","label":"Not now"}],"allowOther":true}
+        """#.utf8))
+        XCTAssertEqual(item.kind, .groupQuestion)
+        XCTAssertFalse(item.isTopCard)
+        XCTAssertEqual(item.options.map(\.key), ["make", "dismiss"])
+    }
+
     func testTheDraftStartsFromTheSuggestionAndHisEditsStayWhenHeClosesTheSheet() async {
         let model = GroupSuggestionModel(api: FakeSuggestion(json: json))
         await model.refresh()

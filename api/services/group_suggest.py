@@ -380,6 +380,15 @@ def _host_of(row: dict) -> str:
     return str(row.get("host") or "")
 
 
+def words_of(row: dict, fm: dict, why: dict) -> list:
+    """The words about one save the engine may read (the one list S6's sample and S7's sorting share): title, site, the
+    lists and folders it sits in, what he said when he saved it, the page's own description."""
+    return [row.get("title"), _host_of(row), "; ".join(row.get("lists") or [])[:80],
+            "; ".join(row.get("folders") or [])[:80],
+            f"he said: {why.get('text')}" if why.get("text") else "",
+            str(fm.get("description") or fm.get("summary") or "")[:120]]
+
+
 def _cluster_summary(members: list[Item], labels: dict[str, str], size: int) -> str:
     counts: dict[str, int] = {}
     for it in members:
@@ -417,10 +426,7 @@ def build_sample(memory_path, *, size: int = SAMPLE) -> Sample:
         row = served.get(sid) or by_id[sid]
         fm = pages.get(sid) or {}
         why = row.get("why") if isinstance(row.get("why"), dict) else {}
-        words = [row.get("title"), _host_of(row), "; ".join(row.get("lists") or [])[:80],
-                 "; ".join(row.get("folders") or [])[:80],
-                 f"he said: {why.get('text')}" if why.get("text") else "",
-                 str(fm.get("description") or fm.get("summary") or "")[:120]]
+        words = words_of(row, fm, why)
         raw = " ".join(str(w or "") for w in words)
         if _sensitive(raw):
             out.held_back += 1

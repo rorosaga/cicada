@@ -862,6 +862,14 @@ description}]}` (inside write admission, 409 while Sleep holds the pages) makes 
 above the questions while one waits (derived, like `agent_request`; resolve `optionKey` `look` leaves it, `dismiss` closes
 it; an agent may not answer it). On a replica all three writes forward to the home.
 
+**Sleep sorts his saves (G260 S7).** `GET /saved/groups` (shape `saved-groups-2`) adds `sorted`: `{op, label, placed, at}`
+for Sleep's newest sorting that is not taken back, or null. `POST /saved/groups/undo-sort` `{op?}` (inside write admission)
+puts every save of that night back where it was, except those he moved since (`back` counts them); 409 when Sleep sorted
+again meanwhile or there is nothing to undo. The inbox serves at most one `group_question` item above the questions (derived
+from `$CICADA_HOME/group-sorting/<bank>.json`, like `group_suggestion`; never beside one); `POST /inbox/{id}/resolve` takes
+`optionKey` `make` (his own name in `answer`; 409 for a taken name or an ingredient's, 409 while Sleep holds the pages) or
+`dismiss`; an agent may not answer it; 404 once it is gone.
+
 **Where a source's items live (2026-11-04, shape `g161-16`).** `GET /sources/channels/{id}/collections` answers `{channel,
 accounts: [{name, provider, count, collections: [{id, name, count, latest}]}]}` for `notes`, `calendar-local` and
 `reminders-local`, and no accounts for any other channel the bank knows; an unknown channel is a 404. `notes` adds

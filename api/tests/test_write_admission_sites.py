@@ -758,6 +758,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /saved/groups/{group_id}": (ADMITTED, None),
     "PUT /saved/groups/placements": (ADMITTED, None),
     "POST /saved/groups/undo": (ADMITTED, None),
+    "POST /saved/groups/undo-sort": (ADMITTED, None),   # G260 S7: takes Sleep's newest sorting back
     "POST /saved/groups/suggestion/accept": (ADMITTED, None),
     "POST /saved/groups/suggestion/ask": (OUTSIDE, "G260 S6: sets the 'he asked' flag of Sleep's group suggestion, kept "
                                                    "outside the bank (`group_suggest`); no model runs here"),

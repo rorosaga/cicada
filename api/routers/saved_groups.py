@@ -29,7 +29,7 @@ async def list_groups(request: Request, response: Response, settings: Settings =
     Undo would take back (``undo``: op, action, label; null when nothing). Counts ride `GET /saved/items` (``groups``),
     under its filter. ETag'd on the two files."""
     mp = settings.memory_path
-    etag = await sync_service.etag_for_async(mp, extra=f"saved-groups-1|{saved_groups.stamp(mp)}")
+    etag = await sync_service.etag_for_async(mp, extra=f"saved-groups-2|{saved_groups.stamp(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     return await run_in_threadpool(saved_groups.listing, mp)
@@ -135,6 +135,14 @@ async def move_saves(body: MoveBody, settings: Settings = Depends(get_settings))
 @write_admission.route(refuse=lambda: SleepWriting(BUSY))
 async def undo_groups(body: UndoBody, settings: Settings = Depends(get_settings)):
     return await _run(settings, saved_groups.undo, body.op)
+
+
+@router.post("/saved/groups/undo-sort")
+@write_admission.route(refuse=lambda: SleepWriting(BUSY))
+async def undo_sorting(body: UndoBody, settings: Settings = Depends(get_settings)):
+    """G260 S7: take Sleep's newest sorting back (``sorted`` in the listing names it): every save it placed returns to the
+    place it had, unless he has moved it since (his line stays). 409 when Sleep sorted again meanwhile."""
+    return await _run(settings, saved_groups.undo_sort, body.op)
 
 
 # --------------------------------------------------------------------------- G260 S6: Sleep's suggested groups

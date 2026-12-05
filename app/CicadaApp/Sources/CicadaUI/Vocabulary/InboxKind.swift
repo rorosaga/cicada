@@ -28,6 +28,9 @@ public enum InboxKind: String, Codable {
     // G260 S6: Sleep suggests groups for his saves. Drawn as a card above the questions (`GroupSuggestionCard`): "Look at
     // them" opens the suggestion sheet, "Not now" closes it. The person's alone; nothing is sorted until he accepts.
     case groupSuggestion = "group_suggestion"
+    // G260 S7: Sleep's one question about a new group ("You keep saving things about …"). A question row like any other:
+    // the server's options (`make`, `dismiss`) are the buttons, and a name he types is his own for the group.
+    case groupQuestion = "group_question"
     // G235: the one review of what may be sensitive. Drawn as a card above the questions, the person's alone.
     case sensitive
     // G251: "Read your WhatsApp chat with <name>?" — the person's alone to answer, in the app. Drawn as a card above
@@ -67,6 +70,7 @@ public enum InboxKind: String, Codable {
         case .pageEdit: "Page edit"
         case .agentRequest: "Agent request"
         case .groupSuggestion: "Suggested groups"
+        case .groupQuestion: "New group"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Follow a chat"
         case .decision: "Decision"
@@ -88,6 +92,7 @@ public enum InboxKind: String, Codable {
         case .pageEdit: "Proposed page edits"
         case .agentRequest: "Agent requests"
         case .groupSuggestion: "Suggested groups"
+        case .groupQuestion: "New groups"
         case .sensitive: "May be sensitive"
         case .chatFollow: "Chats to follow"
         case .decision: "Decisions"
@@ -109,6 +114,7 @@ public enum InboxKind: String, Codable {
         case .pageEdit: "pencil"
         case .agentRequest: "person.crop.circle.badge.questionmark"
         case .groupSuggestion: "square.grid.2x2"
+        case .groupQuestion: "square.grid.2x2"
         case .sensitive: "lock"
         case .chatFollow: "bubble.left.and.bubble.right"
         case .decision: "signpost.right"

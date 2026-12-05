@@ -56,7 +56,7 @@ NAME_MAX = 60
 DESCRIPTION_MAX = 200
 #: The most saves one move or split carries.
 MOVE_MAX = 2000
-ACTIONS = ("create", "rename", "merge", "split", "delete", "move", "undo")
+ACTIONS = ("create", "rename", "merge", "split", "delete", "move", "undo", "sort")
 TRIGGER = "user/companion_app"
 
 _LOCK = threading.Lock()
@@ -260,7 +260,7 @@ def _last_op(ledger: list[dict]) -> dict | None:
     """The newest op of his that is not undone and is not itself an undo: what Undo takes back."""
     undone = {row.get("undoes") for row in ledger if row.get("action") == "undo" and row.get("op")}
     for row in reversed(ledger):
-        if row.get("op") and row.get("action") in ACTIONS and "save" not in row:
+        if row.get("op") and row.get("action") in ACTIONS and "save" not in row and row.get("by", "person") == "person":
             if row.get("action") == "undo" or row["op"] in undone:
                 continue
             return row
@@ -279,7 +279,7 @@ def listing(memory_path) -> dict:
     """``GET /saved/groups``: his live groups (id, name, named_by, technique, description), Other, and the undo."""
     return {"groups": [{"id": g.id, "name": g.name, "named_by": g.named_by, "technique": g.technique,
                         "description": g.description} for g in live_groups(memory_path)],
-            "other": OTHER, "undo": last_op(memory_path)}
+            "other": OTHER, "undo": last_op(memory_path), "sorted": _memo(memory_path, "last_sort", lambda: last_sort(memory_path))}
 
 
 # --------------------------------------------------------------------------- one vocabulary
@@ -360,13 +360,14 @@ def _append(memory_path, rows: list[dict]) -> None:
         os.fsync(fh.fileno())
 
 
-def _commit(memory_path, label: str, action: str) -> None:
+def _commit(memory_path, label: str, action: str, *, authors: list[str] | None = None, engine: str | None = None,
+            trigger: str = TRIGGER) -> None:
     paths = [p for p in (GROUPS_REL, LEDGER_REL) if (Path(memory_path) / p).exists()]
     message = git_service.build_commit_message(
         f"Groups: {label}",
         [f"{p}: {'created' if action == 'create' and p == GROUPS_REL else 'updated'} "
-         f"(source: n/a, trigger: {TRIGGER})" for p in paths],
-        authors=[design_refs.USER])
+         f"(source: n/a, trigger: {trigger})" for p in paths],
+        authors=authors or [design_refs.USER], engine=engine)
     try:
         git_service.commit_paths_sync(memory_path, message, paths)
     except Exception:  # noqa: BLE001 — the write stands; a later writer's commit picks it up
@@ -441,13 +442,14 @@ class _Txn:
         if by == "person" or (self.states.get(save) or {}).get("by") != "person":
             self.states[save] = {"group": gid, "by": by} if gid else None
 
-    def finish(self) -> dict:
+    def finish(self, *, by: str = "person", authors: list[str] | None = None, engine: str | None = None,
+               trigger: str = TRIGGER) -> dict:
         if self.before:
             _write_groups(self.memory_path, self.groups)
-        op = {"op": self.op, "action": self.action, "label": self.label, "by": "person", "at": self.at,
+        op = {"op": self.op, "action": self.action, "label": self.label, "by": by, "at": self.at,
               "before": self.before, "moved": self.moved, **self.extra}
         _append(self.memory_path, [*self.lines, op])
-        _commit(self.memory_path, self.label, self.action)
+        _commit(self.memory_path, self.label, self.action, authors=authors, engine=engine, trigger=trigger)
         return {"op": self.op, "action": self.action}
 
 
@@ -531,6 +533,123 @@ def create_many(memory_path, specs: list[dict]) -> dict:
             raise GroupError("None of those could be made.", 409)
         txn.label = f"made {len(made)} {'group' if len(made) == 1 else 'groups'} from Sleep's suggestion"
         return {**txn.finish(), "groups": [g.record() for g in made], "skipped": skipped}
+
+
+def _pinned(ledger: list[dict]) -> set[str]:
+    """The saves his own hand holds: the newest of a save's ``person`` and ``undo`` lines is a ``person`` line (taking a
+    save out of every group counts), or an undo that put his placement back."""
+    held: dict[str, bool] = {}
+    for row in ledger:
+        save = row.get("save")
+        if not isinstance(save, str) or not save:
+            continue
+        if row.get("by") == "person":
+            held[save] = True
+        elif row.get("by") == "undo":
+            restore = row.get("restore")
+            held[save] = bool(isinstance(restore, dict) and restore.get("by") == "person")
+    return {s for s, h in held.items() if h}
+
+
+def pinned(memory_path) -> set[str]:
+    """Every save he placed, moved or took out himself: Sleep never sorts these again."""
+    return _memo(memory_path, "pinned", lambda: _pinned(_read_ledger(memory_path)))
+
+
+def sort_saves(memory_path, rows: list[dict], *, authors: list[str] | None = None, engine: str | None = None,
+               label: str | None = None) -> dict:
+    """G260 S7 — Sleep's placements, in ONE action (``action: sort``, ``by: sleep``) so :func:`undo_sort` can take the
+    night's sorting back. ``rows`` are ``{"save", "group", "by"}``: ``group`` a live group's id or ``other``; ``by`` is
+    ``sleep`` (a word vote) or ``look`` (only the local vote). Inside the lock, against the ledger as it stands now:
+    a save he pinned, a group that is gone and a save already there are skipped, so his move, keep or rename wins even
+    when it landed while Sleep was deciding. Nothing is written when nothing is left; the commit's trailers name the
+    engine. Returns ``{"op", "placed", "skipped": {why: n}}``."""
+    with _LOCK:
+        txn = _Txn(memory_path, "sort", "")
+        live = {g.id for g in txn.groups if g.live} | {OTHER}
+        held = _pinned(txn.ledger)
+        skipped: dict[str, int] = {}
+        placed = 0
+        seen: set[str] = set()
+        for row in rows:
+            save, gid, by = str(row.get("save") or ""), row.get("group"), row.get("by")
+            why = ("pinned" if save in held else "gone" if gid not in live else "bad" if by not in ("sleep", "look")
+                   or not save or save in seen else "same" if (txn.states.get(save) or {}).get("group") == gid
+                   and (txn.states.get(save) or {}).get("by") == by else None)
+            if why:
+                skipped[why] = skipped.get(why, 0) + 1
+                continue
+            seen.add(save)
+            txn.place(save, gid, by)
+            placed += 1
+        if not placed:
+            return {"op": None, "placed": 0, "skipped": skipped}
+        txn.label = label or f"sorted {placed} {'save' if placed == 1 else 'saves'}"
+        txn.extra["placed"] = placed
+        out = txn.finish(by="sleep", authors=authors or ["cicada"], engine=engine, trigger="sleep/group-sort")
+        return {**out, "placed": placed, "skipped": skipped}
+
+
+def last_sort(memory_path) -> dict | None:
+    """The newest sorting of Sleep's that is not taken back: ``{"op", "label", "placed", "at"}``, or None."""
+    ledger = _read_ledger(memory_path)
+    undone = {row.get("undoes") for row in ledger if row.get("action") == "undo" and row.get("op")}
+    for row in reversed(ledger):
+        if row.get("action") == "sort" and row.get("op") and "save" not in row and row["op"] not in undone:
+            return {"op": row["op"], "label": str(row.get("label") or ""), "placed": int(row.get("placed") or 0),
+                    "at": row.get("at")}
+    return None
+
+
+def undo_sort(memory_path, op: str | None = None) -> dict:
+    """Takes Sleep's newest sorting back (``op``, when given, must be it): each save it placed gets the state it had,
+    as ``undo`` lines, unless he has moved it since (his line stays). Nothing is dropped from the ledger."""
+    with _LOCK:
+        txn = _Txn(memory_path, "undo", "")
+        undone = {row.get("undoes") for row in txn.ledger if row.get("action") == "undo" and row.get("op")}
+        last = next((r for r in reversed(txn.ledger) if r.get("action") == "sort" and r.get("op") and "save" not in r
+                     and r["op"] not in undone), None)
+        if last is None:
+            raise GroupError("Nothing of Sleep's to undo.", 409)
+        if op and op != last["op"]:
+            raise GroupError("Sleep sorted again since. Undo that first.", 409)
+        mine = {r["save"]: r for r in txn.ledger if r.get("op") == last["op"] and "save" in r}
+        held = _pinned(txn.ledger)
+        back = 0
+        for save, state in (last.get("moved") or {}).items():
+            now = txn.states.get(save) or {}
+            line = mine.get(save)
+            if save in held or not line or now.get("group") != line.get("group") or now.get("by") != line.get("by"):
+                continue   # his hand, or a later sort, got there: not Sleep's to take back
+            txn.moved.setdefault(save, txn.states.get(save))
+            txn.lines.append({"save": save, "by": "undo", "restore": state, "at": txn.at, "op": txn.op})
+            back += 1
+        txn.label = "took Sleep's sorting back"
+        txn.extra["undoes"] = last["op"]
+        return {**txn.finish(by="person"), "undid": last["op"], "back": back}
+
+
+def make_from(memory_path, name: str, description: str, saves: list[str]) -> dict:
+    """He says yes to Sleep's one new-group question (G260 S7): the group is his (``named_by: person``), and the saves
+    Sleep found for it join it as ``look`` placements (his to move), in ONE action so one Undo takes both back. A save
+    he pinned elsewhere stays where he put it."""
+    with _LOCK:
+        name = _name(name)
+        txn = _Txn(memory_path, "create", "")
+        if _check_free(txn, name):
+            raise GroupError(f"{name} is an ingredient's name; make the group from the ingredient.", 409)
+        gid = _new_id(name, {g.id for g in txn.groups})
+        txn.touch(gid)
+        txn.groups.append(Group(id=gid, name=name, named_by="person", made=txn.at,
+                                description=_clean(description, DESCRIPTION_MAX)))
+        held = _pinned(txn.ledger)
+        placed = 0
+        for save in list(dict.fromkeys(str(s) for s in saves or []))[:MOVE_MAX]:
+            if save and save not in held and (txn.states.get(save) or {}).get("by") != "person":
+                txn.place(save, gid, "look")
+                placed += 1
+        txn.label = f"made {name}"
+        return {**txn.finish(), "group": txn.group(gid).record(), "placed": placed}
 
 
 def _technique_saves(memory_path, tech: dict) -> list[str]:

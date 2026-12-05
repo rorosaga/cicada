@@ -769,7 +769,11 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   slot, after the look readings, only with a model; when ≥ 150 saves have piled up with none of his groups (or he asked)
   Sleep reads a cluster-stratified sample of ~240 saves in his words (Looks as contact sheets to an engine that takes
   pictures) and keeps ONE suggestion outside the bank; it writes nothing to his groups and commits nothing (`storage.md`,
-  "Sleep suggests groups"). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
+  "Sleep suggests groups"). **Sorting** (`_group_sort_safely` → `group_sort.run_tail`, G260 S7): the next step, outside
+  the model block because its local vote (picture and words vectors, no model) runs on every exit; the engine's word vote
+  (small tier, the person's engine, plan first, a plan limit a pause) only when a model may run; one `sort` action a night
+  into the groups he has made, never one he has not accepted, his moves untouched; at most one new-group question
+  (`storage.md`, "Sleep sorts his saves"). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
   access refused or taken away in System Settings, calls `DELETE /sources/contacts-local/waiting`, which deletes every
   bank's `contacts.json` and thumbnails (Contacts is app-wide; token-gated like every route; counts only), so no first
   mention and no tail rematch uses a card again; what matched pages already gained stays. LinkedIn's kept export has
