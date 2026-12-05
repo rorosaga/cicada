@@ -491,9 +491,20 @@ struct SaveWhySourceMark: View {
 /// weight for both states (a bolder label would widen the chip and reflow the row). On one line at 1× (owner
 /// 2026-10-19); `SaveWhyChipRows` wraps them into balanced rows when a larger text size leaves no room (DR-70).
 struct SaveWhyReasonChips: View {
+    /// The notch's dark panel, or a window surface (the drop card, owner 2026-12-05): one chip, two sets of neutrals.
+    enum Palette {
+        case notch, window
+        var on: Color { self == .notch ? CicadaTheme.Notch.textPrimary : CicadaTheme.textPrimary }
+        var off: Color { self == .notch ? CicadaTheme.Notch.textTertiary : CicadaTheme.textTertiary }
+        var fill: Color { self == .notch ? CicadaTheme.Notch.chipSelected : CicadaTheme.bgSelected }
+        var ring: Color { self == .notch ? CicadaTheme.Notch.chipRing : CicadaTheme.ring(.resting) }
+        var selectedRing: Color { self == .notch ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.ring(.strong) }
+    }
+
     let reasons: [SavedWhyOptions.Reason]
     let isSelected: (String) -> Bool
     let onTap: (String) -> Void
+    var palette: Palette = .notch
 
     var body: some View {
         SaveWhyChipRows(spacing: CicadaTheme.scaled(6), lineSpacing: CicadaTheme.scaled(6)) {
@@ -508,19 +519,18 @@ struct SaveWhyReasonChips: View {
             HStack(spacing: CicadaTheme.scaled(3)) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(CicadaTheme.font(size: 11))
-                    .foregroundStyle(selected ? CicadaTheme.Notch.textPrimary : CicadaTheme.Notch.textTertiary)
+                    .foregroundStyle(selected ? palette.on : palette.off)
                 Text(title)
                     .font(CicadaTheme.metaFont)
-                    .foregroundStyle(CicadaTheme.Notch.textPrimary)
+                    .foregroundStyle(palette.on)
                     .lineLimit(1)
                     .fixedSize()
             }
             .padding(.leading, CicadaTheme.scaled(5))
             .padding(.trailing, CicadaTheme.scaled(6))
             .padding(.vertical, CicadaTheme.scaled(5))
-            .background(Capsule().fill(selected ? CicadaTheme.Notch.chipSelected : Color.clear))
-            .overlay(Capsule().strokeBorder(selected ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.Notch.chipRing,
-                                            lineWidth: 1))
+            .background(Capsule().fill(selected ? palette.fill : Color.clear))
+            .overlay(Capsule().strokeBorder(selected ? palette.selectedRing : palette.ring, lineWidth: 1))
         }
         .buttonStyle(.cicadaPlain)
         .accessibilityAddTraits(selected ? [.isSelected, .isToggle] : [.isToggle])

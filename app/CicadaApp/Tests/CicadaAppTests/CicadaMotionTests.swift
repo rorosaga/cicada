@@ -26,7 +26,7 @@ final class CicadaMotionTests: XCTestCase {
                          CicadaMotion.liftDuration, CicadaMotion.settleDuration, CicadaMotion.morphDuration,
                          CicadaMotion.groupExpandDuration, CicadaMotion.fieldGrowDuration,
                          CicadaMotion.suggestInDuration, CicadaMotion.disclosureOpenDuration,
-                         CicadaMotion.disclosureCloseDuration]
+                         CicadaMotion.disclosureCloseDuration, CicadaMotion.ditherRevealDuration]
         for d in durations { XCTAssertLessThanOrEqual(d, CicadaMotion.maxDuration) }
         XCTAssertLessThanOrEqual(CicadaMotion.maxDuration, 0.4, "the same 400 ms ceiling SleepMotion holds")
         XCTAssertEqual(CicadaMotion.settleDuration, SleepMotion.settleDuration, "one settle, two pages")

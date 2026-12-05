@@ -2854,6 +2854,29 @@ actor APIClient {
         return try await post("/sources/save", body: body)
     }
 
+    // MARK: Drop anything (owner 2026-12-05, `DropCaptureCenter`)
+
+    func captureDropped(data: Data, filename: String, id: String, why: DropWhy?, caption: String?) async throws {
+        var fields = ["id": id]
+        if let why, let json = try? JSONSerialization.data(withJSONObject: why.json),
+           let text = String(data: json, encoding: .utf8) {
+            fields["why"] = text
+        }
+        if let caption { fields["caption"] = caption }
+        let _: DropCaptureAnswer = try await uploadMultipart(path: "/capture/file", fileData: data, filename: filename,
+                                                             fields: fields)
+    }
+
+    func saveDroppedLink(_ url: String, why: DropWhy?) async throws {
+        var body: [String: Any] = ["url": url]
+        if let why { body["why"] = why.json }
+        let _: SourceSaveResult = try await post("/sources/save", body: body)
+    }
+
+    func captureDroppedText(_ text: String, title: String, id: String) async throws {
+        let _: DropCaptureAnswer = try await post("/capture/note", body: ["text": text, "title": title, "id": id])
+    }
+
     /// Keyless bookmark sync (`POST /sources/sync-bookmarks`). The app always
     /// passes the bytes it read itself (R1 — `BrowserFileReader`): the
     /// backend never reads a browser's file and answers 422 without bookmark
@@ -5972,3 +5995,5 @@ extension APIClient: ChatFollowAPI {
         return try await post(Self.provenancePath("/sources/chat-follow", key, "/extend"), body: body)
     }
 }
+
+extension APIClient: DropCaptureAPI {}
