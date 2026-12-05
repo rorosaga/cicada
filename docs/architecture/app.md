@@ -781,7 +781,7 @@ click away, so no two rows repeat each other's copy. Drawn from the Store's disk
 Last read (the status line's last segment, above) is the newest Sleep commit: its pictures are `EntityPicture` at 22 pt, one size side by side — each number once, never a Consolidate. The
 Home (`HomeWalkthroughLayer`), with waits above them leading with "Check your email for the … link". Today is one row to
 Sources (captured today, UTC, with the three busiest origins' marks, names and counts) plus the waiting count as a row
-to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks: **Catch me
+to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks (an agent's decision is never one of them: owner 2026-12-05, ruling 92 amended, it lives in the Inbox and on Chats): **Catch me
 up** on its own (`CatchupBlock`, `07-home-b`'s separation — the chat glyph, "N questions about M pages, the ones you use
 most first · or say "catch me up" to your agent", *Start* a `NeutralButton`), then *Pages with a question*, one row per
 page (at most four, the server's order, `orderIndex`), each leading with the page's picture (`EntityPicture`: face, logo
