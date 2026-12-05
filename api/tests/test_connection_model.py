@@ -108,7 +108,7 @@ def test_every_setup_id_and_every_key_card_the_table_names_exists(env):
             assert agent_wiring.setup(harness, home=env["home"], memory_root=env["memory"],
                                       python="/usr/bin/python3") is not None, harness
         assert set(w.connects) <= set(agent_catalog.CONNECTS), w.id
-    cards = {p.connection_id for p in byok.PROVIDERS} | {"claude-plan", "chatgpt-plan", "ollama"}
+    cards = {p.connection_id for p in byok.PROVIDERS} | {"claude-plan", "chatgpt-plan", "ollama", "anthropic-signin"}
     for u in agent_catalog.UMBRELLAS:
         for i in u.intelligence:
             assert i.connection in cards, i.connection

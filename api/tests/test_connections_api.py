@@ -121,3 +121,24 @@ def test_status_engine_is_the_connection_sleep_would_run_on(client):
     assert client.put("/sleep/engine", json={"mode": "byok"}).status_code == 200
     assert client.get("/connections").status_code == 200
     assert client.get("/status").json()["connections"]["engine"] is None   # no key saved
+
+
+def test_the_anthropic_credential_is_the_persons_choice_from_either_row(client, tmp_path, monkeypatch):
+    """2026-12-05 (G237): a tap on Use chooses the key or the sign-in; `key` is the default and stored as absent."""
+    from api.services import anthropic_models
+
+    monkeypatch.setattr(anthropic_models, "refresh_in_background", lambda: None)
+    path = tmp_path / "home" / registry.PREFS_FILE_NAME
+    row = client.get("/connections/anthropic-signin").json()
+    assert row["credential"] == "key" and row["login"]["mode"] == "ant"
+    resp = client.put("/connections/anthropic-signin/prefs", json={"credential": "signin"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["credential"] == "signin"
+    assert json.loads(path.read_text())["byok-anthropic"]["credential"] == "signin"
+    assert client.get("/connections/byok-anthropic").json()["credential"] == "signin"
+    assert client.put("/connections/byok-anthropic/prefs", json={"credential": "key"}).json()["credential"] == "key"
+    assert "credential" not in json.loads(path.read_text()).get("byok-anthropic", {})
+    assert client.put("/connections/byok-openai/prefs", json={"credential": "signin"}).status_code == 400
+    assert client.put("/connections/anthropic-signin/prefs", json={"credential": "token"}).status_code == 422
+    assert "credential" not in client.get("/connections/byok-openai").json() or \
+        client.get("/connections/byok-openai").json()["credential"] is None

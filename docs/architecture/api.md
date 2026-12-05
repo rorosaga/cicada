@@ -662,6 +662,12 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   `via: "agent"` or a relayed quote rides along. Never served in a demo bank; agents never see the kind
   (`APP_ONLY_INBOX_KINDS`). The requests file's mtime folds into the `inbox` sync component only once one exists, so
   `/inbox`'s ETag moves with it and a bank that never had one keeps its old stamp.
+- **The Anthropic API's credential is the person's choice (2026-12-05, G237).** `GET /connections/anthropic-signin` is
+  the row for their own `ant` sign-in: `login.mode: "ant"` (the app installs Anthropic's signed `ant` release if it is
+  missing, then runs `ant auth login` in their browser; the backend never does), status from `ant auth status`, Sign out
+  through `ant auth logout`. `PUT /connections/{byok-anthropic|anthropic-signin}/prefs {credential: "key"|"signin"}`
+  chooses (400 on any other row, 422 on another value); both rows and `GET /sleep/engine` carry it (`credential`,
+  `anthropicCredential`). No route reads or returns a token.
 - **Keys are checked before they are saved (G50/G215).** `PUT /connections/byok-<p>/key {key, check?: true}` first makes
   one free, authenticated GET of the provider's own model list (OpenRouter: its key endpoint) on a fixed host
   (`key_check.PROBES`), 6 s, through `net_guard`, nothing logged: 422 "This key was refused by <brand>" (401/403; 400 for

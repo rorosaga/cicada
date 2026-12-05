@@ -38,8 +38,8 @@ from api.models.schemas import (
     SleepSpendStatus,
     SleepReserveWindow,
 )
-from api.services import (agent_engine, anthropic_models, cli_engines, codex_app_server, codex_engine, cycle_usage,
-                          engine_select, model_catalogue, price_supplement, telemetry)
+from api.services import (agent_engine, anthropic_credential, anthropic_models, cli_engines, codex_app_server,
+                          codex_engine, cycle_usage, engine_select, model_catalogue, price_supplement, telemetry)
 from api.services.connections import byok, secrets
 from api.services.connections import registry as registry_module
 
@@ -290,7 +290,7 @@ async def refresh_models(settings: Settings, card_id: str) -> bool:
         return True
     if card_id == "local":
         return True   # Ollama's tags are read live on every GET already
-    if card_id == "byok" and secrets.has_secret(anthropic_models.KEY_ENV):
+    if card_id == "byok" and anthropic_models.has_key():
         # G237: the one key card with a list of its own: a read that bills nothing, on the person's click.
         await asyncio.to_thread(anthropic_models.refresh)
         return True
@@ -510,6 +510,7 @@ async def build_response(settings: Settings, reg) -> SleepEngineResponse:
         mode=mode, model=model, disambiguation_model=disambiguation_model,
         source=source, candidates=candidates, preview=preview, allow_overage=allow_overage,
         selected=selected_card(mode, model), provider=provider, providers=providers,
+        anthropic_credential=anthropic_credential.choice(),
         reserve=_reserve_status(settings, reg, preview.manual.engine),
         spend=_spend_status(reg, preview.manual.billing),
         run_keeps_engine=run_keeps_engine(settings, preview),

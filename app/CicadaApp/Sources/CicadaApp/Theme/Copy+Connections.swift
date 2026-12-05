@@ -51,6 +51,22 @@ extension Copy {
         /// G49/G50 — the person's own agent tools, each signed in through itself.
         static let ownTools = "Your agent tools"
         static let notInstalled = "Not installed"
+        /// 2026-12-05 (G237): the Anthropic sign-in row while its one click works: installing `ant`, then the browser.
+        static let antInstalling = "Installing Anthropic's `ant` tool from its signed release."
+        static let antBrowser = "Finish signing in in your browser."
+
+        static func antProblem(_ error: Error) -> String {
+            switch error as? AntTool.Failure {
+            case .checksum, .signature:
+                "The download didn't match Anthropic's signed release, so nothing was installed."
+            case .download, .noRelease:
+                "Cicada couldn't download Anthropic's `ant` tool. Check the connection and try again."
+            case .unpack, .place:
+                "Cicada couldn't install `ant` in ~/.local/bin."
+            case .signIn, .none:
+                "The sign-in didn't finish. Try again."
+            }
+        }
         /// The line under a plan whose tool isn't on this Mac, beside the command to copy (backend `install_hints`).
         static let pasteInTerminal = "Paste this in Terminal."
         /// Home's First read: the plan cards say "Not installed"; this leads to the row that gives the line.

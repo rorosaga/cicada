@@ -165,18 +165,42 @@ struct IntelligenceView: View {
     /// The connection the chosen card reads through, when one is chosen (nil under Auto).
     private var inUseConnection: String? {
         guard let response = engineVM.response, response.selected != "auto" else { return nil }
-        return Self.connection(forCard: response.selected, provider: response.provider)
+        return Self.connection(forCard: response.selected, provider: response.provider,
+                               anthropicCredential: response.anthropicCredential)
     }
 
-    static func connection(forCard card: String, provider: String?) -> String? {
-        if card == "byok" { return provider.map { "byok-\($0)" } }
+    /// The Anthropic API is one engine with two credentials (2026-12-05, G237): the row in use is the one chosen.
+    static func connection(forCard card: String, provider: String?, anthropicCredential: String = "key") -> String? {
+        if card == "byok" {
+            if provider == "anthropic", anthropicCredential == "signin" { return "anthropic-signin" }
+            return provider.map { "byok-\($0)" }
+        }
         return EngineOption.connectionId(for: card)
+    }
+
+    /// The credential a row's *Use* chooses for the Anthropic API engine, or nil for every other row.
+    static func anthropicCredential(using item: ProviderIntelligence) -> String? {
+        switch ProviderDirectory.connectionId(item.connection) {
+        case "anthropic-signin": "signin"
+        case "byok-anthropic": "key"
+        default: nil
+        }
     }
 
     // MARK: Choosing
 
     private func use(_ item: ProviderIntelligence) {
-        guard let response = engineVM.response, let write = Self.write(using: item, response: response) else { return }
+        guard let response = engineVM.response else { return }
+        let write = Self.write(using: item, response: response)
+        if let credential = Self.anthropicCredential(using: item) {
+            // The credential first, so the engine never runs a moment on the one not chosen.
+            Task {
+                guard await connectionsVM.setAnthropicCredential(credential) else { return }
+                if let write { await engineVM.apply(write) } else { await engineVM.load() }
+            }
+            return
+        }
+        guard let write else { return }
         Task { await engineVM.apply(write) }
     }
 
@@ -192,6 +216,9 @@ struct IntelligenceView: View {
         case "claude-plan": return write(card: "agent", response: response)
         case "chatgpt-plan": return write(card: "codex", response: response)
         case "byok-openrouter": return write(card: "openrouter", response: response)
+        case "anthropic-signin":   // the same engine as the Anthropic key, on the person's sign-in
+            guard let provider = response.providers.first(where: { $0.connectionId == "byok-anthropic" }) else { return nil }
+            return EngineOption.providerWrite(provider, selectedCard: response.selected, currentModel: response.model)
         case "ollama-local": return write(card: "local", response: response)
         default:
             guard let provider = response.providers.first(where: { $0.connectionId == id }) else { return nil }
@@ -308,6 +335,9 @@ struct IntelligenceRow: View {
     private var isKey: Bool { item.kind == "key" }
     private var isLocal: Bool { item.kind == "local" }
     private var isSignIn: Bool { connection?.login?.mode == "oauth" }
+    /// 2026-12-05 (G237): the Anthropic API on the person's own `ant` sign-in; one click installs and signs in.
+    private var isAnt: Bool { connection?.login?.mode == "ant" }
+    private var antWorking: Bool { isAnt && connectionsVM.antStep != nil }
     /// A plan whose tool isn't on this Mac: its words and the line to paste, in place of a button that can't work.
     private var installLine: String? { Self.installLine(for: connection, isKey: isKey, isLocal: isLocal) }
 
@@ -334,6 +364,22 @@ struct IntelligenceRow: View {
             if let pending = connectionsVM.pendingLogin, pending.connectionId == connection?.id {
                 DeviceCodePanel(session: pending, onRetry: signIn)
             }
+            if isAnt, let line = Self.antLine(step: connectionsVM.antStep, problem: connectionsVM.antProblem) {
+                Text(CodeSpans.attributed(line))
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, LogoTile.tileSide(.regular) + CicadaTheme.spacingMD)
+            }
+        }
+    }
+
+    /// What the Anthropic sign-in row says while its click works, or why it stopped. Pure, so each state is tested.
+    static func antLine(step: ConnectionsViewModel.AntStep?, problem: String?) -> String? {
+        switch step {
+        case .installing: Copy.Intelligence.antInstalling
+        case .browser: Copy.Intelligence.antBrowser
+        case nil: problem
         }
     }
 
@@ -346,6 +392,8 @@ struct IntelligenceRow: View {
         }
         // The terms note shows before a key is pasted (the Gemini free tier, Together's retention) — and only then.
         if isKey, editing { return item.note ?? connection?.termsNote }
+        // The sign-in row says how it bills once signed in, and what the click does before.
+        if isAnt, !antWorking { return connected ? connection?.how : connection?.detail }
         return nil
     }
 
@@ -372,7 +420,7 @@ struct IntelligenceRow: View {
                 Task { await connectionsVM.logout(id) }
             }
         } else if connection?.available ?? false || isSignIn {
-            NeutralButton(title: Copy.Intelligence.signIn, size: .compact, action: signIn)
+            NeutralButton(title: Copy.Intelligence.signIn, size: .compact, isDisabled: antWorking, action: signIn)
         }
     }
 

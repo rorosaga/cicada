@@ -31,6 +31,8 @@ class PrefsBody(CamelModel):
     tier: str | None = None
     enabled: bool | None = None
     use_for_sleep: bool | None = None
+    # 2026-12-05 (G237): the Anthropic API engine's credential, the person's tap on a row's Use: `key` or `signin`.
+    credential: str | None = None
 
 
 def _registry(settings: Settings = Depends(get_settings)) -> Registry:
@@ -164,6 +166,18 @@ async def set_prefs(connection_id: str, body: PrefsBody, reg: Registry = Depends
         reg.set_pref(connection_id, "tier", body.tier)
     if body.enabled is not None:
         reg.set_pref(connection_id, "enabled", body.enabled)
+    if body.credential is not None:
+        from api.services import anthropic_credential, anthropic_engine, anthropic_models
+
+        if connection_id not in (anthropic_credential.PREF_CONNECTION, anthropic_credential.SIGNIN_CONNECTION):
+            raise HTTPException(status_code=400, detail="only the Anthropic API rows choose a credential")
+        if body.credential not in anthropic_credential.CHOICES:
+            raise HTTPException(status_code=422, detail=f"credential must be one of {anthropic_credential.CHOICES}")
+        # Stored on the key's own entry whichever row was tapped; `key` is the default, so it is stored as absent.
+        reg.set_pref(anthropic_credential.PREF_CONNECTION, anthropic_credential.PREF_KEY,
+                     None if body.credential == anthropic_credential.KEY else body.credential)
+        anthropic_engine.reset_clients()
+        anthropic_models.refresh_in_background()   # the chosen credential's own model list, off this request
     if body.use_for_sleep is not None:
         # Exactly one connection can be the Sleep engine, and only the Claude
         # plan implements the rung — accepting it elsewhere would store a

@@ -12,6 +12,9 @@ Invariants:
 1. **The key is read only here and only when chosen**, from ``ANTHROPIC_API_KEY`` (``secrets`` projects it), passed
    explicitly. It never falls through to the SDK's own chain (a profile, an auth token) and ``base_url`` is fixed, so an
    inherited ``ANTHROPIC_BASE_URL`` can never send the key elsewhere. No prompt, answer or provider message is logged.
+   **Or the person's own sign-in** (2026-12-05, ``anthropic_credential``), when they chose it: the client is built on
+   their active ``ant`` profile, named explicitly (``credentials=``), so a stored key can never shadow it and the SDK
+   reads and renews the token itself; Cicada never sees it. The same fixed ``base_url``, and the profile's headers.
 2. **One cache breakpoint: the end of the system prompt.** Cicada's system prompts are the same bytes every call and
    the user message is different every call, so that is the shared prefix; a marker after the conversation would write
    text nothing ever reads. TTL 1 hour: a drain's next batch reaches the same prompt after more than 5 minutes (the
@@ -75,22 +78,52 @@ def _build_client(key: str):
     return anthropic.Anthropic(api_key=key, base_url=BASE_URL, max_retries=MAX_RETRIES)
 
 
+def _build_signin_client(http_client=None):
+    """A client on the person's active ``ant`` profile (a test hands in its own HTTP transport here, which the token's
+    renewal uses too). ``credentials=`` names it, so the SDK consults no environment variable for a credential; the
+    profile's own headers (a workspace) ride along, and its renewal goes to the same fixed host."""
+    import anthropic
+    from anthropic.lib.credentials import CredentialsFile
+
+    profile = CredentialsFile(http_client=http_client)
+    headers = profile.extra_headers()   # reads the profile's config (never its credentials); raises when there is none
+    return anthropic.Anthropic(credentials=profile, base_url=BASE_URL, max_retries=MAX_RETRIES,
+                               default_headers=headers or None, **({"http_client": http_client} if http_client else {}))
+
+
+#: Said when the person chose to sign in and this machine holds no sign-in, or holds one that can no longer renew.
+SIGNED_OUT = ("You chose to sign in for the API, and this Mac isn't signed in. Sign in again in Settings → "
+              "Intelligence → Plans & keys.")
+SIGNIN_EXPIRED = "Your API sign-in has expired. Sign in again in Settings → Intelligence → Plans & keys."
+
+
 def make_client(*, timeout: float | None = None, max_retries: int | None = None):
-    """The SDK client for the key in the environment, one per key, reused for its connection pool. Raises
-    ``EngineUnavailable`` with no key or no SDK, in words. The cache is keyed by the key's hash, never the key."""
-    key = (os.environ.get(anthropic_models.KEY_ENV) or "").strip()
-    if not key:
-        raise engine_errors.EngineUnavailable(engine_cause.sentence("auth"))
-    slot = hashlib.sha256(key.encode()).hexdigest()
+    """The SDK client for the credential the person chose (``anthropic_credential``): the key in the environment, one
+    client per key, or their sign-in. Reused for its connection pool. Raises ``EngineUnavailable`` (a subclass that says
+    which) with no credential or no SDK, in words. The cache is keyed by the key's hash, never the key."""
+    from api.services import anthropic_credential
+
+    signin = anthropic_credential.uses_signin()
+    if signin:
+        key = ""
+        slot = "signin"
+    else:
+        key = (os.environ.get(anthropic_models.KEY_ENV) or "").strip()
+        if not key:
+            raise engine_errors.EngineKeyRefused(engine_cause.sentence("auth"))
+        slot = hashlib.sha256(key.encode()).hexdigest()
     with _client_lock:
         client = _clients.get(slot)
         if client is None:
             try:
-                built = _build_client(key)
+                built = _build_signin_client() if signin else _build_client(key)
             except ImportError as exc:
                 raise engine_errors.EngineUnavailable(
                     "This install is missing a part the API key engine needs. Update Cicada (from a checkout: `uv sync` "
                     "in api/), then start the read again.") from exc
+            except Exception as exc:  # noqa: BLE001 — the SDK's CredentialsError: no profile, or one it cannot read
+                logger.warning(f"Claude API: the sign-in profile could not be used ({type(exc).__name__})")
+                raise engine_errors.EngineSignedOut(SIGNED_OUT) from None
             _clients.clear()   # a changed key never keeps the old one's client
             client = built
             _clients[slot] = client
@@ -232,21 +265,38 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
     status = getattr(exc, "status_code", None)
     # An error inside an open stream arrives with the stream's own 200: its body says what it really was.
     body = getattr(exc, "body", None)
-    kind = (body.get("error") or {}).get("type") if isinstance(body, dict) else None
+    error = body.get("error") if isinstance(body, dict) else None
+    kind = error.get("type") if isinstance(error, dict) else None   # a token endpoint's `error` is a bare string
     status = _STREAM_ERRORS.get(kind, status) if status == 200 or status is None else status
     logger.warning(f"Claude API call failed: {type(exc).__name__} status={status} "
                    f"request={getattr(exc, 'request_id', None)}")
+    from anthropic.lib.credentials import WorkloadIdentityError
+
+    from api.services import anthropic_credential
+
+    signin = anthropic_credential.uses_signin()
     if isinstance(exc, (anthropic.APITimeoutError, httpx2.TimeoutException)):
         return engine_errors.EngineTimeout(TIMED_OUT)
     if isinstance(exc, (anthropic.APIConnectionError, httpx2.TransportError)):
         return engine_errors.EngineConnectionLost(LOST)
+    if isinstance(exc, WorkloadIdentityError):
+        # The sign-in's renewal (`POST /v1/oauth/token`): an answer that refused it is an expired sign-in; no answer at
+        # all is the network's doing, never the person's to fix by signing in.
+        if isinstance(status, int) and 400 <= status < 500:
+            return engine_errors.EngineSignInExpired(SIGNIN_EXPIRED)
+        return engine_errors.EngineConnectionLost(LOST)
+    if isinstance(exc, anthropic.CredentialsError):
+        return engine_errors.EngineSignedOut(SIGNED_OUT)   # the profile went away or became unreadable mid-run
     if not isinstance(exc, anthropic.APIStatusError):
         return engine_errors.EngineConnectionLost(SERVICE_FAILED)
     cause = engine_cause.classify(exc)
     if cause == "spending_limit" or status == 402:
         return _key_limit(engine_errors.EngineExhausted(engine_cause.sentence("spending_limit")))
     if status in (401, 403) or cause == "auth":
-        return engine_errors.EngineUnavailable(engine_cause.sentence("auth"))
+        # 2026-12-05: a refused key read "isn't signed in" in Ask. Each credential says its own fix.
+        if signin:
+            return engine_errors.EngineSignInExpired(SIGNIN_EXPIRED)
+        return engine_errors.EngineKeyRefused(engine_cause.sentence("auth"))
     if status == 404 or cause == "model_not_found":
         return engine_errors.EngineModelNotFound(engine_cause.sentence("model_not_found"))
     if status == 429:

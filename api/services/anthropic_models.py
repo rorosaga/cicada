@@ -231,7 +231,11 @@ def takes_format(model_id: str) -> bool:
 
 
 def has_key() -> bool:
-    return bool((os.environ.get(KEY_ENV) or "").strip())
+    """The Anthropic API engine has the credential the person chose: their key, or their sign-in
+    (``anthropic_credential``). Either reads the key's own model list the same way."""
+    from api.services import anthropic_credential
+
+    return anthropic_credential.usable()
 
 
 def _row_from(info) -> dict | None:
