@@ -17,6 +17,7 @@ no model runs; an episode file is never replaced.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -179,11 +180,34 @@ def message(rows: list[Row], written: dict[str, bytes], day: date | None = None)
     return git_service.build_commit_message(f"Recapture sessions {day.isoformat()}", lines, authors=["cicada"])
 
 
-def commit(memory_path: Path, rows: list[Row], written: dict[str, bytes]) -> bool:
-    """ONE commit of exactly the bytes this wrote (a private index; the working tree is never touched)."""
+def commit(memory_path: Path, rows: list[Row], written: dict[str, bytes], *, tries: int = 4) -> bool:
+    """ONE commit of exactly the bytes this wrote (a private index; the working tree is never touched). Another
+    process's git writer (the backend's capture or state commit) can move HEAD between our read of it and our
+    update of it: git refuses, and the commit is built again on the new HEAD."""
     if not written:
         return False
-    return git_service.commit_contents_sync(Path(memory_path), written, message(rows, written))
+    for attempt in range(tries):
+        try:
+            return git_service.commit_contents_sync(Path(memory_path), written, message(rows, written))
+        except git_service.GitError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(1.0 + attempt)
+    return False
+
+
+def uncommitted(memory_path: Path, episode_ids) -> dict[str, bytes]:
+    """The listed episodes whose file differs from HEAD: what a run wrote and could not commit (resume)."""
+    out = {}
+    for eid in sorted(episode_ids):
+        rel = f"episodes/{eid}.md"
+        try:
+            data = (Path(memory_path) / rel).read_bytes()
+        except OSError:
+            continue
+        if git_service.head_blob_sync(Path(memory_path), rel) != data:
+            out[rel] = data
+    return out
 
 
 def apply(memory_path: Path, *, keep_assistant: bool = True, sleep_is_idle=None, only: set[str] | None = None,
@@ -209,4 +233,4 @@ def totals(rows: list[Row]) -> dict:
             "chars_stored_in_revisions": sum(r.stored_chars for r in rev), "skips": reasons}
 
 
-__all__ = ["HARNESSES", "Row", "HEADER", "candidates", "run", "commit", "apply", "totals"]
+__all__ = ["HARNESSES", "Row", "HEADER", "candidates", "run", "commit", "uncommitted", "apply", "totals"]

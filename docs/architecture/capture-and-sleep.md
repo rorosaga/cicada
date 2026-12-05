@@ -328,6 +328,13 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   revision (G104), so nothing is digested before Sleep reads it and every span points at the words said. Over the
   1M ceiling (none measured) the head and tail below stay, and the capture ledger row says so (`session_cap_hit`,
   `refused_turns`); a model-written digest of a dropped middle is built only once a session does.
+  **The sessions cut before ruling 100 were recaptured once (2026-12-05, owner's yes).** `scripts/recapture_sessions.py`
+  (`session_recapture`) reads each Claude Code session whose transcript is still on disk **through the capture path**
+  (`capture_transcript`, the same extractor, scrub and writer a Stop hook uses; `revise_only` leaves a session already
+  whole byte for byte), so a cut session's missing middle lands as a revision of its one episode and Sleep reads only
+  what changed. It holds write admission and asks the backend that Sleep is idle (the CLI cannot see Sleep's flag),
+  and commits every episode it wrote in ONE commit with trailers, rebuilt on a new HEAD if the backend's own git writer
+  moved it first. Measured on a copy first (182 of 355 sessions revised, +2.8M characters, a revert byte for byte).
   **Over the ceiling, the session cap keeps the head and the tail
   (G110 gate B2, owner ruling 2026-10-07).** Under `SESSION_CAP_CHARS` (1,000,000 characters of kept turn text since
   ruling 100; 100,000 before) every turn is kept. Over it the body is the HEAD — the longest prefix within 600,000 (3/5 of the cap; its offsets never

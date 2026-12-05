@@ -147,3 +147,27 @@ def test_a_session_already_whole_is_left_byte_for_byte_even_when_its_metadata_mo
     rows, committed = sr.apply(mem)
     assert not committed and ep.read_bytes() == old
     assert [(r.action, r.why) for r in rows] == [("skip", "body_whole_already")]
+
+
+def test_a_commit_that_lost_a_race_for_head_is_built_again_and_a_resume_commits_what_was_left(world, monkeypatch):
+    from api.services import git_service
+
+    mem, path, write = world
+    eid, _ = old_capture(mem, path, write, monkeypatch)
+    real, calls = git_service.commit_contents_sync, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise git_service.GitError("update-ref: HEAD moved")
+        return real(*a, **k)
+
+    monkeypatch.setattr(git_service, "commit_contents_sync", flaky)
+    monkeypatch.setattr(sr.time, "sleep", lambda s: None)
+    rows, written = sr.run(mem)
+    assert sr.commit(mem, rows, written) and len(calls) == 2
+    # resume: a run that wrote and never committed
+    git(mem, "reset", "-q", "--hard", "HEAD~1")
+    rows, written = sr.run(mem)
+    assert sr.uncommitted(mem, {eid}) == written and sr.commit(mem, rows, sr.uncommitted(mem, {eid}))
+    assert sr.uncommitted(mem, {eid}) == {}
