@@ -2226,7 +2226,10 @@ cites only page and `ep_` ids a tool showed. **Engines:** the plan CLIs (Claude,
 Antigravity), a key (the provider SDK or litellm) and the `ant` sign-in loop. A model on this Mac (`local`, or an
 `ollama/` id) keeps the single prompt. `CICADA_ASK_LOOP=0` keeps the single prompt everywhere, for comparison only. The
 one log line per loop holds counts and enums (`outcome`, steps, calls per tool, seconds), never text. Ask does not
-stream, before or after this change. The bench path is `ask-loop` (`benchmarks/public`).
+stream, before or after this change. The bench path is `ask-loop` (`benchmarks/public`). **Effort:** a loop step asks the seam for `{"reasoning": {"effort": "medium"}}` (`providers._reasoning_effort`:
+the plan's `--effort`, a provider SDK's effort, OpenRouter's own field), the level the bench ran; at Ask's "reasoning
+off" haiku stopped after one search. **Measured** (LoCoMo-200, plan): sonnet 179 and haiku 163 against Ask's 162; see
+G257.
 
 **Ask grounding (G93/G118, 2026-10-07).** `/ask` and `cicada_ask` use the same
 validity-aware context. Each structured claim sent to synthesis has its id,
