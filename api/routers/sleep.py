@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
@@ -276,8 +277,13 @@ def _tidy_running() -> bool:
 
 
 @router.get("/sleep/status", response_model=SleepStatusResponse)
-async def sleep_status(settings: Settings = Depends(get_settings)):
+async def sleep_status(brief: bool = Query(False), settings: Settings = Depends(get_settings)):
     state = get_sleep_state()
+    if brief is True:   # a direct call (the suite) leaves the Query default object here
+        # The write gate's question ("does Sleep hold the pages?", `sleep_probe`) is the in-memory flag and nothing else.
+        # The full answer below walks the queue and reads git for the Sleep page's meters: ~1 s on a quiet machine and
+        # seconds under load, so a probe that waited on it read "too busy to say" while Sleep was idle (2026-12-05).
+        return JSONResponse({"status": state.status, "writing": is_writing(), "cycle_id": state.cycle_id})
     debt = await sleep_debt.compute(settings.memory_path, settings)
     ds = active_drain(state, settings)
 

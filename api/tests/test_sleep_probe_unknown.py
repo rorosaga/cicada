@@ -114,3 +114,74 @@ def test_a_door_with_its_own_answer_never_probes_over_http(tmp_path, asked):
     ctx.sleep_probe = lambda: False   # the /tool door asks Sleep in-process
     assert ctx.sleep_running() is False
     assert calls == []
+
+
+# --- write_gate2 (2026-12-05): the probe asks the light question, so an idle Sleep is never "too busy to say" ----------
+
+
+def test_every_probe_asks_the_brief_answer_never_the_full_status(asked):
+    seen = []
+    calls, script = asked
+
+    def fake(req, timeout=None):
+        seen.append(req.full_url)
+        return _status({"status": "idle", "writing": False})
+
+    urllib.request.urlopen = fake   # `asked` restores it
+    assert mcp_tools._backend_sleep_running("http://x", {}) is False
+    assert seen == ["http://x/sleep/status?brief=1"]
+
+
+def test_the_full_status_being_slow_cannot_refuse_a_write_while_sleep_is_idle(monkeypatch, tmp_path):
+    """The reproduction: idle Sleep, a backend whose FULL status takes 5 s (queue walk + git log under load). The
+    brief answer comes from memory, so the write's probe never waits on it, and the write goes through."""
+    from fastapi.testclient import TestClient
+
+    from api import main
+    from api.services import sleep_cycle, sleep_debt
+
+    async def slow_debt(*a, **k):
+        raise AssertionError("the brief answer must not walk the queue")
+
+    monkeypatch.setattr(sleep_debt, "compute", slow_debt)
+    state = sleep_cycle.get_sleep_state()
+    state.status = "idle"
+    body = TestClient(main.app).get("/sleep/status", params={"brief": 1}).json()
+    assert body["status"] == "idle" and body["writing"] is False and set(body) == {"status", "writing", "cycle_id"}
+
+
+def test_the_brief_answer_says_running_only_while_sleep_holds_the_pages(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import main
+    from api.services import sleep_cycle
+
+    state = sleep_cycle.get_sleep_state()
+    client = TestClient(main.app)
+    try:
+        state.status, state.drain_run = "running", False
+        assert client.get("/sleep/status?brief=1").json()["writing"] is True
+        state.drain_run, state.writing = True, False   # a drain between batches: running, not writing
+        brief = client.get("/sleep/status?brief=1").json()
+        assert brief["status"] == "running" and brief["writing"] is False
+    finally:
+        state.status, state.drain_run, state.writing, state.cycle_id = "idle", False, False, None
+
+
+def test_a_probe_that_errors_is_not_running_and_not_unknown(asked):
+    from api.services import sleep_probe
+
+    _, script = asked
+    script += [urllib.error.HTTPError("http://x", 500, "boom", {}, None)]
+    assert sleep_probe.ask("http://x", {}, 1) == sleep_probe.ERROR
+    script += [urllib.error.HTTPError("http://x", 500, "boom", {}, None)]
+    assert mcp_tools._backend_sleep_state("http://x", {}) == "idle"
+
+
+def test_claim_recovery_asks_through_the_same_probe_and_fails_closed(monkeypatch):
+    from api.services import claim_recovery, sleep_probe
+
+    for answer, holding in ((sleep_probe.IDLE, False), (sleep_probe.RUNNING, True), (sleep_probe.UNKNOWN, True),
+                            (sleep_probe.DOWN, True), (sleep_probe.ERROR, True)):
+        monkeypatch.setattr(sleep_probe, "ask", lambda url, headers, timeout, need_writing=False, a=answer: a)
+        assert claim_recovery.backend_sleep_holding() is holding
