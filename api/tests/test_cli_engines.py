@@ -121,6 +121,17 @@ else:
 '''
 
 
+@pytest.fixture(autouse=True)
+def _machine_has_no_cli_tools(tmp_path_factory, monkeypatch):
+    """The tests must not see this machine's real CLIs. The finder looks on PATH, then in fixed folders (``~/.local/bin``,
+    ``/opt/homebrew/bin``, ``/usr/local/bin``), so a Mac with opencode or cursor-agent installed erred every test.
+    HOME is a scratch folder (every ``~`` folder is then empty) and the absolute folders are dropped; a test puts
+    a tool back only where it builds one. CI, with none installed, sees no difference."""
+    home = tmp_path_factory.mktemp("home-no-tools")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(base, "_CLI_FALLBACK_DIRS", tuple(d for d in base._CLI_FALLBACK_DIRS if d.startswith("~")))
+
+
 @pytest.fixture
 def stubs(tmp_path, monkeypatch):
     """A scratch PATH holding only the stubs, a scratch CICADA_HOME, and a record of every spawn."""
@@ -142,9 +153,10 @@ def stubs(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"permission": {"*": "allow"}}')
     monkeypatch.setenv("GEMINI_API_KEY", "placeholder-gemini-key")
     monkeypatch.setenv("GOOGLE_API_KEY", "placeholder-google-key")
-    for d in ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"):
-        for name in ("cursor-agent", "agent", "opencode", "grok"):
-            assert not (Path(os.path.expanduser(d)) / name).exists(), "a real tool is installed; never spawn it"
+    # The safety net, kept: whatever the finder resolves must be a stub in this test's scratch tree, never a real tool.
+    for name in ("cursor-agent", "agent", "opencode", "grok", "agy"):
+        found = base.resolve_binary(name)
+        assert found is None or str(found).startswith(str(tmp_path)), f"a real tool is visible: {found}; never spawn it"
     # The suite's guard forbids the real runner; these tests need it, pointed only at the stubs above.
     monkeypatch.setattr(base, "run_cli_sync", REAL_RUN)
     cli_engines.invalidate()
