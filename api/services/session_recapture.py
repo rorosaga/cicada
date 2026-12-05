@@ -215,8 +215,8 @@ def apply(memory_path: Path, *, keep_assistant: bool = True, sleep_is_idle=None,
     """The live run: hold admission, ask ``sleep_is_idle()`` INSIDE the hold (a window cannot open under it), write,
     commit once. ``(rows, committed)``. Raises :class:`write_admission.SleepHolding` when Sleep holds the pages."""
     memory_path = Path(memory_path)
-    with write_admission.shared(memory_path):
-        if write_admission.holding() or (sleep_is_idle is not None and not sleep_is_idle()):
+    with write_admission.admitted(memory_path):    # refuses (SleepHolding) when this process sees Sleep's flag
+        if sleep_is_idle is not None and not sleep_is_idle():
             raise write_admission.SleepHolding()
         rows, written = run(memory_path, keep_assistant=keep_assistant, only=only, limit=limit)
         with git_service.write_lock(memory_path):
