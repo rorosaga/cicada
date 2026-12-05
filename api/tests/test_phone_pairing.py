@@ -189,6 +189,72 @@ def test_a_resent_link_with_a_note_writes_no_second_note(server, monkeypatch):
     assert any(fm.get("device") == device["id"] for fm in _episodes(memory).values())
 
 
+def _at_once(send, n=4):
+    """``n`` copies of one request in flight together, as the phone's share sheet and its app's outbox can send one
+    item at once (cicada-app sync drill, 2026-12-05). One TestClient, so one event loop, as under uvicorn."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    gate = Barrier(n)
+
+    def one(_):
+        gate.wait()
+        return send()
+
+    with ThreadPoolExecutor(n) as pool:
+        return list(pool.map(one, range(n)))
+
+
+def _slow_lookups(monkeypatch):
+    """Each key lookup takes a moment, so the copies are all inside the door before any has written."""
+    import time
+
+    from api.services import idempotency
+
+    real = idempotency._lookup
+
+    def slow(*a, **kw):
+        time.sleep(0.05)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(idempotency, "_lookup", slow)
+
+
+def test_a_note_sent_at_once_by_the_share_sheet_and_the_app_is_one_note(server, monkeypatch):
+    client, master, memory = server
+    _, _, token = _pair(client, master)
+    _slow_lookups(monkeypatch)
+    before = set(_episodes(memory))
+    headers = {**_auth(token), "Idempotency-Key": "sheet-item-1"}
+    answers = _at_once(lambda: client.post("/capture/note", json={"text": "Shared twice at once.", "id": "sheet-item-1"},
+                                           headers=headers))
+    assert {a.status_code for a in answers} == {200}
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set(_episodes(memory)) - before) == 1
+
+
+def test_a_link_with_a_note_sent_at_once_twice_is_one_link_and_one_note(server, monkeypatch):
+    from api.services import media_ingestor
+
+    async def offline_prepare(item, memory_path, client, idx):   # no network: the title is the URL's own
+        return await real_prepare(item, memory_path, None, idx)
+
+    real_prepare = media_ingestor.prepare_one
+    monkeypatch.setattr(media_ingestor, "prepare_one", offline_prepare)
+    monkeypatch.setattr(media_ingestor, "fetch_metadata", None, raising=False)
+    client, master, memory = server
+    _, _, token = _pair(client, master)
+    _slow_lookups(monkeypatch)
+    before = set(_episodes(memory))
+    headers = {**_auth(token), "Idempotency-Key": "sheet-item-2"}
+    body = {"url": "https://example.com/shared-at-once", "note": "for alpha",
+            "why": {"reasons": ["someday"], "at": "2026-12-01T08:00:00Z"}}
+    answers = _at_once(lambda: client.post("/sources/save", json=body, headers=headers))
+    assert {a.status_code for a in answers} == {200}, [a.text for a in answers]
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set(_episodes(memory)) - before) == 1   # no second link and no second "Note on …"
+
+
 def test_a_link_saved_from_the_phone_carries_its_reason(server, monkeypatch):
     """G91 (2026-11-30): the reason is one request with the save — the link's own `saved_why` record, marked as said
     on the phone, dated when the person saved it (an outbox may hold it for days), and never also kept as a note."""
