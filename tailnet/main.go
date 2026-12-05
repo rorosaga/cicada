@@ -12,7 +12,10 @@
 //
 // It never funnels, never serves anything but those two forwards, and never reads the backend's state. Its own state
 // (the node key) lives in --dir (0700), outside every bank. The backend talks to it over a unix socket (0600):
-// GET /status, POST /login, POST /logout. It exits when its stdin closes (the backend went away).
+// GET /status, POST /login, POST /logout, and CONNECT <peer>:<port>, which opens a stream through this node to a device
+// of the same user (a copy reaching its home's door, ruling 51g g2; the same admission as the forwards, from the dialling
+// side). No TCP listener opens for it: the unix socket's file mode is who may dial. It exits when its stdin closes (the
+// backend went away).
 package main
 
 import (
@@ -32,9 +35,11 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -427,10 +432,109 @@ func (n *node) serveControl() error {
 		go n.listenWhenRunning()
 		writeJSON(w, n.status(ctx))
 	})
-	n.ctl = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	// CONNECT never reaches the mux (its request target is host:port, not a path).
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			n.serveDial(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	n.ctl = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	n.ctlLn = ln
 	go func() { _ = n.ctl.Serve(ln) }()
 	return nil
+}
+
+// --- dialling out (a copy reaching its home, ruling 51g g2) ----------------------------------------------------------
+
+var errRefused = errors.New("not a device of this node's user")
+
+// dialTarget resolves host (a tailnet address or a MagicDNS name this node knows as a peer) to an address and admits
+// it only if it is an untagged device of the user who signed this node in, not one shared in from another tailnet:
+// the same rule admit applies to who may come in. Anything else (a public address, the LAN, another user's device)
+// is refused before a packet leaves.
+func (n *node) dialTarget(ctx context.Context, hostport string) (string, error) {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return "", errRefused
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+		return "", errRefused
+	}
+	st, err := n.lc.Status(ctx)
+	if err != nil || st.BackendState != "Running" || st.Self == nil || st.Self.UserID.IsZero() {
+		return "", errNotRunning
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		name := strings.TrimSuffix(strings.ToLower(host), ".")
+		for _, peer := range st.Peer {
+			if strings.TrimSuffix(strings.ToLower(peer.DNSName), ".") == name && len(peer.TailscaleIPs) > 0 {
+				ip = peer.TailscaleIPs[0]
+				break
+			}
+		}
+		if !ip.IsValid() {
+			return "", errRefused
+		}
+	}
+	target := net.JoinHostPort(ip.Unmap().String(), port)
+	who, err := n.lc.WhoIs(ctx, target)
+	if err != nil || who == nil || who.Node == nil || who.Node.IsTagged() || !who.Node.Sharer.IsZero() {
+		return "", errRefused
+	}
+	if who.Node.User != st.Self.UserID {
+		return "", errRefused
+	}
+	return target, nil
+}
+
+var errNotRunning = errors.New("the node is not signed in")
+
+func (n *node) serveDial(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	target, err := n.dialTarget(ctx, r.Host)
+	switch {
+	case errors.Is(err, errNotRunning):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	up, err := n.srv.Dial(ctx, "tcp", target)
+	if err != nil {
+		http.Error(w, "no answer", http.StatusBadGateway)
+		return
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		_ = up.Close()
+		http.Error(w, "no stream", http.StatusInternalServerError)
+		return
+	}
+	conn, buf, err := hj.Hijack()
+	if err != nil {
+		_ = up.Close()
+		return
+	}
+	defer conn.Close()
+	defer up.Close()
+	_ = conn.SetDeadline(time.Time{}) // the control server's header deadline does not bound a stream
+	if _, err := conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n")); err != nil {
+		return
+	}
+	var from io.Reader = conn
+	if buf != nil && buf.Reader.Buffered() > 0 {
+		from = io.MultiReader(buf.Reader, conn) // bytes the caller sent before our answer
+	}
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(up, from); closeWrite(up); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(conn, up); closeWrite(conn); done <- struct{}{} }()
+	<-done
+	<-done
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

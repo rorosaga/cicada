@@ -1102,6 +1102,12 @@ node". What it means for the network rails:
   it narrower would push every byte through the relays (ruling 51g, g3). The node never funnels; ruling 59's funnel stays the person's own Tailscale app's, on their click.
 - **Identity before bytes.** A WhoIs on every connection admits only untagged devices of the user who signed the node
   in; the backend's token and a phone's key binding stay on top (ruling 28, G212).
+- **Dialling out, a copy's only (g2, 2026-12-05).** A copy reaches its home's door through its own node with `CONNECT`
+  on the node's control socket (the unix socket, 0600, the backend's alone): **no new listener, TCP or otherwise**. The
+  node opens such a stream only to an untagged device of its own user, by WhoIs; a loopback, LAN, public or other
+  user's address is refused before a packet leaves. Measured 2026-12-05 on a scratch tailnet with a copy capturing to
+  its home over the node: both nodes held only loopback TCP (control, relay, the home's loopback door) and WireGuard's
+  UDP sockets for 60 s.
 - **Its certificate.** The HTTPS name is Tailscale's (Let's Encrypt via the tailnet), so the tailnet must have MagicDNS
   and HTTPS on; until then `GET /devices/tailnet` answers `https: off` with Tailscale's own reason. Turning HTTPS on
   publishes the node's name in certificate logs, which is why the node is never named for the computer.

@@ -203,9 +203,15 @@ async def _replica_lifespan(app: FastAPI, settings):
     from api.services import local_spool
 
     local_spool.start()
+    # Ruling 51g g2: a copy runs its own tailnet node too, when the person turned it on here, so it reaches its home
+    # through the tailnet with no Tailscale app on either side (`sync_routes`' `node` route).
+    from api.services import tailnet_node
+
+    await asyncio.to_thread(tailnet_node.start, settings.port)
     try:
         yield
     finally:
+        await asyncio.to_thread(tailnet_node.stop)
         await asyncio.to_thread(local_spool.stop)
         await asyncio.to_thread(replica.stop)
         await sync_net.on_stop()

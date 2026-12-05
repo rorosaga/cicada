@@ -873,7 +873,7 @@ def _watch_door() -> str:
         if active is None or identity is None:
             return "possible"
         conn = sync_door.connect(active.host, active.port, target, identity, timeout=active.connect_s,
-                                 on_routes=sync_routes.learn)
+                                 on_routes=sync_routes.learn, dial=active.dial)
     except Exception:  # noqa: BLE001 — the door did not answer: the follower's next request moves on
         return "possible"
 

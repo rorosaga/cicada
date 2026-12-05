@@ -235,8 +235,8 @@ def request(base: str | None, method: str, path: str, *, body: bytes | None = No
     for the configured route only — the door and the relay never carry one: the receiver knows the sender by its
     handshake or its signed frame.
 
-    Ruling 51f: the request takes this device's ordered route list (``sync_routes``: the home's door on the LAN, on
-    the tailnet, the configured address, the relay), first that answers. With no door route known and no relay, it
+    Ruling 51f/51g: the request takes this device's ordered route list (``sync_routes``: the home's door through this
+    computer's own tailnet node, on the LAN, on the tailnet, the configured address, the relay), first that answers. With no door route known and no relay, it
     is phases 1–2's direct request exactly."""
     link = _link()
     routes, target = [], None
@@ -283,7 +283,8 @@ def request(base: str | None, method: str, path: str, *, body: bytes | None = No
             try:
                 got = sync_door.request(route.host, route.port, target, identity, method, path, body=body,
                                         headers=carried, timeout=timeout, to_file=to_file,
-                                        connect_timeout=route.connect_s, on_routes=sync_routes.learn)
+                                        connect_timeout=route.connect_s, on_routes=sync_routes.learn,
+                                        dial=route.dial)
             except sync_door.Unreachable:
                 raise _no_answer("unreachable") from None
             except sync_door.Dropped:

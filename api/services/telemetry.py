@@ -27,8 +27,8 @@ KINDS = (
     "sync_route",
 )
 # G132 ruling 51f: one row when a device's route to its home changes (or it starts queueing), and once an hour per
-# device and route at the door it reached — ``side`` (device | door), ``route`` (lan | tailnet | configured | mapped
-# | ipv6 | relay | none), ``event`` (moved | queued | served), ``before``. Never an address, a host, a port or a name.
+# device and route at the door it reached — ``side`` (device | door), ``route`` (node | lan | tailnet | configured
+# | mapped | ipv6 | relay | none), ``event`` (moved | queued | served), ``before``. Never an address, a host, a port or a name.
 SYNC_ROUTE_KIND = "sync_route"
 # G149: one row per recall-hook firing — harness, event, reason enum, the page
 # ids shown and their count, token and latency buckets, the model id when the

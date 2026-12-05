@@ -24,9 +24,15 @@ def test_every_non_get_route_is_classified_and_none_is_stale():
 
 def test_the_classes_follow_their_rules():
     r = replica_routes.ROUTES
-    # Bank lifecycle, devices, the remote listener and publishing are never done by a copy.
+    # Bank lifecycle, devices, the remote listener and publishing are never done by a copy. The one exception is
+    # each computer's own tailnet node (ruling 51g g2): its switch and sign-in live in this computer's $CICADA_HOME, and
+    # a copy reaches its home through it.
+    own_node = {"POST /devices/tailnet/on", "POST /devices/tailnet/off", "POST /devices/tailnet/logout",
+                "PUT /devices/tailnet/hostname"}
     for key, cls in r.items():
-        if key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
+        if key in own_node:
+            assert cls == replica_routes.LOCAL, key
+        elif key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
             assert cls == replica_routes.REFUSE, key
     # Sleep's controls are the home's ("Sleep now" pressed anywhere is a transaction to the home).
     assert all(cls == replica_routes.FORWARD for key, cls in r.items() if key.split(" ", 1)[1].startswith("/sleep"))

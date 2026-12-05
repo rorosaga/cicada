@@ -66,6 +66,7 @@ type rig struct {
 	doorPort  int
 	client    *tsnet.Server
 	controlCl *http.Client
+	control   string
 }
 
 func startRig(t *testing.T, sameUser bool) *rig {
@@ -122,7 +123,8 @@ func startRig(t *testing.T, sameUser bool) *rig {
 			return (&net.Dialer{}).DialContext(ctx, "unix", c.socket)
 		},
 	}}
-	r := &rig{home: home, backend: backend, door: door, doorPort: doorPort, client: client, controlCl: controlCl}
+	r := &rig{home: home, backend: backend, door: door, doorPort: doorPort, client: client, controlCl: controlCl,
+		control: controlURL}
 	r.waitRunning(t, ctx)
 	return r
 }
@@ -315,5 +317,152 @@ func TestSignInGivesALinkThenServes(t *testing.T) {
 	info, err := os.Stat(c.socket)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("control socket mode: %v %v", info.Mode().Perm(), err)
+	}
+}
+
+// startCopy runs a second node, as a copy's backend would (ruling 51g g2): the same program, its own state and socket.
+func (r *rig) startCopy(t *testing.T, ctx context.Context) (*node, string) {
+	dir := shortDir(t)
+	c := config{
+		dir: filepath.Join(dir, "n"), hostname: "cicada-copy", controlURL: r.control,
+		socket: filepath.Join(dir, "s"), apiTarget: strings.TrimPrefix(r.backend.URL, "http://"),
+		apiPort: 80, plainAPI: true,
+	}
+	cp := newNode(c, nil)
+	if err := cp.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cp.close)
+	for {
+		if st := cp.status(ctx); st.State == "running" && st.HTTPS == "available" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("the copy's node never ran")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return cp, c.socket
+}
+
+// dialThrough opens a CONNECT stream on a node's control socket, the way tailnet_node.dial does. It returns the
+// answer's status line and, on 200, the stream.
+func dialThrough(t *testing.T, socket, target string) (string, net.Conn) {
+	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	head := make([]byte, 0, 256)
+	one := make([]byte, 1)
+	for !strings.HasSuffix(string(head), "\r\n\r\n") && len(head) < 4096 {
+		if _, err := conn.Read(one); err != nil {
+			break
+		}
+		head = append(head, one[0])
+	}
+	line, _, _ := strings.Cut(string(head), "\r\n")
+	if !strings.Contains(line, " 200 ") {
+		conn.Close()
+		return line, nil
+	}
+	return line, conn
+}
+
+func (r *rig) homeName(t *testing.T) string {
+	st := r.status(t)
+	if st.DNSName == "" {
+		t.Fatal("home has no name")
+	}
+	return st.DNSName
+}
+
+func TestACopyReachesItsHomesDoorThroughItsNode(t *testing.T) {
+	r := startRig(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sock := r.startCopy(t, ctx)
+	for _, host := range []string{r.homeName(t), r.homeIP(t)} {
+		target := fmt.Sprintf("%s:%d", host, r.doorPort)
+		var conn net.Conn
+		var line string
+		for conn == nil { // the copy may learn of the home a moment after it runs
+			line, conn = dialThrough(t, sock, target)
+			if conn == nil {
+				select {
+				case <-ctx.Done():
+					t.Fatalf("CONNECT %s: %s", target, line)
+				case <-time.After(300 * time.Millisecond):
+				}
+			}
+		}
+		if _, err := conn.Write([]byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 5)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "hello" {
+			t.Fatalf("door through the copy's node (%s): %q %v", host, buf, err)
+		}
+		conn.Close()
+	}
+}
+
+func TestACopyDialsNothingButItsOwnUsersDevices(t *testing.T) {
+	r := startRig(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sock := r.startCopy(t, ctx)
+	for _, target := range []string{
+		fmt.Sprintf("127.0.0.1:%d", r.doorPort), // this computer: never through the node
+		"192.168.1.10:80",                         // the LAN
+		"1.1.1.1:443",                             // the internet
+		"cicada-nowhere.tail-scale.ts.net:80",     // a name no peer has
+		"100.100.100.100:53",                      // Tailscale's own service address
+		r.homeIP(t) + ":0",
+		r.homeIP(t),
+	} {
+		if line, conn := dialThrough(t, sock, target); conn != nil || !strings.Contains(line, " 403 ") {
+			if conn != nil {
+				conn.Close()
+			}
+			t.Fatalf("CONNECT %s answered %q, want 403", target, line)
+		}
+	}
+}
+
+func TestAnotherUsersCopyCannotReachTheDoor(t *testing.T) {
+	r := startRig(t, false) // every node its own user
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, sock := r.startCopy(t, ctx)
+	target := fmt.Sprintf("%s:%d", r.homeIP(t), r.doorPort)
+	// Refused at the copy (the home is not its user's device) ...
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		line, conn := dialThrough(t, sock, target)
+		if conn != nil {
+			conn.Close()
+			t.Fatalf("another user's copy opened a stream to the door: %s", line)
+		}
+		if strings.Contains(line, " 403 ") || time.Now().After(deadline) {
+			if !strings.Contains(line, " 403 ") {
+				t.Fatalf("CONNECT %s: %q, want 403", target, line)
+			}
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	// ... and closed at the home, had it dialled anyway (the client below is that other user's device).
+	conn, err := r.client.Dial(ctx, "tcp", target)
+	if err == nil {
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		conn.Write([]byte("hello"))
+		buf := make([]byte, 5)
+		if n, _ := io.ReadFull(conn, buf); n > 0 {
+			t.Fatalf("the door answered another user's device: %q", buf[:n])
+		}
+		conn.Close()
 	}
 }
