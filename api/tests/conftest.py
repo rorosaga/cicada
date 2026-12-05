@@ -182,6 +182,23 @@ def _off_switches_stay_in_their_test():
 
 
 @pytest.fixture(autouse=True)
+def _engine_keys_stay_in_their_test():
+    """`secrets.set_secret` and `load_secrets` export a key into `os.environ`. A test that cleared the name with
+    `monkeypatch.delenv(raising=False)` on an absent variable has nothing for the monkeypatch to restore, so the key
+    outlived the test and every later one in the shard saw a chosen engine: Ask's loop ran for real in
+    `test_mcp_stdio_golden` (dev's full CI, 5 Dec, a different shard each time files moved). Whatever a test leaves in
+    the credential variables is removed, and what it changed is put back."""
+    def keys() -> dict[str, str]:
+        return {k: v for k, v in os.environ.items() if k.endswith(("_API_KEY", "_AUTH_TOKEN", "_API_TOKEN"))}
+
+    before = keys()
+    yield
+    for name in set(keys()) - set(before):
+        os.environ.pop(name, None)
+    os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_agent_home(tmp_path, monkeypatch):
     """G138: the handshake and GET /skills/recommended look for SKILL.md files
     and plugin ids under the agents' home. The suite must never read the

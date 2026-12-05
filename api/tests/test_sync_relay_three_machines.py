@@ -353,7 +353,11 @@ def test_the_home_moves_over_the_relay(trio_relay_only):
     # link and move said is what tells a lost hand-off frame from a refused record, so keep those lines only.
     assert _wait(bravo_home, 120), ("BRAVO\n" + _said(bravo, 6000) + "\nALPHA\n" + _said(alpha, 3000)
                                     + "\nCHARLIE\n" + _said(charlie, 1500) + "\n" + json.dumps(_transport(bravo)))
-    assert _wait(lambda: (_transport(bravo).get("relay") or {}).get("role") == "home", 60), _transport(bravo)
+    # The relay group follows the history: ALPHA hands it off once BRAVO answers as the home (`home_move._wait_and_demote`),
+    # and BRAVO has just restarted in place, so ALPHA's poll can wait out one 30 s request timeout before its next try.
+    # On a busy machine that is past 60 s (dev CI 5 Dec; 1 in 10 here with 10 copies of this test running at once).
+    assert _wait(lambda: (_transport(bravo).get("relay") or {}).get("role") == "home", 180), (
+        "BRAVO\n" + _said(bravo, 3000) + "\nALPHA\n" + _said(alpha, 3000) + "\n" + json.dumps(_transport(bravo)))
     # The old home follows the new one, and so does CHARLIE — all over the relay.
     _tool(bravo, "cicada_add_backlog_item", project="alpha-project", title="Made on the new home", description="x")
     for m in (alpha, charlie):
