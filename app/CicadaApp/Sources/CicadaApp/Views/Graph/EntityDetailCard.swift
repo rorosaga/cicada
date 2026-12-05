@@ -43,6 +43,7 @@ struct EntityDetailCard: View {
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(IntakeRouter.self) private var intake: IntakeRouter?
     /// `nil` (the default) means "use `graphVM`'s own history" — see
     /// `EntityCardNavigation` above.
     let navigation: EntityCardNavigation?
@@ -374,11 +375,14 @@ struct EntityDetailCard: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.image, .fileURL], isTargeted: $lookDropTargeted) { providers in
-            guard !isStub else { return false }
-            let id = entity.id
-            LooksIntake.load(providers) { image in
-                Task { store.toast = await PageLooks.drop(image, on: id) }
+        .onDrop(of: PageDrop.types, isTargeted: $lookDropTargeted) { providers in
+            let id = entity.id, intake = intake, stub = isStub
+            // The page keeps the first picture as a look; links, words and documents go up to the window's drop card
+            // (a stub keeps nothing, so everything does).
+            DropLoader.load(providers) { loaded in
+                PageDrop.handOver(loaded, intake: intake, takesPicture: !stub) { image in
+                    Task { store.toast = await PageLooks.drop(image, on: id) }
+                }
             }
             return true
         }

@@ -199,7 +199,7 @@ struct StudyRoom: View {
             }
         }
         // Track Z Z9 (§7.4) — the whole room is the drop target; the one intake decides.
-        .onDrop(of: [.fileURL], delegate: RoomDropDelegate(room: room, intake: intake, scene: scene, spots: spots,
+        .onDrop(of: PageDrop.types, delegate: RoomDropDelegate(room: room, intake: intake, scene: scene, spots: spots,
                                                            mood: page.mood, onDrop: { feed($0) }))
         // Z-B8 — a claim never outlives the room: a page torn down mid-drag
         // (a tab switch) would otherwise keep the window's veil hidden.

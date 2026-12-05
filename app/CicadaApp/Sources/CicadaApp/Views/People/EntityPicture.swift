@@ -36,6 +36,7 @@ struct EntityPicture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @State private var dropTargeted = false
+    @Environment(IntakeRouter.self) private var intake: IntakeRouter?
     @State private var anchor = PictureMenuAnchor()
 
     private var editable: Bool { editing != .none && PictureActions.canEdit(type) }
@@ -95,7 +96,7 @@ struct EntityPicture: View {
             .onHover { hovering = $0 }
             .roomLinkCursor()
             .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering || dropTargeted)
-            .onDrop(of: [UTType.image], isTargeted: $dropTargeted, perform: drop)
+            .onDrop(of: PageDrop.types, isTargeted: $dropTargeted, perform: drop)
             .contextMenu { PictureMenuItems(id: id, name: name, type: type, held: held, heldInputs: heldInputs) }
         } else {
             surface
@@ -108,8 +109,10 @@ struct EntityPicture: View {
     }
 
     private func drop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
-        else { return false }
+        // Picture bytes are this picture's; a link, words or a document go up to the window's drop card.
+        let taken = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
+        PageDrop.handOver(providers.filter { $0 !== taken }, intake: intake)
+        guard let provider = taken else { return true }
         let (id, type, store) = (self.id, self.type, self.store)
         let bank = store.bank   // G183(d): the bank the picture was dropped in, before the data loads
         let inputs = store.pictureInputs(for: id, held: heldInputs)
