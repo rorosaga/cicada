@@ -1100,6 +1100,50 @@ async def saved_why_options(settings: Settings = Depends(get_settings)) -> Saved
     return SavedWhyOptions.model_validate(await run_in_threadpool(saved_why.options, settings.memory_path))
 
 
+class SavedTile(BaseModel):
+    url: str = Field(..., max_length=2048)
+    #: The tile's picture, base64: the image the list page already showed for this post.
+    image: str = Field(..., max_length=800_000)
+
+
+class SavedTilesRequest(BaseModel):
+    items: list[SavedTile] = Field(..., max_length=50)
+
+
+@router.post("/sources/saved/tiles", dependencies=_DEMO_GATE)
+async def saved_tiles(request: SavedTilesRequest, settings: Settings = Depends(get_settings)) -> dict:
+    """G260 S1: the tiles a walled saved list showed (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest), sent by the
+    person's own agent, kept as those saves' pictures outside every bank (``media_preview.store_posted``). The backend
+    fetches nothing: it finds each post's save by its link and keeps the bytes it was given (raster, at most 512 KB).
+    Counts only in the answer, never a link or a title."""
+    import base64
+    import binascii
+
+    from api.services import media_preview
+
+    memory_path = settings.memory_path
+
+    def work() -> dict:
+        counts: dict[str, int] = {}
+        for item in request.items:
+            entity_id = media_preview.entity_for_url(memory_path, item.url)
+            if entity_id is None:
+                outcome = "not_a_save"
+            else:
+                try:
+                    data = base64.b64decode(item.image, validate=True)
+                except (binascii.Error, ValueError):
+                    data = b""
+                outcome = media_preview.store_posted(memory_path, entity_id, data)
+            counts[outcome] = counts.get(outcome, 0) + 1
+        return counts
+
+    counts = await run_in_threadpool(work)
+    if counts.get("stored"):
+        media_preview._picture_stored(memory_path)
+    return {"counts": counts}
+
+
 @router.post("/sources/saved-why/suggest", response_model=SavedWhySuggestResponse)
 async def saved_why_suggest(request: SavedWhySuggestRequest) -> SavedWhySuggestResponse:
     """G191 v7 — how close each reason in the bank is to the saved link's title and site, by the search model **only

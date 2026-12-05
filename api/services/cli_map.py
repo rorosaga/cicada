@@ -323,6 +323,10 @@ ROWS: tuple[Row, ...] = (
     # Coverage (vision items 1-2, 2026-10-28): counts and enums only; --ids adds a few page ids per bucket.
     _app(("coverage", "pictures"), "How many pages show a picture, by type and rung, and why the rest do not.",
          (_f("ids", "bool"), _f("archived", "bool"))),
+    _app(("coverage", "saves"), "How many saves have a picture on this Mac, by where they were saved, and why the "
+         "rest do not.", (_f("ids", "bool"), _f("archived", "bool"))),
+    _app(("saved", "tiles"), "Keep the tiles a saved list showed as those saves' pictures: a JSON file of "
+         "[{url, file}], read here and sent to the backend.", (_p("manifest"),), via="backend", mutates=True),
     _app(("coverage", "sources"), "Which write paths put the sources on pages, and which pages have none.",
          (_f("ids", "bool"), _f("archived", "bool"))),
     # The inbox.

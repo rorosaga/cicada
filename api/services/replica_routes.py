@@ -308,6 +308,7 @@ ROUTES: dict[str, str] = {
     "POST /sources/poll-feeds": FORWARD,
     "POST /sources/rss": FORWARD,
     "POST /sources/saved-why": FORWARD,
+    "POST /sources/saved/tiles": FORWARD,   # G260 S1: the home keeps the previews
     "POST /sources/site-save": FORWARD,
     "POST /sources/site-unsave": FORWARD,
     "POST /sources/site-change": FORWARD,             # G221: a save or an unsave, decided on the home's bank

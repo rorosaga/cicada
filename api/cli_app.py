@@ -483,9 +483,44 @@ def cmd_graph(boot, args) -> Result:
 def _coverage(boot, args, kind: str) -> Result:
     from api.services import coverage_report
 
-    build = coverage_report.pictures if kind == "pictures" else coverage_report.sources
+    build = {"pictures": coverage_report.pictures, "saves": coverage_report.saves}.get(kind, coverage_report.sources)
     report = build(Path(boot.pin.path), include_archived=bool(args.archived), ids=bool(args.ids))
     return Result(text=coverage_report.text(kind, report), data=report, warnings=_warn(boot))
+
+
+def cmd_coverage_saves(boot, args) -> Result:
+    return _coverage(boot, args, "saves")
+
+
+def cmd_saved_tiles(boot, args) -> Result:
+    """G260 S1: a manifest of ``[{url, file}]`` the person's agent wrote while reading a saved list; each file is the
+    picture the list showed for that post. Sent in batches to ``POST /sources/saved/tiles``; counts only back."""
+    import base64
+
+    from api.services import media_preview
+
+    try:
+        rows = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UsageError(f"cannot read the manifest: {type(exc).__name__}") from None
+    if not isinstance(rows, list):
+        raise UsageError("the manifest is a JSON list of {url, file}")
+    items, counts = [], {}
+    for row in rows:
+        try:
+            data = Path(str(row["file"])).expanduser().read_bytes() if isinstance(row, dict) else b""
+        except (OSError, KeyError):
+            data = b""
+        if not data or len(data) > media_preview.MAX_BYTES or not isinstance(row.get("url"), str):
+            counts["unreadable"] = counts.get("unreadable", 0) + 1
+            continue
+        items.append({"url": row["url"], "image": base64.b64encode(data).decode("ascii")})
+    for start in range(0, len(items), 50):
+        got = call(boot, "POST", "/sources/saved/tiles", body={"items": items[start:start + 50]})
+        for key, n in (got.get("counts") or {}).items():
+            counts[key] = counts.get(key, 0) + int(n)
+    text = "Tiles: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none")
+    return Result(text=text, data={"counts": counts}, warnings=_warn(boot))
 
 
 def cmd_coverage_pictures(boot, args) -> Result:
@@ -2039,6 +2074,7 @@ COMMANDS = {
     "page list": cmd_page_list, "page history": cmd_page_history, "page decay": cmd_page_decay,
     "graph": cmd_graph, "find": cmd_find,
     "coverage pictures": cmd_coverage_pictures, "coverage sources": cmd_coverage_sources,
+    "coverage saves": cmd_coverage_saves, "saved tiles": cmd_saved_tiles,
     "inbox all": cmd_inbox_all, "inbox answer": cmd_inbox_answer,
     "sleep status": cmd_sleep_status, "sleep start": cmd_sleep_start, "sleep stop": cmd_sleep_stop,
     "sleep end": cmd_sleep_end, "sleep schedule": cmd_sleep_schedule, "sleep engine": cmd_sleep_engine,

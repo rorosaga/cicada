@@ -2481,11 +2481,13 @@ the CLI.
     down: `page list [--type --status]` and `graph` (`graph_builder`, pages only), `page history <entity>`
     (`git_service.get_entity_history`), `find <query> [--kind --limit]` (`search_service.search`, every kind unless
     `--kind`), `inbox all [--kind]` (`inbox_service.load_inbox`: every kind, deferred hidden), `sleep history`,
-    `feed list`, `bank list`, `coverage pictures|sources [--ids --archived]` (`coverage_report`, vision items 1-2,
-    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`).
+    `feed list`, `bank list`, `coverage pictures|sources|saves [--ids --archived]` (`coverage_report`, vision items 1-2,
+    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`; `saves` is G260 S1's per-origin picture
+    coverage).
   - `via="backend"` — the running backend's own routes with the token, because the state is the backend's: `sleep
     status|start [--continue]|stop|end|schedule [--mode --at --every]|engine [--mode --model]|options [--batch-size
-    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`,
+    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`, `saved tiles <manifest>` (G260 S1:
+    the files the agent wrote, read here, posted to `POST /sources/saved/tiles`),
     `connector list|connect <id>|disconnect <id>|sync <id>` (ruling 47 tier 2: `connect` reads the token from standard
     input only — a hidden prompt in a terminal — never an argument, and the backend checks it before saving; the
     three that act are the person's, refused from an agent's shell),

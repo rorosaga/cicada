@@ -172,6 +172,16 @@ def _media(memory_path: Path) -> tuple[list[Picture], dict[str, str]]:
             out.append(Picture(f"preview:{f.stem}", "preview", stored, title=title, entity_id=f.stem,
                                thumb=media_preview.preview_path(f.stem, fm) or f"/entities/{f.stem}/preview"))
             continue
+        source = media_preview.source_for(fm)
+        if source is not None and source.kind == "local":
+            # A book's cover from the person's own Apple Books copy: on this Mac already, served by the same route.
+            from api.services import book_covers
+
+            cover = book_covers.stored(bank, source.url)
+            if cover is not None:
+                out.append(Picture(f"preview:{f.stem}", "preview", cover, title=title, entity_id=f.stem,
+                                   thumb=media_preview.preview_path(f.stem, fm) or f"/entities/{f.stem}/preview"))
+            continue
         media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
         url = str(fm.get("url") or media.get("url") or "")
         vid = media_preview.youtube_video_id(url) if url else None

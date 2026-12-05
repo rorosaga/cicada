@@ -855,6 +855,14 @@ def is_own_post(url: str, author: str, handle: str) -> bool:
 # --- the offer ------------------------------------------------------------------------------------
 
 
+#: G260 S1: the picture each post's tile already shows becomes that save's picture. The agent keeps the bytes the page
+#: loaded (or a capture of the tile), never opens a post or another page for one, never a video; the CLI sends them.
+TILES_WORDS = ("If a post's tile shows a picture, keep it as that save's picture: write the image the page already "
+               "loaded for the tile (or a capture of just the tile) to a file, never opening the post or any other page "
+               "for it and never a video, and list it in a JSON file of `[{url, file}]` (the post's link). After "
+               "recording, send them with `cicada saved tiles <that file>`, then delete the files.")
+
+
 def screens_words(memory_path: Path, key: str) -> str:
     """How far this read goes, in the words the agent gets (G245): the first read of a list catches up; a later one stops
     where the list reaches what is already kept. A list with a screens bound (a timeline has no end) is never asked to
@@ -906,6 +914,8 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
             "Open each and record it with `folder=\"<its name>\"` and `continues=true` (scroll at most "
             f"{FOLDER_SCREENS} screens; its posts need no `folders`). One read of this list, all its calls together, "
             "counts once.")
+    if can_record:
+        lines.append(TILES_WORDS)
     tail = (f"Record it with `cicada_record_saved_list(platform, outcome, items=[{{url, author, text, posted}}], via)` "
             f"(platform `{p.key}`); when a read takes more than one call, set `continues=true` on every call after the "
             f"first. If {p.name} asks you to sign in, do not sign in or type credentials: record "
