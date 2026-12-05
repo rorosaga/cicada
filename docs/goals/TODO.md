@@ -1754,7 +1754,11 @@ These are attached to permanent rows instead of becoming a second queue. Older d
 A test here is not fixed and not skipped: each line says what was seen and on what basis. Look here before chasing a
 failure; add to the counts when one comes back.
 
-None known (2026-11-05).
+- `SaveWhyLiveTests` (Swift): `testEverySafariSaveIsSeenHoweverTheFileIsReplaced` and
+  `testTwoSavesTenSecondsApartEachAskWithinTheBudgetWhileTheFirstSyncRuns` time out waiting for a file watch at machine
+  load about 10 (2026-12-05: 2 of 2 runs on a branch, and on clean `origin/dev`). Seen 2.
+- `api/tests/test_sync_watch.py`: a different two of its cases fail on each run at load about 10, on a branch and on clean
+  `origin/dev` (2026-12-05; the operating system's file events arrive late). Seen 2.
 
 
 ## Maintaining this queue
