@@ -878,7 +878,7 @@ def _background_pages_stay_in_their_test():
 
 @pytest.fixture
 def old_capture_caps(monkeypatch):
-    """Ruling 99 (2026-12-04) raised capture's caps: 2k to 16k a turn, 100k to 1M a session. The head + gap + tail
+    """Ruling 100 (2026-12-04) raised capture's caps: 2k to 16k a turn, 100k to 1M a session. The head + gap + tail
     mechanism (G110 A2/B2) is unchanged, and the tests that exercise it with small inputs pin the sizes they were
     written against, in every module that reads them."""
     from api.services import session_post, transcript_extract, turn_capture

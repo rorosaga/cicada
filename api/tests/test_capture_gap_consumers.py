@@ -30,7 +30,7 @@ from api.services import (
 )
 from api.tests.test_capture_metadata import _capture, _episode, _fresh, memory, roots  # noqa: F401 - fixtures
 
-#: Ruling 99: the mechanism at the sizes these tests were written against (`conftest.old_capture_caps`).
+#: Ruling 100: the mechanism at the sizes these tests were written against (`conftest.old_capture_caps`).
 pytestmark = pytest.mark.usefixtures("old_capture_caps")
 
 #: 1,000-character turns; turn 59 (the head's last, at the real 60k head) is the person's.

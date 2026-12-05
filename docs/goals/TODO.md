@@ -4633,8 +4633,8 @@ A whole row moves to DONE only after its remaining implementation and required a
     launched in the background and is unproven until it is opened once in the foreground. **Revisit** when a vendor ships a
     hook that reaches the Mac for a plain chat (the plugin spike of 2026-12-03 found none), which would replace the reader
     for that app.
-99. **A captured session is kept whole up to 1M characters; Sleep is its compaction (owner, 2026-12-04, via the
-    coordinator; DRAFT until the owner's answer; amends G110 A2/B2 and ruling 20 B; G110).** The owner, verbatim: "how
+100. **A captured session is kept whole up to 1M characters; Sleep is its compaction (owner, 2026-12-04, via the
+    coordinator; answered 2026-12-05, verbatim: "yes, keep sessions whole up to 1M (per-turn cap 16k, session cap 1M); build the model digest only past 1M"; amends G110 A2/B2 and ruling 20 B; G110).** The owner, verbatim: "how
     we ingest information about Claude code or other agent sessions that are huge and not digested completely which I
     saw get cutoff. Maybe we can consider doing some sort of "/compact" and consolidating that. And raw conversation
     keep the first few number of messages/tokens. But only in big ass conversations. Smaller ones like job application

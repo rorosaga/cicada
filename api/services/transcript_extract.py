@@ -63,7 +63,7 @@ HARNESSES = ("claude-code", "codex", "antigravity")
 #: first person message had 16k and every other turn 2k; measured on 234 real
 #: sessions, the 2k cap left 12% of the distinctive facts of even a small
 #: session (names, numbers, ids, paths) only in the text it dropped, and a 16k
-#: cap leaves 0.0% (ruling 99).
+#: cap leaves 0.0% (ruling 100).
 TURN_CAP_CHARS = 16_000
 FIRST_USER_CAP_CHARS = 16_000
 #: The session cap (R6), in characters of kept turn text. Under it every turn
@@ -74,7 +74,7 @@ FIRST_USER_CAP_CHARS = 16_000
 #: ``TAIL_BLOCK_TURNS`` so the tail advances in blocks of whole turns rather
 #: than on every Stop. The middle is dropped, counted, and marked in the body
 #: (``evidence.gap_line``). At the default that is a 600k head and a 400k tail.
-#: Ruling 99 (2026-12-04, amends ruling 20 B): the cap was 100k, and 20 of 234
+#: Ruling 100 (2026-12-04, amends ruling 20 B): the cap was 100k, and 20 of 234
 #: sessions lost their middle before Sleep could read it (68% of the facts of a
 #: session over 250k); at 1M every measured session is kept whole (the largest
 #: was 566k) and Sleep consolidates all of it, a long session's new turns read

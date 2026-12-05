@@ -5,7 +5,7 @@ ChatGPT, their phone apps and the Claude desktop app run no hook Cicada can inst
 and the desktop app's local primer (ruling 57, :func:`local_relay_allowed`) ask the app's
 model to call ``cicada_capture_turns`` on every turn with the person's message, verbatim, and its own previous reply.
 This module is that tool's body; the words go through the same writer as a Cursor or Gemini CLI hook
-(``turn_capture.capture_turns``): cleaned and scrubbed like a transcript turn, 16k for every turn (ruling 99), the session cap, one episode per conversation (G104) keyed by the conversation handle the
+(``turn_capture.capture_turns``): cleaned and scrubbed like a transcript turn, 16k for every turn (ruling 100), the session cap, one episode per conversation (G104) keyed by the conversation handle the
 handshake minted, a re-sent turn changing nothing.
 
 What differs from a hook, and why (the coordinator's conservative default until the owner says otherwise):

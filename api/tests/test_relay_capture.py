@@ -98,7 +98,7 @@ def test_capture_scrubs_and_caps_like_a_hook(memory):
     body = markdown_parser.parse(_relayed(memory)[0]).body
     assert secret not in body
     later = body.split("\nuser: ")[-1]
-    # A later person turn keeps a 16k head (ruling 99), as on /capture/turn.
+    # A later person turn keeps a 16k head (ruling 100), as on /capture/turn.
     assert len(later) <= transcript_extract.TURN_CAP_CHARS + 100
 
 

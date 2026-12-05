@@ -304,7 +304,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   the hook. **Retention (G110 A2, owner D1/D1-tail):** after the same fence removal and secret scrub, the first
   eligible person message keeps its head up to 16,000 characters (including a terminal ellipsis if clipped).
   Structurally excluded housekeeping/meta records and empty cleaned messages do not consume that allowance.
-  **Ruling 99 (2026-12-04) raised every other turn to the same 16,000** (it was 2,000; see "Sessions are kept whole"
+  **Ruling 100 (2026-12-04) raised every other turn to the same 16,000** (it was 2,000; see "Sessions are kept whole"
   below). Later person turns keep their head up to 16,000. A final agent reply keeps approximately equal head and tail
   within its 16,000-character budget, including the newline-delimited
   `[Cicada: part of this reply was not kept]` gap and a fixed `…` prefix on the resumed tail. The prefix prevents
@@ -318,7 +318,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   (system + user, including overlap) from 328,180 to 736,620 characters and calls from 20 to 40; A2's reply-gap
   notes brought messages to 740,480. This is input size through the real loader/chunker with fake completions,
   not measured model tokens, dollars, full-Sleep quality or real workload cost.
-  **Sessions are kept whole (ruling 99, 2026-12-04, amends G110 A2/B2 and ruling 20 B).** Measured on 234 captured
+  **Sessions are kept whole (ruling 100, 2026-12-04, amends G110 A2/B2 and ruling 20 B).** Measured on 234 captured
   Claude Code sessions (2026-09-17 to 12-04, counts only, the extractor run with and without its caps): the 2,000 turn
   cap and the 100,000 session cap kept 62.5% of the extracted text, and 27.9% of the distinctive facts in it (numbers,
   ids, names, paths) were only in what was dropped, 12.4% of the person's own; a session under 100k still lost about
@@ -330,7 +330,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `refused_turns`); a model-written digest of a dropped middle is built only once a session does.
   **Over the ceiling, the session cap keeps the head and the tail
   (G110 gate B2, owner ruling 2026-10-07).** Under `SESSION_CAP_CHARS` (1,000,000 characters of kept turn text since
-  ruling 99; 100,000 before) every turn is kept. Over it the body is the HEAD — the longest prefix within 600,000 (3/5 of the cap; its offsets never
+  ruling 100; 100,000 before) every turn is kept. Over it the body is the HEAD — the longest prefix within 600,000 (3/5 of the cap; its offsets never
   move, so G118 spans into it stay exact) — then one marker line, `[Cicada: <k> turns from <t1> to <t2> were not
   kept]` (`evidence.gap_line`, the one spelling), then the TAIL: the latest turns within 400,000, starting on a
   multiple of `TAIL_BLOCK_TURNS` (10) so it advances in blocks of whole turns rather than on every Stop; the latest
@@ -2007,7 +2007,7 @@ CLI), each text trimmed by the hook to 256k characters, never `transcript_path`,
 The writer is the Stop hook's (`transcript_capture.write_session`): one episode per session (G104), the same body,
 `content_hash`, `turns` sidecar, G110 metadata and `capture_kind: transcript`, so continuity, titles and the Reader
 read it unchanged. A posted turn is cleaned like a transcript turn (`transcript_extract.clean_turn`: code fences
-stripped, `episode_scrub`, 16k a turn: a person turn's head, a reply's head or head+gap+tail; ruling 99). **The episode
+stripped, `episode_scrub`, 16k a turn: a person turn's head, a reply's head or head+gap+tail; ruling 100). **The episode
 is the state:** `hook_turns` (outside the hash, before `turns`) records each kept turn's offset, speaker, hook turn
 id, time, model and reply gap, so the next firing splits the body back into turns; a body that does not re-render
 byte for byte from it — or whose index was hand-poisoned (a missing key, a non-integer or infinite offset) — is

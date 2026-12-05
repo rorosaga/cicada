@@ -1,4 +1,4 @@
-"""Ruling 99 (2026-12-04, amends G110 A2/B2 and ruling 20 B): capture keeps a session whole up to a 1M ceiling.
+"""Ruling 100 (2026-12-04, amends G110 A2/B2 and ruling 20 B): capture keeps a session whole up to a 1M ceiling.
 
 Measured on 234 real sessions before the change (counts only): the 2k turn cap and the 100k session cap left 27.9% of
 the distinctive facts of what was captured only in text capture dropped; with a 16k turn cap and a 1M session the
