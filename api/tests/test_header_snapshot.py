@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from api.services import bank_index, header_snapshot, markdown_parser
+from api.tests._own_parses import own_parses
 
 
 @pytest.fixture
@@ -36,12 +37,9 @@ def _bank(tmp_path: Path, pages: int = 40) -> Path:
 
 
 @pytest.fixture
-def parses(monkeypatch):
-    """How many headers were really parsed (``bank_index.parse_count`` counts entries stored, snapshot ones too)."""
-    seen: list[str] = []
-    real = markdown_parser.header
-    monkeypatch.setattr(markdown_parser, "header", lambda path: seen.append(Path(path).name) or real(path))
-    return seen
+def parses(tmp_path, monkeypatch):
+    """The headers really parsed (``bank_index.parse_count`` counts entries stored, snapshot ones too)."""
+    return own_parses(tmp_path, monkeypatch)
 
 
 def _restart():

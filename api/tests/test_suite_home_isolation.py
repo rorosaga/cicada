@@ -88,3 +88,14 @@ def test_after_a_tests_monkeypatch_is_undone_the_suites_home_remains(monkeypatch
     monkeypatch.setenv("CICADA_HOME", "/nonexistent-per-test")
     monkeypatch.undo()
     _assert_isolated(Path(os.environ["CICADA_HOME"]), under=_suite_root())
+
+
+def test_no_git_process_outlives_a_commit(tmp_path, monkeypatch):
+    """A test that copies or removes a bank it just committed to must be the only one touching it: git's own
+    maintenance after a commit stays in the foreground (it repacked a demo bank while `demo()` copied it)."""
+    trace = tmp_path / "trace.log"
+    git = ["git", "-C", str(tmp_path / "repo"), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", "init", "-q", str(tmp_path / "repo")], check=True)
+    monkeypatch.setenv("GIT_TRACE2", str(trace))
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "one"], check=True)
+    assert " --detach" not in trace.read_text()

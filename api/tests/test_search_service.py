@@ -14,6 +14,7 @@ import pytest
 from loguru import logger
 
 from api.services import bank_index, evidence, markdown_parser, providers, search_index, search_service, text_fold
+from api.tests._own_parses import own_parses
 
 EP_PORTO = "ep_2026-09-01_002"
 
@@ -309,9 +310,9 @@ def test_while_the_index_builds_pages_come_from_the_frontmatter_cache(tmp_path, 
     memory = _bank(tmp_path)
     monkeypatch.setattr(search_index, "ensure_fresh", lambda *a, **k: "building")
     _search(memory, "hq", mode="prefix")  # warm bank_index
-    parses = bank_index.parse_count
+    parsed = own_parses(tmp_path, monkeypatch)
     resp = _search(memory, "hq", kinds=("entity", "claim", "episode"), mode="prefix")
-    assert bank_index.parse_count == parses, "no page is parsed per request (R6 §4.2)"
+    assert parsed == [], "no page is parsed per request (R6 §4.2)"
     assert [h.id for h in resp.results] == ["zurich-office"]
     assert resp.index_state == "building" and resp.totals == {"entity": 1}
 

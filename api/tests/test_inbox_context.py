@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services import bank_index, inbox_context, inbox_service, markdown_parser, predicates
+from api.tests._own_parses import own_parses
 
 EPISODE_BODY = (
     "user: I have been sketching alpha-project all week, mostly the parser.\n"
@@ -245,7 +246,7 @@ def test_multi_valued_conflict_is_informational_at_read(memory):
 # ---------- budget ----------
 
 
-def test_fifty_items_resolve_under_budget_and_parse_each_file_once(memory):
+def test_fifty_items_resolve_under_budget_and_parse_each_file_once(memory, monkeypatch):
     for i in range(60):
         _episode(memory, f"ep_2026-07-{(i % 28) + 1:02d}_{i:03d}", body=f"user: about alpha-project-{i % 50} today\n")
     for i in range(50):
@@ -253,19 +254,19 @@ def test_fifty_items_resolve_under_budget_and_parse_each_file_once(memory):
         _item(memory, f"inbox-{i + 1:03d}", {"kind": "decay", "entity_id": f"alpha-project-{i}",
                                                 "entity_name": f"Alpha Project {i}", "title": "t"})
     bank_index.invalidate()
-    before = bank_index.parse_count
+    parsed = own_parses(memory, monkeypatch)
     t0, c0 = time.perf_counter(), time.process_time()
     items = inbox_service.load_inbox(memory)
     cold, cold_cpu = time.perf_counter() - t0, time.process_time() - c0
     assert len(items) == 50 and all(i.cause.tier == "entity" for i in items)
     # 60 episodes + 50 pages + 50 inbox items: the items' own headers go through `bank_index` too (speed 2026-10-29),
     # so a later load re-parses only an item that moved.
-    assert bank_index.parse_count - before <= 160, "each episode/entity/item frontmatter parsed at most once"
-    mid = bank_index.parse_count
+    assert len(parsed) <= 160, "each episode/entity/item frontmatter parsed at most once"
+    mid = len(parsed)
     t0, c0 = time.perf_counter(), time.process_time()
     inbox_service.load_inbox(memory)
     warm, warm_cpu = time.perf_counter() - t0, time.process_time() - c0
-    assert bank_index.parse_count == mid, "a second load re-parses no frontmatter"
+    assert len(parsed) == mid, "a second load re-parses no frontmatter"
     # The parse counts above are the real guard (they are deterministic); these
     # two are loose smoke bounds against an accidental O(items x files) walk.
     # Do NOT tighten them to the ~100 ms G97 measured on the live bank — a
