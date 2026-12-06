@@ -3990,6 +3990,16 @@ retries). Past that a 429 trips the scope's breaker with `limit: key_limit` and 
 spending limit is `EngineExhausted`, and a 401/403 `EngineUnavailable`, each in `engine_cause`'s words. It stops as `plan_limit`
 for the drain's mechanics, with a pause reason of `key_limit` that never says the person's plan, and arms nothing automatic.
 A limit lifting within 2 minutes is waited out by the batch's later stages, so what was read is filed.
+**Effort and batches (the token run, 2026-12-07).** Every Sleep stage on a key runs with reasoning off, the page writes
+included (`conflict_resolver.MERGE_EXTRA_BODY`, #1237): before it a page write thought at the model's default and page
+writes were half of a key night's spend. `CICADA_SLEEP_BATCH_API=true` (off; an operator's switch, never a setting on
+screen, experimental) sends Sleep's calls through the Message Batches API at half the price (`anthropic_batch`): calls
+made together wait `GATHER_S` and go as one batch, polled until it ends, each caller handed the same `Message` the live
+stream gives; a call a batch did not answer (errored, expired, canceled, not sent, or a batch open past `WAIT_S`, then
+canceled) goes live once. Only `sleep:` scopes on a direct engine; Ask and links stay live. A batched call takes no
+`agent_max_concurrency` permit (that bounds `claude` processes); each stage's own gate bounds it. The cost: minutes a
+call, so a night may take hours; the ledger records the halved price.
+
 **What fails, and what it costs.** A raw transport error out of an open stream, or a stream that closes before the model
 finished, is `EngineConnectionLost` or `EngineTimeout`, a pause, never the conversation's; only a status is ever called a
 refused request. A call that failed after the provider started answering carries what it reported (`exc.paid`, `_paid`) to

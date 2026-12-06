@@ -196,6 +196,10 @@ class Settings(BaseSettings):
     # Ruling 85a (owner 2026-12-01, ``writer_tier.Live``): a page only saves touched is written on the engine's light
     # model, checked by code and redone on the main model when the check fails. On by default; an operator's off switch.
     sleep_writer_light_tier: bool = True          # CICADA_SLEEP_WRITER_LIGHT_TIER
+    # G237, token run lever 2 (2026-12-07): Sleep's calls on a Claude key through the Message Batches API, half the
+    # price, minutes per answer instead of seconds, so a night may take hours (``anthropic_batch``). Off; the person's
+    # choice to turn on. Experimental: no screen shows it, and its name may change.
+    sleep_batch_api: bool = False                 # CICADA_SLEEP_BATCH_API
 
     # Server
     host: str = "127.0.0.1"

@@ -20,6 +20,7 @@ Everything here is hermetically testable: ``resolve_llm_fn`` takes an injectable
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import inspect
 import os
@@ -498,6 +499,17 @@ def resolve_llm_fn(
 
         return agent_engine.cycle_id_from_scope(scope or agent_engine.current_scope())
 
+    def _batched() -> bool:
+        """A Sleep call on a key, when the person chose batches (``anthropic_batch``). It waits on a batch, not on a
+        process of this machine, so it takes no permit of ``agent_max_concurrency``: the stage's own gate bounds it."""
+        return (direct is not None and bool(getattr(settings, "sleep_batch_api", False))
+                and agent_engine_cycle_id() is not None)
+
+    def _permit():
+        if _batched():
+            return contextlib.nullcontext()
+        return _agent_semaphore(getattr(settings, "agent_max_concurrency", 3))
+
     def _with_cycle(refs: dict | None) -> dict:
         """Tag a call with the Sleep cycle whose scope it runs in (contextvar,
         so it survives `to_thread`/`gather`); calls outside a cycle stay untagged."""
@@ -650,7 +662,7 @@ def resolve_llm_fn(
                     effort=reasoning_off if isinstance(reasoning_off, str) else (low if reasoning_off and low else None),
                     max_tokens=max_tokens, web_search=web_search,
                     schema=engine_schemas.API_SCHEMA_BY_SHAPE.get(shape or "") if response_format is not None
-                    else None)
+                    else None, **({"batch": True} if _batched() else {}))
                 used = resp["model"]
                 equiv = None
                 refs = {}
@@ -766,7 +778,7 @@ def resolve_llm_fn(
                            web_search: bool = False, max_tokens: int | None = None):
         for attempt in range(2):
             try:
-                with _agent_semaphore(getattr(settings, "agent_max_concurrency", 3)), sleep_spend.turn(_spend_line()):
+                with _permit(), sleep_spend.turn(_spend_line()):
                     return _agent_invoke(messages, response_format, timeout, reasoning_off, web_search, max_tokens)
             except engine_errors.RETRYABLE as exc:
                 delay = _drain_retry_delay(attempt, exc)
@@ -796,7 +808,7 @@ def resolve_llm_fn(
         # so a waiting async caller parks a worker thread, never the event
         # loop, while still drawing from the ONE process-wide capacity pool.
         def _run_with_permit():
-            with _agent_semaphore(getattr(settings, "agent_max_concurrency", 3)), sleep_spend.turn(_spend_line()):
+            with _permit(), sleep_spend.turn(_spend_line()):
                 return _agent_invoke(messages, response_format, timeout, reasoning_off, web_search, max_tokens)
 
         for attempt in range(2):
