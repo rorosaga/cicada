@@ -135,7 +135,8 @@ def test_merge_same_spelling_settles_and_a_person_never_does(memory):
     assert d.rule == "same_spelling" and d.request == {"action": "merge", "merge_target": "tool-a"}
     assert _decide(memory, "inbox-002") == (None, "person")      # who someone is: only their own words
     assert _decide(memory, "inbox-003") == (None, "needs_judge")
-    assert _decide(memory, "inbox-004") == (None, "judgement")   # not the same kind of thing
+    # Not the same kind of thing: read by the judge (G21, 2026-12-06), whose "same" never joins across types.
+    assert _decide(memory, "inbox-004") == (None, "needs_judge")
 
 
 def test_normalization_spelling_only(memory):
@@ -471,6 +472,120 @@ def test_the_judge_merges_only_what_it_is_sure_of(memory):
     assert (memory / "inbox" / "inbox-002.md").exists()                  # unsure stays for the person
     rejected = (memory / "_merge_rejected.yaml").read_text()
     assert "tool-b" in rejected and "tool-bee" in rejected               # "different" keeps them apart
+
+
+def _judge(memory: Path, item_id: str, *replies: dict, calls: list | None = None):
+    path = memory / "inbox" / f"{item_id}.md"
+    parsed = markdown_parser.parse(path)
+    left = iter(replies)
+
+    def fn(messages, **_kw):
+        import json
+
+        if calls is not None:
+            calls.append(messages[0]["content"])
+        return {"choices": [{"message": {"content": json.dumps(next(left))}}], "model": "fake-judge"}
+
+    return run(inbox_tend.judge_merge(memory, path, dict(parsed.frontmatter), parsed.body, fn))
+
+
+def _hold(memory: Path, name: str, type_: str, text: str) -> None:
+    from api.services import pending_store
+
+    pending_store.upsert(memory, pending_store.PendingEntity(
+        name=name, type=type_, description=text, source_episode="ep_2026-10-02_001", confidence=0.4, tags=[],
+        aliases=[], summary=text, key_facts=[text], history_entries=[]))
+
+
+def _held_feature(memory: Path) -> None:
+    """A name held with no page ("Tool B exporter", a feature of Tool B) asked about against Tool B's page."""
+    _entity(memory, "tool-b", type="tool", name="Tool B")
+    _hold(memory, "Tool B exporter", "tool", "The export screen of Tool B.")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="tool-b-exporter", entity_name="Tool B exporter",
+          merge_target_hint="tool-b", suggested_classification="tool: could refer to the same entity as Tool B",
+          source_episode="ep_2026-10-02_001", held_mention=True)
+    _commit(memory)
+
+
+PART = {"verdict": "related", "relation": "part_of", "confidence": 0.7, "reason": "B is a screen of A."}
+
+
+def test_a_held_part_read_twice_as_two_things_is_retired_never_kept_apart(memory):
+    """G21 (2026-12-06): told only "a part is different", the judge read a feature beside its product as unsure and the
+    question stayed open for good. Two reads that say two things retire it; the held name keeps its lines and may land."""
+    from api.services import pending_store
+
+    _held_feature(memory)
+    calls: list = []
+    d, why = _judge(memory, "inbox-001", PART, {"verdict": "different", "confidence": 0.8}, calls=calls)
+    assert "part_of" in calls[0] and "version_of" in calls[0]     # Stage 2's vocabulary, one source
+    assert calls[0].index("ENTRY A:\nname: Tool B") < calls[0].index("ENTRY B:")   # A the page, B the asked name
+    assert calls[1].startswith("You are the sceptical reader") and calls[1].endswith(calls[0])
+    assert why == "" and d.rule == "judged_two" and d.request is None and d.answer == "Not the same as Tool B"
+    lines_before = (memory / pending_store.PENDING_STORE_FILE).read_text()
+    assert _settle(memory, d)
+    assert not (memory / "inbox" / "inbox-001.md").exists()
+    assert (memory / pending_store.PENDING_STORE_FILE).read_text() == lines_before   # held, never marked apart
+    assert not pending_store.apart_of(memory, "Tool B exporter")
+    assert not (memory / "_merge_rejected.yaml").exists()
+    rows = web_settle.list_settled(memory)
+    assert [(r["rule"], r["reason"]) for r in rows] == [("judged_two", "B is a screen of A.")]
+    assert not _git(memory, "status", "--porcelain").strip()
+    restored, paths, lines, _rec = inbox_tend.undo(memory, "inbox-001")
+    web_settle.commit_sync(memory, web_settle.commit_message("Sleep's settle undone", lines, authors=["user"]), paths)
+    assert restored == "inbox-001" and (memory / "inbox" / "inbox-001.md").exists()
+    assert _decide(memory, "inbox-001") == (None, "undone")
+
+
+@pytest.mark.parametrize("replies, why", [
+    ((PART, {"verdict": "same", "confidence": 0.7}), "reads_disagree"),        # the sceptic found one thing
+    ((PART, {"verdict": "unsure", "confidence": 0.9}), "reads_disagree"),
+    ((PART, {"verdict": "related", "relation": "part_of", "confidence": 0.5}), "reads_disagree"),
+    (({"verdict": "related", "relation": "has_part", "confidence": 0.95},), "unsure"),   # "Tool B" a part of "Tool B exporter"
+    (({**PART, "confidence": 0.5},), "unsure"),                                # under the bar: no second read
+    (({"verdict": "unsure", "confidence": 0.95},), "unsure"),
+    (({"verdict": "same", "confidence": 0.8},), "unsure"),
+])
+def test_a_held_name_stays_open_unless_both_reads_say_two_things(memory, replies, why):
+    _held_feature(memory)
+    assert _judge(memory, "inbox-001", *replies) == (None, why)
+
+
+def test_a_held_name_never_joins_a_faded_page(memory):
+    _held_feature(memory)
+    page = memory / "entities" / "tool-b.md"
+    parsed = markdown_parser.parse(page)
+    markdown_parser.write(page, {**parsed.frontmatter, "status": "archived"}, parsed.body)
+    _commit(memory)
+    assert _judge(memory, "inbox-001", {"verdict": "same", "confidence": 0.99}) == (None, "unsure")
+
+
+def test_two_related_pages_are_kept_apart_on_one_sure_read(memory):
+    _entity(memory, "tool-b", type="tool", name="Tool B")
+    _entity(memory, "tool-b-2", type="tool", name="Tool B 2")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="tool-b-2", entity_name="Tool B 2",
+          merge_target_hint="tool-b", suggested_classification="tool")
+    _commit(memory)
+    # Two pages kept apart is a write: the full bar and no second read.
+    assert _judge(memory, "inbox-001", {"verdict": "related", "relation": "version_of", "confidence": 0.85}) == (None, "unsure")
+    d, _ = _judge(memory, "inbox-001", {"verdict": "related", "relation": "version_of", "confidence": 0.92})
+    assert d.rule == "judged_related" and d.request == {"action": "reject", "merge_target": "tool-b"}
+    assert _settle(memory, d)
+    assert "tool-b-2" in (memory / "_merge_rejected.yaml").read_text()
+
+
+def test_two_types_are_judged_but_never_joined(memory):
+    """42 of the owner's open questions paired a project name with a concept page and were never read (`judgement`)."""
+    _entity(memory, "example-brief", type="concept", name="Example brief")
+    _hold(memory, "Example brief PDF", "project", "The brief, sent as a PDF on request.")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="example-brief-pdf", entity_name="Example brief PDF",
+          merge_target_hint="example-brief", suggested_classification="project: could refer to Example brief",
+          held_mention=True)
+    _commit(memory)
+    assert _decide(memory, "inbox-001") == (None, "needs_judge")
+    assert _judge(memory, "inbox-001", {"verdict": "same", "confidence": 0.99}) == (None, "unsure")
+    d, _ = _judge(memory, "inbox-001", {"verdict": "related", "relation": "part_of", "confidence": 0.95}, PART)
+    assert d.rule == "judged_two" and d.request is None
 
 
 def test_tidy_dry_run_writes_nothing_and_says_only_counts(memory):

@@ -108,6 +108,9 @@ RULES: dict[str, str] = {
     "same_spelling": "The same name, spelled differently",
     "judged_same": "Both pages describe the same thing",
     "judged_different": "The two pages describe different things",
+    # G21 (2026-12-06): a part, version, product or alternative of the other: two things, so no question.
+    "judged_related": "Two related things, not one: a part, version or product of the other",
+    "judged_two": "Read twice as two things, not one; nothing was joined, and what is held about it is still held",
     "spelling_fold": "The two labels differ only in spelling",
     "seed_fold": "Cicada's own word list says the two labels mean the same",
     "one_off": "Mentioned once and nothing else rests on it",
@@ -188,9 +191,18 @@ NEVER = frozenset({"page_edit", "sensitive", "chat_follow", "decision"})
 #: The page types a decay question may be assumed for ("pages nobody would miss").
 ONE_OFF_TYPES = frozenset({"concept", "tool", "media", "company"})
 JUDGE_THRESHOLD = 0.9
+#: G21 (2026-12-06): two pages the judge reads as related, kept apart (`judge_merge`).
+RELATED_RULE = "judged_related"
+#: G21: a name with NO page read twice as two things, its question retired with nothing written (`judge_merge`).
+TWO_READS_RULE = "judged_two"
+#: Each read's bar for that retirement. JUDGE_THRESHOLD stays the bar for every write (a join, a pair kept apart).
+TWO_READS_BAR = 0.6
 #: Per batch: how many touched questions the engine reads, and how many duplicate pairs the judge reads.
 CONVERSATION_CAP = 8
-JUDGE_CAP = 6
+#: Questions the judge reads in one drain (Sleep's). 6 until 2026-12-06 (G21): with ~900 open and what it found unclear
+#: remembered for 30 days (G113), six a night reached each question once in five months; one call each (a name with no
+#: page read as two things, two), on the judge's small model.
+JUDGE_CAP = 30
 MAX_LINES = 6
 MAX_LINE_CHARS = 400
 MAX_PAGE_CHARS = 2000
@@ -472,8 +484,6 @@ def _merge_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
         return None, "same_page"
     if mention is not None and _split_apart(memory_path, mention[0].stem, target[0].stem):
         return None, "kept_apart"   # the person split these two pages: Sleep never joins them back (G227 follow-up)
-    if mention_type and target_type and mention_type != target_type:
-        return None, "judgement"
     name = _fold_name(fm.get("entity_name") or fm.get("entity_mention") or mention_fm.get("name"))
     if (mention is not None and fm.get("fold_page") is not True and name != _fold_name(target[1].get("name"))
             and name in _names(target[1])):
@@ -482,6 +492,11 @@ def _merge_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
         # ("the fold is the person's call"), so settling it here only left the question open — and read as a join in the
         # dry run. The tending of alias collisions owns the pair: it reads both pages, then removes the alias, asks once, or holds.
         return None, "alias_collision"
+    if mention_type and target_type and mention_type != target_type:
+        # G21 (2026-12-06): two types are no join, but they were no reason to ask for ever either — 42 of the owner's open
+        # "same as?" (a project name beside a concept page, mostly a feature beside the product) sat here unread. The
+        # judge reads them: two things, or a relation, closes the question; its "same" across types never joins.
+        return None, "needs_judge"
     if name and name in _names(target[1]):
         return Decision(item_id, "merge_suggestion", "same_spelling",
                         {"action": "merge", "merge_target": target[0].stem},
@@ -1443,8 +1458,32 @@ def _page_text(page: tuple[Path, dict, str] | None, fallback: str = "") -> str:
     return (head + strip_claims_block(body))[:MAX_PAGE_CHARS]
 
 
+_SCEPTIC_TWO = ("You are the sceptical reader. A first reader called these two things (a part, a version, a product, an "
+                "alternative, or unrelated). Look for any reason they are ONE thing before you answer: an abbreviation and "
+                "its full name, a name with and without a suffix, two descriptions of the same thing. Say \"related\" or "
+                "\"different\" only if you find none.\n\n")
+
+
 async def judge_merge(memory_path: Path, path: Path, fm: dict, body: str, llm_fn) -> tuple[Decision | None, str]:
-    """G21's judge, on one duplicate question: both pages' context, same / different / unsure."""
+    """G21's judge, on one duplicate question: both pages' context, same / different / related / unsure.
+
+    2026-12-06 (G21): the judge speaks Stage 2's vocabulary (`entity_relations`). Told only "a part is different", it read
+    a feature beside its product, a version beside its line, a stage beside its project as ``unsure`` and named the
+    relation in its own reason (111 of the owner's 133 judged questions stayed open that way), and two parts came back
+    ``same`` (a stay inside a trip). Now:
+
+    * ``same`` >= 0.9 joins (``judged_same``), never across two types; ``different`` >= 0.9 keeps them apart
+      (``judged_different``), as before.
+    * Two PAGES ``related`` >= 0.9 are kept apart as the person's "No, different" keeps them (``judged_related``).
+    * A name with NO page that the judge reads as two things (``related`` or ``different``, >= ``TWO_READS_BAR``), and
+      a second, sceptical read (looking for why they are one thing) reads as two things too, is retired with nothing
+      written (``judged_two``): no join, nothing kept apart, its held lines as they were, so a later mention can still
+      land on the whole through Stage 2's confirmed part reading (`_settle_unborn`). Stage 2 raises no question at all
+      once its judge says related, and asks no confidence; two reads are the alias tending's standard
+      (`alias_collisions`, measured 0 wrong on the owner's battery).
+    * A relation the names contradict (`entity_relations.plausible`: "<x>" a part of "<x> Head") is unsure."""
+    from api.services import entity_relations
+
     target = _page(memory_path, str(fm.get("merge_target_hint") or ""))
     if target is None:
         return None, "no_target"
@@ -1455,31 +1494,58 @@ async def judge_merge(memory_path: Path, path: Path, fm: dict, body: str, llm_fn
     mention_text = _page_text(mention, f"name: {fm.get('entity_name') or ''}\n"
                                        f"type: {fm.get('suggested_classification') or ''}\n{body}")
     prompt = (
-        "Two entries in one person's memory may name the SAME real-world thing. Read both and decide. "
-        "Say \"same\" only when they are clearly one thing, \"different\" only when they are clearly two, and "
-        "\"unsure\" otherwise. A part, feature, stage or pull request of the other, a product of the other's maker, "
-        "an alternative to it, or one version, model or unit of it is two things: \"different\", never \"same\" "
-        "(2026-10-29, `entity_relations`). Reply JSON {\"verdict\":\"same|different|unsure\",\"confidence\":0..1,"
+        "Two entries in one person's memory may name the SAME real-world thing. Entry A is a page of the memory; "
+        "entry B is the name asked about. Read both and decide. Say \"same\" only when they are clearly one thing, "
+        "\"different\" only when they are clearly two unrelated things, and \"related\" when they are two things and "
+        "B stands to A in one of these ways, naming it as \"relation\":\n" + entity_relations.PROMPT_LINES +
+        "A part is never the same as its whole, a product never the same as its maker, an alternative never the same "
+        "as the original, one version never the same as the line it belongs to: those are \"related\", never "
+        "\"same\" and never \"unsure\". Say \"unsure\" otherwise. Reply JSON {\"verdict\":\"same|different|related|"
+        "unsure\",\"relation\":\"<one of the relations, only with related>\",\"confidence\":0..1,"
         "\"reason\":\"<one short line>\"}.\n\n"
-        f"ENTRY A:\n{mention_text}\n\nENTRY B:\n{_page_text(target)}"
+        f"ENTRY A:\n{_page_text(target)}\n\nENTRY B:\n{mention_text}"
     )
     verdict, model = await _ask(llm_fn, prompt)
-    word = str(verdict.get("verdict") or "").strip().lower()
-    try:
-        confidence = float(verdict.get("confidence") or 0)
-    except (TypeError, ValueError):
-        confidence = 0.0
-    if confidence < JUDGE_THRESHOLD or word not in ("same", "different"):
-        return None, "unsure"
+    word, confidence = _verdict(verdict)
     name = str(target[1].get("name") or target[0].stem)
+    asked = str(fm.get("entity_name") or fm.get("entity_mention") or (mention[1].get("name") if mention else "") or "")
     reason = _reason(verdict)
-    if word == "same":
+    relation = None
+    if word == "related":
+        relation = entity_relations.relation_of(entity_relations.parse(word, verdict.get("relation")))
+        if relation is not None and not entity_relations.plausible(relation, asked, name):
+            return None, "unsure"   # read backwards: no verdict to act on
+    if word == "same" and confidence >= JUDGE_THRESHOLD:
+        mention_type = _type_of(mention[1] if mention else None, str(fm.get("suggested_classification") or ""))
+        target_type = _type_of(target[1])
+        if mention_type and target_type and mention_type != target_type:
+            return None, "unsure"   # two types never join on a judge's word
+        if mention is None and str(target[1].get("status") or "").lower() in ("archived", "dropped"):
+            # A held name joined to a faded page leaves its lines on a page nobody sees (`name_revisit`'s rule too).
+            return None, "unsure"
         return Decision(path.stem, "merge_suggestion", "judged_same",
                         {"action": "merge", "merge_target": target[0].stem}, answer=f"Same as {name}",
                         model=model, guard=guard, reason=reason), ""
-    return Decision(path.stem, "merge_suggestion", "judged_different",
-                    {"action": "reject", "merge_target": target[0].stem}, answer=f"Not the same as {name}",
-                    model=model, guard=guard, reason=reason), ""
+    reject = {"action": "reject", "merge_target": target[0].stem}
+    if word == "different" and confidence >= JUDGE_THRESHOLD:
+        return Decision(path.stem, "merge_suggestion", "judged_different", reject, answer=f"Not the same as {name}",
+                        model=model, guard=guard, reason=reason), ""
+    if mention is not None:
+        if word == "related" and confidence >= JUDGE_THRESHOLD:
+            # The answer names no direction: the small judge reads "a part of" backwards often enough (a project "part
+            # of" its own pull request, measured 2026-12-06) that the settled list would state it wrongly.
+            rule = RELATED_RULE if relation is not None else "judged_different"
+            return Decision(path.stem, "merge_suggestion", rule, reject, answer=f"Not the same as {name}",
+                            model=model, guard=guard, reason=reason), ""
+        return None, "unsure"
+    if word not in ("related", "different") or confidence < TWO_READS_BAR:
+        return None, "unsure"
+    second, model_two = await _ask(llm_fn, _SCEPTIC_TWO + prompt)
+    word_two, confidence_two = _verdict(second)
+    if word_two not in ("related", "different") or confidence_two < TWO_READS_BAR:
+        return None, "reads_disagree"
+    return Decision(path.stem, "merge_suggestion", TWO_READS_RULE, None, answer=f"Not the same as {name}",
+                    model=model if model == model_two else None, guard=guard, reason=reason), ""
 
 
 def _reason(verdict: dict) -> str:
@@ -2691,7 +2757,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                         report.stopped = paused
                     logger.info(f"inbox tend: judge failed ({type(exc).__name__}: {exc})")
                     d, why = None, "judge_failed"
-                if mark and d is None and why in ("unsure", "meaning_changes", "judgement"):
+                if mark and d is None and why in ("unsure", "meaning_changes", "judgement", "reads_disagree"):
                     judge_seen[path.stem] = {"d": mark, "at": today}
                     judge_dirty = True
         if (d is None and kind in RECORD_KINDS and why not in _RECORD_SKIP and llm_fn is not None
@@ -2975,6 +3041,8 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "newest_words": (frozenset({"conflict"}), frozenset({"resolve"})),
     "judged_same": (frozenset({"merge_suggestion"}), frozenset({"merge"})),
     "judged_different": (frozenset({"merge_suggestion"}), frozenset({"reject"})),
+    "judged_related": (frozenset({"merge_suggestion"}), frozenset({"reject"})),
+    "judged_two": (frozenset({"merge_suggestion"}), frozenset({None})),
     "judged_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "judged_conflict": (frozenset({"conflict"}), frozenset({"resolve"})),
     "judged_archive": (frozenset({"decay"}), frozenset({"archive"})),
@@ -2994,7 +3062,7 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "not_fading": (frozenset({"decay"}), frozenset({None})),
 }
 #: The rules an engine read: only these may carry the judging model and its engine as the commit's author.
-VETTED_ENGINE_RULES = frozenset({"judged_same", "judged_different", "judged_fold", "judged_conflict",
+VETTED_ENGINE_RULES = frozenset({"judged_same", "judged_different", "judged_related", "judged_two", "judged_fold", "judged_conflict",
                                  "judged_archive", "judged_keep", "said_on_record"})
 #: The model ids each engine may name as author (the CLI aliases, or a provider's own id shape).
 _ENGINE_MODELS = {

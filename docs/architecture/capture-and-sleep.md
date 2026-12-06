@@ -3821,7 +3821,7 @@ batch's conversations are about (the ask gate's rule over the person's own turns
 each, stage `inbox_tend`) and settles one only when the engine copies the person's words and they are found exactly in
 the person's own turn (`evidence.verify`, kind `user`) — the conversation that raised a question never answers it; and
 **(2)**, once per drain (the batch that runs decay), assumes the small stuff by engine-free rules plus the duplicate
-judges on at most 6 questions — duplicates, conflicts (label-only ones too, first by the person's newest words on them,
+judges on at most 30 questions (`JUDGE_CAP`, 6 until 2026-12-06) — duplicates, conflicts (label-only ones too, first by the person's newest words on them,
 `newest_words`), label folds, fading pages — and a name said once in passing (`in_passing`, part 3) — and then, on at
 most 4 questions still open (a clarification, follow-up or conflict), **(3)** looks across the whole record for the
 person's own words already answering it (the page's evidence pointers plus the lexical index; located exactly in
@@ -4380,6 +4380,23 @@ payloads merge), never only the chosen mention's (W4). A project mention with no
 exactly one project page — on disk, else born this batch — brings that page to the judge (W2): "same" makes it the
 page's update, "unsure" asks the person, "different" or a pair the person rejected leaves it a held mention. An alias
 brings its page to the judge, never a decision (owner 2026-10-08).
+**The duplicate judge on questions already asked speaks the same vocabulary (G21, 2026-12-06; `inbox_tend.judge_merge`).**
+Sleep's tend (move 2) reads an open "same as?" with both pages, entry A the page asked about, entry B the name: `same`,
+`different`, `related` with a relation (`entity_relations.PROMPT_LINES`, the one list), or `unsure`. Before, told only that
+a part is "different", the small judge read a feature beside its product, a version beside its line or a stage beside its
+project as `unsure` and named the relation in its own reason; on a copy of the owner's bank (real values redacted) 111 of
+133 judged same-as questions stayed open that way, two parts came back `same` and were joined, and the 42 that paired two
+types (a project name beside a concept page) were never read at all (`judgement`). Now: `same` ≥ 0.9 joins
+(`judged_same`), never across two types and never a held name onto an archived or dropped page; `different` ≥ 0.9 keeps
+them apart (`judged_different`); two PAGES `related` ≥ 0.9 are kept apart the same way (`judged_related`); a name with NO
+page read as two things (related or different, ≥ 0.6), and read so again by a second, sceptical read that looks for why
+they are one thing, is **retired with nothing written** (`judged_two`): no join, no "different" stored, the held lines as
+they were, so its next mention still meets Stage 2's judge and, for a part, its confirmed landing (`_settle_unborn`,
+`part_landing`). Two reads are the alias tending's standard. A relation the names contradict (`plausible`) is unsure; the
+settled answer names no direction ("Not the same as <A>"), because the small judge reads "part of" backwards often enough
+to state it wrongly; its reason line stays on the record. An undo brings the question back and Sleep never settles it
+again. What it found unclear, or where the two reads disagreed, is remembered (G113) until a page changes or 30 days pass.
+
 **Related is not the same (owner 2026-10-29, G21; `entity_relations`).** The judge answers `same`, `different`,
 `unsure` — or `related` with a `relation` of B (the name) to A (the page): `part_of`, `has_part`, `made_by`, `makes`,
 `alternative_to`, `version_of`, `has_version` (both prompts, both structured-output schemas). A part, a product, an
