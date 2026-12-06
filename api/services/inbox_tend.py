@@ -139,6 +139,8 @@ RULES: dict[str, str] = {
     "already_described": "Sleep already read what it is; nothing was changed",
     "not_fading": "It is not fading any more; nothing was changed",
     "source_corrected": "The words it asked about were corrected",
+    # G98 (2026-12-06): Stage 3's prose comparison, which no longer asks.
+    "prose_compare": "Two ways one page was described, not two facts; nothing was changed",
     # 2026-11-24 (`alias_collisions`): two pages that go by one name.
     "alias_apart": "Two different things: one no longer lists the other's name as its own",
     "alias_quiet": "A saved link shares the name; it is no question about your memory",
@@ -173,7 +175,7 @@ ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed
                          "newest_evidence",
                          "multi_valued", "in_passing", "newest_words", "own_settings", "named_account",
                          "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "same_value", "moved_on",
-                         "own_bookkeeping", "already_described", "not_fading", "source_corrected",
+                         "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
                          "already_one_page", "already_a_name", "names_one_page", "which_one_folded"})
 #: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person).
 JUDGED_KINDS = frozenset({"merge_suggestion", "conflict", "normalization", "decay"})
@@ -655,6 +657,15 @@ def label_claims(options: list[dict], claims: list, predicate: str = "") -> dict
     return {key: [c for c in found if seen[c.id] == 1] for key, found in tied.items()}
 
 
+def prose_compare(fm: dict) -> bool:
+    """A conflict Stage 3 raised by comparing a page's prose with an update's summary (before G98, 2026-12-06): the
+    literal ``description`` predicate, and no option carrying a claim. Stage 3 raises none any more."""
+    if str(fm.get("kind") or "") != "conflict" or str(fm.get("predicate") or "") != "description" or fm.get("asks"):
+        return False
+    options = inbox_questions.normalize_options(fm.get("options"))
+    return not any(str(o.get("claim_id") or "") for o in options)
+
+
 def _conflict_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | None, str]:
     from api.services import predicates
     from api.services.claims import MalformedClaimsBlockError, is_event, parse_claims
@@ -876,6 +887,13 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
         # Owner 2026-11-06: Cicada's own counters (a plan's usage, a count of its bank, its test results) are never asked
         # and never lead. Retired as `own_settings` is: no claim touched, one Sleep commit, undoable.
         return Decision(item_id, kind, "own_bookkeeping", None, answer="Cicada's own counters",
+                        guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
+    if kind == "conflict" and prose_compare(fm):
+        # G98 (2026-12-06): Stage 3 no longer raises these. Two descriptions of one page set side by side, under labels
+        # the model coined with no claim behind either, are not two facts: retired like `own_settings`, nothing written
+        # (the page and its claims stay as they are), one Sleep commit, undoable. A real disagreement about a fact is
+        # the claim layer's question, on the claims.
+        return Decision(item_id, kind, "prose_compare", None, answer="Not a question: two descriptions of one page",
                         guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
     if kind == "followup":
         # Ruling 56 (owner 2026-11-04: "Yeah only projects I started."): one asked before that rule is retired like a
@@ -2942,6 +2960,7 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "same_value": (frozenset({"conflict"}), frozenset({"resolve"})),
     "moved_on": (frozenset({"conflict"}), frozenset({"resolve"})),
     "own_bookkeeping": (frozenset({"conflict"}), frozenset({None})),
+    "prose_compare": (frozenset({"conflict"}), frozenset({None})),
     "already_described": (frozenset({"clarification"}), frozenset({None})),
     "not_fading": (frozenset({"decay"}), frozenset({None})),
 }

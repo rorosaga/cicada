@@ -69,7 +69,6 @@ async def resolve_and_prune(
     decay: bool = True,
     cancel_check=None,
     progress_callback=None,
-    revised: dict[str, frozenset[str]] | None = None,
     fact_judge=None,
 ) -> list[dict]:
     """Apply conflict resolution and temporal decay to all entities.
@@ -78,21 +77,12 @@ async def resolve_and_prune(
     update brings a fact no bullet equals or extends gets one call (and one check) asking which bullet already says it
     in full; what a code check confirms is not added again. ``None`` makes no call and the page merges as before.
 
-    ``revised`` (G104 slice 2): ``{episode id: the words its edit took away}`` (`revision_prose.changes_of`) for the
-    conversations this batch read again as revisions of themselves. The contradiction check is still asked; a
-    contradiction it finds is filed unless the old side is only the revised conversation's own removed words
-    (:func:`_answered_by_revision`) — then the source corrected itself (the claim layer closes the old value without a
-    question, #581, and Stage 5.58 rewrites the passages that said it, `revision_prose`).
-
-    The synthesis and contradiction calls — the long, paid part of this stage — overlap
-    across pages, at most ``agent_max_concurrency`` calls at once (1 is one call after
-    another; a plan engine is further held to the same number process-wide by the
-    provider permit). First every page's write call (article or synthesis), then the
-    contradiction checks, ``CONTRADICTION_BATCH`` pages a call in the pages' order
-    (`_check_pages`); every result is applied in the pages' order once all are in, so
-    ``changes`` does not depend on the concurrency (``_overlap_pages``). An engine error
-    stops new calls, waits out the ones in flight and is raised as it was (the earliest
-    write's, else the earliest check's).
+    The write calls (article or synthesis), the long, paid part of this stage, overlap across pages, at most
+    ``agent_max_concurrency`` calls at once (1 is one call after another; a plan engine is further held to the same
+    number process-wide by the provider permit); every result is applied in the pages' order once all are in, so
+    ``changes`` does not depend on the concurrency (``_overlap_pages``). An engine error stops new calls, waits out
+    the ones in flight and is raised as it was (the earliest write's). No question is raised here (G98, 2026-12-06):
+    a disagreement about a fact is the claim layer's, on its claims.
 
     ``cancel_check`` (Sleep page v5, a pause must be able to land here): polled before
     each call starts. Once it says stop, no further page is asked about, the
@@ -117,18 +107,18 @@ async def resolve_and_prune(
     """
     changes: list[dict] = list(resolved)
     # A link in new text is written under the page's own name (`link_names`): before any call reads the text, so the
-    # article writer, the contradiction check and the fact union all see one spelling of one page.
+    # article writer and the fact union all see one spelling of one page.
     names = link_names.Names(existing)
     linked = link_names.rewrite_changes(resolved, names)
     if linked:
         logger.info(f"Stage 3: {linked} link(s) in new text written under the page's own name")
-    # G194 A1: the day the synthesis and contradiction prompts call today — the decay pass's reference day below.
+    # G194 A1: the day the synthesis prompt calls today — the decay pass's reference day below.
     cycle_day = (now or datetime.now()).date().isoformat()
 
     # IDs of entities referenced in this cycle
     referenced_ids = {r["id"] for r in resolved}
 
-    # Synthesize updates and detect contradictions on update branches
+    # Synthesize updates on update branches
     existing_by_id = {e["id"]: e for e in existing}
     update_changes = [c for c in resolved if c.get("action") == "update"]
     if fact_judge is not None:
@@ -154,7 +144,6 @@ async def resolve_and_prune(
         leave=True,
         disable=len(update_changes) == 0,
     )
-    conflicts_found = 0
     rereads = 0
     total_pages = len(update_changes) + len(create_jobs)
     if progress_callback is not None:
@@ -212,61 +201,29 @@ async def resolve_and_prune(
                 job, synthesized, sources=_change_source_episodes(job["change"]),
                 write_light=lambda light: _decide_page(job, light, cycle_day, stage=writer_tier.STAGE),
                 compose=lambda result: _composed(job, result, existing_by_id))
-        if not job["new_desc"]:
-            _page_done()   # no contradiction check: the page is done
+        _page_done()
         return synthesized
 
     decided = await _overlap_pages(jobs, write, concurrency=concurrency, cancel_check=cancel_check)
     for tiering in (live, shadow):
         if tiering is not None:
             tiering.close()
-    # The contradiction checks, `CONTRADICTION_BATCH` pages a call, the pages in their order (2026-10-20): each
-    # page's check reads only its page as it was before the stage and its own update, never a write, so it waits
-    # for no synthesis; a group is a function of the jobs' order alone, so every concurrency asks the same calls.
-    asked = [index for index, job in enumerate(jobs) if index in decided and job["new_desc"]]
-    groups = [asked[k:k + CONTRADICTION_BATCH] for k in range(0, len(asked), CONTRADICTION_BATCH)]
-
-    async def check(group: list[int]) -> list[dict | None]:
-        found = await _check_pages([jobs[index] for index in group], settings, cycle_day)
-        for _ in group:
-            _page_done()
-        return found
-
-    checked = await _overlap_pages(groups, check, concurrency=concurrency, cancel_check=cancel_check)
-    contradictions = {index: found for g, group in enumerate(groups) if g in checked
-                      for index, found in zip(group, checked[g])}
+    # G98 (2026-12-06): no question is raised from comparing a page's prose with an update's summary. Two descriptions
+    # of one page are not two facts: a state that moved on is the newer one (the writer keeps the older in the
+    # history), two facets are both kept, and a description about a different thing is a join error, not a choice.
+    # Their options were labels the model coined, carrying no claim, so neither the person's answer nor Sleep's tend
+    # could tie them to the record, and they only piled up (293 of 360 open conflicts on the owner's bank). A real
+    # disagreement about a fact is raised by the claim layer, on the claims themselves (`claim_reconciler`).
     for index, job in enumerate(jobs):
         if index not in decided:
             continue  # a cancel stopped before this page; the caller discards the partial result
-        change, synthesized, contradiction = job["change"], decided[index], contradictions.get(index)
+        change, synthesized = job["change"], decided[index]
         if isinstance(synthesized, dict):
             change["article"] = synthesized   # the article writer's lead and sections (`entity_article.payload`)
         elif synthesized:
             change["synthesized_body"] = synthesized
             if job["section_aware"]:
                 change['section_aware_synthesis'] = True
-        if (contradiction and contradiction.get("has_unresolvable_contradiction") and revised
-                and _answered_by_revision(change, contradiction, revised, existing_by_id, settings)):
-            logger.info("Stage 3: a contradiction the edited conversation itself resolved, not asked (G104)")
-            contradiction = None
-        if contradiction and contradiction.get("has_unresolvable_contradiction"):
-            conflicts_found += 1
-            progress.set_postfix_str(f"conflicts={conflicts_found}", refresh=False)
-            today_str = str(date.today())
-            built = build_entity_question(job["entity_name"], contradiction, today_str)
-            changes.append({
-                "id": change["id"],
-                "action": "conflict_nudge",
-                "entity": job["new_entity"],
-                "conflict_context": contradiction.get("contradiction", ""),
-                "predicate": "description",
-                "question": built["question"],
-                "options": built["options"],
-                "allow_other": True,
-                "allow_defer": True,
-                "source_episode": change.get("source_episode", ""),
-                "trigger": "sleep/conflict_resolution",
-            })
 
     progress.close()
     if rereads:
@@ -571,8 +528,7 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
     page_sections = entity_body.parse_sections(_strip_claims(existing_entity.get("body", "")))
     has_article = entity_article.stamped(fm0, page_sections)
     if article_context is not None or has_article:
-        # The contradiction check reads what the update says about the thing: Stage 1 fills `summary` (an older
-        # payload, `description`), so an article page's check does not depend on which one it filled.
+        # What the update says about the thing: Stage 1 fills `summary` (an older payload, `description`).
         new_desc = _entity_summary(new_entity)
     if article_context is not None:
         if _is_human_edited(fm0, page_sections):
@@ -595,9 +551,9 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         if writer is None and not has_article:
             article_context = None   # over budget, never written: today's path below
         else:
+            if writer is None:
+                return None   # an article page or a stub: the deterministic merge, no call (G98: no contradiction call)
             change_days = _change_dates(change)
-            if writer is None and not new_desc:
-                return None
             return {
                 "change": change, "new_entity": new_entity, "new_desc": new_desc, "new_history": new_history,
                 "section_aware": False, "existing_body": existing_entity.get("body", ""),
@@ -605,7 +561,7 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
                 "entity_name": new_entity.get("name") or fm0.get("name", entity_id),
                 "page_said": _extract_date_string(fm0.get("last_referenced")), "change_days": change_days,
                 "source_reference_date": _latest_change_date(change) or (change_days[-1] if change_days else None),
-                "article": writer, "no_rewrite": writer is None,
+                "article": writer, "no_rewrite": False,
             }
     section_aware = getattr(settings, 'summary_synthesis_enabled', False)
     if section_aware:
@@ -627,6 +583,8 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         # every summary sentence and fact is one the page already holds: nothing to rewrite or re-check.
         # A re-read that brings anything else still gets both calls.
         return "reread"
+    if has_article:
+        return None   # a stamped Article outside the writer: the deterministic merge, no call (G98)
     change_days = _change_dates(change)
     return {
         "change": change,
@@ -641,7 +599,7 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         "change_days": change_days,
         # The prompt's fallback line may use a day recovered from an id; the stored fields never do.
         "source_reference_date": _latest_change_date(change) or (change_days[-1] if change_days else None),
-        "no_rewrite": has_article,
+        "no_rewrite": False,
     }
 
 
@@ -747,7 +705,7 @@ async def _write_article(job: dict, settings: Settings, *, stage: str = "merge")
 
 async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: str = "merge") -> str | dict | None:
     """One page's write call — the article, the synthesis, or none (a stub): the synthesized body or article, or
-    ``None``. Writes nothing and touches no other page. Its contradiction check is `_check_pages`'. ``stage`` labels
+    ``None``. Writes nothing and touches no other page. ``stage`` labels
     the call (``writer_tier.STAGE`` for the light tier's shadow write)."""
     entity_id = job["change"]["id"]
     synthesized = None
@@ -781,30 +739,6 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: 
     except Exception as e:
         logger.debug(f"Synthesis failed for {entity_id}: {e}")
     return synthesized
-
-
-#: How many pages one contradiction call checks (2026-10-20). One call per updated page with a summary was ~110 of
-#: a 14-conversation night's ~574 calls; each page is still judged on its own page and its own update, in a
-#: numbered block, and answered in its own result. A lone page keeps the one-page prompt byte for byte.
-CONTRADICTION_BATCH = 5
-
-
-async def _check_pages(jobs: list[dict], settings: Settings, cycle_day: str) -> list[dict | None]:
-    """The contradiction check for ``jobs`` (each with a description), one call: a payload or ``None`` per page,
-    in order. An engine failure propagates (never "no contradiction"); an unreadable answer is ``None`` for each
-    page it covers, as one page's unreadable answer always was."""
-    items = [dict(entity_name=job["entity_name"], existing_body=job["existing_body"], new_description=job["new_desc"],
-                  existing_as_of=job["page_said"], new_as_of=job["change_days"]) for job in jobs]
-    try:
-        if len(items) == 1:
-            return [await _detect_contradiction(**items[0], settings=settings, today=cycle_day)]
-        return await _detect_contradictions(items, settings, today=cycle_day)
-    except engine_errors.EngineError:
-        # Same reasoning as the synthesis branch: an engine failure must not be read as "no contradiction found".
-        raise
-    except Exception as e:
-        logger.debug(f"Contradiction check failed for {', '.join(j['change']['id'] for j in jobs)}: {e}")
-        return [None] * len(jobs)
 
 
 async def _overlap_pages(jobs: list, run, *, concurrency: int, cancel_check=None, on_done=None) -> dict[int, object]:
@@ -1704,51 +1638,6 @@ def _merge_history_entries(body: str, new_entries: list[dict]) -> str:
     return body.rstrip() + "\n\n## History\n" + "\n".join(new_lines) + "\n"
 
 
-def _answered_by_revision(change: dict, contradiction: dict, revised: dict, existing_by_id: dict, settings) -> bool:
-    """G104 slice 2 (review of #589, B1): the contradiction is the edited conversation correcting itself — the old
-    side's words are words this batch's revision of one of the update's own conversations took away, and NOTHING else
-    the page rests on still says them: no other conversation in the page's ``source_episodes`` (their text), no claim
-    on the page in the person's own words or citing another conversation, no line the person fixed or rewrote (a
-    pinned ``corrections`` row, hand-written prose). Anything unreadable counts as saying them: the question is asked."""
-    from api.services import claim_reconciler, claims as claims_mod, entity_body, evidence, page_edits
-    from api.services.revision_prose import tokens
-
-    sources = set(_change_source_episodes(change))
-    own = {ep: revised[ep] for ep in sources if ep in revised}
-    if not own:
-        return False
-    gone = set().union(*own.values())
-    labels = []
-    for option in contradiction.get("options") or []:
-        label = option.get("label") if isinstance(option, dict) else option
-        if isinstance(label, str) and label.strip():
-            labels.append(label)
-    old_words = set().union(*(tokens(label) & gone for label in labels)) if labels else set()
-    if not old_words:
-        return False      # the old side is not something the revision removed
-    page = existing_by_id.get(change.get("id")) or {}
-    fm, body = page.get("frontmatter") or {}, page.get("body") or ""
-    if entity_body.has_human_prose(fm, entity_body.parse_sections(claims_mod.strip_claims_block(body))):
-        return False
-    if any(old_words & (tokens(row.get("new", "")) | tokens(row.get("old", ""))) for row in page_edits.corrections(fm)):
-        return False
-    memory_path = getattr(settings, "memory_path", None)
-    for ep in {str(e) for e in fm.get("source_episodes") or [] if e} - own.keys():
-        text = evidence.source_text(memory_path, ep) if memory_path else None
-        if text is None or tokens(text) & old_words:
-            return False
-    try:
-        page_claims = claims_mod.parse_claims(body)
-    except Exception:  # noqa: BLE001 - claims that cannot be read may say anything
-        return False
-    for claim in page_claims:
-        if claim.valid_to is None and tokens(f"{claim.text} {claim.object}") & old_words:
-            others = {e.episode for e in claim.evidence} | set(claim.source_episodes or [])
-            if claim_reconciler.is_human(claim) or others - own.keys():
-                return False
-    return True
-
-
 def _change_source_episodes(change: dict) -> list[str]:
     episodes = list(change.get("source_episodes", []) or [])
     fallback = change.get("source_episode", "")
@@ -2020,200 +1909,3 @@ def _body_from_answer(raw: str, existing_body: str) -> str | None:
     sections = entity_body.adopt_rewrite(sections, {"Summary": summary,
                                                     "History": entity_body._bullets_block(lines)})
     return entity_body.render_sections(sections) or None
-
-
-# Track P R9 — every example in here is a neutral placeholder, never a name.
-# This is a module constant built at import, so there is no bank to resolve one
-# from; and interpolating a real owner would prime the extractor with a person
-# who has nothing to do with the entity it is judging — on a shared or demo
-# bank, with somebody else's name.
-# The contradiction check in two messages (2026-10-16 perf), as `_SYNTHESIS_RULES`: the fixed definition and answer
-# shape as the system message, today and the two descriptions as the user message.
-_CONTRADICTION_RULES = """You are checking whether two descriptions of the same entity contain an unresolvable contradiction.
-
-A contradiction is unresolvable when newer information alone does not make it obvious which statement is currently true. For example: two different stacks mentioned across two conversations with no date cue, or two different roles for the same person.
-
-"Newer" means said on a later date (below), not read later: a description from an earlier conversation does not replace a later one, and two statements made months apart can both have been true at their own dates.
-
-A measured quantity that naturally changes over time (a metric, a count, a score, a balance) is never a contradiction, even when two values carry the same date: it is an update, and the page's history keeps the earlier value.
-
-Respond with JSON only:
-{
-  "has_unresolvable_contradiction": true | false,
-  "contradiction": "one-sentence description of the contradiction, or empty",
-  "question": "ONE short question, asked directly to the person this memory belongs to: 'you', never 'I' and never their name (e.g. 'Where do you work now?'). Empty when there is no contradiction.",
-  "options": [
-    {"label": "what the existing statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-    {"label": "what the new statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-    {"label": "Both are true (different contexts)", "description": "Keep both, each tagged with its context"}
-  ]
-}
-
-If there is no contradiction, set has_unresolvable_contradiction to false, question to "", and options to []."""
-
-_CONTRADICTION_INPUT = """TODAY: {today}
-
-ENTITY: {entity_name}
-
-EXISTING DESCRIPTION (last mentioned in a conversation dated {existing_as_of}):
-{existing_body}
-
-NEW DESCRIPTION (from conversation(s) dated {new_as_of}):
-{new_description}"""
-
-
-_BOTH_OPTION = {
-    "key": "both",
-    "label": "Both are true (different contexts)",
-    "description": "Keep both claims, each tagged with its context",
-    "claim_id": None,
-}
-
-
-def build_entity_question(entity_name: str, raw: dict | None, today: str) -> dict:
-    """Normalize an LLM contradiction payload into the G60 question object.
-
-    The entity path has no claims behind its options (it compares page bodies),
-    so every option carries ``claim_id: None`` and the item keys on the literal
-    predicate ``"description"``. A missing/blank ``question`` or a flat
-    ``options: [str]`` payload degrades to the deterministic template rather
-    than producing a card with no question — under-specifying is safe here.
-    """
-    from api.services import predicates
-
-    raw = raw or {}
-    question = str(raw.get("question", "") or "").strip()
-    if not question:
-        question = predicates.predicate_question("description", entity_name)
-
-    options: list[dict] = []
-    for key, item in zip(("a", "b"), raw.get("options") or []):
-        if isinstance(item, dict):
-            label = str(item.get("label", "") or "").strip()
-            description = str(item.get("description", "") or "").strip()
-        else:
-            label = str(item).strip()
-            description = ""
-        if not label or label == _BOTH_OPTION["label"]:
-            continue
-        options.append({
-            "key": key,
-            "label": label,
-            "description": description or f"Described on the page as of {today}",
-            "claim_id": None,
-            "observed_at": today,
-            "last_referenced": today,
-        })
-
-    options.append(dict(_BOTH_OPTION))
-    return {"question": question, "options": options}
-
-
-# The same check over several pages in one call (2026-10-20): the definition and the answer shape once, as the system
-# message (every line of `_CONTRADICTION_RULES`' definition kept, in order); each page's two descriptions in its own
-# numbered block of the user message.
-_CONTRADICTIONS_RULES = """You are checking, for each entity below, whether its two descriptions contain an unresolvable contradiction. Judge every entity on its own: nothing said about one entity bears on another.
-
-A contradiction is unresolvable when newer information alone does not make it obvious which statement is currently true. For example: two different stacks mentioned across two conversations with no date cue, or two different roles for the same person.
-
-"Newer" means said on a later date (below), not read later: a description from an earlier conversation does not replace a later one, and two statements made months apart can both have been true at their own dates.
-
-A measured quantity that naturally changes over time (a metric, a count, a score, a balance) is never a contradiction, even when two values carry the same date: it is an update, and the page's history keeps the earlier value.
-
-Respond with JSON only, one result for every entity, in the order given:
-{
-  "results": [
-    {
-      "entity": 1,
-      "has_unresolvable_contradiction": true | false,
-      "contradiction": "one-sentence description of the contradiction, or empty",
-      "question": "ONE short question, asked directly to the person this memory belongs to: 'you', never 'I' and never their name (e.g. 'Where do you work now?'). Empty when there is no contradiction.",
-      "options": [
-        {"label": "what the existing statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-        {"label": "what the new statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-        {"label": "Both are true (different contexts)", "description": "Keep both, each tagged with its context"}
-      ]
-    }
-  ]
-}
-
-For an entity with no contradiction, set has_unresolvable_contradiction to false, question to "", and options to []."""
-
-_CONTRADICTIONS_ENTITY = """ENTITY {index}: {entity_name}
-
-EXISTING DESCRIPTION (last mentioned in a conversation dated {existing_as_of}):
-{existing_body}
-
-NEW DESCRIPTION (from conversation(s) dated {new_as_of}):
-{new_description}"""
-
-
-def _contradiction_results(parsed: dict, count: int) -> list[dict | None]:
-    """Each entity's result from a batch answer, lined up by `json_parse.numbered_rows` (the numbers exactly 1..n, or
-    no numbers and exactly n rows). An answer that does not line up is ``None`` for every entity — no question, as an
-    unreadable one-page answer; never a contradiction filed against the wrong page."""
-    rows = json_parse.numbered_rows(parsed.get("results") if isinstance(parsed, dict) else None, count, "entity")
-    return [None] * count if rows is None else list(rows)
-
-
-async def _detect_contradictions(items: list[dict], settings: Settings, *, today: str | None = None) -> list[dict | None]:
-    """`_detect_contradiction` for several pages in one call: a payload (or ``None``) per item, in order. Each item
-    carries that function's ``entity_name``, ``existing_body``, ``new_description``, ``existing_as_of`` and
-    ``new_as_of``, cut the same way."""
-    from api.services.claims import strip_claims_block
-
-    blocks = [_CONTRADICTIONS_ENTITY.format(
-        index=number, entity_name=item["entity_name"],
-        existing_body=strip_claims_block(item["existing_body"])[:4000],
-        new_description=(item["new_description"] or "")[:2000],
-        existing_as_of=source_dates.describe(item.get("existing_as_of")),
-        new_as_of=_days_line(item.get("new_as_of") or [])) for number, item in enumerate(items, start=1)]
-    prompt = f"TODAY: {source_dates.describe(today or date.today())}\n\n" + "\n\n".join(blocks)
-    completion = _litellm().acompletion
-    llm_fn = resolve_llm_fn(
-        settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="conflict",
-    )
-    response = await llm_fn(
-        messages=[{"role": "system", "content": _CONTRADICTIONS_RULES},
-                  {"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
-    return _contradiction_results(json_parse.parse_json_object(response.choices[0].message.content), len(items))
-
-
-async def _detect_contradiction(
-    entity_name: str,
-    existing_body: str,
-    new_description: str,
-    settings: Settings,
-    *,
-    existing_as_of: str | None = None,
-    new_as_of: list[str] | None = None,
-    today: str | None = None,
-) -> dict | None:
-    """Call the LLM to check whether existing and new descriptions contradict.
-
-    G194 A1: both descriptions carry the day they were said, and the prompt carries today."""
-    from api.services.claims import strip_claims_block
-
-    prompt = _CONTRADICTION_INPUT.format(
-        entity_name=entity_name,
-        existing_body=strip_claims_block(existing_body)[:4000],
-        new_description=new_description[:2000],
-        today=source_dates.describe(today or date.today()),
-        existing_as_of=source_dates.describe(existing_as_of),
-        new_as_of=_days_line(new_as_of or []),
-    )
-    completion = _litellm().acompletion
-    llm_fn = resolve_llm_fn(
-        settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="conflict",
-    )
-    response = await llm_fn(
-        messages=[{"role": "system", "content": _CONTRADICTION_RULES},
-                  {"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
-    raw = response.choices[0].message.content
-    return json_parse.parse_json_object(raw)

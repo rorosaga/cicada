@@ -318,6 +318,74 @@ def test_a_counter_reading_never_opens_a_question(memory):
     assert not list((memory / "inbox").glob("inbox-*.md"))
 
 
+# --------------------------------------------------------------------------- prose_compare (G98)
+
+
+def _prose_question(memory: Path, eid: str, *, page_type: str = "project", **fm) -> None:
+    """A question Stage 3 raised before G98: the page's prose set against an update's summary, labels it coined."""
+    _entity(memory, eid, type=page_type)
+    options = [{"key": "a", "label": "Run on hold", "claim_id": None, "observed_at": "2026-12-04"},
+               {"key": "b", "label": "Final run launching", "claim_id": None, "observed_at": "2026-12-04"},
+               {"key": "both", "label": "Both are true (different contexts)", "claim_id": None}]
+    _item(memory, "inbox-001", "Two states.", kind="conflict", entity_id=eid, entity_name=eid, predicate="description",
+          required_input="choice", options=fm.pop("options", options), **fm)
+    _commit(memory)
+
+
+@pytest.mark.parametrize("page_type", ["project", "person"])
+def test_a_prose_comparison_is_retired_with_nothing_written(memory, page_type):
+    """G98: two descriptions of one page are not two facts, and no answer could be tied to a claim. Retired like a
+    counter question: nothing on the page moves, one undoable Sleep commit. A person's page too: nothing is decided
+    about who they are, the question is only taken down."""
+    _prose_question(memory, "alpha-project", page_type=page_type)
+    before = (memory / "entities" / "alpha-project.md").read_text()
+    d, _ = _decide(memory, "inbox-001")
+    assert (d.rule, d.request) == ("prose_compare", None)
+    assert _settle(memory, d)
+    assert (memory / "entities" / "alpha-project.md").read_text() == before
+    assert not (memory / "inbox" / "inbox-001.md").exists() or \
+        markdown_parser.parse(memory / "inbox" / "inbox-001.md").frontmatter.get("status") != "pending"
+
+
+def test_undo_brings_a_retired_prose_comparison_back_intact(memory):
+    """The orchestrator's check before the tidy (G98): Undo from "Settled by Sleep" puts the question back as it was,
+    every field and the body, marked so Sleep never retires it again; the page never moved."""
+    _prose_question(memory, "alpha-project")
+    item = memory / "inbox" / "inbox-001.md"
+    before_item = markdown_parser.parse(item)
+    before_page = (memory / "entities" / "alpha-project.md").read_text()
+    d, _ = _decide(memory, "inbox-001")
+    assert _settle(memory, d)
+    assert not item.exists()
+    rows = web_settle.list_settled(memory)
+    assert [(r["rule"], r["entity_id"]) for r in rows] == [("prose_compare", "alpha-project")]
+    assert rows[0]["reason"] == inbox_tend.RULES["prose_compare"]
+
+    restored, paths, lines, rec = inbox_tend.undo(memory, "inbox-001")
+    web_settle.commit_sync(memory, web_settle.commit_message("Sleep's settle undone", lines, authors=["user"]), paths)
+    assert restored == "inbox-001" and rec["rule"] == "prose_compare"
+    back = markdown_parser.parse(item)
+    assert {k: v for k, v in back.frontmatter.items() if k != "sleep_settle"} == before_item.frontmatter
+    assert back.frontmatter["sleep_settle"] == "undone" and back.body == before_item.body
+    assert _decide(memory, "inbox-001") == (None, "undone")     # never retired by Sleep again
+    assert (memory / "entities" / "alpha-project.md").read_text() == before_page
+    assert web_settle.list_settled(memory) == []
+
+
+@pytest.mark.parametrize("fm", [
+    {"predicate": "value-of-status"},                                              # a claim conflict
+    {"options": [{"key": "a", "label": "x", "claim_id": "clm_a"}, {"key": "b", "label": "y", "claim_id": None}]},
+    {"asks": "still"},                                                             # "are you still ...?"
+], ids=["value-predicate", "an-option-with-a-claim", "still"])
+def test_only_the_prose_comparison_is_retired_as_one(fm):
+    base = {"kind": "conflict", "predicate": "description",
+            "options": [{"key": "a", "label": "x", "claim_id": None}, {"key": "b", "label": "y", "claim_id": None}]}
+    assert inbox_tend.prose_compare(base)
+    assert not inbox_tend.prose_compare({**base, **fm})
+    assert not inbox_tend.prose_compare({**base, "kind": "clarification"})
+    assert not inbox_tend.prose_compare({k: v for k, v in base.items() if k != "predicate"})   # no predicate: unknown
+
+
 # --------------------------------------------------------------------------- already_described / not_fading
 
 
@@ -385,7 +453,7 @@ def _row(memory: Path, item_id: str, d) -> dict:
 
 
 def test_the_new_rules_are_vetted(memory):
-    for rule in ("same_value", "moved_on", "own_bookkeeping", "already_described", "not_fading"):
+    for rule in ("same_value", "moved_on", "own_bookkeeping", "already_described", "not_fading", "prose_compare"):
         assert rule in inbox_tend.VETTED_RULES and rule in inbox_tend.ENGINE_FREE
     _value_question(memory, "alpha-project", "value-of-version-in-use",
                     [_claim("clm_a", "alpha-project", "value-of-version-in-use", "v0.3.2", "2026-10-21")],

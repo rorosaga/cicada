@@ -87,7 +87,7 @@ def test_skill_extractor_respects_local_llm_mode(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# conflict_resolver._synthesize_entity_update / _detect_contradiction
+# conflict_resolver._synthesize_entity_update
 # --------------------------------------------------------------------------- #
 
 
@@ -138,28 +138,6 @@ def test_synthesize_entity_update_respects_consolidation_model_override(monkeypa
     ))
 
     assert captured["model"] == "openrouter/z-ai/glm-5.2"
-
-
-def test_detect_contradiction_respects_local_llm_mode(monkeypatch):
-    captured: dict = {}
-
-    async def fake_acompletion(**kw):
-        captured.update(kw)
-        return _FakeResp(json.dumps({"has_unresolvable_contradiction": False, "options": []}))
-
-    monkeypatch.setattr(conflict_resolver.litellm, "acompletion", fake_acompletion)
-    settings = Settings(litellm_model="gpt-5.4-mini", llm_mode="local", ollama_model="llama3.1")
-
-    result = asyncio.run(conflict_resolver._detect_contradiction(
-        entity_name="Cicada",
-        existing_body="Old body.",
-        new_description="New info.",
-        settings=settings,
-    ))
-
-    assert result == {"has_unresolvable_contradiction": False, "options": []}
-    assert captured["model"] == "ollama/llama3.1"
-    assert captured["api_base"] == settings.ollama_base_url
 
 
 # --------------------------------------------------------------------------- #

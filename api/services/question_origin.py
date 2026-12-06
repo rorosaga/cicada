@@ -127,7 +127,7 @@ def _step(fm: dict, kind: str) -> str | None:
         return _TRIGGERS[trigger]
     # A conflict with no trigger: the claim path always stamps one, so this is the page writer's (`inbox_generator`),
     # which carries no predicate or the literal "description" and is raised by a model reading the page against a
-    # conversation (`conflict_resolver._detect_contradiction`). Any other bare conflict names no writer: nothing.
+    # conversation (Stage 3's prose comparison, which raises none since G98). Any other bare conflict names no writer: nothing.
     if kind == "conflict":
         return "page_read" if _text(fm.get("predicate")) in ("", "description") else None
     # A clarification or a duplicate question a conversation raised, written by the Stage 1 / Stage 2 reads with the

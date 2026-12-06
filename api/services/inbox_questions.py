@@ -471,7 +471,7 @@ def validate_question(
     """The card copy rules (G115 §7), as a list of violations — ``[]`` is valid.
 
     Used by tests against every generator (``_conflict_nudge``,
-    ``build_entity_question``, :func:`decay_question`) so a template regression
+    :func:`decay_question`) so a template regression
     is a failing test, not a card the owner has to notice: one question ending
     in ``?`` and ≤ 160 chars; unique non-empty keys and labels ≤ 80 chars; a
     dated option's description leads with ``Last mentioned`` (age first, G60);

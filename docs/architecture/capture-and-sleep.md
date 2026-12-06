@@ -2497,7 +2497,7 @@ marked). The app runs one flow, `MemoryImportFlow`, on onboarding's *Bring your 
 1. **Entity & relationship extraction** — LLM over episode chunks, structured output.
 2. **Entity resolution & dedup** — exact name, fuzzy match, embedding similarity, LLM disambiguation
    (bounded concurrency, decisions in order; a recorded alias brings its page to the judge; see below).
-3. **Conflict resolution & pruning** — contradictions detected, recency wins, old state archived;
+3. **Conflict resolution & pruning** — each updated page's write call (no prose contradiction check since G98),
    temporal decay applied (pages' calls overlap, results applied in order; see below).
 4. **Pattern detection & skill extraction** — recurring patterns distilled into skill entities, each written only
    with the conversations it came from (see *A skill page carries its conversations*).
@@ -2818,13 +2818,10 @@ Sleep, Key Facts said Friday twice beside Thursday twice, "targets Linux only" t
   was edited (the stager's `revised.at`, local), merged by date. A change History already records — a line with the
   old and new words that does not call them a conflict, or for a removal one that says the words went — gets no line.
   A failed call or a refused answer leaves the page as it was.
-- **No conflict question when the source corrected itself** (`conflict_resolver._answered_by_revision`, review of
-  #589): the contradiction check is still asked; a contradiction it finds is not filed only when its old side is words
-  a revision of one of the update's own conversations took away, and nothing else the page rests on says them — no
-  other conversation in its `source_episodes` (their text), no open claim in the person's own words or citing another
-  conversation, no pinned fix, no hand-written lead or article. Anything unreadable counts as saying them. (Two
-  2026-11-04 runs asked "Lisbon or Porto?" and "Friday or Thursday?" of a note that had answered it; a page saying
-  "lives in Berlin" from another conversation is still asked about.)
+- **No conflict question when the source corrected itself.** Stage 3 used to drop a prose contradiction it found when
+  the old side was only words the revision itself took away (`_answered_by_revision`, review of #589); since G98
+  (2026-12-06) Stage 3 raises no prose question at all, and the claim layer still closes a corrected value without a
+  question (#581).
 - **Provenance moves** (`section_provenance.remap`, `episode_revision.provenance_row`): on every page citing a revised
   episode, a span row is located again on the new body (never fuzzily) and a whole-conversation row takes the new hash,
   except on a passage still saying a gone word (it rests on the old version). A rewritten passage keeps its rows into
@@ -3326,7 +3323,7 @@ banks. Synthetic owner-scale drain (3 × 25, fake engine): 113.1 → 99.8 s, YAM
 byte-identical.
 
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
-contradiction check (`_CONTRADICTION_RULES`) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
+contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new
 information and the dates as the user message (`*_INPUT`). Every line of the one prompt each replaces is sent once, in
 its order within its message (`test_stage_prompt_split.py`); the one wording change is the merge rule's "the LATER
@@ -3381,13 +3378,31 @@ replaced and the incoming orientation (`orientation_sentences`, sent with the ca
 item the model listed AND that shares two words, beyond the thing's own name, with one sentence of the new or old
 Summary or one Key Fact while adding no number, tense or status word or negation that item lacks
 (`entity_orientation._confirmed`, `fact_policy.compatible`); nothing already on the page is ever removed this way. This is the one
-place a restatement in other words is folded, at no extra call. Facts-only updates need one merge call; Summary/description
-updates also run the existing contradiction check. A measured quantity that naturally changes over time (a metric, a count, a score, a
-balance) is an update, never a contradiction, even on the same date; a value that should hold still, such as an agreed price two people dispute, can still ask (ROR-41, G98). `entity_orientation` passes dated inputs and
+place a restatement in other words is folded, at no extra call. Every update needs one merge call and
+no other: the contradiction check that compared a page's prose with an update's summary is gone (G98, below). A disagreement
+about a fact is raised by the claim layer, on its claims (`claim_reconciler`). `entity_orientation` passes dated inputs and
 only structurally current claims (`claims.is_current`, excluding withdrawal records). Prose is
 labeled unverified background; old statements and intentions must name their own date, never a
 page-wide last-reference date. Input over 24,000 characters and invalid output take the deterministic
 fallback without a retry. Engine failures/cancellation retain the existing propagation contract.
+
+**Two descriptions of one page are not a conflict (G98, 2026-12-06).** Stage 3 used to ask the engine, five pages a
+call, whether a page's prose and an update's summary contradicted, and filed a `conflict` with the literal predicate
+`description` whose options were labels the model coined, each with `claim_id: None` and both dated the night it
+asked. On the owner's bank (6 Dec, counts only) those were 293 of 360 open conflicts and the inbox grew from about 740
+to 906 in five days; still open from each night: 5, 12, 6 on 1 to 3 Dec, then 18, 26, 25, as Sleep read more agent working sessions (claude-code
+episodes taken in: 35, 54, 303, 110 on 3 to 6 Dec, after the session recapture of #1140/#1191). Read by hand, a sample
+of the newest 30 fell into three kinds, none a question only the person can answer: a state that moved on (a commit,
+a credit balance, a run's status; the newer date settles it, and the writer keeps the older in History), two facets
+both true (a service's plan and its credits), and a description of a different thing joined to the page (an agent's
+role name on a project page; a join error, not a choice between two descriptions). Nothing could ever close one: Sleep's
+newest-date rule needs two dates and both were the same; the record judge needs a label tied to a claim and the coined
+labels tie to none (`labels_not_on_record`). So Stage 3 makes no contradiction call and files no question; a
+disagreement about a fact is the claim layer's (`claim_reconciler`, a value conflict on its claims, settled by the
+newest dated statement or the person's words, undoably). The ones already open are retired by Sleep's tend
+(`inbox_tend.prose_compare`, rule `prose_compare`: a `conflict` with predicate `description`, no option carrying a
+claim, not a "still?" question), with nothing written, undoable from "Settled by Sleep". Not done: the "different
+thing joined to the page" kind is a real signal of a wrong join, now seen nowhere; it belongs to the split work.
 Composition changes only Summary and deterministically unions the complete non-Summary sections,
 even ones the model did not rewrite. A replaced orientation's sentences become Key Facts unless `covered`. Exact carried
 facts retain or acquire exact G118 guards; a rephrased orientation remains unrecorded. The inbox
@@ -3403,7 +3418,7 @@ questions are merged deterministically. Before, its body replaced the page's: th
 the page on that path (the prompt is given only the description and history — 12 of 50 extracted facts lost in the
 offline eval) and a fact the rewrite left out or rephrased was dropped or doubled. Every exact item now keeps its
 source row on this path too. The cost: the rewrite can no longer delete a Key Fact it judged superseded; the dated
-History line it adds and the contradiction check's question to the person are how a superseded fact is resolved.
+History line it adds and the claim layer's own supersede and conflict question are how a superseded fact is resolved.
 
 **The legacy merge asks only for what is kept (perf report 2026-10-24, item 2).** Since only the Summary and the new
 History lines were ever kept, the call now asks for exactly those: `{"summary": …, "history": ["YYYY-MM-DD: …"]}`.
@@ -3412,7 +3427,7 @@ builds the page body every caller already takes: the page as it is, every sectio
 included), with the answer's Summary and its new History lines (`adopt_rewrite`). Stage 5 and the inbox's conflict
 answer read it unchanged. An answer that is not that JSON is read as a whole body, as before.
 
-**A re-read is not a new mention (page quality, 2026-10-09).** Stage 3 makes no synthesis or contradiction call for
+**A re-read is not a new mention (page quality, 2026-10-09).** Stage 3 makes no synthesis call for
 an update whose conversations the page already credits (a resumed conversation read again, G104) when every sentence
 of its summary and every one of its facts is equal to a Summary sentence or Key Fact already on the page
 (`entity_body.adds_anything`, the same normalization as the fold): its items merge deterministically. A re-read that
@@ -3519,7 +3534,6 @@ said and what day it is now (`api/services/source_dates.py`).
   Those days are the ones Stage 1 resolved (a conversation's timestamp, else its id's date: `source_episode_day` on the
   extracted entity, `source_episode_days` on Stage 2's change). They are prompt-only: `last_referenced` and `created`
   still come from the stored timestamps, and no timestamp is invented from an id.
-  The contradiction prompt dates both descriptions.
 - **What this changes, and what it does not.** The note is in the model's message only, never in a stored body, so G118
   offsets and hashes do not move. A quote of the note itself degrades to `reasoning`. **This is prompt guidance:** no code
   path checks or rewrites what the model returns, and pages written before it keep their present-tense prose. The
@@ -4502,8 +4516,8 @@ decides in order, with no call, which pages are asked and with what (`_page_job`
 under synthesis, an update with nothing to merge and a re-read are settled there), then runs those pages' calls with at
 most `agent_max_concurrency` pages in flight (`CICADA_AGENT_MAX_CONCURRENCY`, default 3; 1 is the serial loop; a plan
 engine is held to the same number process-wide by the provider permit; no Stage 3 knob of its own), pages started in
-order (`_overlap_pages`). Since 2026-10-20 the write calls (article or synthesis) run first and the contradiction checks after them, several pages a call (see *Fewer calls per conversation*). Once every answer is in, the results — the synthesized
-body, the contradiction's `conflict_nudge` — are applied in the pages' order, so `changes`, every page Stage 5 writes
+order (`_overlap_pages`). Since G98 (2026-12-06) the write calls (article or synthesis) are Stage 3's only calls; the contradiction checks that
+followed them are gone. Once every answer is in, the results (the synthesized body or article) are applied in the pages' order, so `changes`, every page Stage 5 writes
 and every inbox item (a second conflict on a page merging into the first's item included) are byte-for-byte the serial
 run's (`test_conflict_resolver_concurrency`: randomized per-call latency, concurrency 1 vs 2/3/5/10, both synthesis
 settings). Stage 3 still writes nothing and holds no write admission; Stage 5 writes, as before. A cancel is polled
@@ -4538,7 +4552,7 @@ What triggered each:
   obviously line up" → `different`, a bare first name → `unsure`) made every first-name mention a "Possible duplicate
   of …" question. Stage 2 now reads `summary`, falling back to `description` (`_effective_summary`), for the name, for
   an in-cycle create as a candidate, and for the context of the questions it files.
-- **Conflict** — one contradiction call per updated page with a summary. Now **one call checks up to
+- **Conflict** (removed by G98, 2026-12-06: Stage 3 makes no contradiction call) — one contradiction call per updated page with a summary. Then **one call checked up to
   `CONTRADICTION_BATCH` (5) pages** (`conflict_resolver._check_pages` → `_detect_contradictions`,
   `_CONTRADICTIONS_RULES`): every line of the one-page definition, then each page in its own numbered block with the
   same cuts (4,000 / 2,000 characters) and dates, answered in its own result. A page's check reads only its page as it
@@ -5512,8 +5526,7 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   The `article` frontmatter stamp marks the prose as the writer's; an edit makes the page the person's.
 - **The writer** (`entity_article`, `CICADA_PAGE_ARTICLES_ENABLED`, off until the owner reviews the numbers below,
   like the synthesis switch): in Stage 3, a machine page that gains anything (the re-read gate still applies) and
-  that the writer takes (`entity_article.worth_writing`) gets ONE JSON call in place of the synthesis call; the
-  contradiction call is unchanged. The writer takes a page resting on 2+ conversations once the update lands, or —
+  that the writer takes (`entity_article.worth_writing`) gets ONE JSON call in place of the synthesis call (and, since G98, no contradiction call). The writer takes a page resting on 2+ conversations once the update lands, or —
   since 2026-10-17 — one on a single conversation whose record already holds `CICADA_PAGE_ARTICLE_MIN_MATERIAL` (4)
   inputs: facts, dated lines, current claims, open questions and what this update said, never the page's own earlier
   prose or its links. **A new page is born an article** on the same test (`conflict_resolver._create_job`: one call,

@@ -1098,7 +1098,7 @@ def _verdict(
 
     A conflict ``pick`` is graded against the item's ``claim_id`` (the NEW claim
     Sleep proposed): picking it is agreement, picking anything else is an
-    overrule. An entity-path conflict (``conflict_resolver.build_entity_question``)
+    overrule. An entity-path conflict (Stage 3's prose comparison, none raised since G98)
     proposes no claim at all — ``claim_id`` is absent and every option carries
     ``claim_id: None`` — so a pick there grades ``neutral``: there is no
     extractor belief to agree or disagree with, and calling it an overrule would
@@ -2585,7 +2585,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
 
     # Picking a real option is an AFFIRMATIVE choice whether or not that option
     # is claim-backed. Legacy (pre-G60) conflicts and every entity-path question
-    # built by `conflict_resolver.build_entity_question` carry `claim_id: None`
+    # Stage 3's prose comparison raised before G98 carry `claim_id: None`
     # on all options; requiring a claim id here used to drop those picks into
     # the neither/free-text branch below, which stamped "none of these are
     # current" onto the page — the exact opposite of what the user said.
