@@ -1127,6 +1127,19 @@ async def capture_save_options(settings: Settings = Depends(get_settings)):
     return await asyncio.to_thread(saved_why.options, settings.memory_path)
 
 
+def _device_names() -> dict[str | None, str]:
+    """Device id -> the name the person gave it; ``None`` is this computer (Settings > Devices name, else Computer Name)."""
+    from api.services import device_status, device_tokens
+
+    names: dict[str | None, str] = {None: device_status.machine_name()}
+    own = device_tokens.store().own()
+    if own is not None:
+        names[own.id] = names[None]
+    for d in device_tokens.store().list():
+        names[d.id] = d.name
+    return names
+
+
 #: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
 QUEUE_ORIGIN_MAX = 40
 
@@ -1135,11 +1148,12 @@ QUEUE_ORIGIN_MAX = 40
 async def capture_queue(request: Request, settings: Settings = Depends(get_settings)):
     """What waits for tonight's Sleep, for a paired phone's read-only view (2026-11-30): the SAME rows and rules as
     ``GET /sleep/queue`` (one selection, ``sleep_queue.collect``), told as counts per source — each with how many are
-    the asking device's own — plus the asking device's own waiting items (id, title, link, time, state) and the older
-    saves' count. **Another device's or source's item never appears here as an id, a title, a link or a time: counts
-    only.** Only what really waits: a row the run filed is done (`sleep_queue.waiting`), and each item's age is its
+    the asking device's own — plus the asking device's own waiting items (id, title, link, time, state), EVERY waiting
+    item by title (``items``: source, state, change marker, age, the sending device's name; ruling 101, owner 2026-12-06,
+    which supersedes the 30 Nov "counts only") and the older saves' count. **Another device's or source's item never
+    appears with a link, a preview or its text, and only the asking device's own opens by id.** Only what really waits: a row the run filed is done (`sleep_queue.waiting`), and each item's age is its
     oldest unread part (`waitingSince`). Frontmatter only, never a body. A device token only: the server's own token has no captures of its own here."""
-    from api.models.schemas import CaptureQueueItem, CaptureQueueResponse, CaptureQueueSource
+    from api.models.schemas import CaptureQueueItem, CaptureQueueResponse, CaptureQueueSource, CaptureQueueWaiting
     from api.services import saved_words, sleep_queue
 
     device = getattr(request.state, "device", None)
@@ -1149,10 +1163,16 @@ async def capture_queue(request: Request, settings: Settings = Depends(get_setti
     # 2026-12-02: only what really waits (`sleep_queue.waiting`), the Mac's own rule: a finished run's filed rows linger
     # with its drain state and were counted here ("59 waiting" beside the Mac's "9 to read").
     rows = sleep_queue.waiting(rows)
+    names = await asyncio.to_thread(_device_names)
     counts: dict[str, list[int]] = {}
     mine: list[CaptureQueueItem] = []
+    items: list[CaptureQueueWaiting] = []
     for row in rows:
         origin = (row.item.origin or "unknown")[:QUEUE_ORIGIN_MAX]
+        items.append(CaptureQueueWaiting(
+            id=row.item.id, title=row.item.title, origin=origin, state=row.item.state, reason=row.item.reason,
+            attempts=row.item.attempts, change=row.change, waiting_since=row.item.waiting_since,
+            device=names.get(row.device_id, "Another device") if row.device_id else names[None]))
         tally = counts.setdefault(origin, [0, 0])
         tally[0] += 1
         if row.device_id == device.id:
@@ -1163,7 +1183,8 @@ async def capture_queue(request: Request, settings: Settings = Depends(get_setti
     sources = [CaptureQueueSource(origin=o, count=c, mine=m)
                for o, (c, m) in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
     mine.sort(key=lambda i: i.timestamp, reverse=True)
-    return CaptureQueueResponse(total=len(rows), sources=sources, mine=mine, kept=kept,
+    items.reverse()   # newest first, as the Mac's card lists them
+    return CaptureQueueResponse(total=len(rows), sources=sources, mine=mine, items=items, kept=kept,
                                 kept_per_night=saved_words.per_night())
 
 

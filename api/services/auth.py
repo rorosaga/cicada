@@ -246,7 +246,8 @@ _MASTER_ONLY_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 #: G212 (owner 2026-10-22): everything a capture-only device token (a paired phone's) may reach — send a link with a
 #: note, send a note, send a photo or a file (G91, ruling 38, 2026-10-23), read back its own recent captures, and see what waits for
-#: Sleep as counts per source plus its own waiting items (`GET /capture/queue`, 2026-11-30). Exact
+#: Sleep as counts per source plus its own waiting items (`GET /capture/queue`, 2026-11-30) and, since ruling 101
+#: (owner 2026-12-06), every waiting item by title (its `items`, never a body, a preview or a link). Exact
 #: paths, never prefixes; `/healthz` is open to anyone. Every other route answers 403 to it, the device routes included.
 CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note"), ("POST", "/capture/file"),
                             ("POST", "/capture/isbn"),

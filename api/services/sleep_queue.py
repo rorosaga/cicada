@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from api.models.schemas import SleepQueueItem
-from api.services import bank_index, episode_copy, episode_waiting, history_index, sleep_drain, sleep_parked
+from api.services import bank_index, episode_copy, episode_revision, episode_waiting, history_index, sleep_drain, sleep_parked
 from api.services.sleep_cycle import _episode_sort_key, get_sleep_state, queue_origin
 
 
@@ -21,6 +21,8 @@ class QueueRow:
     item: SleepQueueItem
     device_id: str | None
     url: str | None
+    #: How a waiting row differs from what Sleep knows (`episode_revision.waiting_state`): new, updated or removed.
+    change: str | None = None
 
 
 def active_drain(state, memory_path: Path):
@@ -81,6 +83,7 @@ def collect(memory_path: Path, *, origin: str | None = None, state: str | None =
             ),
             device_id=(str(fm["device"]) if fm.get("device") else None),
             url=(str(fm.get("url") or fm.get("source_url") or "") or None),
+            change=episode_revision.waiting_state(fm),
         ))
     rows.sort(key=lambda r: _episode_sort_key({"timestamp": r.item.timestamp, "id": r.item.id}))
     return rows, kept

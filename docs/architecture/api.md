@@ -343,8 +343,13 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   revoked, queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
   full device's.
 - **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
-  Sleep, as **counts**, never the memory's items — `{total, sources: [{origin, count, mine}], mine: [{id, title, url,
-  timestamp, waitingSince, state, origin}], kept, keptPerNight}`. The rows and the rules are `GET /sleep/queue`'s, one
+  Sleep, as **counts** per source, the asking phone's own items, and (ruling 101, 2026-12-06) **every waiting item by
+  title** — `{total, sources: [{origin, count, mine}], mine: [{id, title, url, timestamp, waitingSince, state, origin}],
+  items: [{id, title, origin, state, reason, attempts, change, waitingSince, device}], kept, keptPerNight}`. `items`
+  is newest first; `change` is `new`, `updated` or `removed` (`episode_revision.waiting_state`, as `/sleep/episodes`);
+  `device` is the sender's own name (the home's name for this computer). It never carries a link, a preview or a body
+  for anyone's item, and only the phone's own captures open by id; a Cicada without `items` keeps the phone's earlier
+  screen. The rows and the rules are `GET /sleep/queue`'s, one
   selection (`sleep_queue.collect`: the older-saves pile is `kept`, what no model reads is no row), cut to the rows
   that still WAIT (`sleep_queue.waiting`, 2026-12-02): a `filed` row a finished drain still lists is done and is no
   count, the Mac's own rule (its Queue hides `filed`), so the phone and the Mac say the same number with the same

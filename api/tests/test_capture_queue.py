@@ -88,7 +88,7 @@ def test_counts_per_source_with_its_own_marked_and_the_older_saves_counted(bank)
     got = client.get("/capture/queue", headers=_auth(token))
     assert got.status_code == 200
     body = got.json()
-    assert set(body) == {"total", "sources", "mine", "kept", "keptPerNight"}
+    assert set(body) == {"total", "sources", "mine", "items", "kept", "keptPerNight"}
     assert body["total"] == 6 and body["kept"] == 1 and body["keptPerNight"] == history_index.SAVES_PER_DAY
     # Largest first; ties by key. Another source's count is a number, nothing more.
     assert body["sources"] == [{"origin": "claude_code", "count": 3, "mine": 0},
@@ -101,19 +101,49 @@ def test_counts_per_source_with_its_own_marked_and_the_older_saves_counted(bank)
     assert [m["id"] for m in body["mine"]] == [ids["a_link"], ids["a_note"]]   # newest first
 
 
-def test_it_never_names_an_item_another_device_or_source_sent(bank):
+def test_it_never_leaks_a_link_a_preview_or_an_item_that_is_not_waiting(bank):
     client, _, _, _, token, other_token, ids = bank
     text = client.get("/capture/queue", headers=_auth(token)).text
-    for secret in ("BETA-SECRET", "GAMMA-SECRET", "DELTA-SECRET", "EPSILON-SECRET", "ZETA-SECRET", "ETA-SECRET",
-                   "beta-secret", "eta-secret", ids["b_note"], ids["chat_1"], ids["chat_2"], ids["chat_3"],
-                   ids["read"], ids["pile"], "10:03:00", "10:04:00"):
+    # Ruling 101: another device's or source's waiting TITLE is shown; its link, its words and what is not waiting are not.
+    for secret in ("beta-secret", "eta-secret", "A synthetic line", ids["read"], ids["pile"], "ZETA-SECRET",
+                   "ETA-SECRET older save"):
         assert secret not in text, secret
-    # The other phone sees its own item and none of the first phone's.
+    assert text.count("https://") == 1 and "https://example.com/alpha-a" in text   # only its own link, in `mine`
+    # The other phone sees its own link and not the first phone's.
     other = client.get("/capture/queue", headers=_auth(other_token))
     assert [m["id"] for m in other.json()["mine"]] == [ids["b_note"]]
-    assert "Alpha" not in other.text and ids["a_note"] not in other.text
+    assert "alpha-a" not in other.text and "beta-secret" in other.text
     assert other.json()["sources"] == [{"origin": "claude_code", "count": 3, "mine": 0},
                                        {"origin": "phone", "count": 3, "mine": 1}]
+
+
+def test_items_lists_every_waiting_item_newest_first_with_its_sender_and_marker(bank):
+    client, _, memory, _, token, _, ids = bank
+    items = client.get("/capture/queue", headers=_auth(token)).json()["items"]
+    assert [i["id"] for i in items] == [ids["chat_3"], ids["chat_2"], ids["chat_1"], ids["b_note"], ids["a_link"],
+                                         ids["a_note"]]
+    by = {i["id"]: i for i in items}
+    assert by[ids["a_link"]] == {"id": ids["a_link"], "title": "Alpha link from phone A", "origin": "phone",
+                                 "state": "waiting", "reason": None, "attempts": 0, "change": "new",
+                                 "waitingSince": "2026-11-29T10:02:00+00:00", "device": "Phone A"}
+    assert by[ids["b_note"]]["device"] == "Phone B" and by[ids["b_note"]]["title"] == "BETA-SECRET note from phone B"
+    assert by[ids["chat_1"]]["device"] and by[ids["chat_1"]]["device"] not in ("Phone A", "Phone B")   # this computer
+    assert all(set(i) == {"id", "title", "origin", "state", "reason", "attempts", "change", "waitingSince", "device"}
+               for i in items)
+    assert ids["read"] not in by and ids["pile"] not in by
+
+
+def test_the_change_marker_and_the_macs_queue_agree(bank):
+    client, master, memory, _, token, _, ids = bank
+    path = memory / "episodes" / f"{ids['chat_2']}.md"
+    got = markdown_parser.parse(path)
+    markdown_parser.write(path, {**got.frontmatter, "source_deleted_at": "2026-11-30T09:00:00Z"}, got.body)
+    phone = {i["id"]: i for i in client.get("/capture/queue", headers=_auth(token)).json()["items"]}
+    mac = {i["id"]: i for i in client.get("/sleep/episodes", params={"limit": 200}, headers=_auth(master)).json()}
+    assert phone[ids["chat_2"]]["change"] == "removed"
+    for ep_id, row in phone.items():
+        if ep_id in mac:
+            assert row["change"] == mac[ep_id]["change"], ep_id
 
 
 def test_the_counts_are_the_macs_queue_for_the_same_bank(bank):
@@ -128,6 +158,7 @@ def test_the_counts_are_the_macs_queue_for_the_same_bank(bank):
     assert {s["origin"]: s["count"] for s in phone["sources"]} == by_origin
     states = {i["id"]: i["state"] for i in mac["items"]}
     assert all(states[m["id"]] == m["state"] for m in phone["mine"])
+    assert {i["id"]: i["state"] for i in phone["items"]} == states
 
 
 def test_a_running_sleeps_states_and_a_parked_item_are_the_macs(bank, monkeypatch):
@@ -145,7 +176,7 @@ def test_an_empty_bank_answers_zeroes(server):
     client, master, _ = server
     _, token = _pair(client, master, "Phone A")
     assert client.get("/capture/queue", headers=_auth(token)).json() == {
-        "total": 0, "sources": [], "mine": [], "kept": 0, "keptPerNight": history_index.SAVES_PER_DAY}
+        "total": 0, "sources": [], "mine": [], "items": [], "kept": 0, "keptPerNight": history_index.SAVES_PER_DAY}
 
 
 def test_the_masters_token_has_no_captures_of_its_own_and_every_other_route_stays_refused(bank):
