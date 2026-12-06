@@ -109,3 +109,8 @@ def test_every_argument_the_recall_note_names_is_in_the_schema():
                                                                  "Still on?"))
     assert "`cicada_check_nudges(" in text and "`cicada_recall_detail(" in text
     _check(text, schemas)
+
+
+def test_every_argument_the_short_contract_names_is_in_the_schema():
+    schemas = {t["name"]: set(t["inputSchema"].get("properties", {})) for t in stdio_server().TOOLS}
+    _check(handshake.short_contract(reading=True), schemas)

@@ -130,3 +130,30 @@ def test_resolve_inbox_skip_writes_nothing_and_is_not_reasked(server, bank, monk
     assert "inbox-001" not in server.handle_tool("cicada_check_nudges", {})
     # the primer names exactly this call
     assert "`skip=true`" in server.handle_tool("cicada_handshake", {})
+
+
+def test_claude_code_gets_the_contract_short_enough_for_its_cut(server, bank):
+    """R-H8: Claude Code keeps 4,096 characters of `instructions` (2,048 before v2.1.296). Its contract is the short
+    form, every rule in it, so the whole contract lands inside even the old cut; `cicada_handshake` stays whole."""
+    from api.services import handshake
+
+    text = server.initialize_result({"clientInfo": {"name": "claude-code", "version": "2.1"}})["instructions"]
+    assert handshake.short_contract() in text and handshake._CONTRACT not in text
+    assert text.index("## Now") <= 2048 + len("\n9. Reading pages for the person") + 200
+    assert len(text) < len(server.handle_tool("cicada_handshake", {}))
+    assert handshake._CONTRACT in server.handle_tool("cicada_handshake", {})
+    for n in range(1, 9):
+        assert f"\n{n}. " in handshake.short_contract()
+    other = server.initialize_result({"clientInfo": {"name": "codex-cli"}})["instructions"]
+    assert handshake._CONTRACT in other   # a client that keeps them whole gets the whole contract
+
+
+def test_the_short_contract_names_only_tools_the_reader_holds(server):
+    import re
+
+    from api.services import handshake
+
+    held = {t["name"] for t in server.TOOLS}
+    for text in (handshake.short_contract(), handshake.short_contract(reading=True)):
+        named = set(re.findall(r"`(cicada_[a-z_]+)", text))
+        assert named and named <= held, named - held

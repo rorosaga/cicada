@@ -5,7 +5,7 @@ session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 The interface between any LLM and the memory system. On `initialize` the server returns the G75
-handshake as `instructions`. On query: check `memory/inbox/` for an open question about what the query is about
+handshake as `instructions`. A client that cuts them gets the contract there in a short form (`handshake.for_initialize`, G149 R-H8): Claude Code keeps 4,096 characters (2,048 before v2.1.296; its MCP docs), and the full contract alone is ~4,500, so item 7 was cut and nothing after it reached an agent; with the short form the owner's whole primer is ~3,970 characters and the contract ends before 2,048. Every rule stays, the tools by name, their details in each tool's own description. `cicada_handshake`, the SessionStart note, the skill and every other client keep the full text (Codex passes `instructions` verbatim as its namespace description; Claude Desktop documents no cut). On query: check `memory/inbox/` for an open question about what the query is about
 (the ask gate below) → search the vector index → search the markdown graph → follow wikilinks for relational depth → progressive
 disclosure (cluster pages → entity pages → episodic sources).
 Recall prose summaries, including related-page blurbs, strip closed claims fences

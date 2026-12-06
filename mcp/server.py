@@ -1120,7 +1120,7 @@ TOOLS = [
     },
     {
         "name": "cicada_handshake",
-        "description": "Cicada's connection primer: what it is, the interaction contract, the bank's now-view (engine, projects with live branches, pending inbox count, recent conversations with resume handles) and capability notes. Identical to the `instructions` of the MCP initialize response; call it once at the start if your harness does not surface server instructions. No arguments.",
+        "description": "Cicada's connection primer: what it is, the interaction contract, the bank's now-view (engine, projects with live branches, pending inbox count, recent conversations with resume handles) and capability notes. The full MCP initialize `instructions` (Claude Code's carry a short contract); call it once if your harness does not show server instructions. No arguments.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -1367,8 +1367,9 @@ def initialize_result(params: dict) -> dict:
     """The MCP `initialize` result — G48's inbound capture plus G75's outbound primer.
 
     `instructions` is the spec's optional hint-to-the-model field (schema
-    2024-11-05: "MAY be added to the system prompt"). It is the SAME text
-    `cicada_handshake` returns, built from `_state.md` as it is on disk —
+    2024-11-05: "MAY be added to the system prompt"). It is the text
+    `cicada_handshake` returns (for a client that cuts it, its contract in the
+    short form: `handshake.for_initialize`), built from `_state.md` as it is on disk —
     never refreshed here (R4): connect latency is one file read, and a
     stale now-view says so via its `generated_at`. Any failure to build it
     degrades to no `instructions` at all rather than a failed connect.
@@ -1391,7 +1392,12 @@ def initialize_result(params: dict) -> dict:
     if in_engine_spawn():
         return result
     try:
-        result["instructions"] = _handshake_text(delivery="initialize")
+        from api.services import handshake
+
+        # R-H8: Claude Code keeps 4,096 characters of these; it gets the contract in its short form, so the whole of it
+        # (and the Now block after it) lands inside the cut. `cicada_handshake` stays the full text.
+        result["instructions"] = handshake.for_initialize(_handshake_text(delivery="initialize"),
+                                                          handshake.variant_for(CLIENT_INFO.get("name")))
     except Exception as exc:  # never fail a connect over a primer
         print(f"cicada-mcp: handshake unavailable: {exc}", file=sys.stderr)
     _warm_reading_queue()
