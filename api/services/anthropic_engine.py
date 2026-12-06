@@ -25,6 +25,8 @@ Invariants:
 4. **Every call streams**: a long answer cannot hit an HTTP timeout, and ``timeout`` stays a real wall clock.
 5. **A refusal is said in words, and a 429 is a pause.** Every SDK error becomes an ``engine_errors`` class carrying a
    provider-neutral sentence; the provider's text classifies it (``engine_cause``) and goes no further.
+6. **Sleep may go through a batch** (``anthropic_batch``, off by default): half the price, minutes to answer, the same
+   ``Message``; what a batch does not answer goes live once.
 """
 from __future__ import annotations
 
@@ -376,6 +378,8 @@ class _Usage:
     cache_write: int = 0
     cache_write_1h: int = 0
     searches: int = 0
+    #: The price against a live call's: ``anthropic_batch.PRICE_SHARE`` for an answer a batch gave.
+    price_share: float = 1.0
 
     def add(self, usage) -> None:
         self.input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
@@ -398,9 +402,10 @@ def cost_usd(model: str, usage: _Usage) -> float | None:
     rate). ``None`` when the model has no price: unknown, never zero."""
     from api.services import price_supplement
 
-    return price_supplement.claude_cost(
+    cost = price_supplement.claude_cost(
         model, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_read=usage.cache_read,
         cache_write=usage.cache_write, cache_write_1h=usage.cache_write_1h, searches=usage.searches)
+    return cost if cost is None or usage.price_share == 1.0 else round(cost * usage.price_share, 6)
 
 
 def _paid(err: engine_errors.EngineError, served: str, usage: _Usage) -> engine_errors.EngineError:
@@ -470,9 +475,12 @@ def complete(
     max_tokens: int | None = None,
     web_search: bool = False,
     schema: dict | None = None,
+    batch: bool = False,
 ) -> Any:
     """One call. Returns the response shim; raises only ``engine_errors`` (``direct_engines``' contract). A tripped
-    breaker fails before anything is sent, tagged ``spawned = False`` so the seam records no phantom call."""
+    breaker fails before anything is sent, tagged ``spawned = False`` so the seam records no phantom call. ``batch``
+    (Sleep's, on the person's choice, ``providers`` decides): through a Message Batch first, live only if it gave no
+    answer."""
     scope = scope or agent_engine.current_scope()
     tripped = agent_engine.breaker_reason(scope=scope)
     if tripped:
@@ -503,27 +511,39 @@ def complete(
         system_text = params["system"][0]["text"]
         prefix_key = None
         first = None
-        if len(system_text) >= GATE_MIN_CHARS:
-            prefix_key = hashlib.sha256(f"{model_id}\0{effort}\0{web_search}\0{system_text}".encode()).hexdigest()
-            first = _enter_prefix(prefix_key)
-        try:
-            message = _stream_once(client, params, timeout=timeout, deadline=deadline, first=first, usage=usage)
-        except engine_errors.EngineError as exc:
-            _fail_prefix(prefix_key or "", first)
-            raise _paid(exc, model_id, usage)
-        except Exception as exc:  # noqa: BLE001 — every SDK failure leaves here as an engine error, in words
-            _fail_prefix(prefix_key or "", first)
-            translated = _translate(exc)
-            if isinstance(translated, engine_errors.EngineModelNotFound) and moved is None:
-                forward = anthropic_models.forward_after_refusal(model_id)
-                if forward is not None:
-                    logger.warning(f"Claude API: the model id was refused, moved forward to {forward.model}")
-                    model_id, moved = forward.model, forward.note
-                    continue
-            raise _paid(translated, model_id, usage) from None
-        _open_prefix(first)
-        if prefix_key:
-            _touch_prefix(prefix_key)
+        batched = None
+        if batch:
+            # Asked once, with nothing streaming, so the first-call gate has nothing to wait for. A move forward, or a
+            # call the batch gave no answer, goes live.
+            from api.services import anthropic_batch
+
+            batch = False
+            batched = anthropic_batch.send(client, params)
+        if batched is not None:
+            message = batched
+            usage.price_share = anthropic_batch.PRICE_SHARE
+        else:
+            if len(system_text) >= GATE_MIN_CHARS:
+                prefix_key = hashlib.sha256(f"{model_id}\0{effort}\0{web_search}\0{system_text}".encode()).hexdigest()
+                first = _enter_prefix(prefix_key)
+            try:
+                message = _stream_once(client, params, timeout=timeout, deadline=deadline, first=first, usage=usage)
+            except engine_errors.EngineError as exc:
+                _fail_prefix(prefix_key or "", first)
+                raise _paid(exc, model_id, usage)
+            except Exception as exc:  # noqa: BLE001 — every SDK failure leaves here as an engine error, in words
+                _fail_prefix(prefix_key or "", first)
+                translated = _translate(exc)
+                if isinstance(translated, engine_errors.EngineModelNotFound) and moved is None:
+                    forward = anthropic_models.forward_after_refusal(model_id)
+                    if forward is not None:
+                        logger.warning(f"Claude API: the model id was refused, moved forward to {forward.model}")
+                        model_id, moved = forward.model, forward.note
+                        continue
+                raise _paid(translated, model_id, usage) from None
+            _open_prefix(first)
+            if prefix_key:
+                _touch_prefix(prefix_key)
         usage.add(message.usage)
         stop = getattr(message, "stop_reason", None)
         if stop is None:   # the stream closed before the model finished: partial text is never an answer
