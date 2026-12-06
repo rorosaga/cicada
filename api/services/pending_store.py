@@ -552,9 +552,10 @@ def saves_refused(memory_path: Path, refused: dict[str, int]) -> int:
 
 def reanchor_held(memory_path: Path, move: Callable[[list[Claim]], int]) -> int:
     """G104 (#581's "left" list): the held claims' spans into a conversation edited since they were heard, moved onto
-    its new body. ``move`` changes the claims' evidence in place and returns how many spans it moved
-    (`episode_revision.reanchor`). Only the ``evidence`` of a held dict is replaced, every other field kept byte for
-    byte; one read, and one write only when a span moved. Returns how many moved."""
+    its new body. ``move`` changes the claims' evidence (and, for words found in another conversation,
+    `revision_support`, their ``source_episodes``) in place and returns how many it changed (`episode_revision.reanchor`).
+    Only those two fields of a held dict are replaced, every other field kept byte for byte; one read, and one write
+    only when one changed. Returns how many changed."""
     with _LOCK:
         entries = load(memory_path)
         moved = 0
@@ -570,7 +571,8 @@ def reanchor_held(memory_path: Path, move: Callable[[list[Claim]], int]) -> int:
             n = move([c for _, c in parsed])
             if n:
                 for i, claim in parsed:
-                    line.held_claims[i] = {**line.held_claims[i], "evidence": [e.to_dict() for e in claim.evidence]}
+                    line.held_claims[i] = {**line.held_claims[i], "evidence": [e.to_dict() for e in claim.evidence],
+                                           "source_episodes": list(claim.source_episodes or [])}
                 moved += n
         if moved:
             save(memory_path, entries)

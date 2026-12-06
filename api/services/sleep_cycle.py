@@ -4242,6 +4242,7 @@ async def _run_stages(
     # another day the changed lines say, the small judge and then the main model are asked whether the two are the same
     # relationship — before Stage 2 opens the write window (pages read only); applied in Stage 5.56 (`revision_pairs`).
     revision_verdicts: list = []
+    revision_support: dict = {}
     if revisions and not decay_only:
         try:
             from api.services import revision_pairs, value_alignment
@@ -4257,6 +4258,22 @@ async def _run_stages(
                 revision_verdicts = _pairs_read.verdicts
         except Exception as e:  # noqa: BLE001 - a reading is an addition: no reading, the claims stay as they are
             logger.warning(f"Revision pairs skipped: {type(e).__name__}")
+        try:
+            # G104 (2026-12-06): where the facts an edit would withdraw, or cannot place, are still said (another
+            # conversation, or the version read), located word for word (`revision_support`); pages read only.
+            from api.services import revision_support as _rs, value_alignment
+
+            _read_now = {e.get("episode_id") for e in extracted}
+            _edited = {i: r for i, r in revisions.items() if i in _read_now}
+            if _edited:
+                _support_read = await asyncio.to_thread(
+                    _rs.read, memory_path, _edited,
+                    value_alignment.judge_for(settings, stage=_rs.STAGE),
+                    value_alignment.judge_for(settings, main=True, stage=_rs.STAGE),
+                    cancelled=_cancel_requested)
+                revision_support = _support_read.found
+        except Exception as e:  # noqa: BLE001 - a reading is an addition: no reading, the claims stay as they are
+            logger.warning(f"Revision support skipped: {type(e).__name__}")
     if revisions:
         # G104 shape 1: a re-read claim from unchanged words reaches Stage 2 only as a replacement both readings agreed on.
         from api.services import revision_pairs as _rp
@@ -4514,6 +4531,7 @@ async def _run_stages(
             value_reread=value_alignment.judge_for(settings, main=True),
             **({"revisions": revisions_read} if revisions_read else {}),
             **({"revision_verdicts": revision_verdicts} if revision_verdicts and revisions_read else {}),
+            **({"revision_support": revision_support} if revision_support and revisions_read else {}),
             **decay_kw,
         )
         _state.claims_page_less = int(claim_result.get("claims_page_less", 0) or 0)
