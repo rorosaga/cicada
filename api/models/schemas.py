@@ -4903,12 +4903,28 @@ class CaptureQueueItem(CamelModel):
     waiting_since: Optional[str] = None   # as `SleepQueueItem.waiting_since`
 
 
+class CaptureQueueWaiting(CamelModel):
+    """One waiting item on a phone's full view (ruling 101, 2026-12-06): what the Mac's Queue row shows beside its
+    title and nothing more — never a preview, a body or a link. ``device`` is the sending device's own name."""
+    id: str
+    title: Optional[str] = None
+    origin: str = "unknown"
+    state: str = "waiting"          # as `SleepQueueItem.state`
+    reason: Optional[str] = None    # as `SleepQueueItem.reason`
+    attempts: int = 0
+    change: Optional[str] = None    # new | updated | removed (`episode_revision.waiting_state`)
+    waiting_since: Optional[str] = None
+    device: Optional[str] = None
+
+
 class CaptureQueueResponse(CamelModel):
     """``GET /capture/queue`` (a device token's read-only view of tonight's Sleep): counts per source, the asking
-    device's own waiting items, and the older saves' count — the numbers `GET /sleep/queue` gives the Mac."""
+    device's own waiting items, every waiting item by title (``items``, ruling 101) and the older saves' count — the
+    numbers `GET /sleep/queue` gives the Mac."""
     total: int
     sources: list[CaptureQueueSource] = Field(default_factory=list)
     mine: list[CaptureQueueItem] = Field(default_factory=list)
+    items: list[CaptureQueueWaiting] = Field(default_factory=list)
     kept: int = 0
     kept_per_night: int = 0
 
