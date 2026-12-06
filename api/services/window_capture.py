@@ -17,6 +17,8 @@ Accessibility tree or a path; the words arrive as bytes, like a Cursor hook's.
   person turn it holds (``turn_capture.relay_match_key``). An export conversation of that app holding that turn upgrades
   the episode in place (``episode_staging.window_for``); the window's turns the export lacks stay after it, still the
   person's and the assistant's (ruling 58's tail, without the relayed marker).
+* **Heard and relayed (G255).** The same chat relayed by its app's model is kept in the window's episode, never a second
+  one (``window_join``); the relay handles tied to it are ``window.relays``.
 """
 
 from __future__ import annotations
@@ -95,14 +97,19 @@ def app_of(harness: str | None) -> str | None:
     return HARNESS_APP.get(str(harness or ""))
 
 
-def episode_extra(app: str, first_person_text: str | None) -> dict:
-    """What a window episode records beside the turns."""
+def episode_extra(app: str, first_person_text: str | None, *, prior: dict | None = None, relays=()) -> dict:
+    """What a window episode records beside the turns. ``relays`` (G255, ``window_join``): the relay handles of the same
+    chat kept in this episode, added to those ``prior`` (its record as stored) already names."""
     from api.services.turn_capture import relay_match_key
 
-    record = {"app": app}
+    record: dict = {"app": app}
     key = relay_match_key(first_person_text)
     if key is not None:
         record["first"] = key
+    held = list((prior or {}).get("relays") or ()) if isinstance(prior, dict) else []
+    held += [h for h in relays if h and h not in held]
+    if held:
+        record["relays"] = held
     return {"capture": CAPTURE, KEY: record}
 
 

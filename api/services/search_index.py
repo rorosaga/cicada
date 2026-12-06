@@ -59,7 +59,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (authorship, bank_index, bank_registry, episode_ids, evidence, fact_sources, history_index,
-                          inbox_questions, markdown_parser, text_fold)
+                          inbox_questions, markdown_parser, text_fold, window_join)
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
 
@@ -577,6 +577,8 @@ def claim_payload(claim) -> dict:
 def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
     if fm.get(evidence.LOCKED_NOTE_KEY):
         return   # G234: a retired locked note is in no index
+    if window_join.kept_in(fm):
+        return   # G255: a relayed copy folded into its window episode, whose words are indexed there
     if str(fm.get("origin") or "") == "book-scan":
         return   # G233: a scan is an act whose subject is the book; a search finds the book's page (its ISBN is an alias)
     ref = f.path.stem  # the evidence doc id (G118 R3) — the file stem, not `fm["id"]`

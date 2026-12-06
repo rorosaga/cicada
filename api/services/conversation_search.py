@@ -87,13 +87,15 @@ class Turn:
 def excluded(fm: dict | None) -> str | None:
     """Why this episode is never a hit nor a window, or ``None`` for a conversation the door reads. One predicate for
     both tools, so a row the search hides is never read by turn either."""
-    from api.services import episode_delete, episode_time
+    from api.services import episode_delete, episode_time, window_join
 
     fm = fm or {}
     if fm.get(evidence.LOCKED_NOTE_KEY):
         return "locked"
     if episode_delete.is_deleted(fm):
         return "deleted"
+    if window_join.kept_in(fm):
+        return "kept_in_window"     # G255: its words are searched in the window episode they were folded into
     if str(fm.get("origin") or "") == "book-scan":
         return "book-scan"
     kind = history_index.kind(fm)

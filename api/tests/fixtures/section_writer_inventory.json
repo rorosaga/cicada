@@ -2262,5 +2262,21 @@
       "frontmatter": "{**parsed.frontmatter, 'media': {**media, 'url': new, 'url_hash': media_ingestor.url_hash(new)}}",
       "disposition": "preserve_frontmatter_guarded"
     }
+  ],
+  "services/turn_capture.py": [
+    {
+      "function": "_tie",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/window_join.py": [
+    {
+      "function": "retire",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
   ]
 }

@@ -30,7 +30,7 @@ from typing import Callable
 import numpy as np
 from loguru import logger
 
-from api.services import evidence, markdown_parser
+from api.services import evidence, markdown_parser, window_join
 from api.services import pending_store as _store
 # G141 PJ-0b (R-HP1): the pending store is its own module now. These two names
 # stay importable from here — entity_resolver, link_recon and the tests use them.
@@ -827,7 +827,8 @@ class SqliteVecIndexer:
         def locked(hit: dict) -> bool:
             stem = str(hit.get("episode_id") or (hit.get("metadata") or {}).get("episode_id") or "")
             f = bank_index.file(self.memory_path, "episodes", f"{stem}.md") if stem else None
-            return bool(f is not None and (f.frontmatter or {}).get(evidence.LOCKED_NOTE_KEY))
+            fm = (f.frontmatter or {}) if f is not None else {}
+            return bool(fm.get(evidence.LOCKED_NOTE_KEY) or window_join.kept_in(fm))   # G255: its words are in another
 
         return [hit for hit in hits if not locked(hit)]
 
@@ -886,6 +887,8 @@ class SqliteVecIndexer:
             fm = parsed.frontmatter or {}
             if fm.get(evidence.LOCKED_NOTE_KEY):
                 continue   # G234: a retired locked note is in no index
+            if window_join.kept_in(fm):
+                continue   # G255: a relayed copy folded into its window episode, embedded there
             # Gate B2: the dropped-middle marker (the episode's own record) is blanked before chunking.
             body = evidence.mask_gaps(parsed.body, evidence.gap_ranges(fm, parsed.body)).strip()
             if not body:
