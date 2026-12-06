@@ -12,7 +12,7 @@ from api.services import (
 
 
 BUDGETS = {
-    "synthesis": 6000, "contradiction": 4000, "rewrite": 4000,
+    "synthesis": 6000, "rewrite": 4000,
     "dedup": 2500, "disambiguation": 2000, "patterns": 1200,
 }
 FENCE = "```claims\n- id: clm_synthetic\n  text: MACHINE_ONLY_SENTINEL\n```\n"
@@ -84,14 +84,9 @@ def test_page_prose_prompt_excludes_fences_and_truncated_fragments(
         ))
     else:
         monkeypatch.setattr(conflict_resolver, "resolve_llm_fn", resolve_async)
-        if consumer == "synthesis":
-            asyncio.run(conflict_resolver._synthesize_entity_update(
-                "alpha-project", "project", body, "New description.", [], None, settings,
-            ))
-        else:
-            asyncio.run(conflict_resolver._detect_contradiction(
-                "alpha-project", body, "New description.", settings,
-            ))
+        asyncio.run(conflict_resolver._synthesize_entity_update(
+            "alpha-project", "project", body, "New description.", [], None, settings,
+        ))
 
     assert len(prompts) == 1
     prompt = prompts[0]

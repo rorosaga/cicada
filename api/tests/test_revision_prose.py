@@ -610,64 +610,6 @@ def test_a_sentence_stage_two_cuts_off_a_losing_summary_keeps_its_rows():
         if r["text"] == fact]
 
 
-def test_a_contradiction_is_dropped_only_when_the_old_value_rests_on_the_revision_alone(tmp_path, monkeypatch):
-    """Stage 3 (review of #589, B1): the check is always asked; its question is dropped only when the old side is words
-    the edited conversation itself took away and nothing else the page rests on says them."""
-    from datetime import datetime
-
-    from api.services import conflict_resolver as cr
-    from api.tests.test_sleep_call_batching import _answer as reply
-
-    root = tmp_path / "bank"
-    for sub in ("entities", "episodes", "inbox"):
-        (root / sub).mkdir(parents=True)
-    rev, other, rev2 = "ep_2026-10-18_001", "ep_2026-10-17_001", "ep_2026-10-18_002"
-    for ep, text in ((rev, "user: Alpha Person moved to Lisbon."), (other, "user: Alpha Person lives in Berlin."),
-                     (rev2, "user: Alpha Person moved to Lisbon.")):
-        markdown_parser.write(root / "episodes" / f"{ep}.md", {"id": ep, "processed": True}, text)
-    pages = {
-        "page-0": [rev],                 # Berlin only ever came from the edited note: the source corrected itself
-        "page-1": [other, rev],          # another conversation still says Berlin: a real conflict
-        "page-2": [rev2],                # that edit took "Rome" away, not Berlin: a real conflict
-        "page-3": [rev],                 # the person pinned a fix on Berlin: their word, asked
-    }
-    existing = []
-    for pid, sources in pages.items():
-        fm = {"name": pid.title(), "type": "person", "status": "active", "confidence": 0.7, "created": "2026-10-01",
-              "last_referenced": "2026-10-17", "source_episodes": sources}
-        if pid == "page-3":
-            fm["corrections"] = [{"old": "Berlin.", "new": "Berlin, Mitte.", "by": "user", "on": "2026-10-17"}]
-        body = f"## Summary\n{pid.title()} lives in Berlin.\n"
-        markdown_parser.write(root / "entities" / f"{pid}.md", fm, body)
-        existing.append({"id": pid, "frontmatter": fm, "body": body})
-    updates = [{"id": pid, "action": "update", "source_episode": src[-1], "source_episodes": [src[-1]],
-                "source_episode_timestamp": "2026-10-18T09:00:00Z",
-                "entity": {"name": pid.title(), "type": "person", "summary": f"{pid.title()} moved to Lisbon."}}
-               for pid, src in pages.items()]
-    calls: list = []
-
-    async def synth(**kw):
-        return None
-
-    async def engine(**kwargs):
-        user = kwargs["messages"][-1]["content"]
-        calls.append(user)
-        blocks = user.split("ENTITY ")[1:]
-        row = {"has_unresolvable_contradiction": True, "question": "Where?",
-               "options": [{"label": "Berlin"}, {"label": "Lisbon"}]}
-        return reply(json.dumps({"results": [{"entity": k, **row} for k in range(1, len(blocks) + 1)], **row}))
-
-    monkeypatch.setattr(cr, "_synthesize_entity_update", synth)
-    monkeypatch.setattr(cr.litellm, "acompletion", engine)
-    settings = Settings(_env_file=None, agent_max_concurrency=1, summary_synthesis_enabled=True, memory_path=root)
-    changes = asyncio.run(cr.resolve_and_prune(updates, existing, settings, now=datetime(2026, 10, 20, 3),
-                                               decay=False, tuning={},
-                                               revised={rev: frozenset({"berlin", "lives"}),
-                                                        rev2: frozenset({"rome"})}))
-    assert calls and all(f"Page-{i}" in "".join(calls) for i in range(4))     # every page is still checked
-    assert [c["id"] for c in changes if c["action"] == "conflict_nudge"] == ["page-1", "page-2", "page-3"]
-
-
 def test_a_corrected_number_is_a_removed_word_whatever_its_length():
     """G104 slice 3: "5 December" → "12 December" removes the "5"; a bare digit is a fact, not a short word."""
     from api.services import revision_prose

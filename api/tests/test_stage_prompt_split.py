@@ -1,4 +1,4 @@
-"""The merge, contradiction and skills prompts send their fixed rules as a system message (2026-10-16 perf).
+"""The merge and skills prompts send their fixed rules as a system message (2026-10-16 perf).
 
 Each used to be one user message with the per-call data first, so no two calls shared a prefix an engine's prompt cache
 could serve (1 %, 16 % and 0 % of those stages' prompts at owner scale). Now the rules are the system message — the
@@ -50,38 +50,6 @@ INSTRUCTIONS:
 SUMMARY LENGTH (by entity type): skill 1 sentence; person, tool, concept, location 1-2 sentences; project, company 2-3 sentences.
 
 Output ONLY the updated markdown body. Do not include YAML frontmatter, do not wrap in code fences, do not add commentary."""
-
-OLD_CONTRADICTION = """You are checking whether two descriptions of the same entity contain an unresolvable contradiction.
-
-A contradiction is unresolvable when newer information alone does not make it obvious which statement is currently true. For example: two different stacks mentioned across two conversations with no date cue, or two different roles for the same person.
-
-"Newer" means said on a later date (below), not read later: a description from an earlier conversation does not replace a later one, and two statements made months apart can both have been true at their own dates.
-
-A measured quantity that naturally changes over time (a metric, a count, a score, a balance) is never a contradiction, even when two values carry the same date: it is an update, and the page's history keeps the earlier value.
-
-TODAY: {today}
-
-ENTITY: {entity_name}
-
-EXISTING DESCRIPTION (last mentioned in a conversation dated {existing_as_of}):
-{existing_body}
-
-NEW DESCRIPTION (from conversation(s) dated {new_as_of}):
-{new_description}
-
-Respond with JSON only:
-{{
-  "has_unresolvable_contradiction": true | false,
-  "contradiction": "one-sentence description of the contradiction, or empty",
-  "question": "ONE short question, asked directly to the person this memory belongs to: 'you', never 'I' and never their name (e.g. 'Where do you work now?'). Empty when there is no contradiction.",
-  "options": [
-    {{"label": "what the existing statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"}},
-    {{"label": "what the new statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"}},
-    {{"label": "Both are true (different contexts)", "description": "Keep both, each tagged with its context"}}
-  ]
-}}
-
-If there is no contradiction, set has_unresolvable_contradiction to false, question to "", and options to []."""
 
 OLD_SKILLS = """You are reading what changed in a person's knowledge graph, to find how this person works.
 
@@ -213,20 +181,6 @@ def test_the_merge_prompt_keeps_its_input_and_asks_only_for_the_kept_parts(monke
         assert kept in rules, kept
     assert "Output ONLY the updated markdown body" not in rules
     assert rules.rstrip().endswith('{"summary": "the new summary paragraph", "history": ["YYYY-MM-DD: what happened"]}')
-
-
-def test_the_contradiction_prompt_is_the_old_prompt_in_two_messages(monkeypatch):
-    calls = _capture(monkeypatch, conflict_resolver, json.dumps({"has_unresolvable_contradiction": False}))
-    for name in ("Alpha Co", "Beta Tool"):
-        asyncio.run(conflict_resolver._detect_contradiction(
-            entity_name=name, existing_body=f"{name} is old.", new_description=f"{name} is new.",
-            settings=Settings(**SETTINGS), existing_as_of="2026-09-30", new_as_of=["2025-02-04"], today="2026-10-07"))
-    for messages, name in zip(calls, ("Alpha Co", "Beta Tool")):
-        old = OLD_CONTRADICTION.format(entity_name=name, existing_body=f"{name} is old.",
-                                       new_description=f"{name} is new.", today="2026-10-07",
-                                       existing_as_of="2026-09-30", new_as_of="2025-02-04")
-        _assert_same_prompt(messages, old)
-    assert calls[0][0] == calls[1][0]
 
 
 def test_the_skills_prompt_is_the_old_prompt_in_two_messages(monkeypatch):

@@ -941,8 +941,10 @@ def test_a_settle_holds_the_page_lock_from_its_first_read_through_its_commit(mem
 # could not reach — label-only conflicts, gone pages, and answers anywhere in the record
 
 
-def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on alpha-os", "Runs on beta-os")) -> None:
-    """An older conflict: every option a label, no claim behind it (the entity path compares page bodies)."""
+def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on alpha-os", "Runs on beta-os"),
+                    predicate: str = "takes-place-in") -> None:
+    """An older conflict: every option a label, no claim behind it. On a fact's predicate: the prose comparison's
+    literal `description` (G98) is retired unless the person's newest words settle it (`prose_compare`)."""
     alpha = Claim(id="clm_alpha", text="Tool A runs on alpha-os", subject="tool-a", predicate="takes-place-in",
                   object="alpha-os", valid_from="2026-05-01", recorded_at="2026-05-01",
                   evidence=[Evidence(episode="ep_2026-05-01_001", kind="user")])
@@ -953,7 +955,7 @@ def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on 
         beta.source_trust, beta.origin = "user_stated", "clarification"
     _entity(memory, "tool-a", type="tool", name="Tool A", status="active",
             body=write_claims("## Summary\nA tool.\n", [alpha, beta]))
-    _item(memory, "inbox-001", kind="conflict", entity_id="tool-a", entity_name="Tool A", predicate="description",
+    _item(memory, "inbox-001", kind="conflict", entity_id="tool-a", entity_name="Tool A", predicate=predicate,
           question="What does Tool A run on?", created_date="2026-08-04",
           options=[{"key": "a", "label": labels[0], "claim_id": None},
                    {"key": "b", "label": labels[1], "claim_id": None},
@@ -1386,19 +1388,22 @@ def test_a_name_said_again_or_at_length_stays_and_a_song_or_code_is_assumed(memo
     assert out["by_kind"]["clarification"] == {"ask:named_again": 1, "ask:said_more": 1, "in_passing": 1}
 
 
-def _cluster_conflict(memory: Path, *, claims: list | None = None) -> None:
+def _cluster_conflict(memory: Path, *, claims: list | None = None, predicate: str = "takes-place-in") -> None:
+    """A label-only conflict on a fact's predicate. With the prose comparison's `description` (G98) what the person's
+    newest words do not settle is retired (`prose_compare`), so the cases where they must NOT settle use a fact."""
     _entity(memory, "alpha-project", type="project", name="Alpha Project", status="active",
             body=write_claims("## Summary\nA project.\n", claims) if claims else "## Summary\nA project.\n")
     _item(memory, "inbox-001", kind="conflict", entity_id="alpha-project", entity_name="Alpha Project",
-          predicate="description", question="Which cluster is Alpha Project running on now?",
+          predicate=predicate, question="Which cluster is Alpha Project running on now?",
           created_date="2026-10-01", source_episode="ep_2026-10-01_001",
           options=[{"key": "a", "label": "cluster-a", "claim_id": None},
                    {"key": "b", "label": "cluster-b", "claim_id": None},
                    {"key": "both", "label": "Both are true (different contexts)"}])
 
 
-def test_a_label_conflict_is_settled_by_the_persons_newest_words(memory):
-    _cluster_conflict(memory)
+@pytest.mark.parametrize("predicate", ["takes-place-in", "description"])
+def test_a_label_conflict_is_settled_by_the_persons_newest_words(memory, predicate):
+    _cluster_conflict(memory, predicate=predicate)   # G98: a prose comparison too, before it would be retired
     _episode(memory, "ep_2026-03-01_001", "user: Alpha Project runs on cluster-a for the first runs.")
     _episode(memory, "ep_2026-08-01_001", "user: Alpha Project is on cluster-b these days.\n\n"
                                           "assistant: Noted, Alpha Project uses cluster-a too.")

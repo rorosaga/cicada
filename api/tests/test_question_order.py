@@ -673,7 +673,7 @@ def test_one_side_being_recent_makes_the_conflict_fresh(bank):
 
 
 def test_a_conflict_with_no_claims_ages_by_its_source_episode_never_the_day_it_was_raised(bank):
-    """`build_entity_question` stamps `observed_at` with today: on a real bank that read 130 old description conflicts as
+    """Stage 3's old prose comparison (`build_entity_question`, gone since G98) stamped `observed_at` with today: on a real bank that read 130 old description conflicts as
     days old. The question's `source_episode` is when it was said."""
     page(bank, "described", convs=4, said=-10, claims=20)
     t = question_order.tables(bank)

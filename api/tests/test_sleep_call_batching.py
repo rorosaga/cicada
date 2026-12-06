@@ -1,8 +1,8 @@
 """Sleep asks one call where it used to ask several (2026-10-20): Stage 2's judge weighs up to `JUDGE_BATCH` of a
-name's candidates at once, Stage 3's contradiction check up to `CONTRADICTION_BATCH` pages at once. Each candidate
-and each page is still judged on its own inputs, cut as the one-at-a-time prompt cut them, and answered in its own
-numbered result; an answer that leaves one out reads as the one-at-a-time path read an unreadable answer. A lone
-candidate or page keeps the old prompt byte for byte. Synthetic data only, no model.
+name's candidates at once. Each candidate is still judged on its own inputs, cut as the one-at-a-time prompt cut them,
+and answered in its own numbered result; an answer that leaves one out reads as the one-at-a-time path read an
+unreadable answer. A lone candidate keeps the old prompt byte for byte. Stage 3's batched contradiction check is gone
+(G98, 2026-12-06): it makes no call and raises no question. Synthetic data only, no model.
 """
 import asyncio
 import json
@@ -105,35 +105,6 @@ def test_the_schemas_take_both_answer_shapes():
 
 # --- Stage 3 ---------------------------------------------------------------------------------------------------
 
-def _item(name, body, new, said="2026-09-01", days=("2026-10-18",)):
-    return dict(entity_name=name, existing_body=body, new_description=new, existing_as_of=said, new_as_of=list(days))
-
-
-def test_one_contradiction_call_checks_each_page_in_its_own_block(monkeypatch):
-    prompts: list = []
-    answer = json.dumps({"results": [
-        {"entity": 2, "has_unresolvable_contradiction": True, "question": "Which?", "options": []},
-        {"entity": 3, "has_unresolvable_contradiction": False},
-        {"entity": 1, "has_unresolvable_contradiction": False}]})
-    _fake_llm(monkeypatch, cr, answer, prompts)
-    settings = SimpleNamespace(effective_consolidation_model="synthetic-model")
-    out = asyncio.run(cr._detect_contradictions(
-        [_item("Alpha", "## Summary\nAlpha is red.\n```claims\n[]\n```", "z" * 3000),
-         _item("Beta", "w" * 6000, "Beta is blue."), _item("Gamma", "Gamma.", "Gamma.")], settings, today="2026-10-20"))
-    assert out[0]["has_unresolvable_contradiction"] is False and out[1]["question"] == "Which?"
-    assert out[2]["has_unresolvable_contradiction"] is False
-    system, user = prompts[0][0]["content"], prompts[0][1]["content"]
-    assert system == cr._CONTRADICTIONS_RULES and user.startswith("TODAY: 2026-10-20")
-    assert "ENTITY 1: Alpha" in user and "ENTITY 3: Gamma" in user
-    assert "```claims" not in user                                        # claims stripped, as one page
-    assert "z" * 2000 in user and "z" * 2001 not in user and "w" * 4000 in user and "w" * 4001 not in user
-    assert "(last mentioned in a conversation dated 2026-09-01)" in user
-    # Every line of the one-page definition is still said, in its order.
-    definition = [line for line in cr._CONTRADICTION_RULES.split("\n\nRespond")[0].splitlines()[1:] if line]
-    positions = [system.index(line) for line in definition]
-    assert positions == sorted(positions)
-
-
 def _bank(tmp_path, n):
     from api.services import markdown_parser
     root = tmp_path / "bank"
@@ -157,32 +128,30 @@ def _updates(n):
             for i in range(n)]
 
 
-def test_stage_three_checks_seven_pages_in_two_calls_and_files_each_result_on_its_page(tmp_path, monkeypatch):
+def test_stage_three_asks_no_contradiction_call_and_files_no_description_question(tmp_path, monkeypatch):
+    """G98 (2026-12-06): two descriptions of one page are not two facts. Stage 3 used to ask the engine whether a page's
+    prose and an update's summary contradicted, and filed a `description` conflict with labels it coined and no claim
+    behind them; 293 of 360 open conflicts on the owner's bank were these. Now no such call is made, even when the
+    update reads like a different state, and no question is filed: the write call is the page's only call."""
     root, existing = _bank(tmp_path, 7)
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(root))
     calls: list = []
 
     async def synth(**kw):
+        calls.append(kw["entity_name"])
         return None
 
     async def engine(**kwargs):
-        system, user = kwargs["messages"][0]["content"], kwargs["messages"][-1]["content"]
-        calls.append(user)
-        blocks = user.split("ENTITY ")[1:]
-        if len(blocks) == 5:
-            await asyncio.sleep(0.01)   # the calls run at once: the larger one answers last, whichever started first
-        return _answer(json.dumps({"results": [
-            {"entity": k, "has_unresolvable_contradiction": "CONFLICT" in b, "question": f"Q {b.split(':')[1].splitlines()[0].strip()}?"}
-            for k, b in enumerate(blocks, start=1)]}))
+        raise AssertionError("Stage 3 makes no contradiction call")
 
     monkeypatch.setattr(cr, "_synthesize_entity_update", synth)
     monkeypatch.setattr(cr.litellm, "acompletion", engine)
     settings = Settings(_env_file=None, agent_max_concurrency=3, summary_synthesis_enabled=True)
     changes = asyncio.run(cr.resolve_and_prune(_updates(7), existing, settings, now=datetime(2026, 10, 20, 3),
                                                decay=False, tuning={}))
-    assert sorted(c.count("ENTITY ") for c in calls) == [2, 5]
-    nudges = {c["id"]: c["question"] for c in changes if c["action"] == "conflict_nudge"}
-    assert nudges == {"page-1": "Q Page 1?", "page-6": "Q Page 6?"}
+    assert sorted(calls) == [f"Page {i}" for i in range(7)]
+    assert not [c for c in changes if c["action"] == "conflict_nudge"]
+    assert not hasattr(cr, "_detect_contradiction") and not hasattr(cr, "build_entity_question")
 
 
 def test_the_judge_reads_what_the_extraction_said_about_the_name(monkeypatch):
@@ -232,21 +201,9 @@ def test_a_judge_answer_that_does_not_line_up_is_unsure_for_every_candidate(case
     assert er._batch_decisions(parsed, 3) == ["unsure", "unsure", "unsure"]
 
 
-@pytest.mark.parametrize("case", sorted(UNALIGNED))
-def test_a_contradiction_answer_that_does_not_line_up_files_no_question(case):
-    numbers = UNALIGNED[case]
-    words = [{"has_unresolvable_contradiction": i == 1, "question": f"Q{i}?"} for i in range(4)]
-    parsed = {"results": _rows("entity", numbers, words)}
-    assert cr._contradiction_results(parsed, 3) == [None, None, None]
-
-
 def test_an_answer_that_lines_up_is_read_by_its_numbers_or_by_position_when_none_is_numbered():
     by_number = {"decisions": [{"entry": "3", "decision": "same"}, {"entry": 1, "decision": "different"},
                                {"entry": 2, "decision": "unsure"}]}
     assert er._batch_decisions(by_number, 3) == ["different", "unsure", "same"]
     by_position = {"decisions": [{"decision": "different"}, {"decision": "same"}, {"decision": "different"}]}
     assert er._batch_decisions(by_position, 3) == ["different", "same", "different"]
-    results = {"results": [{"entity": 2, "question": "B?"}, {"entity": 1, "question": "A?"}]}
-    assert [r["question"] for r in cr._contradiction_results(results, 2)] == ["A?", "B?"]
-    assert [r["question"] for r in cr._contradiction_results({"results": [{"question": "A?"}, {"question": "B?"}]}, 2)] \
-        == ["A?", "B?"]

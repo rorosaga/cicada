@@ -29,16 +29,7 @@ def _stub(monkeypatch, calls):
         calls.append(("synth", kw["entity_name"]))
         return None
 
-    async def contradiction(**kw):
-        calls.append(("contradiction", kw["entity_name"]))
-        return None
-
-    async def contradictions(items, settings, **kw):   # several pages a call (`CONTRADICTION_BATCH`)
-        return [await contradiction(**item) for item in items]
-
     monkeypatch.setattr(conflict_resolver, "_synthesize_entity_update", synth)
-    monkeypatch.setattr(conflict_resolver, "_detect_contradiction", contradiction)
-    monkeypatch.setattr(conflict_resolver, "_detect_contradictions", contradictions)
 
 
 def test_stage_three_counts_pages_and_fixes_its_total_when_the_loop_starts(monkeypatch):
@@ -49,7 +40,7 @@ def test_stage_three_counts_pages_and_fixes_its_total_when_the_loop_starts(monke
     assert ticks[0] == (0, 3) and ticks[-1] == (3, 3)
     assert {t for _, t in ticks} == {3}, "the total never moves once the stage has started"
     assert [d for d, _ in ticks] == sorted(d for d, _ in ticks), "and the count only goes up"
-    assert len(calls) == 6
+    assert len(calls) == 3   # one write call a page; no contradiction call (G98)
 
 
 def test_a_pause_during_stage_three_stops_between_pages(monkeypatch):

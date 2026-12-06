@@ -2125,9 +2125,16 @@ async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: li
         return
     _state.inbox_settled = report.settled
     if report.settled or report.read or report.judged:
+        # Which rules settled, counts only (G98: the night `prose_compare` retires the old prose conflicts reads here).
+        rules: dict[str, int] = {}
+        for outcomes in report.by_kind.values():
+            for outcome, n in outcomes.items():
+                if outcome in inbox_tend.RULES:
+                    rules[outcome] = rules.get(outcome, 0) + n
         logger.info(f"Inbox tending: {report.settled} settled, {report.read} read in conversations, "
-                    f"{report.judged} duplicate pair(s) judged" + (f", stopped ({report.stopped})"
-                                                                   if report.stopped else ""))
+                    f"{report.judged} duplicate pair(s) judged"
+                    + (f", by rule {dict(sorted(rules.items()))}" if rules else "")
+                    + (f", stopped ({report.stopped})" if report.stopped else ""))
 
 
 async def _sensitive_review_safely(memory_path: Path) -> None:
@@ -4304,16 +4311,11 @@ async def _run_stages(
     _say("Stage 3/5: Resolving conflicts...")
     logger.info("Stage 3: Conflict resolution & temporal decay")
     from api.services.conflict_resolver import resolve_and_prune
-    # G104 slice 2: an update resting only on revisions that took words away is the source correcting itself.
-    read_ids = {e.get("episode_id") for e in extracted}
-    correcting = {i: g for i, r in revisions.items() if i in read_ids and (g := _words_taken(r))} \
-        if revisions else {}
     from api.services import fact_fold
     changes = await resolve_and_prune(
         resolved_changes, existing, settings, **decay_kw,
         # G148: a fact a page already states in full is not added again — the small judge, one ask and one check a page.
         **_accepting(resolve_and_prune, fact_judge=fact_fold.judge_for(settings)),
-        **(_accepting(resolve_and_prune, revised=correcting) if correcting else {}),
         # A pause must be able to land between pages (each is a paid call), and the strip counts them.
         **(_accepting(resolve_and_prune, cancel_check=_cancel_requested,
                       progress_callback=_decide_progress(live)) if live is not None else {}))

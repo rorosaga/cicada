@@ -1,6 +1,6 @@
 """Stage 3's model calls overlap across pages; what it decides and writes does not change.
 
-Stage 3 asks the engine once or twice per page a batch updates (the synthesis, then the contradiction check), and
+Stage 3 asks the engine once per page a batch updates (the write call; the contradiction check is gone, G98), and
 those calls used to run one after another. Each page's calls depend only on that page's change and the pages as
 read before the stage — never on another page's answer — so ``resolve_and_prune`` runs up to
 ``agent_max_concurrency`` pages at once and applies every result in the pages' order.
@@ -148,28 +148,6 @@ class _Engine:
         roll = _h(prompt, 12)
         if roll == 11:
             raise ValueError("synthetic unreadable answer")  # a non-engine failure: logged, the page goes on
-        if "checking, for each entity below" in prompt:
-            # Several pages in one call (`CONTRADICTION_BATCH`): each page's result is a function of its own block.
-            blocks = prompt.split("ENTITY ")[1:]
-            results = []
-            for number, block in enumerate(blocks, start=1):
-                own = _h(block, 12)
-                results.append({"entity": number, "has_unresolvable_contradiction": not own % 3,
-                                "contradiction": f"Two states, variant {own}." if not own % 3 else "",
-                                "question": f"Which state holds, variant {own}?" if not own % 3 else "",
-                                "options": [{"label": f"State {own}a", "description": "From the page."},
-                                            {"label": f"State {own}b", "description": "From the new conversation."}]
-                                if not own % 3 else []})
-            return json.dumps({"results": results})
-        if "checking whether two descriptions" in prompt:
-            if roll % 3:
-                return json.dumps({"has_unresolvable_contradiction": False, "contradiction": "", "question": "",
-                                   "options": []})
-            return json.dumps({"has_unresolvable_contradiction": True,
-                               "contradiction": f"Two states, variant {roll}.",
-                               "question": f"Which state holds, variant {roll}?",
-                               "options": [{"label": f"State {roll}a", "description": "From the page."},
-                                           {"label": f"State {roll}b", "description": "From the new conversation."}]})
         if "SECTION-AWARE ORIENTATION" in prompt:
             return json.dumps({"summary": f"A synthetic subject in its variant {roll} form.",
                                "restated": [0] if roll % 4 == 0 else [], "covered": []})
@@ -206,12 +184,11 @@ def test_overlapped_stage3_writes_exactly_what_the_serial_stage_writes(tmp_path,
     serial_changes, serial_files, serial_engine, serial_progress = _run_stage3_and_write(
         template, tmp_path / "serial", monkeypatch, synthesis=synthesis, concurrency=1, seed=1)
     assert serial_engine.peak == 1
-    # The synthetic batch must reach every branch: conflicts filed (one merged into the open item), rewrites
-    # applied, failed answers survived, and every page of the bank touched by Stage 5.
-    assert any(c["action"] == "conflict_nudge" for c in json.loads(serial_changes))
+    # The synthetic batch must reach every branch: rewrites applied, failed answers survived, and every page of the
+    # bank touched by Stage 5. No question is filed from the prose (G98).
+    assert not any(c["action"] == "conflict_nudge" for c in json.loads(serial_changes))
     assert any(c.get("synthesized_body") for c in json.loads(serial_changes))
     assert any(_h(p, 12) == 11 for p in serial_engine.prompts)
-    assert len([k for k in serial_files if k.startswith("inbox/")]) >= 3
     assert serial_files != _snapshot(template)
 
     for concurrency in (2, 3, 5, 10):

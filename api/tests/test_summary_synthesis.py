@@ -17,8 +17,6 @@ def run(tmp_path, monkeypatch, *, enabled, fields, reply='A private notes applic
     async def fake(**kwargs):
         calls.append(kwargs['messages'][-1]['content'])
         content = json.dumps({'summary': reply}) if 'SECTION-AWARE ORIENTATION' in calls[-1] else 'Legacy prose.'
-        if 'checking whether two descriptions' in calls[-1]:
-            content = json.dumps({'has_unresolvable_contradiction': False})
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
     monkeypatch.setattr(cr.litellm, 'acompletion', fake)
     old = {'id': 'alpha-project', 'frontmatter': {'name': 'alpha-project', 'type': 'project', 'human_edited': human},
@@ -40,7 +38,7 @@ def test_disabled_preserves_summary_only_gate(tmp_path, monkeypatch):
 def test_enabled_summary_only_calls_synthesis_and_preserves_new_facts(tmp_path, monkeypatch):
     old, change, calls = run(tmp_path, monkeypatch, enabled=True,
                             fields={'summary': 'New context.', 'key_facts': ['New atomic fact.']})
-    assert len(calls) == 2
+    assert len(calls) == 1   # the synthesis; no contradiction check (G98)
     assert 'New atomic fact.' in calls[0]
     sections = body.parse_sections(change['synthesized_body'])
     assert sections['Summary'] == 'A private notes application.'
@@ -61,7 +59,7 @@ def test_enabled_facts_only_synthesizes_once(tmp_path, monkeypatch):
 @pytest.mark.parametrize('reply', ['Too long. ' * 100, 'A paragraph.\n\nAnother.', '```claims\n- id: forged\n```'])
 def test_invalid_completion_uses_fallback_without_retry(tmp_path, monkeypatch, reply):
     _, change, calls = run(tmp_path, monkeypatch, enabled=True, fields={'summary': 'New context.'}, reply=reply)
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert not change.get('synthesized_body')
 
 
