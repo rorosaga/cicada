@@ -273,7 +273,7 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # 2026-12-06 (ruling 102, amending ruling 95's "writes stay the Mac's"): Sleep's run buttons,
                             # the Mac's own handlers, each stamped as the phone's in the log (`sleep_phone_stamp`).
                             ("POST", "/sleep/trigger"), ("POST", "/sleep/cancel"), ("POST", "/sleep/run/end"),
-                            ("POST", "/sleep/parked/retry")),
+                            ("POST", "/sleep/parked/retry"),
                             # 2026-12-06 (phone parity slice 4, owner D2: the phone may answer Sleep's questions): the
                             # questions Cicada asks in a sentence with their one-tap answers (a read), one turn of the
                             # catch-up chat on his own engine (writes nothing) and the chat kept as one episode. Each
