@@ -1238,8 +1238,9 @@ async def capture_sleep(settings: Settings = Depends(get_settings)):
     running = state.status == "running"
     debt = await sleep_debt.compute(settings.memory_path, settings)
     ds = sleep_queue.active_drain(state, settings.memory_path)
-    paused = (not running or getattr(state, "tail_only", False)) and bool(
-        sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path)))
+    pause = (sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path))
+             if (not running or getattr(state, "tail_only", False)) else None)
+    paused = bool(pause)
     cancelled = cancelled_is_visible(state)
     failed = bool(state.error)
     finished = getattr(state, "finished_monotonic", None)
@@ -1270,4 +1271,14 @@ async def capture_sleep(settings: Settings = Depends(get_settings)):
         "restedPercent": debt.rested_pct,
         "mood": mood,
         "sky": sleep_mood.sky(mood),
+        # 2026-12-06 (phone parity slice 3, ruling 102): what the phone's run buttons need, as the Mac's page reads it.
+        # `drain`: the running cycle reads everything waiting in batches (its one control is Pause, else Cancel);
+        # `cancelling`: a stop is already asked and waits for the next safe point; `canContinue`: a paused run can be
+        # continued (false for an engine that needs a fix).
+        "drain": running and bool(getattr(state, "drain_run", False)),
+        "cancelling": running and bool(getattr(state, "cancel_requested", False)),
+        "canContinue": paused and bool(pause.get("can_continue", True)),
+        # `continueWaits`: a weekly plan limit's reset is still ahead, so Continue waits for it (the Mac's same rule).
+        "continueWaits": paused and pause.get("reason") == "plan_weekly"
+        and isinstance(pause.get("resets_at"), (int, float)) and float(pause["resets_at"]) > time.time(),
     }

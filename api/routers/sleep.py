@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from loguru import logger as loguru_logger
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
@@ -97,6 +98,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def sleep_phone_stamp(request: Request, what: str) -> None:
+    """Ruling 102 (owner 2026-12-06): a paired phone may press Sleep's run buttons (`auth.CAPTURE_ROUTES`), and the run's
+    log says it did, with the phone's device id: the Mac's own handlers run unchanged, so this line is the stamp. Nothing
+    for the master token or a full device."""
+    from api.services.auth import request_device
+
+    device = request_device(request) if request is not None else None
+    if device is not None and getattr(device, "kind", None) == "capture":
+        loguru_logger.info("Sleep: {} from the phone (device {})", what, device.id)
+
+
 def active_drain(state, settings):
     """The run's state for the active bank. ``_state.drain`` lingers after a run ends, and
     a bank switch must not show one bank's run beside another's paused record."""
@@ -119,6 +131,7 @@ async def trigger_sleep(
     background_tasks: BackgroundTasks,
     body: SleepTriggerBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,   # the phone's stamp reads it; direct callers (tests) may leave it out
 ):
     """Start a run that reads everything waiting (TODO ruling 13).
 
@@ -127,6 +140,7 @@ async def trigger_sleep(
     counters carried); with no paused run it is a fresh run. The app's doors all route
     to the Sleep page while a run is paused; only the page's Continue sends this body."""
     state = get_sleep_state()
+    sleep_phone_stamp(request, "continue" if (body and body.continue_run) else "read now")
     if state.status == "running":
         return SleepTriggerResponse(
             status="already_running",
@@ -166,11 +180,12 @@ async def trigger_sleep(
 
 
 @router.post("/sleep/run/end", response_model=SleepEndRunResponse)
-async def end_run(settings: Settings = Depends(get_settings)):
+async def end_run(settings: Settings = Depends(get_settings), request: Request = None):
     """End this run: forget the paused record. The queue is untouched — every conversation is
     still waiting, and a fresh Consolidate reads them. 409 while a run is reading."""
     if get_sleep_state().status == "running":
         raise HTTPException(status_code=409, detail="A run is reading right now. Pause it first.")
+    sleep_phone_stamp(request, "end this run")
     record = sleep_paused.load(settings.memory_path)
     if not record:
         return SleepEndRunResponse(status="none", message="There is no paused run.")
@@ -185,11 +200,13 @@ async def retry_parked(
     background_tasks: BackgroundTasks,
     body: SleepParkedRetryBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,
 ):
     """Retry conversations that could not be read: unpark them and read exactly those in a
     run of their own (each gets its one more try, then parks again if it fails again). No ids
     means every parked one. 409 while a run is reading or paused — continue or end that first."""
     state = get_sleep_state()
+    sleep_phone_stamp(request, "retry")
     if state.status == "running":
         raise HTTPException(status_code=409, detail="A sleep run is already in progress.")
     if sleep_paused.exists(settings.memory_path):
@@ -206,7 +223,7 @@ async def retry_parked(
 
 
 @router.post("/sleep/cancel", response_model=SleepCancelResponse)
-async def cancel_sleep():
+async def cancel_sleep(request: Request = None):
     """Cooperative-cancel whatever cycle is currently running.
 
     Same "no 404/409, an honest 200 body" convention as ``/sleep/trigger``'s
@@ -221,6 +238,7 @@ async def cancel_sleep():
     read again next time (its reads were paid for and are lost); batches
     already filed stay filed.
     """
+    sleep_phone_stamp(request, "pause or cancel")
     was_running, cycle_id = request_cancel()
     if not was_running:
         return SleepCancelResponse(
