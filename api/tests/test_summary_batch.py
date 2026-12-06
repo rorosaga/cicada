@@ -109,7 +109,7 @@ def test_25_same_name_mentions_retain_each_orientation_once(tmp_path, monkeypatc
         assert sections['Summary'] == extracted[0]['entities'][0]['summary']
         orientations = {e['entities'][0]['summary'] for e in extracted}
         assert sum(i.text in orientations for i in scan['key_facts']) == 24
-    assert len(calls) == (2 if enabled else 0)
+    assert len(calls) == (1 if enabled else 0)   # the synthesis; no contradiction check (G98)
     if enabled:
         assert sections['Summary'] == extracted[21]['entities'][0]['summary']
         item = next(i for i in scan['key_facts'] if i.text == extracted[1]['entities'][0]['summary'])

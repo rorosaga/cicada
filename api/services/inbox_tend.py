@@ -657,6 +657,31 @@ def label_claims(options: list[dict], claims: list, predicate: str = "") -> dict
     return {key: [c for c in found if seen[c.id] == 1] for key, found in tied.items()}
 
 
+def _prose_said(memory_path: Path, item_id: str, fm: dict) -> Decision | None:
+    """A prose comparison the person's own newest words already answer (`newest_words`, the label path's mechanical
+    settle), or ``None``. Never on the owner's page or a person's: who someone is is settled only as `_conflict_rule`
+    allows, and there it never is for a description."""
+    from api.services.claims import MalformedClaimsBlockError, parse_claims
+
+    page = _page(memory_path, str(fm.get("entity_id") or ""))
+    if page is None or _is_owner_page(page[1]) or _type_of(page[1]) == "person":
+        return None
+    try:
+        claims = list(parse_claims(page[2], strict=True))
+    except MalformedClaimsBlockError:
+        return None
+    options = [o for o in inbox_questions.normalize_options(fm.get("options"))
+               if str(o.get("key")) not in _GENERIC_KEYS]
+    if len(options) < 2:
+        return None
+    guard = _guard(memory_path, page[0].stem)
+    d, _why = newest_words(memory_path, item_id, options, label_claims(options, claims, "description"),
+                           label_lines(memory_path, fm, options))
+    if d is not None:
+        d.guard = guard
+    return d
+
+
 def prose_compare(fm: dict) -> bool:
     """A conflict Stage 3 raised by comparing a page's prose with an update's summary (before G98, 2026-12-06): the
     literal ``description`` predicate, and no option carrying a claim. Stage 3 raises none any more."""
@@ -890,9 +915,13 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
                         guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
     if kind == "conflict" and prose_compare(fm):
         # G98 (2026-12-06): Stage 3 no longer raises these. Two descriptions of one page set side by side, under labels
-        # the model coined with no claim behind either, are not two facts: retired like `own_settings`, nothing written
-        # (the page and its claims stay as they are), one Sleep commit, undoable. A real disagreement about a fact is
-        # the claim layer's question, on the claims.
+        # the model coined with no claim behind either, are not two facts. The person's own newest words on one side
+        # still settle it (`newest_words`, engine-free, never on a person's or the owner's page); anything else is
+        # retired like `own_settings`, nothing written (the page and its claims stay as they are), one Sleep commit,
+        # undoable. No judge picks between coined labels. A real disagreement about a fact is the claim layer's.
+        said = _prose_said(memory_path, item_id, fm)
+        if said is not None:
+            return said, ""
         return Decision(item_id, kind, "prose_compare", None, answer="Not a question: two descriptions of one page",
                         guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
     if kind == "followup":
