@@ -17,7 +17,7 @@ from thefuzz import fuzz
 from api.config import Settings
 from api.services import (agent_engine, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
-                          project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, section_provenance,
+                          project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
 from api.services.clarification_manager import (
     ClarificationManager,
@@ -1434,6 +1434,13 @@ async def _plan_same_name_people(
     owner_page = next((e for e in existing if owner_page_id and str(e.get("id")) == owner_page_id), None)
     owner_first = str(((owner_page or {}).get("frontmatter") or {}).get("name") or "").split()[:1]
     saves = saves_bounded.for_bank(memory_path)
+    try:
+        lines = _load_pending_lines(memory_path) if memory_path else []
+    except Exception:  # noqa: BLE001 - an unreadable store is no people on record
+        lines = []
+    # G148 (2026-12-06): "Aunt Sara" read as "Sara (Aunt)" when two model reads say the word in front is not part of the
+    # name (`titled_names`); put back as written below unless a reading or the record places it.
+    rewritten = await _read_titled_names(extracted, existing, lines, settings, refs, owner_first)
     for extraction in extracted:
         episode_id = str(extraction.get("episode_id") or "")
         for entity in extraction.get("entities", []):
@@ -1453,13 +1460,17 @@ async def _plan_same_name_people(
             if held is None or len(same_name_people.describe(entity)) > len(same_name_people.describe(held)):
                 mentions[stem.lower()][key] = entity
                 origin[key] = name.lower()
-    if not mentions:
-        return {}, {}, (set(), set())
-    try:
-        lines = _load_pending_lines(memory_path) if memory_path else []
-    except Exception:  # noqa: BLE001 - an unreadable store is no people on record
-        lines = []
     moves: dict[tuple[str, str], same_name_people.Destination] = {}
+
+    def _revert_unplaced() -> None:
+        """A rewritten name nothing placed by a reading or by the record goes back as Stage 1 wrote it (G148)."""
+        for entity, extraction in rewritten:
+            if (str(extraction.get("episode_id") or ""), str(entity.get("name") or "").strip().lower()) not in moves:
+                titled_names.revert(entity, extraction)
+
+    if not mentions:
+        _revert_unplaced()
+        return {}, {}, (set(), set())
     compared: dict[str, frozenset[str]] = {}
     work: list[tuple[str, list, list]] = []
     skipped: set[str] = set()
@@ -1505,8 +1516,10 @@ async def _plan_same_name_people(
             if name_lower in skipped:
                 continue
             bare_in = {k for k in by_key if same_name_people.split_key(k)[1] == ""}
-            for key in by_key:
+            for key, entity in by_key.items():
                 episode_id, written = same_name_people.split_key(key)
+                if entity.get(titled_names.MARK):
+                    continue   # never placed by default: put back as written (`_revert_unplaced`)
                 if written and (episode_id, origin[key]) not in moves:
                     moves[(episode_id, origin[key])] = same_name_people.fallback(
                         same_name_people.Mention(key, "", episode_id, True, episode_id in bare_in))
@@ -1514,6 +1527,7 @@ async def _plan_same_name_people(
     work = work[: same_name_people.MAX_NAMES]
     if not work:
         _settle_unplaced_qualified()
+        _revert_unplaced()
         return moves, compared, (set(), set())
     gate = asyncio.Semaphore(max(1, int(getattr(settings, "sleep_resolve_concurrency", 1) or 1)))
     # The owner's name as the descriptions write it: the judge is told whose conversations these are (2026-11-24).
@@ -1544,12 +1558,15 @@ async def _plan_same_name_people(
     unreadable = 0
     for name_lower, outcome in results:
         for key, destination in outcome.moves.items():
+            if key in outcome.defaulted and mentions[name_lower][key].get(titled_names.MARK):
+                continue   # a rewritten name no reading placed: put back as written (`_revert_unplaced`)
             moves[(same_name_people.split_key(key)[0], origin[key])] = destination
             split += 1
         review_pages |= outcome.review_pages
         review_pairs |= outcome.review_pairs
         unreadable += outcome.unreadable
     _settle_unplaced_qualified()
+    _revert_unplaced()
     if unreadable:
         # An answer that was not the groups asked for is no verdict: the name is placed as if no judge had answered, and
         # that is said (a count, never a name or a word of a description; 2026-11-24).
@@ -1560,6 +1577,43 @@ async def _plan_same_name_people(
     return moves, compared, (review_pages, review_pairs)
 
 
+async def _read_titled_names(extracted: list[dict], existing: list[dict], lines: list[PendingEntity], settings: Settings,
+                             refs: "owner_identity.SelfReferences", owner_first: list[str]) -> list[tuple[dict, dict]]:
+    """G148 (`titled_names`): the two-word persons of the batch whose first word two reads of the small model call a word
+    in front of the name, rewritten as the qualified name. A name on record, any page's or held line's, is never read."""
+    memory_path = getattr(settings, "memory_path", None)
+    if not memory_path:
+        return []
+    from api.services import full_name_join
+
+    known: set[str] = set()
+    for e in existing:
+        fm = e.get("frontmatter") or {}
+        known |= {str(n).strip().lower() for n in (fm.get("name"), *(fm.get("aliases") or [])) if str(n or "").strip()}
+    for line in lines:
+        known |= {str(n).strip().lower() for n in (line.name, line.title, *line.aliases) if str(n or "").strip()}
+    turns: dict[str, list[str]] = {}
+
+    def turns_of(episode: str) -> list[str]:
+        if episode not in turns:
+            try:
+                turns[episode] = full_name_join._user_turns(memory_path, episode)
+            except Exception:  # noqa: BLE001 - an unreadable conversation holds no turn of the person
+                turns[episode] = []
+        return turns[episode]
+
+    async def ask(system: str, prompt: str) -> object:
+        return await _same_name_ask(settings, system, prompt)
+
+    async def strong(system: str, prompt: str) -> object:
+        from api.services import same_name_tend
+
+        return await _same_name_ask(same_name_tend.main_tier(settings), system, prompt)
+
+    return await titled_names.apply(extracted, known, turns_of, ask, strong,
+                                    allowed=lambda new, e: same_name_skip(new, e, refs, owner_first) is None)
+
+
 def _same_name_bare(entity: dict, extraction: dict, rename: bool) -> dict:
     """``Nico (finance lead)`` → the entity of the bare name ``Nico`` (2026-11-24), the written name kept as an alias (a
     qualifier is how the person is told from the other of the name, and a ``[[Nico (finance lead)]]`` link in another page
@@ -1567,7 +1621,8 @@ def _same_name_bare(entity: dict, extraction: dict, rename: bool) -> dict:
     new name; without it they stay under the written name, which the placement pins to the person's page."""
     written = str(entity["name"]).strip()
     stem = same_name_people.stem_of(written)[0]
-    aliases = [*(entity.get("aliases") or []), written]
+    # A name `titled_names` rewrote ("Sara (Aunt)") is one nobody wrote: the name as said ("Aunt Sara") is its alias already.
+    aliases = [*(entity.get("aliases") or []), *([] if entity.get(titled_names.MARK) else [written])]
     if not rename:
         return {**entity, "name": stem, "aliases": aliases, "_same_name_as": written}
     entity["name"], entity["aliases"] = stem, aliases   # in place: the extraction itself now names the bare name's person
@@ -1656,6 +1711,11 @@ def _resolve_same_name_people(
                                                 promotion.labels({"name": title}, *entities))) >= threshold
                        or any(promotion.substantive(e) for e in entities) or linked(episodes, title))
             if promote:
+                # The plain name's own line is held under the name as written ("Sara"), a second person's under its id: a
+                # page is always created under an id (2026-12-06; `Sara.md` was written when a qualified mention joined
+                # the plain line and promoted it).
+                page_id = sanitize_id(page_id)
+                taken.add(page_id)
                 creates_by_id[page_id] = _create_change(page_id, {**best, "name": title})
                 for sibling in siblings:
                     _merge_into_create(creates_by_id[page_id], sibling)

@@ -263,5 +263,175 @@
     "tortilla"
    ]
   }
+ },
+ {
+  "id": "es-tia-colega",
+  "lang": "es",
+  "kind": "two",
+  "name": "Rosa",
+  "owner": "Mira Kolar",
+  "day": -5,
+  "turns": [
+   "Mi tía Rosa y Rosa, la de mi equipo de diseño, se conocieron ayer en mi cumpleaños. Tía Rosa está jubilada y cultiva naranjos en Valencia. Rosa del equipo de diseño prepara la presentación de la feria de mayo.",
+   "¿Y de qué hablaron?",
+   "De naranjas, sobre todo. Tía Rosa le regaló una caja a Rosa del trabajo, que la llevará a la presentación de la feria."
+  ],
+  "people": {
+   "A": [
+    "valencia",
+    "naranjo",
+    "orange tree"
+   ],
+   "B": [
+    "presentation",
+    "presentacion",
+    "may fair"
+   ]
+  }
+ },
+ {
+  "id": "fr-oncle-collegue",
+  "lang": "fr",
+  "kind": "two",
+  "name": "Hugo",
+  "owner": "Mira Kolar",
+  "day": -4,
+  "turns": [
+   "Mon oncle Hugo a rencontré Hugo, mon collègue de la logistique, à la fête de samedi. Oncle Hugo a soixante-dix ans et restaure des vélos anciens à Lille. Hugo de la logistique prépare l'inventaire de fin d'année.",
+   "Ils se sont bien entendus ?",
+   "Très bien. Oncle Hugo a proposé à Hugo de la logistique de lui prêter un vélo pour le trajet du bureau, et il passera le chercher jeudi."
+  ],
+  "people": {
+   "A": [
+    "soixante",
+    "70",
+    "restaure",
+    "lille"
+   ],
+   "B": [
+    "inventaire",
+    "inventory"
+   ]
+  }
+ },
+ {
+  "id": "en-title-before",
+  "lang": "en",
+  "kind": "two",
+  "name": "Kim",
+  "owner": "Mira Kolar",
+  "day": -3,
+  "turns": [
+   "Dr. Kim, my dentist, ran into Kim from accounting at the pharmacy yesterday. Dr. Kim is sixty, plays the cello and is retiring next spring. Kim from accounting is closing the quarterly payroll this week.",
+   "Funny coincidence. Did they know each other?",
+   "No, but Dr. Kim asked Kim from accounting about the payroll deadline because the clinic's books are late too."
+  ],
+  "people": {
+   "A": [
+    "cello",
+    "sixty",
+    "dentist"
+   ],
+   "B": [
+    "quarterly",
+    "closing"
+   ]
+  }
+ },
+ {
+  "id": "en-both-in-front",
+  "lang": "en",
+  "kind": "two",
+  "name": "Teo",
+  "owner": "Mira Kolar",
+  "day": -2,
+  "turns": [
+   "Uncle Teo and Coach Teo came to my sister's wedding. Uncle Teo is seventy, keeps bees in Tyrol and brought honey. Coach Teo trains the under-twelve swimming team and wore his whistle all night.",
+   "Did they sit together?",
+   "They did. Uncle Teo gave Coach Teo a jar of honey for the swimming team, and Coach Teo promised to send him the meet photos."
+  ],
+  "people": {
+   "A": [
+    "bees",
+    "tyrol",
+    "seventy"
+   ],
+   "B": [
+    "under-twelve",
+    "whistle"
+   ]
+  }
+ },
+ {
+  "id": "en-address-one",
+  "lang": "en",
+  "kind": "one",
+  "name": "Mae",
+  "owner": "Mira Kolar",
+  "day": -3,
+  "turns": [
+   "Aunt Mae called on Sunday. She is eighty-one, lives in a flat above the bakery in Ghent and wants to learn video calls.",
+   "That is nice of her to want to learn. Did you show her?",
+   "I will on Friday. Aunt Mae says her tablet is too small, so I may bring her my old one."
+  ],
+  "people": {
+   "A": [
+    "eighty",
+    "bakery",
+    "ghent",
+    "tablet"
+   ],
+   "B": [
+    "neighbour",
+    "dentist"
+   ]
+  }
+ },
+ {
+  "id": "en-surname-two",
+  "lang": "en",
+  "kind": "two",
+  "name": "Lena",
+  "owner": "Mira Kolar",
+  "day": -4,
+  "turns": [
+   "Lena Brandt from legal and my cousin Lena finally met at the lake on Sunday. Lena Brandt reviews supplier contracts and is thirty-nine. My cousin Lena is nine and swims every morning before school.",
+   "Did they get along?",
+   "Yes, Lena Brandt taught my cousin Lena to dive, and my cousin Lena beat her at chess."
+  ],
+  "people": {
+   "A": [
+    "contracts",
+    "thirty-nine"
+   ],
+   "B": [
+    "school",
+    "swims"
+   ]
+  }
+ },
+ {
+  "id": "en-my-aunt",
+  "lang": "en",
+  "kind": "two",
+  "name": "Hana",
+  "owner": "Mira Kolar",
+  "day": -2,
+  "turns": [
+   "Hana from the lab finally met my aunt Hana at the market on Saturday. My aunt Hana is seventy-three, keeps goats near Salzburg and sells cheese. Hana from the lab runs the microscope facility.",
+   "Did they have anything to talk about?",
+   "Cheese, mostly. My aunt Hana gave Hana from the lab a wheel of goat cheese, and she is taking it to the facility on Monday."
+  ],
+  "people": {
+   "A": [
+    "seventy",
+    "goats",
+    "salzburg"
+   ],
+   "B": [
+    "microscope",
+    "facility"
+   ]
+  }
  }
 ]

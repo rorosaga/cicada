@@ -1,0 +1,16 @@
+{
+ "about": "Invented (G148, 2026-12-06). An aunt written with the word in front ('my aunt Sara', 'Aunt Sara') in some conversations and by her name alone in others must end as one page titled Sara, never a page 'Aunt Sara' beside it. A real two-word name typed with its first name in lower case ('grace Kelly', a colleague) beside a sister called by that surname as her first name ('my sister Kelly') must stay two people, the colleague's page keeping her full name.",
+ "owner": "Mira Kolar",
+ "conversations": [
+  {"id": "t01", "phase": 1, "day": -40, "title": "Greenhouse", "turns": ["My aunt Sara called this morning, she finally finished building the greenhouse behind her house in Graz.", "That sounds like a big project!", "It is, she has been at it since spring. She wants to grow tomatoes all winter."]},
+  {"id": "t02", "phase": 1, "day": -38, "title": "Tomatoes", "turns": ["Aunt Sara sent me a photo of the first tomatoes from her greenhouse, she is so proud of them.", "That must feel rewarding after all that work.", "Totally. She says the next ones are for my birthday."]},
+  {"id": "t03", "phase": 1, "day": -36, "title": "Campaign brief", "turns": ["had a long call with grace Kelly from marketing about the spring campaign, she wants the brief by Friday.", "Do you have what you need for it?", "Mostly. grace Kelly is sending me last year's numbers tomorrow."]},
+  {"id": "t04", "phase": 2, "day": -20, "title": "Frost", "turns": ["Sara called again, the greenhouse heater broke during the frost and she lost half of her seedlings.", "Oh no, can they be saved?", "Some of them. I am going to Graz next month to help her fix the heater."]},
+  {"id": "t05", "phase": 2, "day": -18, "title": "Sister's move", "turns": ["my sister Kelly is moving to Porto in March for her new job at the aquarium.", "Exciting! Will you visit her?", "Definitely. Kelly already found a flat near the river."]},
+  {"id": "t06", "phase": 2, "day": -16, "title": "Campaign numbers", "turns": ["grace Kelly sent the numbers, the spring campaign budget is 40k this year.", "Is that more than last year?", "A bit more. She wants the draft brief by Friday."]},
+  {"id": "t07", "phase": 3, "day": -5, "title": "Heater", "turns": ["Sara says the new heater in the greenhouse works and the seedlings are coming back.", "Great news after the frost.", "Yes, and my aunt is already planning the spring beds."]},
+  {"id": "t08", "phase": 3, "day": -4, "title": "Porto", "turns": ["Kelly sent me pictures of her flat in Porto, the aquarium job starts on the first.", "Looks lovely?", "It does, it has a balcony over the river."]}
+ ],
+ "gold": {"points": [], "updates": [], "forbid": [], "people": {"same": [], "apart": [], "apart_facts": [], "one": []}, "pages": {"expected": [], "not_expected": []}, "dated": [], "secret": "", "apart_values": [], "roles": [], "fading": []},
+ "expect": {"one": ["sara", "grace kelly", "kelly"], "no_page": ["aunt sara", "kelly (grace)"]}
+}

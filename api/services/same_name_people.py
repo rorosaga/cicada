@@ -180,6 +180,8 @@ class Plan:
     #: Answers a judge gave that did not have the shape this step asked for (2026-11-24): no groups to read. Never a
     #: verdict; the name is placed as if no judge had answered, and the count is logged (never a word of the person's).
     unreadable: int = 0
+    #: Mentions placed by `fallback`, not by a reading (2026-12-06): a name `titled_names` rewrote is never placed so.
+    defaulted: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -701,6 +703,7 @@ async def plan(name: str, mentions: list[Mention], identities: list[Identity],
     for m in mentions:
         if m.qualified and m.episode not in result.moves:
             result.moves[m.episode] = placed = fallback(m)
+            result.defaulted.add(m.episode)
             if placed.kind == "new":
                 result.review = True
                 result.review_reasons.append("doubt-held")
