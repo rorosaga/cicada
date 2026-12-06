@@ -11,32 +11,47 @@ def _write(path, fm: str, body: str = "hello"):
     path.write_text(f"---\n{fm}\n---\n\n{body}\n", encoding="utf-8")
 
 
-def test_parses_once_and_reuses(tmp_path):
+def _own_parses(tmp_path, monkeypatch) -> list[str]:
+    """The header parses of files under ``tmp_path``, as they happen. ``bank_index.parse_count`` is the process's: another
+    test's thread reading its own bank (a warm-up, a Sleep tail's name index) would count there too (dev CI, 2026-12-06)."""
+    parsed: list[str] = []
+    header = bank_index.markdown_parser.header
+
+    def counted(path):
+        if str(path).startswith(str(tmp_path)):
+            parsed.append(str(path))
+        return header(path)
+
+    monkeypatch.setattr(bank_index.markdown_parser, "header", counted)
+    return parsed
+
+
+def test_parses_once_and_reuses(tmp_path, monkeypatch):
     bank_index.invalidate()
     d = tmp_path / "episodes"; d.mkdir()
     _write(d / "ep1.md", "id: ep1\nprocessed: false\ntimestamp: '2026-08-01T10:00:00'")
     _write(d / "ep2.md", "id: ep2\nprocessed: true\ntimestamp: '2026-08-02T10:00:00'")
-    before = bank_index.parse_count
+    parsed = _own_parses(tmp_path, monkeypatch)
     files = bank_index.files(tmp_path, "episodes")
     assert [f.stem for f in files] == ["ep1", "ep2"]
     assert files[0].frontmatter["processed"] is False
-    assert bank_index.parse_count == before + 2
+    assert len(parsed) == 2
     bank_index.files(tmp_path, "episodes")
-    assert bank_index.parse_count == before + 2  # no re-parse
+    assert len(parsed) == 2  # no re-parse
 
 
-def test_reparses_only_changed_file(tmp_path):
+def test_reparses_only_changed_file(tmp_path, monkeypatch):
     bank_index.invalidate()
     d = tmp_path / "episodes"; d.mkdir()
     _write(d / "ep1.md", "id: ep1\nprocessed: false")
     _write(d / "ep2.md", "id: ep2\nprocessed: false")
     bank_index.files(tmp_path, "episodes")
-    before = bank_index.parse_count
+    parsed = _own_parses(tmp_path, monkeypatch)
     time.sleep(0.01)
     _write(d / "ep2.md", "id: ep2\nprocessed: true")
     os.utime(d / "ep2.md", None)
     files = bank_index.files(tmp_path, "episodes")
-    assert bank_index.parse_count == before + 1
+    assert len(parsed) == 1
     assert {f.stem: f.frontmatter["processed"] for f in files} == {"ep1": False, "ep2": True}
 
 
@@ -59,13 +74,13 @@ def test_missing_dir_and_malformed_file(tmp_path):
     assert [f.stem for f in bank_index.files(tmp_path, "episodes")] == ["ok"]
 
 
-def test_concurrent_files_no_torn_state(tmp_path):
+def test_concurrent_files_no_torn_state(tmp_path, monkeypatch):
     bank_index.invalidate()
     d = tmp_path / "episodes"; d.mkdir()
     file_count = 20
     for i in range(file_count):
         _write(d / f"ep{i}.md", f"id: ep{i}")
-    before = bank_index.parse_count
+    parsed = _own_parses(tmp_path, monkeypatch)
     results: list = [None, None]
 
     def worker(idx):
@@ -79,7 +94,7 @@ def test_concurrent_files_no_torn_state(tmp_path):
     expected = {f"ep{i}" for i in range(file_count)}
     assert {f.stem for f in results[0]} == expected
     assert {f.stem for f in results[1]} == expected
-    assert bank_index.parse_count - before <= 2 * file_count
+    assert len(parsed) <= 2 * file_count
 
 
 def test_dir_stamp_changes_on_write(tmp_path):
@@ -204,7 +219,7 @@ def test_a_file_that_moved_while_parsed_is_compared_again_on_the_same_listing(tm
     assert [f.frontmatter["processed"] for f in bank_index.files(tmp_path, "episodes")] == [True]
 
 
-def test_concurrent_cold_listings_parse_each_file_once(tmp_path):
+def test_concurrent_cold_listings_parse_each_file_once(tmp_path, monkeypatch):
     """Speed 2026-11-06: the launch warm-ups and the app's first requests list one cold folder at once; the ones that
     wait for the first find the cache filled instead of parsing every file again."""
     import threading
@@ -217,10 +232,10 @@ def test_concurrent_cold_listings_parse_each_file_once(tmp_path):
     for i in range(n):
         (entities / f"page-{i}.md").write_text(f"---\nid: page-{i}\ntype: concept\n---\nbody\n", encoding="utf-8")
     bank_index.invalidate(tmp_path)
-    before = bank_index.parse_count
+    parsed = _own_parses(tmp_path, monkeypatch)
     out: list[int] = []
     threads = [threading.Thread(target=lambda: out.append(len(bank_index.files(tmp_path, "entities")))) for _ in range(4)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert out == [n] * 4
-    assert bank_index.parse_count - before == n
+    assert len(parsed) == n
