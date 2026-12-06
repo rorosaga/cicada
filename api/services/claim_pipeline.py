@@ -534,6 +534,9 @@ def run_claim_pipeline(
 
     # ---- Stage 1: emit claims from extraction ----
     # G169: Stage 2's qualified self-reference decision, rebuilt from its own inputs.
+    # G104 shape 1: a re-read relationship from unchanged words is a candidate only, written only where both readings
+    # agreed it replaces the first read's claim of those words (`revision_pairs.keep_paired`; idempotent).
+    revision_pairs.keep_paired(extracted)
     refs = owner_identity.self_references(existing_entities, extracted, memory_path, settings)
     owner_id = refs.owner_id
     incoming: list[Claim] = entities_to_claims(

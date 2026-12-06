@@ -2596,6 +2596,9 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
             return _ConflictPlan(entity_id, unlink=True, extra_lines=extra_lines)
         if winner is not None:
             winner.confidence = max(winner.confidence, 0.9)
+            if not inbox_actor.is_sleep():
+                # G104 shape 3: the person's own pick, which no revision rule replaces (`Claim.picked`).
+                winner.picked = today
             # The person's words that picked it, when they came from a conversation (owner, 2026-10-14).
             winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
                                                    if e not in winner.evidence)]
@@ -2930,9 +2933,13 @@ async def _resolve_divergence(path, parsed, request, settings, item_id: str) -> 
         if key == "0":  # keep my statement: the new reading loses
             _close_today(new, by=existing, today=today)
             existing.confidence = max(float(existing.confidence or 0), 0.9)
+            if not inbox_actor.is_sleep():
+                existing.picked = today   # G104 shape 3 (`Claim.picked`)
         elif key == "1":  # update: my old statement loses
             _close_today(existing, by=new, today=today)
             new.confidence = max(float(new.confidence or 0), 0.9)
+            if not inbox_actor.is_sleep():
+                new.picked = today
         elif new.predicate == "milestone" or existing.predicate == "milestone":
             # A milestone slot holds ONE state (R-PJ4): "both true" cannot
             # leave two open heads on one slug — the read model and PATCH
