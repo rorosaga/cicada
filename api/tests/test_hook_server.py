@@ -121,9 +121,7 @@ def test_hook_embed_answers_only_from_a_model_already_held(bank, monkeypatch):  
                        headers={"Authorization": "Bearer tok-device"}).status_code in (401, 403)
 
 
-def test_the_recall_process_embeds_through_the_backend_within_what_is_left(monkeypatch):
-    posted: list = []
-
+def _fake_backend(monkeypatch, posted: list, delay: float = 0.0):
     class _Resp:
         def __init__(self, body):
             self._body = body
@@ -140,8 +138,9 @@ def test_the_recall_process_embeds_through_the_backend_within_what_is_left(monke
     class _Opener:
         def open(self, req, timeout):
             body = json.loads(req.data)
-            posted.append((req.full_url, body["model"], len(body["texts"]), body["is_query"], timeout))
-            return _Resp(json.dumps({"vectors": [[1.0, 0.0]] * len(body["texts"])}).encode())
+            posted.append((req.full_url, body["model"], list(body["texts"]), body["is_query"], timeout))
+            time.sleep(delay)
+            return _Resp(json.dumps({"vectors": [[1.0, float(len(t))] for t in body["texts"]]}).encode())
 
     import urllib.request
 
@@ -151,22 +150,77 @@ def test_the_recall_process_embeds_through_the_backend_within_what_is_left(monke
     for name in ("warm_local_embed_fn", "cached_embed_fn_for_model"):
         monkeypatch.setattr(providers, name, getattr(providers, name))   # restored after the test
     hook_server.install_backend_embedder()
+
+
+def test_outside_an_answer_the_recall_process_asks_the_backend(monkeypatch):
+    posted: list = []
+    _fake_backend(monkeypatch, posted)
     assert providers.warm_local_embed_fn("text-embedding-3-small") is None   # a hosted model: never asked
     embed = providers.warm_local_embed_fn("local-model")
     assert providers.cached_embed_fn_for_model("local-model")[0] is embed
-    assert embed(["q"], is_query=True).shape == (1, 2)
-    assert embed([f"t{i}" for i in range(70)]).shape == (70, 2)   # two batches
-    assert [p[2] for p in posted] == [1, 64, 6] and posted[0][0] == "http://127.0.0.1:8123/capture/hook-embed"
+    assert embed([f"t{i}" for i in range(70)]).shape == (70, 2)   # the questions' vectors, in two batches
+    assert [len(p[2]) for p in posted] == [64, 6] and posted[0][0] == "http://127.0.0.1:8123/capture/hook-embed"
     assert posted[0][4] == hook_server.BACKGROUND_EMBED_S
-    token = hook_server.ANSWER_BY.set(time.monotonic() + 0.2)
+
+
+def test_inside_an_answer_only_the_vector_fetched_at_its_start_is_used(bank, monkeypatch):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+
+    posted: list = []
+    _fake_backend(monkeypatch, posted)
+    monkeypatch.setattr(hook_recall, "_recorded_model", lambda path: "local-model")
+    pool = ThreadPoolExecutor(max_workers=1)
+    prompt = "How is the Alpha Project going?"
+    by = time.monotonic() + 0.3
+    held = hook_server.prefetch(bank.parent, prompt, by, pool)
+    assert held is not None and held["texts"] == hook_server.prompt_texts(prompt)
+    embed = providers.warm_local_embed_fn("local-model")
+    a, b = hook_server.ANSWER_BY.set(by), hook_server._PREFETCH.set(held)
     try:
-        embed(["q"], is_query=True)
-        assert 0.1 < posted[-1][4] < 0.2
-        hook_server.ANSWER_BY.set(time.monotonic() + 0.01)
+        got = embed([held["texts"][0]], is_query=True)
+        assert got.shape == (1, 2) and got[0][1] == len(held["texts"][0])
         with pytest.raises(TimeoutError):
-            embed(["q"], is_query=True)
+            embed(["something else"], is_query=True)   # never a new request inside an answer
     finally:
-        hook_server.ANSWER_BY.reset(token)
+        hook_server.ANSWER_BY.reset(a)
+        hook_server._PREFETCH.reset(b)
+    assert len(posted) == 1 and posted[0][2] == held["texts"] and posted[0][3] is True
+    assert posted[0][4] <= 0.3 - hook_server.EMBED_RESERVE_S
+    assert hook_server.prefetch(bank.parent, "ok go", by, pool) is None   # no word to find: no vector asked
+
+
+def test_a_late_vector_is_not_waited_for_past_what_the_note_needs(bank, monkeypatch):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+
+    posted: list = []
+    _fake_backend(monkeypatch, posted, delay=0.5)   # the backend is busy
+    monkeypatch.setattr(hook_recall, "_recorded_model", lambda path: "local-model")
+    by = time.monotonic() + 0.3
+    held = hook_server.prefetch(bank.parent, "How is the Alpha Project going?", by, ThreadPoolExecutor(max_workers=1))
+    embed = providers.warm_local_embed_fn("local-model")
+    a, b = hook_server.ANSWER_BY.set(by), hook_server._PREFETCH.set(held)
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            embed([held["texts"][0]], is_query=True)
+    finally:
+        hook_server.ANSWER_BY.reset(a)
+        hook_server._PREFETCH.reset(b)
+    assert time.monotonic() - started < 0.3 - hook_server.EMBED_RESERVE_S + 0.05
+
+
+def test_keep_warm_reads_without_a_vector_or_a_walk(bank, monkeypatch):  # noqa: F811
+    posted: list = []
+    _fake_backend(monkeypatch, posted)
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    monkeypatch.setattr(hook_recall, "_recorded_model", lambda path: "local-model")
+    spawned: list = []
+    monkeypatch.setattr(search_index, "_spawn", lambda path, st: spawned.append(path))
+    called: list = []
+    real = hook_recall.prompt_context
+    monkeypatch.setattr(hook_recall, "prompt_context", lambda *a, **k: called.append(a[1]) or real(*a, **k))
+    hook_server.keep_warm(bank.parent)
+    assert called == ["keep the recall process warm"] and posted == [] and spawned == []
 
 
 # ── the hook: the recall process first, the backend's route when it is not there ─────────────────────────────────
