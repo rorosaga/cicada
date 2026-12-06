@@ -1201,7 +1201,7 @@ never a bank path**. The backend's HTTP API still binds `127.0.0.1`.
   `auth.DOOR_DEVICE_SCOPE`): its row is looked up again per request (a revoke is a 401 at once, and the revoked
   device's open sessions and watch are closed then and there; from then on its key is dropped at the door like a
   stranger's, so over the door alone it sees its home as unreachable — the door never tells an unproven key anything), the master-only rules
-  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES` (since 2026-12-06 that includes ten Settings routes, `api.md` "Settings from a phone"), and a write carries its `Idempotency-Key` into the
+  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES` (since 2026-12-06 that includes ten Settings routes, `api.md` "Settings from a phone", and Sleep's four run buttons), and a write carries its `Idempotency-Key` into the
   same `idempotency.run_once` — sent twice by two routes, applied once. A copy holds a watch on the door: the door
   reads the home's `HEAD` every 0.5 s only while a device watches and tells it of each commit at once.
 - **Pairing in the same room.** Creating a capture pairing (`POST /devices/pairing`) opens the door and returns `door`

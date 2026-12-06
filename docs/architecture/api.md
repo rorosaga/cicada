@@ -273,7 +273,9 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options`, `GET /capture/sleep` and `GET /capture/privacy` (`auth.CAPTURE_ROUTES`,
   exact paths) — and, since phone parity slice 5 (ruling 102, owner 2026-12-06, the phone may write a listed set), the
   Mac's own `GET`/`PUT /settings/owner`, `/sleep/schedule`, `/sleep/run-options` and `/sleep/engine` and `GET /providers`
-  (see **Settings from a phone** below) — plus
+  (see **Settings from a phone** below) — and Sleep's four run buttons `POST /sleep/trigger`, `/sleep/cancel`,
+  `/sleep/run/end` and `/sleep/parked/retry` (the Mac's own handlers, each logging "from the phone" with the device id; the rest of
+  Sleep's writes stay 403 except the settings listed there) — plus
   `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
@@ -376,7 +378,10 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   /sleep/engine/models/refresh`, `/status`.
 - **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
   state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
-  [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky}`. `stage` is the
+  [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky, drain, cancelling, canContinue, continueWaits}`. `drain` is whether the running cycle reads
+  everything waiting in batches (its one control is Pause, else Cancel), `cancelling` a stop already asked,
+  `canContinue` whether a paused run can be continued (false for an engine that needs a fix), `continueWaits` that a
+  weekly plan limit's reset is still ahead (ruling 102). `stage` is the
   active stage 1-5 while it runs (else null); `error` is only whether the last cycle failed (never its text); `run` is
   the cycle's `queue_by_origin` / `read_by_origin` while it runs, largest first; `scheduleOn` is the schedule's
   `enabled` (the lamp); `unprocessed` and `restedPercent` are `sleep_debt`'s. `mood` (`awake | sleeping | digesting |

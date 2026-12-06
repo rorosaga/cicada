@@ -10,7 +10,7 @@ from test_capture_queue import _auth, _episode, _pair, bank, server  # noqa: F40
 from api.services import auth, sleep_cycle
 
 KEYS = {"status", "stage", "paused", "cancelled", "error", "run", "lastCycleAt", "scheduleOn", "unprocessed",
-        "restedPercent", "mood", "sky"}
+        "restedPercent", "mood", "sky", "drain", "cancelling", "canContinue", "continueWaits"}
 
 
 def test_the_route_is_exact_in_the_phones_list():
