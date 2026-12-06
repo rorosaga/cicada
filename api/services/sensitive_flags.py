@@ -437,11 +437,6 @@ def reapply_waiting(episodes: list[dict]) -> int:
     return done
 
 
-def _context_of_episode(episode: dict) -> dict:
-    return {"harness": bool(episode.get("harness") or episode.get("capture_kind") == "transcript"),
-            "override": episode.get(authorship.KEY)}
-
-
 _REMOVED_RE = re.compile(r"\[removed: (?:" + "|".join(sensitive_text.KINDS) + r")\]")
 #: Longer than any value the detector reports (a PEM block is the longest).
 _MAX_REMOVED_CHARS = 8192

@@ -4168,7 +4168,7 @@ actor APIClient {
 
     /// Search entities for the graph toolbar (`GET /search`). Returns `[]` on a
     /// 404 so the caller can fall back to a local substring match before the
-    /// LEANN endpoint lands.
+    /// vector-index endpoint lands.
     func search(q: String, topK: Int = 8) async throws -> [GraphSearchHit] {
         let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
         let resp: GraphSearchResponse = try await get("/search?q=\(encoded)&top_k=\(topK)&indexes=entities")

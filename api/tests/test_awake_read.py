@@ -401,8 +401,8 @@ def _recall(monkeypatch, bank, query):
     mcp = stdio_server()
     search_index.ensure_fresh(bank, wait=True)   # the backend's lifespan warms it; a capture after is read inline
     monkeypatch.setattr(mcp, "get_memory_path", lambda: bank)
-    monkeypatch.setattr(mcp.mcp_tools, "_leann_search_entities", lambda *a, **k: [])
-    monkeypatch.setattr(mcp.mcp_tools, "_leann_search_episodes", lambda *a, **k: [])
+    monkeypatch.setattr(mcp.mcp_tools, "_vector_search_entities", lambda *a, **k: [])
+    monkeypatch.setattr(mcp.mcp_tools, "_vector_search_episodes", lambda *a, **k: [])
     return mcp.handle_recall(query)
 
 

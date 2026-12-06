@@ -186,7 +186,7 @@ and after a page the message names. Headings, the hints block and the tool descr
 `benchmarks/consolidation/saves_battery.py ranks` (fake hash embedder): recall max rank 3 → 1, Ask median 7 → 2.
 
 **Before Sleep (G207, 2026-10-22).** Recall's "Related conversation excerpts" (under the `sources` scope, R-R22)
-rank-fuse two legs, keeping 3: the vector leg (`_leann_search_episodes`), which step 0 fills right after capture
+rank-fuse two legs, keeping 3: the vector leg (`_vector_search_episodes`), which step 0 fills right after capture
 (`capture-and-sleep.md`, "After capture"), and a word leg over the FTS passages (`_lexical_search_episodes`:
 `search_service.search(kinds=("episode",), vectors=False)`, bm25, ~400 characters of the stored body around the
 matched line, the dropped-middle marker blanked). That read asks every word of the query to match, so a question in

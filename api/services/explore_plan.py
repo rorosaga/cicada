@@ -301,12 +301,6 @@ def plan_for(why: dict | None = None, *, words: list[str] | None = None, said: l
     return plan
 
 
-def plan_for_depth(depth: str | None) -> dict:
-    """The plan a bare depth word implies (a slice-1 row, or a script called without a plan)."""
-    reason = {"look": "design", "product": "product", "read": "technique"}.get(str(depth or ""))
-    return plan_for({"reasons": [reason]} if reason else None)
-
-
 def for_site(memory_path: Path, site, asked: str | None = None) -> dict:
     """The plan for a :class:`explore_candidates.SavedSite`: its why, the ``## Saved because`` words on its episode,
     what the person said about it in conversations, what the site map already knows about the site, and the queue

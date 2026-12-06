@@ -2814,7 +2814,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
 
     # === Hub-first cold-start check ===
     # Match the query against hub names/tags/types up front. Gives a reliable
-    # answer even when LEANN is cold (fresh install, pre-rebuild) and seeds the
+    # answer even when the vector index is cold (fresh install, pre-rebuild) and seeds the
     # structured hints block with a relevant hub + its members.
     relevant_hub, hub_member_ids = _match_hub(memory_path, query)
 
@@ -2848,7 +2848,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
     # leg is read against the markdown as it is NOW, before fusion ranks it,
     # before the hints block suggests it and before a summary renders it.
     live = _live_pages(entities_dir)
-    semantic = live(_leann_search_entities(memory_path, query, top_k=8))
+    semantic = live(_vector_search_entities(memory_path, query, top_k=8))
     keyword = live(_keyword_search_entities(entities_dir, query, top_k=8))
     claim_subjects = live(_claim_subject_search(memory_path, query, top_k=8))
     # Saves pop when relevant (G246, owner 2026-11-25): a saved page the query is plainly about is a fourth leg, so a
@@ -2910,7 +2910,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
         if state_hint is not None:
             ctx.state_hint_sent = True
 
-    # Surface the matched hub's member list when LEANN/keyword found nothing
+    # Surface the matched hub's member list when vector/keyword found nothing
     # (cold-start path) so the user still gets a navigable answer.
     if relevant_hub and not merged:
         hub_body = _read_hub_body(memory_path, relevant_hub)
@@ -2997,7 +2997,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
     if hop_blurbs:
         output_parts.append("**Related (one hop out):**\n" + "\n".join(hop_blurbs))
 
-    # === Related conversation excerpts from LEANN episode index ===
+    # === Related conversation excerpts from the vector episode index ===
     # R-R22: the person's words verbatim — the "sources" scope, not "search".
     # G207: by meaning (the vector leg, which step 0 fills right after capture) and by words (the FTS passages, fresh
     # on read), rank-fused; a conversation Sleep hasn't read yet says so.
@@ -3012,7 +3012,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
             text = " ".join(excerpt.text.split())
             turns_shown.setdefault(excerpt.episode, []).append(text)
             ep_lines.append(_excerpt_head(memory_path, excerpt.episode, who, quoted_heads) + f" {_speaker_word(excerpt)}: {text}")
-        episode_hits = _fuse_episode_hits(_leann_search_episodes(memory_path, query, top_k=3),
+        episode_hits = _fuse_episode_hits(_vector_search_episodes(memory_path, query, top_k=3),
                                           _lexical_search_episodes(memory_path, query, top_k=3), top_k=3)
         for ep in episode_hits:
             meta = ep.get("metadata", {}) or {}
@@ -6105,7 +6105,7 @@ def _live_pages(entities_dir: Path):
     return keep
 
 
-def _leann_search_entities(memory_path: Path, query: str, top_k: int) -> list[dict]:
+def _vector_search_entities(memory_path: Path, query: str, top_k: int) -> list[dict]:
     try:
         from api.services.vector_index import SqliteVecIndexer
     except Exception:
@@ -6191,7 +6191,7 @@ def _turn_excerpts(memory_path: Path, query: str) -> list:
         return []
 
 
-def _leann_search_episodes(memory_path: Path, query: str, top_k: int) -> list[dict]:
+def _vector_search_episodes(memory_path: Path, query: str, top_k: int) -> list[dict]:
     try:
         from api.services.vector_index import SqliteVecIndexer
     except Exception:
@@ -6277,7 +6277,7 @@ def unread_matches(memory_path: Path, query: str, limit: int) -> list[str]:
     leg, rank-fused: ``cicada_pending(query=…)``, G207). A pool four times ``limit`` is read — most of what the legs
     find is already read by Sleep — and the caller keeps the ones still unprocessed. Never raises; not logged."""
     pool = max(40, 4 * max(1, int(limit)))
-    hits = _fuse_episode_hits(_leann_search_episodes(memory_path, query, top_k=pool),
+    hits = _fuse_episode_hits(_vector_search_episodes(memory_path, query, top_k=pool),
                               _lexical_search_episodes(memory_path, query, top_k=pool), top_k=pool)
     ids: list[str] = []
     for row in hits:
@@ -8107,13 +8107,6 @@ def catchup_nudges(ctx: ToolContext) -> str:
         segments.append(("own", "\n\n"))
         segments.extend(block)
     return Reply.framed(segments)
-
-
-def _float_or(value, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _check_index(ctx: ToolContext, memory_path: Path) -> dict:

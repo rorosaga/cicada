@@ -33,7 +33,7 @@ help:
 	  '  make login-item            # add Cicada to macOS Login Items (opt-in)' \
 	  '  make no-login-item         # remove Cicada from macOS Login Items' \
 	  '  make backfill-structural MEMORY=/path/to/memory  # structural entity backfill' \
-	  '  make rebuild-episodes      # rebuild episode LEANN index in live memory' \
+	  '  make rebuild-episodes      # rebuild the episode vector index in MEMORY' \
 	  '  make table1                # run Table 1 using QUESTIONS=$(QUESTIONS)' \
 	  '  make table3                # static metrics + recall latency using QUERIES=$(QUERIES)' \
 	  '  make table3-sleep          # full Table 3 including fresh sleep-cycle timing' \
@@ -187,8 +187,10 @@ backfill-structural:
 	fi
 	$(PYTHON) -m scripts.backfill_entity_pages --memory $(MEMORY) --structural
 
+# The episode vector index (sqlite-vec). benchmarks.rebuild_leann went with LEANN (5e8c5281c), which left this
+# target and all-safe/all-full failing on a missing module (G19).
 rebuild-episodes:
-	$(PYTHON) -m benchmarks.rebuild_leann --only episodes --memory $(MEMORY)
+	$(PYTHON) -c 'import sys; from pathlib import Path; from api.services.vector_index import SqliteVecIndexer; print(SqliteVecIndexer(Path(sys.argv[1])).index_episodes(), "episodes indexed")' '$(MEMORY)'
 
 table1:
 	$(PYTHON) -m benchmarks.run_table1 \

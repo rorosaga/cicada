@@ -313,7 +313,7 @@ if [ -n "$CLIENT_OF" ]; then
   # Owner decision 4 (2026-10-16): a client holds no bank, so it gets no empty one either.
   ok "This machine's memory lives on a server ($CLIENT_OF) — no local memory folder"
 else
-for sub in entities nudges clarifications inbox episodes hubs sources leann; do
+for sub in entities nudges clarifications inbox episodes hubs sources; do
   d="$MEMORY_PATH/$sub"
   if [ -d "$d" ]; then
     : # already there
@@ -322,7 +322,7 @@ for sub in entities nudges clarifications inbox episodes hubs sources leann; do
     run mkdir -p "$d"
   fi
 done
-ok "Subdirs present (entities nudges clarifications inbox episodes hubs sources leann)"
+ok "Subdirs present (entities nudges clarifications inbox episodes hubs sources)"
 
 if [ -d "$MEMORY_PATH/.git" ]; then
   ok "memory is already a git repo"

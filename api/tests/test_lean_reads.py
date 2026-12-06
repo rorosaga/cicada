@@ -290,7 +290,7 @@ def test_recall_excerpts_name_the_actor_and_how_to_read_the_conversation(bank, m
     _entity(bank, "alpha-project", type="project", body="## Summary\nAlpha project zephyr.\n")
     _episode(bank, "ep_2026-10-21_004", {"harness": "claude-code", "session_id": "ses-form", "source": "claude-code"})
     hit = {"text": "user: zephyr form\nassistant: done", "metadata": {"episode_id": "ep_2026-10-21_004"}}
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [hit, hit, hit])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [hit, hit, hit])
     monkeypatch.setattr(mcp_tools, "_lexical_search_episodes", lambda *a, **k: [])
     search_index.ensure_fresh(bank, wait=True)
     reply = mcp.handle_recall("zephyr")

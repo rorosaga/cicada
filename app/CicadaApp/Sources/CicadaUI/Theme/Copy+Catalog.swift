@@ -117,10 +117,6 @@ extension Copy {
         // 2026-10-23 — connectors that work, said as they work.
         public static let disconnect = "Disconnect"
         public static let howToSetUp = "How to set it up"
-        /// Apple Notes keeps up once read, and only while Notes is open (`AppleNotesWatcher`).
-        public static let notesOff = "Cicada reads every folder once when you connect, then every two hours while Notes is "
-            + "open. macOS asks once whether Cicada may read Notes."
-        public static let notesOn = "Reads new and edited notes every two hours while Notes is open."
         /// Telegram reaches Cicada only through a webhook on a public address (`POST /capture/telegram`).
         public static let telegramHonest = "Telegram needs a public web address that reaches this Mac, and Cicada doesn't "
             + "open one. A developer setup for now."

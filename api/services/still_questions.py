@@ -384,8 +384,3 @@ def restore(memory_path: Path, paths: list[str]) -> None:
             logger.warning(f"still-question restore skipped {rel}: {type(exc).__name__}")
     bank_index.invalidate(memory_path)
 
-
-def quiet_until(day: str, fam: str) -> str:
-    """The day a claim answered on ``day`` may be asked again (for the report and tests)."""
-    d = _day(day) or date.today()
-    return (d + timedelta(days=ANSWER_QUIET_DAYS.get(fam, 180))).isoformat()

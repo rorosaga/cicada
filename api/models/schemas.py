@@ -3615,7 +3615,7 @@ class HealthResponse(CamelModel):
     # Ids only: no bank name is said to an unauthenticated caller.
     bank_id: Optional[str] = None
     bank_ids: list[str] = []
-    # True when any LEANN index sidecar (<name>.meta.json) exists on disk.
+    # True when a vector index has been built (sqlite-vec, or a legacy LEANN sidecar); the name is kept for API readers.
     leann_present: Optional[bool] = None
     # The model the active bank's index records (else the one a build would use), and the
     # kind of its last unresolved embedding failure (``embedding_health.KINDS``) — enums
@@ -3826,7 +3826,7 @@ class SleepStatusResponse(CamelModel):
     # A calm notice that is not an error (2026-11-26): a scheduled run the write window refused before it read.
     # Absent while a run is live and whenever `error` is set (a real error wins).
     notice: Optional[SleepNotice] = None
-    # Non-fatal warnings raised during the cycle (e.g. LEANN episode index
+    # Non-fatal warnings raised during the cycle (e.g. vector episode index
     # rebuild failed). The cycle still committed the main entity writes —
     # this is for "completed with warnings" state the Sleep page can surface
     # so stale indexes don't masquerade as success.

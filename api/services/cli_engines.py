@@ -990,12 +990,3 @@ async def preflight(spec: EngineSpec, settings) -> tuple[bool, str, str | None]:
         return True, f"{st.detail} Reading with {first}, the first model it lists.", first
     return True, st.detail, None
 
-
-def env_note() -> str | None:
-    """Names (never values) of the key variables set in this process that Cicada strips from these tools' children."""
-    from api.services.connections import base
-
-    names = [n for n in base.CLI_ENGINE_OVERRIDE_ENV if (os.environ.get(n) or "").strip()]
-    if not names:
-        return None
-    return f"This machine's environment sets {', '.join(names)}; Cicada removes it for its own calls."

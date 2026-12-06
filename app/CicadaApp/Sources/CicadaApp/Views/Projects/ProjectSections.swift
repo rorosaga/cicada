@@ -101,15 +101,6 @@ extension ProjectStory.LatelyEntry {
     }
 }
 
-/// Lately's day label (Today · Yesterday · This week · Earlier) — a direct child of the column's lazy stack (R-FA3).
-struct ProjectLatelyLabel: View {
-    let group: RelativeDay.Group
-
-    var body: some View {
-        SectionLabel(RelativeDay.title(group)).padding(.horizontal, CicadaTheme.spacingMD)
-    }
-}
-
 /// Lately (the brief): Today · Yesterday · This week · Earlier — each happening ONE sentence with its participants as
 /// chips, a status word and its date, and its source line; selected, its words, how it was dated, Resume where
 /// resumable (R-PP26) and — Task 5 — "Not right". One row, a direct child of the column's lazy stack (R-FA3), so a

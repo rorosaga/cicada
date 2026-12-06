@@ -78,7 +78,7 @@ struct GraphFilter: Equatable {
 }
 
 /// A search hit returned by `GET /search` (or composed locally from the loaded
-/// graph when the LEANN endpoint isn't shipped yet).
+/// graph when the vector-index endpoint isn't shipped yet).
 struct GraphSearchHit: Identifiable, Codable {
     let id: String
     let name: String

@@ -106,21 +106,4 @@ final class PersonCardTests: XCTestCase {
                        ["lantern-project", "meter-sim"])
         XCTAssertEqual(PersonMapLayout.make(personId: "nobody", nodes: graph.nodes, edges: graph.edges).nodes, [])
     }
-
-    /// R-PE19 — the demo's real wire: what is planned soonest, then what happened, newest first, never twice.
-    func testWhatIsHappeningReadsTheDemosProjects() throws {
-        let rows = PersonHappenings.rows(personId: "hana-example",
-                                         timelines: [try ProjectFixtures.timeline("rover-arm-project"),
-                                                     try ProjectFixtures.timeline("pick-and-place-demo")])
-        XCTAssertEqual(rows.map(\.mark), [.planned, .planned, .done])
-        XCTAssertEqual(rows.map(\.day.description), ["2026-10-01", "2026-10-05", "2026-09-22"])
-        XCTAssertEqual(rows[0].text, "First grasp")
-        XCTAssertEqual(rows[0].projectId, "rover-arm-project")
-        XCTAssertEqual(rows[1].text, "Pick And Place Demo")
-        XCTAssertEqual(rows[2].projectId, "pick-and-place-demo")
-        XCTAssertEqual(rows[2].origin, "telegram")
-        XCTAssertEqual(RelativeDay.distance(rows[0].day, today: ProjectFixtures.today), "in 8 days")
-        XCTAssertEqual(PersonHappenings.rows(personId: "nobody-example",
-                                             timelines: [try ProjectFixtures.timeline("rover-arm-project")]), [])
-    }
 }
