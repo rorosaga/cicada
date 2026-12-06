@@ -1442,7 +1442,7 @@ same way.
   machine never looks for it. It exits by itself when its backend is gone. It loads no search model: a prompt's vectors
   (R-H4's order, the topic leg, ruling 86 (d)'s questions) come from the backend's already-loaded model
   (`POST /capture/hook-embed`, the backend's token only, never a load and never a hosted API) within what is left of the
-  budget, else the word order stands. It starts no bank walk beside an answer (`search_index.deferring_catch_up`): a
+  budget, else the word order stands: they are asked once, when the answer starts, beside the word work, and waited for only while 120 ms are left for the rest of the note (a wait down to 30 ms, while the backend ran at 80% CPU, timed out nearly every note on the owner's Mac after #1233). Every 20 s without a message it reads one light note on a fixed text (no vector, no walk), because the machine pages an idle process out: on the owner's Mac (swap 13.9 of 14.3 GB) it sat at 19 MB resident and the first note after a pause paid ~350 MB of page-ins. It starts no bank walk beside an answer (`search_index.deferring_catch_up`): a
   stale index is caught up once the answer is built. ~280 MB resident on the owner-sized bank.
   `CICADA_HOOK_SERVER=off` runs none (the suite).
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge

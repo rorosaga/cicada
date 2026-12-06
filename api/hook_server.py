@@ -24,45 +24,104 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from loguru import logger
 
-#: When the answer being built must be out (a ``time.monotonic()`` value); a vector asked of the backend waits only
-#: for what is left of it.
+#: When the answer being built must be out (a ``time.monotonic()`` value). Inside an answer no vector is asked anew: only
+#: the one fetched at its start (:func:`prefetch`) is waited for, and only while the rest of the note still fits.
 ANSWER_BY: contextvars.ContextVar[float | None] = contextvars.ContextVar("hook_server_answer_by", default=None)
-#: Kept back from what is left for the rest of the note once the vector is in.
-EMBED_MARGIN_S = 0.03
+#: The prompt's vectors asked of the backend when the answer started: ``{"texts": [...], "future": Future}``.
+_PREFETCH: contextvars.ContextVar[dict | None] = contextvars.ContextVar("hook_server_prefetch", default=None)
+#: What the rest of the note needs once its vector is in (the KNN, the page notes): a vector later than the budget less
+#: this is not waited for. Measured live 2026-12-06: a wait down to a 30 ms margin, while the backend was at 80% CPU,
+#: timed out nearly every note.
+EMBED_RESERVE_S = 0.12
 #: A vector asked outside an answer (the open questions' own, in the background).
 BACKGROUND_EMBED_S = 30.0
 PARENT_CHECK_S = 2.0
+#: The machine pages an idle process out (the owner's swap was 13.9 of 14.3 GB): the first note after a pause then
+#: paid ~350 MB of page-ins and timed out. A light note every this many seconds keeps what a note reads resident.
+KEEP_WARM_S = 20.0
 
 
-def _backend_embedder(model: str):
-    """An embed function that asks the backend for vectors from the model it already holds (``/capture/hook-embed``).
-    Raises when the backend has none loaded, refuses, or does not answer in time: every caller then keeps its word
-    order (they all catch)."""
+def _post_embed(model: str, texts: list[str], is_query: bool, timeout: float) -> list | None:
     import urllib.request
-
-    import numpy as np
 
     from api.services import auth, runtime_layout
 
-    def embed(texts, *, is_query: bool = False):
-        by = ANSWER_BY.get()
-        timeout = BACKGROUND_EMBED_S if by is None else by - time.monotonic() - EMBED_MARGIN_S
+    vectors: list = []
+    for start in range(0, len(texts), 64):
+        body = json.dumps({"model": model, "texts": texts[start:start + 64], "is_query": bool(is_query)})
+        req = urllib.request.Request(
+            f"{runtime_layout.local_backend_url()}/capture/hook-embed", data=body.encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {auth.get_token()}"})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=timeout) as resp:  # noqa: S310 — this machine's own backend, loopback
+            got = json.loads(resp.read().decode("utf-8")).get("vectors")
+        if not got:
+            return None
+        vectors.extend(got)
+    return vectors
+
+
+def prompt_texts(prompt: str) -> list[str]:
+    """The texts a prompt's note embeds, as its callers cut them: the page and claim re-rank's window
+    (``hook_recall.SEMANTIC_CHARS``) and the questions' (``question_meaning.MESSAGE_CHARS``)."""
+    from api.services import hook_recall, question_meaning
+
+    texts = [hook_recall.prompt_window(prompt)[:hook_recall.SEMANTIC_CHARS],
+             " ".join(str(prompt or "").split())[:question_meaning.MESSAGE_CHARS]]
+    return [t for t in dict.fromkeys(texts) if t]
+
+
+def prefetch(memory_root: Path, prompt: str, answer_by: float, pool) -> dict | None:
+    """Ask the backend for the prompt's vectors at once, beside the word work, so its answer has the whole budget less
+    :data:`EMBED_RESERVE_S`. ``None`` when there is nothing to ask (no bank, no local model recorded, an empty prompt)."""
+    from api.services import hook_recall
+
+    texts = prompt_texts(prompt)
+    if not texts or not hook_recall.prompt_terms(prompt)[1]:
+        return None   # a message with no word to find (`no_terms`) is answered with nothing; no vector is wanted
+
+    def fetch():
+        from api.services import bank_registry, hook_recall, providers
+
+        target = bank_registry.capture_bank(Path(memory_root))
+        if target is None:
+            return None
+        model = (hook_recall._recorded_model(target.path) or "").strip()
+        if not model or providers.warm_local_embed_fn(model) is None:
+            return None
+        timeout = answer_by - time.monotonic() - EMBED_RESERVE_S
         if timeout <= 0.005:
-            raise TimeoutError("no time left for a vector")
-        vectors = []
+            return None
+        return model, _post_embed(model, texts, True, timeout)
+
+    return {"texts": texts, "future": pool.submit(fetch)}
+
+
+def _backend_embedder(model: str):
+    """An embed function backed by the backend's model (``/capture/hook-embed``). Inside an answer it serves only the
+    vectors fetched when the answer started, waiting no later than the budget less :data:`EMBED_RESERVE_S`; anything
+    else there raises at once. Outside an answer (the questions' vectors, in the background) it asks the backend.
+    Every caller catches and keeps its word order."""
+    import numpy as np
+
+    def embed(texts, *, is_query: bool = False):
         items = [str(t) for t in texts]
-        for start in range(0, len(items), 64):
-            body = json.dumps({"model": model, "texts": items[start:start + 64], "is_query": bool(is_query)})
-            req = urllib.request.Request(
-                f"{runtime_layout.local_backend_url()}/capture/hook-embed", data=body.encode("utf-8"), method="POST",
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {auth.get_token()}"})
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(req, timeout=timeout) as resp:  # noqa: S310 — this machine's own backend, loopback
-                got = json.loads(resp.read().decode("utf-8")).get("vectors")
+        by = ANSWER_BY.get()
+        if by is None:
+            got = _post_embed(model, items, is_query, BACKGROUND_EMBED_S)
             if not got:
                 raise RuntimeError("the backend holds no search model")
-            vectors.extend(got)
-        return np.asarray(vectors, dtype=np.float32)
+            return np.asarray(got, dtype=np.float32)
+        held = _PREFETCH.get()
+        if not is_query or held is None or not all(t in held["texts"] for t in items):
+            raise TimeoutError("no vector fetched for this inside the answer")
+        wait = by - time.monotonic() - EMBED_RESERVE_S
+        if wait <= 0:
+            raise TimeoutError("no time left for a vector")
+        result = held["future"].result(timeout=wait)
+        if not result or result[0] != model or not result[1]:
+            raise RuntimeError("no vector from the backend")
+        return np.asarray([result[1][held["texts"].index(t)] for t in items], dtype=np.float32)
 
     return embed
 
@@ -108,6 +167,32 @@ def warm_up(memory_root: Path) -> None:
         logger.warning(f"hook server: warm-up skipped ({type(exc).__name__})")
 
 
+def keep_warm(memory_root: Path) -> None:
+    """A light note on a fixed message, read-only, with no vector asked and no bank walk started: it touches what a
+    real note reads so the machine does not page it out between messages. Never raises."""
+    try:
+        from api.services import bank_registry, hook_recall, search_index
+
+        target = bank_registry.capture_bank(Path(memory_root))
+        if target is None:
+            return
+        token = ANSWER_BY.set(time.monotonic())   # no time for a vector: the word order only
+        try:
+            with search_index.deferring_catch_up(), search_index.serving_as_is():
+                hook_recall.prompt_context(target.path, "keep the recall process warm", deadline=None)
+        finally:
+            ANSWER_BY.reset(token)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"hook server: keep-warm skipped ({type(exc).__name__})")
+
+
+async def _keep_warm_loop(memory_root: Path, last_answer: list) -> None:
+    while True:
+        await asyncio.sleep(KEEP_WARM_S)
+        if time.monotonic() - last_answer[0] >= KEEP_WARM_S:
+            await asyncio.to_thread(keep_warm, memory_root)
+
+
 async def _watch_parent(parent: int) -> None:
     """Exit once the backend that started this process is gone: it no longer runs, or (when it is this process's own
     parent, as when the backend starts it) this process was handed to another parent."""
@@ -131,17 +216,24 @@ def create_app(parent: int | None = None) -> FastAPI:
     from api.routers import capture
     from api.services import auth, hook_recall
 
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cicada-hook-embed")
+    last_answer = [0.0]
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         install_backend_embedder()
         loop = asyncio.get_running_loop()
-        watcher = loop.create_task(_watch_parent(parent)) if parent else None
+        tasks = [loop.create_task(_watch_parent(parent))] if parent else []
         loop.create_task(asyncio.to_thread(warm_up, get_settings().memory_root))
+        tasks.append(loop.create_task(_keep_warm_loop(get_settings().memory_root, last_answer)))
         try:
             yield
         finally:
-            if watcher is not None:
-                watcher.cancel()
+            for task in tasks:
+                task.cancel()
+            pool.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -150,11 +242,22 @@ def create_app(parent: int | None = None) -> FastAPI:
         if auth.auth_enabled() and not hmac.compare_digest(auth.credential(authorization), auth.get_token()):
             raise HTTPException(status_code=401, detail="The backend's own token only.")
         budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
-        token = ANSWER_BY.set(time.monotonic() + budget)
+        answer_by = time.monotonic() + budget
+        last_answer[0] = time.monotonic()
+        token = ANSWER_BY.set(answer_by)
+        held = None
+        if req.event == "user_prompt_submit" and req.prompt:
+            try:
+                held = prefetch(get_settings().memory_root, req.prompt, answer_by, pool)
+            except Exception as exc:  # noqa: BLE001 — the word order stands
+                logger.debug(f"hook server: prefetch skipped ({type(exc).__name__})")
+        held_token = _PREFETCH.set(held)
         try:
             return await capture.hook_context_answer(req, get_settings().memory_root, defer_catch_up=True)
         finally:
+            _PREFETCH.reset(held_token)
             ANSWER_BY.reset(token)
+            last_answer[0] = time.monotonic()
 
     @app.get("/healthz")
     async def healthz():
