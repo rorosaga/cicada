@@ -11,9 +11,12 @@ from __future__ import annotations
 import pytest
 
 from _reading_fixtures import reading  # noqa: F401 — `reading` is a fixture
+from api.tests import _clock
 from api.services import (bank_index, history_index, markdown_parser, mcp_tools, media_ingestor, saved_join,
                           saved_lookup, saved_mentions, saved_why, search_index, search_service)
 from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
+
+pytestmark = pytest.mark.usefixtures("pinned_clock")
 
 AT = "2026-12-05T10:00:00+00:00"
 REEL_SAVED = "https://www.instagram.com/p/AbCdE12345/"

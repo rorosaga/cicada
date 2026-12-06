@@ -14,13 +14,16 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from api.tests import _clock
 from api.services import continuity_sessions as cs
 
 SID = "11111111-2222-4333-8444-555555555555"
 SID2 = "22222222-2222-4333-8444-555555555555"
 EP = "ep_2026-10-06_001"
 #: Relative to now, so no test here ever falls out of the 30-day window.
-T0 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+T0 = _clock.PINNED_NOW.replace(microsecond=0) - timedelta(hours=2)
 
 
 def _t(minutes: int) -> str:

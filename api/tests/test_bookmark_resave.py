@@ -19,11 +19,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import bookmark_forget, bookmark_seen, bookmark_sync, markdown_parser, saved_why
 
 _WEBKIT_OFFSET = 11_644_473_600
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _webkit(dt: datetime) -> str:

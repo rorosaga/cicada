@@ -18,13 +18,16 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from api.tests import _clock
 from api.services import auth, entity_extractor, markdown_parser, sleep_cycle
 from api.services.connections import secrets
 from api.services.connectors import (ADAPTERS, base, circleback, circleback_mcp, hosted_mcp, otter, otter_mcp, read_ai,
                                      read_ai_mcp, tier2, wispr_flow, wispr_flow_mcp)
 
 REDIRECT_BASE = "http://127.0.0.1:8000"
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _iso(days_ago: float) -> str:

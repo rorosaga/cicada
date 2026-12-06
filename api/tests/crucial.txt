@@ -7,6 +7,9 @@
 ## The tier itself: every line here and in the Swift list names a real test
 test_crucial_tier.py
 
+## Tests: the wall clock is pinned where a test says "today" (2026-12-06 midnight failures: import-time date reads)
+test_clock_pin.py
+
 ## Capture: no LLM at capture time
 test_capture_needs_no_model.py
 test_capture_hook.py::test_cicada_cli_spawns_carry_capture_off

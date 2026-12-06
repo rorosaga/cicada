@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from _synthetic_bank import _bank
 from drain_harness import git, install, is_processed, seed_bank
 
+from api.tests import _clock
 from api.config import Settings, get_settings
 from api.services import (anthropic_models, bank_index, bookmark_sync, history_index, light_reads, markdown_parser,
                           media_ingestor, price_supplement, saved_order, sleep_cycle, sleep_drain, sleep_run_prefs,
@@ -22,7 +23,9 @@ from api.services import (anthropic_models, bank_index, bookmark_sync, history_i
 from api.services.connections import byok
 from api.services.connections import registry as registry_module
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 RELEASED = {history_index.TURN_KEY: TODAY}
 
 

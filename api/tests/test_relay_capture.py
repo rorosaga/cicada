@@ -9,12 +9,15 @@ from datetime import date
 import pytest
 
 from _synthetic_bank import _bank
+from api.tests import _clock
 from api import config
 from api.remote import catalog
 from api.remote.runtime import DENIED_TEXT, RemoteRuntime
 from api.services import demo_guard, episode_staging, evidence, markdown_parser, promotion, transcript_extract, turn_capture
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 FIRST = "Help me plan the alpha-project launch for next week, starting with the checklist."
 REPLY = "Here is a checklist for the alpha-project launch: scope, owners, dates."
 SECOND = "Add a rollback step after the dates please."

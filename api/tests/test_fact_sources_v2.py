@@ -14,12 +14,15 @@ from pathlib import Path
 
 import pytest
 
+from api.tests import _clock
 from api.services import (bank_index, fact_sources, inbox_generator, inbox_questions, inbox_service,
                           logo_service, markdown_parser, mcp_tools, search_index, text_fold)
 from api.services.claim_reconciler import _conflict_nudge
 from api.services.claims import Claim
 
-TODAY = str(date.today())
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = str(_clock.PINNED_DAY)
 TEAM = "https://example.com/staff-directory"
 
 

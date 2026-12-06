@@ -11,13 +11,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _synthetic_bank import _bank
+from api.tests import _clock
 from api import config
 from api.services import (
     authorship, entity_extractor, episode_staging, evidence, markdown_parser, relay_capture, turn_capture,
     window_capture,
 )
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 SID = "session_0123456789abcdefABCDEF01"
 FIRST = "Help me plan the alpha-project launch for next week, starting with the checklist."
 REPLY = "Here is a checklist for the alpha-project launch: scope, owners, dates."

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from _synthetic_bank import _bank, _entity
+from api.tests import _clock
 from api import config
 from api.remote import catalog
 from api.remote.runtime import (BUSY_TEXT, CAPPED_TEXT, DENIED_TEXT, FENCE_CLOSE, REFERENCE_HEADER,
@@ -18,7 +19,9 @@ from api.remote.runtime import (BUSY_TEXT, CAPPED_TEXT, DENIED_TEXT, FENCE_CLOSE
 from api.services import ask_service, bank_registry, markdown_parser, mcp_tools, owner_identity
 from api.services.claims import parse_claims
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 
 
 def _git(repo, *args):

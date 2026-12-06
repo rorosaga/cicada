@@ -19,6 +19,7 @@ import pytest
 from _synthetic_bank import _bank
 from drain_harness import git, install, is_processed, seed_bank, settings
 
+from api.tests import _clock
 from api.config import Settings
 from api.services import (authorship, bank_index, entity_extractor, history_index, markdown_parser, media_ingestor,
                           mention_asks, owner_identity, providers, saved_lookup, saved_mentions, saved_order,
@@ -27,8 +28,10 @@ from api.services.connections import registry as registry_module
 from api.services.agent_stream import RateLimitSignal
 from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
 AT = "2026-11-24T10:00:00+00:00"
-TODAY = date.today().isoformat()
+TODAY = _clock.PINNED_DAY.isoformat()
 WORDS = "A page about the thing it is titled"
 
 

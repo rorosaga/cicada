@@ -13,12 +13,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_index, bank_registry, demo_guard, inbox_service, markdown_parser, mcp_tools, page_reads,
                           page_use, question_order, runtime_layout, telemetry)
 from api.services.claims import Claim, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 TOMORROW = TODAY + timedelta(days=1)
 OWNER = "owner-example"
 

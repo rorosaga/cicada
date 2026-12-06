@@ -16,11 +16,14 @@ from datetime import date, timedelta
 
 import pytest
 
+from api.tests import _clock
 from api.services import (bank_index, bank_registry, inbox_service, markdown_parser, page_reads, page_use,
                           pending_store, question_order)
 from api.services.claims import Claim, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 OWNER = "owner-example"
 
 

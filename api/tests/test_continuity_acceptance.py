@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _stdio_server import stdio_server
+from api.tests import _clock
 from api import config, main
 from api.services import continuity, continuity_sessions, handshake, hook_recall, markdown_parser, recall_text
 from api.services import transcript_capture as tc
@@ -31,7 +32,9 @@ CWD = "/home/example/alpha-project"
 URL = "/capture/hook-context"
 A, B, C = ("aaaaaaaa-2222-4333-8444-555555555555", "bbbbbbbb-2222-4333-8444-555555555555",
            "cccccccc-2222-4333-8444-555555555555")
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _ts(minutes_ago: float) -> str:

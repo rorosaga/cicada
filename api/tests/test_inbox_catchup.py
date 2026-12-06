@@ -8,12 +8,15 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_index, git_service, inbox_catchup, inbox_questions, inbox_service, inbox_tend,
                           inbox_wording, markdown_parser, mcp_tools, page_use, sleep_cycle, still_questions)
 from api.services.claims import Claim, parse_claims, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 OWNER = "owner-example"
 
 
