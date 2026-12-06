@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from loguru import logger
+from loguru import logger as loguru_logger
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
@@ -106,7 +106,7 @@ def sleep_phone_stamp(request: Request, what: str) -> None:
 
     device = request_device(request) if request is not None else None
     if device is not None and getattr(device, "kind", None) == "capture":
-        logger.info("Sleep: {} from the phone (device {})", what, device.id)
+        loguru_logger.info("Sleep: {} from the phone (device {})", what, device.id)
 
 
 def active_drain(state, settings):

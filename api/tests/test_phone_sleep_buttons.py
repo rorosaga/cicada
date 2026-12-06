@@ -15,9 +15,9 @@ from api.services import auth, sleep_cycle, sleep_drain, sleep_paused, sleep_par
 
 ROUTES = (("POST", "/sleep/trigger"), ("POST", "/sleep/cancel"), ("POST", "/sleep/run/end"),
           ("POST", "/sleep/parked/retry"))
-#: The Mac's other Sleep writes: still 403 to a phone until the owner lists them (slice 5).
-NEIGHBOURS = (("PUT", "/sleep/schedule"), ("PUT", "/sleep/run-options"), ("PUT", "/sleep/engine"),
-              ("POST", "/sleep/engine/models/refresh"), ("DELETE", "/sleep/episodes/ep_2026-11-29_001"),
+#: The Mac's other Sleep writes that no ruling lists: still 403 to a phone (the schedule, run options and engine are
+#: slice 5's own listed routes).
+NEIGHBOURS = (("POST", "/sleep/engine/models/refresh"), ("DELETE", "/sleep/episodes/ep_2026-11-29_001"),
               ("POST", "/sleep/trigger/x"), ("GET", "/sleep/status"))
 
 
