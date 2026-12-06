@@ -905,11 +905,50 @@ def commit_paths_sync(memory_path, message: str, paths) -> None:
         _landed_to_settle()
 
 
+SYNC_STATE_REL = "sync_state.json"
+
+
+def commit_sync_state_apart_sync(memory_path) -> bool:
+    """Commit ``sync_state.json`` ALONE, authored ``cicada``, when it is dirty (G183). ``True`` when a commit landed.
+
+    Every source sync stamps the file (``sync_state.record_*``) and none commits it, so it stayed dirty until the next
+    ``git add -A`` writer swept it into its own commit under that writer's author: 164 of the live bank's 207 commits
+    that touch it are Sleep batches, 42 are Notes syncs. A bookkeeping stamp no one chose is committed apart, like
+    ``_state.md``. Never raises: a bank with no git of its own, or a refused commit, leaves it for the next try."""
+    memory_path = Path(memory_path)
+    if not (memory_path / SYNC_STATE_REL).exists():
+        return False
+    try:
+        with write_lock(memory_path):
+            if not _git_sync(memory_path, "status", "--porcelain", "--", SYNC_STATE_REL).strip():
+                return False
+            message = build_commit_message(
+                f"Sync state {date.today().isoformat()}",
+                [f"{SYNC_STATE_REL}: updated (trigger: sync/state)"],
+                authors=["cicada"],
+            )
+            _git_sync(memory_path, "add", "--", SYNC_STATE_REL)
+            _git_sync(memory_path, "commit", "-m", message, "--", SYNC_STATE_REL)
+            return True
+    except Exception as exc:  # noqa: BLE001 — bookkeeping never fails the writer that called it
+        logger.warning(f"sync_state commit failed: {type(exc).__name__}")
+        return False
+
+
+async def commit_sync_state_apart(memory_path) -> bool:
+    """:func:`commit_sync_state_apart_sync` in a worker thread, for the sync routes that just stamped the file."""
+    return await asyncio.to_thread(commit_sync_state_apart_sync, memory_path)
+
+
 def commit_changes_sync(memory_path, message: str) -> str | None:
     """Stage all changes and commit under the bank's write lock. The new commit
-    hash, or ``None`` when there was nothing to commit."""
+    hash, or ``None`` when there was nothing to commit.
+
+    ``sync_state.json`` goes first, alone and under its true author, so the sweep below never stamps this writer's
+    name on a source sync's stamp (the G85 smear on a different file)."""
     memory_path = Path(memory_path)
     with write_lock(memory_path):
+        commit_sync_state_apart_sync(memory_path)
         _git_sync(memory_path, "add", "-A")
         if not _git_sync(memory_path, "status", "--porcelain").strip():
             return None  # Nothing to commit

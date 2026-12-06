@@ -644,12 +644,19 @@ async def sync_bookmarks(
     # R4: one sync_state entry per browser actually synced — the catalog has
     # one tile per browser, and a channel must map to exactly one tile. The
     # legacy combined "bookmarks" key is read as a fallback, never written.
+    stamped = False
     for s in result.get("sources", []):
         channel = s.get("channel") or bookmark_sync.CHANNEL_BY_ORIGIN.get(s.get("origin", ""))
         if channel:
             # R-SR14: Safari's two counts ride the entry as `extra`, so the row can say them.
             extra = {k: int(s[k]) for k in bookmark_sync.PART_KEYS if k in s}
             sync_state.record_sync(memory_path, channel, count=int(s.get("found") or 0), extra=extra or None)
+            stamped = True
+    if stamped:
+        # G183: the stamp lands apart under `cicada`, never inside the next writer's commit.
+        from api.services import git_service
+
+        await git_service.commit_sync_state_apart(memory_path)
 
     return BookmarkSyncResponse(**result)
 
@@ -2609,5 +2616,9 @@ async def sync_notes(
     sync_state.record_sync(memory_path, "notes", count=int(result.get("total") or 0),
                            extra=notes_sync.state_extra(int(result.get("locked") or 0), request.pinned_note_ids is not None,
                                                         request.note_folders))
+    # G183: the stamp lands apart under `cicada`, never inside the next writer's commit.
+    from api.services import git_service
+
+    await git_service.commit_sync_state_apart(memory_path)
 
     return NotesSyncResponse(**result)

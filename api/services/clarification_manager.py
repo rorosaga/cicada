@@ -329,14 +329,9 @@ class ClarificationManager:
         return None
 
     def _next_id(self) -> str:
-        max_num = 0
-        # A settled question (``inbox/settled/``) keeps its number for its undo.
-        for filepath in [*self.dir.glob("inbox-*.md"), *(self.dir / "settled").glob("inbox-*.md")]:
-            try:
-                max_num = max(max_num, int(filepath.stem.split("-")[-1]))
-            except ValueError:
-                continue
-        return f"inbox-{max_num + 1:03d}"
+        from api.services.inbox_generator import _next_inbox_num   # the one allocator (settled and decided numbers kept)
+
+        return f"inbox-{_next_inbox_num(self.dir):03d}"
 
 
 def _same_mention(left: str, right: str) -> bool:

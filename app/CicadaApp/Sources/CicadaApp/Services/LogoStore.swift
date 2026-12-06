@@ -9,6 +9,10 @@ import Foundation
 /// re-ask on every scroll; negatives are **not** written to disk, so a restart
 /// picks up whatever the Sleep cycle warmed in the meantime.
 ///
+/// The disk copy is capped (G258: the Storage page shows what Cicada takes): past `diskLimit` bytes the least recently
+/// used files go first, down to 80% of the cap, across every bank under `root`. The default cap is 50 MB (a logo is
+/// a few KB, so thousands fit); a removed logo is simply fetched again the next time it shows.
+///
 /// Concurrent callers for the same entity share one fetch: the actor suspends
 /// across the network `await`, so without an in-flight map a second caller
 /// (the inbox row and the detail card for the same entity render together)
@@ -24,8 +28,16 @@ actor LogoStore {
     private var inFlight: [String: Task<NSImage?, Never>] = [:]
     private let root: URL
     private let fetch: Fetcher
+    private let diskLimit: Int
+    private var writesSinceTrim = 0
 
-    init(root: URL? = nil, fetch: @escaping Fetcher = { try await APIClient.shared.fetchEntityLogo(id: $0) }) {
+    /// A trim runs after the first write of a launch (the folder only grew until now) and then every this-many writes.
+    private static let trimEvery = 50
+
+    init(root: URL? = nil, diskLimit: Int = 50 * 1024 * 1024,
+         fetch: @escaping Fetcher = { try await APIClient.shared.fetchEntityLogo(id: $0) }) {
+        self.diskLimit = diskLimit
+        self.writesSinceTrim = Self.trimEvery   // the first write of a launch trims
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(ServerConnection.current.scoped("Cicada/logos"), isDirectory: true)  // per connection
         self.fetch = fetch
@@ -57,6 +69,7 @@ actor LogoStore {
 
         let url = fileURL(entityId, bank)
         if let data = try? Data(contentsOf: url), let image = NSImage(data: data) {
+            Self.touch(url)   // recently used: last to go
             memory[k] = image
             ImageMemory.logos.set(k, image)
             return image
@@ -84,9 +97,47 @@ actor LogoStore {
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        writesSinceTrim += 1
+        if writesSinceTrim >= Self.trimEvery {
+            writesSinceTrim = 0
+            trimDisk()
+        }
         memory[k] = image
         ImageMemory.logos.set(k, image)
         return image
+    }
+
+    nonisolated private static func touch(_ url: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+    }
+
+    /// Keep the folder under `diskLimit`: oldest-used files first, down to 80% of the cap. Returns how many went
+    /// (the test reads it). A file that cannot be listed or removed is left; nothing here ever throws.
+    @discardableResult
+    func trimDisk() -> Int {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
+        else { return 0 }
+        var files: [(url: URL, size: Int, used: Date)] = []
+        var total = 0
+        for case let url as URL in walker {
+            guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+            let size = v.fileSize ?? 0
+            total += size
+            files.append((url, size, v.contentModificationDate ?? .distantPast))
+        }
+        guard total > diskLimit else { return 0 }
+        let target = diskLimit / 5 * 4
+        var removed = 0
+        for file in files.sorted(by: { $0.used < $1.used }) {
+            if total <= target { break }
+            if (try? fm.removeItem(at: file.url)) != nil {
+                total -= file.size
+                removed += 1
+            }
+        }
+        return removed
     }
 
     /// Base64 `data:` URL for the graph canvas (Task 11), which cannot fetch

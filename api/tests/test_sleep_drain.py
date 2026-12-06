@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -515,15 +516,21 @@ def test_engine_is_resolved_once_and_pinned_for_all_batches(tmp_path, monkeypatc
     memory = seed_bank(tmp_path, episode_ids(7))
     install(monkeypatch)
     real = engine_select.resolve_settings
-    calls = []
+    calls, strays = [], []
+    main = threading.main_thread()
 
     async def counting(settings_, *a, **k):
-        calls.append(k.get("user_triggered"))
+        # `resolve_settings` is patched process-wide, so a thread an EARLIER test left running (its own loop, its own
+        # engine lookup) lands here too. The drain runs on the test's own thread: only its calls are the drain's.
+        if threading.current_thread() is main:
+            calls.append(k.get("user_triggered"))
+        else:
+            strays.append(threading.current_thread().name)
         return await real(settings_, *a, **k)
 
     monkeypatch.setattr(engine_select, "resolve_settings", counting)
     run_drain(memory, cap=3)
-    assert calls == [True]
+    assert calls == [True], f"the drain resolved the engine {len(calls)} times (calls from other threads: {strays})"
 
 
 def test_bank_switch_between_batches_stops_with_bank_switched(tmp_path, monkeypatch):

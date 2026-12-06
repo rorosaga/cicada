@@ -4835,7 +4835,9 @@ the idle/on-power pause — none is rendered until something computes it.
 (0.12 s; `ContentView` gives the page `.transition(.opacity)`); the ⌘ key runs the same action in `Instant`. `PicturePrefetch`
 (`ImageMemory.swift`) reads the pictures already on disk (`PictureStore.warm`, `LogoStore.warm`: nonisolated, no network, no
 actor hop) into `ImageMemory` after `Store.hydrate` and each graph refresh, on a utility task, ≤ 800 a pass; a picture
-not on disk still loads through the avatar's own `.task`. Recorded with `capture-cicada-motion.sh` (see the snappy report).
+not on disk still loads through the avatar's own `.task`. **`LogoStore`'s folder is capped (G258, 2026-12-06):** past 50 MB the
+least recently used files go first, down to 80% of the cap, across every bank (a disk hit refreshes its file's date; the first
+write of a launch and every 50th trim); a logo that went is fetched again when it shows. Recorded with `capture-cicada-motion.sh` (see the snappy report).
 
 **Choosing what a sign-in reads (owner 2026-11-09).** `ConnectorScopePicker` (`Views/Capture/Sheets/`) is the picker: DR-42's radio rows (Everything / Only what I pick), a `cicadaField` search (DR-76, debounced against `GET .../containers?q=`), `rowHover` rows (DR-48) with a `NeutralCheckToggleStyle` check (DR-5: selection is never the accent) and a `Tag` for the kind (DR-44), one `PrimaryActionButton` (DR-40) — "Start reading" while pending, "Save" later — disabled until a chosen list has an item. It draws in two places: `ConnectorSetupPanel` (the sign-in sheet; a pending connection shows it instead of Refresh) and `ConnectorScopeBlock` in `ConnectorSlot`'s connect area on the source's own page (steps aside while the sheet is up). A connection with nothing chosen shows the picker open; a chosen one is "Reading N you chose." + a quiet Change, and the picker then says what un-choosing does. Saving PUTs the scope, then runs the source's sync. Pure decisions are `ConnectorScopeState` (tested). The state lives behind the backend (`network.md`); the app only draws it.
 

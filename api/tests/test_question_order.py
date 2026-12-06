@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import subprocess
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -872,11 +873,16 @@ def test_the_launch_warm_up_builds_the_tables_and_never_raises(bank, monkeypatch
     assert page_use._CACHE, "page use was built at launch"
     monkeypatch.setattr(question_order, "tables", lambda *a, **k: (_ for _ in ()).throw(OSError("nope")))
     question_order.warm(bank)   # a failure costs the warm-up, nothing else
-    from api import main
-    import inspect
-    source = inspect.getsource(main)
-    assert "question_order.warm" in inspect.getsource(main._staged_warm)
-    assert source.count("_staged_warm(settings.memory_path)") == 2, "both lifespans (home and replica) warm it"
+    # The app's source is READ, not imported: `api.main` builds pydantic models, which cannot be built while the
+    # pinned clock stands in for `datetime` — so the test failed whenever it ran before anything else had imported
+    # the app (alone, or first in a shard), and passed behind the rest of the suite.
+    import ast
+    import api
+    text = (Path(api.__file__).parent / "main.py").read_text(encoding="utf-8")
+    staged = next(n for n in ast.walk(ast.parse(text))
+                  if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "_staged_warm")
+    assert "question_order.warm" in ast.get_source_segment(text, staged)
+    assert text.count("_staged_warm(settings.memory_path)") == 2, "both lifespans (home and replica) warm it"
 
 
 # --------------------------------------------------------------------------- one order everywhere (requirement 2)

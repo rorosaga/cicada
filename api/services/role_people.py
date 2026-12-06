@@ -433,14 +433,9 @@ def _lead(body: str, limit: int = 500) -> str:
 
 
 def _next_item(inbox: Path) -> Path:
-    top = 0
-    # A settled question (``inbox/settled/``, ruling 27) keeps its number for its undo.
-    for path in [*inbox.glob("inbox-*.md"), *(inbox / "settled").glob("inbox-*.md")]:
-        try:
-            top = max(top, int(path.stem.split("-")[-1]))
-        except ValueError:
-            continue
-    return inbox / f"inbox-{top + 1:03d}.md"
+    from api.services.inbox_generator import _next_inbox_num   # the one allocator (settled and decided numbers kept)
+
+    return inbox / f"inbox-{_next_inbox_num(inbox):03d}.md"
 
 
 #: Ruling 41a (owner 2026-11-24, asked whether someone known only by a description should be asked about only once
