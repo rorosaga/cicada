@@ -270,14 +270,16 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
   `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
-  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options`, `GET /capture/sleep` and `GET /capture/privacy` (`auth.CAPTURE_ROUTES`,
+  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options`, `GET /capture/sleep`, `GET /capture/privacy`,
+  `GET /inbox/catchup/queue`, `POST /inbox/catchup/turn` and `POST /inbox/catchup/record` (`auth.CAPTURE_ROUTES`,
   exact paths) — and, since phone parity slice 5 (ruling 102, owner 2026-12-06, the phone may write a listed set), the
   Mac's own `GET`/`PUT /settings/owner`, `/sleep/schedule`, `/sleep/run-options` and `/sleep/engine` and `GET /providers`
   (see **Settings from a phone** below) — and Sleep's four run buttons `POST /sleep/trigger`, `/sleep/cancel`,
   `/sleep/run/end` and `/sleep/parked/retry` (the Mac's own handlers, each logging "from the phone" with the device id; the rest of
   Sleep's writes stay 403 except the settings listed there) — plus
-  `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
-  prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
+  `GET /capture/mine/{episode}`, `GET /capture/pages/{page}` and `POST /inbox/inbox-{n}/resolve` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
+  prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only; the resolve route is owner D2,
+  2026-12-06: a phone answers Sleep's questions, by the file's own id only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
@@ -376,6 +378,24 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
   `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
   /sleep/engine/models/refresh`, `/status`.
+- **`GET /inbox/catchup/queue`** (any token; a phone's since 2026-12-06, phone parity slice 4, owner D2): the questions Cicada
+  asks in a sentence, in the served order (`question_order`, the most used pages first), with the one-tap answers under
+  each — `{total, pages, items: [{itemId, kind, variant, entityId, entityName, line, reason, onPage, options: [{key,
+  label}], taps: [{id, label, role: answer | notNow | skip, resolution | null, noted?, itemId?}], words, mergeSame,
+  mergeDifferent, chain?, pairs?}]}`. `catchup_queue` is the Mac's `HomeQuestions` (`askable`, `leads`) and
+  `CatchupAnswers` (`chips`, `ownWords`, `noted`) in Python, pinned row for row by `test_catchup_queue.py`: a
+  divergence, a fold, an agent's request, a shown-never-asked conflict and a merge with no other side are not in it (they
+  wait in the Mac's list). A `resolution` is the resolve route's own body (`action`, `answer`, `optionKey`, `remindDays`,
+  `mergeTarget`, `mergeSurvivor`); `words` says how typed words settle the question (the phone fills `answer`), null when
+  it takes none. Never a cause, a quote or a row of evidence. Hyrum, mode A: stable — the keys above; not stable —
+  which questions are in it (the order and the filter follow the Mac's).
+- **A phone's answer** (`POST /inbox/inbox-{n}/resolve`, 2026-12-06, owner D2): the route is the Mac's own, the id is the
+  file's own (`inbox-012`; an agent's request, a group or a decision has another shape and stays 403), and the answer is
+  the person's, so a kind only the person answers (`sensitive`, `chat_follow`, `page_edit`) takes it; an agent still gets
+  403. The route stamps it from the token that signed the request, never from the body (`via` is overwritten with
+  `phone`, `deviceId` with the device's id, on every call): the commit carries `Cicada-Via: phone <device id>`, the
+  ledger's resolution row `via: phone` and `device`, and the catch-up chat's episode (`POST /inbox/catchup/record`)
+  `via` and `device`. A held answer's Undo is the phone's own (it sends nothing until its window passes), as the Mac's.
 - **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
   state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
   [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky, drain, cancelling, canContinue, continueWaits}`. `drain` is whether the running cycle reads

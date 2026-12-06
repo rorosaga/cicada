@@ -1610,9 +1610,14 @@ async def resolve(
     if write_admission.probe():
         raise SleepWriting(SLEEP_BUSY)
     synthesis = await _conflict_synthesis(item_id, request, settings)   # the model call, outside admission
-    return await write_admission.run_admitted(
-        settings.memory_path, lambda: _resolve_admitted(item_id, request, settings, synthesis),
-        refuse=lambda: SleepWriting(SLEEP_BUSY))
+    # Phone parity slice 4: a phone's answer says so in the commit and the ledger row (the route stamped `via`).
+    phone = inbox_actor.set_phone(request.device_id if (request.via or "") == "phone" else None)
+    try:
+        return await write_admission.run_admitted(
+            settings.memory_path, lambda: _resolve_admitted(item_id, request, settings, synthesis),
+            refuse=lambda: SleepWriting(SLEEP_BUSY))
+    finally:
+        inbox_actor.reset_phone(phone)
 
 
 async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings: Settings,
@@ -1866,6 +1871,7 @@ async def _defer(path, parsed, request, settings, item_id: str, *, label: str = 
         f"Inbox deferral {date.today().isoformat()}",
         [f"{rel}: deferred until {remind_after} (trigger: inbox/deferred)"],
         authors=["user"],
+        via=inbox_actor.via_trailer(),
     )
     try:
         await git_service.commit_paths(settings.memory_path, message, [rel])
