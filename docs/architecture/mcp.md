@@ -2619,6 +2619,7 @@ the CLI.
   nothing was written.`; absent or empty is still `agent`. `cicada_save_episode` with missing, empty or blank `content`
   answers `Nothing saved: \`content\` must be the text to keep, and it was empty.` Both are `Reply(code="refused")`,
   so the command line exits 1, and both MCP doors answer them `isError: true` (next section).
+- **A restatement names the claim the page holds** (G204): `cicada_write_claim` of a fact the page already carries under another id answers `Recorded as support for a claim the page already held: … claim `<the page's id>`, …, action=reinforced; your claim id was not stored, …`, and for a claim another writer owns adds that it can't be withdrawn here (write the correction as a new claim). The surviving claim keeps its author, origin and first session; the caller's session and span are added to it. `cicada_retract_claim` of it answers that the caller's statement was added as support. A claim the caller wrote stays `action=written`. Pinned by `test_agent_restatement.py` and the golden keys `write_claim_restated`, `retract_restated`.
 - **The advertised `observer` pattern names no person** (A11): `^(owner|agent|external|external:[a-z0-9][a-z0-9-]{0,63})$`
   (`mcp_tools.OBSERVER_PATTERN`). The legacy observer value old local installs send is still accepted by the body
   (`mcp_tools.observer_accepted`) and still stored as the owner; it is in no schema or description

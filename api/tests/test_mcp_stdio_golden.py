@@ -122,6 +122,26 @@ def server(tmp_path, monkeypatch):
     return srv
 
 
+_SLEEP_CLAIM = "clm_alpha-project_uses_aaaaaaaa"
+
+
+def server_memory(srv) -> Path:
+    return srv.get_memory_path()
+
+
+def _seed_sleep_claim(memory: Path) -> None:
+    """A claim Sleep wrote (its author is a model id), added beside the ones the tools above wrote."""
+    from api.services.claims import Claim, parse_claims, write_claims
+
+    page = memory / "entities" / "alpha-project.md"
+    parsed = markdown_parser.parse(page)
+    sleep = Claim(id=_SLEEP_CLAIM, text="alpha-project uses rustfft", subject="alpha-project", predicate="uses",
+                  object="rustfft", observer="agent", context="general", epistemic="explicit",
+                  source_trust="agent_extracted", confidence=0.8, origin="claude-code", authored_by="model-example",
+                  valid_from="2026-01-05")
+    markdown_parser.write(page, parsed.frontmatter, write_claims(parsed.body, [*parse_claims(parsed.body), sleep]))
+
+
 def _replies(srv) -> dict[str, dict]:
     t = srv.call_tool
     today = date.today().isoformat()
@@ -158,6 +178,12 @@ def _replies(srv) -> dict[str, dict]:
     out["ask_top_k_word"] = t("cicada_ask", {"query": "what does alpha use?", "top_k": "lots"})
     out["ask_top_k_digits"] = t("cicada_ask", {"query": "what does alpha use?", "top_k": "3"})
     out["timeline_since_words"] = t("cicada_timeline", {"since": "last tuesday"})
+    # G204: a restatement of a fact Sleep holds names Sleep's claim, says it is support, and a retract says why it stays.
+    _seed_sleep_claim(server_memory(srv))
+    out["write_claim_restated"] = t("cicada_write_claim", {"subject": "alpha-project", "predicate": "uses",
+                                                            "object": "rustfft"})
+    out["retract_restated"] = t("cicada_retract_claim", {"subject": "alpha-project", "claim_id": _SLEEP_CLAIM,
+                                                          "reason": "wrong"})
     return {k: json.loads(_AGE.sub(r"last said <age> on \1", json.dumps(v).replace(today, "<today>")))
             for k, v in out.items()}
 

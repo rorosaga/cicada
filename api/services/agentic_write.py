@@ -263,6 +263,9 @@ def _determine_action(
     - "superseded": our claim did NOT make it onto the page — an existing
       claim already tops it (REJECT) or the two are tied and need a human
       call (CONFLICT_NUDGE); the existing claim stands unchanged.
+    - "reinforced" (G204): the page already held this fact under another id (Sleep's, or another writer's), so our
+      statement was folded into that claim as support and our own id is on the page nowhere. The caller names the
+      surviving claim with :func:`_survivor`; this id must never be handed back as if it were stored.
     """
     # Open copies only: ids are deterministic per (subject, predicate, object,
     # observer), so a fact restated after G140 expiry closed it leaves the
@@ -278,8 +281,19 @@ def _determine_action(
     if any(n.get("claim_id") == claim_id for n in nudges):
         return "superseded"
     # Not present anywhere and no audit/nudge trail => it was folded into an
-    # existing claim as a reinforcing duplicate (same object, same key).
-    return "written"
+    # existing claim as a reinforcing duplicate (same object, same key). G204: said so, never "written": the id
+    # this write minted is not on the page.
+    return "reinforced"
+
+
+def _survivor(reconciled_claims: list[Claim], new_claim: Claim) -> Claim | None:
+    """The open claim a folded write reinforced: the page's claim on the same slot and the same object, under an id
+    other than the one this write minted. ``None`` when no such claim can be found (the caller then names none)."""
+    from api.services.claim_reconciler import K, same_object
+
+    return next((c for c in reconciled_claims
+                 if c.id != new_claim.id and c.valid_to is None and K(c) == K(new_claim) and same_object(c, new_claim)),
+                None)
 
 
 def _iso_date(value) -> str | None:
@@ -578,6 +592,15 @@ def write_claim(
         reconciled_claims = reconciled.get(entity_id, existing_claims)
 
         action = _determine_action(claim_id, reconciled_claims, nudges, audit)
+        held_id: str | None = claim_id
+        mine = True
+        if action == "reinforced":
+            # G204: the reply names the claim the page holds, and says whether this caller may withdraw it. The
+            # surviving claim keeps its own author, origin and first session; this write only adds its session
+            # and its evidence (`_reinforce`), so it is the earlier writer's claim, restated.
+            held = _survivor(reconciled_claims, new_claim)
+            held_id = held.id if held is not None else None
+            mine = held is not None and owns(held, author=(authored_by or "agent"), origin=claim_origin)
 
         new_body = write_claims(parsed.body, reconciled_claims)
         if new_body != parsed.body:
@@ -617,8 +640,9 @@ def write_claim(
         return {
             "subject": subject_raw,
             "entity_id": entity_id,
-            "claim_id": claim_id,
+            "claim_id": held_id,
             "action": action,
+            "mine": mine,
             "observer": observer,
             "evidence": [e.to_dict() for e in spans],
             # `_ensure_subject_page` only ever resolves or creates
@@ -781,7 +805,9 @@ def retract_claim(
         return {"action": "already_closed", "entity_id": page.stem, "claim_id": claim_id,
                 "valid_to": target.valid_to}
     if not owns(target, author=author, origin=origin):
-        return {"action": "not_yours", "entity_id": page.stem, "claim_id": claim_id}
+        # G204: said apart when this caller's session only restated it (its statement was folded in as support).
+        restated = bool((session_id or "").strip()) and (session_id or "").strip() in target.all_session_ids()
+        return {"action": "not_yours", "entity_id": page.stem, "claim_id": claim_id, "restated": restated}
     day = (today or date.today()).isoformat()
     spans = evidence_mod.verify_many(memory_path, evidence) or [evidence_mod.reasoning("")]
     record = _withdrawal_record(target, claims, reason=reason, author=author, origin=origin,

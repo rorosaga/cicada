@@ -4886,6 +4886,8 @@ def write_claim(
         "written": "Recorded",
         "coexist": "Recorded alongside an existing user-stated claim (flagged for review)",
         "superseded": "NOT written: an existing higher-trust claim already covers this",
+        # G204: the fact was already on the page under another claim; this statement was added to it as support.
+        "reinforced": "Recorded as support for a claim the page already held",
     }.get(action, "Recorded")
 
     # G118: say what became of the citation. A verified span is the point of
@@ -4910,6 +4912,18 @@ def write_claim(
     elif result.get("expected_end_ignored"):
         ev_note += "; expected_end ignored (use YYYY-MM-DD)"
 
+    if action == "reinforced":
+        # G204: name the claim the page holds (never the id this write minted: it is on the page nowhere) and say
+        # what the caller may do with it, so a retract after this is never a surprise.
+        held = result.get("claim_id")
+        ev_note += ("; your claim id was not stored, this statement and its evidence were added to the existing claim"
+                    + ("" if result.get("mine") else
+                       ", which an earlier writer owns: it can't be withdrawn here, so if it is wrong write the "
+                       "correct fact as a new claim"))
+        if held is None:
+            return (f"{verb}: {subject} {predicate} {object_} "
+                    f"(entity `{result.get('entity_id')}`, observer={result.get('observer')}, "
+                    f"action={action}; {ev_note}).")
     return (
         f"{verb}: {subject} {predicate} {object_} "
         f"(entity `{result.get('entity_id')}`, claim `{result.get('claim_id')}`, "
@@ -4973,6 +4987,11 @@ def retract_claim(ctx: ToolContext, subject: str, claim_id: str, reason: str, ev
         return Reply(f"No claim `{claim_id}` on '{subject}'. Use the claim id cicada_write_claim returned.",
                      code="not_found")
     if action == "not_yours":
+        if result.get("restated"):
+            # G204: this session restated it (cicada_write_claim said "reinforced"); its statement stays as support.
+            return (f"Claim `{claim_id}` was written by someone else; your statement of it was added as support, "
+                    "so it can't be withdrawn here. Record the correction as a new claim with cicada_write_claim, "
+                    "or let the person answer it in the Cicada app.")
         return (f"Claim `{claim_id}` was not written by this agent, so it can't be withdrawn here. Record the "
                 "correction as a new claim with cicada_write_claim, or let the person answer it in the Cicada app.")
     if action != "retracted":
