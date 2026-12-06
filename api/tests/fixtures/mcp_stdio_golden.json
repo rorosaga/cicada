@@ -195,6 +195,14 @@
       }
     ]
   },
+  "retract_restated": {
+    "content": [
+      {
+        "text": "Claim `clm_alpha-project_uses_aaaaaaaa` was written by someone else; your statement of it was added as support, so it can't be withdrawn here. Record the correction as a new claim with cicada_write_claim, or let the person answer it in the Cicada app.",
+        "type": "text"
+      }
+    ]
+  },
   "save_episode": {
     "content": [
       {
@@ -267,6 +275,14 @@
     "content": [
       {
         "text": "Recorded: alpha-project prefers small indexes (entity `alpha-project`, claim `clm_alpha-project_prefers_95e0a8e1`, observer=agent, action=written; evidence: reasoning (no quote given)).",
+        "type": "text"
+      }
+    ]
+  },
+  "write_claim_restated": {
+    "content": [
+      {
+        "text": "Recorded as support for a claim the page already held: alpha-project uses rustfft (entity `alpha-project`, claim `clm_alpha-project_uses_aaaaaaaa`, observer=agent, action=reinforced; evidence: reasoning (no quote given); your claim id was not stored, this statement and its evidence were added to the existing claim, which an earlier writer owns: it can't be withdrawn here, so if it is wrong write the correct fact as a new claim).",
         "type": "text"
       }
     ]
