@@ -10,7 +10,8 @@ instead (no key is read).
     api/.venv/bin/python -m benchmarks.consolidation.same_name_e2e --out /tmp/e2e-1
     api/.venv/bin/python -m benchmarks.consolidation.same_name_e2e --engine plan --fixture full_name_e2e_true.json --out /tmp/e2e-2
 
-``expect`` may also say ``joined`` (a page that must carry an alias Sleep joined to it: no page of the alias's own, no
+``expect`` may also say ``no_page`` (names no person page may be titled by: "Aunt Sara" beside "Sara", G148 2026-12-06),
+``joined`` (a page that must carry an alias Sleep joined to it: no page of the alias's own, no
 held line, no open question, one settled record by rule ``full_name_one``) and ``not_joined`` (the page must not carry it,
 and nothing was settled by that rule): the full-name join (`api/services/full_name_join.py`, ruling 74b).
 """
@@ -96,6 +97,8 @@ def check(bank: Path, expect: dict) -> dict:
     named = people_named(bank)
     rows = {name: {"pages": named.get(name, []), "ok": len(named.get(name, [])) == 1} for name in expect.get("one", [])}
     rows.update({name: {"pages": named.get(name, []), "ok": len(named.get(name, [])) == 2} for name in expect.get("two", [])})
+    # G148 (2026-12-06): a name no person page may be titled by ("Aunt Sara" beside "Sara" is one person cut in two).
+    rows.update({f"no_page:{name}": {"pages": named.get(name, []), "ok": not named.get(name)} for name in expect.get("no_page", [])})
     for want in expect.get("joined", []):
         rows[f"joined:{want['alias']}"] = joined_row(bank, want, joined=True)
     for want in expect.get("not_joined", []):

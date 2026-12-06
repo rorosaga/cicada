@@ -3149,6 +3149,23 @@ modified and uncommitted when a flag was taken with nothing to read, and **a sec
 while the first person was still a held line (the only page so titled took the name's key in Stage 2's index, so the first
 person's held claims were released onto the other person's page). A page recorded apart from the name's own slug no longer
 holds the name's key (`_second_person_titles`); the two runs made to hit that path then kept each person's facts their own.
+**A person written with a word in front of their name (G148, 2026-12-06, `titled_names`).** Stage 1 writes a relative, a
+title or a role as "Aunt Sara", "Tía Rosa", "Dr. Kim", not as the "<Name> (what tells them apart)" it is asked for, and a two-word
+name is never a mention of the bare name, so the relative was cut from every later "Sara". Before the same-name step reads the
+batch (`entity_resolver._read_titled_names`), **the code finds the shape**: a person written as exactly two words, the second a
+bare name, the two found together (case and accents folded, a full stop or one comma between) in one of the person's own turns
+(`full_name_join._user_turns`, `kind: user` only); not a name on record (any page's name or alias, any held line's), not one
+whose first word is a name on record or in the batch (a full name: ruling 74b's), and passing `same_name_skip` as rewritten.
+**The model reads it**, at most 24 names a batch: the small model says per name whether the first word is part of the name or
+a word in front of it (a relation, a title, a role) and copies the words that show it; what it called a title goes to the main
+model, told to answer "name" whenever the word could be part of one. Both must say "title" and copy words the code finds in that
+turn holding both words; anything else, a failed or unreadable call included, leaves the name as written. No word list decides.
+The rewrite is "Sara (Aunt)", the name as said kept as an alias (never the rewritten form: nobody wrote it), its edges and values
+following; the same-name step then places it like any qualified mention. **Never placed without a verdict:** a rewritten mention
+the step does not place by a reading or by the record (`Plan.defaulted`, a name over the cap, a cancelled run, a skipped name, a
+thin description) is put back as Stage 1 wrote it (`titled_names.revert`), never sent to the bare name's person. Measured on
+the plan: `titled_names_battery.py` (titled 79/80, real two-word names damaged 0/80), `both_named_stories.py --title-read`.
+
 **One conversation that names both people ("X from work met my cousin X"; 2026-11-24, `same_name_people`, `entity_resolver`,
 Stage 1's name rule).** The commonest way a person tells two namesakes apart is also the one the step above handled worst: it
 worked on one mention per bare first name per conversation, and Stage 1 writes the two with what tells them apart in the

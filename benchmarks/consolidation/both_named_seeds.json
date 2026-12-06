@@ -298,5 +298,104 @@
     ]
    }
   ]
+ },
+ "es-tia-colega": {
+  "A": [
+   {
+    "d": "2026-09-12",
+    "t": "Rosa is Mira's retired aunt who grows orange trees on a small farm near Valencia and sends a crate of oranges every winter.",
+    "f": [
+     "Rosa is Mira's aunt",
+     "Rosa lives near Valencia"
+    ]
+   },
+   {
+    "d": "2026-10-07",
+    "t": "Mira's aunt Rosa called from her farm in Valencia to say the first oranges of the season are ripe and she is packing a crate.",
+    "f": [
+     "Rosa has an orange farm"
+    ]
+   },
+   {
+    "d": "2026-11-14",
+    "t": "Rosa, Mira's aunt, is recovering from a cold in Valencia and cancelled her usual trip to the coast.",
+    "f": [
+     "Rosa had a cold"
+    ]
+   }
+  ],
+  "B": [
+   {
+    "d": "2026-09-26",
+    "t": "Rosa is a graphic designer on Mira's design team at the office who owns the trade-fair booth artwork.",
+    "f": [
+     "Rosa is a designer",
+     "Rosa owns the booth artwork"
+    ]
+   },
+   {
+    "d": "2026-10-21",
+    "t": "Rosa from the design team sent the layout of the exhibition stand and wants comments before the printer deadline on Friday.",
+    "f": [
+     "Rosa sent the stand layout"
+    ]
+   },
+   {
+    "d": "2026-11-18",
+    "t": "Rosa in design is on a three-week project sprint and asked Mira to cover the Monday status meeting.",
+    "f": [
+     "Rosa is on a project sprint"
+    ]
+   }
+  ]
+ },
+ "en-my-aunt": {
+  "A": [
+   {
+    "d": "2026-09-10",
+    "t": "Hana is Mira's aunt, a seventy-three-year-old who keeps goats near Salzburg and sells goat cheese at the weekly market.",
+    "f": [
+     "Hana is Mira's aunt",
+     "Hana keeps goats"
+    ]
+   },
+   {
+    "d": "2026-10-09",
+    "t": "Mira's aunt Hana called from Salzburg: one of her goats had twins and she is naming them after mountains.",
+    "f": [
+     "Hana's goat had twins"
+    ]
+   },
+   {
+    "d": "2026-11-15",
+    "t": "Hana, Mira's aunt, is shutting the goat barn for the winter and asked Mira to visit before the first snow.",
+    "f": [
+     "Hana closes the barn for winter"
+    ]
+   }
+  ],
+  "B": [
+   {
+    "d": "2026-09-24",
+    "t": "Hana is a research technician at the lab who runs the microscope facility and books the instrument slots.",
+    "f": [
+     "Hana runs the microscope facility"
+    ]
+   },
+   {
+    "d": "2026-10-22",
+    "t": "Hana from the lab trained Mira on the new microscope and sent the booking rules for the facility.",
+    "f": [
+     "Hana trained Mira on the microscope"
+    ]
+   },
+   {
+    "d": "2026-11-19",
+    "t": "Hana at the lab is out for a week, so the microscope facility bookings go through her colleague meanwhile.",
+    "f": [
+     "Hana is out for a week"
+    ]
+   }
+  ]
  }
 }

@@ -8,6 +8,8 @@ batch: a later bare-name conversation of each of the two. The states: **empty** 
 a held line in doubt against it). Each is scored the way `same_name_stories` scores: **blend** (one person holds the facts of
 both), **cut** (one person's facts end on two people), **questions**, and **ok** (two people, no blend, no cut).
 ``--legacy`` plays the code before: a name with a qualifier is no mention of the bare name, a person of its own.
+``--title-read`` first runs Stage 2's word-in-front read (`titled_names`, G148 2026-12-06) on what Stage 1 wrote, so
+"Aunt Sara" the model calls a relation in front of the name is played as "Sara (Aunt)".
 
     api/.venv/bin/python -m benchmarks.consolidation.both_named_stories --raw OUT/raw.jsonl [--legacy]
 
@@ -72,7 +74,23 @@ def seed_conv(case_id: str, who: str, k: int, seeds: dict, n: int) -> sns.Conv:
     return sns.Conv(f"ep_seed_{n}_{who}{k}", who, sns.text_of(c))
 
 
-async def play(case: dict, extraction: dict, state: str, seeds: dict, judge, strong, legacy: bool, n: int) -> dict | None:
+async def titled(case: dict, extraction: dict, judge, strong) -> dict:
+    """Stage 2's word-in-front read (`titled_names`, G148 2026-12-06) on a copy of what Stage 1 wrote, the case's own
+    turns of the person (every other turn, from the first) as what it reads."""
+    import copy
+
+    from api.services import titled_names
+
+    extraction = copy.deepcopy(extraction)
+    mine = [t for i, t in enumerate(case["turns"]) if i % 2 == 0]
+    await titled_names.apply([extraction], set(), lambda _ep: mine, judge, strong)
+    return extraction
+
+
+async def play(case: dict, extraction: dict, state: str, seeds: dict, judge, strong, legacy: bool, n: int,
+               title_read: bool = False) -> dict | None:
+    if title_read:
+        extraction = await titled(case, extraction, judge, strong)
     batch = batch_from(case, extraction, n)
     if batch is None:
         return None
@@ -100,7 +118,8 @@ async def play(case: dict, extraction: dict, state: str, seeds: dict, judge, str
     return out
 
 
-async def run(raw: list[dict], cases: dict, seeds: dict, judge_ask, review_ask, legacy: bool, only: set[str], states, concurrency: int = 24) -> list[dict]:
+async def run(raw: list[dict], cases: dict, seeds: dict, judge_ask, review_ask, legacy: bool, only: set[str], states, concurrency: int = 24,
+              title_read: bool = False) -> list[dict]:
     gate = asyncio.Semaphore(concurrency)
 
     def gated(ask):
@@ -116,7 +135,7 @@ async def run(raw: list[dict], cases: dict, seeds: dict, judge_ask, review_ask, 
         if r["case"] not in only or case["kind"] != "two" or r.get("extraction") is None or r["case"] not in seeds:
             continue
         for state in states:
-            jobs.append(play(case, r["extraction"], state, seeds, judge, strong, legacy, n))
+            jobs.append(play(case, r["extraction"], state, seeds, judge, strong, legacy, n, title_read))
             meta.append((r["case"], state))
     done = await asyncio.gather(*jobs)
     return [{"case": c, "state": s, **d} for (c, s), d in zip(meta, done) if d is not None]
@@ -161,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=0, help="at most this many Stage 1 answers per case")
     p.add_argument("--key-file", type=Path, default=Path("~/.cicada/secrets.env"))
     p.add_argument("--json", type=Path)
+    p.add_argument("--title-read", action="store_true", help="Stage 2's word-in-front read first (`titled_names`, G148)")
     from benchmarks.consolidation import engines
 
     engines.add_argument(p)
@@ -188,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         judge = battery.product_ask(a.judge, a.main, home, bank, a.engine)
         review = battery.product_ask(a.main, a.main, home, bank, a.engine)
         rows = asyncio.run(run(raw, cases, seeds, judge, review, a.legacy, only, a.states.split(","),
-                               **({"concurrency": 2} if a.engine == "plan" else {})))
+                               **({"concurrency": 2} if a.engine == "plan" else {}), title_read=a.title_read))
         print(report(rows, battery.spend(home)))
         if a.engine == "plan":
             print(counted.report())
