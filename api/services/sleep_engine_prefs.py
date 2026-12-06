@@ -67,6 +67,23 @@ def selected_card(mode: str, model: str | None) -> str:
     return "openrouter" if mode == "byok" and (model or "").startswith("openrouter/") else mode
 
 
+def phone_choice_refusal(body: SleepEngineChoice, current: SleepEngineResponse) -> str | None:
+    """Phone parity slice 5 (owner 2026-12-06, DECISION 2): a paired phone may pick Auto or an engine that is already
+    connected, and a model of it — never add a key or a plan, never turn on extra usage (it spends). The sentence when
+    this choice is refused, else None. ``current`` is the answer a GET would give now."""
+    if body.allow_overage:
+        return "Extra usage is turned on at your Cicada, not from a phone."
+    card = selected_card(body.mode, body.model)
+    if card == "auto":
+        return None
+    row = next((c for c in current.candidates if c.id == card), None)
+    if row is None or not (row.available and row.connected):
+        return "That engine isn't connected. Connect it at your Cicada first."
+    if card == "byok" and not any(secrets.has_secret(p.env) for p in byok.PICKER):
+        return "That engine isn't connected. Connect it at your Cicada first."
+    return None
+
+
 def env_pin_sentence(mode: str) -> str:
     """What the app and a 409 say when ``CICADA_LLM_MODE`` pins the engine."""
     return (f"CICADA_LLM_MODE={mode} in Cicada's environment (api/.env) sets the engine, so a choice here "

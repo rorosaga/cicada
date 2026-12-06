@@ -1211,6 +1211,19 @@ async def capture_offered(req: OfferedEpisodeRequest, settings: Settings = Depen
     return result
 
 
+@router.get("/capture/privacy")
+async def capture_privacy():
+    """Settings › Privacy & data for a paired phone (phone parity slice 5, ruling 95: reads): the three outbound gates
+    (reaching connectors, feeds and logos) and whether the usage ledger is on, each from the function that enforces it
+    (``env_overrides.gates``, ``telemetry.enabled``). Booleans only: not ``/status``, which also counts the inbox and
+    names the connections, and never a path, a key or an environment name."""
+    from api.services import env_overrides, telemetry
+
+    gates = env_overrides.gates()
+    return {"connectorFetch": gates["connector_fetch"], "feedFetch": gates["feed_fetch"],
+            "logoFetch": gates["logo_fetch"], "telemetry": telemetry.enabled()}
+
+
 @router.get("/capture/sleep")
 async def capture_sleep(settings: Settings = Depends(get_settings)):
     """Sleep's state for a paired phone's room and Queue (phone parity, 6 Dec; ruling 95: reads): whether it runs, its

@@ -270,8 +270,10 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
   `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
-  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options` and `GET /capture/sleep` (`auth.CAPTURE_ROUTES`,
-  exact paths), plus
+  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options`, `GET /capture/sleep` and `GET /capture/privacy` (`auth.CAPTURE_ROUTES`,
+  exact paths) — and, since phone parity slice 5 (ruling 102, owner 2026-12-06, the phone may write a listed set), the
+  Mac's own `GET`/`PUT /settings/owner`, `/sleep/schedule`, `/sleep/run-options` and `/sleep/engine` and `GET /providers`
+  (see **Settings from a phone** below) — plus
   `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
@@ -362,6 +364,16 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   number in `count`, never an id, a title, a link or a time; the asking device's own link is the one URL it sees.
   Frontmatter only (the bank index), never a body; the master token has no device and gets 400. Hyrum, mode A: stable —
   the five keys, the three `sources` keys, the `mine` keys; not stable — the order inside a tie.
+- **Settings from a phone** (2026-12-06, phone parity slice 5, ruling 102; `test_capture_settings.py`). Ten exact pairs
+  join `auth.CAPTURE_ROUTES`: `GET`/`PUT /settings/owner` (name, handle, email; the commit's body says `via: phone
+  <device id>`), `GET`/`PUT /sleep/schedule`, `GET`/`PUT /sleep/run-options`, `GET`/`PUT /sleep/engine`, `GET /providers`
+  and `GET /capture/privacy` (`{connectorFetch, feedFetch, logoFetch, telemetry}`, booleans from the functions that
+  enforce them; not `/status`, which also counts the inbox). The Mac's handlers answer, unchanged for the master token and a
+  full device. A phone's `PUT /sleep/engine` is held by `sleep_engine_prefs.phone_choice_refusal`: Auto, or a card that is
+  available and connected (the API-key card needs a key on the Mac); never `allowOverage: true`; anything else is 403
+  with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
+  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
+  /sleep/engine/models/refresh`, `/status`.
 - **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
   state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
   [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky}`. `stage` is the
