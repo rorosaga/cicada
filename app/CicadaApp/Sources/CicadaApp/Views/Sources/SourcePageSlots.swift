@@ -689,7 +689,9 @@ struct ConnectorSlot: View {
 // MARK: - An AI chat app's window (ruling 96, G255)
 
 /// An AI chat app whose window Cicada may read: Connect asks for Accessibility when it is missing, then turns the
-/// reader on; on, the footer's Disconnect turns it off. The backend holds the switch (`/sources/chat-window`).
+/// reader on; on, the footer's Disconnect turns it off. The backend holds the switch (`/sources/chat-window`). A chat
+/// site also needs the browser's Automation grant, asked on the same click: it is how the reader learns that the front
+/// window is not a private one, and without it nothing is read.
 struct ChatWindowSlot: View {
     let slot: SourceSlot
     let app: ChatWindowApp
@@ -697,6 +699,7 @@ struct ChatWindowSlot: View {
     @Environment(Store.self) private var store
     @State private var busy = false
     @State private var note: String?
+    @State private var browserAllowed = true
 
     private var on: Bool { ChatWindowSwitchState.shared.isOn(app) }
 
@@ -712,6 +715,13 @@ struct ChatWindowSlot: View {
             } else if !AXIsProcessTrusted() {
                 SourceConnectArea(primary: SourcePrimaryAction(title: Copy.ChatWindow.allow) { ask(thenTurnOn: false) },
                                   line: Copy.ChatWindow.needsAccessibility, lineIsAttention: true)
+            } else if app.isSite && !browserAllowed {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.ChatWindow.allow, isDisabled: busy) {
+                    allowBrowser(thenTurnOn: false) },
+                                  line: Copy.ChatWindow.needsAutomation(browserName), lineIsAttention: true)
+                    .task { await checkBrowser() }
+            } else if app.isSite {
+                EmptyView().task { await checkBrowser() }
             }
         case .footer:
             if on, !notInstalled {
@@ -721,14 +731,41 @@ struct ChatWindowSlot: View {
     }
 
     private func connect() {
-        if AXIsProcessTrusted() { set(true) } else { ask(thenTurnOn: true) }
+        if AXIsProcessTrusted() { allowBrowser(thenTurnOn: true) } else { ask(thenTurnOn: true) }
     }
 
     /// The one way Cicada asks for Accessibility: the drag helper over System Settings, never a prompting API.
     private func ask(thenTurnOn: Bool) {
         PermissionDragHelper.present(kind: .accessibility, place: .sources, openAtOnce: true) {
-            if thenTurnOn { set(true) } else { ChatWindowSwitchState.shared.changed?() }
+            if thenTurnOn { allowBrowser(thenTurnOn: true) } else { ChatWindowSwitchState.shared.changed?() }
         }
+    }
+
+    private var browserName: String {
+        BrowserInventory.catalog.first { $0.bundleId == app.bundleId }?.name ?? "the browser"
+    }
+
+    /// A site: macOS's Automation prompt for the browser, on this click only (an app needs none).
+    private func allowBrowser(thenTurnOn: Bool) {
+        guard app.isSite else { if thenTurnOn { set(true) }; return }
+        let bundleId = app.bundleId
+        Task {
+            busy = true
+            let allowed = await Task.detached(priority: .userInitiated) { LiveTraceBrowserTabs.ask(bundleId: bundleId) }.value
+            busy = false
+            browserAllowed = allowed
+            if allowed {
+                note = nil
+                if thenTurnOn { set(true) } else { ChatWindowSwitchState.shared.changed?() }
+            } else {
+                note = Copy.ChatWindow.needsAutomation(browserName)
+            }
+        }
+    }
+
+    private func checkBrowser() async {
+        let bundleId = app.bundleId
+        browserAllowed = await Task.detached(priority: .utility) { ChromeFrontTab.granted(bundleId: bundleId) }.value
     }
 
     private func set(_ value: Bool) {

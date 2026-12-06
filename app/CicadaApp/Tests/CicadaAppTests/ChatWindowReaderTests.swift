@@ -13,7 +13,9 @@ final class ChatWindowReaderTests: XCTestCase {
         try JSONDecoder().decode(ChatNode.self, from: Data(contentsOf: Self.fixtures.appendingPathComponent("\(name).json")))
     }
 
-    func read(_ name: String) throws -> ChatTranscriptRead { ChatTranscriptParser.parse(window: try tree(name)) }
+    func read(_ name: String, layout: ChatLayout = .claude) throws -> ChatTranscriptRead {
+        ChatTranscriptParser.parse(window: try tree(name), layout: layout)
+    }
 
     // MARK: the parser
 
@@ -202,6 +204,120 @@ final class ChatWindowReaderTests: XCTestCase {
     }
 }
 
+/// G255 (2026-12-06): claude.ai and chatgpt.com in Chrome. The ChatGPT fixtures keep the structure measured on the
+/// site's page tree (roles, the classes the rule reads, nesting) with every word replaced by synthetic text.
+final class ChatWindowSiteTests: XCTestCase {
+    func tree(_ name: String) throws -> ChatNode {
+        try JSONDecoder().decode(ChatNode.self, from: Data(contentsOf: ChatWindowReaderTests.fixtures
+            .appendingPathComponent("\(name).json")))
+    }
+
+    /// The numbers of the synthetic words a text holds.
+    func words(_ text: String) -> Set<Int> {
+        let pattern = try! NSRegularExpression(pattern: #"Synthetic words (\d+)"#)
+        return Set(pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .map { Int(text[Range($0.range(at: 1), in: text)!])! })
+    }
+
+    func testClaudeAiIsTheClaudeAppsPage() throws {
+        var window = try tree("plain")
+        func readdress(_ node: inout ChatNode) {
+            if node.role == "AXWebArea" { node.url = "https://claude.ai/chat/0123abcd-0000-4000-8000-00000000abcd" }
+            for i in node.kids.indices { readdress(&node.children![i]) }
+        }
+        readdress(&window)
+        let site = ChatTranscriptParser.parse(window: window, layout: ChatWindowApps.app(key: "claude-web")!.layout)
+        XCTAssertEqual(site.conversation, "0123abcd-0000-4000-8000-00000000abcd")
+        XCTAssertEqual(site.turns, ChatTranscriptParser.parse(window: try tree("plain")).turns)
+    }
+
+    func testChatGPTTurnsComeApartByStructureAndTheComposerIsNoTurn() throws {
+        let read = ChatTranscriptParser.parse(window: try tree("chatgpt-turns"), layout: .chatgpt)
+        XCTAssertEqual(read.conversation, "6a0f0000-0000-4000-8000-000000000002")
+        XCTAssertFalse(read.newChat)
+        XCTAssertEqual(read.turns.map(\.speaker), [.user, .assistant, .user, .assistant, .user, .assistant, .user,
+                                                   .assistant, .user, .assistant])
+        XCTAssertEqual(read.turns.filter { $0.speaker == .user }.map(\.text),
+                       ["Synthetic words 7", "Synthetic words 46", "Synthetic words 52", "Synthetic words 59",
+                        "Synthetic words 70"])
+        XCTAssertTrue(read.turns.allSatisfy(\.finished))
+        // A turn's hidden heading is never words, and no reply holds the person's own.
+        let replies = words(read.turns.filter { $0.speaker == .assistant }.map(\.text).joined(separator: "\n"))
+        XCTAssertTrue(replies.isDisjoint(with: [6, 7, 8, 45, 46, 47, 51, 52, 53, 58, 59, 60, 69, 70, 71, 79]), "\(replies.sorted())")
+    }
+
+    func testAChatGPTReplyKeepsItsListsAndRowsAndTheWordsBeforeTheThreadAreLeftOut() throws {
+        let read = ChatTranscriptParser.parse(window: try tree("chatgpt-lists"), layout: .chatgpt)
+        // The first reply is a generated picture with no words: no reply turn, and the person's next turn follows.
+        XCTAssertEqual(read.turns.map(\.speaker), [.user, .user, .assistant])
+        XCTAssertEqual(read.turns.map(\.text).prefix(2), ["Synthetic words 6", "Synthetic words 10"])
+        let reply = read.turns[2].text
+        XCTAssertTrue(reply.contains("- Synthetic words 17 Synthetic words 18Synthetic words 19"), reply)
+        XCTAssertTrue(reply.contains("1. "), reply)
+        let all = words(read.turns.map(\.text).joined(separator: "\n"))
+        XCTAssertTrue(all.isDisjoint(with: [1, 2, 3, 4, 5, 7, 9, 11, 121]), "the page's header, the date and the headings: \(all.sorted())")
+    }
+
+    func testAChatGPTReplyStillComingIsNotFinished() throws {
+        var window = try tree("chatgpt-turns")
+        // Drop what follows the last reply's words (its action buttons): what the page shows while the reply streams.
+        func words(_ node: ChatNode) -> Bool {
+            (node.role == "AXStaticText" && !(node.value ?? "").isEmpty) || node.kids.contains(where: words)
+        }
+        func strip(_ node: inout ChatNode) -> Bool {
+            for i in node.kids.indices.reversed() where strip(&node.children![i]) { return true }
+            guard node.kids.filter(ChatTranscriptParser.isTurnHeading).count >= 2 else { return false }
+            while let tail = node.children?.last, !words(tail) { node.children!.removeLast() }
+            return true
+        }
+        _ = strip(&window)
+        let read = ChatTranscriptParser.parse(window: window, layout: .chatgpt)
+        XCTAssertEqual(read.turns.last?.speaker, .assistant)
+        XCTAssertFalse(read.turns.last!.finished)
+        XCTAssertTrue(read.turns.dropLast().allSatisfy(\.finished))
+    }
+
+    func testANewChatGPTChatAndATemporaryOneAreNotConversations() throws {
+        let new = ChatTranscriptParser.parse(window: try tree("chatgpt-new"), layout: .chatgpt)
+        XCTAssertNil(new.conversation)
+        XCTAssertTrue(new.newChat)
+        XCTAssertTrue(new.turns.isEmpty)
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://chatgpt.com/?temporary-chat=true").2)
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://chatgpt.com/c/6a0f0000-0000-4000-8000-000000000001?temporary-chat=true").2)
+        XCTAssertEqual(ChatTranscriptParser.conversation("https://chatgpt.com/c/6a0f0000-0000-4000-8000-000000000001").0,
+                       "6a0f0000-0000-4000-8000-000000000001")
+        XCTAssertEqual(ChatTranscriptParser.conversation("https://chatgpt.com/g/g-p-synthetic01/c/6a0f0000-0000-4000-8000-000000000003").0,
+                       "6a0f0000-0000-4000-8000-000000000003")
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://chatgpt.com/g/g-synthetic01").1)
+        XCTAssertNil(ChatTranscriptParser.conversation("https://chatgpt.com/library").0)
+        XCTAssertFalse(ChatTranscriptParser.conversation("https://chatgpt.com/library").1)
+    }
+
+    func testABrowserWindowIsReadOnlyWhenTheBrowserSaysItIsNormalAndShowsThatPage() {
+        XCTAssertEqual(ChatTreeReader.parseFront("normal\nhttps://chatgpt.com/c/abc\n"),
+                       .init(isPrivate: false, url: "https://chatgpt.com/c/abc"))
+        XCTAssertEqual(ChatTreeReader.parseFront("incognito\nhttps://chatgpt.com/c/abc")?.isPrivate, true)
+        XCTAssertEqual(ChatTreeReader.parseFront("guest\nhttps://chatgpt.com/c/abc")?.isPrivate, true)
+        XCTAssertNil(ChatTreeReader.parseFront(""))
+        XCTAssertNil(ChatTreeReader.parseFront("normal"))
+        XCTAssertTrue(ChatWindowWatcher.samePage("https://chatgpt.com/c/abc#x", "https://chatgpt.com/c/abc"))
+        XCTAssertFalse(ChatWindowWatcher.samePage("https://chatgpt.com/c/abc", "https://chatgpt.com/c/def"))
+        XCTAssertFalse(ChatWindowWatcher.samePage("https://claude.ai/c/abc", "https://chatgpt.com/c/abc"))
+    }
+
+    func testASiteIsFoundByItsExactHostInItsBrowserOnly() {
+        let chrome = ChatWindowApps.chrome
+        XCTAssertEqual(ChatWindowApps.site(host: "chatgpt.com", in: chrome)?.key, "chatgpt-web")
+        XCTAssertEqual(ChatWindowApps.site(host: "Claude.ai", in: chrome)?.key, "claude-web")
+        XCTAssertNil(ChatWindowApps.site(host: "chatgpt.com.example.org", in: chrome))
+        XCTAssertNil(ChatWindowApps.site(host: "evil-chatgpt.com", in: chrome))
+        XCTAssertNil(ChatWindowApps.site(host: "gemini.google.com", in: chrome), "Gemini waits for its measurement")
+        XCTAssertNil(ChatWindowApps.site(host: "chatgpt.com", in: "com.apple.Safari"))
+        XCTAssertNil(ChatWindowApps.app(bundleId: chrome), "a browser is never read whole")
+        XCTAssertNil(ChatWindowApps.app(bundleId: "com.openai.codex"), "the ChatGPT app's window is not readable")
+    }
+}
+
 /// Ruling 96: the reader reads only the apps and sites the ruling names. Every bundle id and host written in the
 /// reader's folder is one of them, and only the reader's own files reach another app's tree for chat text.
 final class ChatWindowAllowlistLintTests: XCTestCase {
@@ -229,7 +345,10 @@ final class ChatWindowAllowlistLintTests: XCTestCase {
                 XCTAssertTrue(ChatWindowApps.allowedHosts.contains(h), "\(file.lastPathComponent): \(h)")
             }
         }
-        for app in ChatWindowApps.reading { XCTAssertTrue(ChatWindowApps.allowedBundleIds.contains(app.bundleId)) }
+        for app in ChatWindowApps.reading {
+            XCTAssertTrue(ChatWindowApps.allowedBundleIds.contains(app.bundleId))
+            if let host = app.host { XCTAssertTrue(ChatWindowApps.allowedHosts.contains(host)) }
+        }
     }
 
     func testOnlyTheWatcherReadsAWindowAndTheReaderRefusesAnyOtherApp() throws {
@@ -244,5 +363,6 @@ final class ChatWindowAllowlistLintTests: XCTestCase {
         XCTAssertTrue(reader.contains("guard ChatWindowApps.app(bundleId: app.bundleIdentifier) != nil"))
         XCTAssertNil(ChatWindowApps.app(bundleId: "com.apple.Notes"))
         XCTAssertNil(ChatWindowApps.app(bundleId: "com.google.Chrome"))
+        XCTAssertTrue(reader.contains("guard ChatWindowApps.targets(bundleId: app.bundleIdentifier).contains(where: \\.isSite)"))
     }
 }

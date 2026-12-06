@@ -2,7 +2,8 @@ import Foundation
 
 // Ruling 96: what a chat app's window shows, as plain values, and the pure rule that turns it into turns. No word of
 // the app's interface is matched, in any language: a turn is told by the page's structure alone (measured on the
-// Claude app 2026-12-03, read-only, counts and shapes only; `app.md`, "Chat text from the window").
+// Claude app 2026-12-03 and on claude.ai and chatgpt.com 2026-12-06, read-only, counts and shapes only; `app.md`, "Chat
+// text from the window").
 
 /// One node of a window's Accessibility tree, as the reader keeps it: its role, the page's own class names that mean
 /// something to the rule (`ChatTranscriptParser.keptClass`), its text when it is text, its address when it is the page,
@@ -47,20 +48,34 @@ enum ChatTranscriptParser {
     static let statusClass = "group/status"
     static let promptTextClasses = ["whitespace-pre-wrap", "text-prose"]
     static let hiddenClass = "sr-only"
+    /// chatgpt.com: the thread (the composer sits inside it too) and the person's bubble. Each turn opens with a
+    /// heading only a screen reader shows (`hiddenClass`), whatever words it says.
+    static let threadClass = "thread-scroll-container"
+    static let userBubbleClass = "bg-user-message"
     static func keptClass(_ name: String) -> Bool {
         name == rowClass || name == bubbleClass || name.hasPrefix(statusClass) || promptTextClasses.contains(name)
-            || name == hiddenClass
+            || name == hiddenClass || name == threadClass || name == userBubbleClass
     }
+
+    /// Roles a person types into: the composer, never a turn.
+    static let editableRoles: Set<String> = ["AXTextArea", "AXTextField", "AXComboBox"]
 
     /// Roles that are the page's controls, never the conversation's words.
     static let controlRoles: Set<String> = ["AXButton", "AXToolbar", "AXCheckBox", "AXPopUpButton", "AXMenuButton",
                                             "AXMenu", "AXMenuItem", "AXRadioButton", "AXTextField", "AXTextArea",
                                             "AXComboBox", "AXSlider", "AXImage"]
 
-    static func parse(window: ChatNode) -> ChatTranscriptRead {
+    static func parse(window: ChatNode, layout: ChatLayout = .claude) -> ChatTranscriptRead {
         let address = webArea(window)?.url
         let (conversation, newChat, privateChat) = Self.conversation(address)
         guard !privateChat else { return ChatTranscriptRead(conversation: nil, newChat: false, privateChat: true, turns: []) }
+        let turns = layout == .chatgpt ? chatgptTurns(window) : claudeTurns(window)
+        return ChatTranscriptRead(conversation: conversation, newChat: newChat && turns.isEmpty, privateChat: false,
+                                  turns: turns)
+    }
+
+    /// The Claude app and claude.ai: every turn is a message row; the person's holds a bubble.
+    static func claudeTurns(_ window: ChatNode) -> [ChatTurnRead] {
         var rows: [ChatNode] = []
         collectRows(window, into: &rows)
         var turns: [ChatTurnRead] = []
@@ -87,21 +102,83 @@ enum ChatTranscriptParser {
             }
         }
         closeReply(finished: false)
-        return ChatTranscriptRead(conversation: conversation, newChat: newChat && turns.isEmpty, privateChat: false,
-                                  turns: turns)
+        return turns
+    }
+
+    /// chatgpt.com (measured 2026-12-06): inside the thread, each turn opens with a hidden heading and runs to the next
+    /// one; the person's turn holds their bubble, any other is a reply. The composer opens with such a heading too and
+    /// holds the box the person types in, so a stretch holding an editable box is never a turn. A reply is finished
+    /// once a later turn of the person's follows or its action buttons come after its words; otherwise the ledger's
+    /// quiet wait decides. The thread is virtualised: a turn scrolled far away leaves the tree, as in the Claude app.
+    static func chatgptTurns(_ window: ChatNode) -> [ChatTurnRead] {
+        guard let thread = window.has(threadClass) ? window : firstDescendant(window, where: { $0.has(threadClass) })
+        else { return [] }
+        var stretches: [[ChatNode]] = []
+        collectStretches(thread, into: &stretches)
+        var turns: [ChatTurnRead] = []
+        for stretch in stretches where !stretch.contains(where: { containsAny($0, roles: editableRoles) }) {
+            if let bubble = stretch.lazy.compactMap({ $0.has(userBubbleClass) ? $0
+                : firstDescendant($0, where: { $0.has(userBubbleClass) }) }).first {
+                let text = promptText(bubble)
+                if !text.isEmpty { turns.append(ChatTurnRead(speaker: .user, text: text, finished: true)) }
+                continue
+            }
+            let parts = stretch.map { blocks($0).joined(separator: "\n\n") }
+            let text = parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            guard !text.isEmpty else { continue }
+            let lastWords = parts.lastIndex { !$0.isEmpty } ?? 0
+            let actions = stretch[(lastWords + 1)...].contains { contains($0, role: "AXButton") }
+            turns.append(ChatTurnRead(speaker: .assistant, text: text, finished: actions))
+        }
+        // A reply a later turn of the person's follows is finished, whatever it shows.
+        for i in turns.indices where turns[i].speaker == .assistant
+            && turns[(i + 1)...].contains(where: { $0.speaker == .user }) {
+            turns[i].finished = true
+        }
+        return turns
+    }
+
+    static func isTurnHeading(_ node: ChatNode) -> Bool { node.role == "AXHeading" && node.has(hiddenClass) }
+
+    static func holdsTurnHeading(_ node: ChatNode) -> Bool {
+        isTurnHeading(node) || node.kids.contains(where: holdsTurnHeading)
+    }
+
+    /// The thread cut at each turn heading, in reading order: what comes before the first heading is not a turn.
+    static func collectStretches(_ node: ChatNode, into stretches: inout [[ChatNode]]) {
+        for kid in node.kids {
+            if isTurnHeading(kid) {
+                stretches.append([])
+            } else if holdsTurnHeading(kid) {
+                collectStretches(kid, into: &stretches)
+            } else if !stretches.isEmpty {
+                stretches[stretches.count - 1].append(kid)
+            }
+        }
+    }
+
+    static func containsAny(_ node: ChatNode, roles: Set<String>) -> Bool {
+        roles.contains(node.role) || node.kids.contains { containsAny($0, roles: roles) }
     }
 
     // MARK: the address
 
     /// The conversation an address names, whether it is a new chat, and whether it is a private one. Claude's app
-    /// shows `claude.ai/epitaxy/<session>` (and the web `claude.ai/chat/<id>`); a new chat names no id. An address
-    /// that says incognito anywhere is private.
+    /// shows `claude.ai/epitaxy/<session>` (and the web `claude.ai/chat/<id>`); ChatGPT shows `chatgpt.com/c/<id>`,
+    /// also under a GPT or a project (`/g/<gpt>/c/<id>`); a new chat names no id. An address that says incognito or a
+    /// temporary chat anywhere is private.
     static func conversation(_ address: String?) -> (String?, Bool, Bool) {
         guard let address, let url = URL(string: address) else { return (nil, false, false) }
         let lowered = address.lowercased()
-        if lowered.contains("incognito") { return (nil, false, true) }
+        if lowered.contains("incognito") || lowered.contains("temporary-chat") { return (nil, false, true) }
         let parts = url.path.split(separator: "/").map(String.init)
         guard let kind = parts.first else { return (nil, true, false) }
+        if url.host?.lowercased() == "chatgpt.com" {
+            if let c = parts.firstIndex(of: "c"), parts.indices.contains(c + 1), isId(parts[c + 1]) {
+                return (parts[c + 1], false, false)
+            }
+            return (nil, kind == "g" && parts.count == 2, false)
+        }
         if ["epitaxy", "chat"].contains(kind), parts.count >= 2, isId(parts[1]) { return (parts[1], false, false) }
         if ["new", "epitaxy", "chat"].contains(kind) { return (nil, true, false) }
         return (nil, false, false)
@@ -217,6 +294,16 @@ enum ChatTranscriptParser {
             return items.isEmpty ? [] : [items.joined(separator: "\n")]
         }
         if node.role == "AXListMarker" { return [] }
+        // A table row is one line, its cells apart.
+        if node.role == "AXRow" {
+            let cells = node.kids.map { clean(blocks($0, depth: depth).joined(separator: " ")) }.filter { !$0.isEmpty }
+            return cells.isEmpty ? [] : [cells.joined(separator: " | ")]
+        }
+        if node.role == "AXTable" {
+            // A table's columns hold its cells a second time: only the rows are read.
+            let rows = node.kids.filter { $0.role != "AXColumn" }.flatMap { blocks($0, depth: depth) }
+            return rows.isEmpty ? [] : [rows.joined(separator: "\n")]
+        }
         if node.role == "AXStaticText" { return [clean(node.value ?? "")].filter { !$0.isEmpty } }
         if node.kids.allSatisfy(isInline) {
             let line = clean(inlineText(node))

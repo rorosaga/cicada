@@ -8,5 +8,7 @@ extension Copy {
     public enum ChatWindow {
         public static let needsAccessibility = "Needs Accessibility"
         public static let allow = "Allow"
+        /// A chat site: the browser's Automation grant, which tells the reader a window is not private.
+        public static func needsAutomation(_ browser: String) -> String { "Needs Automation for \(browser)" }
     }
 }

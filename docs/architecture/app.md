@@ -1890,6 +1890,29 @@ minimised or hidden window's tree is frozen until it shows again (proved on a sc
 updates live. Change notifications are sparse (no value-changed events while a reply streams), so a read is triggered
 by the ones that come and by a slow poll while a chat window is visible. A full read costs the chat app under 40 ms.
 
+*The other targets (measured 2026-12-06, read-only, counts and structure only).*
+- **claude.ai** draws the Claude app's own page: the same message rows and bubble classes, so the same rule reads it;
+  the address names the conversation (`claude.ai/chat/<id>`).
+- **chatgpt.com** (`ChatLayout.chatgpt`): inside the thread container, each turn opens with a heading only a screen
+  reader shows; the person's turn holds a bubble with the user-message background class and their words in a
+  pre-wrapped block; a reply is everything up to the next heading, its action buttons after its words once finished.
+  The composer sits in the same container behind its own hidden heading, so a stretch holding an editable box is never
+  a turn. Turns are virtualised, as in the Claude app. The address names the conversation (`/c/<id>`, also under a GPT
+  or project, `/g/<gpt>/c/<id>`); `temporary-chat` anywhere in it is private. About 600 nodes for a five-exchange thread.
+- **The ChatGPT app** (`com.openai.codex`, a Chromium shell) is **not readable**: launched, shown and in front, its
+  window's tree stops at an empty content view (11 nodes, no text), and it refuses both `AXManualAccessibility` and
+  `AXEnhancedUserInterface`. It stays allowed and unread; a ChatGPT chat is read on chatgpt.com.
+- **gemini.google.com** is **unproven**: its turns are drawn with `content-visibility: auto`, and a turn that is not
+  on screen is left out of the page's tree entirely (a background tab shows none of them). It joins once a Chrome window
+  that shows a conversation is measured.
+
+*Sites in a browser.* Read in Chrome only (the one browser measured). The Chrome process is never read whole: only its
+front (main) window, only when Chrome itself answers, by Apple Events, that the window's mode is `normal` (any other
+mode, a refusal, a timeout or no Automation grant reads nothing), only when the active tab's exact host is a site whose
+switch is on, and only when the window's web area shows that same page. The Automation grant is asked once, on the
+person's Connect click; without it the row says it needs it. Chrome announces every page's changes, so it is watched for
+a tab or window switch only and read on the slow tick (5 s with Chrome in front, 20 s behind).
+
 *Where the words go.* The app posts each turn to `/capture/turn` (`turn_capture`, harness `claude-desktop`): one episode
 per conversation, cleaned and scrubbed like a transcript, keyed turn ids so a re-render, scroll or reopen adds nothing
 and a regenerated reply replaces the one it regenerates. The person's bubble is their own words (`capture: window`;
