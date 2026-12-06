@@ -10,7 +10,7 @@ import json
 import pytest
 from fastapi import HTTPException
 
-from _intake_fixtures import (CHATGPT_EXTRA_FILES, chatgpt_split_export, BOOKMARKS_HTML, CHAT_HTML, _zip, chatgpt_zip, claude_conversations,
+from _intake_fixtures import (claude_frames, CHATGPT_EXTRA_FILES, chatgpt_split_export, BOOKMARKS_HTML, CHAT_HTML, _zip, chatgpt_zip, claude_conversations,
                               claude_project_files, claude_split_export, claude_zip, gemini_activity_html, gemini_takeout_zip)
 from api import config
 from api.routers import conversations as conv
@@ -80,19 +80,93 @@ def test_the_split_export_imports_memories_and_names_what_it_skips():
     assert tool_file["original_date"] == "2026-03-02"
 
     frames = intake.parse_export(zips["frames-000.zip"], "frames-000.zip")
-    assert frames.episodes == [] and frames.warnings == []
-    assert [i["name"] for i in frames.ignored] == ["artifacts"] and "2 Claude artifacts" in frames.ignored[0]["reason"]
+    assert frames.counts == {"artifacts": 2} and frames.ignored == []
+    assert frames.warnings == ["1 Claude artifact had no words to read (a page of code only)."]
 
     account = intake.parse_export(zips["light_metadata-000.zip"], "light_metadata-000.zip")
     assert sorted(i["name"] for i in account.ignored) == ["login_history.json", "users.json"]
 
 
-def test_a_zip_with_nothing_but_artifacts_is_named_skipped_never_saved_links(tmp_path, monkeypatch):
+def test_a_zip_of_artifacts_with_no_words_is_named_skipped_never_saved_links(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(tmp_path))
     config.get_settings.cache_clear()
-    sniff = intake.sniff_bytes(claude_split_export()["frames-000.zip"], "frames-000.zip", config.get_settings(), None)
+    empty = _zip({"artifacts/a-3/artifact.json": json.dumps({"id": "a-3", "versions": []}),
+                  "artifacts/a-3/versions/x.html": "<html><a href='https://example.com'>x</a></html>"})
+    sniff = intake.sniff_bytes(empty, "frames-000.zip", config.get_settings(), None)
     assert not sniff.recognized and sniff.kind != "saved"
     assert [i.name for i in sniff.ignored] == ["artifacts"]
+
+
+# --- G190: Claude's artifacts are documents; ChatGPT's pictures are named --------
+
+
+def test_an_artifact_is_one_document_of_its_active_version_in_claudes_words():
+    parsed = intake.parse_export(_zip(claude_frames()), "frames-000.zip")
+    assert parsed.vendor == "claude" and parsed.origin == "claude-export" and parsed.members == ["artifacts"]
+    by_id = {e["source_id"]: e for e in parsed.episodes}
+    assert sorted(by_id) == ["claude-artifact:a-1", "claude-artifact:a-2"], "one source per artifact, a-3 has none"
+    page = by_id["claude-artifact:a-1"]
+    assert "Ship the sync on Friday." in page["body"] and "Monday" not in page["body"], "the ACTIVE version, not the last"
+    assert "token" not in page["body"] and "body{}" not in page["body"], "a page's visible text, never its code"
+    assert page["title"] == "alpha-project plan" and page["original_date"] == "2026-03-01"
+    assert page["extra"]["evidence_kind"] == "assistant", "Claude's words, never the person's"
+    assert page["extra"]["claude_artifact"] == {"id": "a-1", "version": "1781000000-aa11", "versions": 2}
+    notes = by_id["claude-artifact:a-2"]["body"]
+    assert "Use sqlite-vec for vectors." in notes and notes.count("sqlite-vec") == 1, "its own text file, once"
+    assert "How to write this type" not in notes and "runtime" not in notes, "the type's files are never its words"
+
+
+def test_a_long_artifact_splits_on_its_headings_under_one_source():
+    long = "\n\n".join(f"## Part {i}\n\n" + "word " * 8000 for i in range(3))
+    frames = claude_frames()
+    frames["artifacts/a-2/versions/1781000200-cc33/notes.md"] = long
+    parsed = intake.parse_export(_zip(frames), "frames-000.zip")
+    ids = sorted(e["source_id"] for e in parsed.episodes if e["source_id"].startswith("claude-artifact:a-2"))
+    assert len(ids) == 3 and all(i.startswith("claude-artifact:a-2#") for i in ids)
+
+
+def test_an_artifact_imports_once_and_a_new_active_version_is_a_revision(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    first = _post(client, "/intake/import", "frames-000.zip", _zip(claude_frames())).json()
+    assert (first["episodesStaged"], first["episodesUpdated"]) == (2, 0) and first["ignored"] == []
+    eps = _episodes(tmp_path)
+    page = next(p for p in eps.values() if p.frontmatter.get("source_id") == "claude-artifact:a-1")
+    assert page.frontmatter["origin"] == "claude-export" and page.frontmatter["evidence_kind"] == "assistant"
+    again = _post(client, "/intake/import", "frames-000.zip", _zip(claude_frames())).json()
+    assert (again["episodesStaged"], again["duplicatesSkipped"]) == (0, 2)
+    moved = _post(client, "/intake/import", "frames-000.zip",
+                  _zip(claude_frames(active_page="1781000100-bb22"))).json()
+    assert (moved["episodesStaged"], moved["episodesUpdated"]) == (0, 1), "the same episode, revised"
+    assert len(_episodes(tmp_path)) == 2
+    body = next(p for p in _episodes(tmp_path).values() if p.frontmatter.get("source_id") == "claude-artifact:a-1")
+    assert "Monday" in body.body
+    config.get_settings.cache_clear()
+
+
+def test_an_artifacts_words_are_scrubbed_like_every_import(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    frames = claude_frames()
+    secret = "sk-ant-api03-" + "Q" * 48
+    frames["artifacts/a-2/versions/1781000200-cc33/notes.md"] = f"## Setup\n\nThe key is {secret} for now.\n"
+    _post(client, "/intake/import", "frames-000.zip", _zip(frames))
+    assert not any(secret in p.read_text() for p in (tmp_path / "episodes").rglob("*.md"))
+    config.get_settings.cache_clear()
+
+
+def test_the_sniff_counts_artifacts(tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(tmp_path))
+    config.get_settings.cache_clear()
+    bank_registry.scaffold_bank(tmp_path, git_init=False)
+    sniff = intake.sniff_bytes(_zip(claude_frames()), "frames-000.zip", config.get_settings(), None)
+    assert sniff.recognized and sniff.vendor == "claude" and sniff.counts.artifacts == 2
+    assert sniff.delta.new == 2
+    config.get_settings.cache_clear()
+
+
+def test_chatgpt_pictures_are_named_once_never_read():
+    parsed = intake.parse_export(chatgpt_zip(), "export.zip")
+    pictures = [i for i in parsed.ignored if i["name"] == "pictures"]
+    assert len(pictures) == 1 and pictures[0]["reason"].startswith("1 picture from your chats")
 
 
 def test_a_chatgpt_zip_skips_its_known_extras_by_name_and_counts_the_rest():
@@ -100,7 +174,7 @@ def test_a_chatgpt_zip_skips_its_known_extras_by_name_and_counts_the_rest():
     assert parsed.members == ["conversations.json"]
     assert sorted(i["name"] for i in parsed.ignored) == [
         "chat.html", "message_feedback.json", "model_comparisons.json",
-        "shared_conversations.json", "user.json"]
+        "pictures", "shared_conversations.json", "user.json"]
     assert parsed.warnings == ["1 other file in the zip isn't a conversation (images, attachments, settings)."]
     assert {e["origin"] for e in parsed.episodes} == {"chatgpt-export"}
 

@@ -92,6 +92,10 @@ enum IntakeSummary {
         if p.counts.memories + p.counts.projects > 0 {
             parts.append("\(UsageFormat.count(p.counts.memories + p.counts.projects, locale: locale)) notes Claude kept")
         }
+        if p.counts.artifacts > 0 {
+            let n = p.counts.artifacts
+            parts.append("\(UsageFormat.count(n, locale: locale)) \(n == 1 ? "artifact" : "artifacts") Claude made")
+        }
         if p.counts.items > 0 { parts.append("\(UsageFormat.count(p.counts.items, locale: locale)) saved items") }
         if let range = rangeLine(from: p.dateFrom, to: p.dateTo, locale: locale) { parts.append(range) }
         return parts.joined(separator: " · ")

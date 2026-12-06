@@ -651,6 +651,16 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   and while reading), part zips one level down only (256 MB each, a zip inside a part never opened); everything left
   out is a preview warning. A second import of the same zip skips everything (the stager's hash); an edited page
   updates in place. A page missing from a later export is never tombstoned — an export can be one page's.
+  **Claude's artifacts (G190).** The export's `frames` zip (`artifacts/<id>/artifact.json` and each version's files)
+  is read by `claude_artifacts`: one document per artifact, its **active** version (not the last listed), source
+  `claude_artifact`, `source_id` `claude-artifact:<id>`, origin `claude-export`, `evidence_kind: assistant` (Claude's
+  words, never the person's). A version's own text files are read as written, else its pages' visible text (script,
+  style and markup dropped); a typed artifact's `artifact-type/` files (the type's runtime and reference guide) are
+  never read. Bounds: 4 MB a file, 400,000 characters an artifact, H2 split past `folder_source.SPLIT_CHARS` like a
+  watched file. `artifact.json` names no conversation, so an artifact is never evidence on a chat; its id rides the
+  frontmatter (`claude_artifact: {id, version, versions}`) for a later join. A later export whose active version
+  moved updates the same episode (the G20 delta rule). ChatGPT's `file-<id>.dat` members (pictures a message points
+  at) are named once in `ignored[]` and never read: the chat keeps each one's name and size (`turn_extras`).
   **Ruling 47 tier 2 — Notion live (`connectors/tier2.py`, 2026-10-29; Readwise, built beside it, was removed by owner direction 2026-11-03 — its origin still scrubs and draws its mark for a bank's earlier episodes).** A connected source's sync stages
   through `episode_staging` like every capture (no model, scrubbed, `connector: <id>` in the frontmatter) and commits
   only its paths as `user` (trigger `capture/<id>`), the staging and commit as one admitted transaction: while Sleep
