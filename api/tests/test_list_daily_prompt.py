@@ -19,12 +19,15 @@ from fastapi.testclient import TestClient
 
 from _reading_fixtures import ask, reading  # noqa: F401 — `reading` is a fixture
 from _stdio_server import stdio_server
+from api.tests import _clock
 from api import config, main
 from api.services import cli_map, mcp_tools, reading_prompt, reading_settings, saved_lists, substack_lists
 from api.services import youtube_lists
 from test_handshake_r12 import CALL, _check
 
-NOW = datetime.now(timezone.utc)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW
 LONG_AGO = NOW - timedelta(days=3)
 ROOT = Path(__file__).resolve().parents[2]
 LIST_TOOLS = {"cicada_reading_queue", "cicada_record_saved_list", "cicada_record_youtube_list",

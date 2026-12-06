@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from _stdio_server import stdio_server
+from api.tests import _clock
 from api.remote import runtime as remote_runtime
 from api.remote import tools as remote_tools
 from api.services import markdown_parser, mcp_tools, search_index, search_service, vector_index
@@ -24,7 +25,9 @@ from api.services.claims import Claim, write_claims
 from api.services.vector_index import SqliteVecIndexer
 
 mcp = stdio_server()
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 
 
 def _ago(days: int) -> str:

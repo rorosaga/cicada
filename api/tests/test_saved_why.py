@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_registry, bookmark_sync, demo_guard, episode_staging, markdown_parser, saved_at,
                           saved_why)
@@ -42,7 +43,9 @@ def _leaf(url: str, name: str, at: datetime | None = None) -> dict:
     return node
 
 
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 OLD_A = _leaf("https://alpha.example/one", "Alpha one", NOW - timedelta(days=30))
 OLD_B = _leaf("https://beta.example/two", "Beta two", NOW - timedelta(days=20))
 NEW_C = _leaf("https://gamma.example/three", "Gamma three", NOW - timedelta(seconds=40))

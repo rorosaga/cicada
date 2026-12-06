@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from api.tests import _clock
 from api.services import auth, entity_extractor, markdown_parser, sleep_cycle
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, base, fireflies, fireflies_mcp, hosted_mcp, tier2
@@ -26,7 +27,9 @@ REDIRECT_BASE = "http://127.0.0.1:8000"
 META = {"issuer": fireflies_mcp.ORIGIN + "/", "authorization_endpoint": fireflies_mcp.ORIGIN + "/authorize",
         "token_endpoint": fireflies_mcp.ORIGIN + "/token", "registration_endpoint": fireflies_mcp.ORIGIN + "/register",
         "grant_types_supported": ["authorization_code", "refresh_token"], "code_challenge_methods_supported": ["S256"]}
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _iso(days_ago: float) -> str:

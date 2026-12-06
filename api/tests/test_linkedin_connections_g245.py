@@ -22,12 +22,15 @@ from fastapi.testclient import TestClient
 
 from _reading_fixtures import porcelain, reading  # noqa: F401 — `reading` is a fixture
 from _synthetic_bank import _bank, _entity
+from api.tests import _clock
 from api import config, main
 from api.remote import catalog
 from api.services import (agentic_write, bank_index, conflict_resolver, contacts_local, demo_guard, entity_resolver as er,
                           fact_sources, linkedin_people, markdown_parser, people_directory, reading_settings,
                           replica_routes, same_name_doubts, saved_lists)
 from api.services.claims import parse_claims
+
+pytestmark = pytest.mark.usefixtures("pinned_clock")
 
 TODAY = "2026-11-24"
 LI = "https://www.linkedin.com/in"

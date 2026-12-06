@@ -11,12 +11,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from api.tests import _clock
 from api.services import markdown_parser
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, base, google_auth, google_drive, tier2
 from test_google_calendar import ME, FakeGoogle, _signed_in, bank  # noqa: F401  (the fixture and the shared fakes)
 
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def ago(days: float) -> str:

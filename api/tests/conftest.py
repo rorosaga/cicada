@@ -859,6 +859,34 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
+def pinned_clock(monkeypatch):
+    """The wall clock pinned to `_clock.PINNED_NOW` (noon, 2026-12-05 UTC) for this test: `date.today()`,
+    `datetime.now()` and `time.time()` start there and tick. For any test that mixes fixture dates with "today"; a
+    file opts in whole with `pytestmark = pytest.mark.usefixtures("pinned_clock")` and takes its day from
+    `_clock.PINNED_DAY`. `test_clock_pin.py` holds the rule and the lint."""
+    from api.tests import _clock
+
+    clock = _clock.install(monkeypatch)
+    yield clock
+    _clock.release_strays()
+
+
+@pytest.fixture(autouse=True)
+def _env_clock(request, monkeypatch):
+    """`CICADA_TEST_NOW=<iso instant>` pins every test that has not pinned itself to that instant: the way to prove a
+    file does not care what day it is, e.g. `CICADA_TEST_NOW=2026-12-05T23:59:58+00:00 pytest api/tests/test_x.py`."""
+    raw = os.environ.get("CICADA_TEST_NOW")
+    if not raw or "pinned_clock" in request.fixturenames:
+        yield
+        return
+    from api.tests import _clock
+
+    _clock.install(monkeypatch, raw)
+    yield
+    _clock.release_strays()
+
+
+@pytest.fixture
 def pair_conversations(monkeypatch):
     """Opt-in (owner 2026-11-04, `pair_evidence`): treat a duplicate question's own conversation as naming both sides.
     For tests about HOW a lead between two people is found (G209), whose synthetic conversations are ids with no text;

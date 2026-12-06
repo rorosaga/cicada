@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from api.tests import _clock
 from api.models.schemas import InboxResolveRequest
 from api.services import (
     bank_index,
@@ -25,7 +26,9 @@ from api.services import (
 )
 from api.services.claims import Claim, parse_claims, write_claims
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 
 
 def run(coro):

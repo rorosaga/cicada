@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from api.tests import _clock
 from api.services import auth, entity_extractor, markdown_parser, sleep_cycle
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, base, granola, granola_mcp, hosted_mcp, tier2
@@ -29,7 +30,9 @@ META = {"issuer": AUTH, "authorization_endpoint": AUTH + "/oauth2/authorize", "t
         "registration_endpoint": AUTH + "/oauth2/register", "revocation_endpoint": AUTH + "/oauth2/revoke",
         "grant_types_supported": ["authorization_code", "refresh_token"], "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"]}
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _iso(days_ago: float) -> str:

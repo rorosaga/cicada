@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from api.tests import _clock
 from api.services import calendar_local, markdown_parser, sleep_cycle
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, base, gmail, google_auth, google_calendar, tier2
@@ -27,7 +28,9 @@ CLIENT_JSON = jsonlib.dumps({"installed": {
     "client_id": "123456-abc.apps.googleusercontent.com", "client_secret": "GOCSPX-placeholder", "project_id": "p",
     "auth_uri": "https://accounts.google.com/o/oauth2/auth", "token_uri": "https://oauth2.googleapis.com/token",
     "redirect_uris": ["http://localhost"]}}).encode()
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 LINK = "https://www.google.com/calendar/event?eid=ZXZlbnQtMQ"
 
 

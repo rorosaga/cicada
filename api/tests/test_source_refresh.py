@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _reading_fixtures import enable, reading  # noqa: F401 — `reading` is a fixture
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_index, fact_sources, hook_recall, link_enrichment, markdown_parser, page_sources,
                           reading_hosts, recall_text, source_refresh)
@@ -21,7 +22,9 @@ from api.services.claims import Claim, parse_claims, write_claims
 
 TEAM = "https://team-labs.io/people/bob"
 PROFILE = "https://www.linkedin.com/in/bob-example"
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 T = TODAY.isoformat()
 
 PAGE_WITH_ROLE = """<html><head><title>Bob Example - Team Labs</title>
