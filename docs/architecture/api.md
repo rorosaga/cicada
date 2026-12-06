@@ -270,7 +270,8 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
   `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
-  `GET /capture/queue` and `GET /capture/devices` (`auth.CAPTURE_ROUTES`, exact paths), plus
+  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options` and `GET /capture/sleep` (`auth.CAPTURE_ROUTES`,
+  exact paths), plus
   `GET /capture/mine/{episode}` and `GET /capture/pages/{page}` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
@@ -361,13 +362,24 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   number in `count`, never an id, a title, a link or a time; the asking device's own link is the one URL it sees.
   Frontmatter only (the bank index), never a body; the master token has no device and gets 400. Hyrum, mode A: stable —
   the five keys, the three `sources` keys, the `mine` keys; not stable — the order inside a tie.
+- **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
+  state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
+  [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky}`. `stage` is the
+  active stage 1-5 while it runs (else null); `error` is only whether the last cycle failed (never its text); `run` is
+  the cycle's `queue_by_origin` / `read_by_origin` while it runs, largest first; `scheduleOn` is the schedule's
+  `enabled` (the lamp); `unprocessed` and `restedPercent` are `sleep_debt`'s. `mood` (`awake | sleeping | digesting |
+  happy | hungry | reading | error`) is `sleep_mood.derive`, a port of the Mac's `deriveSleepPageMood` without its
+  upload-in-flight hint, pinned by `test_sleep_mood.py` row for row; "just finished" is `SleepState.finished_monotonic`
+  under 6 s. `sky` is `mist` while a cycle runs, `cheer` for one that just finished and was not cancelled, else `none`
+  (the phone draws a rainbow or a shooting star by its own clock). Counts and words only: no title, no item.
+  Hyrum, mode A: stable — the twelve keys, the mood and sky words; not stable — `perSource`'s order inside a tie.
 - **`Idempotency-Key`** on `POST /sources/save`, `POST /capture/note` and `POST /capture/file`: a resend with the same key gets the first
   answer and writes nothing (`idempotency`). Measured on a scratch server: a link with a note resent **without** a key
   writes one more "Note on …" episode; with the key, none. Keys are scoped to the sender (`device:<id>` or `server`),
   the pinned bank's id (a replay after a bank switch runs in the bank now open) and the route, kept as sha256 with the answer's JSON in `$CICADA_HOME/idempotency/keys.db` (outside every bank),
   for 24 h; only a 2xx is kept, so a refused save (Sleep, a bad link) runs again.
 - **Hyrum, mode A:** stable — the two kind words, `CAPTURE_ROUTES`' routes (`/capture/file` added 2026-10-23 and
-  `/capture/queue` 2026-11-30, additions only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
+  `/capture/queue` 2026-11-30, `/capture/sleep` 2026-12-06, additions only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
   `kind` words, the file route's form fields and answer keys, the episode's `file:` record keys, the header name; not
   stable — the 24 h TTL, the 20/500 limits, the suggested 8443, the 25 MB cap, the `$CICADA_HOME/files` layout.
 
