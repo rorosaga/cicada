@@ -372,6 +372,8 @@ def _no_background_reindex(monkeypatch):
     embeds in-process and the worker's own tests turn it on with a stand-in the child can import."""
     monkeypatch.setenv("CICADA_BACKGROUND_REINDEX", "off")
     monkeypatch.setenv("CICADA_EMBED_WORKER", "off")
+    # G149: the recall process (`hook_worker`) is a child too; a lifespan never starts one, its own tests do.
+    monkeypatch.setenv("CICADA_HOOK_SERVER", "off")
     # G207: the job after capture (an embed, a quick read) is off too — its own tests turn it on.
     monkeypatch.setenv("CICADA_AWAKE_READ", "off")
     # Vision item 4: the model catalogue's background `claude --help` read — its own tests run it with a stub.

@@ -441,6 +441,12 @@ async def lifespan(app: FastAPI):
 
     local_spool.start()
 
+    # G149, ruling 86 (a): a prompt's note is built in a process of its own, so the backend's other work never eats its
+    # 300 ms (`hook_worker`). The hook falls back to this backend's route while it is not there.
+    from api.services import hook_worker
+
+    hook_worker.start()
+
     from api.services import gc_tuning, stack_dump
 
     # `kill -USR1 <pid>` writes every thread's Python stack to this log, even while the event loop spins (`stack_dump`).
@@ -466,6 +472,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await hook_worker.stop()
         await asyncio.to_thread(tailnet_node.stop)
         loop_watchdog.stop()
         header_snapshot.stop_saver()

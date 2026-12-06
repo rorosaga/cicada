@@ -129,6 +129,8 @@ HANDLED_ELSEWHERE = {
     ("POST", "/capture/hook-context"):
         "reads only, from bank_registry.capture_bank — the real bank left last while the demo is open "
         "(test_hook_context_route.py)",
+    ("POST", "/capture/hook-embed"):
+        "reads and writes nothing: vectors from the search model this backend already holds (test_hook_server.py)",
     ("POST", "/intake/import"): "checks its TARGET bank in intake.resolve_target",
     ("POST", "/intake/sniff"): "stages nothing; a chat export's TARGET bank is checked in intake.resolve_target",
     ("PUT", "/sources/connectors/{connector_id}/credentials"):

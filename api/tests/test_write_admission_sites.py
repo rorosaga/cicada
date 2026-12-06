@@ -702,6 +702,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /devices/pairing/relay/{session_id}": (OUTSIDE, None),
     "POST /capture/offered": (CAPTURE, None),   # an old home's set-aside episode, through the episode writer
     "POST /capture/hook-context": (OUTSIDE, None),   # G110: may refresh the continuity index in $CICADA_HOME
+    "POST /capture/hook-embed": (NONE, None),        # G149: the recall process's vectors from the loaded model
     "PUT /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "DELETE /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "POST /sources/connectors/{connector_id}/authorize": (OUTSIDE, None),

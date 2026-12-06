@@ -101,6 +101,11 @@ STALENESS_TTL_S = 1.0
 #: inline (~90 ms of `stat` over 22,000 files on the owner-sized bank, against a 300 ms budget): the index is served as
 #: it is and the background worker catches it up for the next message.
 _AS_IS: contextvars.ContextVar[bool] = contextvars.ContextVar("search_index_as_is", default=False)
+#: Set by a caller that answers before it catches up (the hook's own process, `hook_server`): a stale index served as it
+#: is names its bank here instead of starting the walk beside the answer, and the caller starts it once it has replied
+#: (`catch_up`). The walk holds the interpreter for ~100-150 ms on the owner-sized bank; beside a 300 ms answer it
+#: doubled the answer's time.
+_DEFERRED: contextvars.ContextVar[list | None] = contextvars.ContextVar("search_index_deferred", default=None)
 INLINE_REFRESH_LIMIT = 64
 ROW_BITS = 16
 MAX_ROWS_PER_DOC = (1 << ROW_BITS) - 1
@@ -903,7 +908,11 @@ def ensure_fresh(
         if time.monotonic() - state.checked_at < ttl:
             return "ready"
         if _AS_IS.get() and not wait:
-            _spawn(memory_path, state)
+            deferred = _DEFERRED.get()
+            if deferred is not None:
+                deferred.append(memory_path)
+            else:
+                _spawn(memory_path, state)
             return "stale"
         if not state.checking.acquire(blocking=wait):
             return "stale"   # another caller is walking the bank for this check right now: never a second walk beside it
@@ -1063,6 +1072,27 @@ def serving_as_is():
         yield
     finally:
         _AS_IS.reset(token)
+
+
+@contextlib.contextmanager
+def deferring_catch_up():
+    """Within this block a stale index served as it is (`serving_as_is`) is not caught up beside the answer; the banks
+    it named are yielded, for :func:`catch_up` once the answer is out. A missing index still starts its build."""
+    held: list = []
+    token = _DEFERRED.set(held)
+    try:
+        yield held
+    finally:
+        _DEFERRED.reset(token)
+
+
+def catch_up(paths) -> None:
+    """Start the background catch-up for each bank a deferred answer named (one worker per bank, as ever)."""
+    for memory_path in dict.fromkeys(Path(p) for p in paths):
+        try:
+            _spawn(memory_path, _state(memory_path))
+        except Exception as exc:  # noqa: BLE001 — a late catch-up never costs the answer that went out
+            logger.debug(f"search_index: deferred catch-up skipped ({type(exc).__name__})")
 
 
 def warm_in_background(memory_path: Path) -> None:
