@@ -7219,6 +7219,9 @@ class RemoteConnectorOut(CamelModel):
     last_client: Optional[str] = None
     state: str
     auth: str = "link"  # "link" (a shown-once secret) | "oauth" (the app signed in, ruling 32)
+    #: Ruling 103: "phone" when a paired phone approved this sign-in, with that phone's device id; None for the Mac.
+    approved_via: Optional[str] = None
+    approved_device: Optional[str] = None
 
 
 class RemoteSignInWaitingOut(CamelModel):

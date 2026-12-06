@@ -340,6 +340,11 @@ class Bucket:
         self._level -= 1.0
         return True
 
+    def ready(self) -> bool:
+        """Whether a :meth:`take` now would succeed, without taking."""
+        now = self._clock()
+        return min(self._burst, self._level + (now - self._last) * self._rate) >= 1.0
+
 
 @dataclass
 class OAuthLimits:
@@ -675,12 +680,13 @@ class OAuthServer:
             created_at=row["created_at"], expires_at=row["expires_at"])
 
     def approve(self, user_code, *, scopes, expires_in_days: int, label: str | None = None,
-                app: str | None = None) -> catalog.Connector:
+                app: str | None = None, device: str | None = None) -> catalog.Connector:
         """The person's yes, from the app, for the sign-in whose page shows ``user_code`` — the code only the person's
         own browser shows them. A connector with the scopes and expiry they chose. ``app`` is the person's own word for
         an unverified client (one of ``PERSON_NAMES``; a verified client keeps the app its document named, and the
         default label becomes that app's name). ``KeyError`` when no waiting request shows that code; ``ValueError``
-        for scopes, an expiry or an app the store refuses."""
+        for scopes, an expiry or an app the store refuses. ``device``: the paired phone that approved it (ruling 103),
+        recorded on the connector."""
         now = self.clock()
         row = self._row_by_code(user_code)
         if row is None:
@@ -694,7 +700,8 @@ class OAuthServer:
         default_label = ((row["client_name"] if kind == "cimd" else None)
                          or (catalog.APPS[app].label if person_named else None) or "Unverified app")
         connector = self.connectors.create_oauth(app=app, label=label or default_label,
-                                                 scopes=scopes, expires_in_days=expires_in_days, now=now)
+                                                 scopes=scopes, expires_in_days=expires_in_days, now=now,
+                                                 approved_device=device)
         with self._db() as db:
             moved = db.execute("UPDATE oauth_requests SET status='approved', connector_id=?, user_code='' "
                                "WHERE ref=? AND status='pending'", (connector.id, row["ref"])).rowcount

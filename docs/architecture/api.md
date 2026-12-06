@@ -243,7 +243,8 @@ group); `icon` is one of `device_tokens.ICONS` (Rex's host pictures `globe`, `se
 `/devices/status` and `/capture/devices` row carries the resolved `icon`, so the phone draws the same. A device
 token opens every route but `/devices*` and the `POST`/`PUT`/`PATCH` writes under `/remote` (403: minting, rotating
 or turning on a G135 connector would leave a credential that outlives the device's revocation; a device may still read
-and revoke) and `auth.require_token` puts the device on `request.state.device` — the
+and revoke; ruling 103 lets a paired phone, and only a phone, approve a sign-in by its typed code, see **Connected apps
+from a phone**) and `auth.require_token` puts the device on `request.state.device` — the
 only way the server learns a call came from another of the person's machines; nothing in a header or body can claim
 it. `/devices*` touch no bank (`bank_binding.NO_BANK_WRITE`). On the client the token is `CICADA_API_TOKEN`, else
 `$CICADA_HOME/device_token` (0600, put there by the person), read by `runtime_layout.client_token` for the hooks, the
@@ -276,7 +277,9 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   Mac's own `GET`/`PUT /settings/owner`, `/sleep/schedule`, `/sleep/run-options` and `/sleep/engine` and `GET /providers`
   (see **Settings from a phone** below) — and Sleep's four run buttons `POST /sleep/trigger`, `/sleep/cancel`,
   `/sleep/run/end` and `/sleep/parked/retry` (the Mac's own handlers, each logging "from the phone" with the device id; the rest of
-  Sleep's writes stay 403 except the settings listed there) — plus
+  Sleep's writes stay 403 except the settings listed there), the connected apps of ruling 103 (`GET /remote/status`,
+  `GET /remote/connectors`, `POST /remote/oauth/match` and `POST /remote/oauth/approve`; see **Connected apps from a
+  phone**) — plus
   `GET /capture/mine/{episode}`, `GET /capture/pages/{page}` and `POST /inbox/inbox-{n}/resolve` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only; the resolve route is owner D2,
   2026-12-06: a phone answers Sleep's questions, by the file's own id only) — every
@@ -396,6 +399,19 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `phone`, `deviceId` with the device's id, on every call): the commit carries `Cicada-Via: phone <device id>`, the
   ledger's resolution row `via: phone` and `device`, and the catch-up chat's episode (`POST /inbox/catchup/record`)
   `via` and `device`. A held answer's Undo is the phone's own (it sends nothing until its window passes), as the Mac's.
+- **Connected apps from a phone** (2026-12-06, phone parity slice 6, ruling 103 amending ruling 32, on ruling 102's list;
+  `test_phone_connect.py`). A paired phone reads `GET /remote/status` and `GET /remote/connectors`, removes one with
+  `DELETE /remote/connectors/{id}` (8 lower-case letters or digits; an agent token, never listed, is 404 to a phone), and
+  approves a sign-in the way the Mac does: `POST /remote/oauth/match` with the code its own browser page shows, then
+  `POST /remote/oauth/approve` (the phone asks for Face ID first), or `POST /remote/oauth/requests/{ref}/deny` with the
+  `ref` the match gave (`rq_` + 16 hex). The POSTs sit under the master token's write prefix, so they are let through
+  for a capture-kind device alone (`auth.PHONE_REMOTE_WRITES`); a full device is still 403 there, and every other
+  `/remote` route (Funnel, `/remote/settings`, a link connector's create and rotate, the waiting list, deny-all) is 403
+  to a phone, which a test walking the router holds. The connector a phone approved says so: `approvedVia: "phone"` and
+  `approvedDevice` (its id; both null for the Mac's), stored in the row's `approved_device`; the ledger's
+  `connector_auth` event adds `via`/`device` for a phone's approve and revoke, and a deny logs a line. Wrong codes are
+  limited per phone (10 a minute, the Mac's own bucket's shape, kept apart from it), and a phone that spent its bucket is
+  answered 429 before its code is looked at, so a guessing loop learns nothing.
 - **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
   state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
   [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky, drain, cancelling, canContinue, continueWaits}`. `drain` is whether the running cycle reads

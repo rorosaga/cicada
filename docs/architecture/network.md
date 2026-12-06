@@ -262,7 +262,9 @@ to the app's mark, a Copy button, and once approved a green check, then the way 
 for a metadata-document client, from `guess_app`, never from the return address; one script under a per-response
 nonce asks the read-only `GET /authorize/status` (`pending|approved|denied|expired|unknown|done`, cookie-bound, never
 issues a code) and then goes to `/authorize/wait`; with scripts off a `<noscript>` refresh does the same). **The person
-approves by typing (or pasting) that code** into the app — Settings → Devices → Connected apps, the Connect sheet's code step — and only then sees who it
+approves by typing (or pasting) that code** into the app — Settings → Devices → Connected apps, the Connect sheet's code step,
+or (ruling 103, 2026-12-06) the paired phone's Settings → Devices → Connected apps after Face ID, over its own key-signed
+token, never the public listener — and only then sees who it
 is and where it returns, choosing the scopes (what the app asked, else the defaults) and the expiry (7/30/90 days). The
 app never lists codes and never offers a request to approve with a click (security review of #359: whoever starts a
 sign-in collects its result from `/authorize/wait`'s redirect, PKCE included, so a stranger who registers an app called
@@ -1201,7 +1203,7 @@ never a bank path**. The backend's HTTP API still binds `127.0.0.1`.
   `auth.DOOR_DEVICE_SCOPE`): its row is looked up again per request (a revoke is a 401 at once, and the revoked
   device's open sessions and watch are closed then and there; from then on its key is dropped at the door like a
   stranger's, so over the door alone it sees its home as unreachable — the door never tells an unproven key anything), the master-only rules
-  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES` (since 2026-12-06 that includes ten Settings routes, `api.md` "Settings from a phone", and Sleep's four run buttons), and a write carries its `Idempotency-Key` into the
+  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES` (since 2026-12-06 that includes ten Settings routes, `api.md` "Settings from a phone", Sleep's four run buttons, and the connected apps of ruling 103, `api.md` "Connected apps from a phone"), and a write carries its `Idempotency-Key` into the
   same `idempotency.run_once` — sent twice by two routes, applied once. A copy holds a watch on the door: the door
   reads the home's `HEAD` every 0.5 s only while a device watches and tells it of each commit at once.
 - **Pairing in the same room.** Creating a capture pairing (`POST /devices/pairing`) opens the door and returns `door`
