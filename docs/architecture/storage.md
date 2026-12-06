@@ -2498,6 +2498,16 @@ remote listener serves only `/mcp` and `/v1`; no MCP tool, no Ask, no CLI reads 
 only to the app, which asks Touch ID first. `request_limits` bounds `/sources/traces/sync` and `/frames` at 4 MB. A
 threat-model page (Recall's lessons → Cicada's answers) is a later slice.
 
+**`sync_state.json` is committed apart, under `cicada` (G183, 2026-12-06).** Every source sync stamps it (`sync_state.record_*`)
+and none of them commits, so it stayed dirty until a `git add -A` writer swept it under its own name (on the live bank, 164 of the
+207 commits that touch it were Sleep batches, 42 Notes syncs). `git_service.commit_changes_sync` (the one sweep: Sleep's batch,
+the feed and Telegram commits) now commits it first, alone, authored `cicada` (`Sync state <date>`, trigger `sync/state`), so
+the sweep carries only its own files; the Notes and bookmark sync routes commit their stamp the same way right after writing it.
+A poll that only records a skip or an error leaves the stamp for the next sweep (a commit per poll would be noise). A bank with
+no git of its own, or a refused commit, leaves it dirty and never fails the writer. **One inbox allocator:**
+`inbox_generator._next_inbox_num` (an open, settled or decided number is never reused); `inbox_service`, `inbox_migration`,
+`role_people` and `clarification_manager` call it.
+
 ### Live state + handshake (G53 / G75)
 
 **`<bank>/_state.md` is a *cursor* into the graph, never a copy of it** — YAML frontmatter plus a

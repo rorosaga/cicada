@@ -19,6 +19,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import git_service, markdown_parser
+from api.services.inbox_generator import _next_inbox_num
 from api.services.id_utils import resolve_entity_file, sanitize_id
 
 _DUPLICATE_PREFIX = "possible duplicate"
@@ -173,17 +174,6 @@ def _merge_target_hint(uncertainty_type: str, memory_path: Path) -> str | None:
     if target_path is not None:
         return target_path.stem
     return sanitize_id(candidate)
-
-
-def _next_inbox_num(inbox_dir: Path) -> int:
-    max_num = 0
-    # A settled question (``inbox/settled/``, ruling 27) keeps its number for its undo.
-    for fp in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md")]:
-        try:
-            max_num = max(max_num, int(fp.stem.split("-")[-1]))
-        except ValueError:
-            continue
-    return max_num + 1
 
 
 def _commit_migration(memory_path: Path, moved: int) -> None:

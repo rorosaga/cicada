@@ -76,4 +76,27 @@ final class LogoStoreTests: XCTestCase {
         let ids = await counter.ids
         XCTAssertEqual(ids, ["concept"])
     }
+
+    // G258: the logos folder is capped; the least recently used files go first.
+    func testTheDiskCopyIsTrimmedOldestFirstPastItsCap() async throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("CicadaLogoStoreTests/\(UUID().uuidString)", isDirectory: true)
+        let bank = root.appendingPathComponent("work", isDirectory: true)
+        try FileManager.default.createDirectory(at: bank, withIntermediateDirectories: true)
+        let blob = Data(repeating: 7, count: 1000)
+        for (i, name) in ["old", "mid", "new"].enumerated() {
+            let url = bank.appendingPathComponent("\(name).img")
+            try blob.write(to: url)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_000 + Double(i))], ofItemAtPath: url.path)
+        }
+        let store = LogoStore(root: root, diskLimit: 2500) { _ in nil }   // 3,000 bytes held; the cap is 2,500
+        let removed = await store.trimDisk()
+        XCTAssertEqual(removed, 1, "down to 80% of the cap (2,000 bytes) takes the oldest one")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bank.appendingPathComponent("old.img").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bank.appendingPathComponent("mid.img").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bank.appendingPathComponent("new.img").path))
+        let again = await store.trimDisk()
+        XCTAssertEqual(again, 0, "under the cap nothing goes")
+    }
 }

@@ -16,6 +16,7 @@ and every git call has a deadline (:data:`GIT_TIMEOUT_S`). Disposable, like the 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 from pathlib import Path
@@ -109,7 +110,9 @@ async def _git(memory_path: Path, *args: str, timeout: float | None = None) -> s
     try:
         out, _err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
-        proc.kill()
+        # A process that exited in the instant between the deadline and the kill is already gone: nothing to kill.
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
         await proc.wait()
         raise _Unavailable(f"git {args[0]} took longer than {timeout:.0f} s") from None
     if proc.returncode != 0:
