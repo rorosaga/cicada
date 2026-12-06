@@ -6,9 +6,10 @@ same call shape that can hold its own GIL the way Core ML does; nothing is downl
 from __future__ import annotations
 
 import os
+import select
 import signal
+import sys
 import threading
-import time
 
 import numpy as np
 import pytest
@@ -18,7 +19,7 @@ from api.services import embed_worker, embedding_health, sleep_cycle
 from api.services import embedding_models as em
 from api.services.coreml_embedder import EmbedderUnavailable
 from api.tests import test_embeddinggemma2 as gemma2
-from api.tests.embed_worker_stub import hold_gil, vectors
+from api.tests.embed_worker_stub import GATE_S, hold_gil_until_released, vectors
 from api.tests.test_embeddinggemma2 import E5, GEMMA, _bank, _build_with, _meta, _wait
 
 mac15, two_models = gemma2.mac15, gemma2.two_models   # the same fixtures: both models present, Core ML faked
@@ -72,30 +73,49 @@ def test_a_batch_longer_than_one_request_is_split_in_order(worker_on, monkeypatc
     assert [int(line.split()[1]) for line in worker_on.read_text().splitlines()] == [7, 7, 7, 7, 2]
 
 
-def test_while_the_child_embeds_this_process_keeps_its_gil(worker_on, monkeypatch):
-    """The bug itself: a predict that holds the GIL for 400 ms stalls every thread when it runs here, and none
-    when it runs in the child."""
-    monkeypatch.setenv("EMBED_STUB_HOLD_MS", "400")
-    embed = embed_worker.documents(GEMMA, None)
-    embed(_texts(16, "warm"))          # the child's start (an interpreter and numpy) is not what is measured
+def test_while_the_child_embeds_this_process_keeps_its_gil(worker_on, tmp_path, monkeypatch):
+    """The bug itself: a predict holds the GIL of whatever process runs it, so run here it stops every thread. The
+    child's predict is held until a thread of THIS process lets it go: that happens only if this GIL stayed free.
+    No wall-clock budget, so a loaded machine cannot fail it (a measured gap did, in full runs)."""
+    for name in ("ready", "release"):
+        os.mkfifo(tmp_path / name)
+    ready, release = (os.open(tmp_path / name, os.O_RDWR) for name in ("ready", "release"))
+    monkeypatch.setenv("EMBED_STUB_GATE", str(tmp_path))
+    out: list = []
 
-    def longest_gap(work) -> float:
-        done = threading.Event()
-        t = threading.Thread(target=lambda: (work(), done.set()), daemon=True)
-        gaps, last = [], time.perf_counter()
-        t.start()
-        while not done.is_set():
-            time.sleep(0.001)
-            now = time.perf_counter()
-            gaps.append(now - last)
-            last = now
-        t.join()
-        return max(gaps)
+    def embed_long_batch():
+        try:
+            out.append(embed_worker.documents(GEMMA, None)(_texts(16)))
+        except Exception as exc:                                  # noqa: BLE001  (asserted below)
+            out.append(exc)
 
-    in_child = longest_gap(lambda: embed(_texts(16)))
-    in_here = longest_gap(lambda: hold_gil(400))
-    assert in_here > 0.3, "the stand-in holds the GIL the way Core ML does"
-    assert in_child < 0.15, f"the event loop's thread waited {in_child * 1000:.0f} ms"
+    try:
+        embedding = threading.Thread(target=embed_long_batch, daemon=True)
+        embedding.start()
+        assert select.select([ready], [], [], GATE_S)[0], "the child never began its predict"
+        os.read(ready, 1)
+        os.write(release, b"r")
+        embedding.join()
+        assert isinstance(out[0], np.ndarray), f"this process could not run while the child predicted: {out[0]!r}"
+
+        # And the stand-in does hold a GIL the way Core ML does: held HERE, the thread that would let it go never runs.
+        def let_go():
+            os.read(ready, 1)
+            os.write(release, b"r")
+
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(60)                 # no forced hand-over between "holding" and the held call
+        try:
+            relay = threading.Thread(target=let_go, daemon=True)
+            relay.start()
+            released = hold_gil_until_released(ready, release, 0.2)
+        finally:
+            sys.setswitchinterval(interval)
+        relay.join()
+        assert not released
+    finally:
+        os.close(ready)
+        os.close(release)
 
 
 def test_a_child_that_died_is_replaced(worker_on):

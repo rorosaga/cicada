@@ -76,11 +76,14 @@ def test_the_handshake_proves_both_ends_and_gives_matching_keys(keys):
 
 
 def test_who_connects_is_never_in_the_clear(keys):
-    ident = sync_door.Identity("d1", keys["dev"].jwk, keys["dev"].sign)
+    # The hello is random-looking bytes, so a short needle turns up by chance: "d1" did in 1 run of about 300 (216
+    # places for 2 bytes in 217). This 32-byte id turns up by chance once in 256**32 / 186, about 10**75 runs.
+    device_id = "device-id-never-sent-in-clear-01"
+    ident = sync_door.Identity(device_id, keys["dev"].jwk, keys["dev"].sign)
     hello, _ = sync_door.client_hello(ident, keys["pub"])
     for field in (keys["dev"].jwk["x"], keys["dev"].jwk["y"]):
         assert sync_door._b64d(field) not in hello                # noqa: SLF001
-    assert b"d1" not in hello
+    assert device_id.encode() not in hello
 
 
 def test_a_hello_is_dropped_for_every_reason_it_could_be_wrong(keys):

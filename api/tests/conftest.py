@@ -52,6 +52,14 @@ os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"
 os.environ["CICADA_TAILNET"] = "off"      # ruling 51g: no test starts a real tailnet node
+# No git process outlives the command a test ran. By default `git commit` leaves `git maintenance --auto` running
+# detached, and when it decides to repack (about 1 demo-bank build in 10) it deletes loose objects while
+# `_demo_scenario.demo` is copying the bank: `shutil.Error` in whichever test copied it. In the foreground the same
+# maintenance still runs, and the command returns when it is done. `test_suite_home_isolation.py` holds it.
+_n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+for _i, _key in enumerate(("maintenance.autoDetach", "gc.autoDetach"), _n):
+    os.environ[f"GIT_CONFIG_KEY_{_i}"], os.environ[f"GIT_CONFIG_VALUE_{_i}"] = _key, "false"
+os.environ["GIT_CONFIG_COUNT"] = str(_n + 2)
 _atexit.register(_shutil.rmtree, _SUITE_ROOT, ignore_errors=True)
 
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any

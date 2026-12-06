@@ -25,6 +25,7 @@ from test_saved_posts import SAVE, TALK, X, Bank, person_claim
 
 from api.services import (bank_index, claims, derived_store, graph_builder, markdown_parser, quiet_pages, saved_posts,
                           sync_service)
+from api.tests._own_parses import own_parses
 
 
 @pytest.fixture(autouse=True)
@@ -218,49 +219,49 @@ def test_the_answer_follows_every_kind_of_change(bank):
             raise AssertionError(f"after {label}") from None
 
 
-def test_a_cold_start_from_the_stored_records_gives_the_same_answer_and_reads_no_header(bank):
+def test_a_cold_start_from_the_stored_records_gives_the_same_answer_and_reads_no_header(bank, monkeypatch):
     rich_bank(bank)
     want = agrees(bank)
     saved_posts.persist_now(bank.root)
     assert derived_store.path_of(bank.root, "saved_posts").is_file()
     saved_posts.forget(bank.root, stored=False)       # a fresh process: nothing held
     bank_index.invalidate()
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     assert digest_signs(bank.root) == want
     assert saved_posts.verdict(bank.root).stamp == saved_posts.verdict(bank.root).stamp
-    assert bank_index.parse_count == before            # not one header was read
+    assert headers == []            # not one header was read
 
 
-def test_a_change_after_a_cold_start_reads_only_the_file_that_moved(bank):
+def test_a_change_after_a_cold_start_reads_only_the_file_that_moved(bank, monkeypatch):
     ids = rich_bank(bank)
     rich_stamp = saved_posts.verdict(bank.root).stamp
     saved_posts.persist_now(bank.root)
     saved_posts.forget(bank.root, stored=False)
     bank_index.invalidate()
     bank.episode("ep_2026-11-24_001", {"source": "claude-code"}, "user: an unrelated chat\n")
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     assert saved_posts.verdict(bank.root).stamp == rich_stamp          # an unrelated capture: no move
-    assert bank_index.parse_count == before + 1                         # its own header, nothing else
+    assert len(headers) == 1                         # its own header, nothing else
     save = next(p.stem for p in (bank.root / "episodes").glob("*.md") if f"media_entity_id: {ids['agent']}" in p.read_text())
     parsed = markdown_parser.parse(bank.root / "episodes" / f"{save}.md")
     markdown_parser.write(bank.root / "episodes" / f"{save}.md", {**parsed.frontmatter, "saved_why": {"answer": "x"}},
                           parsed.body)
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     assert saved_posts.verdict(bank.root).stamp != rich_stamp          # a reason on a save: it moves
-    assert bank_index.parse_count == before + 1
+    assert len(headers) == 1
     assert digest_signs(bank.root) == oracle(bank.root)
 
 
-def test_warm_a_second_ask_reads_nothing_and_a_capture_reads_one_file(bank):
+def test_warm_a_second_ask_reads_nothing_and_a_capture_reads_one_file(bank, monkeypatch):
     rich_bank(bank)
     saved_posts.verdict(bank.root)
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     saved_posts.verdict(bank.root)
     saved_posts.stamp(bank.root)
-    assert bank_index.parse_count == before
+    assert headers == []
     bank.episode("ep_2026-11-24_002", {"source": "claude-code"}, "user: hi\n")
     saved_posts.verdict(bank.root)
-    assert bank_index.parse_count == before + 1
+    assert len(headers) == 1
 
 
 def test_an_edge_one_of_his_claims_backs_survives_a_cold_start_without_the_edge_file_parsed(bank, monkeypatch):
@@ -303,7 +304,7 @@ def test_the_records_live_outside_the_bank_and_git_and_the_tree_stays_clean(bank
 
 
 @pytest.mark.parametrize("damage", ["truncated", "garbage", "another version", "another format", "not a dict", "no rows"])
-def test_a_stored_record_that_is_damaged_or_stale_is_ignored_and_rebuilt_silently(bank, damage):
+def test_a_stored_record_that_is_damaged_or_stale_is_ignored_and_rebuilt_silently(bank, damage, monkeypatch):
     rich_bank(bank)
     want = agrees(bank)
     saved_posts.persist_now(bank.root)
@@ -317,12 +318,12 @@ def test_a_stored_record_that_is_damaged_or_stale_is_ignored_and_rebuilt_silentl
                      }[damage])
     saved_posts.forget(bank.root, stored=False)
     bank_index.invalidate()
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     assert digest_signs(bank.root) == want              # rebuilt from the bank, no error
-    assert bank_index.parse_count > before
+    assert headers
 
 
-def test_a_second_bank_never_reads_the_first_banks_records(tmp_path):
+def test_a_second_bank_never_reads_the_first_banks_records(tmp_path, monkeypatch):
     first, second = DigestBank(tmp_path / "one" / "bank"), DigestBank(tmp_path / "two" / "bank")
     rich_bank(first)
     saved_posts.verdict(first.root)
@@ -335,9 +336,9 @@ def test_a_second_bank_never_reads_the_first_banks_records(tmp_path):
     shutil.copy(derived_store.path_of(first.root, "saved_posts"), derived_store.path_of(second.root, "saved_posts"))
     assert derived_store.load(second.root, "saved_posts", saved_posts._tag()) is None
     bank_index.invalidate()
-    before = bank_index.parse_count
+    headers = own_parses(second.root, monkeypatch)
     assert digest_signs(second.root) == oracle(second.root)
-    assert bank_index.parse_count > before                              # it read its own files
+    assert headers                              # it read its own files
 
 
 def test_two_banks_in_one_process_keep_their_own_answers(tmp_path):
@@ -384,7 +385,7 @@ def test_a_store_that_cannot_be_written_is_no_error(bank, monkeypatch):
     assert derived_store.load(bank.root, "saved_posts", saved_posts._tag()) is None
 
 
-def test_with_the_store_switched_off_nothing_is_read_or_written(bank):
+def test_with_the_store_switched_off_nothing_is_read_or_written(bank, monkeypatch):
     rich_bank(bank)
     saved_posts.verdict(bank.root)
     saved_posts.persist_now(bank.root)
@@ -393,9 +394,9 @@ def test_with_the_store_switched_off_nothing_is_read_or_written(bank):
     stamp = stored.stat().st_mtime_ns
     saved_posts.STORE_DIGEST = False
     bank_index.invalidate()
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     agrees(bank)
-    assert bank_index.parse_count > before                         # read from the bank: the stored file was not used
+    assert headers                         # read from the bank: the stored file was not used
     bank.post("media-more", url=status(77))
     saved_posts.verdict(bank.root)
     assert stored.stat().st_mtime_ns == stamp                      # and not rewritten
@@ -436,10 +437,10 @@ def test_a_new_release_or_an_edited_rule_makes_every_stored_record_again(bank, o
     saved_posts.forget(bank.root, stored=False)
     bank_index.invalidate()
     monkeypatch.setattr(saved_posts, "_source_stamp", lambda: "a-later-release")   # editing the constant moves this
-    before = bank_index.parse_count
+    headers = own_parses(bank.root, monkeypatch)
     assert pid not in saved_posts.verdict(bank.root).earned
     assert digest_signs(bank.root) == want
-    assert bank_index.parse_count > before                      # read from the bank: the old store was ignored
+    assert headers                      # read from the bank: the old store was ignored
 
 
 def test_the_tag_moves_with_the_release_and_with_every_module_a_record_is_made_with(tmp_path, monkeypatch):
