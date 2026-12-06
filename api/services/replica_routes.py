@@ -152,6 +152,7 @@ ROUTES: dict[str, str] = {
     "PUT /sources/messages/photos": LOCAL,                # ticked chats' photos read here, kept outside every bank
     "PUT /sources/catch-up": LOCAL,                       # G229: this computer's readers' catch-up, in memory here
     "POST /capture/hook-context": LOCAL,                  # this computer's continuity index ($CICADA_HOME)
+    "POST /capture/hook-embed": LOCAL,                    # this computer's recall process asks its own backend
     # --- the sealed activity traces live on the computer that captured them (ruling 38) -------------------------------
     "POST /sources/traces/delete": LOCAL,
     "POST /sources/traces/forget": LOCAL,
