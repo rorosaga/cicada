@@ -1209,3 +1209,52 @@ async def capture_offered(req: OfferedEpisodeRequest, settings: Settings = Depen
     if result.get("status") == "refused":
         raise HTTPException(status_code=422, detail=result.get("reason"))
     return result
+
+
+@router.get("/capture/sleep")
+async def capture_sleep(settings: Settings = Depends(get_settings)):
+    """Sleep's state for a paired phone's room and Queue (phone parity, 6 Dec; ruling 95: reads): whether it runs, its
+    stage, a paused, cancelled or failed run, the run's counts (read and total, per source, while it runs), when the
+    last cycle finished, whether the schedule is on (the lamp), what waits, Rested, and the worm's ``mood`` and the
+    window's ``sky`` worked out here (``sleep_mood``), so the phone never derives Sleep's state itself. Counts and
+    words only: no title, no item, no engine detail, no error text (``error`` is only whether the last cycle failed)."""
+    from api.services import last_cycle, sleep_debt, sleep_mood, sleep_paused, sleep_queue, sleep_scheduler
+    from api.services.sleep_cycle import cancelled_is_visible, get_sleep_state
+
+    state = get_sleep_state()
+    running = state.status == "running"
+    debt = await sleep_debt.compute(settings.memory_path, settings)
+    ds = sleep_queue.active_drain(state, settings.memory_path)
+    paused = (not running or getattr(state, "tail_only", False)) and bool(
+        sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path)))
+    cancelled = cancelled_is_visible(state)
+    failed = bool(state.error)
+    finished = getattr(state, "finished_monotonic", None)
+    mood = sleep_mood.derive(
+        status=state.status, paused=paused, error=state.error, cancelled=cancelled,
+        run_stopped=ds is not None and ds.stop is not None,
+        finished_ago_s=None if finished is None else time.monotonic() - finished,
+        unprocessed=debt.unprocessed_count, rested_pct=debt.rested_pct,
+        hours_since_last_cycle=debt.hours_since_last_cycle)
+    run = None
+    if running:
+        per = [{"origin": (o or "unknown")[:QUEUE_ORIGIN_MAX], "read": min(int(state.read_by_origin.get(o, 0)), int(n)),
+                "total": int(n)}
+               for o, n in sorted(state.queue_by_origin.items(), key=lambda kv: (-kv[1], kv[0]))]
+        run = {"read": sum(p["read"] for p in per), "total": sum(p["total"] for p in per), "perSource": per}
+    latest = await last_cycle.latest(settings.memory_path)
+    schedule = await asyncio.to_thread(sleep_scheduler.load_schedule, settings.memory_path)
+    return {
+        "status": state.status,
+        "stage": sleep_mood.active_stage(state.stage) if running else None,
+        "paused": paused,
+        "cancelled": cancelled,
+        "error": failed,
+        "run": run,
+        "lastCycleAt": latest.date if latest is not None else None,
+        "scheduleOn": bool(schedule.enabled),
+        "unprocessed": debt.unprocessed_count,
+        "restedPercent": debt.rested_pct,
+        "mood": mood,
+        "sky": sleep_mood.sky(mood),
+    }

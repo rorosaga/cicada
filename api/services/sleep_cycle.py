@@ -129,6 +129,9 @@ class SleepState:
     # instead — see that function's docstring for why a true read-and-clear
     # would race across concurrent readers instead.
     cancelled_at_monotonic: float | None = None
+    # Phone parity (6 Dec): when the last cycle ended (any way), monotonic. The phone's room reads "just finished"
+    # from it (`sleep_mood.derive`), as the Mac stamps its own running -> idle edge.
+    finished_monotonic: float | None = None
     # Settings-driven episode cap for this cycle (`Settings.
     # sleep_max_episodes_per_cycle`) and the FULL unprocessed count found
     # before capping — see `SleepStatusResponse` for the field contract.
@@ -2846,6 +2849,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
         finally:
             keep_awake.release(cycle_id)  # G243: after the tail, on every exit path; it also dies with this process
             _state.status = "idle"
+            _state.finished_monotonic = time.monotonic()
             _state.writing = False
             _state.tail_only = False
             # The run is over whichever way it ended (a raise outside a batch
