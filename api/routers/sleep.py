@@ -306,6 +306,13 @@ async def sleep_status(brief: bool = Query(False), settings: Settings = Depends(
         # seconds under load, so a probe that waited on it read "too busy to say" while Sleep was idle (2026-12-05).
         return JSONResponse({"status": state.status, "writing": is_writing(), "cycle_id": state.cycle_id})
     debt = await sleep_debt.compute(settings.memory_path, settings)
+    last_finished = await last_cycle.latest(settings.memory_path)
+    # The rest reads the drain's summary, the remembered refusal and index problem, and the pause record: small files,
+    # read in a worker thread, as the app asks this every few seconds and a read on the loop holds every other request.
+    return await run_in_threadpool(_sleep_status_body, state, settings, debt, last_finished)
+
+
+def _sleep_status_body(state, settings: Settings, debt, last_finished) -> SleepStatusResponse:
     ds = active_drain(state, settings)
 
     def counter(name: str) -> int:
@@ -349,7 +356,7 @@ async def sleep_status(brief: bool = Query(False), settings: Settings = Depends(
             ds, completed=state.stage, running=state.status == "running",
             unprocessed=debt.unprocessed_count)) if ds is not None else None,
         paused=paused_block(state, settings),
-        last_finished_cycle=await last_cycle.latest(settings.memory_path),
+        last_finished_cycle=last_finished,
         debt=SleepDebtResponse(
             unprocessed_count=debt.unprocessed_count,
             oldest_unprocessed_age_hours=debt.oldest_unprocessed_age_hours,

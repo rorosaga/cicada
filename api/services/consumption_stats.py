@@ -6,6 +6,7 @@ writes), so the calendar shows history from before the ledger existed.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -56,6 +57,11 @@ async def _walk_commit_days(memory_path: Path) -> list[tuple[str, list[str]]]:
         out = await git_service._run_git(memory_path, "log", f"--format=%aI{sep}%b{rec}")
     except git_service.GitError:
         return []
+    # The whole history's records, parsed in a worker thread: tens of thousands of dates on the loop held every poll.
+    return await asyncio.to_thread(_parse_commit_days, out, sep, rec)
+
+
+def _parse_commit_days(out: str, sep: str, rec: str) -> list[tuple[str, list[str]]]:
     commits: list[tuple[str, list[str]]] = []
     for record in out.split(rec):
         if sep not in record:
@@ -128,11 +134,19 @@ def _add_cost(row: dict, key: str, value: float | None) -> None:
         row[key] = (row[key] or 0.0) + value
 
 
+# Off the event loop (event_loop, 2026-12-06): the app polls these every few seconds, and each reads the month's ledger
+# and folds every event in it (100 ms to a second at the owner's scale) — on the loop, that held every other request.
+# Each public reader awaits the git walk, then hands the ledger and the arithmetic to a worker thread.
+
+
 async def summary(memory_path: Path, *, range_: str, today: date) -> dict:
+    return await asyncio.to_thread(_summary, await memory_write_days(memory_path), range_, today)
+
+
+def _summary(write_days: dict[str, int], range_: str, today: date) -> dict:
     events = _events_in(range_, today)
     start = resolve_range(range_, today)
-    writes = {d: n for d, n in (await memory_write_days(memory_path)).items()
-              if start is None or d >= start.isoformat()}
+    writes = {d: n for d, n in write_days.items() if start is None or d >= start.isoformat()}
     active = set(writes) | {e.ts[:10] for e in events}
     cur, best = streaks(active, today)
     return {
@@ -177,9 +191,12 @@ def _levels(values: dict[str, float]) -> dict[str, int]:
 
 
 async def calendar(memory_path: Path, *, weeks: int, today: date) -> list[dict]:
+    return await asyncio.to_thread(_calendar, await memory_write_days(memory_path), weeks, today)
+
+
+def _calendar(writes: dict[str, int], weeks: int, today: date) -> list[dict]:
     start = today - timedelta(days=weeks * 7 - 1)
     events = _activity(telemetry.read_events(start=start, end=today))
-    writes = await memory_write_days(memory_path)
     per_day: dict[str, dict] = {}
     for i in range(weeks * 7):
         d = (start + timedelta(days=i)).isoformat()
@@ -284,6 +301,10 @@ def _activity(events: list[UsageEvent]) -> list[UsageEvent]:
 
 
 async def stats(memory_path: Path, *, range_: str, today: date) -> dict:
+    return await asyncio.to_thread(_stats, range_, today)
+
+
+def _stats(range_: str, today: date) -> dict:
     events = _activity(_events_in(range_, today))
     calls = [e for e in events if e.kind in ("llm_call", "ask")]
     hours = [0] * 24
@@ -378,6 +399,10 @@ async def feedback(memory_path: Path, *, range_: str, today: date) -> dict:
     are simply absent from that table. ``memory_path`` is accepted for
     signature parity with the other aggregators; nothing here reads the bank.
     """
+    return await asyncio.to_thread(_feedback, range_, today)
+
+
+def _feedback(range_: str, today: date) -> dict:
     start = resolve_range(range_, today)
     events = [e for e in _events_in(range_, today) if e.kind in telemetry.FEEDBACK_KINDS]
     # Ruling 29: Sleep's own settles and the person's undo of one are not the person's verdict on the extractor;

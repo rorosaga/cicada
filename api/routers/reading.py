@@ -94,7 +94,7 @@ async def get_reading_settings(request: Request, response: Response, settings: S
     # 2026-10-26: saved lists are on by default — an existing install's never-decided lists of accounts this memory
     # shows turn on once agent reading counts (`list_defaults`); an off the person chose is never overridden.
     await asyncio.to_thread(list_defaults.apply, settings.memory_path)
-    body = _settings_body(settings.memory_path)
+    body = await asyncio.to_thread(_settings_body, settings.memory_path)   # a dozen small files: off the loop
     etag = '"' + sync_service._digest(body) + '"'
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early

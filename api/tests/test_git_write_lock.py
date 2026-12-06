@@ -195,13 +195,14 @@ def test_only_the_index_lock_refusal_is_retried(bank, monkeypatch):
 
 def test_a_read_never_takes_gits_optional_index_lock(bank, monkeypatch):
     seen: dict = {}
-    real = asyncio.create_subprocess_exec
+    real = subprocess.run
 
-    async def spy(*args, **kwargs):
+    def spy(*args, **kwargs):
         seen["env"] = kwargs.get("env")
-        return await real(*args, **kwargs)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    # A read is spawned from a worker thread (`_run_git_read`), never forked on the event loop.
+    monkeypatch.setattr(git_service.subprocess, "run", spy)
     asyncio.run(git_service._run_git(bank, "status", "--porcelain"))
     assert seen["env"]["GIT_OPTIONAL_LOCKS"] == "0"
 

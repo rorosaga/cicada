@@ -208,7 +208,8 @@ def _miss(memory_path: Path) -> tuple[LastFinishedCycle | None, bool]:
 async def latest(memory_path: Path) -> LastFinishedCycle | None:
     from api.services import sync_service
 
-    key = (sync_service.git_head(memory_path), _runs_stamp(memory_path))
+    # Both are file reads: off the loop, as `/sleep/status` asks this on every poll.
+    key = await asyncio.to_thread(lambda: (sync_service.git_head(memory_path), _runs_stamp(memory_path)))
     hit = _cache.get(str(memory_path))
     if hit is not None and hit[0] == key and (hit[2] or time.monotonic() - hit[3] < INCOMPLETE_TTL_S):
         return hit[1]

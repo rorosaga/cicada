@@ -1419,13 +1419,18 @@ async def _run_git(memory_path: Path, *args: str) -> str:
         # R-B1: a write through the async helper (`inbox_service`'s `git mv` /
         # `git rm`) queues on the same lock as every commit.
         return await asyncio.to_thread(run_git_write_sync, memory_path, *args)
+    # A read runs in a worker thread, spawn included (event_loop, 2026-12-06): `asyncio.create_subprocess_exec` forks
+    # on the loop's own thread, 12-40 ms for a backend of a gigabyte, and the app's polls start several git reads a
+    # second, each one holding every other request for its fork.
+    return await asyncio.to_thread(_run_git_read, memory_path, args)
+
+
+def _run_git_read(memory_path: Path, args: tuple[str, ...]) -> str:
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            *args,
+        proc = subprocess.run(
+            ["git", *args],
             cwd=str(memory_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            capture_output=True,
             # R-B3: `git status` otherwise takes the index lock to refresh its
             # stat cache — the very lock a Cicada writer then finds held.
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
@@ -1434,12 +1439,11 @@ async def _run_git(memory_path: Path, *args: str) -> str:
         # cwd missing (e.g. a bank/memory dir not yet scaffolded) -> treat like
         # "no git history" rather than crashing the caller.
         raise GitError(f"git {' '.join(args)} failed: {exc}") from exc
-    stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
-        raise GitError(f"git {' '.join(args)} failed: {stderr.decode(errors='replace')}")
+        raise GitError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace')}")
     # ``errors="replace"`` so a non-UTF-8 entity file (porcelain blame embeds the
     # raw file bytes) degrades gracefully instead of raising a 500.
-    return stdout.decode(errors="replace")
+    return proc.stdout.decode(errors="replace")
 
 
 async def get_entity_history(
@@ -1932,10 +1936,28 @@ async def get_contributors(
             )
         except GitError:
             return []
-        # author -> aggregation state; a copy of the kept one, so two requests folding the same range never double count
-        agg = {a: {"commits": st["commits"], "files": set(st["files"]), "entities": set(st["entities"]),
-                   "last": st["last"]} for a, st in (held[1].items() if base and held else ())}
+        # The fold (a copy of the kept state, then every new commit's files) runs in a worker thread: the whole history
+        # is tens of thousands of paths, and on the loop it held every other request (event_loop, 2026-12-06).
+        agg = await asyncio.to_thread(_fold_contributors, out, held[1] if base and held else None, sep, rec)
 
+    _CONTRIBUTOR_AGG[key] = (head, agg)
+
+    # Resolve the user-avatar handle once (explicit setting wins; else origin
+    # remote), and only pay the git remote lookup if there's actually a `user`
+    # contributor to show an avatar for.
+    user_handle = (github_user or "").strip() or None
+    if user_handle is None and USER_AUTHOR in agg:
+        user_handle = await _origin_github_handle(memory_path)
+    user_avatar = _user_avatar_url(user_handle)
+
+    return await asyncio.to_thread(_contributor_rows, agg, user_avatar)
+
+
+def _fold_contributors(out: str, kept: dict | None, sep: str, rec: str) -> dict[str, dict]:
+    """``author -> {commits, files, entities, last}``: ``kept`` (copied, so two requests folding the same range never
+    double count) plus every commit record in ``out``."""
+    agg = {a: {"commits": st["commits"], "files": set(st["files"]), "entities": set(st["entities"]),
+               "last": st["last"]} for a, st in (kept or {}).items()}
     for record in out.split(rec):
         if not record.strip():
             continue
@@ -1961,17 +1983,10 @@ async def get_contributors(
                     state["entities"].add(f)
             if date > state["last"]:
                 state["last"] = date
+    return agg
 
-    _CONTRIBUTOR_AGG[key] = (head, agg)
 
-    # Resolve the user-avatar handle once (explicit setting wins; else origin
-    # remote), and only pay the git remote lookup if there's actually a `user`
-    # contributor to show an avatar for.
-    user_handle = (github_user or "").strip() or None
-    if user_handle is None and USER_AUTHOR in agg:
-        user_handle = await _origin_github_handle(memory_path)
-    user_avatar = _user_avatar_url(user_handle)
-
+def _contributor_rows(agg: dict[str, dict], user_avatar: str | None) -> list[Contributor]:
     contributors = []
     for author, s in agg.items():
         kind = _classify_author_kind(author)
@@ -2081,7 +2096,7 @@ async def head_memo(name: str, memory_path: Path, build, *, extra: str = ""):
     cached. The value is shared between callers: they read it, never change it."""
     from api.services import sync_service
 
-    head = sync_service.git_head(memory_path)
+    head = await asyncio.to_thread(sync_service.git_head, memory_path)   # a file read: off the loop
     slot = (name, str(memory_path))
     hit = _head_memo.get(slot)
     if head and hit is not None and hit[0] == (head, extra):

@@ -39,8 +39,18 @@ class CountWrites:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or str(scope.get("method") or "GET").upper() in SAFE_METHODS:
+        if scope.get("type") != "http":
             return await self.app(scope, receive, send)
+        if str(scope.get("method") or "GET").upper() in SAFE_METHODS:
+            # A read may answer a folder listing from the last walk while the bank's watcher saw no change
+            # (`bank_index.READS_MAY_REUSE`); a request that may write never does.
+            from api.services import bank_index
+
+            token = bank_index.READS_MAY_REUSE.set(True)
+            try:
+                return await self.app(scope, receive, send)
+            finally:
+                bank_index.READS_MAY_REUSE.reset(token)
         bump()
         try:
             return await self.app(scope, receive, send)

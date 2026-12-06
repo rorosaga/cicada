@@ -122,12 +122,17 @@ async def feedback(
 async def connections(range_: str = Depends(_range), settings: Settings = Depends(get_settings)):
     statuses = [s.model_dump() for s in await get_registry(settings).statuses()]
     today = _utc_today()
-    start = consumption_stats.resolve_range(range_, today)
-    events = telemetry.read_events(start=start, end=today)
-    rows = consumption_stats.per_connection(events, statuses)
-    for r in rows:
-        r["by_model"] = _camel_rows(r["by_model"])
-    return ConsumptionConnections(connections=[ConnectionConsumption(**r) for r in rows], range=range_)
+
+    def rows() -> list[dict]:
+        # The month's ledger, read and folded in a worker thread: the app polls this (event_loop, 2026-12-06).
+        start = consumption_stats.resolve_range(range_, today)
+        out = consumption_stats.per_connection(telemetry.read_events(start=start, end=today), statuses)
+        for r in out:
+            r["by_model"] = _camel_rows(r["by_model"])
+        return out
+
+    return ConsumptionConnections(connections=[ConnectionConsumption(**r) for r in await run_in_threadpool(rows)],
+                                  range=range_)
 
 
 @router.get("/harness", response_model=HarnessStats)

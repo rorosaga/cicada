@@ -132,8 +132,9 @@ async def _tool_view(entry: dict, copies: list, src: dict, versions: dict | None
     if tool is None:
         return None
     version = (versions or {}).get(tool.package)
-    receipt = skill_tools.receipt(tool.package, base)
-    installed = bool(version) or skill_tools.WHICH(tool.command) is not None
+    # A receipt file and a PATH search: in a worker thread, as `/agents/harness` is polled (event_loop, 2026-12-06).
+    receipt = await asyncio.to_thread(skill_tools.receipt, tool.package, base)
+    installed = bool(version) or await asyncio.to_thread(skill_tools.WHICH, tool.command) is not None
     view = {"command": tool.command, "package": tool.package, "installed": installed, "version": version,
             "from": skill_tools.repo_from_git(receipt.get("git", "")) or receipt.get("specifier") or None,
             "text": "unknown", "uv": versions is not None}
