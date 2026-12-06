@@ -110,6 +110,52 @@ def _default_post(url: str, body: bytes, token: str, timeout: float) -> tuple[in
         return exc.code, ""
 
 
+SOCKET_PATH = ("sockets", "hook-recall.sock")   # `hook_worker.socket_path`, restated: this script imports nothing
+
+
+def _unix_post(sock: Path, body: bytes, token: str, timeout: float) -> tuple[int, str]:
+    """``POST /capture/hook-context`` to the backend's recall process over its unix socket (``api.hook_server``).
+    Raises ``OSError`` when nobody answers there, so the caller can ask the backend itself."""
+    import http.client
+    import socket
+
+    class _Conn(http.client.HTTPConnection):
+        def connect(self) -> None:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(timeout)
+            try:
+                s.connect(str(sock))
+            except OSError:
+                s.close()
+                raise
+            self.sock = s
+
+    conn = _Conn("localhost", timeout=timeout)
+    try:
+        conn.request("POST", "/capture/hook-context", body=body,
+                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+        resp = conn.getresponse()
+        # A 4xx body can echo the prompt back (FastAPI's 422): never read it.
+        return resp.status, resp.read().decode("utf-8", "replace") if resp.status == 200 else ""
+    finally:
+        conn.close()
+
+
+def _local_post(sock: Path):
+    """The post for a hook on the backend's own machine: its recall process first (its own interpreter, so the
+    backend's other work never eats the budget), then the backend's route with what is left of :data:`TIMEOUT_S` when
+    the socket is not there or refuses. A recall process that answered, even slowly, is never asked twice."""
+    def post(url: str, body: bytes, token: str, timeout: float) -> tuple[int, str]:
+        started = time.monotonic()
+        if sock.exists():
+            try:
+                return _unix_post(sock, body, token, timeout)
+            except (ConnectionRefusedError, FileNotFoundError):
+                pass   # a socket left by a process that is gone: the backend answers
+        return _default_post(url, body, token, max(0.05, timeout - (time.monotonic() - started)))
+    return post
+
+
 def _log(path: Path, message: str) -> None:
     """Append one line, 0600, rotating once past :data:`LOG_MAX_BYTES`.
     A log failure must never become a hook failure, so ``OSError`` is swallowed."""
@@ -267,6 +313,8 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                     token = ""
             port = str(environ.get("CICADA_PORT") or "8000")
             url = f"http://127.0.0.1:{port}/capture/hook-context"
+            if post is _default_post:
+                post = _local_post(home.joinpath(*SOCKET_PATH))
         if not token:
             _log(log_path, f"{tag} {event} skipped: no api_token at {token_path.name}")
             _emit(stdout, hook_event, browser_line, harness)

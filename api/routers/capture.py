@@ -12,6 +12,7 @@ and the G149 recall hooks' read,
 """
 
 import asyncio
+import contextlib
 import os
 import re
 import secrets as _secrets_mod
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field, model_validator
 from api.config import Settings, get_settings
 from api.services import (
     agent_memory_notes, awake_read, bank_registry, continuity_sessions, demo_guard, episode_ids, harness_integrations,
-    hook_recall, write_admission,
+    hook_recall, search_index, write_admission,
 )
 from api.services.telegram_capture import (
     TELEGRAM_WEBHOOK_SECRET_ENV,
@@ -529,18 +530,31 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
     prompt and 800 ms for the primer; past it the answer is ``timeout`` with no
     note (R-H6). The session's window is updated only when an answer actually
     came back (R-H7). Nothing here logs the prompt: a failure is logged by its
-    class name alone (K9, R-H10)."""
+    class name alone (K9, R-H10).
+
+    A hook on this machine asks the backend's own recall process first (``hook_server``, its own interpreter and event
+    loop, so the app's polling and the captures never eat the budget); this route is the door it falls back to, and the
+    one a hook on another machine uses."""
+    return await hook_context_answer(req, settings.memory_root)
+
+
+async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_catch_up: bool = False) -> dict:
+    """The body of ``POST /capture/hook-context``, shared by the backend's route and the recall process
+    (``api.hook_server``). ``defer_catch_up``: a stale index is caught up only after the answer is built, never beside
+    it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
     deadline = time.monotonic() + budget
     bank = None
+    deferred: list = []
     try:
-        result, bank = await asyncio.wait_for(asyncio.to_thread(
-            hook_recall.respond, settings.memory_root, event=req.event, harness=req.harness,
-            session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
-            start=arrived, workspace=req.workspace), timeout=budget)
+        with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
+            result, bank = await asyncio.wait_for(asyncio.to_thread(
+                hook_recall.respond, memory_root, event=req.event, harness=req.harness,
+                session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
+                start=arrived, workspace=req.workspace), timeout=budget)
         if req.event == "user_prompt_submit":
             hook_recall.RECENT.remember(req.session_id, result.injected)
             # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
@@ -556,10 +570,49 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
         # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
         from api.services import lazy_articles
 
-        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(settings.memory_root, bank),
+        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(memory_root, bank),
                                 list(result.injected))
+    if deferred:
+        # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
+        asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))
     return {"additionalContext": result.text, "injected": list(result.injected),
             "reason": result.reason, "latencyMs": latency_ms, "shown": hook_recall.shown_line(result)}
+
+
+class HookEmbedRequest(BaseModel):
+    model: str = Field(..., min_length=1, max_length=200)
+    texts: list[str] = Field(..., min_length=1, max_length=64)
+    is_query: bool = False
+
+
+@router.post("/capture/hook-embed")
+async def hook_embed_endpoint(req: HookEmbedRequest, authorization: str | None = Header(None)):
+    """The recall process's meaning (``api.hook_server``): vectors for a prompt (R-H4's page order, the topic leg,
+    ruling 86 (d)'s questions) or for the open questions it keeps, from the search model this backend already holds.
+    Never a model load and never a hosted embedding API (``providers.warm_local_embed_fn``): ``vectors: null`` then, and
+    the recall process keeps its word order. The backend's own token only; the texts are never logged or kept."""
+    import hmac
+
+    import numpy as np
+
+    from api.services import auth, providers
+
+    if auth.auth_enabled() and not hmac.compare_digest(auth.credential(authorization), auth.get_token()):
+        raise HTTPException(status_code=403, detail="The backend's own token only.")
+    texts = [str(t)[:2000] for t in req.texts]
+
+    def work():
+        embed = providers.warm_local_embed_fn(req.model)
+        if embed is None:
+            return None
+        return np.asarray(embed(texts, is_query=req.is_query), dtype=np.float32).tolist()
+
+    try:
+        vectors = await asyncio.to_thread(work)
+    except Exception as exc:  # noqa: BLE001 — K9: the class only; the caller keeps its word order
+        logger.warning(f"hook-embed: failed ({type(exc).__name__})")
+        vectors = None
+    return {"vectors": vectors}
 
 
 # ── Ruling 43 (owner 2026-10-27): an agent's own memory notes ──────────────────────────────────────────────────────

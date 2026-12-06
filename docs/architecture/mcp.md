@@ -1430,6 +1430,21 @@ same way.
   serves the index as it is (`search_index.serving_as_is`) and the background worker catches it up and re-warms those
   reads (`warm_reads`), also at launch. Same copy: 25–110 ms after a pause, under 40 ms warm. A conversation captured a
   moment ago can reach the note one message later.
+- **Its own process (G149, 2026-12-06).** After that fix the live rate stayed at 97% `timeout` (5,047 of 5,220 prompts
+  over six days): a note costs 30–100 ms of Python, but as a thread of the backend it shared one interpreter lock and
+  one event loop with the app's polling (about twenty routes every few seconds, some holding the loop for 0.2–5 s), the
+  captures and Sleep. On a copy of the owner's bank and home: 60 ms p50 and 0% timeouts on an idle backend, 65% under
+  app-like polling with the note's own CPU time still ~60 ms. So the note is built in **the recall process**
+  (`api/hook_server.py`), a child the backend starts, restarts with a growing pause, and stops (`hook_worker`): the
+  route's own body (`capture.hook_context_answer`, so both doors answer the same), on a unix socket only the person can
+  open (`$CICADA_HOME/sockets/hook-recall.sock`, folder 0700, the backend's own token), never a TCP port. The hook asks
+  it first and falls back to `POST /capture/hook-context` when the socket is missing or refuses; a hook on another
+  machine never looks for it. It exits by itself when its backend is gone. It loads no search model: a prompt's vectors
+  (R-H4's order, the topic leg, ruling 86 (d)'s questions) come from the backend's already-loaded model
+  (`POST /capture/hook-embed`, the backend's token only, never a load and never a hosted API) within what is left of the
+  budget, else the word order stands. It starts no bank walk beside an answer (`search_index.deferring_catch_up`): a
+  stale index is caught up once the answer is built. ~280 MB resident on the owner-sized bank.
+  `CICADA_HOOK_SERVER=off` runs none (the suite).
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not
