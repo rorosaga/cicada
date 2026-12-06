@@ -2522,6 +2522,62 @@ def _sleep_holds(admitted: bool) -> bool:
     return write_admission.probe()
 
 
+#: Sleep's judge memory, outside every bank (`inbox_judged/<bank>.json`): ``id → {"d": digest of the question and the pages
+#: the judge read, "at": day}`` for a question the judge read and found unclear. Ids, a digest and a day, never a word.
+JUDGED_DIR = "inbox_judged"
+#: A question judged unclear is judged again after this many days even when nothing it read changed (a stronger engine,
+#: a better prompt), so it is never shut out for good.
+JUDGE_AGAIN_DAYS = 30
+
+
+def _judged_file(memory_path: Path) -> Path:
+    from api.services import auth, continuity_sessions
+
+    return auth.cicada_home() / JUDGED_DIR / f"{continuity_sessions.bank_file_id(Path(memory_path))}.json"
+
+
+def _load_judged(memory_path: Path) -> dict[str, dict]:
+    import json
+
+    try:
+        data = json.loads(_judged_file(memory_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _save_judged(memory_path: Path, data: dict[str, dict]) -> None:
+    """A file that cannot be written only means a question is judged again."""
+    import json
+
+    try:
+        open_ids = {p.stem for p in _inbox(Path(memory_path)).glob("inbox-*.md")}
+        path = _judged_file(memory_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_bytes(path, json.dumps({k: v for k, v in data.items() if k in open_ids}, sort_keys=True).encode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        logger.info(f"inbox tend: judge memory not saved ({type(exc).__name__})")
+
+
+def _judge_mark(memory_path: Path, fm: dict, fingerprint: bytes) -> str:
+    """The question as it stands and every page the judge reads, as hashes: any change is a reason to judge again."""
+    import hashlib
+    import json
+
+    pages = _guard(memory_path, str(fm.get("entity_id") or ""), str(fm.get("merge_target_hint") or ""))
+    return hashlib.sha256(fingerprint + json.dumps(pages, sort_keys=True).encode("utf-8")).hexdigest()[:20]
+
+
+def _judged_already(seen: dict[str, dict], item_id: str, mark: str) -> bool:
+    entry = seen.get(item_id)
+    if not entry or entry.get("d") != mark:
+        return False
+    try:
+        return (date.today() - date.fromisoformat(str(entry.get("at") or ""))).days < JUDGE_AGAIN_DAYS
+    except ValueError:
+        return False
+
+
 async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=None, judge_cap: int | None = JUDGE_CAP,
                       limit: int | None = None, dry_run: bool = False, judge: bool = True,
                       admitted: bool = False, engine: str | None = None, record_cap: int | None = 0,
@@ -2539,6 +2595,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
     judged = 0
     searched = 0
     seen = 0
+    judge_seen = _load_judged(memory_path) if judge_cap is not None and not dry_run else {}
+    judge_dirty = False
     verdicts: list[dict] = []
     call_fn = llm_fn
     if trace is not None and llm_fn is not None:
@@ -2569,7 +2627,13 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
         kind = str(fm.get("kind") or "")
         d, why = policy(memory_path, path, fm, today=today)
         if d is None and why == "needs_judge" and kind in JUDGED_KINDS:
-            if judge and llm_fn is not None and (judge_cap is None or judged < judge_cap):
+            # A capped drain (Sleep's) skips what the judge already read and found unclear while nothing it read has
+            # changed, so its few judgements move on through the inbox (G113, 2026-12-06: six October questions took the
+            # whole cap of every drain and 376 others were never judged). The person's tidy (no cap) judges every one.
+            mark = _judge_mark(memory_path, fm, fingerprint) if judge_cap is not None else ""
+            if mark and _judged_already(judge_seen, path.stem, mark):
+                why = "judged_already"
+            elif judge and llm_fn is not None and (judge_cap is None or judged < judge_cap):
                 judged += 1
                 report.judged += 1
                 try:
@@ -2580,6 +2644,9 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                         report.stopped = paused
                     logger.info(f"inbox tend: judge failed ({type(exc).__name__}: {exc})")
                     d, why = None, "judge_failed"
+                if mark and d is None and why in ("unsure", "meaning_changes", "judgement"):
+                    judge_seen[path.stem] = {"d": mark, "at": today}
+                    judge_dirty = True
         if (d is None and kind in RECORD_KINDS and why not in _RECORD_SKIP and llm_fn is not None
                 and not report.stopped and (record_cap is None or searched < record_cap)):
             if _sleep_holds(admitted):
@@ -2618,6 +2685,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             progress()    # the counts so far survive a restart (the tidy's own file, outside the bank)
         if not ok:
             break
+    if judge_dirty:
+        _save_judged(memory_path, judge_seen)
 
 
 async def conversation_pass(memory_path: Path, settings, episodes: list[dict], report: Report, *, llm_fn,

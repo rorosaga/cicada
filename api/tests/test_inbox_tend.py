@@ -807,6 +807,33 @@ def test_the_decay_judge_keeps_a_live_page_without_calling_it_the_persons_keep(m
     assert fm["status"] == "active" and not decay_policy.kept_dates(fm)
 
 
+def test_sleeps_capped_judge_moves_on_past_what_it_found_unclear_until_a_page_changes(memory):
+    """G113 (2026-12-06): the first questions in the inbox took the judge's whole cap on every drain, unclear each time,
+    and the rest were never judged. What the judge found unclear is remembered outside the bank until a page it read
+    changes; the person's own tidy (no cap) still judges every one."""
+    for n in (1, 2):
+        _entity(memory, f"example-gadget-{n}", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
+        _item(memory, f"inbox-00{n}", kind="decay", entity_id=f"example-gadget-{n}")
+    _commit(memory)
+    prompts: list = []
+
+    def drain():
+        fn = _judge_fn(*[{"verdict": "unsure", "confidence": 0.4}] * 2, before=prompts.append)
+        run(inbox_tend.policy_pass(memory, _Settings(memory), inbox_tend.Report(), llm_fn=fn, judge_cap=1))
+
+    drain()
+    drain()
+    assert len(prompts) == 2 and "Example Gadget 1" in prompts[0] and "Example Gadget 2" in prompts[1]
+    drain()
+    assert len(prompts) == 2                                     # both read and unclear, nothing changed: no call
+    stored = (memory.parent / "home").rglob("*.json")
+    assert not any("Gadget" in p.read_text() for p in stored)   # ids and a digest only
+    _entity(memory, "example-gadget-1", type="tool", last_referenced="2026-06-02",
+            source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
+    drain()
+    assert len(prompts) == 3 and "Example Gadget 1" in prompts[2]   # its page changed: judged again
+
+
 def test_the_judges_never_see_the_owners_page_or_a_persons_identity(memory):
     claims = [Claim(id=f"clm_{k}", text="x", subject="owner-example", predicate="lives-in", object=k,
                     valid_from="2026-05-01", recorded_at="2026-05-01") for k in ("town-a", "town-b")]

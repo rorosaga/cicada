@@ -67,7 +67,8 @@ conversation it read changed, a conversation about it arrived, or the main model
 read again on a later run, up to :data:`MAX_UNREAD_TRIES` reads of the same material (`due`).
 
 **Order and bound.** `question_order.ranked`; at most :data:`MAX_READS` questions read per run (each is one to four model
-calls); at most :data:`MAX_LOOKS` looked at; a question looked at recently goes behind those not. A scheduled run reaches a
+calls), a bound on reads only: the walk goes on so what closes with no model is never behind them; at most
+:data:`MAX_LOOKS` looked at, as a round (never looked at first, then the oldest look; every look dated). A scheduled run reaches a
 plan only through ruling 4's switch, a metered key is held to the spending limit (calls go out under the ``inbox_tend``
 stage, in `sleep_spend.LINE_STAGES`), a plan limit is a pause, a demo bank is never read. The only network reach is the
 engine itself: no fetch, nothing here names a private person to any service.
@@ -95,8 +96,6 @@ RULE = "revisit_one"
 #: looks at (a look costs file reads and one index query, no model).
 MAX_READS = 8
 MAX_LOOKS = 120
-#: A question looked at in the last this many days goes behind the ones that were not (so a drain reaches the whole inbox).
-LOOK_AGAIN_DAYS = 3
 #: What a pair's read shows: every turn that names both (more is no read: a counted skip), and some context turns.
 MAX_BOTH_TURNS = 6
 MAX_CONTEXT_TURNS = 4
@@ -929,21 +928,15 @@ def _eligible(memory_path: Path, today: str) -> list[tuple[Path, dict]]:
     return rows
 
 
-def _recently(entry: dict | None, today: date) -> bool:
-    try:
-        return bool(entry) and (today - date.fromisoformat(str(entry.get("at") or ""))).days < LOOK_AGAIN_DAYS
-    except ValueError:
-        return False
-
-
 def candidates(memory_path: Path, *, today: date | None = None) -> list[tuple[Path, dict]]:
-    """What a run walks: the eligible questions in order, those not looked at lately first (so a bound walks the whole
-    inbox over a few nights, never the same top of it every night)."""
+    """What a run walks: the eligible questions, never looked at first, then the one looked at longest ago, each tier in
+    the inbox's order. Every look is dated (`tend`), so the bound walks the whole inbox over a few runs as a round, never
+    the same top of it every run (G113, 2026-12-06: questions left unread at the cap kept the head of every run, and a
+    question that closes with no model, 400 looks down, was never reached)."""
     today = today or date.today()
     rows = _eligible(memory_path, today.isoformat())
     seen = _seen(memory_path)
-    fresh = [r for r in rows if not _recently(seen.get(r[0].stem), today)]
-    return [*fresh, *[r for r in rows if r not in fresh]]
+    return sorted(rows, key=lambda r: str((seen.get(r[0].stem) or {}).get("at") or ""))   # stable: the inbox's order within a day
 
 
 def _judge_from(llm_fn):
@@ -978,6 +971,10 @@ async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None
 
     def note(item_id: str, kind: str, what: str, rule: str = "", evidence: list | None = None) -> None:
         report.count(kind, what)
+        if what.startswith("left:") and not dry_run:
+            # Every look is dated, so the walk is a round through the whole inbox (`candidates`): a question a guard, the
+            # record or the read cap leaves goes behind the others instead of taking the head of every run (G113, 2026-12-06).
+            seen[item_id] = {**seen.get(item_id, {}), "at": today.isoformat()}
         if trace is not None:
             trace({"id": item_id, "kind": kind, "what": what, "rule": rule, "evidence": evidence or []})
 
@@ -991,9 +988,9 @@ async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None
         for at, (path, fm) in enumerate(rows):
             if path.stem in done:
                 continue
-            if report.read >= max_reads:
-                report.skip("max_reads")
-                break
+            # The read cap bounds model reads only: the walk goes on to `max_looks`, so what closes with no model (a
+            # question about a name nobody said, a page since archived) never waits behind questions that need a read
+            # (G113, 2026-12-06: 59 such retirements sat behind 8 reads a night).
             if report.looked >= max_looks:
                 report.skip("max_looks")
                 break
@@ -1031,6 +1028,10 @@ async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None
                     continue
                 if judge is None:
                     note(item_id, kind, "would_read", RULE)
+                    continue
+                if report.read >= max_reads:
+                    report.skip("max_reads")
+                    note(item_id, kind, "left:max_reads")
                     continue
                 if speaker is None:
                     from api.services import same_name_tend
@@ -1082,6 +1083,10 @@ async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None
                 continue
             if llm_fn is None:
                 note(item_id, kind, "would_read", "said_on_record")
+                continue
+            if report.read >= max_reads:
+                report.skip("max_reads")
+                note(item_id, kind, "left:max_reads")
                 continue
             fingerprint = path.read_bytes()
             d, why = await inbox_tend.read_record_answer(memory_path, path, fm, llm_fn, lines=lines, memory=None)
