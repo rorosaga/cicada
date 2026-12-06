@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS connectors (
     last_used_at TEXT,
     last_client TEXT,
     use_count INTEGER NOT NULL DEFAULT 0,
-    auth TEXT NOT NULL DEFAULT 'link'
+    auth TEXT NOT NULL DEFAULT 'link',
+    approved_device TEXT
 )"""
 
 
@@ -87,6 +88,7 @@ def _row(row: sqlite3.Row) -> catalog.Connector:
         created_at=row["created_at"], expires_at=row["expires_at"], revoked_at=row["revoked_at"],
         last_used_at=row["last_used_at"], last_client=row["last_client"], use_count=int(row["use_count"] or 0),
         auth=(row["auth"] if "auth" in row.keys() and row["auth"] in ("oauth", "api") else "link"),
+        approved_device=row["approved_device"] if "approved_device" in row.keys() else None,
     )
 
 
@@ -105,8 +107,12 @@ class ConnectorStore:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(_SCHEMA)
             # Ruling 32: a store made before OAuth gains the column; every old row is a link connector.
-            if "auth" not in {r["name"] for r in db.execute("PRAGMA table_info(connectors)")}:
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(connectors)")}
+            if "auth" not in columns:
                 db.execute("ALTER TABLE connectors ADD COLUMN auth TEXT NOT NULL DEFAULT 'link'")
+            # Ruling 103: a sign-in a paired phone approved names that phone (its device id); the Mac's own leave it empty.
+            if "approved_device" not in columns:
+                db.execute("ALTER TABLE connectors ADD COLUMN approved_device TEXT")
 
     @contextmanager
     def _db(self):
@@ -119,7 +125,8 @@ class ConnectorStore:
             conn.close()
 
     def create(self, *, app: str, label: str | None, scopes, expires_in_days: int,
-               now: datetime | None = None, auth: str = "link") -> tuple[catalog.Connector, str]:
+               now: datetime | None = None, auth: str = "link",
+               approved_device: str | None = None) -> tuple[catalog.Connector, str]:
         """Every connector expires (R-R3, spec Decision 4: 7/30/90 days). A
         "no expiry" choice shipped in Task 7 and was taken out at the final
         review: a leaked secret link would have worked until someone thought
@@ -147,20 +154,21 @@ class ConnectorStore:
                 if db.execute("SELECT 1 FROM connectors WHERE id=?", (connector_id,)).fetchone() is None:
                     break
             db.execute(
-                "INSERT INTO connectors (id, label, app, scopes, token_hash, created_at, expires_at, auth) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO connectors (id, label, app, scopes, token_hash, created_at, expires_at, auth, "
+                "approved_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (connector_id, _clean_label(label, app), app, ",".join(sorted(clean)), token_hash, _iso(now),
-                 _iso(now + timedelta(days=expires_in_days)), auth),
+                 _iso(now + timedelta(days=expires_in_days)), auth, approved_device),
             )
         token = {"link": f"cic_rc_{connector_id}_{secret}", "api": f"cic_api_{connector_id}_{secret}"}.get(auth, "")
         return self.get(connector_id), token
 
     def create_oauth(self, *, app: str, label: str | None, scopes, expires_in_days: int,
-                     now: datetime | None = None) -> catalog.Connector:
+                     now: datetime | None = None, approved_device: str | None = None) -> catalog.Connector:
         """A connector an app signed in to (ruling 32): the same row, scopes and expiry as a link connector, so
-        revoking it in Settings ends every token its app holds."""
+        revoking it in Settings ends every token its app holds. ``approved_device``: the paired phone that approved it
+        (ruling 103), else None for the Mac."""
         connector, _ = self.create(app=app, label=label, scopes=scopes, expires_in_days=expires_in_days,
-                                   now=now, auth="oauth")
+                                   now=now, auth="oauth", approved_device=approved_device)
         return connector
 
     def get(self, connector_id: str) -> catalog.Connector | None:

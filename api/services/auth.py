@@ -279,7 +279,12 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # catch-up chat on his own engine (writes nothing) and the chat kept as one episode. Each
                             # answer is stamped `via: phone` with the device (see CAPTURE_ROUTE_PATTERNS).
                             ("GET", "/inbox/catchup/queue"), ("POST", "/inbox/catchup/turn"),
-                            ("POST", "/inbox/catchup/record")})
+                            ("POST", "/inbox/catchup/record"),
+                            # 2026-12-06 (phone parity slice 6, ruling 103 amending ruling 32, on ruling 102's list):
+                            # Settings → Devices → Connected apps. The connector state and its list (never a token),
+                            # and a sign-in approved by the code the person typed. See `PHONE_REMOTE_ROUTES`.
+                            ("GET", "/remote/status"), ("GET", "/remote/connectors"),
+                            ("POST", "/remote/oauth/match"), ("POST", "/remote/oauth/approve")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -292,7 +297,21 @@ CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1
                           # 2026-12-06 (phone parity slice 4, owner D2): answering one of Sleep's questions, by its
                           # file's own id only (`inbox-012`): never an agent's request, a group or a decision (their
                           # ids are other shapes). The answer is stamped as the phone's.
-                          ("POST", re.compile(r"/inbox/inbox-[0-9]{1,9}/resolve")))
+                          ("POST", re.compile(r"/inbox/inbox-[0-9]{1,9}/resolve")),
+                          # Ruling 103 (slice 6): remove a connected app, and deny the sign-in the phone just matched
+                          # by its code (a `ref` only `POST /remote/oauth/match` hands it).
+                          ("DELETE", re.compile(r"/remote/connectors/[a-z0-9]{8}")),
+                          ("POST", re.compile(r"/remote/oauth/requests/rq_[0-9a-f]{16}/deny")))
+
+
+#: Ruling 103 (owner 2026-12-06, DECISION 3 of the phone parity plan, amending ruling 32's "consent happens in the
+#: Cicada app on the Mac"): the `/remote` WRITES a paired phone may make, though `/remote` is the master token's write
+#: prefix. Approving a sign-in by the code his own browser shows (the phone asks for Face ID first), and denying the one
+#: it matched. Only a capture-kind device (the phone) passes here; a full device is held to the master-only line as
+#: before, and every other `/remote` write (Funnel, the listener, a link connector's create and rotate, deny-all) stays
+#: the Mac's. A test walks the router and holds this.
+PHONE_REMOTE_WRITES = frozenset({("POST", "/remote/oauth/match"), ("POST", "/remote/oauth/approve")})
+_PHONE_REMOTE_WRITE_PATTERNS = (("POST", re.compile(r"/remote/oauth/requests/rq_[0-9a-f]{16}/deny")),)
 
 
 def capture_route(method: str, path: str) -> bool:
@@ -300,6 +319,13 @@ def capture_route(method: str, path: str) -> bool:
     method = method.upper()
     return (method, path) in CAPTURE_ROUTES or any(
         m == method and rx.fullmatch(path) for m, rx in CAPTURE_ROUTE_PATTERNS)
+def phone_remote_write(method: str, path: str) -> bool:
+    """Whether this is one of the `/remote` writes a paired phone may make (ruling 103)."""
+    method = method.upper()
+    return (method, path) in PHONE_REMOTE_WRITES or any(
+        m == method and rx.fullmatch(path) for m, rx in _PHONE_REMOTE_WRITE_PATTERNS)
+
+
 #: 2026-10-29: what any device token may do to ITSELF, whatever its kind: bind its own key (and narrow itself to
 #: capture-only). Under `/devices`, but about the asking device alone — never another, never a new one.
 DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key"), ("POST", "/devices/me/report")})
@@ -314,6 +340,20 @@ def _master_only(path: str, method: str = "GET") -> bool:
         path == p or path.startswith(p + "/") for p in MASTER_ONLY_WRITE_PREFIXES)
 
 
+def _refusal(device, method: str, path: str) -> str | None:
+    """Why a device token is refused this route, or None. Its own key and report always pass; then the master-only
+    paths (a phone's ruling-103 sign-in writes excepted); then, for a capture-kind device, its exact list."""
+    route = (method.upper(), path)
+    if route in DEVICE_SELF_ROUTES:
+        return None
+    phone = device.kind == "capture"
+    if _master_only(path, method) and not (phone and phone_remote_write(*route)):
+        return "only the server's own token may do this"
+    if phone and not capture_route(*route):
+        return "this device may only send captures"
+    return None
+
+
 def _admit_relay_device(request: Request, device_id: str) -> None:
     """A request a relay frame carried (G132 phase 3b): the device is the one whose relay key signed the frame, looked
     up again here (a revoke between the frame and this request is a 401), and held to every rule a device token is —
@@ -326,12 +366,9 @@ def _admit_relay_device(request: Request, device_id: str) -> None:
         device = None
     if device is None or not device.active:
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
-    route = (request.method.upper(), request.url.path)
-    if route not in DEVICE_SELF_ROUTES:
-        if _master_only(request.url.path, request.method):
-            raise HTTPException(status_code=403, detail="only the server's own token may do this")
-        if device.kind == "capture" and not capture_route(*route):
-            raise HTTPException(status_code=403, detail="this device may only send captures")
+    refused = _refusal(device, request.method, request.url.path)
+    if refused:
+        raise HTTPException(status_code=403, detail=refused)
     request.state.device = device
     device_context.bind(device.id)
     from api.services import device_live
@@ -397,12 +434,9 @@ async def require_token(
     # 2026-10-29: a key-bound token is checked against its proof before anything else is said about it (a copied
     # bound token learns nothing from a 403 either).
     request.state.device_jkt = check_proof(device, supplied, request)
-    route = (request.method.upper(), request.url.path)
-    if route not in DEVICE_SELF_ROUTES:
-        if _master_only(request.url.path, request.method):
-            raise HTTPException(status_code=403, detail="only the server's own token may do this")
-        if device.kind == "capture" and not capture_route(*route):
-            raise HTTPException(status_code=403, detail="this device may only send captures")
+    refused = _refusal(device, request.method, request.url.path)
+    if refused:
+        raise HTTPException(status_code=403, detail=refused)
     request.state.device = device
     device_context.bind(device.id)
     try:

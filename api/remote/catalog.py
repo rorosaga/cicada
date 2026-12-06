@@ -203,6 +203,8 @@ class Connector:
     #: in through Cicada's authorization server and holds short-lived access and rotating refresh tokens), or ``api``
     #: (G213: a shown-once ``cic_api_`` secret for an agent that speaks HTTP; it opens `/v1` only).
     auth: str = "link"
+    #: Ruling 103: the paired phone that approved this sign-in (its device id), or None when the Mac did.
+    approved_device: str | None = None
 
     @property
     def harness(self) -> str:
