@@ -683,7 +683,7 @@ async def _write_article(job: dict, settings: Settings, *, stage: str = "merge")
     llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model, completion=completion,
                             stage=stage)
     response = await llm_fn(messages=entity_article.messages(writer["prompt"]),
-                            response_format={"type": "json_object"})
+                            response_format={"type": "json_object"}, extra_body=MERGE_EXTRA_BODY)
     raw = json_parse.parse_json_object(response.choices[0].message.content)
     written = entity_article.parse(raw, writer["inputs"], name=writer["name"], aliases=writer["aliases"],
                                    known=writer["known"])
@@ -1696,6 +1696,13 @@ def _owner_line(name: str | None) -> str:
     )
 
 
+#: A page write's reasoning (the article, the orientation summary, the older synthesis): off, as Stage 1's reading and
+#: Stage 2's judges (``entity_resolver``), which the plan turns into ``--effort low`` and a key into effort low (R-E11).
+#: Without it the model thought at its own default level: 2,080 output tokens a write on Sonnet, the larger part of
+#: them reasoning, and page writes were half of Sleep's spend (token run, 2026-12-06).
+MERGE_EXTRA_BODY = {"reasoning": {"enabled": False}}
+
+
 async def _synthesize_entity_update(
     entity_name: str,
     entity_type: str,
@@ -1739,7 +1746,7 @@ async def _synthesize_entity_update(
         completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model,
                                 completion=completion, stage=stage)
-        response = await llm_fn(messages=[{'role': 'user', 'content': prompt}])
+        response = await llm_fn(messages=[{'role': 'user', 'content': prompt}], extra_body=MERGE_EXTRA_BODY)
         try:
             result = json.loads(response.choices[0].message.content or '')
         except (ValueError, TypeError):
@@ -1790,6 +1797,7 @@ async def _synthesize_entity_update(
     response = await llm_fn(
         messages=[{"role": "system", "content": _SYNTHESIS_RULES}, {"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
+        extra_body=MERGE_EXTRA_BODY,
     )
     body = _body_from_answer(response.choices[0].message.content or "", existing_body)
     if not body:
