@@ -1120,7 +1120,7 @@ TOOLS = [
     },
     {
         "name": "cicada_handshake",
-        "description": "Cicada's connection primer: what it is, the interaction contract, the bank's now-view (engine, projects with live branches, pending inbox count, recent conversations with resume handles) and capability notes. The full text of the `instructions` of the MCP initialize response (a client that cuts those, Claude Code, gets the contract there in a short form); call it once at the start if your harness does not surface server instructions, or for the full contract. No arguments.",
+        "description": "Cicada's connection primer: what it is, the interaction contract, the bank's now-view (engine, projects with live branches, pending inbox count, recent conversations with resume handles) and capability notes. The full MCP initialize `instructions` (Claude Code's carry a short contract); call it once if your harness does not show server instructions. No arguments.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
