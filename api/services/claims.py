@@ -219,6 +219,12 @@ class Claim:
     # drops it (:meth:`__setattr__`), and an open claim never carries it (:meth:`from_dict`). Read by
     # `claim_reconciler._edited_back` alone. Omitted when unset (R7's reason).
     closed_by_revision: str | None = None
+    # G104 shape 3 (2026-12-06): the day the person's own answer to a question kept this claim over another (a pick in
+    # the inbox, or "keep" / "update" on a divergence), written by `inbox_service` and by nothing else; never Sleep's
+    # settle. The revision rules never replace or withdraw a claim that carries it (`revision_pairs.won_elsewhere`,
+    # `claim_reconciler._place_claim`, `episode_revision.settle`): an edit of the conversation it came from asks
+    # instead, or leaves it standing. Omitted when unset (R7's reason).
+    picked: str | None = None
     # Owner 2026-10-09: the day its own age (proven silence, heard late) took it below the decay-question line — it
     # then fades quietly, never asked about, until restated (`decay_policy.FADED_BY_AGE_KEY`). Omitted when unset.
     faded_by_age: str | None = None
@@ -276,8 +282,8 @@ class Claim:
         data["participants"] = clean_participants(data.get("participants"))
         if not data["participants"]:
             data.pop("participants", None)
-        for key in ("recorded_ts", "recovered_from", "recovered_by", "closed_by_revision", "faded_by_age", "decay_class",
-                    "class_by"):
+        for key in ("recorded_ts", "recovered_from", "recovered_by", "closed_by_revision", "picked", "faded_by_age",
+                    "decay_class", "class_by"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -328,6 +334,7 @@ class Claim:
             # Only ever on a closed claim: one read open (a hand edit reopened it) carries no close to describe.
             closed_by_revision=(_opt_str(data.get("closed_by_revision"))
                                 if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by")) else None),
+            picked=_opt_str(data.get("picked")),
             faded_by_age=_opt_str(data.get("faded_by_age")),
             decay_class=_fact_class_text(data.get("decay_class")),
             class_by=_class_by_text(data.get("class_by")),

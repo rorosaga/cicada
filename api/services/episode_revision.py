@@ -72,8 +72,20 @@ FULL_READ_SHARE = 0.6
 #: How far back an episode's own history is walked for the version Sleep read, when HEAD holds a newer capture.
 HISTORY_MAX = 20
 #: Told to the model before each window of a revision (the model sees the window, never the frontmatter).
+#: G104 shape 2 (2026-12-06): a corrected day is asked for on the relationship it dates, not only as a value, so the
+#: re-read's claim meets the first read's (`keep_changed`'s ``dated``, `redated`, `revision_pairs`).
 REVISION_NOTE = ("[Revision: this conversation was edited after it was read. This excerpt is the part that changed, "
-                 "with a few unchanged lines around it for context. Extract what the changed lines say.]\n\n")
+                 "with a few unchanged lines around it for context. Extract what the changed lines say. Where a changed "
+                 "line corrects the day something happens (a move, a last day at a job, an exam), write again every "
+                 "relationship that day dates, with the corrected day as its STARTS or ENDS, including one whose words "
+                 "are on an unchanged line and one about helping with it; a value holding the day is not enough on its "
+                 "own.]\n\n")
+#: A re-read relationship kept only as a candidate (G104 shape 1, 2026-12-06): its words are on an unchanged line, and
+#: one of its two things is named by the changed lines ("she was recommended by Perrin" after "Dr. A" became "Dr. B").
+#: Stage 3 never sees it unless both readings called it the same fact as the first read's claim of those words
+#: (`revision_pairs`, which sets :data:`PAIRED_KEY`); otherwise it is dropped before Stage 2 (`revision_pairs.keep_paired`).
+NAME_KEY = "revision_name"
+PAIRED_KEY = "revision_paired"
 #: The withdrawal record's words: the source said it, then stopped saying it.
 WITHDRAW_REASON = "The conversation this came from was edited and no longer says it."
 #: Who closes a claim on a revision: Cicada's own rule, no model's judgement.
@@ -510,8 +522,15 @@ def keep_changed(rev: Revision, entities: list, relationships: list, values: lis
     One exception (G104 slice 3, review): a relationship with its span only in unchanged text whose stated start or
     end (``starts``, ``ends``) is a day the changed lines say — the date was corrected on another line than the
     words it dates. Stage 3 decides whether it replaces the first read's claim (:func:`redated`); a date the first read
-    already had meets its own claim again there, and never gives a name a second chance at a page."""
+    already had meets its own claim again there, and never gives a name a second chance at a page.
+
+    A second (G104 shape 1, 2026-12-06): a relationship with its span only in unchanged text, not dated here, whose
+    object is the edit's — the changed lines name it (case folded, as a substring), or it is an endpoint of a
+    relationship or value read off the changed lines — so the edit may have changed what the words are about. It is
+    kept tagged :data:`NAME_KEY`, a candidate only: its names never count as named here, and it reaches Stage 3 only
+    as the replacement both readings agreed on (`revision_pairs`)."""
     changed_text = _changed_text(rev)
+    said = changed_text.casefold()
 
     def new(item: dict) -> bool:
         spans = [Evidence.from_dict(e) for e in item.get("evidence") or [] if isinstance(e, dict)]
@@ -524,9 +543,19 @@ def keep_changed(rev: Revision, entities: list, relationships: list, values: lis
     rels = [r for r in relationships if new(r)]
     dated = [r for r in relationships if not any(r is k for k in rels) and dated_here(r)]
     vals = [v for v in values if new(v)]
-    said = changed_text.casefold()
     ends = {str(x).strip().casefold() for r in rels for x in (r.get("source"), r.get("target")) if x}
     ends |= {str(v.get("entity") or "").strip().casefold() for v in vals}
+
+    def named_here(item: dict) -> bool:
+        # The thing it names is the edit's: a changed line names it, or the re-read tied it to a changed line (an
+        # endpoint of what the changed lines say: "Skarvik cabin" for a line that says "a cabin ... in Skarvik").
+        x = item.get("target")
+        return rev.closes and isinstance(x, str) and bool(x.strip()) and (
+            x.strip().casefold() in said or x.strip().casefold() in ends)
+
+    renamed = [r for r in relationships if not any(r is k for k in rels + dated) and named_here(r)]
+    for r in renamed:
+        r[NAME_KEY] = True
 
     def named(entity: dict) -> bool:
         names = [entity.get("name"), *(entity.get("aliases") or [])]
@@ -534,8 +563,9 @@ def keep_changed(rev: Revision, entities: list, relationships: list, values: lis
         return any(n in ends or n in said for n in names)
 
     ents = [e for e in entities if isinstance(e, dict) and named(e)]
-    left = (len(relationships) - len(rels) - len(dated)) + (len(values) - len(vals)) + (len(entities) - len(ents))
-    return ents, [r for r in relationships if any(r is k for k in rels + dated)], vals, left
+    left = (len(relationships) - len(rels) - len(dated) - len(renamed)) + (len(values) - len(vals)) + \
+        (len(entities) - len(ents))
+    return ents, [r for r in relationships if any(r is k for k in rels + dated + renamed)], vals, left
 
 
 # --------------------------------------------------------------------------- #
@@ -714,6 +744,8 @@ def settle(reconciled: dict[str, list[Claim]], plan: Plan, revisions: dict[str, 
 
     * another conversation now supports it (read in the same batch: its evidence or ``source_episodes`` cite an
       episode other than the revised one) — no longer the removed text's word alone;
+    * the person picked it in the inbox (``Claim.picked``, G104 shape 3): their answer is more than this conversation's
+      word;
     * the revision said it again (Stage 3's ``revision_restated``, whatever the evidence kind: an unlocatable quote
       is still a restatement — provenance never blocks memory). Its old span gives way to a new one when it has one.
 
@@ -733,6 +765,11 @@ def settle(reconciled: dict[str, list[Claim]], plan: Plan, revisions: dict[str, 
             rev = revisions[ep]
             if any(e.episode != ep for e in c.evidence) or any(s != ep for s in c.source_episodes or []):
                 audit.append({"action": "revision_kept", "kept": c.id, "why": "another_conversation"})
+                continue
+            if c.picked:
+                # G104 shape 3 (2026-12-06): the person picked it in the inbox; their answer stands on more than this
+                # conversation's word, as another conversation's would (`Claim.picked`).
+                audit.append({"action": "revision_kept", "kept": c.id, "why": "picked"})
                 continue
             if c.id in restated:
                 if any(e.episode == ep and e.is_span() and e.hash == rev.hash for e in c.evidence):

@@ -4253,6 +4253,12 @@ async def _run_stages(
                 revision_verdicts = _pairs_read.verdicts
         except Exception as e:  # noqa: BLE001 - a reading is an addition: no reading, the claims stay as they are
             logger.warning(f"Revision pairs skipped: {type(e).__name__}")
+    if revisions:
+        # G104 shape 1: a re-read claim from unchanged words reaches Stage 2 only as a replacement both readings agreed on.
+        from api.services import revision_pairs as _rp
+
+        if _dropped := _rp.keep_paired(extracted):
+            logger.info(f"Revision pairs: {_dropped} candidate(s) from unchanged lines left as first read")
 
     # Stage 2: Entity Resolution & Deduplication
     _say("Stage 2/5: Resolving entities...")

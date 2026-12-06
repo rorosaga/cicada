@@ -577,6 +577,8 @@ def _reread_twin(new: Claim, slot: list[Claim], *, ending: bool = False) -> Clai
 
 #: The reason recorded when an edited conversation, edited back, takes the place of its own correction (G104).
 EDITED_BACK = "edited_back"
+#: Why a revision rule left a claim as it was: the person picked it in the inbox (`Claim.picked`, G104 shape 3).
+PICKED = "picked"
 #: How far a chain of one conversation's own corrections is walked (each edit adds one link).
 _CHAIN_MAX = 64
 
@@ -966,6 +968,11 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
     if redated and not value:
         old = next((c for c in same_key_open if redated.get(c.id) in (new.source_episodes or [])
                     and same_object(c, new)), None)
+        if old is not None and old.picked:
+            # G104 shape 3 (2026-12-06): the person picked this claim in the inbox; an edit of its conversation never
+            # replaces it. The re-read's day meets it as a restatement below (what happened before this rule).
+            audit.append({"action": "revision_kept", "kept": old.id, "why": PICKED})
+            old = None
         if old is not None and old.id == new.id:
             # Only the stated end moved (a claim's id hashes its start): the claim says it now.
             old.expected_end = new.expected_end
@@ -999,6 +1006,12 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
     if revised and existing.id in revised and set(new.source_episodes or []) == {revised[existing.id]}:
         from api.services.inbox_tend import may_close
 
+        if existing.picked:
+            # G104 shape 3 (2026-12-06): the person picked the claim the edit took out; the conversation's new word
+            # never replaces their answer, nor does the table close it as an update. Ask.
+            nudges.append(_conflict_nudge(existing, new, today))
+            audit.append({"action": "revision_kept", "kept": existing.id, "why": PICKED, "asked": new.id})
+            return None
         if not value or may_close(new, [existing]):
             _close_by_revision(existing, by=_stamp_new(new, settings, today=today), episode=revised[existing.id])
             slot.append(new)

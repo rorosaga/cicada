@@ -78,6 +78,10 @@ MAX_BODY_CHARS = 6000
 MAX_WORDS_CHARS = 240
 #: The audit's reason for a replacement made here (an enum: the ledger never holds words).
 WHY = "edited_same_relationship"
+#: The audit's reason when the edit changed which thing the same words name (G104 shape 1, 2026-12-06).
+WHY_NAME = "edited_same_words_other_thing"
+#: The two kinds of pair: a day that moved (another predicate), a thing the same words now name (another object).
+DAY, NAME = "day", "name"
 
 PROMPT = """[Edited conversation: same relationship?] A conversation was edited after facts were recorded from it. \
 Each PAIR below is two facts about the same two things, both recorded from that one conversation: EARLIER was recorded \
@@ -88,6 +92,29 @@ For each pair, answer "same" when EARLIER and NOW state the SAME relationship be
 the same job, the same trip), worded or dated differently, so that NOW replaces EARLIER. Answer "different" when they \
 are two relationships that can both hold (a visit beside a move, the start of one thing beside the end of another), \
 or when you cannot tell.
+
+WHAT THE EDIT TOOK OUT:
+{removed}
+
+WHAT THE EDIT PUT IN:
+{added}
+
+THE CONVERSATION AS IT NOW STANDS:
+{body}
+
+PAIRS:
+{pairs}
+
+Reply with JSON only, one answer per pair: {{"pairs": [{{"pair": "<pair id>", "answer": "same" or "different"}}]}}"""
+
+NAME_PROMPT = """Edited conversation: same fact, another name? A conversation was edited after facts were recorded \
+from it. Each PAIR below is two facts recorded from the SAME words of that one conversation, about one same thing: \
+EARLIER was recorded before the edit; NOW was read from it as it now stands, and names another thing that the edited \
+lines name. Each fact shows the words it was recorded from.
+
+For each pair, answer "same" when NOW is EARLIER's fact with the thing the edit corrected (the edit changed who or \
+what those words are about, so NOW replaces EARLIER). Answer "different" when EARLIER can still hold as the \
+conversation now stands (both things are still meant), or when you cannot tell.
 
 WHAT THE EDIT TOOK OUT:
 {removed}
@@ -125,6 +152,7 @@ class Verdict:
     old_object: str = ""
     old_from: str = ""
     old_end: str = ""
+    kind: str = DAY
 
 
 @dataclass(frozen=True)
@@ -146,6 +174,10 @@ class Pair:
     new: Claim
     days: tuple[str, ...]
     held: str = ""
+    kind: str = DAY
+    #: The re-read's relationship a name pair was made from (`episode_revision.NAME_KEY`): marked when both readings
+    #: agree, so it reaches Stage 3 (:func:`keep_paired`).
+    rel: dict | None = None
 
 
 @dataclass
@@ -180,7 +212,10 @@ def won_elsewhere(c: Claim, ep: str, page) -> bool:
     conversation's word, though nothing else on it says so (a pick only raises its confidence): the rules of this
     module and the edited-back rule leave it as it is. Read from ``supersedes``, which every close writes on the claim
     that won, and the mark only a revision's close carries (``Claim.closed_by_revision``). A link that names no claim
-    of ``page`` (a held line keeps none) says nothing."""
+    of ``page`` (a held line keeps none) says nothing. A claim the person picked (``Claim.picked``, G104 shape 3,
+    2026-12-06) has won, whatever its links say: a pick whose loser was already closed writes no ``supersedes``."""
+    if c.picked:
+        return True
     if not c.supersedes:
         return False
     prev = next((p for p in page if p.id == c.supersedes), None)
@@ -269,6 +304,59 @@ def meets(o: Claim, n: Claim, rev: er.Revision, said: Said | None = None,
     return moved(o, n, said or Said(rev), days)
 
 
+def _body_spans(c: Claim, rev: er.Revision) -> list[tuple[int, int]]:
+    """Where ``c``'s words in this conversation sit on the body as it now stands: a span already on it, or one on the
+    version Sleep read carried across the unchanged lines (`episode_revision._relocate`, never fuzzy)."""
+    out: list[tuple[int, int]] = []
+    for e in c.evidence:
+        if e.episode != rev.episode_id or not e.is_span():
+            continue
+        if e.hash == rev.hash:
+            out.append((e.start, e.end))
+        elif er._on_prior(rev, e):  # noqa: SLF001 - the one definition of "minted on the version read"
+            moved_to = er._relocate(rev, e)  # noqa: SLF001
+            if moved_to is not None:
+                out.append((moved_to.start, moved_to.end))
+    return out
+
+
+def same_words(o: Claim, n: Claim, rev: er.Revision) -> bool:
+    """``o`` (recorded before the edit) and ``n`` (the re-read's) were read off the same words of the body as it now
+    stands: their spans overlap."""
+    theirs = _body_spans(n, rev)
+    return any(a < d and c < b for a, b in _body_spans(o, rev) for c, d in theirs)
+
+
+def renamed(o: Claim, n: Claim, rev: er.Revision, still_named: Callable[[str], bool]) -> bool:
+    """A name pair (G104 shape 1, 2026-12-06): ``n``, a re-read relationship from unchanged words whose object is the
+    edit's (`episode_revision.NAME_KEY`: the changed lines name it, or the re-read tied it to them), and ``o``, an open claim this one conversation alone says
+    (:func:`_pairable_old`), read off the same words (:func:`same_words`), about the same subject in the same context
+    and voice, naming another object — one no line of the conversation names any more (``still_named``: the page's
+    name and aliases, or the held line's, as substrings, never whole tokens). The predicate may be worded otherwise.
+    Code checks this much; whether the edit changed which thing those words are about is the readers'."""
+    from api.services.claim_reconciler import same_object, slot_observer
+
+    return (o.subject == n.subject and o.context == n.context and slot_observer(o) == slot_observer(n)
+            and not same_object(o, n) and _pairable_old(o, rev.episode_id) and not still_named(o.object)
+            and same_words(o, n, rev))
+
+
+def _names(memory_path: Path) -> dict[str, list[str]]:
+    """Every page's and every held line's names (title and aliases) by id, case folded."""
+    from api.services import bank_index, pending_store
+    from api.services.id_utils import sanitize_id
+
+    out: dict[str, list[str]] = {}
+    for entry in bank_index.files(memory_path, "entities"):
+        fm = entry.frontmatter or {}
+        out.setdefault(Path(entry.path).stem, []).extend(
+            str(n).strip().casefold() for n in (fm.get("name"), *(fm.get("aliases") or [])) if isinstance(n, str) and n.strip())
+    for line in pending_store.load(memory_path):
+        out.setdefault(sanitize_id(line.name), []).extend(
+            str(n).strip().casefold() for n in (line.name, *(line.aliases or [])) if isinstance(n, str) and n.strip())
+    return out
+
+
 def _resolver(memory_path: Path, ep: str, settings) -> Callable[[str], str]:
     """Names to page ids before Stage 2: a name or alias of exactly one page the first read of ``ep`` produced, else
     the id Stage 1's projection would give it. Only a candidate filter: :func:`apply` matches what Stage 3 holds."""
@@ -326,24 +414,36 @@ def _collect(memory_path: Path, revisions: dict[str, er.Revision], extracted: li
 
     memory_path = Path(memory_path)
     news: dict[str, tuple[er.Revision, Said, list[tuple[Claim, tuple[str, ...]]]]] = {}
+    tagged: dict[str, list[tuple[Claim, dict]]] = {}
     for item in extracted:
         ep = str(item.get("episode_id") or "")
         rev = revisions.get(ep)
         if rev is None or not rev.closes or not rev.changed or rev.book or not item.get("relationships"):
             continue
         _rev, said, mine = news.setdefault(ep, (rev, Said(rev), []))
-        only_rels = {**item, "entities": [], "values": []}
-        for n in entities_to_claims([only_rels], memory_path, resolve_id=_resolver(memory_path, ep, settings)):
+        resolve = _resolver(memory_path, ep, settings)
+        plain = [r for r in item["relationships"] if not (isinstance(r, dict) and r.get(er.NAME_KEY))]
+        for n in entities_to_claims([{**item, "entities": [], "values": [], "relationships": plain}], memory_path,
+                                    resolve_id=resolve):
             if is_event(n) or is_record(n) or n.valid_to is not None or set(n.source_episodes or []) != {ep}:
                 continue
             days = _new_days(n, said)
             if days:
                 mine.append((n, days))
-    news = {ep: entry for ep, entry in news.items() if entry[2]}
+        for r in item["relationships"]:
+            # A name candidate: its object is the edit's (`episode_revision.keep_changed`); its words are unchanged.
+            if not (isinstance(r, dict) and r.get(er.NAME_KEY)):
+                continue
+            for n in entities_to_claims([{**item, "entities": [], "values": [], "relationships": [r]}], memory_path,
+                                        resolve_id=resolve):
+                if not (is_event(n) or is_record(n) or n.valid_to is not None or set(n.source_episodes or []) != {ep}):
+                    tagged.setdefault(ep, []).append((n, r))
+    news = {ep: entry for ep, entry in news.items() if entry[2] or tagged.get(ep)}
     if not news:
         return [], 0
     existing = _load_existing_claims_by_subject(memory_path)
     held = _held_pool(memory_path, existing)
+    names = _names(memory_path) if tagged else {}
     out: list[Pair] = []
     with_pairs = 0
     for n_rev, (ep, (rev, said, mine)) in enumerate(news.items()):
@@ -359,6 +459,25 @@ def _collect(memory_path: Path, revisions: dict[str, er.Revision], extracted: li
                     out.append(Pair(f"p{found}", rev, o, n, days, held=line))
                     if found >= MAX_PAIRS:
                         break
+        body = rev.body.casefold()
+
+        def still_named(obj: str, body: str = body) -> bool:
+            from api.services.claim_reconciler import _norm_object
+
+            key = _norm_object(obj)
+            return any(name in body for name in names.get(key) or [key.replace("-", " ")])
+
+        taken: set[str] = set()
+        for n, r in tagged.get(ep, []):
+            if found >= MAX_PAIRS or (cancelled is not None and cancelled()):
+                break
+            for o, line in [(o, "") for o in existing.get(n.subject, [])] + held.get(n.subject, []):
+                if (o.id not in taken and renamed(o, n, rev, still_named)
+                        and not won_elsewhere(o, ep, existing.get(n.subject, []))):
+                    found += 1
+                    taken.add(o.id)
+                    out.append(Pair(f"p{found}", rev, o, n, (), held=line, kind=NAME, rel=r))
+                    break   # one old claim for one re-read claim
         with_pairs += bool(found)
     return out, 0
 
@@ -386,7 +505,8 @@ def prompt(rev: er.Revision, pairs: list[Pair]) -> str:
     added = er._changed_text(rev)[:MAX_EDIT_CHARS] or "(nothing)"  # noqa: SLF001
     body = rev.body if len(rev.body) <= MAX_BODY_CHARS else rev.body[:MAX_BODY_CHARS] + "\n[...]"
     lines = [f"{p.key}\n  EARLIER: {_fact(p.old, rev)}\n  NOW: {_fact(p.new, rev)}" for p in pairs]
-    return PROMPT.format(removed=removed, added=added, body=body, pairs="\n".join(lines))
+    template = NAME_PROMPT if pairs and pairs[0].kind == NAME else PROMPT
+    return template.format(removed=removed, added=added, body=body, pairs="\n".join(lines))
 
 
 def same_keys(reply) -> set[str]:
@@ -408,7 +528,7 @@ def _verdict(p: Pair) -> Verdict:
                    observer=slot_observer(n), predicate=n.predicate, object=_norm_object(n.object),
                    valid_from=_day(n.valid_from), expected_end=_day(n.expected_end), held=p.held,
                    old_subject=o.subject, old_object=_norm_object(o.object), old_from=_day(o.valid_from),
-                   old_end=_day(o.expected_end))
+                   old_end=_day(o.expected_end), kind=p.kind)
 
 
 def read(memory_path: Path, revisions: dict[str, er.Revision], extracted: list[dict],
@@ -424,10 +544,11 @@ def read(memory_path: Path, revisions: dict[str, er.Revision], extracted: list[d
     except Exception as exc:  # noqa: BLE001 - a miss is no reading
         logger.warning(f"Revision pairs: candidates unavailable ({type(exc).__name__})")
         return out
-    by_ep: dict[str, list[Pair]] = {}
+    by_ep: dict[tuple[str, str], list[Pair]] = {}
     for p in pairs:
-        by_ep.setdefault(p.rev.episode_id, []).append(p)
-    for ep, group in by_ep.items():
+        # One reading per revision and kind of pair: a day moved and a thing renamed are asked in their own words.
+        by_ep.setdefault((p.rev.episode_id, p.kind), []).append(p)
+    for _key, group in by_ep.items():
         if cancelled is not None and cancelled():
             break
         out.pairs += len(group)
@@ -445,11 +566,34 @@ def read(memory_path: Path, revisions: dict[str, er.Revision], extracted: list[d
             out.failed += 1
             logger.info(f"Revision pairs: a reading failed ({type(exc).__name__}); its claims stay")
             continue
-        out.verdicts.extend(_verdict(p) for p in chosen if p.key in second)
+        for p in chosen:
+            if p.key in second:
+                out.verdicts.append(_verdict(p))
+                if p.rel is not None:
+                    p.rel[er.PAIRED_KEY] = True   # the one re-read claim from unchanged words Stage 3 may see
     if out.calls:
-        logger.info(f"Revision pairs: {out.pairs} pair(s) in {len(by_ep)} revision(s), {out.calls} call(s), "
+        names = sum(1 for p in pairs if p.kind == NAME)
+        logger.info(f"Revision pairs: {out.pairs} pair(s) ({names} of another name) in {len(by_ep)} reading(s), "
+                    f"{out.calls} call(s), "
                     f"{out.first_same} same at the first reading, {len(out.verdicts)} at both, {out.failed} failed")
     return out
+
+
+def keep_paired(extracted: list[dict]) -> int:
+    """Drop, in place, every re-read relationship kept only as a name candidate (`episode_revision.NAME_KEY`) that both
+    readings did not call the same fact as the first read's (:func:`read` marks those): what unchanged lines say stays
+    the first read's, never written twice. Before Stage 2 and again at the claim pipeline's door; idempotent. Returns
+    how many were dropped."""
+    dropped = 0
+    for item in extracted or []:
+        rels = item.get("relationships") if isinstance(item, dict) else None
+        if not isinstance(rels, list):
+            continue
+        kept = [r for r in rels if not (isinstance(r, dict) and r.get(er.NAME_KEY) and not r.get(er.PAIRED_KEY))]
+        dropped += len(rels) - len(kept)
+        if len(kept) != len(rels):
+            item["relationships"] = kept
+    return dropped
 
 
 def _carries(c: Claim, v: Verdict, subject: str, obj: str) -> bool:
@@ -493,6 +637,16 @@ def _kept(old: Claim | None, v: Verdict, audit: list[dict]) -> None:
         audit.append({"action": "revision_kept", "kept": old.id, "why": "another_conversation"})
 
 
+def _stands_for(c: Claim, old: Claim, v: Verdict, text: str) -> bool:
+    """The re-read's claim ``c`` still is what was judged against ``old``: for a day, the same object and the judged day
+    one the changed lines say; for a name, another object, the one the changed lines name (``_carries`` read it)."""
+    from api.services.claim_reconciler import same_object
+
+    if v.kind == NAME:
+        return not same_object(c, old)
+    return same_object(c, old) and any(er.says_day(text, d) for d in (v.valid_from, v.expected_end) if d)
+
+
 def apply(reconciled: dict[str, list[Claim]], verdicts: list[Verdict], revisions: dict[str, er.Revision],
           audit: list[dict], released: dict[str, Moved] | None = None) -> dict[str, str]:
     """After Stage 3 (and ``episode_revision.settle``): each verdict's re-read claim, as Stage 3 left it, replaces its old
@@ -503,7 +657,7 @@ def apply(reconciled: dict[str, list[Claim]], verdicts: list[Verdict], revisions
     in ``reconciled``."""
     if not verdicts:
         return {}
-    from api.services.claim_reconciler import EDITED_BACK, _close_by_revision, same_object
+    from api.services.claim_reconciler import EDITED_BACK, _close_by_revision
 
     out: dict[str, str] = {}
     for v in verdicts:
@@ -526,15 +680,15 @@ def apply(reconciled: dict[str, list[Claim]], verdicts: list[Verdict], revisions
             continue
         text = er._changed_text(rev)  # noqa: SLF001
         new = next((c for c in slot if c is not old and c.id != old.id and _carries(c, v, new_s, new_o)
-                    and same_object(c, old) and any(er.says_day(text, d) for d in (v.valid_from, v.expected_end) if d)),
-                   None)
+                    and _stands_for(c, old, v, text)), None)
         if new is None:
             continue
         # A date moved earlier closes the old claim on its own first day; the close is marked as this revision's.
         _close_by_revision(old, by=new, episode=v.episode, floor=True)
         # A conversation edited back (`claim_reconciler._edited_back`) says so; any other pair says it was edited.
         audit.append({"action": "revised", "closed": old.id, "by": new.id,
-                      "why": EDITED_BACK if getattr(new, "_edited_back", None) else WHY})
+                      "why": EDITED_BACK if getattr(new, "_edited_back", None) else WHY_NAME if v.kind == NAME
+                      else WHY})
         out[old.id] = v.episode
     if out:
         logger.info(f"Revision pairs: {len(out)} claim(s) replaced by the revision's own wording of them")
@@ -553,7 +707,6 @@ def apply_held(memory_path: Path, verdicts: list[Verdict], revisions: dict[str, 
     replaced. Recorded as the page path's replacement is (audit ``revised``, ``held``), never on the line itself, which
     a promotion deletes. Returns ``{dropped claim id: the revised episode}``."""
     from api.services import pending_store
-    from api.services.claim_reconciler import same_object
 
     out: dict[str, str] = {}
     used: set[str] = set()
@@ -570,8 +723,7 @@ def apply_held(memory_path: Path, verdicts: list[Verdict], revisions: dict[str, 
                 _kept(old, v, audit)
                 return None
             new = next((c for c in others if c.id not in used and c.id != old.id
-                        and _carries(c, v, v.subject, v.object) and same_object(c, old)
-                        and any(er.says_day(text, d) for d in (v.valid_from, v.expected_end) if d)), None)
+                        and _carries(c, v, v.subject, v.object) and _stands_for(c, old, v, text)), None)
             return new.id if new is not None else None
 
         by = pending_store.replace_held(memory_path, v.held, v.old_id, stands)

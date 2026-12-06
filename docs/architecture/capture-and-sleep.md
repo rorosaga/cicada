@@ -2698,8 +2698,8 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   `revision_pairs.won_elsewhere(claim, conversation, page)` is: its `supersedes` names a claim of the page whose close
   this conversation's revision did not make. Such a claim is never offered as a pair (no reading is spent), never
   replaced by `apply`, and never gives way to an edit back (in its own slot the restatement folds as before; reworded,
-  it is born beside it and both stay open). The same-slot rule (`redated`) is unchanged and can still replace such a
-  claim, as before this change. **F3 closed (2026-11-26): only a close the revision rules made is ever undone.** The fourth review found that
+  it is born beside it and both stay open). The same-slot rule (`redated`) was unchanged and could still replace such a
+  claim, as before this change, until the pick got its own mark (2026-12-06, `Claim.picked`, below). **F3 closed (2026-11-26): only a close the revision rules made is ever undone.** The fourth review found that
   the person's pick in the inbox (`inbox_service`'s conflict answer closes the loser as `superseded_by` the winner),
   Sleep's own settle through the same resolvers, or an agent's, between two claims resting on this one conversation,
   read exactly like the conversation's own correction (the fields coincide), so a later edit restoring the other day
@@ -2710,9 +2710,9 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   anywhere and the restatement folds into its twin, as before the rule. A bank written before the mark has none, so it
   is never edited back (`origin/dev`'s end). `inbox_service` is unchanged; its close goes through `_close`, which
   drops a mark. `test_a_pick_the_person_made_in_the_inbox_is_never_undone_by_an_edit_back` drives the real resolver.
-  Recorded, not changed: the same-slot rule (`redated`, as before this change) replaces a claim the person picked as
-  the *winner* when the same conversation is edited to a third day under the same wording; the pair rule and the
-  edited-back rule do not (`won_elsewhere`, above). Nothing is reopened in place: history reads A, then B, then A again, a chain with no loop
+  Recorded then, closed 2026-12-06 (`Claim.picked`, below): the same-slot rule (`redated`) replaced a claim the
+  person picked as the *winner* when the same conversation was edited to a third day under the same wording; the
+  pair rule and the edited-back rule did not (`won_elsewhere`, above). Nothing is reopened in place: history reads A, then B, then A again, a chain with no loop
   (`supersedes` points back at each step), the closed claims untouched. The departure rule (`_departed_on`) does not
   read this conversation's own chain as a departure. The close is recorded where the correction's was (audit
   `revised`, `why: edited_back`, in the ledger and the Corrections record). A close by another conversation, the
@@ -2793,6 +2793,70 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   `revision_e2e_review_stories.json` (the ten shapes the reviews attacked). Also found and left: a held claim dropped
   because its span went leaves no record of why (`pending_store.drop_held`), and a held name whose spelling is corrected
   loses a claim from an unchanged line.
+  **Three shapes closed further (2026-12-06, G104: a corrected name, a day written only as a value, a pick).**
+  Re-run first on `origin/dev` with Haiku as the main model and judge (8 runs, `--clock 2026-11-24`): a corrected date
+  wrong in 18 of 56, a corrected name in 16 of 16. Sorted by shape, the date failures were (a) the new day written
+  only as a value ("move date: …") while the relationship kept the old day, (b) a second relationship the same line
+  dates (the person helping with the move, driving the kiln over) that the re-read did not write again, and (c) the
+  thing named another way (the move as a page of its own, a subject with a surname added). Every name failure was one
+  shape: a claim read off an unchanged line ("she was recommended by Perrin", "the cabin belongs to Oskarsen") whose
+  other thing the changed line named, so its span never moved and nothing met it.
+  1. **A corrected name: the same words now naming another thing, on two readings (`revision_pairs`, `NAME`).** The
+     re-read already wrote the corrected fact from the unchanged line (a debug dump of its answers showed "Perrin
+     recommended Dr. Imrie" in each run) and `keep_changed` dropped it as the first read's. Now such a relationship
+     (span only in unchanged lines, not dated there, one of its two things named by the changed lines, case folded,
+     as a substring) is kept **as a candidate only** (`episode_revision.NAME_KEY`): its names never count as named
+     here, and it is dropped before Stage 2 (`revision_pairs.keep_paired`, again at the claim pipeline's door) unless
+     both readings agreed. A *name pair* is that candidate, whose object's name the changed lines say, and an open
+     claim this one conversation alone says (`_pairable_old`: never a value, a number, an event, a record, the
+     person's own or an agent's, nor a picked claim) about the same subject, context and voice, naming another object,
+     read off the same words (`same_words`: the old span carried onto the body across unchanged lines by
+     `_relocate`, never fuzzy, overlaps the new one), and whose object no line of the conversation names any more
+     (the page's or held line's name and aliases as substrings, never whole tokens: a name still said anywhere is no
+     pair and costs no call). The predicate may be worded otherwise. The two readers are asked in their own prompt
+     whether the edit changed which thing those words are about (`NAME_PROMPT`); only "same" twice counts, and then
+     the candidate is written and takes the old claim's place by `apply` / `apply_held`, exactly as a day pair
+     (audit `revised`, `why: edited_same_words_other_thing`). **The worst a wrong reading costs:** one claim of this
+     conversation, read off words the conversation still holds, superseded by another reading of those same words
+     naming a thing the edit put in, while the old thing is named nowhere in it. **Not covered:** a renamed
+     *subject* ("the Skarholm cabin is owned by Oskarsen" kept as the cabin's claim) and a value about the renamed
+     thing; held claims of two different names cannot be swapped on one line.
+  2. **A day written only as a value: the re-read is asked for the relationship (`episode_revision.REVISION_NOTE`).**
+     The note shown before each revision window now also says: where a changed line corrects the day something
+     happens, write again every relationship that day dates, with the corrected day as its STARTS or ENDS, including
+     one on an unchanged line and one about helping with it; a value holding the day is not enough. The rules that
+     already exist then meet it (`keep_changed`'s `dated`, `redated`, the day pair). No code decides from the value.
+  3. **A pick is never replaced by an edit (`Claim.picked`, `storage.md`).** Reproduced on the live path first
+     (`test_revision_picked`: the real inbox resolver, then real Sleep passes): the person picks 8 December over
+     5 December; the conversation is then edited to say 10 December under the same wording; `origin/dev`'s same-slot
+     rule (`redated`) closed the pick and made the 10th current. The resolver now marks the winner of the person's own
+     answer (`picked: <day>`; never Sleep's settle) and no revision rule replaces or withdraws it: the same-slot day
+     (`redated`) meets it as a restatement (the pick stands, the edit's span joins it, as before that rule existed); a
+     value the edit took out (`revised`) is asked about instead (a conflict question; the table would otherwise close
+     a pick as an ordinary update); a removed line keeps it (`settle`, as another conversation's support does); the
+     day pair and the edited-back rule read it as a win (`won_elsewhere`). Accepted: an edit of a picked claim's day
+     under the same wording leaves the pick current with no question, because a question about two days of one
+     relationship would offer two options of the same label.
+  **Measured (2026-12-06, plan, Haiku main and judge, `--clock 2026-11-24`).** The 17 stories: `origin/dev` (8 runs)
+  against this change (6 runs): a corrected date wrong in 18 of 56 against 7 of 42 (with the first, narrower name
+  candidate, the same date code: 1 of 28 in 4 more runs; pooled 8 of 70); a corrected name 16 of 16 against 2 of 12;
+  a removed sentence 8 of 16 against 6 of 12, a corrected number 7 of 16 against 4 of 12, an added sentence 2 of 16
+  against 2 of 12 (the three unchanged by this change, below); a fact a second conversation says 0 of 16 and 0 of 12.
+  The date failures left: the thing named another way at the same time as the day moved (the exam re-read as
+  "examen de piano", the factory translated, a subject with a surname added: 4), the day written only as a value
+  still (2), and a value about the help dated from the move line (1). Two runs with every pair logged: 16 pairs, of
+  which 4 name pairs, every one a true correction (the cabin's owner, the recommendation), "same" at both readings;
+  no name pair replaced anything else. The ten review stories, 2 runs: 19 of 20 right against 17 of 20 (`undone` once
+  each; `time_format` twice before, a value on another page), the spelling fix and the name taken out right. The
+  benchmark (2 legs each, Haiku): updates 11 / 11 against 9 / 11 of 14, the edited conversation `U4` right in 1 of 2
+  against 2 of 2, the name pair never read and the day pair once; every other difference falls on a conversation no
+  revision touches, where no code of this change runs (`V1`, the value restated in French that leaves both current
+  in about one stored run in six, both after legs). Calls: 12 to 18 pair-reading calls a story run, 8 before.
+  **Found and left (not in this row's three shapes):** a value whose quote was never located (`reasoning` evidence)
+  is never withdrawn when its sentence is removed (`removed`, 6 of 12: nothing tells it came from the removed text);
+  a count corrected in the same line ("9 hives" to "14") is mostly never made on the first night; an added sentence
+  the re-read reads nothing from. A fact a second conversation also says is withdrawn with the first when that second
+  conversation's own read did not credit it (twice, both branches).
 
 **A page's prose follows the revision (G104 slice 2, owner 2026-11-03: "Sleep regenerates a page's prose from its
 corrected claims when a revision closes one, limited to the pages a revision touched").** Measured before (the same

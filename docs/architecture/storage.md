@@ -844,6 +844,20 @@ which drops it); the vector index's claim metadata copies `to_dict` (derived, di
 writer's prompt (`entity_orientation.context`, whose current claims never carry it). A page with no such close
 serializes byte for byte as before.
 
+**A claim the person picked says so (G104 shape 3, 2026-12-06).** `picked: <day>` (a `Claim` field, omitted when
+unset, beside `closed_by_revision`) is the day the person's own answer to a question kept this claim over another:
+the winner of a conflict pick (`inbox_service`'s conflict resolver, the option the person chose) and the claim a
+divergence answer keeps ("keep mine", or the new one on "update"). Sleep's settle through the same resolvers
+(`inbox_actor.is_sleep()`) never writes it, nor does any other writer. It is read only by the revision rules, which
+never replace or withdraw a claim that carries it: `revision_pairs.won_elsewhere` reads it as a win (a pick whose
+loser was already closed writes no `supersedes`), the same-slot rules in `claim_reconciler._place_claim` ask instead
+of replacing (`revised`) or let the re-read's day meet it as a restatement (`redated`), and `episode_revision.settle`
+keeps it as it keeps a claim another conversation also says (`capture-and-sleep.md`, "A stale date beside the
+corrected one"). Where it travels: as `closed_by_revision` (the fence, the ledger, a held line never, a split, a
+merge, the vector index's metadata); bookkeeping (`page_change.CLAIM_BOOKKEEPING`), never on the wire, and left out
+of the page writer's prompt (`entity_orientation.context`). A claim picked before the field existed has none; the
+links its pick wrote (`supersedes`) still count as a win for the pair rule and the edited-back rule, as before.
+
 **A merge keeps both claim sets (audit 2026-10-05 P1-1).** `entity_merge.merge_entities` — the dedup sweep's and
 the inbox's one merge primitive — carries every claim the loser held into the winner's fence: re-subjected to the
 winner, a node object that named the loser repointed, and its observer, trust, sessions, evidence, validity and
