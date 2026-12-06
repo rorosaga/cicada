@@ -96,6 +96,7 @@ def write_yaml(filepath: Path, data) -> None:
     path = Path(filepath)
     with _yaml_files_lock:
         _yaml_files.pop(str(path), None)
+        _yaml_written.pop(str(path), None)
     stamp = _replace(path, text.encode("utf-8"))
     # What was written is what a parse of it returns (the safe dumper writes only plain YAML types, and quotes a
     # string that would read back as another type), so the next :func:`load_yaml_file` is a copy, not a parse. The
@@ -106,6 +107,43 @@ def write_yaml(filepath: Path, data) -> None:
         return
     with _yaml_files_lock:
         _yaml_files[str(path)] = (stamp, snapshot)
+        _yaml_written[str(path)] = stamp
+
+
+#: path -> the stamp :func:`write_yaml` left: the file holds exactly the dump of what it was given, while it stays.
+_yaml_written: dict[str, tuple[int, int, int]] = {}
+
+
+def write_yaml_if_changed(filepath: Path, data) -> bool:
+    """:func:`write_yaml`, unless the file already holds exactly these bytes: :func:`write_yaml` itself wrote it (its
+    stamp unchanged since) from data the same as ``data`` in every key, order and type. Returns whether it wrote. A
+    file any other writer made is rewritten, so the bytes are always the dump of ``data`` (speed 2026-12-06: Stage 5.7
+    re-dumped a 36k-row ``graph_edges.yaml``, ~2 s, on batches that changed none of its rows)."""
+    path = Path(filepath)
+    try:
+        stamp = _file_stamp(path)
+    except OSError:
+        stamp = None
+    with _yaml_files_lock:
+        written = _yaml_written.get(str(path))
+        hit = _yaml_files.get(str(path))
+    if stamp is not None and written == stamp and hit is not None and hit[0] == stamp \
+            and same_data(pickle.loads(hit[1]), data):
+        return False
+    write_yaml(path, data)
+    return True
+
+
+def same_data(a, b) -> bool:
+    """``a`` and ``b`` dump to the same YAML: equal, with dict keys in the same order and every value of the same type
+    (``1 == 1.0 == True``, and ``==`` ignores key order; a dump does not)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return len(a) == len(b) and list(a) == list(b) and all(same_data(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same_data(x, y) for x, y in zip(a, b))
+    return a == b
 
 
 @dataclass

@@ -3439,6 +3439,23 @@ batch's only — its task and the worker threads `asyncio.to_thread` starts — 
 banks. Synthetic owner-scale drain (3 × 25, fake engine): 113.1 → 99.8 s, YAML loads 212k → 57k, the pages written
 byte-identical.
 
+**The tail reads only the pages that changed (2026-12-06, G171).** Stages 5.5 (wikilink `mentions` edges), 5.6 (hubs and
+`_index.md`) and 5.7 (claim edges) are functions of every page, and each parsed every page again in every batch: ~40 s
+of a one-conversation batch on the owner's 10,700 pages (live log, 4 to 6 Dec), the batch's page cache being cold or
+emptied by an admitted writer by then. Each page's part of them is now kept per version of the page across batches
+(`tail_reads`: the display names of its links, its one-line summary, its claims' edge fields with `claims.current_window`,
+keyed on the page's `(mtime_ns, size)` and its claims ledger's stamp; kept across a restart in `header_snapshot` under
+a mark of the code that computes it), and its header comes from `bank_index`. The stages still combine every page, so
+the output is a full read's; whether a claim is current is asked again on every run. `build_name_index` reads
+`bank_index`'s headers too (a page it cannot parse still answers to its own id), the hubs count edges from
+`load_yaml_file`'s cached parse and fold tags once, and 5.7 rewrites `graph_edges.yaml` only when its bytes would change
+(`markdown_parser.write_yaml_if_changed`). **The full rebuild** (`tail_reads.full_read`: every page and header read
+afresh) runs for a plain cycle and for the first batch of every drain, so a page whose content changed without its stamp
+moving is read at most a night late. On a copy of the owner's bank (old code against new, same states, `graph_edges.yaml`,
+hubs and `_index.md` byte-identical): a 1-conversation batch's tail 10.7 s (7.3 s with a warm page cache) → 5.3 s, a
+20-conversation batch's 11.5 s (7.4 s) → 4.3 s; with no page changed 8 to 10 s → 1.1 s; a full read as before (12 to 13 s). What is left is mostly the two `graph_edges.yaml`
+dumps when edges did change (~2 s each).
+
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
 contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new
