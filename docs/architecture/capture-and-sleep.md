@@ -2586,6 +2586,9 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   agent's write (`recorded_ts`), an event, a record, one with a `reasoning` entry or a span on an older body for that
   episode, nor anything in a transcript (`capture_kind: transcript` drops old turns by its session cap, not by
   revision).
+  Before it, a claim the edit would withdraw or cannot place (a `reasoning` entry: its quote never located) has its
+  words looked for, on two readings, in the version read and in the other conversations its pages cite
+  (`revision_support`, "Where a withdrawn fact is still said" below).
 - **The same source revising itself is not a conflict** (`claim_reconciler._place_claim`, `revised`): a new value read
   from that same episode closes a marked claim on its slot (`superseded_by`, the owner's-words rail `may_close` still
   holding) — no question. A value from any OTHER conversation meets the trust table as before: a later conversation
@@ -2874,6 +2877,35 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   a count corrected in the same line ("9 hives" to "14") is mostly never made on the first night; an added sentence
   the re-read reads nothing from. A fact a second conversation also says is withdrawn with the first when that second
   conversation's own read did not credit it (twice, both branches).
+  **Where a withdrawn fact is still said (2026-12-06, G104, `revision_support`).** Two of the three left above were
+  one miss: where a claim's words are. (a) A value whose quote never located carries a `reasoning` entry, alone or
+  beside a span, and the re-anchor never closes a claim it cannot place, so it stayed current after its sentence was
+  deleted (`r13`, every run). (b) A fact a second conversation also says ("Ottilie, who lives in Bergen, is
+  visiting") was withdrawn with the first when the second's read had not credited it: the bank held the words, the
+  claim did not cite them. Now, before Stage 2 opens the write window, each open claim Cicada may close
+  (`_closable`) that rests on one edited conversation alone and that the re-anchor would withdraw (`gone`) or cannot
+  place (`unplaced`) is looked for: Sleep's small judge copies, word for word, every place that states it, in the
+  version read (an `unplaced` fact) and in the other conversations its things are cited in (pages' and held lines'
+  `source_episodes`; those citing both things first; the person's own `owner: true` page never a reason to look); the
+  cycle's main model is asked the same of every fact the first placed. Each quote is located exactly
+  (`evidence.verify`) and **only what both readers agree on counts**: another conversation's words both placed
+  (overlapping spans) join the claim with that conversation in `source_episodes`, so nothing withdraws it and a new
+  value from the edit meets a claim two conversations hold (an update or a conflict, as ever); the version read's
+  words replace the `reasoning` entry, and the ordinary re-anchor then moves or withdraws the claim. One call per
+  edited conversation with candidates, a second only for facts the first placed; none without a candidate. **The
+  worst a wrong reading costs:** both readers placing a fact on words that do not state it: a claim kept open with a
+  span the person can open, or withdrawn only when both put it in removed text alone. The third (a count corrected
+  in the same line, "9 hives" to "14", read as never made) was the benchmark's: the bank held "beehives owned: 14"
+  and the story matched "hive" at a word start only (the story now takes "beehive" too).
+  **Measured (2026-12-06, plan, Haiku main and judge, `--clock 2026-11-24`, the 18 stories, 4 runs each):**
+  `origin/dev` against this change: a removed sentence wrong in 4 of 8 against 0 of 8 (`r13` wrong in all 13 `dev`
+  runs of this session, right in all 8 of the final code, 4 more on a subset); a fact a second conversation says lost
+  in 1 run against 0 (a new story, `r18`, says it only in passing; across those 8 runs the reading found a claim
+  resting on the edited conversation alone said in another one 5 times and kept it); a corrected count 0 of 8 both
+  (the story's match fixed). Untouched shapes moved within their noise (dates 9 of 28 against 4 of 28, names 2 of 8
+  both, an added sentence 0 of 8 against 2 of 8: no claim those stories hold is ever a candidate). Calls: 425
+  against 436 over the 4 runs (+2.6%). Of the first reader's wrong quotes (a dog for a job, a supper for a cousin),
+  the second agreed with none.
 
 **A page's prose follows the revision (G104 slice 2, owner 2026-11-03: "Sleep regenerates a page's prose from its
 corrected claims when a revision closes one, limited to the pages a revision touched").** Measured before (the same

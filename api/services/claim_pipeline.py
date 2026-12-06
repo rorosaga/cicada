@@ -58,6 +58,7 @@ from api.services.claims import Claim, is_event, parse_claims, route_values_to_t
 from api.services.entity_extractor import entities_to_claims
 from api.services.entity_resolver import HELD_ENDPOINT, endpoint_id
 from api.services.id_utils import bank_file, sanitize_id
+from api.services import revision_support as revision_support_mod
 from api.services.pending_store import HoldOutcome, Release
 
 #: What Stage 1 writes for an endpoint that IS the person (G169: one closed,
@@ -483,6 +484,7 @@ def run_claim_pipeline(
     value_judge: Callable[[str], dict] | None = None,
     value_reread: Callable[[str], dict] | None = None,
     revision_verdicts: list | None = None,
+    revision_support: dict | None = None,
 ) -> dict:
     """Emit → release → reconcile → write → hold claims over the live entity pages (additive).
 
@@ -515,6 +517,9 @@ def run_claim_pipeline(
         revision_verdicts: ``revision_pairs.Verdict`` list — pairs of an edited conversation's old claim and its re-read's
             claim of the same two things under another predicate that both readings called the same relationship (read
             before the write window, `revision_pairs.read`); applied after Stage 3 (`revision_pairs.apply`, G104).
+        revision_support: ``{claim id: revision_support.Found}`` — where a reading located the words of a claim an edited
+            conversation would withdraw or could not place (another conversation, or the version read; read before the
+            write window, `revision_support.read`); given to the claims before the re-anchor (G104, 2026-12-06).
 
     Returns a dict: ``{"nudges": [...], "audit": [...], "claims_written": int,
     "subjects_written": int, "subjects_skipped": int, "claims_page_less": int,
@@ -565,6 +570,8 @@ def run_claim_pipeline(
             offered = [c for offers in held_offers.values() for c in offers] + list(incoming)
 
             def _move_held(held: list[Claim]) -> int:
+                # G104 (2026-12-06): the words a reading located for a claim first (`revision_support.apply`).
+                supported = revision_support_mod.apply(held, revision_support or {})
                 held_plan = episode_revision.reanchor({"": held}, revisions)
                 # G104 slice 3 (T3): a held claim only the removed text said is withdrawn BEFORE its release — it never
                 # reaches a page carrying a value the conversation no longer states, and the revision's own value
@@ -574,7 +581,7 @@ def run_claim_pipeline(
                 # A held claim the revision dates differently (the date is on another line than its span) is replaced
                 # by the revision's own, held or on a page: it must not be released carrying the old date.
                 held_gone.extend(episode_revision.redated(held, offered, revisions))
-                return held_plan.reanchored
+                return held_plan.reanchored + supported
 
             held_moved = pending_store.reanchor_held(memory_path, _move_held)
             if held_gone:
@@ -619,6 +626,12 @@ def run_claim_pipeline(
     routed.extend(ended_audit)
 
     # ---- G104: an edited conversation's spans re-anchored, what only its removed text said marked ----
+    # G104 (2026-12-06): a claim the edit would withdraw, or could not place, first gets the words a reading located for it
+    # in another conversation (it then rests on more than the edited one) or on the version read (`revision_support`).
+    supported = revision_support_mod.apply(
+        [c for claims in existing_by_subject.values() for c in claims] + released, revision_support or {})
+    if supported:
+        logger.info(f"Claim pipeline: {supported} claim(s) of edited conversations given located words")
     revision_plan = episode_revision.reanchor(existing_by_subject, revisions or {})
     # A date the revision's changed lines moved, on a claim whose span they did not touch (page claims and the ones just
     # released from the hold, against the revision's own new claims; `episode_revision.redated`).
