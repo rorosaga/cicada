@@ -104,7 +104,7 @@ def sleep_phone_stamp(request: Request, what: str) -> None:
     for the master token or a full device."""
     from api.services.auth import request_device
 
-    device = request_device(request)
+    device = request_device(request) if request is not None else None
     if device is not None and getattr(device, "kind", None) == "capture":
         logger.info("Sleep: {} from the phone (device {})", what, device.id)
 
@@ -128,10 +128,10 @@ def paused_block(state, settings):
 
 @router.post("/sleep/trigger", response_model=SleepTriggerResponse)
 async def trigger_sleep(
-    request: Request,
     background_tasks: BackgroundTasks,
     body: SleepTriggerBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,   # the phone's stamp reads it; direct callers (tests) may leave it out
 ):
     """Start a run that reads everything waiting (TODO ruling 13).
 
@@ -180,7 +180,7 @@ async def trigger_sleep(
 
 
 @router.post("/sleep/run/end", response_model=SleepEndRunResponse)
-async def end_run(request: Request, settings: Settings = Depends(get_settings)):
+async def end_run(settings: Settings = Depends(get_settings), request: Request = None):
     """End this run: forget the paused record. The queue is untouched — every conversation is
     still waiting, and a fresh Consolidate reads them. 409 while a run is reading."""
     if get_sleep_state().status == "running":
@@ -197,10 +197,10 @@ async def end_run(request: Request, settings: Settings = Depends(get_settings)):
 
 @router.post("/sleep/parked/retry", response_model=SleepTriggerResponse)
 async def retry_parked(
-    request: Request,
     background_tasks: BackgroundTasks,
     body: SleepParkedRetryBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,
 ):
     """Retry conversations that could not be read: unpark them and read exactly those in a
     run of their own (each gets its one more try, then parks again if it fails again). No ids
@@ -223,7 +223,7 @@ async def retry_parked(
 
 
 @router.post("/sleep/cancel", response_model=SleepCancelResponse)
-async def cancel_sleep(request: Request):
+async def cancel_sleep(request: Request = None):
     """Cooperative-cancel whatever cycle is currently running.
 
     Same "no 404/409, an honest 200 body" convention as ``/sleep/trigger``'s
