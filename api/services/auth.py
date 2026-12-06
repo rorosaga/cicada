@@ -284,7 +284,17 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # Settings → Devices → Connected apps. The connector state and its list (never a token),
                             # and a sign-in approved by the code the person typed. See `PHONE_REMOTE_ROUTES`.
                             ("GET", "/remote/status"), ("GET", "/remote/connectors"),
-                            ("POST", "/remote/oauth/match"), ("POST", "/remote/oauth/approve")})
+                            ("POST", "/remote/oauth/match"), ("POST", "/remote/oauth/approve"),
+                            # Ruling 104 (owner 2026-12-06, DECISION 5 of the phone parity plan, slice 7): Settings →
+                            # Sources. The rows the Mac shows (never a credential's value), and GitHub's sign-in by its
+                            # device code (the device code stays on the server; the phone shows the user code). The
+                            # per-connector routes are in `_phone_source_route`; credentials, the client file, Sync
+                            # now, Disconnect and the GET callback stay the Mac's.
+                            ("GET", "/sources/connectors"),
+                            ("GET", "/sources/github/connect"), ("POST", "/sources/github/connect"),
+                            ("DELETE", "/sources/github/connect"),
+                            ("POST", "/sources/github/connect/poll"),
+                            ("POST", "/sources/github/connect/installation")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -314,11 +324,29 @@ PHONE_REMOTE_WRITES = frozenset({("POST", "/remote/oauth/match"), ("POST", "/rem
 _PHONE_REMOTE_WRITE_PATTERNS = (("POST", re.compile(r"/remote/oauth/requests/rq_[0-9a-f]{16}/deny")),)
 
 
+#: Ruling 104 (slice 7): the per-connector routes a paired phone may reach, for a connector id in the registry only
+#: (an exact id, never a prefix): start a sign-in, hand back what its loopback caught, and choose what a new connection
+#: reads. Built on first use (the registry imports this module, as `_is_oauth_callback_path` says).
+_PHONE_SOURCE_ACTIONS = (("POST", "authorize"), ("POST", "finish"), ("GET", "containers"), ("PUT", "scope"))
+_phone_source_rx: re.Pattern | None = None
+
+
+def _phone_source_route(method: str, path: str) -> bool:
+    global _phone_source_rx
+    if _phone_source_rx is None:
+        from api.services.connectors import ADAPTERS
+
+        ids = "|".join(re.escape(i) for i in sorted(ADAPTERS))
+        _phone_source_rx = re.compile(rf"/sources/connectors/(?:{ids})/(authorize|finish|containers|scope)")
+    m = _phone_source_rx.fullmatch(path)
+    return bool(m) and (method, m.group(1)) in _PHONE_SOURCE_ACTIONS
+
+
 def capture_route(method: str, path: str) -> bool:
     """Whether a capture-only device token may reach this route."""
     method = method.upper()
     return (method, path) in CAPTURE_ROUTES or any(
-        m == method and rx.fullmatch(path) for m, rx in CAPTURE_ROUTE_PATTERNS)
+        m == method and rx.fullmatch(path) for m, rx in CAPTURE_ROUTE_PATTERNS) or _phone_source_route(method, path)
 def phone_remote_write(method: str, path: str) -> bool:
     """Whether this is one of the `/remote` writes a paired phone may make (ruling 103)."""
     method = method.upper()

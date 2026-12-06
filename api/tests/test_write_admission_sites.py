@@ -705,6 +705,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "DELETE /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "POST /sources/connectors/{connector_id}/authorize": (OUTSIDE, None),
+    "POST /sources/connectors/{connector_id}/finish": (OUTSIDE, None),   # ruling 104: the token to secrets.env, as the callback
     "POST /sources/connectors/{connector_id}/client": (OUTSIDE, None),
     "PUT /sources/connectors/{connector_id}/scope": (OUTSIDE, None),
     "POST /sources/connectors/{connector_id}/sync": (INTAKE, None),

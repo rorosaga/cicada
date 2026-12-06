@@ -7013,6 +7013,9 @@ class ConnectorsResponse(CamelModel):
 class ConnectorAuthorizeResponse(CamelModel):
     authorize_url: str
     state: str
+    # Ruling 104 (phone parity slice 7): the exact loopback address the vendor returns to, which a phone's app listens
+    # on to catch the code. Additive; the Mac reads ``authorize_url`` and ``state`` as before.
+    redirect: Optional[str] = None
 
 
 class ConnectorSyncResult(CamelModel):
