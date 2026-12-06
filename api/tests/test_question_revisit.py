@@ -336,6 +336,16 @@ def test_a_run_reads_a_fixed_few_and_looks_at_the_rest_next_time(memory):
     assert calls == [] and report.skipped.get("max_reads") == 1
 
 
+def test_the_walk_is_a_round_every_look_dated_and_the_oldest_look_first(memory):
+    """G113 (2026-12-06): questions left at the read cap kept the head of every run, and what lay deeper was never looked at."""
+    _pair(memory)
+    report = run(question_revisit.tend(memory, _Settings(memory), _llm({"verdict": "cannot_tell"}), max_reads=0, model="m",
+                                       today=date(2026, 11, 24)))
+    assert report.skipped.get("max_reads") == 1
+    assert question_revisit._seen(memory)["inbox-001"] == {"at": "2026-11-24"}       # dated, nothing read, nothing answered
+    assert [p.stem for p, _ in question_revisit.candidates(memory, today=date(2026, 11, 25))] == ["inbox-001"]
+
+
 def test_a_dry_run_reads_and_counts_and_writes_nothing(memory):
     path = _pair(memory)
     rows: list = []

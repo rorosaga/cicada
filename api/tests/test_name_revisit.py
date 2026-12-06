@@ -885,6 +885,14 @@ def test_a_label_nobody_said_is_retired_with_no_read_nothing_written_and_undoabl
     assert _open(memory) == [path.stem]
 
 
+def test_a_label_nobody_said_is_retired_even_when_the_runs_reads_are_spent(memory):
+    """G113 (2026-12-06): the read cap ended the walk, so retirements that need no model waited behind reads forever."""
+    _coined(memory)
+    calls: list = []
+    report, rows = _look(memory, _judge(_same("x"), calls=calls), max_reads=0)
+    assert calls == [] and report.settled == 1 and [r["what"] for r in rows] == ["retired"]
+
+
 def test_the_dry_run_prints_which_rule_would_retire_each_and_writes_nothing(memory):
     _coined(memory)
     head = _git(memory, "rev-parse", "HEAD")

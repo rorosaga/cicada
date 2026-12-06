@@ -1142,6 +1142,12 @@ async def look(ctx: Context, path: Path, fm: dict, rest: list[tuple[Path, dict]]
         for p, _f, _c, _m in group:
             ctx.note(p.stem, KIND, "would_read", "name_revisit")
         return
+    if ctx.room <= 0:
+        # The run's reads are spent: the walk goes on for what closes with no model; this is read on a later run.
+        for p, _f, _c, _m in group:
+            report.skip("max_reads")
+            ctx.note(p.stem, KIND, "left:max_reads")
+        return
     speaker = await ctx.speaker()
     outcomes, calls = await assess_group(memory_path, [g[2] for g in group], ctx.judge, speaker=speaker or None)
     report.calls += calls
