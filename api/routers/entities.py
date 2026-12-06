@@ -1575,8 +1575,8 @@ async def get_entity_context(
 
     Returns the entity plus the cheap next-hops a small LLM needs to traverse
     without loading the whole graph: which hubs it belongs to, neighbors
-    (LEANN + related + resolved wikilinks), source-episode excerpts, and an
-    ordered ``next_hops`` action list. Degrades gracefully when LEANN is absent.
+    (the vector index + related + resolved wikilinks), source-episode excerpts, and an
+    ordered ``next_hops`` action list. Degrades gracefully when the vector index is absent.
     """
     memory_path = settings.memory_path
     entities_dir = memory_path / "entities"
@@ -1632,7 +1632,7 @@ def _hubs_for_entity(memory_path: Path, entity_id: str) -> list[str]:
     return out
 
 
-def _leann_entity_neighbors(memory_path: Path, query: str, top_k: int) -> list[dict]:
+def _vector_entity_neighbors(memory_path: Path, query: str, top_k: int) -> list[dict]:
     """Vector entity hits, or [] when the index is unavailable (caller degrades)."""
     try:
         from api.services.vector_index import SqliteVecIndexer
@@ -1683,13 +1683,13 @@ def _build_neighbors(
     name_index: dict[str, str],
     top_k: int,
 ) -> tuple[list[ContextNeighbor], list[str]]:
-    """Merge LEANN + related + resolved wikilinks, deduped, with an ordered id list."""
+    """Merge the vector index + related + resolved wikilinks, deduped, with an ordered id list."""
     fm = markdown_parser.parse(entities_dir / f"{entity_id}.md").frontmatter or {}
 
-    # (id, via, score) candidates in priority order: LEANN, related, wikilink.
+    # (id, via, score) candidates in priority order: vector, related, wikilink.
     candidates: list[tuple[str, str, float | None]] = []
     query = f"{name} {body[:200]}".strip()
-    for hit in _leann_entity_neighbors(memory_path, query, top_k):
+    for hit in _vector_entity_neighbors(memory_path, query, top_k):
         candidates.append((hit["id"], "leann", hit["score"]))
     for ref in fm.get("related", []) or []:
         rid = resolve_entity_id(entities_dir, str(ref), name_index)
@@ -1719,7 +1719,7 @@ def _build_neighbors(
 def _build_episodes(
     memory_path: Path, name: str, source_episodes: list, top_k: int
 ) -> list[ContextEpisodeExcerpt]:
-    """Excerpts from source_episodes plus a couple of LEANN episode hits."""
+    """Excerpts from source_episodes plus a couple of the vector index episode hits."""
     episodes_dir = memory_path / "episodes"
     out: list[ContextEpisodeExcerpt] = []
     seen: set[str] = set()

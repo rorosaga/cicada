@@ -2,8 +2,8 @@ import SwiftUI
 import CicadaUI
 
 // Sources v3 (owner 2026-10-19) retired the v2 tile grid — packed 96 pt tiles with a sparkline, week-dots and a delta —
-// for two groups of rows (`SourcesColumns.swift`). What the tiles and the rows shared stays here: the liveness tones,
-// the header card's words and the one accessibility label every rendering of a source speaks.
+// for two groups of rows (`SourcesColumns.swift`). What the tiles and the rows shared stays here: the liveness tones
+// and the one accessibility label every rendering of a source speaks.
 
 /// R-DL20 (DR-7) — four tones: live keeps `success` (the approved mock; dated in §9), a warning or a failure speaks in
 /// `warning` — DR-7's "first clause of a failed source" — and `danger` stays for destructive actions only. A failing
@@ -19,19 +19,6 @@ extension SourceLiveness.Tone {
 
     var showsDot: Bool { self == .live || self == .dormant }
     var isAlarm: Bool { self == .warning || self == .danger }
-}
-
-/// The header card's words, one place (R-S19's rule: one projection, many renderings).
-enum SourceCardText {
-    static func noun(_ headline: (count: Int, noun: String)) -> String {
-        headline.count == 1 ? headline.noun : headline.noun + "s"
-    }
-
-    /// Neutral text steps (P2): a flat line is `textQuaternary`, a dormant one `textTertiary`, a live one `textSecondary`.
-    static func sparkColor(_ points: [Int], tone: SourceLiveness.Tone) -> Color {
-        if points.allSatisfy({ $0 == 0 }) { return CicadaTheme.textQuaternary }
-        return tone == .dormant ? CicadaTheme.textTertiary : CicadaTheme.textSecondary
-    }
 }
 
 /// A source's spoken name and its quick action, shared by every rendering of a source (the rows, the header card).

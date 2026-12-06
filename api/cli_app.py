@@ -1480,10 +1480,6 @@ def _plan_binary(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _claude_binary() -> str | None:
-    return _plan_binary("claude")
-
-
 def _interactive() -> bool:
     import sys
 
@@ -1510,10 +1506,6 @@ def _signed_in(plan: PlanSignIn, binary: str) -> bool | None:
     except ValueError:
         return None
     return bool(info.get("loggedIn")) and info.get("authMethod") in (None, *PLAN_AUTH_METHODS)
-
-
-def _claude_signed_in(binary: str) -> bool | None:
-    return _signed_in(PLAN_SIGN_INS["claude-plan"], binary)
 
 
 def _run_sign_in(plan: PlanSignIn, binary: str) -> int:

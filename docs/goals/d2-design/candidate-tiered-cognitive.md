@@ -1,5 +1,7 @@
 # Tiered Cognitive Memory (Cicada-Cortex)
 
+> **Design candidate, not the decision.** The chosen architecture is [`d2-architecture-final.md`](../d2-architecture-final.md) (G19).
+
 ## Philosophy
 
 A memory system for an agent should mirror the architecture that already works in

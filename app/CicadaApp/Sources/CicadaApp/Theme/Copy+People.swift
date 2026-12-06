@@ -55,10 +55,7 @@ extension Copy {
             n == 1 ? "Connected to 1 page in your memory." : "Connected to \(UsageFormat.count(n)) pages in your memory."
         }
         static let showOnGraph = "Show on the graph ›"
-        static let whatsHappening = "What's happening"
         static func openProject(_ name: String) -> String { "Open \(name) ›" }
-        static let ongoing = "Ongoing"
-        static func since(_ day: String) -> String { "since \(day)" }
         static let showPage = "Show the page"
         static let hidePage = "Hide the page"
 

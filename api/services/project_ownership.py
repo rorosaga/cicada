@@ -654,14 +654,6 @@ def pages(fm: dict | None, key: str) -> list[str]:
     return list(dict.fromkeys(e for e in (_entry_page(x) for x in page_entries(fm, key)) if e))
 
 
-def page_tie(fm: dict | None, entity: str) -> dict | None:
-    """How ``entity`` was tied by hand: ``{by: user}`` for the person's, else the agent's row (``proposed`` kept)."""
-    for x in page_entries(fm, PAGES_ADDED_KEY):
-        if _entry_page(x) == entity:
-            return {"by": "user"} if isinstance(x, str) else dict(x)
-    return None
-
-
 @page_lock.locked
 def tie_page(memory_path: Path, stem: str, entity: str, *, remove: bool = False, by: str = "user",
              session: str | None = None, trusted: bool = True, reason: str | None = None) -> list[str]:

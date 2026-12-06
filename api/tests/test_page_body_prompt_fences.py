@@ -111,7 +111,7 @@ def test_related_page_recall_blurb_excludes_fence_fragments(tmp_path, monkeypatc
     markdown_parser.write(entities / "beta-project.md", {
         "name": "beta-project", "type": "project",
     }, _page(shape, 240))
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **kw: [{"entity_id": "alpha-project"}])
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda *a, **kw: [{"entity_id": "alpha-project"}])
     monkeypatch.setattr(mcp_tools, "_keyword_search_entities", lambda *a, **kw: [])
     monkeypatch.setattr(mcp_tools, "_claim_subject_search", lambda *a, **kw: [])
     monkeypatch.setattr(mcp_tools, "_state_hint", lambda *a, **kw: None)

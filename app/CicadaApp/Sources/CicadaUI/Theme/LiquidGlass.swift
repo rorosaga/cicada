@@ -105,31 +105,6 @@ private struct LiquidGlassModifier<S: Shape>: ViewModifier {
     }
 }
 
-/// Neighbouring glass must share one container: glass cannot sample glass,
-/// so siblings in different containers render inconsistently (WWDC25-323),
-/// and one container is also the performance path. Plain content before 26.
-public struct LiquidGlassGroup<Content: View>: View {
-    public init(spacing: CGFloat? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.spacing = spacing
-        self.content = content
-    }
-
-    public var spacing: CGFloat? = nil
-    @ViewBuilder public var content: () -> Content
-
-    public var body: some View {
-        #if canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { content() }
-        } else {
-            content()
-        }
-        #else
-        content()
-        #endif
-    }
-}
-
 /// The page's one prominent action (plan R-M18): the system `.borderedProminent`, accent-tinted, label through
 /// `primaryActionInk()`. Content never wears glass (D5, owner 2026-12-03: system buttons app-wide; glass stays chrome).
 public struct PrimaryActionButton: View {

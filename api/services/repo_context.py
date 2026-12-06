@@ -76,10 +76,6 @@ _DENIED_MARKERS = ("Operation not permitted", "Permission denied")
 _MISSING_MARKER = "No such file or directory"
 
 
-def _is_int_like(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
 def _out(outputs: dict, key: str) -> str | None:
     """A command's stdout when it succeeded, else ``None`` (absent, failed, malformed)."""
     entry = outputs.get(key) if isinstance(outputs, dict) else None

@@ -47,7 +47,7 @@ async def healthz(request: Request, settings: Settings = Depends(get_settings)):
     """Auth-free liveness probe for the installer / doctor.
 
     Reports counts, the *resolved* embedding mode (post auto-degrade), and
-    whether any LEANN index has been built so doctor can verify the offline
+    whether any vector index has been built so doctor can verify the offline
     path is active and the indexes exist without parsing logs.
 
     Every read happens off the event loop: two directory listings and two
@@ -77,7 +77,7 @@ def _health(version: str, settings: Settings, full: bool = True) -> HealthRespon
         memory_root=str(settings.memory_root),
         bank_id=_active_bank_id(settings),
         bank_ids=bank_registry.bank_ids(settings.memory_root),
-        leann_present=_leann_present(memory_path),
+        leann_present=_vector_index_present(memory_path),
         embedding_model=_embedding_model(memory_path, settings),
         embedding_problem=(embedding_health.problem(memory_path) or {}).get("kind"),
     )
@@ -108,7 +108,7 @@ def _count_md(directory: Path) -> int:
         return 0
 
 
-def _leann_present(memory_path: Path) -> bool:
+def _vector_index_present(memory_path: Path) -> bool:
     """True if a vector index has been built.
 
     Checks the sqlite-vec index first (``vector_index.db`` with recorded

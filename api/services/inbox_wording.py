@@ -494,12 +494,6 @@ def thing_phrase(name: str, qualifier: str) -> str:
     return f"the {name} saved from {word}" if _is_site(word) else f"the {name} {word}"
 
 
-def _which(page: dict) -> str:
-    """One page among several with a name, said by what it is: "the IDE", "the one saved from example.com"."""
-    word = _clip(_thing_word(page), MAX_LABEL)
-    return f"the one saved from {word}" if _is_site(word) else f"the {word}"
-
-
 def _same_name(fm: dict, today: str, name: str, other_fm: dict | None, same: dict[str, str],
                titled: list[dict]) -> Spoken | None:
     """G227: a mention said exactly as a page's title, or None when the names differ.

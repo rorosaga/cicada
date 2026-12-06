@@ -71,7 +71,7 @@ final class SleepViewModel {
     /// without an exception. The app wires this to ``GraphViewModel.loadGraph``
     /// so Topics/Graph reflect post-Sleep state without an app restart.
     /// Errors and warnings still trigger the close-out, but the closure is
-    /// only invoked when ``error == nil``; warnings (e.g. partial LEANN
+    /// only invoked when ``error == nil``; warnings (e.g. partial vector index
     /// rebuild failures) do not block the refresh because the markdown
     /// graph itself was committed successfully.
     var onCycleCompleted: (@MainActor () async -> Void)?

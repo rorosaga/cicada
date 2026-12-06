@@ -2,7 +2,7 @@
 
 Single source of truth for the ordered, section-aware entity body layout
 (``layout_version: 2``). Extractor, conflict_resolver, the routers, the
-backfill script, and LEANN all share this implementation.
+backfill script, and the vector index all share this implementation.
 
 A v2 body is a sequence of H2 sections in a fixed canonical order. Any
 section may be absent (rendered + parsed as empty). No prose lives above the
@@ -774,15 +774,6 @@ def is_log(label: str, objects: int, normalize=None) -> bool:
     fact: when unsure, a label is a fact (review 2026-10-14). One rule for a hub's Related, the ledger's spill order
     and the article's inputs."""
     return relation_family(label, normalize) in ACTIVITY_FAMILIES and objects > RELATION_FAMILY_MAX
-
-
-def family_counts(labels, normalize=None) -> dict[str, int]:
-    """How many of ``labels`` (one per object) fall in each family — the ``objects`` :func:`is_log` takes."""
-    counts: dict[str, int] = {}
-    for label in labels:
-        family = relation_family(label, normalize)
-        counts[family] = counts.get(family, 0) + 1
-    return counts
 
 
 def _rolled_up(pairs: list[tuple[str, str]], id_types: dict[str, str], normalize=None,

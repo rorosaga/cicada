@@ -90,15 +90,6 @@ def read_local(harness: str, session_id: str, transcript_path: str,
     return to_wire(conv), read_bytes
 
 
-def current_size(transcript_path: str | None, fallback: int) -> int:
-    """The transcript's size now (a resend after an outage says how far the file has grown since its read, so the
-    server can tell a stale snapshot from a file that was replaced); ``fallback`` when it is gone."""
-    try:
-        return Path(transcript_path or "").stat().st_size
-    except (OSError, ValueError):
-        return fallback
-
-
 # --- the server's half ---------------------------------------------------------------------------------------------
 
 def _stamp(value) -> str | None:

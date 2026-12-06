@@ -669,20 +669,6 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
 _ENVELOPE = frozenset({"id", "current", "validity", "valid_from", "valid_to", "text"})
 
 
-def _asked_page(ent: dict, query: str, asked) -> bool:
-    """Whether a count or a list is about this page's subject: the question names it (its name or an alias, as
-    words). A first-person question does not make the person's own page its subject — that page holds a whole life,
-    and the pages and conversations the question's words find are where its list is."""
-    if asked is None:
-        return False
-    words = set(text_fold.words(query))
-    for name in (ent.get("entity_name"), *(ent.get("aliases") or [])):
-        own = set(text_fold.words(str(name or ""))) - text_fold.SUBJECT_STOPWORDS
-        if own and own <= words:
-            return True
-    return False
-
-
 def _ground(grounds: dict[str, int], pointed: list) -> None:
     for p in pointed:
         grounds[p.episode] = max(grounds.get(p.episode, 0), p.weight)

@@ -109,11 +109,6 @@ def profile_handle(url: str) -> tuple[str, str] | None:
     return site, handle.lower()
 
 
-def page_urls(page: dict) -> list[str]:
-    """The links a page carries: its ``sources:`` refs, then every link written in its body."""
-    return [url for url, _own in page_links(page)]
-
-
 def page_links(page: dict) -> list[tuple[str, bool]]:
     """``(url, from its sources)`` for every link a page carries: its ``sources:`` refs (``True``), then every link
     written in its body (``False``)."""

@@ -799,10 +799,6 @@ def _header(bank: _Bank, eid: str) -> dict:
             "one_liner": project_ownership.first_line(desc)[:120] if desc else _one_liner(bank, eid)}
 
 
-def _repo_session_count(bank: _Bank, eid: str) -> int:
-    return len(bank.page_repo_sessions(eid, bank.fm(eid)))
-
-
 def _knowledge(memory_path: Path, fm: dict) -> list[ProjectKnowledge]:
     """The addendum: what a provider project carried — Claude's instructions as a span into the imported episode (shown
     only while the episode still holds those bytes), and its documents by name."""

@@ -333,7 +333,7 @@ def test_a_page_indexed_by_another_process_mid_recall_is_never_deleted(tmp_path,
         assert _refs(memory, "quokka") == ["newcomer-page"]
         return []
 
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", slow_vector_leg)
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", slow_vector_leg)
     ctx = mcp_tools.ToolContext(memory_path=lambda: memory, session_id="s", harness="unknown")
     mcp_tools.recall(ctx, "walrus")
     assert _refs(memory, "quokka") == ["newcomer-page"]

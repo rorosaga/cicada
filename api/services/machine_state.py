@@ -71,7 +71,3 @@ def slept_s(since: Mark | None) -> float:
         return 0.0
     return max(0.0, (_elapsed() - since.elapsed) - (_awake() - since.awake))
 
-
-def awake_s(since: Mark) -> float:
-    """Seconds the machine was awake since ``since`` — a bound that time asleep never uses up."""
-    return max(0.0, _awake() - since.awake)

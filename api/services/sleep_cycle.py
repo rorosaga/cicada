@@ -32,7 +32,7 @@ class SleepState:
     # the FastAPI background task doesn't crash the API process.
     error: str | None = None
     # Non-fatal warning surfaced to the Sleep page when the main entity writes
-    # + commit succeeded but a post-cycle step (e.g. LEANN index rebuild) did
+    # + commit succeeded but a post-cycle step (e.g. vector index rebuild) did
     # not. Makes "completed but indexes stale" visible instead of reporting it
     # as a clean success.
     index_warning: str | None = None

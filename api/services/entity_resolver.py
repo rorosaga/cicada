@@ -351,7 +351,7 @@ async def resolve(
     try:
         indexer = SqliteVecIndexer(settings.memory_path)
     except Exception as e:
-        logger.debug(f"LEANN pending store unavailable: {e}")
+        logger.debug(f"Pending vector index unavailable: {e}")
         indexer = None
 
     clarifier = ClarificationManager(settings.memory_path)
@@ -1010,7 +1010,7 @@ async def resolve(
                     f"({getattr(fn, '__name__', fn)}): {type(e).__name__}: {e}"
                 )
 
-        # Rebuild the pending LEANN index once, after all sub-threshold
+        # Rebuild the pending vector index once, after all sub-threshold
         # entities have been appended to the store. Rebuilding per-entity is
         # O(N^2) and sends every passage back to OpenAI on every call.
         if indexer is not None:

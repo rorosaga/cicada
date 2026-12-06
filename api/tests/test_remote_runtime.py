@@ -177,8 +177,8 @@ def test_read_replies_are_fenced_and_cannot_be_closed_early(runtime, memory):
 
 
 def test_raw_excerpts_need_the_sources_scope(runtime, monkeypatch):
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **k: [])
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [
         {"metadata": {"episode_id": "ep_x"}, "text": "the person said something word for word"}])
     plain, _ = runtime.call(_connector(), "cicada_recall", {"query": "alpha project"})
     raw, _ = runtime.call(_connector(scopes={"search", "sources"}), "cicada_recall", {"query": "alpha project"})
@@ -213,8 +213,8 @@ def test_the_cause_line_never_quotes_the_person_without_sources(runtime, memory,
     it keeps where the item came from and drops the words; with it, the quote
     is back."""
     _private_cause(memory)
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **k: [])
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [])
     plain, status = runtime.call(_connector(scopes=scopes), tool, args)
     # Ruling 86 (b): recall hands the same card as `mode="ask"` ("it came up … in "<title>": “the person: …”").
     assert status == "ok" and ('Cause: from "Private notes"' in plain or 'in "Private notes"' in plain)

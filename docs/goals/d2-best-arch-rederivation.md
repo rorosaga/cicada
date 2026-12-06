@@ -1,5 +1,7 @@
 # D2 Re-derivation: The Best Memory Architecture (migration demoted)
 
+> **Design input, not the decision.** Its conclusions were folded into [`d2-architecture-final.md`](d2-architecture-final.md), which binds (G19).
+
 > **Mandate change (Rodrigo, 2026-06-17).** The prior D2 recommendation (Cicada Claim Layer,
 > CCL) was *deliberately* optimized for cheap/reversible migration: it took the pragmatics
 > winner (Evolved-Cicada) as the chassis and forced the unit of truth to live *inside* the

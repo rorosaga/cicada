@@ -123,12 +123,13 @@ else
   note "run a sleep cycle (POST /sleep/trigger) to regenerate the hub tier"
 fi
 
-# 5. LEANN sidecars present (any *.meta.json under leann/).
-if ls "$MEMORY_PATH"/leann/*.meta.json >/dev/null 2>&1; then
-  pass "LEANN index sidecars present"
+# 5. Vector index present: sqlite-vec's vector_index.db (G19: LEANN's leann/*.meta.json sidecars are only on old
+#    banks, so the old check failed on every install made after LEANN went).
+if [ -f "$MEMORY_PATH/vector_index.db" ] || ls "$MEMORY_PATH"/leann/*.meta.json >/dev/null 2>&1; then
+  pass "Vector index present"
 else
-  fail "No LEANN index sidecars found"
-  note "run a sleep cycle or 'make rebuild-episodes' to build the index"
+  fail "No vector index found"
+  note "run a sleep cycle or 'make rebuild-episodes MEMORY=$MEMORY_PATH' to build the index"
 fi
 
 # 6. MCP registered (tolerate CLI absence). With the plugin on, the plugin carries the server: a user-scope 'cicada'

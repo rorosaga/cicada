@@ -95,16 +95,8 @@ extension Copy {
         public static let neverSeen = "not seen yet"
         public static func revokedOn(_ when: String) -> String { "revoked \(when)" }
         public static let loadFailed = "Couldn't load the devices."
-        public static let nameTitle = "Name"
-        public static let namePlaceholder = "The laptop"
-        public static let create = "Make token"
         public static let cancel = "Cancel"
         public static let done = "Done"
-        public static let shownOnceTitle = "Copy this token now"
-        public static let shownOnceDetail = "It is shown once. On that device, open Cicada → Settings → Devices → A server, and "
-            + "paste this address and token."
-        public static let copy = "Copy"
-        public static let copied = "Copied"
 
         // MARK: Provenance — one quiet word
         public static func from(_ label: String) -> String { "from \(label)" }

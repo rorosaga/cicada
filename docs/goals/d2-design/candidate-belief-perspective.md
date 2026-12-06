@@ -1,5 +1,7 @@
 # Perspectival Belief Memory (PBM)
 
+> **Design candidate, not the decision.** The chosen architecture is [`d2-architecture-final.md`](../d2-architecture-final.md) (G19).
+
 > A belief-centric knowledge model for Cicada. The atom of memory is a **belief**
 > keyed by `(observer, context, subject)`. Entities stop being the unit of truth
 > and become *emergent indexes* over beliefs. A faceted self-model is first-class.

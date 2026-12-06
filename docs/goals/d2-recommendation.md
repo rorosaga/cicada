@@ -1,5 +1,7 @@
 # D2: Recommended Memory Structure
 
+> **Superseded** by [`d2-architecture-final.md`](d2-architecture-final.md) (2026-06-17). Kept as the record of the migration-first option; do not build from it (G19).
+
 ## Executive recommendation
 
 Adopt a **belief-centric, bi-temporal claim layer on top of the existing entity pages** — a
