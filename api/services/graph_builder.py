@@ -14,7 +14,7 @@ from api.services import (bank_index, claim_contexts, decay_policy, entity_pictu
                           logo_service, media_kinds, predicates, quiet_pages, saved_posts, same_name)
 from api.services.claims import current_day, current_window, in_window, is_current, parse_claims, strip_claims_block
 from api.services.id_utils import sanitize_id
-from api.services.markdown_parser import load_yaml, load_yaml_file, parse, write_yaml
+from api.services.markdown_parser import load_yaml, load_yaml_file, parse, write_yaml, write_yaml_if_changed
 
 _SUMMARY_RE = re.compile(r"^##\s+Summary\s*$", re.IGNORECASE | re.MULTILINE)
 
@@ -723,23 +723,35 @@ def _claim_edge_row(claim, page_stem: str) -> dict | None:
     so the full projection Sleep writes and the per-page one a folder sync writes
     can never disagree about a row's shape (F1 R-FX7). Only an open, node-valued
     claim is an edge; closed and superseded beliefs live on in the page and git."""
-    if not is_current(claim):
+    return _edge_row(edge_fields(claim), page_stem)
+
+
+def edge_fields(claim) -> tuple:
+    """What :func:`_claim_edge_row` reads of a claim, builtins and dates only, so a page version's claims are read once
+    (``tail_reads``) and the day-dependent question (is it current) is asked again on every build."""
+    return (current_window(claim), claim.object_kind, claim.subject, claim.object, claim.predicate, claim.observer,
+            claim.context, claim.id, claim.valid_from)
+
+
+def _edge_row(fields: tuple, page_stem: str, *, now=None) -> dict | None:
+    window, object_kind, subject, obj, predicate, observer, context, claim_id, valid_from = fields
+    if not in_window(window, now=now):
         return None
-    if claim.object_kind not in ("", "node"):
+    if object_kind not in ("", "node"):
         return None
-    source = (claim.subject or page_stem).strip()
-    target = (claim.object or "").strip()
-    label = (claim.predicate or "relates-to").strip()
+    source = (subject or page_stem).strip()
+    target = (obj or "").strip()
+    label = (predicate or "relates-to").strip()
     if not source or not target or source == target:
         return None
     return {
         "source": source,
         "target": target,
         "label": label,
-        "observer": claim.observer or "agent",
-        "context": claim.context or "general",
-        "claim_id": claim.id,
-        "valid_from": claim.valid_from,
+        "observer": observer or "agent",
+        "context": context or "general",
+        "claim_id": claim_id,
+        "valid_from": valid_from,
     }
 
 
@@ -774,17 +786,20 @@ def regenerate_edges_from_claims(memory_path: Path) -> int:
     if not entities_dir.exists():
         return 0
 
+    from api.services import tail_reads
+
     claim_edges: list[dict] = []
     seen: set[tuple[str, str, str, str, str]] = set()
     any_claims = False
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = parse(filepath)
-        except Exception:
-            continue
-        for claim in parse_claims(parsed.body):
+    # Each page's claims are read once per version of the page (speed 2026-12-06, `tail_reads`); which are current is
+    # asked here, today, as a parse of every page did.
+    today = current_day()
+    for stem, _fm, tail in tail_reads.pages(memory_path):
+        if tail.facts is None:
+            raise ValueError("a page's claims could not be read")
+        for fields in tail.facts:
             any_claims = True
-            row = _claim_edge_row(claim, filepath.stem)
+            row = _edge_row(fields, stem, now=today)
             if row is None or _row_key(row) in seen:
                 continue
             seen.add(_row_key(row))
@@ -821,7 +836,8 @@ def regenerate_edges_from_claims(memory_path: Path) -> int:
             preserved.append(edge)
 
     merged = preserved + claim_edges
-    write_yaml(edges_file, {"edges": merged})
+    # Unchanged (most rows of a small batch): the file already holds these bytes; a rewrite is a 2 s dump.
+    write_yaml_if_changed(edges_file, {"edges": merged})
     return len(claim_edges)
 
 

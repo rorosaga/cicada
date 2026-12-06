@@ -99,23 +99,23 @@ def _load_active_entities(entities_dir: Path) -> tuple[list[dict], int]:
     # G246: a saved post nobody gave a reason to is a row under its list, so it is no member of a hub (an earned one is,
     # like any page); a list's own page is no member either — a list is never a hub (2026-10-19). Still counted below.
     hidden = saved_posts.hidden_ids(entities_dir.parent)
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = markdown_parser.parse(filepath)
-        except Exception:
-            continue
+    # Each page is read once per version of it (speed 2026-12-06, `tail_reads`): its header from `bank_index`, its
+    # summary line from what the tail kept.
+    from api.services import tail_reads
+
+    for stem, fm, tail in tail_reads.pages(entities_dir.parent):
         total += 1
-        fm = parsed.frontmatter or {}
+        fm = fm or {}
         status = str(fm.get("status", "active") or "active").lower()
-        if status in _ARCHIVED_STATUSES or filepath.stem in hidden or _is_list_page(fm):
+        if status in _ARCHIVED_STATUSES or stem in hidden or _is_list_page(fm):
             continue
         members.append({
-            "id": filepath.stem,
-            "name": str(fm.get("name", filepath.stem.replace("-", " ").title())),
+            "id": stem,
+            "name": str(fm.get("name", stem.replace("-", " ").title())),
             "type": str(fm.get("type", "concept") or "concept"),
             "confidence": float(fm.get("confidence", 0.5) or 0.0),
             "tags": _topic_tags(fm),
-            "summary": _one_line_summary(parsed.body),
+            "summary": tail.summary,
         })
     return members, total
 
@@ -279,7 +279,8 @@ def _count_edges(memory_path: Path) -> int:
     if not edges_file.exists():
         return 0
     try:
-        data = markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}
+        # The parse Stage 5.5 or 5.7 just left, or one parse per change of the file (`load_yaml_file`).
+        data = markdown_parser.load_yaml_file(edges_file) or {}
         return len(data.get("edges", []) or [])
     except Exception:
         return 0
@@ -344,9 +345,10 @@ def tag_keys(members: list[dict]) -> dict[str, str]:
     return out
 
 
-def group_by_tag(members: list[dict]) -> dict[str, list[dict]]:
-    """Topic hub key → its member pages, each page once (a page tagged ``agent`` and ``agents`` is one member)."""
-    folds = tag_keys(members)
+def group_by_tag(members: list[dict], folds: dict[str, str] | None = None) -> dict[str, list[dict]]:
+    """Topic hub key → its member pages, each page once (a page tagged ``agent`` and ``agents`` is one member).
+    ``folds``: :func:`tag_keys` of ``members``, when the caller has it."""
+    folds = tag_keys(members) if folds is None else folds
     groups: dict[str, list[dict]] = {}
     seen: dict[str, set[str]] = {}
     for m in members:
@@ -359,9 +361,10 @@ def group_by_tag(members: list[dict]) -> dict[str, list[dict]]:
     return groups
 
 
-def tag_spelling(key: str, members: list[dict]) -> str:
-    """The spelling of topic ``key`` its pages use most (ties: the shorter, then the first in order)."""
-    folds = tag_keys(members)
+def tag_spelling(key: str, members: list[dict], folds: dict[str, str] | None = None) -> str:
+    """The spelling of topic ``key`` its pages use most (ties: the shorter, then the first in order). ``folds``:
+    :func:`tag_keys` of ``members``, when the caller has it."""
+    folds = tag_keys(members) if folds is None else folds
     counts: dict[str, int] = {}
     for m in members:
         for tag in m["tags"]:
@@ -437,11 +440,12 @@ def regenerate_hubs_and_index(memory_path: Path, settings: Settings) -> dict:
         type_index.append({"stem": stem, "name": friendly, "member_count": len(group_sorted)})
 
     # --- Tag hubs ---
-    tag_groups = group_by_tag(members)
+    folds = tag_keys(members)   # once, not once a hub (~1 s of 30 at owner scale)
+    tag_groups = group_by_tag(members, folds)
 
     for key, grp in tag_hub_plan(tag_groups, tag_min, tag_max):
         stem = f"topic-{sanitize_id(key)}"
-        tag = tag_spelling(key, members)
+        tag = tag_spelling(key, members, folds)
         friendly = topic_title(tag)
         group_sorted = sorted(grp, key=lambda m: -m["confidence"])
         filename = _write_hub(

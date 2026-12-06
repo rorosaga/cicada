@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from api.services import markdown_parser
 from api.services.id_utils import build_name_index, link_targets
 from api.services.inbox_generator import _write_graph_edges
 
@@ -64,7 +63,7 @@ def materialize_wikilink_edges(memory_path: Path, extracted: list[dict] | None =
     bank holds two owner pages) — never an old duplicate ``user`` page; a page that holds the name
     (the company "Owner") keeps its links. The prose is never rewritten.
     """
-    from api.services import owner_identity
+    from api.services import owner_identity, tail_reads
 
     entities_dir = Path(memory_path) / "entities"
     if not entities_dir.exists():
@@ -72,20 +71,16 @@ def materialize_wikilink_edges(memory_path: Path, extracted: list[dict] | None =
 
     name_index = build_name_index(entities_dir)
 
-    pages: list[tuple[str, dict, str]] = []
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = markdown_parser.parse(filepath)
-        except Exception:
-            continue
-        pages.append((filepath.stem, parsed.frontmatter or {}, parsed.body))
+    # Each page's links are read once per version of the page (speed 2026-12-06, `tail_reads`); every page's are
+    # resolved here, against the names as they stand now.
+    pages = [(stem, fm or {}, tail.links) for stem, fm, tail in tail_reads.pages(Path(memory_path))]
     refs = owner_identity.self_references(
         [{"id": stem, "frontmatter": fm} for stem, fm, _ in pages], extracted, Path(memory_path), settings)
 
     new_edges: list[dict] = []
     seen: set[tuple[str, str]] = set()
-    for source_id, fm, body in pages:
-        for display in extract_wikilinks(body):
+    for source_id, fm, links in pages:
+        for display in links:
             if refs.is_speaker(display):
                 target_id = refs.owner_id
             else:
