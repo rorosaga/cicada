@@ -3442,6 +3442,9 @@ class InboxResolveRequest(CamelModel):
     # The backend refuses such a caller an answer only the person gives (a proposed page edit). Defense in depth: the
     # tool refuses first; a process that skips the tool can write the bank's files anyway.
     via: Optional[str] = None
+    # Phone parity slice 4: the paired phone that answered. Set by the route from the token that signed the request,
+    # never read from a client (the route overwrites it on every call).
+    device_id: Optional[str] = None
     # G61 "Where to check" (owner 2026-10-22): the one row of a where-to-check review this answer is about (its `id`);
     # absent, `yes`/`no` answers every row of the item.
     row: Optional[str] = None

@@ -54,6 +54,30 @@ def write_record(actor: Actor) -> None:
     markdown_parser.write(path, fm, body)
 
 
+#: Phone parity slice 4: the paired phone that answered, for the length of one resolve (set by `inbox_service.resolve`
+#: from the route's stamp, never from a client). Unset: the Mac, an agent or Sleep answered, exactly as before.
+_PHONE: contextvars.ContextVar[str | None] = contextvars.ContextVar("inbox_phone", default=None)
+
+
+def set_phone(device_id: str | None):
+    return _PHONE.set(device_id)
+
+
+def reset_phone(token) -> None:
+    _PHONE.reset(token)
+
+
+def phone() -> str | None:
+    """The id of the phone whose answer this is, or None."""
+    return _PHONE.get()
+
+
+def via_trailer() -> str | None:
+    """The commit's ``Cicada-Via`` value for a phone's answer (``phone <device id>``), else None."""
+    device = _PHONE.get()
+    return None if device is None else f"phone {device}"
+
+
 def current() -> Actor | None:
     return _ACTOR.get()
 
@@ -97,7 +121,10 @@ def confirmed_by() -> str:
 def ledger_refs() -> dict:
     """Extra refs for the G113 ``resolution`` row: ids and enums only."""
     actor = _ACTOR.get()
-    return {} if actor is None else {"by": "sleep", "rule": actor.rule}
+    refs: dict = {} if actor is None else {"by": "sleep", "rule": actor.rule}
+    if _PHONE.get() is not None:
+        refs.update({"via": "phone", "device": _PHONE.get()})   # ids and enums only, like every ledger ref
+    return refs
 
 
 def trigger(trigger: str) -> str:

@@ -273,7 +273,13 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # 2026-12-06 (ruling 102, amending ruling 95's "writes stay the Mac's"): Sleep's run buttons,
                             # the Mac's own handlers, each stamped as the phone's in the log (`sleep_phone_stamp`).
                             ("POST", "/sleep/trigger"), ("POST", "/sleep/cancel"), ("POST", "/sleep/run/end"),
-                            ("POST", "/sleep/parked/retry")})
+                            ("POST", "/sleep/parked/retry"),
+                            # 2026-12-06 (phone parity slice 4, owner D2: the phone may answer Sleep's questions): the
+                            # questions Cicada asks in a sentence with their one-tap answers (a read), one turn of the
+                            # catch-up chat on his own engine (writes nothing) and the chat kept as one episode. Each
+                            # answer is stamped `via: phone` with the device (see CAPTURE_ROUTE_PATTERNS).
+                            ("GET", "/inbox/catchup/queue"), ("POST", "/inbox/catchup/turn"),
+                            ("POST", "/inbox/catchup/record")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -282,7 +288,11 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
 CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
                           # Ruling 97: a phone deletes only what it sent (the route answers 404 for any other).
                           ("DELETE", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
-                          ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")))
+                          ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")),
+                          # 2026-12-06 (phone parity slice 4, owner D2): answering one of Sleep's questions, by its
+                          # file's own id only (`inbox-012`): never an agent's request, a group or a decision (their
+                          # ids are other shapes). The answer is stamped as the phone's.
+                          ("POST", re.compile(r"/inbox/inbox-[0-9]{1,9}/resolve")))
 
 
 def capture_route(method: str, path: str) -> bool:

@@ -13,6 +13,15 @@ from api.services import (chat_follow, evidence_window, group_sort, group_sugges
 router = APIRouter()
 
 
+def phone_device_id(request: Request) -> str | None:
+    """The id of the paired phone whose capture-only token signed this request, else None (the Mac's own token, an
+    agent's, a full device: not a phone). Taken from the token (`auth.request_device`), never from the body."""
+    from api.services import auth
+
+    device = auth.request_device(request)
+    return device.id if device is not None and device.kind == "capture" else None
+
+
 def _served_day() -> str:
     """The day the inbox's words are said for (its ETag moves with it; review B2 of #509)."""
     from datetime import date
@@ -337,6 +346,17 @@ async def web_check_status():
     return web_lookup.sweep_status()
 
 
+@router.get("/inbox/catchup/queue")
+async def catchup_queue(settings: Settings = Depends(get_settings)):
+    """Phone parity slice 4 (G261, owner 2026-12-06): the questions Cicada asks in a sentence, in the served order, each
+    with its plain words, its reason and its one-tap answers (`catchup_queue`, the Mac's `HomeQuestions` and
+    `CatchupAnswers`). ``{total, pages, items}``; nothing of a question's evidence (cause, quote, rows) is in it."""
+    from api.services import catchup_queue as queue
+
+    items = await asyncio.to_thread(inbox_service.load_inbox, settings.memory_path)
+    return queue.build(items)
+
+
 @router.post("/inbox/catchup/turn")
 async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends(get_settings)):
     """Ruling 48 (8): one turn of the in-app catch-up chat — the person's own words about one open question, answered
@@ -378,13 +398,14 @@ async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends
 
 
 @router.post("/inbox/catchup/record")
-async def catchup_record(request: CatchupRecordRequest, settings: Settings = Depends(get_settings)):
+async def catchup_record(request: CatchupRecordRequest, http: Request, settings: Settings = Depends(get_settings)):
     """Ruling 48 (8): the catch-up chat kept as ONE episode per session (source-keyed, updated in place), so Sleep
     reads what the person said in passing as it reads any conversation. Never into a demo bank."""
     from api.services import catchup_chat
 
     try:
-        return await asyncio.to_thread(catchup_chat.record, settings.memory_path, request.session_id, request.turns)
+        return await asyncio.to_thread(catchup_chat.record, settings.memory_path, request.session_id, request.turns,
+                                       phone_device_id(http))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -393,9 +414,15 @@ async def catchup_record(request: CatchupRecordRequest, settings: Settings = Dep
 async def resolve_inbox(
     item_id: str,
     request: InboxResolveRequest,
+    http: Request,
     settings: Settings = Depends(get_settings),
 ):
     from api.services import agent_requests
+
+    # Phone parity slice 4: an answer from a paired phone is the person's own (he tapped or typed it) and says so: the
+    # server stamps it from the token that signed the request, never from what the body claims.
+    device_id = phone_device_id(http)
+    request = request.model_copy(update={"via": "phone" if device_id else request.via, "device_id": device_id})
 
     if agent_requests.is_request_id(item_id):
         # G205: an agent request is the person's tap alone, never a bank write, so no Sleep gate. An agent may not

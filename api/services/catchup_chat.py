@@ -426,7 +426,7 @@ def _instant(value) -> str:
     return when_mod.utc_z(at.astimezone(timezone.utc))
 
 
-def record(memory_path: Path, session_id: str, turns: list) -> dict:
+def record(memory_path: Path, session_id: str, turns: list, phone_device_id: str | None = None) -> dict:
     """Keep the chat as one episode per session. ``{status, episodeId}``; ``status`` is ``demo`` (nothing written in
     a demo bank), ``empty`` (the person said nothing yet) or the stager's ``created`` / ``updated`` / ``unchanged``."""
     from api.services import demo_guard, episode_ids, episode_staging
@@ -451,7 +451,9 @@ def record(memory_path: Path, session_id: str, turns: list) -> dict:
     draft = episode_staging.EpisodeDraft(
         title="Catching up with Cicada", source_id=f"catchup:{sid}", timestamp=first,
         original_date=episode_ids.id_day(first),
-        source="companion_app", origin="catchup", turns=kept, extra={"session_id": sid},
+        source="companion_app", origin="catchup", turns=kept,
+        # A paired phone's chat says so (phone parity slice 4): `via` and its device, ids only.
+        extra={"session_id": sid, **({"via": "phone", "device": phone_device_id} if phone_device_id else {})},
         queue_for_sleep=True, writer="companion_app")
     result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)
     status = "created" if result.created else "updated" if result.updated else "unchanged"

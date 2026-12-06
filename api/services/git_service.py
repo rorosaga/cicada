@@ -79,6 +79,10 @@ _SESSION_RE = re.compile(rf"^{SESSION_TRAILER}:\s*(.+?)\s*$")
 # trailer is absent, one bare value with no key/prefix when present.
 ENGINE_TRAILER = "Cicada-Engine"
 
+# Phone parity slice 4 (2026-12-06): which phone gave an answer, `Cicada-Via: phone <device id>`. Like the others it
+# carries no entity id, so no reader of a commit's manifest sees it; absent for every answer given on the Mac.
+VIA_TRAILER = "Cicada-Via"
+
 # Cap on session trailers in ONE commit. `build_commit_message` does not cap —
 # the call site does (sleep_cycle._collect_session_ids), so a caller that
 # genuinely wants every id can have it. 50 distinct conversations consolidated
@@ -161,6 +165,7 @@ def build_commit_message(
     authors: list[str] | None = None,
     sessions: list[str] | None = None,
     engine: str | None = None,
+    via: str | None = None,
 ) -> str:
     """Assemble a structured commit message with optional trailers.
 
@@ -195,6 +200,9 @@ def build_commit_message(
     eng = (engine or "").strip()
     if eng:
         trailers.append(f"{ENGINE_TRAILER}: {eng}")
+
+    if (via or "").strip():
+        trailers.append(f"{VIA_TRAILER}: {via.strip()}")
 
     seen_sessions: set[str] = set()
     for s in sessions or []:
@@ -2415,7 +2423,7 @@ def commit_resolution_sync(
     # Sleep's settle (ruling 29) is Sleep's: the model that judged it, or `cicada` for an engine-free rule.
     authors = list(actor.authors) if actor is not None else ["user", *([relayed_by] if relayed_by else [])]
     message = build_commit_message(subject, body_lines, authors=authors, sessions=sessions,
-                                   engine=actor.engine if actor is not None else None)
+                                   engine=actor.engine if actor is not None else None, via=inbox_actor.via_trailer())
     touched = [line.split(": ", 1)[0].strip() for line in body_lines if ": " in line]
     touched += list(paths or [])
     if actor is not None:
