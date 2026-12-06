@@ -5201,6 +5201,8 @@ class IntakeCounts(CamelModel):
     # G219: a Notion export's plain pages and database rows.
     pages: int = 0
     rows: int = 0
+    # G190: a Claude export's artifacts, read as documents.
+    artifacts: int = 0
 
 
 class IntakeDelta(CamelModel):

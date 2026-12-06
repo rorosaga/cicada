@@ -339,4 +339,17 @@ final class RemindersReaderTests: XCTestCase {
         let decoded = try? JSONDecoder().decode(IntakeCounts.self, from: Data(#"{"pages":2,"rows":3}"#.utf8))
         XCTAssertEqual(decoded, IntakeCounts(pages: 2, rows: 3))
     }
+
+    /// G190: a Claude export's artifacts are counted in the preview, and an older backend's counts still decode.
+    func testAClaudeExportsArtifactsAreCounted() {
+        var p = IntakePreview()
+        p.chatFiles = [URL(fileURLWithPath: "/tmp/frames-000.zip")]
+        p.vendor = "claude"
+        p.counts = IntakeCounts(artifacts: 2)
+        XCTAssertEqual(IntakeSummary.countsLine(p, locale: Locale(identifier: "en_US")), "2 artifacts Claude made")
+        p.counts = IntakeCounts(artifacts: 1)
+        XCTAssertEqual(IntakeSummary.countsLine(p, locale: Locale(identifier: "en_US")), "1 artifact Claude made")
+        let decoded = try? JSONDecoder().decode(IntakeCounts.self, from: Data(#"{"artifacts":3}"#.utf8))
+        XCTAssertEqual(decoded?.artifacts, 3)
+    }
 }
