@@ -395,7 +395,8 @@ def relay_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntr
     for f in bank_index.files(episodes_dir.parent, episodes_dir.name):
         fm = f.frontmatter or {}
         relay = fm.get("relay")
-        if not isinstance(relay, dict) or relay.get("upgraded_at") or not relay.get("first") or not relay.get("app"):
+        if not isinstance(relay, dict) or relay.get("upgraded_at") or not relay.get("first") or not relay.get("app") \
+                or relay.get("kept_in"):     # G255: folded into its window episode, which the export upgrades instead
             continue
         out.setdefault((str(relay["app"]), str(relay["first"])), []).append(
             IndexEntry(path=f.path, id=str(fm.get("id") or f.stem), fm=dict(fm)))

@@ -52,8 +52,10 @@ def deleted_at(fm: dict | None) -> str | None:
 
 def emptied(fm: dict, *, at: str, by: str) -> dict:
     """The frontmatter a deleted episode keeps."""
+    from api.services import window_join
+
     kept = {k: fm[k] for k in KEPT if k in fm}
-    read = bool(fm.get("processed"))
+    read = bool(fm.get("processed")) and not window_join.never_read(fm)
     if not read:
         kept["processed"] = True
         kept["processed_by"] = PROCESSED_BY
@@ -81,7 +83,11 @@ def delete(memory_path: Path, ids: list[str], *, by: str = "person", before=None
     :class:`DeleteRefused` when the older version could not be kept: then nothing changed."""
     from api.services import bank_index, git_service, page_lock, sensitive_flags
 
+    from api.services import window_join
+
     memory_path = Path(memory_path)
+    # G255: a relay episode folded into a window episode holds a copy of its words; it goes with it.
+    ids = list(ids) + window_join.copies_of(memory_path, [str(i) for i in ids])
     targets = [p for p in _paths(memory_path, ids) if not is_deleted(markdown_parser.parse(p).frontmatter)]
     if not targets:
         return {"deleted": 0, "read": 0, "unread": 0, "committed": True}
@@ -97,7 +103,7 @@ def delete(memory_path: Path, ids: list[str], *, by: str = "person", before=None
         with episode_ids.episode_lock(memory_path / "episodes"):
             for path in targets:
                 fm = dict(markdown_parser.parse(path).frontmatter)
-                if fm.get("processed"):
+                if fm.get("processed") and not window_join.never_read(fm):
                     read += 1
                 else:
                     unread += 1

@@ -26,7 +26,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete
+from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete, window_join
 
 EXPORT_SOURCES = {"chatgpt": "chatgpt", "claude": "claude"}
 TRANSCRIPT_KINDS = frozenset({"transcript"})
@@ -77,6 +77,8 @@ def _build(entries) -> dict:
         fm = e.frontmatter
         if episode_delete.is_deleted(fm):
             continue   # ruling 97: the person deleted it
+        if window_join.kept_in(fm):
+            continue   # G255: a relayed copy folded into its window episode, which is the one row
         if _is_people_episode(fm):
             # G253 slice 3: a chat with people, one row per conversation (its hash), every sitting under it.
             key = f"{fm.get('source') or 'chat'}:{fm['conversation']}"

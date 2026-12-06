@@ -1959,9 +1959,26 @@ text from the window": front window only, never a private one, the measurements)
 stamps (`claude-web`, `chatgpt`), so one app keeps one name; the episode records `window: {app}` as above. A Claude
 export upgrades a Claude app or claude.ai window episode, a ChatGPT export a chatgpt.com one (`WINDOW_UPGRADES`). Not
 read: the ChatGPT app (its window exposes no page), gemini.google.com (unproven: turns off screen are left out of its
-tree). **Not yet joined:** a claude.ai or chatgpt.com chat that a remote connector's model also relays (ruling 32) is
-kept twice, once relayed and once heard (an export upgrades only one of them). The remote relay is not withheld, because
-the same connector serves the person's phone, which the window never sees.
+tree).
+
+**One chat heard and relayed is one episode (G255, 2026-12-06, `window_join`).** A chat the window reads (the Claude app,
+claude.ai, chatgpt.com) can also be relayed by the app's model, through the remote connector or the local connection
+(rulings 32, 57). The relay is not withheld, because the same connector is the only door on the person's phone. The two
+doors share no conversation id (the window names the conversation it shows, the relay a handle its handshake minted), so
+they are tied on the person's words: a message long enough to tell two chats apart (the match key's 24 characters) in the
+other door's episode within two days, a shorter one only as its last person turn in the last ten minutes, and only when
+exactly one episode fits; once tied, by the handle (`window.relays`). **The window wins**, because its words are the
+person's own with no model between. A relayed turn the window holds writes nothing (the model is told "Captured." and keeps
+calling, so the phone is still heard). A relayed turn it does not hold (said on the phone, or relayed a moment before the
+window read it) is kept in the window's episode, the person's line as `relayed [App]:` (never their own words), the reply
+as `assistant:` (`hook_turns` take that marker as a speaker). A window turn whose relayed copy is already there takes that
+line's place, verbatim. A relay episode started before the window saw the chat, and that nothing has read yet, is folded
+in: its turns the window lacks keep their order before the window's, and the relay episode is **marked, never replaced
+or deleted** (same file, id, words and hash; `relay.kept_in`, `processed_by: kept_in_window`), so nothing reads it a
+second time; Chats, conversation search, both indexes and the export matcher skip it. The person's Delete of the window
+episode takes its kept copies too, counted unread (ruling 97: they were never read). One already read by Sleep stays as
+it is (what it taught stands); only its later turns go to the window's episode. An export then upgrades the window's episode as above, and the relayed lines it holds
+become the person's own.
 
 **The Claude desktop app, on its local connection (ruling 57, owner 2026-11-04; amends ruling 32 and G105 for hookless apps
 only).** The app has no hook and keeps no chat history on disk for a claude.ai account (measured by counts on 2026-11-04,

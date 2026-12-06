@@ -51,6 +51,7 @@ from loguru import logger
 
 from api.services import (
     agent_catalog, continuity_sessions, demo_guard, episode_delete, episode_ids, evidence, markdown_parser, sensitive_flags,
+    window_join,
 )
 from api.services import transcript_capture as tc
 from api.services.transcript_extract import (
@@ -135,7 +136,8 @@ def _load_strict(stored):
     for e, at in zip(entries, offsets):
         speaker = e.get("speaker")
         prefix = f"{speaker}: "
-        if speaker not in SPEAKERS or not body.startswith(prefix, at):
+        # G255: a window episode may hold a line its app's model relayed (`window_join`), under its own marker.
+        if (speaker not in SPEAKERS and not window_join.is_relayed_role(speaker)) or not body.startswith(prefix, at):
             return None
         later = [b for b in bounds if b > at]
         end = later[0] - 1 if later else len(body)
@@ -360,6 +362,156 @@ def _kept_elsewhere(episodes_dir: Path, relay: dict, first: str | None, said_at:
     return None
 
 
+def _conversation(harness: str, sid: str, cwd: str | None, kept: list[Turn], ids: list[str | None], gap: Gap | None,
+                  counts: dict) -> tuple[Conversation, list[str | None]]:
+    """The kept turns, windowed by the session cap, as the conversation ``write_session`` writes, and their ids."""
+    key = {id(t): k for t, k in zip(kept, ids)}
+    kept, gap = window(kept, gap)
+    ids = [key[id(t)] for t in kept]
+    stamps = [t.ts for t in kept if t.ts]
+    users = sum(1 for t in kept if t.role == "user")
+    conv = Conversation(
+        harness=harness, session_id=sid, cwd=cwd,
+        started_at=stamps[0] if stamps else None, ended_at=stamps[-1] if stamps else None,
+        turns=kept, last_seen_at=stamps[-1] if stamps else None, gap=gap,
+        summary={
+            "kept": {"user": users, "assistant": len(kept) - users},
+            "dropped_blocks": {}, "dropped_messages": {},
+            "truncated_turns": counts["truncated_turns"], "scrubbed": counts["scrubbed"],
+            "session_cap_hit": gap is not None, "refused_turns": gap.dropped if gap else 0,
+            "note_like_turns": sum(1 for t in kept if t.role == "user" and _NOTE_LINE_RE.search(t.text)),
+            "first_request_clipped": counts["first_request_clipped"],
+        },
+    )
+    return conv, ids
+
+
+# ── G255: one conversation read from its window and relayed by its app's model is one episode (`window_join`) ────
+
+def _aware(said_at: str | None):
+    """When these turns were said, as aware UTC: the writers' own clock, so a match and a stamp never disagree."""
+    return window_join._when(said_at or episode_ids.utc_now_iso())
+
+
+def _person_text(posted: list[Posted]) -> list[str]:
+    """The posted person messages as an episode keeps them, so two doors' copies compare like for like."""
+    out = []
+    for p in posted:
+        if p.speaker == "user":
+            turn, _ = clean_turn("user", p.text, first=False)
+            if turn is not None:
+                out.append(turn.text)
+    return out
+
+
+def _window_home(memory_path: Path, episodes_dir: Path, relay: dict, sid: str, stored, posted: list[Posted],
+                 said_at: str | None) -> Path | None:
+    """The window episode this relayed turn belongs in: the one its folded relay episode points at, else (a relayed
+    chat's first turn) the window episode tied to this handle or holding this message."""
+    if stored is not None:
+        into = window_join.kept_in(stored.frontmatter)
+        path = episodes_dir / f"{into}.md" if into else None
+        return path if path is not None and path.is_file() else None
+    said = _person_text(posted)
+    return window_join.window_for_relay(memory_path, relay.get("app"), sid, said[-1] if said else None,
+                                        _aware(said_at))
+
+
+def _tie(path: Path, handle: str) -> None:
+    """Record that the relay's ``handle`` is kept in this window episode, so its later turns find it (metadata only)."""
+    from api.services import window_capture
+
+    stored = markdown_parser.parse(path)
+    record = stored.frontmatter.get(window_capture.KEY)
+    if not isinstance(record, dict) or handle in (record.get("relays") or ()):
+        return
+    fm = dict(stored.frontmatter)
+    fm[window_capture.KEY] = {**record, "relays": [*(record.get("relays") or ()), handle]}
+    markdown_parser.write(path, fm, stored.body)
+
+
+def _relay_into_window(memory_path: Path, home: Path, posted: list[Posted], relay: dict, handle: str, *,
+                       said_at: str | None, bank: str | None, hook_event, utc_offset_minutes) -> tc.CaptureResult:
+    """A relayed turn kept in the window's episode of the same chat: nothing when the window holds it, else the
+    person's line under the relayed marker (`window_join.add_relayed`); the handle tied to the episode either way."""
+    from api.services import window_capture
+
+    stored = markdown_parser.parse(home)
+    fm = stored.frontmatter
+    harness, wsid = str(fm.get("harness") or ""), str(fm.get("session_id") or "")
+    if episode_delete.is_deleted(fm):
+        return tc.CaptureResult("deleted", None, 0, 0, {})
+    if window_capture.upgraded(fm):
+        result = _after_import(memory_path, home, stored, posted, relay, said_at=said_at, key=window_capture.KEY)
+        _tie(home, handle)
+        return result
+    state = _load(stored)
+    if state is None:
+        return _refuse(harness, wsid, bank, "state_mismatch", hook_event)
+    kept, ids, gap, clipped = state
+    now = said_at or episode_ids.utc_now_iso()
+    window_join.add_relayed(kept, ids, posted, marker=_relayed_marker(relay), now=now)
+    counts = {"scrubbed": 0, "truncated_turns": 0, "first_request_clipped": clipped}
+    conv, ids = _conversation(harness, wsid, None, kept, ids, gap, counts)
+    record = fm.get(window_capture.KEY) or {}
+    extra = {STATE_KEY: _entries(conv, ids),
+             **window_capture.episode_extra(str(record.get("app")),
+                                            next((t.text for t in conv.turns if t.role == "user"), None),
+                                            prior=record, relays=[handle])}
+    return tc.write_session(memory_path, harness=harness, session_id=wsid, conv=conv, existing=home, cwd=None,
+                            bank=bank, effort=None, bank_paths=None, hook_event=hook_event, registry_workspace=None,
+                            extra=extra, stored=stored, utc_offset_minutes=utc_offset_minutes)
+
+
+def _relay_turns(path: Path) -> tuple[str, dict, list[Turn]] | None:
+    """A relay episode to fold: its handle, its relay record and its turns (the person's still under ``user``)."""
+    stored = markdown_parser.parse(path)
+    state = _load(stored)
+    relay = stored.frontmatter.get(RELAY_KEY)
+    handle = stored.frontmatter.get("session_id")
+    if state is None or not isinstance(relay, dict) or not handle:
+        return None
+    return str(handle), relay, state[0]
+
+
+def _fold_relay(memory_path: Path, window_app: str, kept: list[Turn], ids: list[str | None], posted: list[Posted],
+                said_at: str | None) -> tuple[str, Path] | None:
+    """A relay episode of this chat that nothing has read: its turns the window lacks join the window's, in order.
+    ``(handle, its path)``, retired once the window's episode is written; ``None`` when there is none."""
+    path = window_join.relay_to_fold(memory_path, window_app, _person_text(posted), _aware(said_at))
+    found = _relay_turns(path) if path is not None else None
+    if found is None:
+        return None
+    handle, relay, turns = found
+    window_join.fold_turns(kept, ids, turns, marker=_relayed_marker(relay))
+    return handle, path
+
+
+def _window_after_import(memory_path: Path, window_app: str, path: Path, stored, posted: list[Posted],
+                         said_at: str | None) -> tc.CaptureResult:
+    """A window turn of a chat an export already upgraded (ruling 58's tail). A relay episode of the same chat that
+    nothing has read joins the tail first, relayed, less the window's own turn, which follows as the person's."""
+    from api.services import window_capture
+
+    rpath = window_join.relay_to_fold(memory_path, window_app, _person_text(posted), _aware(said_at))
+    found = _relay_turns(rpath) if rpath is not None else None
+    if found is not None:
+        handle, relay, turns = found
+        own = {window_join.words(t) for t in _person_text(posted)}
+        earlier = [Posted(t.role, t.text) for t in turns]
+        cut = next((i for i, t in enumerate(earlier) if t.speaker == "user" and window_join.words(t.text) in own),
+                   len(earlier))
+        if earlier[:cut]:
+            _after_import(memory_path, path, stored, earlier[:cut], relay, said_at=said_at, key=window_capture.KEY)
+            stored = markdown_parser.parse(path)
+    result = _after_import(memory_path, path, stored, posted, None, said_at=said_at, key=window_capture.KEY)
+    if found is not None:
+        _tie(path, found[0])
+        window_join.retire(rpath, str(markdown_parser.parse(path).frontmatter.get("id") or path.stem),
+                           at=said_at or episode_ids.utc_now_iso())
+    return result
+
+
 def capture_turns(
     memory_path: Path,
     *,
@@ -423,11 +575,16 @@ def capture_turns(
         if stored is not None and episode_delete.is_deleted(stored.frontmatter):
             tc._record(harness, sid, "unchanged", None, bank, None, event=hook_event)
             return tc.CaptureResult("deleted", None, 0, 0, {})   # ruling 97: deleted, and later turns stay out
+        if relay is not None and window_join.family(relay.get("app")):
+            home = _window_home(memory_path, episodes_dir, relay, sid, stored, posted, said_at)
+            if home is not None:
+                return _relay_into_window(memory_path, home, posted, relay, sid, said_at=said_at, bank=bank,
+                                          hook_event=hook_event, utc_offset_minutes=utc_offset_minutes)
         if relay is not None and stored is not None and isinstance(stored.frontmatter.get(RELAY_KEY), dict) \
                 and stored.frontmatter[RELAY_KEY].get("upgraded_at"):
             return _after_import(memory_path, existing, stored, posted, relay, said_at=said_at)
         if window_app is not None and stored is not None and window_capture.upgraded(stored.frontmatter):
-            return _after_import(memory_path, existing, stored, posted, None, said_at=said_at, key=window_capture.KEY)
+            return _window_after_import(memory_path, window_app, existing, stored, posted, said_at)
         if stored is not None:
             state = _load(stored)
             if state is None:
@@ -441,30 +598,20 @@ def capture_turns(
         strip_host = None if relay is not None else (
             agent_catalog.clean_host(host)
             or agent_catalog.clean_host(stored.frontmatter.get("host") if stored is not None else None))
+        folded = None
+        if window_app is not None:
+            # G255: the window's turn takes the place of its relayed copy, and a relay episode of this chat joins it.
+            window_join.adopt(kept, ids, next((p.text for p in posted if p.speaker == "user"), None), turn_id)
         _merge(kept, ids, posted, turn_id=turn_id, retry=retry, now=now, model=model, counts=counts,
                host=strip_host)
+        if window_app is not None:
+            folded = _fold_relay(memory_path, window_app, kept, ids, posted, said_at)
         if relay is not None and stored is None:
             other = _kept_elsewhere(episodes_dir, relay, next((t.text for t in kept if t.role == "user"), None), now)
             if other is not None:
                 return tc.CaptureResult("elsewhere", other, 0, 0, {})
-        key = {id(t): k for t, k in zip(kept, ids)}
-        kept, gap = window(kept, gap)
-        ids = [key[id(t)] for t in kept]
-        stamps = [t.ts for t in kept if t.ts]
-        users = sum(1 for t in kept if t.role == "user")
-        conv = Conversation(
-            harness=harness, session_id=sid, cwd=cwd,
-            started_at=stamps[0] if stamps else None, ended_at=stamps[-1] if stamps else None,
-            turns=kept, last_seen_at=stamps[-1] if stamps else None, gap=gap,
-            summary={
-                "kept": {"user": users, "assistant": len(kept) - users},
-                "dropped_blocks": {}, "dropped_messages": {},
-                "truncated_turns": counts["truncated_turns"], "scrubbed": counts["scrubbed"],
-                "session_cap_hit": gap is not None, "refused_turns": gap.dropped if gap else 0,
-                "note_like_turns": sum(1 for t in kept if t.role == "user" and _NOTE_LINE_RE.search(t.text)),
-                "first_request_clipped": counts["first_request_clipped"],
-            },
-        )
+        conv, ids = _conversation(harness, sid, cwd, kept, ids, gap, counts)
+        kept = conv.turns
         extra: dict = {STATE_KEY: _entries(conv, ids)}
         if relay is not None:
             first = next((t.text for t in kept if t.role == "user"), None)
@@ -479,11 +626,16 @@ def capture_turns(
         if relay is None:
             extra.update(tc.host_extra(host) or {})
         if window_app is not None:
-            extra.update(window_capture.episode_extra(window_app, next((t.text for t in kept if t.role == "user"), None)))
+            extra.update(window_capture.episode_extra(
+                window_app, next((t.text for t in kept if t.role == "user"), None),
+                prior=stored.frontmatter.get(window_capture.KEY) if stored is not None else None,
+                relays=[folded[0]] if folded is not None else ()))
         result = tc.write_session(memory_path, harness=harness, session_id=sid, conv=conv, existing=existing,
                                   cwd=cwd, bank=bank, effort=None, bank_paths=bank_paths if use_registry else None,
                                   hook_event=hook_event, registry_workspace=registry_workspace,
                                   extra=extra, stored=stored, utc_offset_minutes=utc_offset_minutes)
+        if folded is not None and result.episode_id:
+            window_join.retire(folded[1], result.episode_id, at=now)
     if relay is None:
         tc.saw_host(host, result, device=device)
     return result
