@@ -1943,6 +1943,15 @@ episode; `upgrade_window` writes the export's body and keeps the window's turns 
 (`window.tail_at`), and later window turns append there as `user:`/`assistant:` (`turn_capture._after_import` with
 `key="window"`). The ruling-58 helpers (`has_relayed_tail`, `append_relayed`, `merge_relayed_tail`) take the record's
 key. Tests: `api/tests/test_window_capture.py`.
+**claude.ai and chatgpt.com in Chrome (G255, 2026-12-06).** The same reader on Chrome's front window (`app.md`, "Chat
+text from the window": front window only, never a private one, the measurements). Each site has its own switch
+(`claude-web`, `chatgpt-web` in `window_capture.APPS`) and its turns go under the harness its remote connector already
+stamps (`claude-web`, `chatgpt`), so one app keeps one name; the episode records `window: {app}` as above. A Claude
+export upgrades a Claude app or claude.ai window episode, a ChatGPT export a chatgpt.com one (`WINDOW_UPGRADES`). Not
+read: the ChatGPT app (its window exposes no page), gemini.google.com (unproven: turns off screen are left out of its
+tree). **Not yet joined:** a claude.ai or chatgpt.com chat that a remote connector's model also relays (ruling 32) is
+kept twice, once relayed and once heard (an export upgrades only one of them). The remote relay is not withheld, because
+the same connector serves the person's phone, which the window never sees.
 
 **The Claude desktop app, on its local connection (ruling 57, owner 2026-11-04; amends ruling 32 and G105 for hookless apps
 only).** The app has no hook and keeps no chat history on disk for a claude.ai account (measured by counts on 2026-11-04,

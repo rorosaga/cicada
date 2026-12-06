@@ -48,8 +48,8 @@ def on(memory):
     return memory
 
 
-def _post(memory, turns, turn_id, *, sid=SID, device=None):
-    return turn_capture.capture_turns(memory, harness="claude-desktop", session_id=sid,
+def _post(memory, turns, turn_id, *, sid=SID, device=None, harness="claude-desktop"):
+    return turn_capture.capture_turns(memory, harness=harness, session_id=sid,
                                       turns=[turn_capture.Posted(s, t) for s, t in turns], turn_id=turn_id,
                                       bank=memory.name, device=device)
 
@@ -79,7 +79,7 @@ def test_only_the_allowlisted_app_has_a_switch_and_a_damaged_file_is_off(memory,
     (tmp_path / "home").mkdir(exist_ok=True)
     (tmp_path / "home" / window_capture.SWITCH_FILE).write_text("{not json", encoding="utf-8")
     assert window_capture.enabled("claude") is False
-    assert window_capture.state() == {"claude": {"on": False, "at": None}}
+    assert window_capture.state() == {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web")}
 
 
 def test_another_computers_window_turn_is_that_computers_to_allow(memory):
@@ -91,7 +91,8 @@ def test_the_route_sets_and_reads_the_switch_and_refuses_an_unknown_app_or_a_dev
     from api import main
 
     client = TestClient(main.app)
-    assert client.get("/sources/chat-window").json() == {"apps": {"claude": {"on": False, "at": None}}}
+    assert client.get("/sources/chat-window").json() == {
+        "apps": {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web")}}
     got = client.put("/sources/chat-window", json={"app": "claude", "on": True})
     assert got.status_code == 200 and got.json()["on"] is True
     assert window_capture.enabled("claude") is True
@@ -173,10 +174,10 @@ def test_the_local_relay_is_not_offered_while_the_window_is_read(memory, monkeyp
 
 # ── the export upgrade ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def _export(*turns, sid="conv-uuid-1"):
+def _export(*turns, sid="conv-uuid-1", source="claude"):
     stamp = f"{TODAY}T08:00:00+00:00"
     return episode_staging.EpisodeDraft(
-        title="Launch plan", source="claude", source_id=sid, timestamp=stamp, original_date=stamp[:10],
+        title="Launch plan", source=source, source_id=sid, timestamp=stamp, original_date=stamp[:10],
         turns=[episode_staging.Turn(text=text, speaker=speaker, ts=stamp) for speaker, text in turns])
 
 
@@ -219,3 +220,45 @@ def test_an_export_of_another_conversation_is_never_merged(on):
     assert result.created == 1
     [path] = _window_episodes(on)
     assert "upgraded_at" not in markdown_parser.parse(path).frontmatter["window"]
+
+
+# ── the sites (G255, 2026-12-06) ───────────────────────────────────────────────────────────────────────────────────
+
+WEB_SID = "6a0f0000-0000-4000-8000-000000000001"
+
+
+@pytest.mark.parametrize(("app", "harness", "product"), [("claude-web", "claude-web", "Claude"),
+                                                         ("chatgpt-web", "chatgpt", "ChatGPT")])
+def test_a_site_has_its_own_switch_and_its_turns_are_kept_under_its_connectors_harness(memory, app, harness, product):
+    """claude.ai and chatgpt.com read in the browser: each has its own switch (the Claude app's does not open it), and a
+    turn is kept under the harness the site's remote connector already stamps, the person's bubble their own words."""
+    window_capture.set_enabled("claude", True)
+    refused = _post(memory, [("user", FIRST)], "w1", sid=WEB_SID, harness=harness)
+    assert refused.status == "refused" and refused.reason == "window_off"
+    window_capture.set_enabled(app, True)
+    assert _post(memory, [("user", FIRST), ("assistant", REPLY)], "w1", sid=WEB_SID, harness=harness).status == "created"
+    [path] = _window_episodes(memory)
+    stored = markdown_parser.parse(path)
+    fm = stored.frontmatter
+    assert fm["harness"] == harness and fm["session_id"] == WEB_SID and fm["window"]["app"] == app
+    assert "evidence_kind" not in fm and "relay" not in fm
+    assert evidence.verify(None, path.stem, FIRST, text=stored.body).kind == "user"
+    assert entity_extractor.assistant_observer(fm) == f"external:{harness}"
+    from api.services import episode_title
+    assert episode_title.PRODUCT[harness] == product
+    assert window_capture.app_of(harness) == app
+
+
+def test_a_chatgpt_export_upgrades_a_chatgpt_window_episode_and_never_a_claude_one(memory):
+    window_capture.set_enabled("chatgpt-web", True)
+    window_capture.set_enabled("claude-web", True)
+    _post(memory, [("user", SECOND), ("assistant", REPLY2)], "w2", sid=WEB_SID, harness="chatgpt")
+    _post(memory, [("user", SECOND), ("assistant", REPLY2)], "w2", sid="6a0f0000-0000-4000-8000-000000000002",
+          harness="claude-web")
+    gpt, claude = sorted(_window_episodes(memory),
+                         key=lambda p: markdown_parser.parse(p).frontmatter["harness"] != "chatgpt")
+    result = episode_staging.stage([_export(("user", FIRST), ("assistant", REPLY), ("user", SECOND),
+                                            ("assistant", REPLY2), source="chatgpt")], memory / "episodes")
+    assert result.updated == 1 and result.created == 0
+    assert markdown_parser.parse(gpt).frontmatter["window"]["upgraded_by"] == "chatgpt"
+    assert "upgraded_at" not in markdown_parser.parse(claude).frontmatter["window"]

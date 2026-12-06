@@ -1,7 +1,8 @@
 """Chat text read from an AI app's window (ruling 96, G255; widens G221).
 
-The Mac app reads the conversation shown in the Claude app's window by Accessibility and posts each turn to
-``/capture/turn`` under the app's harness (``claude-desktop``). This module is the backend's half: which apps may be
+The Mac app reads the conversation shown in the Claude app's window, or on claude.ai or chatgpt.com in Chrome's front
+window (G255, 2026-12-06), by Accessibility and posts each turn to ``/capture/turn`` under the harness of the app the
+conversation is had in (``claude-desktop``, ``claude-web``, ``chatgpt``). This module is the backend's half: which apps may be
 read this way, the person's switch for each, and what a window episode records. The backend never opens an
 Accessibility tree or a path; the words arrive as bytes, like a Cursor hook's.
 
@@ -25,9 +26,11 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-#: An app whose window may be read (ruling 96) -> the harness its turns are captured under. The ChatGPT app and the
-#: websites join on the same reader once each is proved.
-APPS = {"claude": "claude-desktop"}
+#: An app or site whose window may be read (ruling 96) -> the harness its turns are captured under: a site's is the
+#: harness its remote connector already stamps, so one app is one name. Measured 2026-12-06: the ChatGPT app's window
+#: is not readable, and gemini.google.com joins once a window showing a conversation is measured (its turns off screen
+#: are left out of the page's tree).
+APPS = {"claude": "claude-desktop", "claude-web": "claude-web", "chatgpt-web": "chatgpt"}
 #: The harness -> its app.
 HARNESS_APP = {harness: app for app, harness in APPS.items()}
 SWITCH_FILE = "chat_window_switch.json"

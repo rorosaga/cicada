@@ -4,7 +4,9 @@ import OSLog
 
 // Ruling 96: the one place the chat window reader asks macOS about another app. Read-only: it never clicks, types,
 // presses or sets a value, except the `AXManualAccessibility` flag that asks a Chromium-based app to build its page
-// tree (the G221 readers set the same). Only a process whose bundle id is in `ChatWindowApps.reading` is read.
+// tree (the G221 readers set the same). Only a process whose bundle id is in `ChatWindowApps.reading` is read; in a
+// browser, only its front window, only when the browser itself says that window is not private, and only on a site
+// the list names.
 
 enum ChatTreeReader {
     static let logger = Logger(subsystem: "com.cicada.app", category: "chat-window")
@@ -25,18 +27,63 @@ enum ChatTreeReader {
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
-    /// Every window of an allowlisted app, read. Empty for any other process, or when Accessibility is not granted.
+    /// Every window of an allowlisted app, read. Empty for any other process, or when Accessibility is not granted. A
+    /// browser is never read whole: `frontWindow(of:)`.
     static func windows(of app: NSRunningApplication) -> [Window] {
         guard ChatWindowApps.app(bundleId: app.bundleIdentifier) != nil, AXIsProcessTrusted() else { return [] }
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 2.0)
         let windows = (copy(element, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        return windows.map { w in
-            let minimized = (copy(w, kAXMinimizedAttribute) as? Bool) ?? false
-            var budget = maxNodes
-            let tree = minimized ? ChatNode(role: "AXWindow") : node(w, depth: 0, budget: &budget)
-            return Window(id: Int(CFHash(w)), minimized: minimized, tree: tree)
-        }
+        return windows.map(read)
+    }
+
+    /// A browser's front window, read, when one of its sites is on. Nil for any other process, or without
+    /// Accessibility.
+    static func frontWindow(of app: NSRunningApplication) -> Window? {
+        guard ChatWindowApps.targets(bundleId: app.bundleIdentifier).contains(where: \.isSite), AXIsProcessTrusted()
+        else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 2.0)
+        guard let window = copy(element, kAXMainWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID()
+        else { return nil }
+        return read(window as! AXUIElement)
+    }
+
+    static func read(_ w: AXUIElement) -> Window {
+        let minimized = (copy(w, kAXMinimizedAttribute) as? Bool) ?? false
+        var budget = maxNodes
+        let tree = minimized ? ChatNode(role: "AXWindow") : node(w, depth: 0, budget: &budget)
+        return Window(id: Int(CFHash(w)), minimized: minimized, tree: tree)
+    }
+
+    /// What a browser says of its front window: whether it is private, and its active tab's address. Asked through
+    /// Apple Events only once macOS already allows it (`ChromeFrontTab.granted`, never a prompt); nil on a refusal,
+    /// a timeout or no window. The answer decides whether the window is read at all, so anything unclear is nil.
+    struct BrowserFront: Equatable, Sendable {
+        var isPrivate: Bool
+        var url: String
+    }
+
+    static func browserFront(bundleId: String) async -> BrowserFront? {
+        guard ChatWindowApps.targets(bundleId: bundleId).contains(where: \.isSite),
+              ChromeFrontTab.granted(bundleId: bundleId) else { return nil }
+        let script = """
+            tell application id "\(bundleId)"
+                if (count of windows) is 0 then return ""
+                return (mode of front window) & linefeed & (URL of active tab of front window)
+            end tell
+            """
+        let output = await ChildProcess.run(URL(fileURLWithPath: "/usr/bin/osascript"), arguments: ["-e", script],
+                                            timeout: 2)
+        guard output.status == 0, !output.timedOut else { return nil }
+        return parseFront(output.stdout)
+    }
+
+    /// `normal` is the one mode read; any other (`incognito`, or a mode a later browser adds) is private.
+    static func parseFront(_ text: String) -> BrowserFront? {
+        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        guard lines.count == 2, !lines[1].isEmpty else { return nil }
+        return BrowserFront(isPrivate: lines[0].trimmingCharacters(in: .whitespaces) != "normal", url: lines[1])
     }
 
     static let attributes = [kAXRoleAttribute, kAXSubroleAttribute, "AXDOMClassList", kAXValueAttribute,

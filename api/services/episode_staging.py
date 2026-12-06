@@ -429,8 +429,9 @@ def relay_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexE
     return near[0] if len(near) == 1 else None
 
 
-#: Ruling 96: an export source -> the app whose window-read episodes it may upgrade (``window_capture.APPS``).
-WINDOW_UPGRADES = {"claude": "claude"}
+#: Ruling 96: an export source -> the apps whose window-read episodes it may upgrade (``window_capture.APPS``): a
+#: Claude export holds the Claude app's chats and claude.ai's, a ChatGPT export chatgpt.com's (G255, 2026-12-06).
+WINDOW_UPGRADES = {"claude": ("claude", "claude-web"), "chatgpt": ("chatgpt-web",)}
 
 
 def window_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntry]]:
@@ -450,9 +451,9 @@ def window_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[Index
     """The ONE window-read episode this export conversation is (ruling 96), or ``None``. A window episode starts where
     the person was first seen talking, often mid-conversation, so its first person turn is matched against every person
     turn of the export, not only the first; never one that began before the export's conversation did."""
-    app = WINDOW_UPGRADES.get(draft.source)
+    apps = WINDOW_UPGRADES.get(draft.source)
     started = _when(normalise_timestamp(draft.timestamp))
-    if app is None or started is None:
+    if apps is None or started is None:
         return None
     from api.services.transcript_extract import clean_turn
     from api.services.turn_capture import relay_match_key
@@ -463,10 +464,11 @@ def window_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[Index
             continue
         cleaned, _ = clean_turn("user", turn.text, first=True)
         key = relay_match_key(cleaned.text if cleaned is not None else None)
-        for e in candidates.get((app, key), []) if key is not None else []:
-            t = _when(e.fm.get("timestamp"))
-            if t is not None and (t - started).total_seconds() >= -RELAY_WINDOW_S and e not in found:
-                found.append(e)
+        for app in apps if key is not None else ():
+            for e in candidates.get((app, key), []):
+                t = _when(e.fm.get("timestamp"))
+                if t is not None and (t - started).total_seconds() >= -RELAY_WINDOW_S and e not in found:
+                    found.append(e)
     return found[0] if len(found) == 1 else None
 
 
