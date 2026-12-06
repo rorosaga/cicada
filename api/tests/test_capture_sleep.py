@@ -30,8 +30,7 @@ def test_idle_with_a_queue_reads_and_names_nothing(bank):
     assert body["unprocessed"] >= 6 and body["mood"] in ("reading", "hungry") and body["sky"] == "none"
     assert "SECRET" not in got.text and "Alpha" not in got.text
     # The neighbours stay the Mac's.
-    for method, path in (("GET", "/sleep/status"), ("GET", "/sleep/schedule"), ("POST", "/capture/sleep"),
-                         ("GET", "/sleep/queue")):
+    for method, path in (("GET", "/sleep/status"), ("POST", "/capture/sleep"), ("GET", "/sleep/queue")):
         assert client.request(method, path, headers=_auth(token), json={}).status_code in (403, 405), path
     assert client.get("/capture/sleep").status_code == 401
     assert client.get("/capture/sleep", headers=_auth(master)).status_code == 200

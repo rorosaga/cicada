@@ -259,7 +259,17 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("GET", "/capture/save-options"),
                             # 2026-12-06 (phone parity slice 1, ruling 95: reads): Sleep's state for the phone's room
                             # and Queue, counts and words only, with the worm's mood worked out on the server.
-                            ("GET", "/capture/sleep")})
+                            ("GET", "/capture/sleep"),
+                            # 2026-12-06 (phone parity slice 5, ruling 102 / DECISION 2, owner 2026-12-06: the phone may write a
+                            # LISTED set, each an exact route, each stamped with the phone): Settings → You, Sleep's
+                            # schedule, run options and engine (an engine already connected, `sleep_phone_guard`), the
+                            # engine list, and the three outbound gates. `/connections`, `/devices/{id}`, `/storage`,
+                            # keys and the memory home stay the Mac's.
+                            ("GET", "/settings/owner"), ("PUT", "/settings/owner"),
+                            ("GET", "/sleep/schedule"), ("PUT", "/sleep/schedule"),
+                            ("GET", "/sleep/run-options"), ("PUT", "/sleep/run-options"),
+                            ("GET", "/sleep/engine"), ("PUT", "/sleep/engine"),
+                            ("GET", "/providers"), ("GET", "/capture/privacy")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -320,6 +330,14 @@ def request_device(request: Request):
     path, or auth turned off. Set only by :func:`require_token` from the token itself — never from anything the client
     says about itself."""
     return getattr(request.state, "device", None)
+
+
+def phone_device(request: Request):
+    """The paired phone (a capture-kind device) that signed this request, or None for the master token or a full device.
+    Phone parity slice 5 (DECISION 2): a settings write a phone makes is stamped with it (``via: phone`` + its id) and
+    held to the listed rules (an engine already connected, no extra-usage switch); the Mac's own writes are unchanged."""
+    device = request_device(request)
+    return device if device is not None and getattr(device, "kind", None) == "capture" else None
 
 
 #: G132 phase 3b: keys ``sync_relay_link`` alone sets on the ASGI scope of a request it runs in process for a relay

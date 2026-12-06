@@ -7,14 +7,14 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.config import Settings, get_settings
 from api.models.schemas import (
     AgentFolderAdd, AgentFolderChange, AgentFolderRemove, AgentFoldersResponse, OwnerSettingsResponse, OwnerUpdateRequest,
     PageEditorsResponse, PageEditorsUpdate,
 )
-from api.services import agent_folders, git_service, owner_identity, page_editors, write_admission
+from api.services import agent_folders, auth, git_service, owner_identity, page_editors, write_admission
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter(prefix="/settings")
@@ -36,7 +36,7 @@ async def get_owner(settings: Settings = Depends(get_settings)) -> OwnerSettings
 # The owner's page is one Stage 5 rewrites: admitted like every page writer (G183 round 1), held through its commit.
 @write_admission.route(refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
 async def put_owner(
-    req: OwnerUpdateRequest, settings: Settings = Depends(get_settings)
+    req: OwnerUpdateRequest, request: Request, settings: Settings = Depends(get_settings)
 ) -> OwnerSettingsResponse:
     name = req.name.strip()
     if not name:
@@ -55,9 +55,12 @@ async def put_owner(
     # author — the exact G85-class smear CLAUDE.md documents by name, here
     # landing on the owner's own identity write instead of a decay batch.
     verb = "created" if created else "updated"
+    # Phone parity slice 5 (DECISION 2): a write from a paired phone says so, with the phone's id, in its own record.
+    phone = auth.phone_device(request)
+    via = [f"via: phone {phone.id}"] if phone is not None else []
     message = git_service.build_commit_message(
         f"Set owner identity {date.today().isoformat()}",
-        [f"entities/{entity_id}.md: {verb} (trigger: user/companion_app)"],
+        [f"entities/{entity_id}.md: {verb} (trigger: user/companion_app)", *via],
         authors=["user"],
     )
     await git_service.commit_paths(settings.memory_path, message, [f"entities/{entity_id}.md"])

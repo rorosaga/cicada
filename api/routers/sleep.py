@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from datetime import datetime, timedelta
 
@@ -42,6 +43,7 @@ from api.models.schemas import (
     SleepTriggerResponse,
 )
 from api.services import (
+    auth,
     authorship,
     post_card,
     bank_index,
@@ -91,6 +93,7 @@ from api.services.sleep_cycle import (
     run,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -707,7 +710,7 @@ async def stop_manual_keep_awake(settings: Settings = Depends(get_settings)):
 
 
 @router.put("/sleep/run-options", response_model=SleepRunOptions)
-async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depends(get_settings)):
+async def put_run_options(body: SleepRunOptionsUpdate, request: Request, settings: Settings = Depends(get_settings)):
     """Merge the fields sent; validate against the choice lists (422 otherwise). Never 409s: a
     run snapshots its options when it starts, so a change applies to the next start or Continue."""
     sent = body.model_fields_set
@@ -747,6 +750,9 @@ async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depe
         changes["keep_awake_screen_off"] = body.keep_awake_screen_off
     if changes:
         sleep_run_prefs.write(get_registry(settings), **changes)
+        phone = auth.phone_device(request)
+        if phone is not None:
+            logger.info("sleep run options %s changed via phone %s", sorted(changes), phone.id)
     if "keep_awake" in changes:
         # Caffeinate: the switch takes effect now — off lets go at once, on holds if a run is reading or close.
         from api.services import keep_awake
@@ -784,6 +790,9 @@ async def put_schedule(
     settings: Settings = Depends(get_settings),
 ):
     sleep_scheduler.save_schedule(settings.memory_path, cfg)
+    phone = auth.phone_device(request)
+    if phone is not None:
+        logger.info("sleep schedule set to %s via phone %s", cfg.mode, phone.id)
     scheduler = getattr(request.app.state, "scheduler", None)
     if scheduler is not None:
         sleep_scheduler.register_job(scheduler, settings, cfg)
@@ -810,11 +819,18 @@ async def refresh_sleep_engine_models(body: SleepEngineModelsRefresh, settings: 
 
 
 @router.put("/sleep/engine", response_model=SleepEngineResponse)
-async def put_sleep_engine(body: SleepEngineChoice, settings: Settings = Depends(get_settings)):
+async def put_sleep_engine(body: SleepEngineChoice, request: Request, settings: Settings = Depends(get_settings)):
     """Validates and persists the choice, then re-reads through the same
     `build_response` a GET would use — the echoed body can never drift from
     what a follow-up GET reports."""
     reg = get_registry(settings)
+    phone = auth.phone_device(request)
+    if phone is not None:
+        # Phone parity slice 5 (DECISION 2): an engine already connected only; nothing that adds a key, a plan or spend.
+        refusal = sleep_engine_prefs.phone_choice_refusal(body, await sleep_engine_prefs.build_response(settings, reg))
+        if refusal:
+            raise HTTPException(status_code=403, detail=refusal)
+        logger.info("sleep engine set to %s via phone %s", body.mode, phone.id)
     pinned, source = sleep_engine_prefs.configured_choice(settings, reg)
     if source == "env" and body.mode != pinned:
         # CICADA_LLM_MODE in the environment outranks the stored choice, so a
