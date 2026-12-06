@@ -25,6 +25,7 @@ ask (``MacPermissionAsker``).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -110,7 +111,7 @@ def entry(kind: str) -> dict:
 
 async def card(kind: str, base: Path | None = None) -> dict:
     """The harness's card: its repository, one plain line, the reviewed tag and commit, and what is installed."""
-    item = entry(kind)
+    item = await asyncio.to_thread(entry, kind)   # the catalogue file: off the loop
     pin = item.get("pin") or {}
     repo = str(pin.get("repo") or "")
     sha = str(pin.get("sha") or "")
@@ -129,9 +130,11 @@ async def card(kind: str, base: Path | None = None) -> dict:
 
 async def status(base: Path | None = None) -> dict:
     out = {}
+    # Each choice, placement and profile is a small file read: in a worker thread, as the app polls this (event_loop).
     for kind in KINDS:
-        out[kind] = {"on": is_on(kind, base), "skillPlaced": placed(kind, base), "card": await card(kind, base)}
-    out["browser"]["profile"] = profile()
+        on, skill_placed = await asyncio.to_thread(lambda kind=kind: (is_on(kind, base), placed(kind, base)))
+        out[kind] = {"on": on, "skillPlaced": skill_placed, "card": await card(kind, base)}
+    out["browser"]["profile"] = await asyncio.to_thread(profile)
     return out
 
 

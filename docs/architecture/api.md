@@ -1707,8 +1707,30 @@ already is a function goes through `run_in_threadpool`; `test_etag_off_loop.py` 
 in a coroutine. `GET /sleep/episodes` and `/sleep/kept` read their rows in a function on a thread (a body per row, 200 ms at
 3,500), `GET /state` its `inputs_version`, `GET /skills` its noticed pages and `GET /sync/transport` the tailnet probe (a
 `tailscale` subprocess, 2 s bound). Found by running a scratch backend on a synthetic memory of that size with a heartbeat on
-the loop and a thread sampling its stack whenever the heartbeat was 50 ms late. Left on the loop: the fork of `git remote
-get-url` under `GET /contributors` (about 70 ms, scales with the process, not the bank).
+the loop and a thread sampling its stack whenever the heartbeat was 50 ms late. Left on the loop then: the fork of `git remote
+get-url` under `GET /contributors` (about 70 ms, scales with the process, not the bank); gone since 2026-12-06, below.
+
+**The app's polls do no blocking work on the loop, and a poll that finds nothing changed costs almost nothing (event_loop,
+2026-12-06).** The Mac app polls about twenty routes every few seconds while it is open. On a copy of the owner's bank and
+home (12,000 conversations, 6,600 pages), polled the way the app polls it with its stream open, the loop lost 17 s a
+minute: 178 stalls over 100 ms in three minutes, the worst 532 ms, `/healthz` p99 394 ms, with almost every poll a 304.
+Four causes. (1) Every poll stat-walked whole folders in worker threads, under the interpreter lock, for folders that had
+not moved, and the loop waited for the lock: a **read request** (GET, HEAD, OPTIONS: `local_writes.CountWrites` sets
+`bank_index.READS_MAY_REUSE`) now answers a folder's listing from its last walk while the bank's watcher has reported no
+change since that walk began, this process wrote nothing since, no Sleep run is under way and the walk is younger than
+`bank_watch.FALLBACK_S`: the stream tick's own rule (`sync_ticker.reusable_listings`), for every read. With no watcher
+(the app closed, `CICADA_SYNC_WATCH=off`) every read walks, as before. (2) The Sleep debt re-walked every waiting
+conversation's times on each `/status`, `/sleep/status` and stream tick: `sleep_debt` keeps the walk while the parsed
+episode list is the same object (`bank_index.shared_files`) and works out only the hours anew. (3) `asyncio.create_subprocess_exec`
+forks on the loop's own thread, 12 to 40 ms at a gigabyte: `git_service._run_git` spawns its reads in a worker thread.
+(4) The consumption folds, the contributors fold, `git_head` and a dozen small settings files were read on the loop: in
+worker threads now, and the connections' prefs file is read again only when its stamp moves. After: no stall over 100 ms,
+the worst 31 ms, `/healthz` p99 64 ms; an unchanged poll costs 2 to 10 ms (`/sleep/status` was 516, `/inbox` 96,
+`/status` 97). **`test_polled_routes_off_loop.py`** runs every polled route on a synthetic bank and fails on a file opened,
+a folder listed, a process started or a sleep on the loop's thread; a route the app starts polling joins its `POLLED`.
+Not caught there: CPU on the loop with no I/O, such as FastAPI's validation and encoding of a big response (pydantic-core,
+tens of ms for the 2 to 6 MB bodies, paid only on a 200). Still slow and left: a cold first call after a restart (each
+route's first read parses its folders) and the warm-ups in the first half minute, which starve the loop for up to 0.7 s.
 
 **A restart starts from what the last run parsed (2026-12-04, `header_snapshot`).** Every read model starts from
 `bank_index`'s cache of each file's header, and that cache lived in memory only: after a restart the first `/projects`,

@@ -39,14 +39,23 @@ class Registry:
     def __init__(self, settings: Settings):
         self._settings = settings
         self._cache: dict[str, tuple[float, ConnectionStatus]] = {}
+        self._prefs_text: tuple[tuple, str] | None = None
 
     # --- prefs -------------------------------------------------------------
     def _prefs_path(self) -> Path:
         return cicada_home() / PREFS_FILE_NAME
 
     def prefs(self) -> dict:
+        """The prefs file, read again only when its stamp moved: `GET /status` and the engine choice ask this four
+        times a poll, on the event loop, and a stat is all an unchanged file costs (event_loop, 2026-12-06). A fresh
+        dict each call: callers change what they get."""
+        path = self._prefs_path()
         try:
-            return json.loads(self._prefs_path().read_text(encoding="utf-8"))
+            st = path.stat()
+            stamp = (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+            if self._prefs_text is None or self._prefs_text[0] != stamp:
+                self._prefs_text = (stamp, path.read_text(encoding="utf-8"))
+            return json.loads(self._prefs_text[1])
         except (OSError, ValueError):
             return {}
 
@@ -118,6 +127,7 @@ class Registry:
 
     def invalidate(self) -> None:
         self._cache.clear()
+        self._prefs_text = None
         # The ChatGPT card's plan/email ride the app-server snapshot's own
         # 30 s cache; a registry refresh that kept it would re-serve a stale
         # plan behind a "fresh" card. Imported here: keep the edge lazy.

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -153,6 +154,14 @@ async def _status(settings: Settings) -> StatusResponse:
     # bank scan. `last_cycle_at` is derived from `hours_since_last_cycle`
     # rather than exposing `sleep_debt`'s private cached datetime.
     debt = await sleep_debt.compute(settings.memory_path, settings)
+    # The rest reads small files (the schedule, the connections' prefs, the catch-up refusal): a worker thread, since
+    # the app asks this every few seconds and a read on the loop holds every other request (event_loop, 2026-12-06).
+    return await run_in_threadpool(_status_body, settings, state, (total, by_kind, unprocessed, last_ingested),
+                                   last_sleep, debt)
+
+
+def _status_body(settings: Settings, state, scan: tuple, last_sleep: str | None, debt) -> StatusResponse:
+    total, by_kind, unprocessed, last_ingested = scan
     last_cycle_at = (
         datetime.now() - timedelta(hours=debt.hours_since_last_cycle)
         if debt.hours_since_last_cycle is not None else None
@@ -268,7 +277,7 @@ async def _last_sleep_at(memory_path: Path) -> str | None:
     ``sync_service.git_head``) so ``git log`` only runs again once HEAD
     actually moves, instead of on every ``/status`` call.
     """
-    head = sync_service.git_head(memory_path)
+    head = await asyncio.to_thread(sync_service.git_head, memory_path)   # a file read: off the loop
     cache_key = f"{memory_path}:{head}"
     if cache_key in _last_sleep_cache:
         return _last_sleep_cache[cache_key]

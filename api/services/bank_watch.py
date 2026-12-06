@@ -153,6 +153,21 @@ def running(memory_path: Path) -> BankWatch | None:
     return watch
 
 
+def covering(directory: Path) -> BankWatch | None:
+    """The running, healthy watcher whose bank holds ``directory`` — never started here; ``None`` when there is none
+    (a read request's listing gate, ``bank_index._scan_shared``)."""
+    if not enabled():
+        return None
+    path = os.path.realpath(os.fspath(directory))
+    with _guard:
+        watches = list(_watches.values())
+    for watch in watches:
+        bank = str(watch.bank)
+        if (path == bank or path.startswith(bank + os.sep)) and watch.healthy and watch.same_root():
+            return watch
+    return None
+
+
 def for_bank(memory_path: Path) -> BankWatch | None:
     """The bank's running watcher, started on first use; ``None`` when events are off or unavailable (then the
     caller walks the bank each tick). Stops the watchers nobody asked about for :data:`IDLE_S`."""

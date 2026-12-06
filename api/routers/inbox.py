@@ -48,6 +48,10 @@ async def list_inbox(
     # Speed 2026-10-29: the ETag and the read share one listing per directory (`shared_scans`; the worker thread
     # copies this context), so the bank is stat-walked once per request, not once for the ETag and again for the read.
     with sync_ticker.request_scans(settings.memory_path):
+        # The three stamps outside the bank read files: in a worker thread, as the app polls this (event_loop).
+        order_stamp, suggest_stamp, sort_stamp = await asyncio.to_thread(
+            lambda: (question_order.stamp(settings.memory_path), group_suggest.stamp(settings.memory_path),
+                     group_sort.stamp(settings.memory_path)))
         # `inbox_wording.SHAPE`: the options' dates and words, and the questions' voice, are worded at read.
         # G227: `same_name.SHAPE` — items gained `entityDisplayName`, `mergeTargetDisplayName` and `sameTitle`,
         # derived from the entity files this ETag already covers; the bump makes every client take one 200.
@@ -56,7 +60,7 @@ async def list_inbox(
                                                  extra=f"{kind or ''}|{_served_day()}|{same_name.SHAPE}|{same_name_pick.SHAPE}|{inbox_wording.SHAPE}"
                                                        # Ruling 70: the order's one non-bank input, the day-cut read counts (today's
                                                        # reads count from tomorrow, so it moves at most with the day), and the wire shape.
-                                                       f"|{question_order.SHAPE}|{question_order.stamp(settings.memory_path)}"
+                                                       f"|{question_order.SHAPE}|{order_stamp}"
                                                        # 2026-11-24: the cause carries a conversation's turns and a quote's cuts.
                                                        f"|{evidence_window.SHAPE}"
                                                        # 2026-11-24: who asked each question (`question_origin`), derived from the
@@ -67,9 +71,9 @@ async def list_inbox(
                                                        # G251: a chat question's short words, its service and its details.
                                                        f"|{chat_follow.SHAPE}"
                                                        # G260 S6: the card for Sleep's suggested groups, outside the bank.
-                                                       f"|{group_suggest.stamp(settings.memory_path)}"
+                                                       f"|{suggest_stamp}"
                                                        # G260 S7: Sleep's one question about a new group, outside the bank.
-                                                       f"|{group_sort.stamp(settings.memory_path)}")
+                                                       f"|{sort_stamp}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop (inbox lag, 2026-10-17): the read parses every inbox file and the pages they name, and a

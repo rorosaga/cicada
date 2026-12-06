@@ -101,7 +101,10 @@ def test_the_inbox_etag_recipe_is_unchanged():
     assert 'etag_for_async(settings.memory_path, "inbox", "entities", "episodes",' in src   # G238: on a thread
     assert """extra=f"{kind or ''}|{_served_day()}|{same_name.SHAPE}|{same_name_pick.SHAPE}|{inbox_wording.SHAPE}\"""" in src   # G227's shapes ride it
     # Ruling 70: the order's wire shape (`orderIndex`) and its one non-bank input, the counter's day-cut digest, join it.
-    assert 'f"|{question_order.SHAPE}|{question_order.stamp(settings.memory_path)}"' in src
+    # The three stamps outside the bank are read in a worker thread (event_loop, 2026-12-06), then joined in this order.
+    assert ("lambda: (question_order.stamp(settings.memory_path), group_suggest.stamp(settings.memory_path),\n"
+            "                     group_sort.stamp(settings.memory_path))") in src
+    assert 'f"|{question_order.SHAPE}|{order_stamp}"' in src
     # 2026-11-24: the cause's turns and cuts (`evidence_window.SHAPE`) are a wire shape too.
     assert 'f"|{evidence_window.SHAPE}"' in src
     # 2026-11-24: who asked each question (`question_origin.SHAPE`), derived from files the `inbox` component covers.
@@ -111,9 +114,9 @@ def test_the_inbox_etag_recipe_is_unchanged():
     # G251: a chat question's short words, its service and its details are served at read.
     assert 'f"|{chat_follow.SHAPE}"' in src
     # G260 S6: the card for Sleep's suggested groups lives outside the bank; its stamp rides the recipe.
-    assert 'f"|{group_suggest.stamp(settings.memory_path)}"' in src
+    assert 'f"|{suggest_stamp}"' in src
     # G260 S7: so does the stamp of Sleep's one new-group question.
-    assert 'f"|{group_sort.stamp(settings.memory_path)}")' in src
+    assert 'f"|{sort_stamp}")' in src
 
 
 def test_reading_checkability_writes_nothing_fetches_nothing_and_calls_no_model(memory, monkeypatch):

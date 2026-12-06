@@ -171,13 +171,37 @@ def _count_and_oldest(memory_path: Path, *, now: datetime,
     even on a large queue, and cached across calls the way ``sleep_cycle.
     _get_unprocessed_episodes`` already relies on for the same directory.
     """
-    count = 0
-    oldest_hours: float | None = None
-    newest_ts: datetime | None = None
-    from api.services import episode_waiting, history_index
+    from api.services import episode_waiting
 
     legacy = episode_waiting.legacy_reads(memory_path)
-    for f in bank_index.files(memory_path, "episodes"):
+    entries, generation = bank_index.shared_files(memory_path, "episodes")
+    key = (entries, generation, legacy, frozenset(parked or ()))
+    hit = _queue_memo.get(str(memory_path))
+    if hit is not None and hit[0][0] is entries and hit[0][1] == generation and hit[0][2] == legacy \
+            and hit[0][3] == key[3]:
+        count, oldest_since, newest_ts = hit[1]
+    else:
+        count, oldest_since, newest_ts = _walk_queue(entries, legacy, parked)
+        _queue_memo[str(memory_path)] = (key, (count, oldest_since, newest_ts))
+    return count, (_hours_between(oldest_since, now) if oldest_since is not None else None), newest_ts
+
+
+#: bank -> ((the episodes list, its generation, the legacy reads, the parked ids), (count, oldest since, newest)).
+#: The list is compared by identity (`bank_index.shared_files`), the rest by value.
+#: The app asks for the debt on every `/status`, every `/sleep/status` and every stream tick: a walk of every waiting
+#: conversation's times (12,000 headers, a re-read one's turns) each time, ~60 ms of a core under the interpreter lock,
+#: for an answer that moves only when a conversation does (event_loop, 2026-12-06). Only the hours are worked out anew.
+_queue_memo: dict[str, tuple[tuple, tuple]] = {}
+
+
+def _walk_queue(entries, legacy, parked: set[str] | None) -> tuple[int, datetime | None, datetime | None]:
+    """``(count, since when the oldest has waited, newest timestamp)`` over ``entries``."""
+    from api.services import episode_waiting, history_index
+
+    count = 0
+    oldest_since: datetime | None = None
+    newest_ts: datetime | None = None
+    for f in entries:
         fm = f.frontmatter
         if not history_index.waits_for_model(fm):   # index-only episodes never wait (2026-10-18)
             continue
@@ -189,14 +213,18 @@ def _count_and_oldest(memory_path: Path, *, now: datetime,
         # today is fresh, however long ago it began (`episode_waiting.waiting_since`).
         since = _parse_episode_timestamp(
             episode_waiting.waiting_since(fm, legacy, full=lambda f=f: bank_index.with_turns(f)) or "") or ts
-        age_hours = _hours_between(since, now)
-        if oldest_hours is None or age_hours > oldest_hours:
-            oldest_hours = age_hours
+        if oldest_since is None or _waited_longer(since, oldest_since):
+            oldest_since = since
         if parked and str(fm.get("id", f.stem)) in parked:
             continue   # a parked conversation is waiting but never "just arrived"
         if newest_ts is None or ts > newest_ts:
             newest_ts = ts
-    return count, oldest_hours, newest_ts
+    return count, oldest_since, newest_ts
+
+
+def _waited_longer(a: datetime, b: datetime) -> bool:
+    """``a`` is earlier than ``b`` in real time (each naive stamp read in the local zone, as :func:`_hours_between`)."""
+    return a.astimezone() < b.astimezone()
 
 
 # Review fix (M2): `_last_cycle_at` used to run an uncached `git log`
@@ -233,7 +261,7 @@ async def _last_cycle_at(memory_path: Path) -> datetime | None:
         return None
 
     key = str(memory_path)
-    head = sync_service.git_head(memory_path)
+    head = await asyncio.to_thread(sync_service.git_head, memory_path)   # a file read: off the loop
     cached = _last_cycle_cache.get(key)
     if cached is not None and cached[0] == head:
         return cached[1]

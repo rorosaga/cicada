@@ -13,6 +13,7 @@ import contextlib
 import itertools
 import os
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -141,17 +142,55 @@ def _scan(directory: Path) -> dict[str, tuple[int, int]]:
 _SCANS: FreshFlight = FreshFlight()
 
 
+#: True while a read request runs (``local_writes.CountWrites`` sets it for GET, HEAD and OPTIONS): a folder the bank's
+#: watcher has seen no change in since a walk of it answers from that walk (:func:`_scan_shared`).
+READS_MAY_REUSE: contextvars.ContextVar[bool] = contextvars.ContextVar("cicada_reads_may_reuse", default=False)
+#: directory -> (its last listing, the watcher's token when that walk began, when it began). For read requests only.
+_WATCHED: dict[str, tuple[dict, tuple, float]] = {}
+
+
+def _watched_token(directory: Path) -> tuple | None:
+    """``(watcher generation, its change count, this process's write count)`` while a healthy watcher covers
+    ``directory`` and no Sleep run is under way; ``None`` otherwise (then every read walks, as before)."""
+    from api.services import bank_watch, local_writes
+    from api.services.sleep_cycle import get_sleep_state
+
+    watch = bank_watch.covering(directory)
+    if watch is None or getattr(get_sleep_state(), "status", "idle") == "running":
+        return None
+    return watch.generation, watch.seq, local_writes.current()
+
+
 def _scan_shared(directory: Path) -> dict[str, tuple[int, int]]:
     """The folder's listing from a walk that started after the caller asked: as exact as walking it alone (the
     caller's own write is in it), but concurrent callers share one walk. A walk that finds the same files as the one
     before hands back that listing object, so everything keyed on a listing's identity (its fingerprint, the parse
-    cache's reconciliation) answers without hashing or comparing ~10,000 stamps again."""
+    cache's reconciliation) answers without hashing or comparing ~10,000 stamps again.
+
+    A read request (:data:`READS_MAY_REUSE`) answers from the last walk instead while the bank's watcher has reported
+    no change since that walk began, this process wrote nothing since (``local_writes``) and the walk is younger than
+    ``bank_watch.FALLBACK_S`` (event_loop, 2026-12-06): the app's polls stat-walked 12,000 conversations and 6,600 pages
+    several times a second, under the interpreter lock, for folders that had not moved, and the event loop starved.
+    The rule is the stream tick's (``sync_ticker.reusable_listings``): a change another process made reaches the
+    watcher within its debounce, and until then a read sees the folder as the walk did."""
     key = str(directory)
+    token = _watched_token(directory) if READS_MAY_REUSE.get() else None
+    if token is not None:
+        from api.services import bank_watch
+
+        hit = _WATCHED.get(key)
+        if hit is not None and hit[1] == token and time.monotonic() - hit[2] < bank_watch.FALLBACK_S:
+            return hit[0]
+    began = time.monotonic()
 
     def walk() -> dict[str, tuple[int, int]]:
         return _same_as_before(key, _scan_uncached(directory))
 
-    return _SCANS.run(key, walk)[0]
+    listing = _SCANS.run(key, walk)[0]
+    if token is not None:
+        with _lock:
+            _WATCHED[key] = (listing, token, began)
+    return listing
 
 
 def _same_as_before(key: str, listing: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
@@ -214,6 +253,13 @@ def ledger_fingerprint(directory: Path) -> str:
         with _lock:
             ledgers = (_LEDGERS.get(str(directory)) or [({}, {})])[-1][1]
     return fingerprint((n, m, size) for n, (m, size) in ledgers.items()) if ledgers else ""
+
+
+def shared_files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
+    """:func:`files`' entries as the cache holds them (the SAME list object, generation after generation, while nothing
+    in the folder moved: never change it) and their generation. For a caller that keeps a result computed over the
+    folder and asks "is it still the folder I computed it from?" with an ``is`` and an ``==``."""
+    return _files(memory_path, subdir)
 
 
 def files(memory_path: Path, subdir: str) -> list[IndexedFile]:
