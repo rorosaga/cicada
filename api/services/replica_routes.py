@@ -299,6 +299,7 @@ ROUTES: dict[str, str] = {
     "POST /sources/bookmarks/remove": FORWARD,
     "POST /sources/calendars": FORWARD,
     "POST /sources/connectors/{connector_id}/authorize": REFUSE,   # the home's sign-ins
+    "POST /sources/connectors/{connector_id}/finish": REFUSE,   # ruling 104: a phone's end of the home's sign-in
     "POST /sources/connectors/{connector_id}/client": REFUSE,   # the Google client file: the home's sign-in
     "POST /sources/connectors/{connector_id}/sync": FORWARD,
     "POST /sources/streams/check": FORWARD,                  # G245: stamps the home's lists and runs its sign-ins' syncs

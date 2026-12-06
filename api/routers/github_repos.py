@@ -15,12 +15,13 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
 from api.routers.capture import refuse_capture_into_demo
+from api.services.auth import phone_device
 from api.services import (git_service, github_repos, markdown_parser, media_preview, state_dictionary, sync_state,
                           write_admission)
 from api.services.connectors import github, github_auth, tier2
@@ -271,7 +272,7 @@ async def connect_start():
 
 
 @router.post("/sources/github/connect/poll", response_model=ConnectPoll, dependencies=_DEMO_GATE)
-async def connect_poll(settings: Settings = Depends(get_settings)):
+async def connect_poll(request: Request, settings: Settings = Depends(get_settings)):
     """One check on the sign-in under way (GitHub is asked at most once an interval). Connected, the app's
     installation on the person's account is checked once, so the panel can offer *Install on GitHub* next."""
     try:
@@ -280,6 +281,9 @@ async def connect_poll(settings: Settings = Depends(get_settings)):
         return ConnectPoll(state="error", words=exc.words, status=_connect_status())
     if answer["state"] == "connected":
         sync_state.record_credentials_changed(settings.memory_path, github.CHANNEL_ID)
+        # Ruling 104 (slice 7): a phone may connect GitHub by its code too; the connect is stamped as the phone's.
+        phone = phone_device(request)
+        sync_state.record_connected_via(settings.memory_path, github.CHANNEL_ID, phone.id if phone else None)
         await _check_installation()
         # Stars need no install, and an installed app sees the person's repositories: read them now.
         start_first_sync(settings.memory_path)

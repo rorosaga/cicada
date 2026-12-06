@@ -279,7 +279,7 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `/sleep/run/end` and `/sleep/parked/retry` (the Mac's own handlers, each logging "from the phone" with the device id; the rest of
   Sleep's writes stay 403 except the settings listed there), the connected apps of ruling 103 (`GET /remote/status`,
   `GET /remote/connectors`, `POST /remote/oauth/match` and `POST /remote/oauth/approve`; see **Connected apps from a
-  phone**) — plus
+  phone**), and the sources of ruling 104 (see **Sources from a phone**) — plus
   `GET /capture/mine/{episode}`, `GET /capture/pages/{page}` and `POST /inbox/inbox-{n}/resolve` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
   prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only; the resolve route is owner D2,
   2026-12-06: a phone answers Sleep's questions, by the file's own id only) — every
@@ -412,6 +412,20 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   `connector_auth` event adds `via`/`device` for a phone's approve and revoke, and a deny logs a line. Wrong codes are
   limited per phone (10 a minute, the Mac's own bucket's shape, kept apart from it), and a phone that spent its bucket is
   answered 429 before its code is looked at, so a guessing loop learns nothing.
+- **Sources from a phone** (2026-12-06, phone parity slice 7, ruling 104 / DECISION 5, amending rulings 95 and 32 for
+  sources; `test_phone_sources.py`). A paired phone reads `GET /sources/connectors` (the rows the Mac shows; never a
+  credential's value), and for a connector id in the registry (exact ids, `auth._phone_source_route`) starts a sign-in
+  with `POST /sources/connectors/{id}/authorize` (its answer's `redirect` is the loopback address the phone's app listens
+  on; additive, the Mac reads `authorizeUrl` and `state` as before), hands back what it caught with
+  `POST /sources/connectors/{id}/finish` `{state, code}` or `{state, error}` (answers the connector's status; 400 in words
+  for an unknown, spent, expired, other-device or Mac-started state, or a sign-in that ended without a code; the body is read
+  by hand, so no refusal echoes it), and chooses what a new connection reads with `GET …/{id}/containers` and
+  `PUT …/{id}/scope`. GitHub: `GET`, `POST` and `DELETE /sources/github/connect`, `POST /sources/github/connect/poll` and
+  `POST /sources/github/connect/installation`. A source that needs the Mac first (Google's client file, an app's own
+  credentials, a token source) answers the phone 409 "Set up <source> on the Mac first."; a phone starts at most 5
+  sign-ins a minute (429). Credentials, the client file, Sync now, Disconnect and every other sources route stay 403 to a
+  phone (a test walks both routers). A connect from the phone writes `connected_via: "phone"` and `connected_device` into
+  the connector's `sync_state.json` entry; a connect on the Mac clears them.
 - **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
   state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
   [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky, drain, cancelling, canContinue, continueWaits}`. `drain` is whether the running cycle reads

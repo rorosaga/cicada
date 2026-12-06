@@ -136,6 +136,8 @@ HANDLED_ELSEWHERE = {
     ("PUT", "/sources/connectors/{connector_id}/scope"):
         "the person's choice of what a sign-in may read, in ~/.cicada/connectors; touches no bank (the sync it precedes is gated)",
     ("POST", "/sources/connectors/{connector_id}/authorize"): "returns a sign-in link, takes nothing in",
+    ("POST", "/sources/connectors/{connector_id}/finish"): "a phone's end of a sign-in, as the GET callback: the "
+                                                         "token goes to secrets.env, nothing into a bank",
     ("POST", "/sources/connectors/{connector_id}/client"):
         "G155: stores the downloaded Google client file in ~/.cicada/secrets.env; only restamps the bank's sync_state.json, no content",
     ("POST", "/sources/telegram/disconnect"):

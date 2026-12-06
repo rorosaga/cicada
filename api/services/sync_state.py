@@ -111,6 +111,24 @@ def record_credentials_changed(
     return state
 
 
+def record_connected_via(memory_path: Path, channel: str, device_id: str | None) -> dict:
+    """Ruling 104 (phone parity slice 7): which device finished ``channel``'s last sign-in. A phone's connect is stamped
+    ``connected_via: "phone"`` with its device id (ids and enums only); a connect on the Mac clears the stamp."""
+    state = read_sync_state(memory_path)
+    entry = dict(state.get(channel) or {})
+    if device_id:
+        entry["connected_via"] = "phone"
+        entry["connected_device"] = device_id
+    elif "connected_via" not in entry and "connected_device" not in entry:
+        return state
+    else:
+        entry.pop("connected_via", None)
+        entry.pop("connected_device", None)
+    state[channel] = entry
+    _write_state(memory_path, state)
+    return state
+
+
 def record_skip(
     memory_path: Path, channel: str, reason: str, *, at: str | None = None
 ) -> dict:

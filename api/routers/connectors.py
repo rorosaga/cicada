@@ -25,6 +25,12 @@ inside that adapter module instead of here (Task 15 §3) — this router treats
 every OAuth adapter identically through ``authorize_url(state, *, base_url)``
 and ``exchange_code(code, *, state, base_url)``, with ONE generic callback
 route rather than one per connector.
+
+Phone parity slice 7 (ruling 104, DECISION 5): a paired phone may start a sign-in (``authorize``) and finish it
+(``finish``). The vendor still redirects to the loopback address the Mac minted; on the phone that address is the
+phone itself, whose app catches ``code`` and ``state`` and posts them here, and this backend exchanges them with the
+verifier (and any client secret) it never sent anywhere. A state a phone started is that phone's alone: the GET
+callback refuses it, ``finish`` accepts it only from that device, and refuses every state the Mac started.
 """
 
 from __future__ import annotations
@@ -51,6 +57,7 @@ from api.models.schemas import (
     ConnectorsResponse,
 )
 from api.services import sync_state
+from api.services.auth import phone_device, request_device
 from api.services.connections import secrets as secret_store
 from api.services.connectors import ADAPTERS, base, scope as scope_store
 from api.routers.capture import refuse_capture_into_demo
@@ -61,6 +68,12 @@ router = APIRouter(prefix="/sources/connectors")
 # deliberately not persisted — an interrupted sign-in is retried, not resumed.
 _pending_states: dict[tuple[str, str], float] = {}
 _STATE_TTL_SECONDS = 600
+#: Ruling 104 (slice 7): the states a paired phone started, ``(connector_id, state) -> device id``. Beside
+#: ``_pending_states`` (whose shape stays as it was), never instead of it: a state is valid only while it is there too.
+_phone_states: dict[tuple[str, str], str] = {}
+#: How often one phone may start a sign-in: a few a minute (a lost phone cannot mint states in a loop).
+_PHONE_AUTHORIZE_PER_MINUTE = 5
+_phone_authorizes: dict[str, list[float]] = {}
 
 
 class CredentialsBody(BaseModel):
@@ -214,10 +227,40 @@ async def set_client(connector_id: str, request: Request, settings: Settings = D
     return _status(connector_id, settings.memory_path)
 
 
+def _set_up_on_the_mac(adapter) -> HTTPException:
+    return HTTPException(status_code=409, detail=f"Set up {adapter.LABEL} on the Mac first.")
+
+
+def _phone_may_start(adapter, device_id: str) -> None:
+    """Ruling 104: a phone starts only a sign-in that needs nothing typed or chosen on the Mac first (a Google client
+    file, an app's own id and secret), and only a few a minute."""
+    if not base.signs_in(adapter):
+        raise _set_up_on_the_mac(adapter)
+    if getattr(adapter, "needs_client", lambda: False)():
+        raise _set_up_on_the_mac(adapter)
+    if adapter.LOGIN_MODE == "oauth" and any(not secret_store.has_secret(f["name"]) for f in adapter.FIELDS):
+        raise _set_up_on_the_mac(adapter)
+    now = time.time()
+    recent = [t for t in _phone_authorizes.get(device_id, []) if now - t < 60]
+    if len(recent) >= _PHONE_AUTHORIZE_PER_MINUTE:
+        _phone_authorizes[device_id] = recent
+        raise HTTPException(status_code=429, detail="Too many sign-ins started. Try again in a minute.")
+    _phone_authorizes[device_id] = recent + [now]
+
+
+def _redirect(connector_id: str, settings: Settings) -> str:
+    """The loopback address every sign-in returns to (each adapter's callback path is this one)."""
+    return f"http://{settings.host}:{settings.port}/sources/connectors/{connector_id}/callback"
+
+
 @router.post("/{connector_id}/authorize", response_model=ConnectorAuthorizeResponse)
-async def authorize(connector_id: str, settings: Settings = Depends(get_settings)):
-    """Mint the vendor consent URL the app opens in the user's own browser."""
+async def authorize(connector_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """Mint the vendor consent URL the app opens in the user's own browser. A paired phone may ask too (ruling 104):
+    the state is then that phone's, and ``redirect`` is the loopback address its app listens on."""
     adapter = _adapter(connector_id)
+    phone = phone_device(request)
+    if phone is not None:
+        _phone_may_start(adapter, phone.id)
     if not base.signs_in(adapter):
         raise HTTPException(
             status_code=400,
@@ -232,6 +275,7 @@ async def authorize(connector_id: str, settings: Settings = Depends(get_settings
     for key, expires in list(_pending_states.items()):
         if expires < now:
             _pending_states.pop(key, None)
+            _phone_states.pop(key, None)
 
     state = pysecrets.token_urlsafe(24)
     base_url = f"http://{settings.host}:{settings.port}"
@@ -243,7 +287,10 @@ async def authorize(connector_id: str, settings: Settings = Depends(get_settings
         # Words the person can act on (G232: this build has no app, or the backend is off the registered address).
         raise HTTPException(status_code=422, detail=str(exc))
     _pending_states[(connector_id, state)] = now + _STATE_TTL_SECONDS
-    return ConnectorAuthorizeResponse(authorize_url=url, state=state)
+    if phone is not None:
+        _phone_states[(connector_id, state)] = phone.id
+        logger.info(f"{connector_id}: a sign-in started on a phone")
+    return ConnectorAuthorizeResponse(authorize_url=url, state=state, redirect=_redirect(connector_id, settings))
 
 
 def _pop_valid_state(connector_id: str, state: str) -> None:
@@ -293,7 +340,30 @@ async def connector_callback(
             status_code=400,
             detail=f"{connector_id} uses credentials, not an authorization flow",
         )
+    if (connector_id, state) in _phone_states:
+        # Ruling 104: a phone's sign-in finishes only through that phone (``finish``), never on this loopback.
+        raise HTTPException(status_code=400, detail="Invalid or expired sign-in state")
     _pop_valid_state(connector_id, state)
+    await _complete(adapter, connector_id, code, state, settings, device_id=None)
+
+    # Devin round-1, finding 6: escape any interpolated value before it lands
+    # in raw HTML — `adapter.LABEL` is our own hardcoded constant today
+    # ("Pinterest", "Reddit", "X (Twitter)"), so the severity is theoretical,
+    # but a future adapter (or a LABEL sourced from config someday) must not
+    # be able to inject markup into a page served with no bearer-token gate.
+    safe_label = html.escape(adapter.LABEL)
+    return HTMLResponse(
+        f"<html><body style='font:14px -apple-system;padding:40px'>"
+        f"<h2>{safe_label} connected</h2>"
+        f"<p>You can close this tab and go back to Cicada.</p>"
+        f"</body></html>"
+    )
+
+
+async def _complete(adapter, connector_id: str, code: str, state: str, settings: Settings, *,
+                    device_id: str | None) -> None:
+    """The end of every sign-in, the Mac's callback and a phone's ``finish`` alike: exchange the code (with the
+    verifier this backend kept), stamp the change, start the first read. Never logs or echoes the code or a body."""
     if not code:
         raise HTTPException(status_code=400, detail="No authorization code returned")
 
@@ -311,21 +381,39 @@ async def connector_callback(
     # bump sync_state.json so "sources" (and the SSE version vector) reflects
     # the freshly-connected account instead of staying stale forever.
     sync_state.record_credentials_changed(settings.memory_path, connector_id)
+    sync_state.record_connected_via(settings.memory_path, connector_id, device_id)
+    if device_id:
+        logger.info(f"{connector_id}: connected from a phone")
     if getattr(adapter, "SYNC_AFTER_CONNECT", False):
         _read_now(adapter, settings.memory_path)
 
-    # Devin round-1, finding 6: escape any interpolated value before it lands
-    # in raw HTML — `adapter.LABEL` is our own hardcoded constant today
-    # ("Pinterest", "Reddit", "X (Twitter)"), so the severity is theoretical,
-    # but a future adapter (or a LABEL sourced from config someday) must not
-    # be able to inject markup into a page served with no bearer-token gate.
-    safe_label = html.escape(adapter.LABEL)
-    return HTMLResponse(
-        f"<html><body style='font:14px -apple-system;padding:40px'>"
-        f"<h2>{safe_label} connected</h2>"
-        f"<p>You can close this tab and go back to Cicada.</p>"
-        f"</body></html>"
-    )
+
+@router.post("/{connector_id}/finish", response_model=ConnectorStatus)
+async def finish(connector_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """Ruling 104 (slice 7): the phone hands over what its own loopback caught, ``{state, code}`` or
+    ``{state, error}``. Only the device that started that state, once, inside its time; a state the Mac started is
+    refused here. The body is read by hand so no refusal can echo it (a code never appears in an answer or a log)."""
+    adapter = _adapter(connector_id)
+    device = request_device(request)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 — the class only; the body is never echoed
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Send the state and the code")
+    state, code, error = body.get("state"), body.get("code"), body.get("error")
+    if not isinstance(state, str) or not state or len(state) > 200:
+        raise HTTPException(status_code=400, detail="Invalid or expired sign-in state")
+    key = (connector_id, state)
+    if device is None or _phone_states.get(key) != device.id:
+        raise HTTPException(status_code=400, detail="Invalid or expired sign-in state")
+    _phone_states.pop(key, None)
+    _pop_valid_state(connector_id, state)
+    if error is not None or not isinstance(code, str) or not code or len(code) > 4096:
+        logger.info(f"{connector_id}: a phone's sign-in ended without a code")
+        raise HTTPException(status_code=400, detail=f"{adapter.LABEL} did not finish the sign-in. Try again.")
+    await _complete(adapter, connector_id, code, state, settings, device_id=device.id)
+    return _status(connector_id, settings.memory_path)
 
 
 @router.post("/{connector_id}/sync", response_model=ConnectorSyncResult, dependencies=[Depends(refuse_capture_into_demo)])
