@@ -3399,9 +3399,12 @@ role name on a project page; a join error, not a choice between two descriptions
 newest-date rule needs two dates and both were the same; the record judge needs a label tied to a claim and the coined
 labels tie to none (`labels_not_on_record`). So Stage 3 makes no contradiction call and files no question; a
 disagreement about a fact is the claim layer's (`claim_reconciler`, a value conflict on its claims, settled by the
-newest dated statement or the person's words, undoably). The ones already open are retired by Sleep's tend
-(`inbox_tend.prose_compare`, rule `prose_compare`: a `conflict` with predicate `description`, no option carrying a
-claim, not a "still?" question), with nothing written, undoable from "Settled by Sleep". Not done: the "different
+newest dated statement or the person's words, undoably). The ones already open are tended by Sleep: the person's own newest words
+on one side still settle it (`newest_words`, engine-free, never on a person's or the owner's page); anything else is
+retired (`inbox_tend.prose_compare`, rule `prose_compare`: a `conflict` with predicate `description`, no option carrying
+a claim, not a "still?" question), with nothing written, undoable from "Settled by Sleep". No judge picks between coined
+labels. The night it runs, the backend log's `Inbox tending:` line names the rules that settled (`by rule
+{'prose_compare': N, ...}`), and each retire is one bank commit with `trigger: sleep/inbox-tend:prose_compare`. Not done: the "different
 thing joined to the page" kind is a real signal of a wrong join, now seen nowhere; it belongs to the split work.
 Composition changes only Summary and deterministically unions the complete non-Summary sections,
 even ones the model did not rewrite. A replaced orientation's sentences become Key Facts unless `covered`. Exact carried
