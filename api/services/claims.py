@@ -209,6 +209,11 @@ class Claim:
     # captured turn the write happened in; a reinforce moves neither (R4B-5).
     # Omitted from the YAML when unset (R7's reason).
     recorded_ts: str | None = None
+    # G118 slice 3 (trigger traces): the harness's own id for the tool call that wrote this claim (Claude Code's
+    # ``toolu_…``, sent as the call's ``_meta``), stamped beside ``recorded_ts`` by the same seam and by nothing else
+    # (`write_trace.call_for`). The capture of that session maps it to the person turn that began the agent's turn
+    # (`write_trace.resolve`); an id, never words. A reinforce moves it no more than ``recorded_ts``. Omitted when unset.
+    call: str | None = None
     # G148 follow-up — a claim a Sleep prose rewrite dropped and `claim_recovery` put back AS HISTORY: the commit that
     # removed it and the writer that restored it. Such a claim is always closed. Omitted when unset (R7's reason).
     recovered_from: str | None = None
@@ -290,8 +295,8 @@ class Claim:
         data["participants"] = clean_participants(data.get("participants"))
         if not data["participants"]:
             data.pop("participants", None)
-        for key in ("recorded_ts", "recovered_from", "recovered_by", "closed_by_revision", "picked", "faded_by_age",
-                    "decay_class", "class_by", "closed_why"):
+        for key in ("recorded_ts", "call", "recovered_from", "recovered_by", "closed_by_revision", "picked",
+                    "faded_by_age", "decay_class", "class_by", "closed_why"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -337,6 +342,7 @@ class Claim:
             participants=clean_participants(data.get("participants")),
             date_basis=_opt_str(data.get("date_basis")),
             recorded_ts=_opt_str(data.get("recorded_ts")),
+            call=_opt_str(data.get("call")),
             recovered_from=_opt_str(data.get("recovered_from")),
             recovered_by=_opt_str(data.get("recovered_by")),
             # Only ever on a closed claim: one read open (a hand edit reopened it) carries no close to describe.

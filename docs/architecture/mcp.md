@@ -2768,6 +2768,19 @@ OWN advertised table (stdio `TOOLS` in `mcp/server.py`, remote `REMOTE_TOOLS`), 
   times. `api/tests/test_mcp_schema_size.py` fails above that size plus 5%. The remote table (`REMOTE_TOOLS`, and the
   `/v1` operations generated from it) is a separate table and was not touched.
 
+## Trigger traces: the call that made a write (G118 slice 3, 2026-12-07)
+
+An agent's write already names who wrote it; the trace names the turn. A `tools/call` whose `_meta` carries the
+harness's own call id (Claude Code: `claudecode/toolUseId`) runs inside `write_trace.calling(id)` on every door:
+the stdio server, the remote runtime (`RemoteRuntime.call(..., call_id=)`) and the HTTP tool door (a client's stdio
+server forwards it as `caller.call`). Nothing about the call changes: no new argument, no reply field, `tools/list`
+byte-identical. What the call writes carries the id (a claim's `call`, a `Cicada-Call:` commit trailer, a saved
+episode's `call`), and the Stop-hook capture maps the id to the person turn that began the agent's turn
+(`agent_calls`, `storage.md`). The agent is never asked which turn it was: the capture's own read decides (capture by
+hook). A harness that sends no id (Codex, Gemini CLI and the remote apps today, unverified) leaves the write
+untraced, never guessed. A remote app's call is stamped too, but no hook captures its conversation, so its trace
+stays `pending`.
+
 ## A hookless app's own connection (ruling 57, owner 2026-11-04)
 
 `mcp/server.py` holds `cicada_capture_turns` in `TOOLS` for its schema and a `cli_map` row (`capture-turns`, MCP only), and

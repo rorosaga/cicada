@@ -38,6 +38,7 @@ from api.services import runtime_layout  # noqa: E402
 
 # G135 R-R2: every remote-capable tool body lives in `api/services/mcp_tools.py`.
 from api.services import design_tokens, mcp_tools, tool_contract  # noqa: E402
+from api.services import write_trace  # noqa: E402
 
 # G140 Q-R11: one pattern, not an enum (JSON Schema ANDs an `enum` with a `pattern`, and the librarian skill's
 # `external:<name>` must be a value the schema accepts). Hyrum audit A11 (2026-10-22): the legacy observer value is a
@@ -1532,7 +1533,9 @@ def main():
             if in_engine_spawn():
                 respond_error(req_id, -32601, "Cicada offers no tools inside its own engine call")
                 continue
-            result = call_tool(tool_name, arguments)
+            # G118 slice 3: the harness's own id for this call (Claude Code's `_meta`), held for every write it makes.
+            with write_trace.calling(write_trace.call_id_from_meta(params.get("_meta"))):
+                result = call_tool(tool_name, arguments)
             respond(req_id, result)
             _offer_what_was_named(result)
 
@@ -1665,8 +1668,11 @@ def get_memory_path() -> Path:
 
 def _caller() -> dict:
     """Who is calling, for the tool door (G181 phase 2): the G48 session and the client's own name."""
-    return {"session_id": SESSION.session_id, "harness": SESSION.harness, "project_dir": SESSION.project_dir,
-            "client_name": CLIENT_INFO.get("name") or None, "client_version": CLIENT_INFO.get("version") or None}
+    caller = {"session_id": SESSION.session_id, "harness": SESSION.harness, "project_dir": SESSION.project_dir,
+              "client_name": CLIENT_INFO.get("name") or None, "client_version": CLIENT_INFO.get("version") or None}
+    if call := write_trace.current():
+        caller["call"] = call       # G118 slice 3: the call's id travels with it to the server that runs it
+    return caller
 
 
 def _remote_call(name: str, arguments: dict, options: dict | None = None, *, local: bool = False) -> dict:
@@ -2081,6 +2087,7 @@ def _ctx() -> mcp_tools.ToolContext:
         post=lambda path, payload: _backend_post(path, payload),
         headers=lambda: _backend_headers(),
         backend_url=runtime_layout.backend_url(),
+        call_id=write_trace.current(),
     )
 
 

@@ -63,6 +63,7 @@ from loguru import logger
 
 from api.services import bank_index, episode_ids, episode_scrub, fact_sources, git_service, markdown_parser, \
     page_lock, reading_hosts
+from api.services import write_trace
 
 ORIGIN = "source-refresh"          # a re-check's claims (`origin`) and its episodes (`source`)
 TRIGGER = "sleep/source-refresh"
@@ -712,7 +713,7 @@ def fold(memory_path: Path, claims: list, *, entity_id: str, name: str, predicat
             valid_to=captured if closed else None, recorded_at=today,
             source_episodes=[episode_id] if episode_id else [], authored_by=author, origin=ORIGIN,
             session_id=session_id, session_ids=[session_id] if session_id else [], evidence=list(evidence),
-            recorded_ts=recorded_ts)
+            recorded_ts=recorded_ts, call=write_trace.call_for(recorded_ts))
 
     def order(c) -> str:
         said = said_on(c, untimed)

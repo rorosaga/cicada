@@ -1231,6 +1231,30 @@ Round 4 (C2–C4):
 - `claim_to_model(claim, *, turns)` takes the request's join as a required keyword.
 - `AUTHOR_SHAPE` also rides `/episodes/{id}/text` and both `/projects` ETags.
 
+G118 slice 3 — trigger traces (`write_trace`): which turn made an agent write.
+
+- A harness names each tool call; Claude Code sends it as `_meta["claudecode/toolUseId"]` (`toolu_…`). The door
+  that runs the call (stdio `tools/call`, the remote runtime, the HTTP tool door, which a client's stdio server
+  forwards it to as `caller.call`) holds it in `write_trace.calling` for the call. Every write it makes stamps it
+  where its other provenance already lives: a claim's optional `call` (beside `recorded_ts`, through
+  `write_trace.call_for`, so an in-process writer never stamps one), the `Cicada-Call:` trailer of the write's
+  commit (after `Cicada-Session:`), and a saved episode's `call` key (`ToolContext.session_frontmatter`).
+- The capture (the only reader of a transcript) records each Cicada tool call it sees in the session episode's
+  `agent_calls: [{call, tool, by, at?}]`, a capture `META_KEYS` entry (outside `content_hash`, before `turns`, at most
+  400, newest kept). `by` is who began the agent turn the call was made in: `typed` (the person; `chat_marks.origin_of`),
+  `command` (the person's slash command, no kept line), `headless` (a script), `peer` (another agent), `none` (a
+  background task's notice opened the turn), `unknown` (before any message). `at` is the offset of that person turn's
+  `user:` line in the body; absent when the session cap dropped it. Ids, enums and offsets; never words.
+- The join is at read, in the request's `TurnAuthorship` (`trace(session_ids, call)`): session → capture episode →
+  `agent_calls` → the span of the person's words on that line, accepted only when a `user:` line starts exactly at
+  `at` (a moved body never highlights the wrong line). `ClaimModel.trace` and `EntityHistoryEntry.trace` carry
+  `{status, call, tool?, by?, episode?, start?, end?}`, null when the write named no call. `status`: `asked`,
+  `agent`, `unasked`, `pending` (the Stop that captures the turn comes after the call), never a guess from the clock.
+- Sleep's side today: each page's manifest line in a Sleep commit names the stage (`trigger: sleep/extraction`,
+  `sleep/promotion`, …), the source episode and its sessions, so a page's history leads from a change to the stage
+  and the conversation. Missing: no commit names the cycle (the subject carries the date and batch only, so a History
+  row cannot open its Sleep run), and a claim cannot name the commit or stage that wrote it except through page history.
+
 **Optional frontmatter keys**, each with a narrow meaning — don't conflate them:
 
 - `lat:` / `lon:` with `coordinates_by:` (`geocoder|person|unfound|none`) and `coordinates_at:` — a place's position, stored

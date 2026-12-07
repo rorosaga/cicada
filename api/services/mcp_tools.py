@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Callable
 
 from api.services import agent_commits, agentic_write, demo_guard, episode_ids, episode_scrub, episode_time
+from api.services import write_trace
 from api.services import book_marks, entity_relations, episode_actor, page_blocks, source_spans
 from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
@@ -143,6 +144,9 @@ class ToolContext:
     # link) commits alone under its harness, like a remote save (R-R11), so the copy that sent it can read it back —
     # a stdio save on this machine stays uncommitted, byte for byte (G135's ruling).
     commits_saves: bool = False
+    # G118 slice 3: the harness's own id for this tool call (`write_trace.call_id_from_meta`), when it sent one. A door
+    # that builds a context for one call sets it; the door runs the call inside `write_trace.calling(call_id)`.
+    call_id: str | None = None
 
     @property
     def is_remote(self) -> bool:
@@ -203,6 +207,9 @@ class ToolContext:
         if self.device_id:
             # G181 phase 2: which of the person's devices wrote it — the device token's id, never the token.
             fm["device"] = self.device_id
+        if call := write_trace.current():
+            # G118 slice 3: the harness's id for the tool call that wrote it, joined to its turn at read (`write_trace`).
+            fm["call"] = call
         return fm
 
     def backend_headers(self) -> dict[str, str]:

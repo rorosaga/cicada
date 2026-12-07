@@ -100,6 +100,40 @@ CODEX_HARNESS_TAGS = frozenset({
     "turn_aborted", "collaboration_mode",
 })
 
+# G118 slice 3 (trigger traces): which person turn began the agent turn a Cicada tool call was made in. A harness
+# message that opens a turn with nobody asking (a background task finishing) says so; a slash command is the person
+# asking in a line the episode does not keep. Any other dropped message (a reminder, a skill's text) leaves the turn's
+# asker as it was. Names, ids and enums only: the words stay where the body already keeps them.
+UNASKED_TAGS = frozenset({"task-notification"})
+COMMAND_TAGS = frozenset({"command-name", "command-message", "command-args"})
+#: A Cicada tool as a harness names it: ``cicada_write_claim`` bare, or behind an MCP server prefix
+#: (``mcp__cicada__cicada_write_claim``, ``mcp__plugin_cicada_cicada__cicada_write_claim``).
+_CICADA_TOOL_RE = re.compile(r"(?:\A|__)(cicada(?:_[a-z0-9]+){1,8})\Z")
+#: A harness's own id for one tool call (Claude Code's ``toolu_…``): what the MCP seam receives as
+#: ``_meta["claudecode/toolUseId"]`` (``write_trace.call_id_from_meta``).
+CALL_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{8,80}\Z")
+#: At most this many traced calls per session, the newest kept.
+CALLS_CAP = 400
+
+
+def cicada_tool(name: str) -> str | None:
+    """``cicada_write_claim`` for any spelling of a Cicada tool's name, else None."""
+    m = _CICADA_TOOL_RE.search(str(name or ""))
+    return m.group(1) if m else None
+
+
+@dataclass
+class Call:
+    """One Cicada tool call in a transcript: its id, the tool, and what began the turn it was made in. ``turn`` is the
+    kept person turn (by identity, so the session cap's window can drop it); ``by`` is ``chat_marks.origin_of``'s
+    ``typed`` | ``headless`` | ``peer`` for a kept prompt, ``command`` for a slash command, ``none`` when no one asked,
+    ``unknown`` before any message."""
+    call: str
+    tool: str
+    turn: "Turn | None"
+    by: str
+
+
 # G228: what T3 Code writes into a harness's turns (its source, commit 3748c5c2, 2026-10-29). A provider switch, a
 # portable restart or a fork the provider cannot resume natively starts a NEW harness session whose first message
 # carries the thread's earlier turns: a "Context handoff (…)" header naming ``t3_thread_read``, the fixed "Selected N
@@ -212,6 +246,8 @@ class Conversation:
     prompt_sources: dict = field(default_factory=dict)
     prompt_marks: list = field(default_factory=list)
     sent_marks: list = field(default_factory=list)
+    # G118 slice 3: every Cicada tool call seen, oldest first (``Call``); ids and enums, never words.
+    calls: list = field(default_factory=list)
 
 
 # --- cleaning ----------------------------------------------------------------
@@ -290,6 +326,9 @@ class _Builder:
         self.prompt_sources: Counter = Counter()
         self.prompt_marks: list[str] = []
         self.sent_marks: dict[str, None] = {}
+        # G118 slice 3: what began the agent turn now running, and the Cicada calls made in it.
+        self.asked: tuple[Turn | None, str] = (None, "unknown")
+        self.calls: list[Call] = []
 
     # -- counting -------------------------------------------------------------
     def count_block(self, kind: str, n: int = 1) -> None:
@@ -303,6 +342,8 @@ class _Builder:
         self.boundary()
         kept_before = len(self.turns)
         self._add("user", text, ts)
+        if len(self.turns) > kept_before:
+            self.asked = (self.turns[-1], origin or "typed")
         if origin and len(self.turns) > kept_before:
             from api.services import chat_marks
 
@@ -310,6 +351,26 @@ class _Builder:
             if origin == "typed" and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
                 if (m := chat_marks.mark(text, self.salt)) is not None:
                     self.prompt_marks.append(m)
+
+    def unkept(self, tags: set[str]) -> None:
+        """G118 slice 3: a person-role message that keeps no turn, by the harness tags it opened with: a background
+        task's notice starts a turn nobody asked for, a slash command is the person asking; anything else (a reminder,
+        a skill's expanded text) leaves the asker as it was."""
+        if tags & COMMAND_TAGS:
+            self.asked = (None, "command")
+        elif tags & UNASKED_TAGS:
+            self.asked = (None, "none")
+
+    def called(self, name: str, call_id) -> None:
+        """G118 slice 3: a tool call; a Cicada one with a well-formed id is remembered with what began its turn."""
+        tool = cicada_tool(name)
+        call = str(call_id or "")
+        if tool is None or not CALL_ID_RE.match(call):
+            return
+        turn, by = self.asked
+        self.calls.append(Call(call=call, tool=tool, turn=turn, by=by))
+        if len(self.calls) > CALLS_CAP:
+            del self.calls[0]
 
     def sent(self, tool: str, payload) -> None:
         """G253: the agent passed ``payload`` to ``tool``: keep only the marks of its long texts, newest last."""
@@ -443,6 +504,7 @@ class _Builder:
             prompt_sources=dict(self.prompt_sources),
             prompt_marks=list(self.prompt_marks),
             sent_marks=list(self.sent_marks),
+            calls=list(self.calls),
             summary={
                 "kept": {"user": self.kept["user"], "assistant": self.kept["assistant"]},
                 "dropped_blocks": dict(self.dropped_blocks),
@@ -530,17 +592,20 @@ def extract_claude_code(
                     b.count_block(k, n)
             kept: list[str] = []
             tagged = 0
+            tags: set[str] = set()
             for bk in blocks:
                 if bk.get("type") != "text":
                     continue
                 text = _SYSTEM_REMINDER_RE.sub("", str(bk.get("text") or ""))
-                if _first_tag(text) in CLAUDE_HARNESS_TAGS:
+                if (tag := _first_tag(text)) in CLAUDE_HARNESS_TAGS:
                     tagged += 1
+                    tags.add(tag)
                     continue
                 if text.strip():
                     kept.append(text)
             if not kept:
                 b.count_msg("harness_tag" if tagged else "empty")
+                b.unkept(tags)
                 continue
             from api.services import chat_marks
 
@@ -564,6 +629,7 @@ def extract_claude_code(
                     b.count_block("tool_use")
                     # G253 (ruling 92): what the agent passed on, hashed at once (`chat_marks`); never kept as words.
                     b.sent(str(bk.get("name") or ""), bk.get("input"))
+                    b.called(str(bk.get("name") or ""), bk.get("id"))
                     b.assistant_tool_call()
                 elif k in ("thinking", "redacted_thinking"):
                     b.count_block("thinking")

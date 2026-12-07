@@ -89,9 +89,13 @@ def commit_write(
         return False
     from api.services import git_service
 
+    from api.services import write_trace
+
     message = git_service.build_commit_message(
         f"{subject} {date.today().isoformat()}", lines, authors=[author],
         sessions=[session] if session else None,
+        # G118 slice 3: the tool call this write came from, when its harness named one (`write_trace.calling`).
+        call=write_trace.current(),
     )
     before = before_for(memory_path)
     try:

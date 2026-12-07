@@ -357,7 +357,7 @@ class RemoteRuntime:
         )
 
     def call(self, connector: catalog.Connector, tool: str, arguments: dict | None, *,
-             utc_offset_minutes: int | None = None) -> tuple[str, str]:
+             utc_offset_minutes: int | None = None, call_id: str | None = None) -> tuple[str, str]:
         """``utc_offset_minutes`` (ruling 34) is the person's UTC offset when the calling app sent a zone hint with the
         request (``relay_capture.offset_from_meta``); only ``cicada_capture_turns`` reads it."""
         started = time.monotonic()
@@ -380,7 +380,10 @@ class RemoteRuntime:
         try:
             from api.services import admitted_log
 
+            from api.services import write_trace
+
             with write_admission.shared(memory_path) if held else contextlib.nullcontext(), \
+                    write_trace.calling(call_id), \
                     admitted_log.tracking(memory_path) if writes else contextlib.nullcontext() as track:
                 text, status = self._call(connector, tool, arguments, writes, memory_path, bank_name,
                                           utc_offset_minutes=utc_offset_minutes, started=started)

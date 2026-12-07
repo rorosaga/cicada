@@ -29,6 +29,8 @@ class ToolCaller(BaseModel):
     project_dir: str | None = Field(None, max_length=4096)
     client_name: str | None = Field(None, max_length=64)
     client_version: str | None = Field(None, max_length=32)
+    #: G118 slice 3: the harness's id for this tool call (`write_trace.call_id_from_meta`), when its stdio server had one.
+    call: str | None = Field(None, max_length=80)
 
 
 class ToolState(BaseModel):
@@ -108,7 +110,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
             return await _to_home(req, request, pin)
     caller = tool_door.Caller(session_id=req.caller.session_id or "", harness=req.caller.harness or "unknown",
                               project_dir=req.caller.project_dir, client_name=req.caller.client_name,
-                              client_version=req.caller.client_version)
+                              client_version=req.caller.client_version, call=req.caller.call)
     if len(req.state.listed_revisions) > tool_door.MAX_LISTED:
         raise HTTPException(status_code=400, detail="too many listed revisions")
     state = tool_door.SessionState(skipped_inbox_ids=set(req.state.skipped_inbox_ids),
