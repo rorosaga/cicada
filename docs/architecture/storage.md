@@ -2694,7 +2694,9 @@ the minimum cosine against a one-text-per-call embed is 0.9999999 (1.0 on the si
 on every query. The default path (EmbeddingGemma 2 on Core ML in `embed_worker`) already ran in 256-text requests,
 so the chunks change nothing there. **The held-names index syncs by content hash** like the other kinds, always on
 the bank's model: Stage 2 rebuilds it after every batch, and re-embedding all ~7,000 held names each time cost
-16-20 s and 3.5 GB. A batch with no new or changed held name now embeds nothing; a name that leaves is a delete.
+16-20 s and 3.5 GB. A batch with no new or changed held name now embeds nothing; a name that leaves is a delete. One Sleep batch on
+the clone (300 pages changed, 20 new held names), before vs after: held names 22.6 s at 3.6 GB vs 4.0 s (0.4 s on
+the next batch) at 0.6 GB; the page sync on MPS passed 27 GB and was killed, vs 38-40 s at 1.8 GB on the CPU.
 **EmbeddingGemma 2 on the Neural Engine is the model wherever it runs (owner 2026-10-09).** `google/embeddinggemma-2:768`
 — the id carries the Matryoshka width, so a table records exactly which vector space it holds — runs through Core ML
 (`api/services/coreml_embedder.py`; `coremltools` is in both dependency sets) on Apple silicon with macOS 15+; the export
