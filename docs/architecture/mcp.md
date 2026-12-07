@@ -2290,7 +2290,10 @@ schemas (`test_ask_loop` holds them equal). Each step is an ordinary call throug
 role model, its own breaker scope), so a plan call keeps `--safe-mode`, `--tools ""` and no `--mcp-config`. The loop is
 read only: no episode, no write, only the read counts Ask already makes. A caller without `sources` gets the page tools
 alone. **Bounds:** 10 tool calls, 6 engine calls, 6,000 characters a result, 48,000 in all, 150 s; past any bound the
-next step must answer. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
+next step must answer. **Breadth:** a conversation search the engine leaves without a `limit` shows 25 hits
+(`ask_loop.SEARCH_LIMIT`, which fits one result), not the tool's own 10, so how much of the record a list or count
+question sees no longer depends on one model's habit; a named limit holds. The MCP tool's default for outside agents
+is unchanged. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
 Ask's own answer for it. Two unreadable replies, or a loop with no answer, gives the single prompt's answer. The answer
 cites only page and `ep_` ids a tool showed. **Engines:** the plan CLIs (Claude, ChatGPT, Cursor, OpenCode, Grok,
 Antigravity), a key (the provider SDK or litellm) and the `ant` sign-in loop. A model on this Mac (`local`, or an
