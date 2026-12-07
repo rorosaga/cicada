@@ -422,3 +422,16 @@ def test_a_missing_page_reports_a_gap_instead_of_citing_stale_index_text(tmp_pat
 
     assert result["citations"] == []
     assert result["gaps"] and result["used_entities"] == []
+
+
+def test_a_null_answer_declines_in_words(tmp_path):
+    entities_dir = tmp_path / "entities"
+    entities_dir.mkdir()
+    _make_entity(entities_dir, "fastapi", "FastAPI", "tool", "A python web framework.",
+                 source_episodes=["ep_2026-01-01_001"])
+    result = ask_service.answer_query(
+        tmp_path, "what did it cost", top_k=6, retrieve_fn=_retrieve_from([_hit("fastapi", "FastAPI")]),
+        llm_fn=_llm({"answer": None, "confidence": 0.9, "used_entities": [], "gaps": []}),
+    )
+    assert result["answer"] == "I don't have enough grounded information in memory to answer that."
+    assert result["confidence"] <= 0.2 and result["gaps"]
