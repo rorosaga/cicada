@@ -518,6 +518,14 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     learned = [str(v)[:10] for v in (wfm.get("learned_on"), lfm.get("learned_on")) if v]
     if learned:
         wfm["learned_on"] = max(learned)
+    # G118 slice 4: what Sleep decided on either page, and why, stays with the merged page (oldest first).
+    from api.services import decision_why
+
+    decided = sorted([*decision_why.page_rows(lfm), *decision_why.page_rows(wfm)], key=lambda r: r.get("at", ""))
+    if decided:
+        wfm.pop(decision_why.PAGE_KEY, None)
+        for row in decided:
+            decision_why.add_to_page(wfm, row)
 
     # Section-merge loser body into winner (human-safe: never drop winner prose).
     # merge_sections_human_safe needs the STRUCTURED new_fields shape, so convert

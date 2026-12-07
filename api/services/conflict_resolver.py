@@ -14,8 +14,8 @@ from tqdm import tqdm
 from api.config import Settings
 from api.models.schemas import DecayClass
 from api.services import (
-    alias_policy, decay_policy, decay_tuning, engine_errors, entity_article, entity_body, entity_types, episode_time,
-    fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
+    alias_policy, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
+    episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
     role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
@@ -369,6 +369,9 @@ async def resolve_and_prune(
                 "source_episode": "",
                 "trigger": "sleep/decay",
                 "decayed_through": decay_today,
+                # G118 slice 4: the rule's own why, with its numbers, kept on the page it archives.
+                "why": decision_why.archive_rule(last_said=fm.get("last_referenced"), confidence=new_confidence,
+                                                 threshold=settings.archive_threshold, at=decay_today),
                 **mark,
             })
         elif new_confidence < settings.decay_nudge_threshold:
@@ -424,7 +427,8 @@ async def _fold_facts(updates: list[dict], existing_by_id: dict[str, dict], judg
 
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
     decided = await _overlap_pages(wanted, run, concurrency=concurrency, cancel_check=cancel_check)
-    folded = sum(fact_fold.apply(wanted[i][0], found) for i, found in decided.items())
+    folded = sum(fact_fold.apply(wanted[i][0], found, getattr(judge, "model", None))
+                 for i, found in decided.items())
     logger.info(f"Stage 3: {len(wanted)} page(s) asked which new facts a bullet already says in full, "
                 f"{folded} fact(s) folded")
 
@@ -1118,6 +1122,9 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 entity_article.stamp(parsed.frontmatter, entity_body.parse_sections(strip_claims_block(final_body)),
                                      written=change.get("learned_on") or str(date.today()))
             section_provenance.refresh(parsed.frontmatter, original_body, final_body, selected)
+            # G118 slice 4: a bullet the fact fold took off the page keeps why, and which model judged it.
+            for row in fact_fold.page_rows(change, original_body, final_body):
+                decision_why.add_to_page(parsed.frontmatter, row)
             if lift and change.get("decay_params") and parsed.frontmatter.get(decay_policy.FADED_BY_AGE_KEY):
                 untimed_ids = _untimed_once(untimed_ids, memory_path)
                 _lift_to_repeat_floor(parsed.frontmatter, change["decay_params"], untimed_ids)
@@ -1130,6 +1137,8 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             parsed = markdown_parser.parse(filepath)
             parsed.frontmatter["confidence"] = change.get("new_confidence", 0.0)
             if "new_status" in change:
+                if change["new_status"] == "archived" and parsed.frontmatter.get("status") != "archived":
+                    decision_why.add_to_page(parsed.frontmatter, change.get("why"))
                 parsed.frontmatter["status"] = change["new_status"]
             # G85 §2 / Wave-1 1.1: stamp the watermark so the NEXT decay pass
             # charges only the interval elapsed since today, not the whole
@@ -1301,6 +1310,9 @@ def _settle(fm: dict, params: dict, untimed: frozenset[str]) -> None:
         fm.setdefault(decay_policy.FADED_BY_AGE_KEY, params["today"])   # fades quietly from here
     fm["decayed_through"] = owed.watermark.isoformat()
     if confidence < params["archive"]:
+        decision_why.add_to_page(fm, decision_why.archive_rule(
+            last_said=fm.get("last_referenced"), confidence=confidence, threshold=params["archive"],
+            at=params["today"]))
         fm["status"] = "archived"
     elif confidence < params["nudge"]:
         fm["status"] = "decaying"

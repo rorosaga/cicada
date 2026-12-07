@@ -610,7 +610,7 @@ def asks(changes: list[dict], existing_by_id: dict[str, dict], *, names: "link_n
     return [(change, ask) for _, _, change, ask in found[:MAX_ASKS]]
 
 
-def apply(change: dict, decided: dict[str, str]) -> int:
+def apply(change: dict, decided: dict[str, str], model: str | None = None) -> int:
     """Record one page's folds on its change: the incoming facts a bullet already says are not added, and the rest of
     the map (an existing bullet a new one says in full) rides ``entity[FOLDS]`` to the writer and the provenance rows.
     Returns how many facts were folded."""
@@ -619,10 +619,49 @@ def apply(change: dict, decided: dict[str, str]) -> int:
     if not decided:
         return 0
     entity = change["entity"]
+    incoming = {f.strip() for f in entity.get("key_facts") or [] if isinstance(f, str)}
     entity["key_facts"] = [f for f in entity.get("key_facts") or []
                            if not (isinstance(f, str) and f.strip() in decided)]
     entity[section_provenance.FOLDS] = {**(entity.get(section_provenance.FOLDS) or {}), **decided}
+    # G118 slice 4: an existing bullet a new one says in full leaves the page — keep which, why, and the judge's model.
+    # (A new fact folded before it was ever written changes nothing the person sees, so it keeps no row.)
+    healed = {drop: keep for drop, keep in decided.items() if drop not in incoming}
+    if healed:
+        change[FOLD_WHY_KEY] = {**(change.get(FOLD_WHY_KEY) or {}), **healed}
+        if model:
+            change[FOLD_MODEL_KEY] = model
     return len(decided)
+
+
+#: Transient keys on a Stage-3 change (never written): the existing bullets the fold took off, ``{dropped: holder}``,
+#: and the judge's model id (G118 slice 4).
+FOLD_WHY_KEY = "_fold_why"
+FOLD_MODEL_KEY = "_fold_model"
+
+
+def page_rows(change: dict, original_body: str, final_body: str) -> list[dict]:
+    """The page's ``decided`` rows for the bullets the fold took off THIS write: only one that was on the page before
+    and is not after (a writer that kept it anyway records nothing). ``decision_why``'s shape, ``what: fold``."""
+    from datetime import date
+
+    from api.services import decision_why
+
+    healed = change.get(FOLD_WHY_KEY) or {}
+    if not healed:
+        return []
+    today = str(change.get("learned_on") or "")[:10] or date.today().isoformat()
+    def bullets(body: str) -> set[str]:
+        return {re.sub(r"^\s*[-*+]\s+", "", ln).strip() for ln in (body or "").splitlines()}
+
+    was, now = bullets(original_body), bullets(final_body)
+    rows = []
+    for drop, keep in healed.items():
+        if drop.strip() in was and drop.strip() not in now:
+            row = decision_why.make(f"said in full by: {keep}", by=change.get(FOLD_MODEL_KEY), at=today,
+                                    rule="fact_fold", what="fold", ref=drop)
+            if row:
+                rows.append(row)
+    return rows
 
 
 def judge_for(settings) -> Callable[[str], dict] | None:
@@ -655,4 +694,10 @@ def judge_for(settings) -> Callable[[str], dict] | None:
             raw = resp.get("choices", [{}])[0].get("message", {}).get("content") if isinstance(resp, dict) else ""
         return json_parse.parse_json_object_or(raw or "", {})
 
+    try:
+        from api.services import engine_select
+
+        judge.model = engine_select.author_model(small)   # G118 slice 4: the id a fold's why names
+    except Exception:  # noqa: BLE001 - an unnamed model costs the id on the row, never the fold
+        judge.model = None
     return judge

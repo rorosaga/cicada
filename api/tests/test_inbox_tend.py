@@ -867,6 +867,34 @@ def test_the_conflict_judge_settles_a_clear_answer_with_its_reason(memory):
     assert (row["rule"], row["answer"], row["reason"]) == ("judged_conflict", "beta-os", "moved to beta-os")
 
 
+def test_the_conflict_judges_why_and_model_stay_on_the_belief_it_closed(memory):
+    """G118 slice 4: the closed belief keeps the judge's own line and its model id, apart from its evidence; the settled
+    record keeps the same beside the rule's ``reason``; a rule settle names no model and keeps no why."""
+    _conflict_page(memory, same_day=True)
+    _commit(memory)
+    run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
+                        llm_fn=_judge_fn({"verdict": "b", "confidence": 0.93, "reason": "moved to beta-os"},
+                                         model="judge-model-x")))
+    claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
+    old = claims["clm_old"]
+    assert old.valid_to and old.closed_why["why"] == "moved to beta-os"
+    assert old.closed_why["by"] == "judge-model-x" and old.closed_why["rule"] == "judged_conflict"
+    assert [e.episode for e in old.evidence] == ["ep_2026-05-01_001"]   # the why is never an evidence row
+    assert claims["clm_new"].closed_why is None
+    record = markdown_parser.parse(memory / "inbox" / "settled" / "inbox-001.md").frontmatter["settled"]
+    assert record["why"]["why"] == "moved to beta-os" and record["why"]["by"] == "judge-model-x"
+
+
+def test_a_rule_settle_keeps_no_model_why(memory):
+    _conflict_page(memory)
+    _commit(memory)
+    d, _ = _decide(memory, "inbox-001")
+    assert _settle(memory, d)
+    claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
+    assert claims["clm_old"].valid_to and claims["clm_old"].closed_why is None
+    assert "why" not in markdown_parser.parse(memory / "inbox" / "settled" / "inbox-001.md").frontmatter["settled"]
+
+
 def test_the_conflict_judge_never_lets_a_machine_claim_overrule_the_persons_own(memory):
     _conflict_page(memory, older_human=True)
     _commit(memory)

@@ -858,6 +858,35 @@ merge, the vector index's metadata); bookkeeping (`page_change.CLAIM_BOOKKEEPING
 of the page writer's prompt (`entity_orientation.context`). A claim picked before the field existed has none; the
 links its pick wrote (`supersedes`) still count as a win for the pair rule and the edited-back rule, as before.
 
+**Why Sleep decided, and which model (G118 slice 4, 2026-12-07; `decision_why`).** When Sleep acts on its own the
+person could see what was said and when, never "Cicada concluded this because ..., by <model>". One shape,
+`{why, by, at, rule?, engine?, what?, ref?}` — `why` one line (≤ 240 characters, scrubbed), the deciding model's own
+words or an engine-free rule's sentence; `by` the model id, or `cicada` for a rule — is kept **beside what it explains,
+by the writer that already decides, in the same commit**; no new file, no new writer:
+- `Claim.closed_why` (omitted when unset): a claim a Sleep settle closed (`inbox_actor.stamp_close`, from the
+  conflict, clarification and follow-up resolvers when `inbox_actor.is_sleep()`) or a web check closed (`web_settle`).
+  It names THAT close, like `closed_by_revision`: any later write to `valid_to`/`superseded_by` drops it, an open claim
+  never carries it. Bookkeeping (`page_change.CLAIM_BOOKKEEPING`), out of the page writer's prompt
+  (`entity_orientation.context`). A close Stage 3's trust table makes keeps none: `superseded_by` and the newer claim's
+  spans already say why.
+- page frontmatter `decided: [row, ...]` (newest last, at most 12; git keeps the rest): `archive` (the decay rule, with
+  its numbers, `by: cicada`; a Sleep decay judge's line and model), `merge` (a Sleep "same" settle, `ref` the name
+  joined), `fold` (a Key Fact the fact fold took off the page, `ref` the bullet, why "said in full by: <holder>", the
+  small tier's model; only when the write really removed it — a new fact folded before it was written keeps no row).
+  A page merge keeps both pages' rows.
+- `settled.why` on an `inbox/settled/` record, only when a model decided: its own line beside the rule's `reason`
+  (which stays as it was), so the full-name, spelling and revisit joins, whose `reason` is a template quoting the
+  person, keep the model's reading too.
+
+**A why is the model's words, never the person's:** it is not an evidence row (`Evidence.kind: reasoning` remains the
+contributor's unlocated inference, offsets `-1`), and no reader that settles a question, counts the 2+ rule or extracts
+claims reads these keys. **Cost: no prompt token** — every model why kept is one the judge already returned and the
+code used to discard. **Read:** `GET /entities/{id}/sources/overview` → `decisions` (newest first, at most 20,
+`{what, why, by, byKind: model|rule, at, rule?, engine?, ref?, claim?, text?}`, SHAPE `page-sources-3`);
+`cicada_sources(<page>)` ends with "What Cicada decided (its own reasoning, not the person's words)" when there is
+any. **Not yet kept:** Stage 2's join judge (`entity_resolver._llm_judge_same_entity`) asks for a reason and returns
+only the decision word; a dedup sweep and the arrival join (not live) keep none.
+
 **A merge keeps both claim sets (audit 2026-10-05 P1-1).** `entity_merge.merge_entities` — the dedup sweep's and
 the inbox's one merge primitive — carries every claim the loser held into the winner's fence: re-subjected to the
 winner, a node object that named the loser repointed, and its observer, trust, sessions, evidence, validity and

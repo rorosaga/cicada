@@ -783,7 +783,7 @@ async def assess(memory_path: Path, path: Path, fm: dict, judge, *, speaker: str
     result.decision = inbox_tend.Decision(
         case.item_id, "merge_suggestion", RULE, {"action": "merge", "merge_target": case.b.id},
         answer=f"Same as {case.b.name}", quote=quote, model=model, fingerprint=fingerprint, guard=guard,
-        reason=_reason(case, first), spans=spans)
+        reason=_reason(case, first), spans=spans, why=first.reason)
     return result
 
 

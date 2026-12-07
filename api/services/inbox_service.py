@@ -1951,6 +1951,7 @@ async def _resolve_decay(path, parsed, request, settings) -> tuple[str, bool]:
     elif request.action == "archive" and entity_path.exists():
         entity = markdown_parser.parse(entity_path)
         entity.frontmatter["status"] = "archived"
+        inbox_actor.stamp_page(entity.frontmatter, "archive")   # G118 slice 4: Sleep's judge says why
         markdown_parser.write(entity_path, entity.frontmatter, entity.body)
         path.unlink()
 
@@ -2005,6 +2006,7 @@ async def _resolve_removal(path, parsed, request: InboxResolveRequest, settings)
         entity = markdown_parser.parse(entity_path)
         entity.frontmatter["status"] = "archived"
         entity.frontmatter["last_referenced"] = str(date.today())
+        inbox_actor.stamp_page(entity.frontmatter, "archive")
         markdown_parser.write(entity_path, entity.frontmatter, entity.body)
     path.unlink(missing_ok=True)
     return entity_id, False
@@ -2262,6 +2264,7 @@ def _close_today(old, *, by, today: str) -> None:
 
     _close(old, by=by)
     old.valid_to = today
+    inbox_actor.stamp_close(old)   # G118 slice 4: Sleep's settle keeps why, and who decided, on what it closed
 
 
 def _page_claims_or_409(entity, path, entity_id: str, entity_path) -> list:
@@ -2382,6 +2385,7 @@ def _write_lost_values(options: list[dict], chosen: dict, winner, claim_list: li
             _close_on(held, by=winner, day=end)
         else:
             held.valid_to = max(end, said)
+            inbox_actor.stamp_close(held)
         added = True
     return added
 
@@ -2431,6 +2435,7 @@ def keep_values_of_closed_question(settings, fm_item: dict) -> list[str]:
                     _close_on(held, by=winner, day=end)
                 else:
                     held.valid_to = max(end, said)
+                    inbox_actor.stamp_close(held)
                 added = True
             if not added:
                 return []
@@ -2616,6 +2621,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                     # no longer current, and leaving them open would just
                     # regenerate this question next cycle.
                     loser.valid_to = max(said_on(today), str(loser.valid_from or "")[:10] or today)
+                    inbox_actor.stamp_close(loser)
                 line = (
                     f"entities/{entity_id}.md: updated "
                     f"(source: {path.stem}, trigger: inbox/conflict/resolved)"
@@ -2688,6 +2694,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                 for loser in option_claims:
                     if loser.valid_to is None:
                         loser.valid_to = today
+                        inbox_actor.stamp_close(loser)
                 if str(fm_item.get("asks") or "") == "still":
                     # "Not anymore" on a "still?" question ends ONE value: the sentence the prose is rewritten from
                     # names only it, never "none of the values" (an interest or a job beside it stays).
@@ -3819,6 +3826,7 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
                 if (not a_pick and mention.lower() != own.lower() and all(a.lower() != mention.lower() for a in names)
                         and alias_policy.admits(mention)):
                     target.frontmatter["aliases"] = [*names, mention]
+            inbox_actor.stamp_page(target.frontmatter, "merge", ref=mention)   # G118 slice 4: Sleep's "same", and why
             markdown_parser.write(target_path, target.frontmatter, new_body)
             # G209: what Sleep held on the name's pending line lands on the page the person named, in this same write.
             released = _release_answered(settings.memory_path, mention, target_path.stem, settings,

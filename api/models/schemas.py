@@ -2030,6 +2030,24 @@ class SourceUpdate(CamelModel):
     ended: bool = False
 
 
+class DecisionWhy(CamelModel):
+    """G118 slice 4: one thing Sleep decided on its own about a page, and why (``decision_why``). ``what``:
+    ``close`` (a belief closed — ``claim``/``text`` name it), ``archive``, ``merge``, ``fold`` (``ref`` the line or name).
+    ``why`` is the deciding model's own line (or the rule's sentence): never the person's words. ``by`` the model id,
+    or ``cicada`` for a rule; ``by_kind`` ``model`` | ``rule``."""
+
+    what: str
+    why: str
+    by: str
+    by_kind: str = "rule"
+    at: str = ""
+    rule: Optional[str] = None
+    engine: Optional[str] = None
+    ref: Optional[str] = None
+    claim: Optional[str] = None
+    text: Optional[str] = None
+
+
 class SourcesOverview(CamelModel):
     """``GET /entities/{id}/sources/overview`` (owner 2026-10-14) — where a page's knowledge comes from and how fresh
     it is, in one read the card asks for: its sources with the beliefs each backs, the links its conversations named,
@@ -2047,6 +2065,8 @@ class SourcesOverview(CamelModel):
     last_checked: Optional[str] = None
     # G61, ruling 26: what tracked sources changed on this page, newest first (at most `page_sources.MAX_UPDATES`).
     updates: list[SourceUpdate] = []
+    # G118 slice 4: what Sleep decided on this page on its own, and why, newest first (`decision_why.MAX_LISTED`).
+    decisions: list[DecisionWhy] = []
 
 
 class EpisodeCitation(CamelModel):

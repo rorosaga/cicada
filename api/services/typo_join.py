@@ -576,7 +576,8 @@ async def assess(memory_path: Path, path: Path | None, fm: dict, judge, *, speak
     model = first.model if first.model and first.model == second.model else None
     result.decision = inbox_tend.Decision(
         case.item_id, "merge_suggestion", RULE, {"action": "merge", "merge_target": case.b.id},
-        answer=f"Same as {case.b.name}", model=model, fingerprint=fingerprint, guard=guard, reason=_reason(first))
+        answer=f"Same as {case.b.name}", model=model, fingerprint=fingerprint, guard=guard, reason=_reason(first),
+        why=first.reason)
     return result
 
 
