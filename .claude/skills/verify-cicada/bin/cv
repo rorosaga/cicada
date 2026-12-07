@@ -759,7 +759,11 @@ def cmd_mcp(args) -> None:
     elif args.verb == "call":
         if not args.tool:
             die("mcp call needs a tool name")
-        reqs = [{"method": "tools/call", "params": {"name": args.tool, "arguments": json.loads(args.arguments or "{}")}}]
+        params = {"name": args.tool, "arguments": json.loads(args.arguments or "{}")}
+        if args.tool_use_id:
+            # G118 slice 3: what Claude Code sends with each call, so the write carries a trace to its turn.
+            params["_meta"] = {"claudecode/toolUseId": args.tool_use_id}
+        reqs = [{"method": "tools/call", "params": params}]
     else:
         reqs = []
     name = args.save or f"mcp/{now_id()}-{args.tool or args.verb}.jsonl"
@@ -1319,6 +1323,7 @@ def main() -> None:
     s.add_argument("--timeout", type=float, default=120, help="seconds to wait for each answer")
     s.add_argument("--client", help="the clientInfo name to connect as, with no session in the environment")
     s.add_argument("--claude-code-session", help="with --client: the session id Claude Code injects")
+    s.add_argument("--tool-use-id", help="call: the tool-call id Claude Code sends as _meta claudecode/toolUseId (G118 traces)")
     s.set_defaults(fn=cmd_mcp)
 
     s = sub.add_parser("cli", parents=[run_opt],

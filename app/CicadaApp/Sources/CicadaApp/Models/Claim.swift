@@ -136,6 +136,9 @@ struct Claim: Identifiable, Codable, Hashable {
     /// `authoredBy`), a person's, or a write from before D1.
     let authorModel: String?
     let authorEffort: String?
+    /// G118 slice 3: the turn that made an agent write this belief (`WriteTrace`); nil for Sleep's, the person's, or
+    /// an agent's write from before traces existed.
+    let trace: WriteTrace?
 
     var isValid: Bool { isCurrent(on: .today()) }
 
@@ -158,7 +161,7 @@ struct Claim: Identifiable, Codable, Hashable {
         case epistemic, sourceTrust, confidence, validFrom, validTo, expectedEnd
         case supersededBy, supersedes, sourceEpisodes, premises, authoredBy
         case evidence, sessionIds, origin, recordedAt, authorKind, authorProvider
-        case authorModel, authorEffort
+        case authorModel, authorEffort, trace
     }
 
     init(from c: Decoder) throws {
@@ -195,6 +198,7 @@ struct Claim: Identifiable, Codable, Hashable {
         // ahead must never fail the whole claim (round-4 decode tolerance).
         authorModel = (try? k.decodeIfPresent(String.self, forKey: .authorModel)) ?? nil
         authorEffort = (try? k.decodeIfPresent(String.self, forKey: .authorEffort)) ?? nil
+        trace = (try? k.decodeIfPresent(WriteTrace.self, forKey: .trace)) ?? nil
     }
 }
 

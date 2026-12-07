@@ -159,6 +159,8 @@ struct EntityHistoryEntry: Identifiable, Codable {
     var undoable = false
     /// G245 (arrival join): for a join of kind `arrival`, the full name Sleep joined to the page (read from the page's own alias).
     var joinedAs: String?
+    /// G118 slice 3: the turn that asked for an agent's change, from its commit's `Cicada-Call:` (nil without).
+    var trace: WriteTrace?
 
     var dateValue: Date {
         let f = DateFormatter()
@@ -168,7 +170,7 @@ struct EntityHistoryEntry: Identifiable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case date, changeType, description, author, authorKind, authorProvider, commitHash, diff, sessions, trigger, via
-        case at, bucket, summary, join, undoable, joinedAs
+        case at, bucket, summary, join, undoable, joinedAs, trace
     }
 
     init(from decoder: Decoder) throws {
@@ -190,6 +192,7 @@ struct EntityHistoryEntry: Identifiable, Codable {
         join = (try? c.decodeIfPresent(String.self, forKey: .join)) ?? nil
         undoable = (try? c.decodeIfPresent(Bool.self, forKey: .undoable)) ?? false
         joinedAs = (try? c.decodeIfPresent(String.self, forKey: .joinedAs)) ?? nil
+        trace = (try? c.decodeIfPresent(WriteTrace.self, forKey: .trace)) ?? nil
     }
 
     init(
@@ -232,6 +235,7 @@ struct EntityHistoryEntry: Identifiable, Codable {
         try c.encode(at, forKey: .at)
         try c.encode(bucket, forKey: .bucket)
         try c.encodeIfPresent(summary, forKey: .summary)
+        try c.encodeIfPresent(trace, forKey: .trace)
     }
 }
 

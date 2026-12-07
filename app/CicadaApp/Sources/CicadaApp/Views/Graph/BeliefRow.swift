@@ -35,6 +35,8 @@ struct BeliefRow: View {
                         chips: chips,
                         subjectId: claim.subject.isEmpty ? nil : claim.subject,
                         expanded: $showAllEvidence)
+                    // G118 slice 3: who began the agent turn that wrote this belief; nothing without a trace.
+                    TraceMark(trace: claim.trace, subjectId: claim.subject.isEmpty ? nil : claim.subject)
                     if signed, SignedLine.who(claim) != nil {
                         SignedLineView(claim: claim)
                     } else if !BeliefWords.ageRepeatsChips(claim, chipEpisodes: shownEpisodes(chips)),

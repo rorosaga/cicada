@@ -4682,6 +4682,15 @@ and cache as optional environment values, so a chip outside the main window rend
 click-through rather than trapping; the Ask sheet steps aside when the Reader
 opens (the Belief Timeline is inline in its tab since DS-3a), and a bank switch closes it and empties the cache (episode ids repeat across banks).
 
+**Trigger traces (G118 slice 3, the app's half).** `Claim.trace` and `EntityHistoryEntry.trace` decode the wire's
+`TraceModel` (`WriteTrace`; the History tab's `?summary=true` rows carry it too, `page_history.page`, which #1249 left out; a status this app does not know, or a bad shape, decodes to nothing drawn). `TraceMark` sits
+in a `BeliefRow`'s footer beside the evidence chips and in a `HistoryRow`'s detail line: "You asked for this",
+"Another agent asked" ("A script asked" for `by: headless`), "Done unasked", "Not read yet" (`pending`), in the
+evidence chip's face with no icon of its own (the row carries the writer's mark, DR-52/DR-77). Only an `asked` trace with
+its span opens, through `ProvenanceRouter`, on the person's words (`.span`, not derived); a script's or another agent's
+words are never opened as the person's. A History row whose mark opens the conversation drops "Show in conversation"
+(DR-38). Words in `TraceWords`, copy in `Copy+WriteTrace.swift`; nothing on a write with no trace.
+
 **Versions and builds (G182).** The repo's one `VERSION` file is the version everywhere: `bundle.sh` stamps it as
 `CFBundleShortVersionString`, `api/version.py` reads it for FastAPI's `app.version` (and so `/healthz`) and the MCP
 server's `serverInfo`, and `api/pyproject.toml` carries the same string (`test_version.py`). `CFBundleVersion` is the
