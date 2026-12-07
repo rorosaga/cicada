@@ -81,8 +81,9 @@ enum HistoryBucket: String, CaseIterable, Hashable {
         rows.filter { tab == nil ? of($0) != .upkeep : of($0) == tab }
     }
 
-    /// Each tab's count over the rows read so far.
-    static func counts(_ rows: [EntityHistoryEntry]) -> [HistoryBucket?: Int] {
+    /// What each tab draws over the rows read so far: its changes, plus Cicada's decisions under All and Sleep, the two
+    /// tabs that show them (`EntityHistoryView.showsDecisions`).
+    static func counts(_ rows: [EntityHistoryEntry], decisions: Int = 0) -> [HistoryBucket?: Int] {
         var out: [HistoryBucket?: Int] = [nil: 0]
         for b in allCases { out[b] = 0 }
         for row in rows {
@@ -90,6 +91,8 @@ enum HistoryBucket: String, CaseIterable, Hashable {
             out[b, default: 0] += 1
             if b != .upkeep { out[nil, default: 0] += 1 }
         }
+        out[nil, default: 0] += decisions
+        out[.sleep, default: 0] += decisions
         return out
     }
 }
