@@ -53,8 +53,6 @@ MAX_HELD = 500
 TAIL_BYTES = 2 * 1024 * 1024
 #: A time further in the future than this (the clients' clocks drift) is the server's now.
 FUTURE_SLACK = timedelta(minutes=10)
-#: How far back an episode's own git history is walked for the body an edit replaced.
-HISTORY_MAX = 20
 #: Review B1: an edit posted after the sync staged its bytes attaches only to the version staged around the edit — the app
 #: posts a changed file within seconds, so a version staged far from the edit's time was not made by it (a no-op write,
 #: a declared edit of a file the agent never changed). The slack before covers clocks a little apart.
@@ -332,7 +330,8 @@ def forget_bank(bank_id: str | None) -> None:
 def _prior_body(memory_path: Path, path: Path, sha: str) -> tuple[str | None, bool]:
     """``(the body this episode held before the file's bytes were ``sha``, whether that is known)``.
 
-    Read from the episode's own git history: the newest committed version whose ``content_sha`` is another file's. No
+    Read from the episode's own git history: the newest committed version whose ``content_sha`` is another file's,
+    however far back (`episode_revision.versions_around`: the commit that brought ``sha`` in is the one after it). No
     such version (a new episode: every version already holds ``sha``, or none is committed yet) is ``(None, True)`` —
     the whole body is the edit's. A bank with no git of its own is ``(None, False)``: unknown, so no span is claimed."""
     import subprocess
@@ -343,11 +342,11 @@ def _prior_body(memory_path: Path, path: Path, sha: str) -> tuple[str | None, bo
         return None, False
     rel = f"episodes/{path.name}"
     try:
-        proc = subprocess.run(["git", "log", f"-n{HISTORY_MAX}", "--format=%H", "--end-of-options", "HEAD", "--", rel],
-                              cwd=str(memory_path), capture_output=True, text=True, timeout=30)
-        commits = proc.stdout.split() if proc.returncode == 0 else []
-        for blob in episode_revision._blobs(memory_path, [f"{c}:{rel}" for c in commits]):  # noqa: SLF001
-            got = episode_revision._split(blob)  # noqa: SLF001 - the one reader of an old version
+        head = episode_revision._split(episode_revision._blobs(memory_path, [f"HEAD:{rel}"])[0])  # noqa: SLF001
+        if head is not None and head[0].get("content_sha") != sha:
+            return head[1], True
+        for got in episode_revision.versions_around(memory_path, rel,
+                                                     [episode_revision.header_line("content_sha", sha)]):
             if got is not None and got[0].get("content_sha") != sha:
                 return got[1], True
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
