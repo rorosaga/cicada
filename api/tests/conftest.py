@@ -73,6 +73,7 @@ from api import config as _config  # noqa: E402
 _config.Settings.model_config["env_file"] = None
 
 from api.services import logo_service  # noqa: E402
+from api.tests import _hook_children  # noqa: E402
 from api.services import codex_app_server as _codex_app_server
 from api.services.connections import base as _conn_base
 
@@ -245,6 +246,15 @@ def _no_real_skill_tools_or_network(monkeypatch):
     monkeypatch.setattr(skill_sources, "FETCH", no_network)
     skill_tools.clear_cache()
     skill_sources._PLANS.clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_hook_process_outlives_the_run(tmp_path_factory):
+    """A hook's detached child has no handle a test can wait on. A test that starts one ends it
+    (`_hook_children.stop`); this ends any that is left and names it."""
+    yield
+    left = _hook_children.stop(tmp_path_factory.getbasetemp(), _SUITE_ROOT, grace=10)
+    assert not left, f"a test left hook processes running (killed now); stop them in its own teardown: {left}"
 
 
 @pytest.fixture(autouse=True)

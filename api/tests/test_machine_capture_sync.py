@@ -20,6 +20,7 @@ from test_headless_two_machines import PY, REPO, SID, SID2, _base_env, _hook, _l
 from test_replica_two_machines import Machine, _caught_up, _wait
 
 from api.services import markdown_parser
+from api.tests import _hook_children
 
 
 def _episodes(home: Machine, session_id: str) -> list[Path]:
@@ -73,6 +74,7 @@ def trio(tmp_path):
     finally:
         replica.stop()
         home.stop()
+        _hook_children.stop(tmp_path)  # the client's detached retrier and long-session reader end with the test
 
 
 def _session(projects: Path, sid: str, text: str) -> Path:
