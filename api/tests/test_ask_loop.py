@@ -134,6 +134,14 @@ def test_a_reply_with_only_an_answer_ends_the_loop(bank):
     assert out["answer"] == "Kestrel" and trace.steps == 1 and not trace.calls and trace.dropped == 0
 
 
+def test_a_null_answer_declines_in_words(bank):
+    llm = _script({"calls": [{"tool": "cicada_recall", "args": {"query": "boat"}}]},
+                  {"answer": None, "confidence": 0.9, "used_entities": []})
+    out = ask_loop.answer(bank, "what did the boat cost?", llm_call=llm, single_llm_fn=_no_single)
+    assert out["answer"] == "I don't have enough grounded information in memory to answer that."
+    assert out["confidence"] <= 0.2 and out["gaps"]
+
+
 def test_an_answer_citing_only_invented_ids_is_an_honest_gap(bank):
     llm = _script({"calls": [{"tool": "cicada_recall", "args": {"query": "boat"}}]},
                   {"answer": "Heron", "used_entities": ["made-up"], "used_conversations": []})

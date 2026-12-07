@@ -294,6 +294,11 @@ def _page_summary(fm: dict, body: str) -> str:
         return ""
 
 
+def _answer_text(value) -> str:
+    """An LLM's ``answer`` as text. ``null`` is no answer (Ask declines), never the word "None"."""
+    return "" if value is None else str(value).strip()
+
+
 def _coerce_str_list(value) -> list[str]:
     """Normalize an LLM field that should be a list of strings.
 
@@ -1764,7 +1769,7 @@ def answer_query(
             "failure": ask_failure.UNREADABLE,
         }
 
-    answer = str(parsed.get("answer", "")).strip()
+    answer = _answer_text(parsed.get("answer"))
     # Coerce list-shaped fields defensively: a model may return a bare string,
     # which must not be iterated character-by-character into the flagship fields.
     gaps = _coerce_str_list(parsed.get("gaps"))

@@ -404,7 +404,7 @@ def _shape(memory_path: Path, parsed: dict, calls: list[Call], query: str) -> di
     from api.services import ask_sources, ask_service, bank_index
 
     seen = _seen(calls)
-    answer_text = str(parsed.get("answer", "")).strip()
+    answer_text = ask_service._answer_text(parsed.get("answer"))
     gaps = ask_service._coerce_str_list(parsed.get("gaps"))
     confidence = ask_service._clamp_confidence(parsed.get("confidence"), default=0.5)
 
