@@ -4580,8 +4580,9 @@ async def _run_stages(
             f"organically resolved {refresh['organic_resolutions']}"
         )
         logger.info(
-            f"Stage 5.56: claim layer wrote {claim_result.get('claims_written', 0)} "
-            f"claims across {claim_result.get('subjects_written', 0)} pages "
+            f"Stage 5.56: claim layer wrote {claim_result.get('pages_changed', 0)} page(s), "
+            f"{claim_result.get('claims_written', 0)} claims across {claim_result.get('subjects_written', 0)} "
+            f"pages reconciled "
             f"({claim_result.get('claims_page_less', 0)} claim(s) on "
             f"{claim_result.get('subjects_skipped', 0)} page-less subject(s) neither written nor held; "
             f"{claim_result.get('claims_held', 0)} held for a pending name, "

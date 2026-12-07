@@ -301,7 +301,7 @@ def page_text(text: str, plan: Plan, page_id: str) -> tuple[str | None, dict]:
                     kept[key] = (guard, left)
             new_records[section] = kept
         if touched:
-            fm[section_provenance.FIELD] = section_provenance.encode(new_records)
+            fm[section_provenance.FIELD] = section_provenance.encode(new_records, fm.get(section_provenance.FIELD))
             changed = True
 
     # Claims in the fence.

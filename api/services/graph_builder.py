@@ -759,6 +759,14 @@ def _row_key(row: dict) -> tuple:
     return (row["source"], row["target"], row["label"], row["observer"], row["context"])
 
 
+def _in_claim_order(rows: list[dict]) -> list[dict]:
+    """One page's claim-edge rows in claim-id order, not the order its claims are written in (G171, 2026-12-07). A
+    page's claims move whenever one changes on a large page (a changed ledger line spills back at the ledger's end,
+    `claims_ledger.split`), and a night's decay moved ~3,800 of the owner's: the edges file, in claim order, rewrote
+    ~38,000 lines for 13 new edges. Which of two rows with one key is kept is then the lower claim id's, every time."""
+    return sorted(rows, key=lambda r: (str(r.get("claim_id") or ""), _row_key(r), str(r.get("valid_from") or "")))
+
+
 def regenerate_edges_from_claims(memory_path: Path) -> int:
     """Refresh the claim-derived edges in ``graph_edges.yaml`` (M5e Stage 5.7).
 
@@ -797,10 +805,10 @@ def regenerate_edges_from_claims(memory_path: Path) -> int:
     for stem, _fm, tail in tail_reads.pages(memory_path):
         if tail.facts is None:
             raise ValueError("a page's claims could not be read")
-        for fields in tail.facts:
-            any_claims = True
-            row = _edge_row(fields, stem, now=today)
-            if row is None or _row_key(row) in seen:
+        any_claims = any_claims or bool(tail.facts)
+        rows = [row for row in (_edge_row(fields, stem, now=today) for fields in tail.facts) if row is not None]
+        for row in _in_claim_order(rows):
+            if _row_key(row) in seen:
                 continue
             seen.add(_row_key(row))
             claim_edges.append(row)
@@ -874,11 +882,15 @@ def upsert_claim_edges(memory_path: Path, page_ids) -> bool:
             body = parse(page).body
         except Exception:
             continue
+        rows = []
         for claim in parse_claims(body):
             if claim.id:
                 owned.add(claim.id)
             row = _claim_edge_row(claim, stem)
-            if row is None or _row_key(row) in seen:
+            if row is not None:
+                rows.append(row)
+        for row in _in_claim_order(rows):
+            if _row_key(row) in seen:
                 continue
             seen.add(_row_key(row))
             fresh.append(row)

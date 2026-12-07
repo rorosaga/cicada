@@ -46,6 +46,8 @@ def test_only_the_page_that_gained_a_claim_is_rendered(tmp_path, monkeypatch):
     # What the cycle reports is unchanged: every subject with claims counts as written, as before.
     assert result["subjects_written"] == 3
     assert result["claims_written"] == 7
+    # G171: what was actually written is counted apart (the log line said "3 pages written" for this one write).
+    assert result["pages_changed"] == 1
     after = {p.name: p.read_bytes() for p in (memory / "entities").glob("*.md")}
     assert after["alpha-tool.md"] == before["alpha-tool.md"] and after["beta-tool.md"] == before["beta-tool.md"]
     assert any(c.object == "sqlite-vec" for c in parse_claims(markdown_parser.parse(memory / "entities" / "cicada.md").body))

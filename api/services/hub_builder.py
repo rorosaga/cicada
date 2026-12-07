@@ -145,15 +145,15 @@ def _hub_body(name: str, blurb: str, members: list[dict], cap: int, generated: s
     return "\n".join(lines)
 
 
-def _existing_version(filepath: Path) -> int:
-    """Read the prior hub version (+1 on rewrite) or 0 if the file is new."""
+def _existing(filepath: Path) -> tuple[dict, str] | None:
+    """The hub file as it stands (frontmatter, body), or None when it is missing or unreadable."""
     if not filepath.exists():
-        return 0
+        return None
     try:
-        fm = markdown_parser.parse(filepath).frontmatter or {}
-        return int(fm.get("version", 0) or 0)
+        parsed = markdown_parser.parse(filepath)
     except Exception:
-        return 0
+        return None
+    return parsed.frontmatter or {}, parsed.body
 
 
 def _write_hub(
@@ -170,7 +170,8 @@ def _write_hub(
 ) -> str:
     """Write one hub file. Returns the filename written (e.g. ``people.md``)."""
     filepath = hubs_dir / f"{stem}.md"
-    version = _existing_version(filepath) + 1
+    existing = _existing(filepath)
+    version = int(existing[0].get("version", 0) or 0) + 1 if existing else 1
     capped = members[:cap]
     # All scalar identity keys MUST precede the nested ``members`` list. The
     # MCP server's pyyaml-free flat parser stops reading at ``members:`` (it
@@ -212,6 +213,14 @@ def _write_hub(
             f"{len(members)} entities tagged '{source_tag}', spanning types. "
             f"Highest-confidence first. A cross-cutting topic anchor."
         )
+    if existing is not None:
+        # G171 (2026-12-07): a hub whose members and words are as they stand is left alone, its version and date
+        # with it. Rewritten only to bump `version` and restamp the day, all 39 hubs went into every batch's commit.
+        old_fm, old_body = existing
+        stamp = str(old_fm.get("generated") or generated)
+        if old_fm == {**frontmatter, "version": old_fm.get("version"), "generated": old_fm.get("generated")} and \
+                old_body == _hub_body(name, blurb, members, cap, stamp):
+            return filepath.name
     body = _hub_body(name, blurb, members, cap, generated)
     markdown_parser.write(filepath, frontmatter, body)
     return filepath.name

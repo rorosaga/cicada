@@ -56,10 +56,17 @@ def test_a_page_whose_claims_only_moved_a_watermark_is_not_written(tmp_path):
     assert after["live-tool"] != before["live-tool"]            # a confidence moved: written as before
     assert after["mixed-tool"] != before["mixed-tool"]
     mixed = _on_page(tmp_path, "mixed-tool")
-    assert mixed["clm_mixed-tool_0"].decayed_through == "2026-12-04"   # a written page holds its own dates
+    # G171 (2026-12-07): on a page written for its other claim, the claim that only moved its date keeps its line;
+    # the date goes to the file, as for a page left alone. The fading claim's line holds its own new date.
+    assert mixed["clm_mixed-tool_0"].decayed_through == "2026-12-01"
+    assert mixed["clm_mixed-tool_1"].decayed_through == "2026-12-04"
     entries = claim_watermarks.load(tmp_path)
     assert entries == {"clm_spent-tool_0": ("2026-12-01", "2026-12-04"),
-                       "clm_spent-tool_1": ("2026-12-01", "2026-12-04")}
+                       "clm_spent-tool_1": ("2026-12-01", "2026-12-04"),
+                       "clm_mixed-tool_0": ("2026-12-01", "2026-12-04")}
+    loaded = claim_pipeline._load_existing_claims_by_subject(tmp_path)
+    assert {c.id: c.decayed_through for c in loaded["mixed-tool"]} == {"clm_mixed-tool_0": "2026-12-04",
+                                                                        "clm_mixed-tool_1": "2026-12-04"}
 
 
 def test_every_reader_gets_the_kept_watermark_and_the_next_pass_charges_from_it(tmp_path):
@@ -75,7 +82,7 @@ def test_every_reader_gets_the_kept_watermark_and_the_next_pass_charges_from_it(
     assert claim_watermarks.load(tmp_path)["clm_spent-tool_0"] == ("2026-12-01", "2026-12-05")
     data = json.loads(claim_watermarks.path_for(tmp_path).read_text())
     assert [(g["through"], g["base"], g["ids"]) for g in data["groups"]] == [
-        ("2026-12-05", "2026-12-01", ["clm_spent-tool_0", "clm_spent-tool_1"])]
+        ("2026-12-05", "2026-12-01", ["clm_mixed-tool_0", "clm_spent-tool_0", "clm_spent-tool_1"])]
 
 
 def test_a_page_written_for_another_reason_takes_its_dates_back(tmp_path):
@@ -89,8 +96,7 @@ def test_a_page_written_for_another_reason_takes_its_dates_back(tmp_path):
     markdown_parser.write(path, parsed.frontmatter, write_claims(parsed.body, claims))
     assert {c.decayed_through for c in _on_page(tmp_path, "spent-tool").values()} == {"2026-12-04"}
     _run(tmp_path, "2026-12-04", decay=False)
-    assert claim_watermarks.load(tmp_path) == {}
-    assert not claim_watermarks.path_for(tmp_path).exists()
+    assert claim_watermarks.load(tmp_path) == {"clm_mixed-tool_0": ("2026-12-01", "2026-12-04")}   # another page's
 
 
 def test_a_page_whose_date_changed_since_keeps_its_own(tmp_path):
@@ -115,6 +121,7 @@ def test_the_same_result_as_writing_every_page(tmp_path, monkeypatch):
         _run(kept_bank, day)
     _bank(written_bank)
     monkeypatch.setattr(claim_pipeline, "_only_watermarks", lambda now, on_page: False)   # as before: every page written
+    monkeypatch.setattr(claim_pipeline, "_hold_watermarks", lambda claims, on_page, w: claims)   # with every date
     for day in days:
         _run(written_bank, day)
     monkeypatch.undo()

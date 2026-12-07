@@ -31,6 +31,7 @@ _KINDS = {v: k for k, v in _CODES.items()}
 _HASH = re.compile(r'[0-9a-f]{12}')
 _DOC = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,199}')
 _ROW = re.compile(r'(s\d+):(-?\d+):(-?\d+):([uaprsm])')
+_SOURCE_KEY = re.compile(r's\d+')
 _HEADING = re.compile(r'^##\s+(.+?)\s*$')
 _FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})(.*)$')
 _BULLET = re.compile(r'^[-*+]\s+')
@@ -220,25 +221,58 @@ def decode(raw) -> dict | None:
         return None
 
 
-def encode(records: dict) -> dict:
-    sources, source_keys, sections = {}, {}, {}
+def _previous_keys(previous) -> dict:
+    """``{(doc, hash): key}`` of a stored record's source table, for :func:`encode` to keep; empty when unreadable."""
+    table = previous.get('sources') if isinstance(previous, dict) else None
+    keys = {}
+    if isinstance(table, dict):
+        for key, value in table.items():
+            if isinstance(key, str) and _SOURCE_KEY.fullmatch(key) and isinstance(value, str):
+                doc, _, hash_ = value.partition(' ')
+                keys.setdefault((doc, hash_), key)
+    return keys
+
+
+def encode(records: dict, previous=None) -> dict:
+    """The stored form of ``records``. ``previous`` (the record this one replaces, as stored): a source still cited keeps
+    its key there; a new source takes a key no longer cited (lowest first: a revised conversation's new body takes its
+    old body's key, so its rows read as before), then the next number. One fact added or dropped thus rewrites its own
+    rows, not every row after it (a page of 340 sources renumbered 190 of them for 4 new, 2026-12-07). The source table
+    is in key order. Readers resolve keys through the table only (:func:`decode`), so the numbers carry no meaning."""
+    pairs: list = []
+    for items in records.values():
+        for _guard, evs in items.values():
+            for ev in evs:
+                if (ev.episode, ev.hash) not in pairs:
+                    pairs.append((ev.episode, ev.hash))
+    in_use = set(pairs)
+    kept = {pair: key for pair, key in _previous_keys(previous).items() if pair in in_use}
+    held = {int(key[1:]) for key in _previous_keys(previous).values()}
+    free = sorted(held - {int(key[1:]) for key in kept.values()})
+    next_n = max(held) + 1 if held else 0
+    source_keys = dict(kept)
+    for pair in pairs:
+        if pair not in source_keys:
+            if free:
+                source_keys[pair] = f's{free.pop(0)}'
+            else:
+                source_keys[pair] = f's{next_n}'
+                next_n += 1
+    sections = {}
     for section, items in records.items():
         stored = {}
         for key, (guard, evs) in items.items():
             tokens = []
             for ev in evs:
-                pair = (ev.episode, ev.hash)
-                if pair not in source_keys:
-                    skey = f's{len(sources)}'
-                    source_keys[pair] = skey
-                    sources[skey] = f'{ev.episode} {ev.hash}'
-                token = f'{source_keys[pair]}:{ev.start}:{ev.end}:{_CODES[ev.kind]}'
+                token = f'{source_keys[(ev.episode, ev.hash)]}:{ev.start}:{ev.end}:{_CODES[ev.kind]}'
                 if token not in tokens:
                     tokens.append(token)
             if tokens:
                 stored[key] = ' '.join([guard, *tokens])
         if stored:
             sections[section] = stored
+    sources = {skey: f'{pair[0]} {pair[1]}'
+               for pair, skey in sorted(source_keys.items(), key=lambda kv: int(kv[1][1:]))}
     return {'v': 1, 'sources': sources, 'sections': sections}
 
 
@@ -401,7 +435,7 @@ def refresh(frontmatter: dict, original_body: str, body: str, entity: dict, *, s
                 records.setdefault(section, {})[item.key] = (item.text_hash, evs)
     if records or raw is not None:
         extras = {k: v for k, v in (raw or {}).items() if k not in ('v', 'sources', 'sections')}
-        frontmatter[FIELD] = {**extras, **encode(records)}
+        frontmatter[FIELD] = {**extras, **encode(records, raw)}
 
 
 def remap(frontmatter: dict, body: str, move) -> int:
@@ -434,5 +468,5 @@ def remap(frontmatter: dict, body: str, move) -> int:
         records[section] = out
     if changed:
         extras = {k: v for k, v in raw.items() if k not in ('v', 'sources', 'sections')}
-        frontmatter[FIELD] = {**extras, **encode(records)}
+        frontmatter[FIELD] = {**extras, **encode(records, raw)}
     return changed
