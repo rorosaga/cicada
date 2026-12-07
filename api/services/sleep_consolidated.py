@@ -188,12 +188,12 @@ async def _decay_tie(memory_path: Path, commit: str) -> tuple[bool, str | None]:
 async def _decay_commit_of(memory_path: Path, commit: str) -> str | None:
     """The ``(decay)`` commit a batch commit's ``_finalize`` made just before it (:func:`_decay_tie`), or ``None``.
     Commits never change, so an answer is remembered with the commit's classification."""
-    hit = commit_changes.cache_get(memory_path, commit)
+    hit = await asyncio.to_thread(commit_changes.cache_get, memory_path, commit)
     if hit is not None and "decay" in hit:
         return hit["decay"] or None
     ok, sha = await _decay_tie(memory_path, commit)
     if ok:
-        commit_changes.cache_put(memory_path, commit, {**(hit or {}), "decay": sha or ""})
+        await asyncio.to_thread(commit_changes.cache_put, memory_path, commit, {**(hit or {}), "decay": sha or ""})
     return sha
 
 
@@ -480,7 +480,7 @@ async def window(memory_path: Path, start: str | None, end: str | None) -> tuple
         return [], []
     cache_key = f"window-{_key(start, end)}"
     if _final(end):
-        hit = commit_changes.cache_get(memory_path, cache_key)
+        hit = await asyncio.to_thread(commit_changes.cache_get, memory_path, cache_key)
         if hit is not None and "steps" in hit:
             return list(hit.get("settles") or []), [(s, t) for s, t in hit["steps"]]
     try:
@@ -508,7 +508,7 @@ async def window(memory_path: Path, start: str | None, end: str | None) -> tuple
         if step is not None and _is_sleeps(authors):
             steps.append((sha, step))
     if _final(end):
-        commit_changes.cache_put(memory_path, cache_key, {"settles": settles, "steps": [[s, t] for s, t in steps]})
+        await asyncio.to_thread(commit_changes.cache_put, memory_path, cache_key, {"settles": settles, "steps": [[s, t] for s, t in steps]})
     return settles, steps
 
 
@@ -540,14 +540,14 @@ async def figures(memory_path: Path, commits: list[str], start: str | None = Non
     cache_key = f"figures-{_key(','.join(commits), start, end, tail)}"
     final = _final(end)
     if final:
-        hit = commit_changes.cache_get(memory_path, cache_key)
+        hit = await asyncio.to_thread(commit_changes.cache_get, memory_path, cache_key)
         if hit is not None and all(k in hit for k in FIGURE_KEYS):
             return {k: int(hit[k]) for k in FIGURE_KEYS}
     settles, steps = await window(memory_path, start, end) if tail else ([], [])
     counts = _counts(await survey(memory_path, commits, settles, steps, strict=True))
     out = {k: counts[k] for k in FIGURE_KEYS}
     if final:
-        commit_changes.cache_put(memory_path, cache_key, out)
+        await asyncio.to_thread(commit_changes.cache_put, memory_path, cache_key, out)
     return out
 
 

@@ -2247,7 +2247,8 @@ def _entry_from(commit_hash: str, date: str, subject: str, body: str) -> SleepHi
 _history_cache: dict[tuple[str, str, int], list[SleepHistoryEntry]] = {}
 
 
-async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHistoryEntry]:
+async def get_sleep_history(memory_path: Path, limit: int = 15, *,
+                            entries_only: bool = False) -> list[SleepHistoryEntry]:
     """The last ``limit`` consolidations, newest first (G125 R4).
 
     One ``git log -n <limit>`` filtered by git's own ``--grep`` (the two
@@ -2269,11 +2270,16 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
     ``date.fromisoformat`` rejects a datetime string (measured, CPython
     3.12.11 — unsliced, this endpoint and ``get_sleep_cycle_detail`` both 500
     the moment the format changes).
+
+    ``entries_only`` (loop_rest, 2026-12-07): the commits' own fields (hash, date, subject, body's counts) without the
+    ledger's durations and usage or the pages' figures, for a caller that reads only those (``/status``'s last
+    Sleep). The figures classify every run's commits: after each night's Sleep, the polled ``/status`` paid for 50
+    entries' worth to read one date. Everything after the ``git log`` runs in worker threads either way.
     """
     from api.services import cycle_usage, sleep_history, sync_service, telemetry
 
     limit = max(1, int(limit))
-    key = (str(memory_path), sync_service.git_head(memory_path), limit)
+    key = (str(memory_path), await asyncio.to_thread(sync_service.git_head, memory_path), limit)
     cached = _history_cache.get(key)
     if cached is None:
         sep, rec = "\x1f", "\x1e"
@@ -2306,6 +2312,8 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
         _history_cache[key] = entries
         cached = entries
     out = [e.model_copy() for e in cached]
+    if entries_only:
+        return out
     # Bound the telemetry join the same way the git side is bounded: only
     # scan months that could possibly contain one of THESE entries' commits,
     # never the whole machine-global ledger (the exact class of cost this
@@ -2316,10 +2324,14 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
         # A day early: a cycle that ran across midnight UTC has calls on the
         # day before its commit. One ledger read serves both joins.
         oldest = min(date.fromisoformat(e.date[:10]) for e in out) - timedelta(days=1)
-        events = telemetry.read_events(start=oldest)
-        sleep_history.attach_durations(out, events)
         run_commits: dict[str, list[str]] = {}
-        cycle_usage.attach_usage(out, events, memory_path=memory_path, run_commits=run_commits)
+
+        def _join() -> None:   # the ledger's read and both joins, in a worker thread (loop_rest, 2026-12-07)
+            events = telemetry.read_events(start=oldest)
+            sleep_history.attach_durations(out, events)
+            cycle_usage.attach_usage(out, events, memory_path=memory_path, run_commits=run_commits)
+
+        await asyncio.to_thread(_join)
         # Owner 2026-11-24: the card's page counts are the opened card's (real changes, never file lines).
         from api.services import sleep_consolidated
 
