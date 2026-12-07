@@ -128,6 +128,15 @@ def _forget_the_developers_dotenv():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_pairing_limit(monkeypatch):
+    """`POST /pair` answers ten a minute from one bucket per process, and every call takes from it, so one test's
+    pairings were another's 429 (`KeyError: 'device'`, by test order). A module not imported yet has no bucket."""
+    devices = sys.modules.get("api.routers.devices")
+    if devices is not None:
+        monkeypatch.setattr(devices, "_WRONG_CODES", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_apps(monkeypatch):
     """ROR-52: `/Applications` is the one place `resolve_binary` looks that the suite's own HOME doesn't move, so no
     test finds, let alone spawns, a tool inside a real app on the machine running it. A test of it points this at tmp."""

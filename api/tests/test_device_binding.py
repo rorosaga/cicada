@@ -35,9 +35,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(reach, "tailnet_backend", lambda port, **kw: reach.TailnetBackend("missing", None))
     config.get_settings.cache_clear()
     device_proof.reset()
-    from api.routers import devices as devices_router
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)   # the /pair rate bucket is per process; one per test
     from api.services.auth import get_token
 
     master = get_token()

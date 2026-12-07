@@ -25,9 +25,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(device_status, "_NAME", "computer-example")
     monkeypatch.setattr(device_status, "_MODEL", "laptop")
     monkeypatch.setattr(device_status.sys, "platform", "darwin")
-    from api.routers import devices as devices_router
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)
     config.get_settings.cache_clear()
     from api.services.auth import get_token
 

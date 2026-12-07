@@ -161,10 +161,8 @@ def test_deleting_a_waiting_conversation_from_sleeps_queue(bank, client):
 
 
 def test_a_phone_deletes_only_what_it_sent(tmp_path, monkeypatch):
-    from api.routers import devices as devices_router
     from api.services.auth import capture_route, get_token
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)
     memory = tmp_path / "memory"
     for d in ("episodes", "entities", "inbox"):
         (memory / d).mkdir(parents=True)

@@ -298,7 +298,6 @@ def test_the_computer_runs_a_read_it_took_only_when_its_switch_is_on(home, monke
 def server(tmp_path, monkeypatch, home):
     from api import config
     from api.main import app
-    from api.routers import devices as devices_router
     from api.services import home_move
 
     memory = _bank(tmp_path)
@@ -306,7 +305,6 @@ def server(tmp_path, monkeypatch, home):
     monkeypatch.setenv("CICADA_API_AUTH", "on")
     monkeypatch.delenv("CICADA_API_TOKEN", raising=False)
     monkeypatch.setattr(reach, "tailnet_backend", lambda port, **kw: reach.TailnetBackend("missing", None))
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)
     monkeypatch.setattr(home_move, "role", lambda *a, **k: "home")
     config.get_settings.cache_clear()
     from api.services.auth import get_token
