@@ -96,6 +96,44 @@ def test_the_loop_searches_reads_and_answers_with_only_what_it_was_shown(bank):
     assert _digest(bank) == before                                        # read only
 
 
+_BOTH = {"calls": [{"tool": "cicada_recall_detail", "args": {"entity_id": "kestrel-boat"}}],
+         "answer": "Heron", "used_entities": []}
+
+
+def test_a_reply_with_calls_and_an_answer_runs_the_calls_and_drops_the_answer(bank):
+    llm = _script(_BOTH, {"answer": "Kestrel", "used_entities": ["kestrel-boat"]})
+    trace = ask_loop.Trace()
+    out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    assert out["answer"] == "Kestrel" and out["used_entities"] == ["kestrel-boat"]
+    assert [c.tool for c in trace.calls] == ["cicada_recall_detail"]
+    assert '<result n="1" tool="cicada_recall_detail"' in llm.seen[1][1] and "Heron" not in llm.seen[1][1]
+    assert trace.outcome == "answered" and trace.steps == 2 and trace.counts()["dropped"] == 1
+
+
+def test_calls_and_an_answer_on_the_last_step_keep_the_answer(bank):
+    llm = _script(*([_BOTH] * ask_loop.MAX_STEPS))
+    trace = ask_loop.Trace()
+    out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    assert out["answer"] == "Heron" and trace.outcome == "forced"
+    assert trace.steps == ask_loop.MAX_STEPS and len(trace.calls) == trace.dropped == ask_loop.MAX_STEPS - 1
+
+
+def test_a_last_step_spent_on_a_re_ask_keeps_the_answer_too(bank):
+    # The re-ask can spend the last engine call on a step that was not yet told to answer: nothing could read calls.
+    searching = {"calls": [{"tool": "cicada_recall", "args": {"query": "boat"}}]}
+    llm = _script(*([searching] * (ask_loop.MAX_STEPS - 2)), "not json", _BOTH)
+    trace = ask_loop.Trace()
+    out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    assert out["answer"] == "Heron" and trace.steps == ask_loop.MAX_STEPS and trace.dropped == 0
+
+
+def test_a_reply_with_only_an_answer_ends_the_loop(bank):
+    llm = _script({"calls": [], "answer": "Kestrel", "used_entities": []})
+    trace = ask_loop.Trace()
+    out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    assert out["answer"] == "Kestrel" and trace.steps == 1 and not trace.calls and trace.dropped == 0
+
+
 def test_an_answer_citing_only_invented_ids_is_an_honest_gap(bank):
     llm = _script({"calls": [{"tool": "cicada_recall", "args": {"query": "boat"}}]},
                   {"answer": "Heron", "used_entities": ["made-up"], "used_conversations": []})

@@ -7,7 +7,8 @@ against Ask). This module is that loop on the production path.
 **Cicada drives the loop, the engine only answers.** Each step is ONE ordinary call through the engine seam
 (``providers.resolve_llm_fn``, Ask's own stage and role model): the engine reads the question and the tool results so
 far and replies with one JSON object, either the tools it wants next or the answer. Cicada runs the tools here, in
-this process, and calls again. So every engine the person can choose loops the same way (the plan CLIs, a key through
+this process, and calls again. A reply carrying both runs the tools and drops the answer, written before it had read
+them, unless no more calls are allowed. So every engine the person can choose loops the same way (the plan CLIs, a key through
 its SDK or litellm, the ``ant`` sign-in), and every lock a call has keeps holding: a plan call keeps ``--safe-mode``,
 ``--tools ""`` and no ``--mcp-config`` (``agent_engine``'s invariant 1), the identity check, the held-back sensitive
 text, the semaphore, the breaker and the ledger. Nothing is shelled out but the engine's own call.
@@ -177,13 +178,14 @@ class Trace:
     outcome: str = ""            # answered | forced | fallback_unread | fallback_unanswered | failure | single
     seconds: float = 0.0
     unread: int = 0
+    dropped: int = 0             # answers dropped because the same reply asked for tools
 
     def counts(self) -> dict:
         by: dict[str, int] = {}
         for c in self.calls:
             by[c.tool] = by.get(c.tool, 0) + 1
         return {"steps": self.steps, "calls": len(self.calls), "by_tool": by, "outcome": self.outcome,
-                "seconds": round(self.seconds, 2), "unread": self.unread}
+                "seconds": round(self.seconds, 2), "unread": self.unread, "dropped": self.dropped}
 
 
 def _context(memory_path: Path, *, source_words: bool):
@@ -242,6 +244,8 @@ def _run_tool(ctx, memory_path: Path, tool: str, args: dict, *, inner_ask: Calla
 
 
 def _parse(raw: str) -> dict | None:
+    """What one step's reply asks for: ``calls``, ``answer`` or both (the loop decides which holds); ``None`` when it
+    is neither."""
     from api.services import json_parse
 
     try:
@@ -250,8 +254,7 @@ def _parse(raw: str) -> dict | None:
         return None
     if not isinstance(parsed, dict):
         return None
-    if "answer" in parsed:
-        return {"answer": parsed}
+    reply: dict = {"answer": parsed} if "answer" in parsed else {}
     calls = parsed.get("calls")
     if calls is None and isinstance(parsed.get("tool"), str):
         calls = [parsed]
@@ -262,8 +265,8 @@ def _parse(raw: str) -> dict | None:
                 args = c.get("args", c.get("arguments", {}))
                 out.append((c["tool"].strip(), args if isinstance(args, dict) else {}))
         if out:
-            return {"calls": out}
-    return None
+            reply["calls"] = out
+    return reply or None
 
 
 def _clip(text: str, limit: int) -> str:
@@ -361,9 +364,12 @@ def answer(
             trace.seconds = clock() - started
             return out
         if "answer" in parsed:
-            final = parsed["answer"]
-            trace.outcome = "forced" if forced else "answered"
-            break
+            if "calls" not in parsed or forced or trace.steps >= MAX_STEPS:
+                final = parsed["answer"]
+                trace.outcome = "forced" if forced else "answered"
+                break
+            # Written before the calls beside it ran, so it rests on nothing they hold: run them and ask again.
+            trace.dropped += 1
         if forced:
             # Asked to answer and asked for tools again: the single prompt answers instead.
             break
@@ -496,5 +502,5 @@ def ask(memory_path, query: str, top_k: int = 6, *, resolved, source_words: bool
     c = trace.counts()
     # Counts and enums only (never a query, an argument or a result).
     logger.info(f"ask loop: outcome={c['outcome']} steps={c['steps']} calls={c['calls']} unread={c['unread']} "
-                f"seconds={c['seconds']} tools={','.join(f'{k}:{v}' for k, v in sorted(c['by_tool'].items()))}")
+                f"dropped={c['dropped']} seconds={c['seconds']} tools={','.join(f'{k}:{v}' for k, v in sorted(c['by_tool'].items()))}")
     return result
