@@ -1040,6 +1040,16 @@ else, below).
   **not whole** (`saved_lists.whole`): the queue asks the agent to read all of it, recording as it goes in calls of up to 200
   posts, the reply never says to stop at posts already kept (they are where an earlier read stopped), and the pass may take
   500 calls instead of 20 (`WHOLE_PASS_CALLS`). A read that stops early leaves the list not whole and the next one carries on.
+  **A held end (G262, 2026-12-08).** A tab that is not in front can stop loading, so a list of hundreds once "ended" after
+  a few rows. When the end of a whole read leaves more of the list's saves unshown than one read may take off it
+  (`unsaved_lists.cap`: min(25, max(5, 5% of the list))), the end is held: nothing is marked, `whole` and `tiles` go back
+  to what they were before the call (`saved_lists.hold_end`), and the saves are kept as `pending_gone` (ids, the rows the
+  read showed, its pass id) in `saved_lists.json`. A later pass that ends settles it (`unsaved_lists.look`): the saves it
+  shows are dropped, and the ones it still does not show are marked only when that pass was asked for the whole list (the
+  pass's `full`) and showed at least as many rows; a shorter read held again never lowers that bar. An empty page of a
+  list with more saves than that in memory is not its end either. Every list read's instructions end with
+  `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
+  before `reached_end=true`. Tests: `test_unsaved_saves.py`.
   Once whole, a read scrolls at most 4 screens (a folder's page: 5) and stops where the
   reply says `Known ground` — a run of 3 posts in a row (a short call: all of them) already on that list and, for a folder page,
   already filed there. Nothing about the lists is claimed to be complete: a post unsaved or unliked on the site stays kept here.

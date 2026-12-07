@@ -653,7 +653,8 @@ def test_every_x_address_lives_in_the_one_table_and_no_queue_code_names_one():
 
     for key in _X_LISTS:
         assert saved_lists.PLATFORMS[key].site == "x.com", key
-    body = inspect.getsource(saved_lists.queue_lines) + inspect.getsource(saved_lists._timeline_lines)
+    body = "".join(inspect.getsource(f) for f in (saved_lists.queue_lines, saved_lists._queue_lines,
+                                                       saved_lists._timeline_lines))
     assert "x.com" not in body and "/i/" not in body and "History" not in body
 
 

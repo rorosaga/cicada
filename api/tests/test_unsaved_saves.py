@@ -245,6 +245,108 @@ def test_too_many_gone_at_once_is_taken_as_a_bad_read(tmp_path):
     assert unsaved_lists.gone(memory, key="x", origin="x-bookmarks", seen={**seen, "shown_cut": True}, whole=True) == ([], 0)
 
 
+# --- G262: a read that looks short is a held end, not the end of the list ---------------------------------------
+
+
+def _twelve(memory, *, reached_end=False, server=None):
+    _read(server, [{"url": _x(n), "text": f"{WORDS} {n}"} for n in range(1, 13)], **(
+        {"reached_end": True} if reached_end else {}))
+    for n in range(1, 13):
+        _age(memory, _x(n), days=3)
+    saved_lists.note(memory, "x", "read", items=0, now=datetime.now(timezone.utc) - timedelta(days=2))   # that pass is over
+
+
+def test_a_short_read_that_says_it_reached_the_end_is_held_and_a_full_read_clears_it(reading, monkeypatch):  # noqa: F811
+    server, memory = reading
+    reading_settings.update(saved_lists_={"x": True})
+    _twelve(memory, server=server)
+    # The page stopped loading after one row and the reader took that for the end: eleven of twelve look gone.
+    out = _read(server, [{"url": _x(1), "text": f"{WORDS} 1"}], reached_end=True)
+    assert "not taken as the end of the list" in out and "11 saved post(s)" in out, out
+    assert "whole list is in memory" not in out and "setFocusEmulationEnabled" in out
+    assert not any(history_index.unsaved_at(_fm(memory, _episode_of(memory, _x(n)))) for n in range(1, 13))
+    assert not saved_lists.whole(memory, "x")          # the next read is asked for the whole list again
+    held = saved_lists.pending_gone(memory, "x")
+    assert len(held["ids"]) == 11 and held["shown"] == 1
+    # That read goes all the way and shows every post: nothing was off the list, and the check is settled.
+    out = _read(server, [{"url": _x(n), "text": f"{WORDS} {n}"} for n in range(1, 13)], reached_end=True)
+    assert "no longer on this list" not in out and "whole list is in memory" in out, out
+    assert saved_lists.whole(memory, "x") and saved_lists.pending_gone(memory, "x") == {}
+    assert not any(history_index.unsaved_at(_fm(memory, _episode_of(memory, _x(n)))) for n in range(1, 13))
+
+
+def test_a_held_end_is_marked_when_the_next_full_read_agrees(reading, monkeypatch):  # noqa: F811
+    server, memory = reading
+    reading_settings.update(saved_lists_={"x": True})
+    _twelve(memory, server=server)
+    _read(server, [{"url": _x(n), "text": f"{WORDS} {n}"} for n in (1, 2)], reached_end=True)
+    assert len(saved_lists.pending_gone(memory, "x")["ids"]) == 10
+    # Shorter full reads say nothing about them, however many: still held, and the bar stays where it was.
+    for _ in range(2):
+        out = _read(server, [{"url": _x(1), "text": f"{WORDS} 1"}], reached_end=True)
+        assert "not taken as the end of the list" in out, out
+    assert saved_lists.pending_gone(memory, "x")["shown"] == 2
+    assert not any(history_index.unsaved_at(_fm(memory, _episode_of(memory, _x(n)))) for n in range(1, 13))
+    # A full read that went as far agrees: the person really took them off the list.
+    out = _read(server, [{"url": _x(n), "text": f"{WORDS} {n}"} for n in (1, 2)], reached_end=True)
+    assert "10 post(s) saved before are no longer on this list" in out, out
+    gone = [n for n in range(1, 13) if history_index.unsaved_at(_fm(memory, _episode_of(memory, _x(n))))]
+    assert gone == list(range(3, 13)), gone
+    assert saved_lists.whole(memory, "x") and saved_lists.pending_gone(memory, "x") == {}
+
+
+def test_a_list_already_whole_keeps_its_end_and_a_short_later_read_never_confirms(reading, monkeypatch):  # noqa: F811
+    server, memory = reading
+    reading_settings.update(saved_lists_={"x": True})
+    _twelve(memory, server=server, reached_end=True)
+    assert saved_lists.whole(memory, "x")
+    # A later read (asked only for what is new) that claims the end after one row: held, the list stays whole.
+    for _ in range(2):
+        _read(server, [{"url": _x(1), "text": f"{WORDS} 1"}], reached_end=True)
+    assert saved_lists.whole(memory, "x") and len(saved_lists.pending_gone(memory, "x")["ids"]) == 11
+    assert not any(history_index.unsaved_at(_fm(memory, _episode_of(memory, _x(n)))) for n in range(1, 13))
+
+
+def test_an_empty_page_of_a_list_memory_holds_many_saves_for_is_not_its_end(reading, monkeypatch):  # noqa: F811
+    server, memory = reading
+    reading_settings.update(saved_lists_={"x": True})
+    _twelve(memory, server=server)
+    _read(server, [])
+    assert not saved_lists.whole(memory, "x")
+
+
+def test_every_list_read_is_told_to_keep_its_tab_focused(reading, monkeypatch):  # noqa: F811
+    _, memory = reading
+    reading_settings.update(saved_lists_={"x": True})
+    lines = saved_lists.queue_lines(memory, can_record=True)
+    assert lines and lines[-1] == saved_lists.FOCUS_WORDS
+
+
+def test_look_settles_a_pending_check_only_from_a_later_full_read(tmp_path):
+    memory = _bank(tmp_path)
+    started = datetime.now(timezone.utc)
+    old = (started - timedelta(days=5)).isoformat()
+    ids = [f"ep_2026-11-01_{n:03d}" for n in range(1, 13)]
+    for n, eid in enumerate(ids, 1):
+        markdown_parser.write(memory / "episodes" / f"{eid}.md", {
+            "id": eid, "timestamp": old, "received_at": old, "origin": "x-bookmarks", "folder": "Bookmarks",
+            "url": _x(n), "media_entity_id": f"media-{n}", "processed": True, "processed_by": "sleep"}, "# post")
+    assert unsaved_lists.cap(12) == 5 and unsaved_lists.cap(579) == 25 and unsaved_lists.cap(200) == 10
+    seen = {"started": started.isoformat(), "from_top": True, "shown": ids[:1], "full": True, "id": "b"}
+    first = unsaved_lists.look(memory, key="x", origin="x-bookmarks", seen=seen, whole=True)
+    assert first.ids == [] and sorted(first.held) == ids[1:] and not first.settled
+    pending = {"ids": first.held, "at": started.isoformat(), "shown": 1, "pass": "a"}
+    agree = unsaved_lists.look(memory, key="x", origin="x-bookmarks", seen=seen, whole=True, pending=pending)
+    assert sorted(agree.ids) == ids[1:] and agree.held == [] and agree.settled
+    # Not asked for the whole list, the very pass that held it, or a shorter read: nothing is confirmed.
+    for other, check in (({**seen, "full": False}, pending), ({**seen, "id": "a"}, pending),
+                         ({**seen, "id": None}, pending), (seen, {**pending, "shown": 2})):
+        out = unsaved_lists.look(memory, key="x", origin="x-bookmarks", seen=other, whole=True, pending=check)
+        assert out.ids == [] and len(out.held) == 11
+    # The old gone() is unchanged for every other caller.
+    assert unsaved_lists.gone(memory, key="x", origin="x-bookmarks", seen=seen, whole=True) == ([], 11)
+
+
 # --- the other doors ----------------------------------------------------------------------------------------------
 
 

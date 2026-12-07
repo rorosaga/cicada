@@ -43,6 +43,7 @@ import fcntl
 import json
 import os
 import re
+import secrets
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -610,7 +611,7 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
     was counted against the day.
 
     ``reached_end``: this read got to the end of the list (the page stopped growing), so the whole list is in memory
-    from now on (:func:`whole`); kept until the list's entry is gone. For a list with a screens bound
+    from now on (:func:`whole`); kept until the list's entry is gone, unless the end is held (:func:`hold_end`). For a list with a screens bound
     (:attr:`Platform.bounded`) it says the read went as deep as the bound, which is as far as that list is ever read.
 
     ``new`` (a ``read``): how many things this call kept that were not in memory (a new post, a post that gained this
@@ -646,7 +647,10 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
                 items = int(entry.get("items") or 0) + int(items)
             else:
                 entry["pass"] = {"at": moment.isoformat(), "calls": 1, "empty_before": int(entry.get("empty_reads") or 0),
-                                 "started": moment.isoformat(), "from_top": bool(from_top)}
+                                 "started": moment.isoformat(), "from_top": bool(from_top),
+                                 # G262: this pass was asked for the whole list, so what it does not show counts
+                                 "full": not (entry.get("whole") is True and not _tiles_pending(key, entry)),
+                                 "id": secrets.token_hex(6)}
                 _count(data, bank, moment)
                 counted = True
             if shown is not None:
@@ -679,6 +683,39 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
         if not failures:
             data.pop("failed_streak", None)
     return counted
+
+
+def pending_gone(memory_path: Path, key: str) -> dict:
+    """G262: the held end of ``key``'s list (:func:`hold_end`): ``{ids, at, shown, pass}``, or ``{}``."""
+    held = last(memory_path, key).get("pending_gone")
+    return dict(held) if isinstance(held, dict) else {}
+
+
+def hold_end(memory_path: Path, key: str, ids: list[str], *, shown: int, before: dict, pass_id: str | None,
+             now: datetime | None = None) -> None:
+    """G262: a read said it reached the end of ``key``'s list, and memory holds too many saves it did not show for that
+    to be one read's news (``unsaved_lists.cap``): most likely the page stopped loading (a tab in the background), so
+    the end is held. The list's ``whole`` and ``tiles`` go back to what they were before the read (``before``: the
+    entry as it was), and the saves are kept as a pending check, ids only, for the next whole read to settle
+    (``unsaved_lists.look``)."""
+    moment = _now(now)
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        for name in ("whole", "tiles"):
+            if before.get(name) is None:
+                entry.pop(name, None)
+            else:
+                entry[name] = before[name]
+        entry["pending_gone"] = {"ids": [str(i) for i in ids][-PASS_SHOWN_MAX:], "at": moment.isoformat(),
+                                 "shown": int(shown), "pass": pass_id}
+
+
+def clear_pending(memory_path: Path, key: str) -> None:
+    """G262: a later whole read settled the held end."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).get(key)
+        if isinstance(entry, dict):
+            entry.pop("pending_gone", None)
 
 
 def note_folders(memory_path: Path, key: str, names: list[str]) -> None:
@@ -909,10 +946,24 @@ def screens_words(memory_path: Path, key: str) -> str:
             "each call says when you have reached them. Record as you go, newest first.")
 
 
+#: G262 (7 Dec): a list read in a browser tab that is not in front stopped loading after a few rows, so lists of
+#: hundreds "ended" early. What every list read is told, beside its own lines.
+FOCUS_WORDS = ("A tab that is not in front can stop loading more rows, which looks like the end of the list: if you "
+               "drive the browser yourself, keep the list's tab treated as focused while you read it (over Chrome's "
+               "DevTools protocol, `Emulation.setFocusEmulationEnabled`, turned off again when you are done), and "
+               "before you set `reached_end=true` scroll a few more times to see the list has really stopped growing.")
+
+
 def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = None,
                 unattended: bool = False) -> list[str]:
     """The reading queue's lines for the list that is due — empty when none is (or agent reading is off).
-    ``unattended``: the list :func:`due` offers a read nobody watches."""
+    ``unattended``: the list :func:`due` offers a read nobody watches. Every list read also gets :data:`FOCUS_WORDS`."""
+    lines = _queue_lines(memory_path, can_record=can_record, now=now, unattended=unattended)
+    return [*lines, FOCUS_WORDS] if lines else lines
+
+
+def _queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = None,
+                 unattended: bool = False) -> list[str]:
     keys = due(memory_path, now, unattended=unattended)
     if not keys:
         return []
