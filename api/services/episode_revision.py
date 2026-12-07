@@ -12,15 +12,21 @@ of a conversation the record already holds:
   Without that record (a transcript, a writer that does not stage) it is the version committed with ``processed: true,
   processed_by: sleep``. No capture writer commits by default, so the bank's ``HEAD`` holds that version until the next
   Sleep commit; one ``git cat-file --batch`` reads every waiting episode's. With the capture log published (G132 51e),
-  a capture commit can be newer: the episode's own history is walked, at most :data:`HISTORY_MAX` commits back. No git,
-  no such version, or the same text: nothing to diff, a full read as before.
+  capture commits can be newer, and a live session is committed far more often than Sleep reads it (2026-12-07: the
+  read 25 to 140 commits back). An episode read before (Sleep's ``read_at`` stamp, or a ``revised`` record) is looked
+  up directly at any depth (:func:`_read_version`): the commit after the read version changes one of the header lines
+  that make it the read one, so git's ``-G`` over those lines names it, and that commit's parent holds the version. One
+  with neither mark (never read, or read before ``read_at`` existed) is walked :data:`HISTORY_MAX` commits back, as
+  before. No git, no such version, or the same text: nothing to diff, a full read as before; an episode read before
+  whose version git does not hold says so in the log.
 * **The diff is by line, whitespace ignored.** :func:`diff` matches the two bodies' lines on their words, so a
   re-wrapped or re-spaced line is unchanged. ``changed`` is text the new body has that the read one did not;
   ``removed`` is text the read one had that this one does not.
 * **A no-op costs no engine call** (``noop``): only whitespace moved. The spans are re-anchored and the episode retired.
 * **Stage 1 reads only what changed** (``windows``): each changed range with :data:`CONTEXT_LINES` lines after it and
   at least that many lines and :data:`CONTEXT_CHARS` characters before it, merged; past :data:`FULL_READ_SHARE` of the
-  body the whole body is read. A pure removal reads nothing. Of what the
+  body the whole body is read, except a transcript's: a session only grows, so however much it grew since the read,
+  only its new turns are read (2026-12-07). A pure removal reads nothing. Of what the
   model returns, a relationship or value located only in unchanged text, and a name said only there, are the first
   read's (:func:`keep_changed`): never written twice, never a second chance at promotion.
 * **A date said on another line than its evidence is a correction too** (G104 slice 3, review): a relationship's start
@@ -71,6 +77,11 @@ CONTEXT_CHARS = 4000
 FULL_READ_SHARE = 0.6
 #: How far back an episode's own history is walked for the version Sleep read, when HEAD holds a newer capture.
 HISTORY_MAX = 20
+#: The direct lookup reads git's matching commits this many at a time (newest first; the first page almost always holds
+#: the read version).
+LOOKUP_PAGE = 8
+#: Sleep's stamp when it reads an episode; a capture keeps it through the re-queue (`episode_waiting.READ_AT`).
+READ_AT = "read_at"
 #: Told to the model before each window of a revision (the model sees the window, never the frontmatter).
 #: G104 shape 2 (2026-12-06): a corrected day is asked for on the relationship it dates, not only as a value, so the
 #: re-read's claim meets the first read's (`keep_changed`'s ``dated``, `redated`, `revision_pairs`).
@@ -153,7 +164,7 @@ def diff(prior: str, body: str) -> tuple[tuple[Range, ...], tuple[Range, ...], t
     return tuple(changed), tuple(removed), tuple(blocks)
 
 
-def _windows(body: str, changed: tuple[Range, ...]) -> tuple[Range, ...]:
+def _windows(body: str, changed: tuple[Range, ...], whole_past: float | None = FULL_READ_SHARE) -> tuple[Range, ...]:
     if not changed:
         return ()
     starts = _starts(body.splitlines(keepends=True))
@@ -179,9 +190,15 @@ def _windows(body: str, changed: tuple[Range, ...]) -> tuple[Range, ...]:
             merged[-1][1] = max(merged[-1][1], hi)
         else:
             merged.append([lo, hi])
-    if sum(hi - lo for lo, hi in merged) > FULL_READ_SHARE * max(1, len(body)):
+    if whole_past is not None and sum(hi - lo for lo, hi in merged) > whole_past * max(1, len(body)):
         return ((0, len(body)),)
     return tuple((lo, hi) for lo, hi in merged)
+
+
+def _whole_past(episode: dict) -> float | None:
+    """The changed share past which the whole body is read: a rewrite reads best whole. A transcript is never
+    rewritten, only grown (and its cap slides old turns out), so it reads its new turns however many there are."""
+    return None if str(episode.get("capture_kind") or "") == "transcript" else FULL_READ_SHARE
 
 
 def build(episode: dict, prior: str) -> Revision | None:
@@ -202,7 +219,7 @@ def build(episode: dict, prior: str) -> Revision | None:
     only_removal = removal and sensitive_flags.same_after_removal(prior, body, episode)
     return Revision(
         episode_id=str(episode["id"]), prior=prior, body=body, noop=noop, changed=changed, removed=removed,
-        windows=() if noop or only_removal else _windows(body, changed), blocks=blocks,
+        windows=() if noop or only_removal else _windows(body, changed, whole_past=_whole_past(episode)), blocks=blocks,
         closes=removal or str(episode.get("capture_kind") or "") != "transcript",
         override=authorship.of_episode(episode), gaps=tuple(episode.get("gaps") or ()),
         book=book_marks.is_book_record(episode))
@@ -336,6 +353,50 @@ def _from_history(memory_path: Path, rel: str, wanted: str | None) -> str | None
     return None
 
 
+def _ere(text: str) -> str:
+    """``text`` as a POSIX extended regex that matches it literally."""
+    return re.sub(r"([.\\[\](){}*+?|^$])", r"\\\1", text)
+
+
+def header_line(key: str, value: str) -> str:
+    """A frontmatter line ``key: value``, the value bare or quoted as YAML may write it."""
+    return f"{key}: *['\"]?{_ere(value)}['\"]? *"
+
+
+def versions_around(memory_path: Path, rel: str, lines: list[str]):
+    """``(header, body)`` of ``rel`` (``None`` for none) at each commit whose diff adds or removes a frontmatter line
+    matching one of ``lines`` (regexes, :func:`header_line`), newest first: that commit's version, then its
+    parent's. However far back: git names the commits (``-G``), a page at a time, and only their versions are read.
+
+    Why it finds the newest version holding ALL ``lines``: the commit after it must drop one of them (or the next
+    version holds them too), so that commit matches and its parent is the version."""
+    pattern = "^(" + "|".join(lines) + ")$"
+    skip = 0
+    while True:
+        proc = subprocess.run(["git", "log", f"-n{LOOKUP_PAGE}", f"--skip={skip}", "--format=%H", f"-G{pattern}",
+                               "--end-of-options", "HEAD", "--", rel],
+                              cwd=str(memory_path), capture_output=True, text=True, timeout=60)
+        if proc.returncode != 0:
+            return
+        commits = proc.stdout.split()
+        specs = [spec for c in commits for spec in (f"{c}:{rel}", f"{c}^:{rel}")]
+        for blob in _blobs(memory_path, specs):
+            yield _split(blob)
+        if len(commits) < LOOKUP_PAGE:
+            return
+        skip += LOOKUP_PAGE
+
+
+def _read_version(memory_path: Path, rel: str, wanted: str | None) -> str | None:
+    """The body of the newest committed version :func:`_is_prior` names, at any depth (:func:`versions_around`)."""
+    lines = [header_line("processed", "true"),
+             header_line("content_hash", wanted) if wanted else header_line("processed_by", "sleep")]
+    for got in versions_around(memory_path, rel, lines):
+        if got is not None and _is_prior(got[0], wanted):
+            return got[1]
+    return None
+
+
 def prior_bodies(memory_path: Path, episodes: list[dict]) -> dict[str, str]:
     """``{episode id: the body Sleep last read}`` for each waiting episode git holds a read version of."""
     memory_path = Path(memory_path)
@@ -343,6 +404,7 @@ def prior_bodies(memory_path: Path, episodes: list[dict]) -> dict[str, str]:
         return {}
     rels = [f"episodes/{Path(str(ep.get('filepath') or '')).name or str(ep['id']) + '.md'}" for ep in episodes]
     out: dict[str, str] = {}
+    missed = 0
     try:
         heads = _blobs(memory_path, [f"HEAD:{r}" for r in rels])
         for ep, rel, blob in zip(episodes, rels, heads):
@@ -353,13 +415,22 @@ def prior_bodies(memory_path: Path, episodes: list[dict]) -> dict[str, str]:
             wanted = consolidated_hash({REVISED_KEY: ep.get(REVISED_KEY)})
             if _is_prior(fm, wanted):
                 out[str(ep["id"])] = body
-            elif fm.get("processed") is False or wanted:
-                older = _from_history(memory_path, rel, wanted)   # a capture commit is newer (G132 51e)
+            elif wanted or fm.get(READ_AT) or ep.get(READ_AT):   # read before: found however far back
+                older = _read_version(memory_path, rel, wanted)
+                if older is not None:
+                    out[str(ep["id"])] = older
+                else:
+                    missed += 1
+            elif fm.get("processed") is False:
+                older = _from_history(memory_path, rel, wanted)   # no read mark: never read, or before read_at
                 if older is not None:
                     out[str(ep["id"])] = older
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         logger.warning(f"Revisions: the versions Sleep read could not be loaded ({type(exc).__name__}); read whole")
         return {}
+    if missed:
+        logger.info(f"Revisions: {missed} conversation(s) marked read before have no version Sleep read in git; "
+                    "read whole")
     return out
 
 

@@ -303,6 +303,113 @@ def test_a_version_sleep_never_read_is_not_a_prior(tmp_path):
     assert er.prior_bodies(memory, [ep]) == {}
 
 
+def _live_session(memory, captures: int, **read):
+    """A transcript Sleep read once (``read_at``), then ``captures`` capture commits of new turns after it."""
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    body = "\n".join(f"user: we use tokio, note {n}." for n in range(300))
+    _episode(memory, body, processed=True, processed_by="sleep", capture_kind="transcript", content_hash="h0",
+             read_at="2026-12-04T04:00:00+00:00", **read)
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep cycle")
+    read_body = body
+    for n in range(1, captures + 1):
+        body += f"\nuser: turn {n}."
+        ep = _episode(memory, body, processed=False, capture_kind="transcript", content_hash=f"h{n}",
+                      read_at="2026-12-04T04:00:00+00:00", **read)
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    return read_body, ep
+
+
+def test_a_long_live_session_is_read_from_where_sleep_left_it_however_many_commits_ago(tmp_path):
+    """2026-12-07: a live session is committed far more often than Sleep reads it; with the read 30 to 140 commits
+    back, a 20-commit walk missed it and Sleep read the whole conversation again. The lookup is direct now."""
+    memory = tmp_path / "memory"
+    read_body, ep = _live_session(memory, 100)
+    assert er.prior_bodies(memory, [ep]) == {EP: read_body}
+    (rev,) = er.attach(memory, [ep]).values()
+    window = "".join(rev.body[s:e] for s, e in rev.windows)
+    assert "turn 100." in window and len(window) < len(rev.body)   # only what is new, with its context
+
+
+def test_a_session_that_more_than_doubled_reads_only_its_new_turns(tmp_path):
+    """A note rewritten past FULL_READ_SHARE reads whole; a transcript that grew as much reads its new turns."""
+    read = "\n".join(f"user: we use tokio, note {n}." for n in range(400))
+    grown = read + "".join(f"\nuser: turn {n}." for n in range(1500))
+    rev = _rev(read, grown, capture_kind="transcript")
+    assert rev.windows and rev.windows[0][0] > 0 and rev.windows[-1][1] == len(grown)
+    assert _rev(read, grown).windows == ((0, len(grown)),)
+
+
+def test_an_agents_later_mark_does_not_hide_the_version_sleep_read(tmp_path):
+    memory = tmp_path / "memory"
+    read_body, ep = _live_session(memory, 30)
+    _episode(memory, ep["content"], processed=True, processed_by="claude-code", capture_kind="transcript",
+             read_at="2026-12-04T04:00:00+00:00")
+    _git(memory, "commit", "-qam", "Agent marked it read")
+    for n in range(31, 61):
+        body = ep["content"] + f"\nuser: more {n}."
+        ep = _episode(memory, body, processed=False, capture_kind="transcript", read_at="2026-12-04T04:00:00+00:00")
+        _git(memory, "commit", "-qam", "Capture")
+    assert er.prior_bodies(memory, [ep]) == {EP: read_body}
+
+
+def test_the_stagers_record_finds_its_version_past_many_commits(tmp_path):
+    """The ``revised`` record's version, consolidated by an agent and kept processed through a parser's edit, found
+    40 commits back."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    _episode(memory, "user: first.", processed=True, processed_by="claude-code", content_hash="h1")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "agent marked it read")
+    revised = {"count": 1, "consolidated_hash": "h1"}
+    for n in range(2, 42):
+        ep = {**_episode(memory, f"user: version {n}.", processed=n < 4, processed_by="parser",
+                         content_hash=f"h{n}", revised=revised), "revised": revised}
+        _git(memory, "commit", "-qam", "edit")
+    assert er.prior_bodies(memory, [ep]) == {EP: "user: first."}
+
+
+def test_a_read_version_git_no_longer_holds_is_a_whole_read_and_logged(tmp_path):
+    from loguru import logger
+
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    for n in range(25):
+        ep = _episode(memory, f"user: turn {n}.", processed=False, read_at="2026-12-04T04:00:00+00:00")
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    said: list[str] = []
+    sink = logger.add(lambda m: said.append(str(m)), level="INFO")
+    try:
+        assert er.prior_bodies(memory, [ep]) == {}
+    finally:
+        logger.remove(sink)
+    assert any("1 conversation(s) marked read before have no version Sleep read" in m for m in said)
+
+
+def test_an_unmarked_session_never_read_is_still_new(tmp_path):
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    for n in range(30):
+        ep = _episode(memory, f"user: turn {n}.", processed=False, capture_kind="transcript")
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    assert er.prior_bodies(memory, [ep]) == {} and er.attach(memory, [ep]) == {}
+
+
+def test_header_line_matches_a_value_literally_bare_or_quoted():
+    import re as _re
+
+    rx = _re.compile("^(" + er.header_line("content_hash", "a.b*c") + ")$")
+    assert rx.match("content_hash: a.b*c") and rx.match("content_hash: 'a.b*c'")
+    assert not rx.match("content_hash: aXbbbc") and not rx.match("content_hash: a.b*cd")
+
+
 # --------------------------------------------------------------------------- a date said on another line (G104 slice 3)
 
 

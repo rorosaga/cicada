@@ -664,3 +664,21 @@ def test_the_sleep_run_detail_carries_who_edited(bank):
                                                              editors={"ep_2026-11-23_001": "claude-code"})}
     got = sleep_run_detail._corrections(bank, summary)
     assert got.by == {"ep_2026-11-23_001": "claude-code"} and got.model_dump(by_alias=True)["by"]
+
+
+def test_the_body_an_edit_replaced_is_found_however_many_commits_ago(bank):
+    """2026-12-07: the version before ``sha`` came in is found past any number of later commits (it was 20)."""
+    from api.services import markdown_parser
+
+    path = bank / "episodes" / "ep_2026-12-01_001.md"
+    markdown_parser.write(path, {"id": "ep_2026-12-01_001", "content_sha": "aaa"}, "user: before.")
+    _commit(bank, "stage a")
+    for n in range(30):
+        markdown_parser.write(path, {"id": "ep_2026-12-01_001", "content_sha": "bbb", "n": n}, "user: after.")
+        _commit(bank, "frontmatter")
+    assert source_edits._prior_body(bank, path, "bbb") == ("user: before.", True)
+    assert source_edits._prior_body(bank, path, "ccc") == ("user: after.", True)       # HEAD is another file's
+    fresh = bank / "episodes" / "ep_2026-12-01_002.md"
+    markdown_parser.write(fresh, {"id": "ep_2026-12-01_002", "content_sha": "bbb"}, "user: new.")
+    _commit(bank, "stage new")
+    assert source_edits._prior_body(bank, fresh, "bbb") == (None, True)

@@ -2569,13 +2569,23 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   on an episode that was never edited. With no record (a transcript, a writer that does not stage) the prior is the
   version committed `processed: true, processed_by: sleep`. Each loaded batch's waiting episodes are read at the bank's
   `HEAD` in one `git cat-file --batch` (no capture writer commits by default, so `HEAD` holds it until Sleep's next
-  commit); with the capture log published (G132 51e) the file's own history is walked, at most 20 commits. A parser's
-  version (`processed_by: parser`) is never a prior. No git, or no such version: read whole, as before. Reads only.
+  commit). With the capture log published (G132 51e) capture commits are newer, and a live session is committed far
+  more often than Sleep reads it (2026-12-07: the read 25 to 140 commits back, missed by a 20-commit walk and read
+  whole again, unlogged). An episode marked read before (Sleep's `read_at`, kept through every re-queue, or a `revised`
+  record) is looked up at any depth (`_read_version` / `versions_around`): the commit after the read version drops one
+  of the header lines that make it the read one (`processed: true` with `processed_by: sleep`, or with the record's
+  `content_hash`), so `git log -G` over those lines names that commit, a page of 8 at a time, and its parent holds
+  the version. One with neither mark (never read, or read before `read_at` existed) is walked 20 commits back, as
+  before. A parser's version (`processed_by: parser`) is never a prior. No git, or no such version: read whole, as
+  before; a marked episode whose version git does not hold is counted in an INFO line. Reads only.
+  `source_edits._prior_body` finds the body an agent's edit replaced the same way (the commit that brought its
+  `content_sha` in).
 - **The diff is by line, on the words** (`difflib`, whitespace ignored): `changed` ranges in the new body, `removed`
   ranges in the read one. Only whitespace moved is a **no-op**: no engine call, the spans re-anchored, the episode
   retired. A pure removal also reads nothing.
 - **Stage 1 reads what changed** (`windows`): each changed range with 2 unchanged lines after it and at least 2 lines and 4,000 characters before it, merged; past 60%
-  of the body the whole body. Each window carries `REVISION_NOTE` ("this conversation was edited after it was read…").
+  of the body the whole body, except a transcript's (`capture_kind: transcript`): a session only grows, so it reads
+  its new turns however much it grew (2026-12-07). Each window carries `REVISION_NOTE` ("this conversation was edited after it was read…").
   Evidence is still located against the whole stored body. Of the answer, a relationship or value located only in
   unchanged text, and a name said only there, are the first read's and dropped (`keep_changed`): a re-read is never a
   second chance at promotion. One with no locatable span is kept — provenance never blocks memory.
