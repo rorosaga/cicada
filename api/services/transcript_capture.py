@@ -223,7 +223,9 @@ TAIL_TURNS = 8
 #: index reads them from an episode's head.
 META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns",
              # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
-             "prompt_sources", "prompt_marks", "sent_marks")
+             "prompt_sources", "prompt_marks", "sent_marks",
+             # G118 slice 3: each Cicada tool call and the offset of the person turn that began it — ids, enums, offsets.
+             "agent_calls")
 
 
 def capture_meta(conv: Conversation, body: str) -> dict:
@@ -269,7 +271,23 @@ def capture_meta(conv: Conversation, body: str) -> dict:
         meta["prompt_marks"] = list(conv.prompt_marks)
     if conv.sent_marks:
         meta["sent_marks"] = list(conv.sent_marks)
+    if calls := _calls_meta(conv, offsets):
+        meta["agent_calls"] = calls
     return meta
+
+
+def _calls_meta(conv: Conversation, offsets: list[int]) -> list[dict]:
+    """G118 slice 3 (trigger traces): ``[{call, tool, by, at?}]``, oldest first — a Cicada tool call's harness id, the
+    tool, who began the turn it was made in (``transcript_extract.Call.by``) and, when that turn is a person's turn the
+    body keeps, where its line starts. A turn the session cap dropped has no ``at``; the words are never copied."""
+    where = {id(t): offsets[i] for i, t in enumerate(conv.turns)}
+    out = []
+    for c in conv.calls or []:
+        entry = {"call": c.call, "tool": c.tool, "by": c.by}
+        if c.turn is not None and id(c.turn) in where:
+            entry["at"] = where[id(c.turn)]
+        out.append(entry)
+    return out
 
 
 def _apply_meta(fm: dict, meta: dict, continues: str | None, workspace: dict | None = None) -> bool:

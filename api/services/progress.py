@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from loguru import logger
 
 from api.services import claim_expiry, inbox_generator, markdown_parser, owner_identity, telemetry
+from api.services import write_trace
 from api.services import evidence as evidence_mod
 from api.services import page_lock
 # Aliased: `record_happening` takes a `when` argument (the MCP schema's name), so
@@ -497,7 +498,7 @@ def record_happening(memory_path: Path, *, subject: str, text: str, status: str,
             source_episodes=episodes, origin=origin, authored_by=(authored_by or "").strip() or None,
             session_id=(session_id or "").strip() or None, evidence=spans, status=status,
             participants=_participants(memory_path, participants, text), date_basis=basis,
-            recorded_ts=(recorded_ts or "").strip() or None)
+            recorded_ts=(recorded_ts or "").strip() or None, call=write_trace.call_for(recorded_ts))
         if settles:
             setattr(claim, "_settles", settles)
         claims, _, audit, inbox_paths = _reconcile_write(memory_path, page, entity_id, parsed, existing, claim, today)
@@ -559,7 +560,7 @@ def set_milestone(memory_path: Path, *, subject: str, name: str, target: str | N
             authored_by=(authored_by or "").strip() or None, session_id=(session_id or "").strip() or None,
             evidence=spans, status=status, target=tgt,
             date_basis=date_basis or ("stated" if tgt else "written"),
-            recorded_ts=(recorded_ts or "").strip() or None)
+            recorded_ts=(recorded_ts or "").strip() or None, call=write_trace.call_for(recorded_ts))
         claims, _, audit, inbox_paths = _reconcile_write(memory_path, page, entity_id, parsed, existing, claim, today)
         bumped = _bump(memory_path, [entity_id], valid_from)
         return {"action": _outcome(claim, claims, audit), "entity_id": entity_id,
@@ -609,7 +610,8 @@ def advance(memory_path: Path, *, subject: str, slug: str, status: str | None = 
                 source_episodes=list(dict.fromkeys(e.episode for e in spans if e.episode)), origin=origin,
                 authored_by=(authored_by or "").strip() or None,
                 session_id=(session_id or "").strip() or None, evidence=spans, status=new_status,
-                target=new_target, date_basis=date_basis, recorded_ts=(recorded_ts or "").strip() or None)
+                target=new_target, date_basis=date_basis, recorded_ts=(recorded_ts or "").strip() or None,
+                call=write_trace.call_for(recorded_ts))
 
         head = _open_head(existing, slug)
         if head is not None:

@@ -156,6 +156,22 @@ class EntityDiff(CamelModel):
     lines_truncated: bool = False
 
 
+class TraceModel(CamelModel):
+    """G118 slice 3 — which turn made an agent write (`write_trace`). ``status``: ``asked`` (the person began the turn;
+    ``episode``/``start``/``end`` span their words when the capture keeps them), ``agent`` (a script or another agent
+    began it), ``unasked`` (nothing asked: a background task's notice), ``pending`` (the session's capture has not
+    landed the call yet). ``call`` is the harness's id for the tool call; ``tool`` the Cicada tool; ``by`` who began
+    the turn (``typed|command|headless|peer|none``). Ids, enums and offsets; never words."""
+
+    status: str
+    call: str
+    tool: Optional[str] = None
+    by: Optional[str] = None
+    episode: Optional[str] = None
+    start: Optional[int] = None
+    end: Optional[int] = None
+
+
 class EntityHistoryEntry(CamelModel):
     date: str
     change_type: str
@@ -203,6 +219,8 @@ class EntityHistoryEntry(CamelModel):
     at: str = ""
     bucket: str = ""
     summary: Optional["HistorySummary"] = None
+    # G118 slice 3 — additive: the turn that asked for an agent's write, from its commit's `Cicada-Call:` (null without).
+    trace: Optional[TraceModel] = None
 
 
 class HistorySummaryLine(CamelModel):
@@ -1405,6 +1423,9 @@ class ClaimModel(CamelModel):
     decay_class: Optional[str] = None
     class_by: Optional[str] = None
     faded: bool = False
+    # G118 slice 3 — additive: the turn that made an agent write this claim (`write_trace`); null when the write named
+    # no tool call (Sleep's, the person's, or an agent's from before the trace existed).
+    trace: Optional[TraceModel] = None
 
 
 class FactKeepRequest(CamelModel):

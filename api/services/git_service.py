@@ -59,6 +59,7 @@ UNKNOWN_AUTHOR = "unknown"
 # by the same contract as the author trailer: it carries no entity id, so
 # ``_infer_change_type`` / ``_build_description`` never see it.
 SESSION_TRAILER = "Cicada-Session"
+CALL_TRAILER = "Cicada-Call"
 _SESSION_RE = re.compile(rf"^{SESSION_TRAILER}:\s*(.+?)\s*$")
 
 # Engine trailer (G74(a) Task 6). Records WHICH ENGINE drove a Sleep commit —
@@ -166,6 +167,7 @@ def build_commit_message(
     sessions: list[str] | None = None,
     engine: str | None = None,
     via: str | None = None,
+    call: str | None = None,
 ) -> str:
     """Assemble a structured commit message with optional trailers.
 
@@ -211,6 +213,10 @@ def build_commit_message(
             continue
         seen_sessions.add(sid)
         trailers.append(f"{SESSION_TRAILER}: {sid}")
+
+    # G118 slice 3: the agent tool call that made this write (`write_trace`), after its session; absent otherwise.
+    if (call or "").strip():
+        trailers.append(f"{CALL_TRAILER}: {call.strip()}")
 
     if trailers:
         parts.append("\n".join(trailers))
@@ -1503,6 +1509,7 @@ async def entity_history(
         records += await _older_survivors(memory_path, entity_file, entity_path, records)
 
     entries: list[EntityHistoryEntry] = []
+    join = None     # G118 slice 3: one trace join per request, built on the first commit that names a call
     for record in records:
         parts = record.split("\x1f", 3)
         if len(parts) < 4:
@@ -1529,6 +1536,15 @@ async def entity_history(
         sessions = _parse_entity_sessions(body, entity_id)
 
         author_kind, author_provider = author_identity(author)
+        # G118 slice 3: an agent write's commit names its tool call (`Cicada-Call:`) beside its one session; the join
+        # turns the pair into the person's turn that asked for it (`write_trace`). No trailer, no trace.
+        trace = None
+        if call := _parse_call(body):
+            if join is None:
+                from api.services import turn_authorship
+
+                join = turn_authorship.TurnAuthorship(memory_path)
+            trace = join.trace(_parse_sessions(body), call)
         entries.append(EntityHistoryEntry(
             date=date,
             change_type=change_type,
@@ -1541,9 +1557,21 @@ async def entity_history(
             sessions=sessions,
             trigger=(trigger := _parse_entity_trigger(body, entity_id)),
             via=history_via(trigger),
+            trace=trace,
         ))
 
     return entries, truncated
+
+
+_CALL_RE = re.compile(rf"^{CALL_TRAILER}:\s*([A-Za-z0-9_-]{{8,80}})\s*$")
+
+
+def _parse_call(body: str) -> str | None:
+    """G118 slice 3: the ``Cicada-Call:`` trailer of an agent write's commit, else None."""
+    for line in body.splitlines():
+        if m := _CALL_RE.match(line.strip()):
+            return m.group(1)
+    return None
 
 
 #: Owner page, 2026-10-14: ``git blame`` over a page rewritten by hundreds of Sleep commits diffs every multi-MB

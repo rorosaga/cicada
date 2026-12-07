@@ -339,8 +339,13 @@ def build_app(store: remote_store.ConnectorStore | None = None, *, runtime: Remo
             from api.services import relay_capture
 
             offset = relay_capture.offset_from_meta(_meta(params))
+        from api.services import write_trace
+
+        # G118 slice 3: the harness's own id for this call, when the app sent one in `_meta` (`write_trace`).
+        call_id = write_trace.call_id_from_meta(_meta(params))
         text, status = await anyio.to_thread.run_sync(
-            partial(runtime.call, _caller(ctx), params.name, dict(params.arguments or {}), utc_offset_minutes=offset),
+            partial(runtime.call, _caller(ctx), params.name, dict(params.arguments or {}), utc_offset_minutes=offset,
+                    call_id=call_id),
             limiter=limiter)
         # G199: a refusal answers isError with its code, as the stdio door does (`tool_contract`).
         code = getattr(text, "code", None)

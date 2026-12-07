@@ -153,6 +153,7 @@
             "supersedes": null,
             "target": null,
             "text": "fed-page fact 2",
+            "trace": null,
             "validFrom": "2026-09-01",
             "validTo": null
           },
@@ -214,6 +215,7 @@
             "supersedes": null,
             "target": null,
             "text": "fed-page fact 1",
+            "trace": null,
             "validFrom": "2026-09-01",
             "validTo": "2026-09-30"
           },
@@ -392,6 +394,7 @@
             "supersedes": null,
             "target": null,
             "text": "step-page fact 1",
+            "trace": null,
             "validFrom": "2026-09-01",
             "validTo": null
           },

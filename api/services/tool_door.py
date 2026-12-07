@@ -39,6 +39,7 @@ from urllib.parse import quote
 from loguru import logger
 
 from api.services import agent_commits, bank_binding, cli_map, mcp_tools, tool_contract, write_admission
+from api.services import write_trace
 
 SURFACES = ("mcp", "cli")
 MAX_SKIPPED = 500
@@ -63,6 +64,8 @@ class Caller:
     project_dir: str | None = None
     client_name: str | None = None
     client_version: str | None = None
+    #: G118 slice 3: the harness's id for this tool call, forwarded by the client's stdio server (`write_trace`).
+    call: str | None = None
 
 
 @dataclass
@@ -257,7 +260,7 @@ def context(*, memory_path: Path, bank_name: str | None, caller: Caller, state: 
         read_surface="cli" if surface == "cli" else "mcp",
         available=cli_map.exposed_tools() if surface == "cli" else None,
         local_files=False, sleep_probe=write_admission.holding, sleep_holding=write_admission.holding,
-        device_id=device_id, commits_saves=commits_saves)
+        device_id=device_id, commits_saves=commits_saves, call_id=write_trace.clean_call(caller.call))
 
 
 @dataclass
@@ -286,7 +289,7 @@ def run(tool: str, arguments: dict, *, ctx: mcp_tools.ToolContext, state: Sessio
             raise DoorError(f"{tool} is not in the command line yet; use the MCP tool.", 403)
     memory_path = ctx.memory_path()
     try:
-        with _WRITE_LOCK if row.mutates else _nolock(), \
+        with _WRITE_LOCK if row.mutates else _nolock(), write_trace.calling(ctx.call_id), \
                 agent_commits.setting_apart(memory_path) if row.mutates else _nolock():
             reply = _run(tool, dict(arguments or {}), ctx=ctx, state=state, surface=surface, options=options,
                          root=root, memory_path=memory_path, bank_name=bank_name)

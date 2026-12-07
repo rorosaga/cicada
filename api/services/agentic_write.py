@@ -37,6 +37,7 @@ from loguru import logger
 from thefuzz import fuzz
 
 from api.services import decay_policy, entity_body, episode_ids, git_service, markdown_parser, phone_numbers, telemetry
+from api.services import write_trace
 # Aliased on purpose: `write_claim` takes a keyword argument named `evidence`
 # (the MCP schema, the tests and the docs all use that name), and a bare
 # `from api.services import evidence` would be shadowed inside the function.
@@ -546,6 +547,7 @@ def write_claim(
             authored_by=(authored_by or "").strip() or None,
             expected_end=end,
             recorded_ts=(recorded_ts or "").strip() or None,
+            call=write_trace.call_for(recorded_ts),
         )
 
         parsed = markdown_parser.parse(page)
@@ -750,6 +752,7 @@ def _withdrawal_record(target: Claim, claims: list[Claim], *, reason: str, autho
         session_id=(session_id or "").strip() or None,
         evidence=spans,
         recorded_ts=(recorded_ts or "").strip() or None,
+        call=write_trace.call_for(recorded_ts),
     )
 
 

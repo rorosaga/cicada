@@ -97,6 +97,8 @@ def claim_to_model(claim: Claim, *, turns: turn_authorship.TurnAuthorship | None
         decay_class=claim.decay_class,
         class_by=claim.class_by,
         faded=claims_mod.is_faded(claim),
+        # G118 slice 3 — additive.
+        trace=turns.trace(claim.all_session_ids(), claim.call) if turns is not None and claim.call else None,
     )
 
 
