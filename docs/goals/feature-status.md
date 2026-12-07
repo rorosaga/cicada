@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G149](memory-evolution.md#g149) | The recall process reads an unread conversation and a named page once until they change, and the note aims 15 ms before the route's wait ends; scratch clone, long messages: 8-9 of 40 timeouts → 0 of 40, p50 270 → 154 ms | merged | #1240 | 2026-12-07 |
 | [G149](memory-evolution.md#g149) | A long message's note stops each optional part at its own time (unread leg, further pages, the question pointer), and a capture never costs the next note a rescan; scratch clone, no vector in time: over 300 ms 16 of 24 → 4 of 32 | merged | #1239 | 2026-12-07 |
 | [G149](memory-evolution.md#g149) | The recall process asks a prompt's vectors once, at the answer's start, and waits only while 120 ms remain; a light note every 20 s keeps it resident (idle it was paged out to 19 MB on a Mac deep in swap); scratch clone: 3-10% timeouts against 62-70% through the backend's route | merged | #1236 | 2026-12-07 |
 | [G149](memory-evolution.md#g149) | R-H8: Claude Code, which keeps 4,096 characters of a server's instructions, gets the contract in a short form (every rule, the tools by name, details in each tool's description); the owner's primer there goes from 6,907 to 3,974 characters, nothing cut; `cicada_handshake`, the SessionStart note, the skill and other clients keep the full text | merged | #1234 | 2026-12-06 |
