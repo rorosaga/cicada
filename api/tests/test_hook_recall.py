@@ -166,6 +166,27 @@ def test_the_next_note_carries_the_question_as_a_person_would_ask_it(bank):
     assert again.tokens <= hook_recall.MAX_TOKENS
 
 
+
+def test_near_the_deadline_the_note_goes_out_without_its_question(bank):
+    """The question's pointer is looked for only with :data:`hook_recall.QUESTION_RESERVE_S` left: by meaning it scores
+    every inbox item, and the pages' note is what the budget is for."""
+    prompt = "Is the Alpha Project beta still shipping in October?"
+    late = hook_recall.prompt_context(bank, prompt, deadline=hook_recall.QUESTION_RESERVE_S - 0.01, clock=lambda: 0.0)
+    assert "alpha-project" in late.injected and late.inbox_id is None and "inbox-001" not in late.text
+    on_time = hook_recall.prompt_context(bank, prompt, deadline=10.0, clock=lambda: 0.0)
+    assert on_time.inbox_id == "inbox-001"
+
+
+def test_the_unread_leg_gives_up_at_its_time(monkeypatch, tmp_path):
+    """Past ``until`` the leg answers nothing at once, before a word query or a parse: a long message asked one query
+    per word and a parse per conversation, ~330 ms on the owner-sized bank."""
+    from api.services import ask_sources, search_index
+
+    asked: list = []
+    monkeypatch.setattr(search_index, "ensure_fresh", lambda *a, **k: asked.append("fresh") or "ready")
+    assert ask_sources.rare_word_turns(tmp_path, "alpha beta gamma delta", 3, until=1.0, clock=lambda: 5.0) == []
+    assert asked == []
+
 def test_a_deferred_question_is_never_pointed_at(bank):
     result = hook_recall.prompt_context(bank, "can you ask bob about it")
     assert result.injected == ("bob-example",) and "inbox-002" not in result.text and result.inbox_id is None

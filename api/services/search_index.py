@@ -1044,6 +1044,9 @@ def warm_reads(memory_path: Path) -> None:
                 row_count(reader.conn, table, fresh=True)
             reader.unread_episodes()
             saved_lookup._saved_no_page(reader.conn)
+            from api.services import hook_recall
+
+            hook_recall.common_name_words(reader, memory_path, fresh=True)
         # Ruling 86 (d): the open questions' vectors, so a prompt can be read by meaning soon after launch.
         from api.services import question_meaning
 
@@ -1084,6 +1087,31 @@ def deferring_catch_up():
         yield held
     finally:
         _DEFERRED.reset(token)
+
+
+def request_catch_up(memory_path: Path) -> None:
+    """A read served something older than the index inside a prompt's note (`serving_as_is`): renew it in the
+    background, after the answer when the caller defers (:func:`deferring_catch_up`), else at once. Never raises."""
+    memory_path = _known_spelling(Path(memory_path))
+    deferred = _DEFERRED.get()
+    if deferred is not None:
+        deferred.append(memory_path)
+        return
+    catch_up([memory_path])
+
+
+def _known_spelling(memory_path: Path) -> Path:
+    """The bank as this process already keys its state (a reader knows only the resolved file), so a renewal never
+    starts a second state, and a second walk, for the same bank."""
+    try:
+        target = memory_path.resolve()
+        with _STATES_LOCK:
+            for key in _STATES:
+                if Path(key).resolve() == target:
+                    return Path(key)
+    except OSError:
+        pass
+    return memory_path
 
 
 def catch_up(paths) -> None:
@@ -1558,6 +1586,11 @@ class Reader:
         path = self.path
         hit = _UNREAD.get(path)
         if generation is not None and hit is not None and hit[0] == generation:
+            return dict(hit[1])
+        if hit is not None and _AS_IS.get():
+            # Inside a prompt's note: the last answer, whatever its generation (each capture writes the index, and the
+            # scan inline cost the note its budget on the live bank); renewed once the answer is out (`warm_reads`).
+            request_catch_up(Path(path).parent)
             return dict(hit[1])
         rows = self.conn.execute("SELECT id, ref FROM docs WHERE kind = 'episode' AND instr(meta, '\"unread\"') > 0")
         found = {int(i): str(r) for i, r in rows}

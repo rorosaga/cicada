@@ -227,13 +227,17 @@ _COMMON: dict[str, tuple[float, frozenset[str]]] = {}
 _COMMON_LOCK = threading.Lock()
 
 
-def common_name_words(reader: "search_index.Reader", memory_path: Path) -> frozenset[str]:
+def common_name_words(reader: "search_index.Reader", memory_path: Path, *, fresh: bool = False) -> frozenset[str]:
     """The words at least :data:`COMMON_NAME_PAGES` page names share (folded), from the index's entity rows, cached
-    per bank for :data:`COMMON_TTL_S`. Derived from the bank, never a list of nouns."""
+    per bank for :data:`COMMON_TTL_S`. Derived from the bank, never a list of nouns. Inside a prompt's note an older
+    answer is served and renewed after it (`search_index.warm_reads`); ``fresh`` counts now."""
     key, now = str(memory_path), time.monotonic()
     with _COMMON_LOCK:
         hit = _COMMON.get(key)
-    if hit and now - hit[0] < COMMON_TTL_S:
+    if hit and not fresh and now - hit[0] < COMMON_TTL_S:
+        return hit[1]
+    if hit and not fresh and search_index._AS_IS.get():
+        search_index.request_catch_up(Path(memory_path))
         return hit[1]
     import json
 
@@ -823,11 +827,19 @@ def shown_line(note: Injection) -> str | None:
 UNREAD_LINES = 2
 UNREAD_LINE_CHARS = 280
 UNREAD_RESERVE_S = 0.06
+#: The unread leg gives up this long before the deadline: what is left composes the note and sends it.
+UNREAD_FINISH_S = 0.03
+#: The page notes stop being built this long before the deadline, keeping those already built (a long message names
+#: many pages; their claim rows took ~140 ms at 2,500 characters).
+PAGES_FINISH_S = 0.08
+#: The open question's pointer is looked for only with this much left: by meaning it scores every inbox item against the
+#: message (~150 ms at 2,500 characters on the owner-sized bank), and the pages' note goes out without it.
+QUESTION_RESERVE_S = 0.12
 UNREAD_POOL = 12
 
 
 def _unread_turn_lines(memory_path: Path, prompt: str, *, recent: frozenset[str],
-                       session_id: str | None) -> list[tuple[str, str]]:
+                       session_id: str | None, until: float | None = None, clock=time.monotonic) -> list[tuple[str, str]]:
     """``[(episode, line)]`` from conversations Sleep has not read yet: the person's own turn holding the message's rare
     words together (``ask_sources.rare_word_turns``, engine-free). Never this session's own conversation (it would hand
     the agent its own turn back), a save with no reason (ruling 62) or a record no one said. Retrieval, not belief: no
@@ -840,7 +852,8 @@ def _unread_turn_lines(memory_path: Path, prompt: str, *, recent: frozenset[str]
 
     out: list[tuple[str, str]] = []
     for ep, turn, fm, text in ask_sources.rare_word_turns(memory_path, window, UNREAD_LINES, recent=recent,
-                                                          session_id=session_id, pool=UNREAD_POOL):
+                                                          session_id=session_id, pool=UNREAD_POOL, until=until,
+                                                          clock=clock):
         said = clip(" ".join(text[turn.content_start:turn.end].split()), UNREAD_LINE_CHARS)
         day = str(fm.get("timestamp") or "")[:10] or ep[3:13]
         out.append((ep, f"- [{ep}] ({day}, not yet read by Sleep): {said}"))
@@ -854,7 +867,8 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
     if deadline is not None and deadline - clock() < UNREAD_RESERVE_S:
         return note
     try:
-        hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected), session_id=session_id)
+        hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected), session_id=session_id,
+                                  until=None if deadline is None else deadline - UNREAD_FINISH_S, clock=clock)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: unread leg failed ({type(exc).__name__})")
         return note
@@ -929,6 +943,8 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         named = tuple(" ".join(text_fold.words(str(d.meta.get("name") or d.ref))) for _s, d in fresh[:MAX_PAGES * 2])
         about = message_subject(prompt, named)
         for _strength, doc in fresh:
+            if notes and deadline is not None and deadline - clock() < PAGES_FINISH_S:
+                break   # the pages already built go out; one more would cost the note
             claim_rows = _live_claim_rows(memory_path, doc.ref)
             if claim_rows is None:
                 continue
@@ -940,8 +956,10 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         if not notes:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
-        question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
-                                            prompt=prompt_window(prompt))
+        question, inbox_id = None, None
+        if deadline is None or deadline - clock() >= QUESTION_RESERVE_S:   # a pointer the note can go without
+            question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
+                                                prompt=prompt_window(prompt))
         text, shown, kept = fit(notes, question)
         if not text:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),

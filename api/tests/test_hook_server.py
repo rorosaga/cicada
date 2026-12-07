@@ -350,3 +350,39 @@ def test_the_real_process_answers_on_its_socket_and_leaves_with_its_parent(bank)
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+
+def test_a_capture_between_two_notes_never_costs_the_next_one_a_scan(bank, monkeypatch):  # noqa: F811
+    """Each capture writes the index (a new generation). Inside a note the unread, saved and common-name reads serve
+    their last answer and are renewed after it; outside a note they read the index as it is now."""
+    from api.services import saved_lookup
+
+    _index(bank)
+    with search_index.Reader(bank) as reader:
+        unread, saved = reader.unread_episodes(), saved_lookup._saved_no_page(reader.conn)
+        common = hook_recall.common_name_words(reader, bank)
+    _page(bank, "carol-example", "Carol Example", "person")
+    search_index.ensure_fresh(bank, wait=True, max_age_s=0)   # the index moved on
+    scans: list = []
+    with search_index.Reader(bank) as reader:
+        real = reader.conn
+
+        class Counting:
+            def execute(self, sql, *a):
+                scans.append(sql)
+                return real.execute(sql, *a)
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        reader.conn = Counting()
+        with search_index.deferring_catch_up() as held, search_index.serving_as_is():
+            assert reader.unread_episodes() == unread
+            assert saved_lookup._saved_no_page(reader.conn) == saved
+            hook_recall._COMMON[str(bank)] = (0.0, common)   # past its time
+            assert hook_recall.common_name_words(reader, bank) == common
+        assert not [q for q in scans if q.lstrip().upper().startswith("SELECT ID, REF") or "LIKE" in q
+                    or "kind = 'entity'" in q]
+        assert held and all(Path(p).resolve() == bank.resolve() for p in held)
+        reader.unread_episodes()   # outside a note: the index as it is now
+        assert any("instr(meta" in q for q in scans)

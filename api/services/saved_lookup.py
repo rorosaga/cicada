@@ -211,6 +211,10 @@ def _saved_no_page(conn) -> dict[int, str]:
     hit = _SAVED_DOCS.get(path)
     if path and generation is not None and hit is not None and hit[0] == generation:
         return dict(hit[1])
+    if path and hit is not None and search_index._AS_IS.get():
+        # Inside a prompt's note: the last answer, renewed after it (`search_index.warm_reads`), like the unread scan.
+        search_index.request_catch_up(Path(path).parent)
+        return dict(hit[1])
     docs = {int(doc_id): str(ref) for doc_id, ref, _meta in conn.execute(
         """SELECT id, ref, meta FROM docs WHERE kind = 'episode' AND meta LIKE '%"saved_no_page": true%'""")}
     if path and generation is not None:
