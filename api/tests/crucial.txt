@@ -116,6 +116,8 @@ test_decay_age_counts.py::test_an_old_re_mention_never_lowers_a_decaying_page
 test_decay_age_counts.py::test_a_live_page_is_still_charged_at_most_a_week_per_cycle
 test_decay_age_counts.py::test_a_page_from_two_old_conversations_fades_dimmed_and_archives_only_by_live_silence
 test_decay_read_on_time.py::test_late_conversations_land_the_same_whatever_the_batches_and_as_if_read_on_time
+# 2026-12-07: a watermark kept off its page (`claim_watermarks`) charges exactly as one written on it
+test_claim_watermarks.py::test_the_same_result_as_writing_every_page
 
 ## Entity types are a closed set of 10; promotion needs 2+ conversations or the person's own words
 test_entity_types.py::test_known_accepts_exactly_the_ten

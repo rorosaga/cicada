@@ -51,7 +51,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import (claim_reads, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
+from api.services import (claim_reads, claim_watermarks, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
                           revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
 from api.services.claim_reconciler import reconcile_stage3
 from api.services.claims import Claim, is_event, parse_claims, route_values_to_their_thing, write_claims
@@ -402,7 +402,20 @@ def _ask_shared_numbers(memory_path: Path, reconciled: dict[str, list[Claim]], i
         logger.warning(f"Shared-number question skipped: {type(e).__name__}")
 
 
-def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None = None) -> dict[str, list[Claim]]:
+def _only_watermarks(now: list[dict], on_page: list[dict] | None) -> bool:
+    """True when ``now`` differs from the page's claims (``on_page``, both as ``Claim.to_dict`` rows) in nothing but
+    ``decayed_through``: the same claims, in the same order, every other field equal."""
+    if on_page is None or len(now) != len(on_page):
+        return False
+    for a, b in zip(now, on_page):
+        if a != b and {k: v for k, v in a.items() if k != "decayed_through"} != {
+                k: v for k, v in b.items() if k != "decayed_through"}:
+            return False
+    return True
+
+
+def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None = None,
+                                     loaded: dict | None = None) -> dict[str, list[Claim]]:
     """Parse every entity page's ```claims block into ``{subject_id: [Claim]}``.
 
     Keyed by the page stem (the subject id), which is what Stage 1 emission and
@@ -411,8 +424,17 @@ def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None
     per version of it, across batches (`claim_reads`); every caller gets its own
     claims, as a fresh parse gave them; ``versions`` gets each page's version as
     read (`claim_reads.unchanged`).
+
+    Each claim carries its watermark as `claim_watermarks` keeps it (a date a decay pass moved without writing the
+    page); ``loaded`` gets the version of each page that changed by it, as handed out.
     """
-    return claim_reads.bank_claims(memory_path, versions=versions)
+    by_subject = claim_reads.bank_claims(memory_path, versions=versions)
+    entries = claim_watermarks.load(memory_path)
+    if entries:
+        for subject, claims in by_subject.items():
+            if claim_watermarks.apply(memory_path, claims, entries=entries) and loaded is not None:
+                loaded[subject] = claim_reads.version_of(claims)
+    return by_subject
 
 
 class _ClaimsOnDemand:
@@ -587,7 +609,8 @@ def run_claim_pipeline(
     # compares against this to render only the pages that changed (F6, benchmarks/scale). A page whose claims still
     # pickle to the bytes they were read from is skipped without a compare (`claim_reads.unchanged`, 2026-12-07).
     read_versions: dict[str, bytes | None] = {}
-    existing_by_subject = _load_existing_claims_by_subject(memory_path, versions=read_versions)
+    loaded_versions: dict[str, bytes | None] = {}   # a page as handed out, when `claim_watermarks` moved a date on it
+    existing_by_subject = _load_existing_claims_by_subject(memory_path, versions=read_versions, loaded=loaded_versions)
     releases, released, credit = _releases(memory_path, name_to_id, existing_by_subject, decided_names)
     # G104 (2026-11-25): which line each claim released now left and the page it went to, by the claim object Stage 3 is
     # handed — a verdict made on a held claim is applied to that claim alone (`revision_pairs.apply`).
@@ -695,6 +718,8 @@ def run_claim_pipeline(
     page_less_claim_ids: list[str] = []
     page_less_offers: dict[str, list[Claim]] = {}
     edges_by_entity: dict | None = None
+    watermarks = claim_watermarks.Pending(memory_path)
+    related_reads: dict = {}   # each linked page read once per version of it, this pass (`refresh_related`'s memo)
 
     def _fresh_related(subject: str, frontmatter: dict, body: str, claims: list[Claim]) -> str:
         nonlocal edges_by_entity
@@ -703,7 +728,8 @@ def run_claim_pipeline(
         try:
             if edges_by_entity is None:   # one read of graph_edges.yaml per pass, only when a page changed
                 edges_by_entity = conflict_resolver._edges_by_entity(memory_path)
-            return conflict_resolver.refresh_related(subject, frontmatter, body, memory_path, edges_by_entity, claims)
+            return conflict_resolver.refresh_related(subject, frontmatter, body, memory_path, edges_by_entity, claims,
+                                                     reads=related_reads)
         except Exception as e:  # noqa: BLE001 - a derived view never costs the claims
             logger.warning(f"Related refresh skipped for a page: {type(e).__name__}")
             return body
@@ -723,13 +749,26 @@ def run_claim_pipeline(
             page_less_offers[subject] = claims
             continue
         version = read_versions.get(subject)
-        if not credit.get(subject) and (claim_reads.unchanged(claims, version)
-                                        or [c.to_dict() for c in claims] == claim_reads.as_read(version)):
-            # Nothing to write: the fence would re-render to the bytes already on disk. Counted as before.
+        loaded = loaded_versions.get(subject, version)
+        rows = None
+        if not credit.get(subject) and (claim_reads.unchanged(claims, loaded)
+                                        or (rows := [c.to_dict() for c in claims]) == claim_reads.as_read(loaded)):
+            # Nothing to write: the claims are as this pass was handed them. Counted as before.
+            watermarks.keep(claims, lambda: claim_reads.as_read(version))
             subjects_written += 1
             written_subjects.append(subject)
             claims_written += len(claims)
             continue
+        if not credit.get(subject) and version is not None:
+            on_page = claim_reads.as_read(version)
+            if _only_watermarks(rows if rows is not None else [c.to_dict() for c in claims], on_page):
+                # Only decay watermarks moved (a fact already at 0 charged another day): nothing a reader sees changed,
+                # so the page is not written or re-related; the dates go to `claim_watermarks`. Counted as before.
+                watermarks.moved(claims, {row.get("id"): row.get("decayed_through") for row in on_page})
+                subjects_written += 1
+                written_subjects.append(subject)
+                claims_written += len(claims)
+                continue
         try:
             parsed = markdown_parser.parse(filepath)
             # strict guard: if the existing block is unparseable, raise (caught
@@ -751,6 +790,11 @@ def run_claim_pipeline(
             logger.warning(
                 f"claim write-back skipped for {subject}: {type(e).__name__}: {e}"
             )
+
+    try:
+        watermarks.save()
+    except OSError as e:  # the dates fall back to the pages' own, older ones: charged again from there, never lost
+        logger.warning(f"Claim watermarks not saved: {type(e).__name__}")
 
     # Ruling 55: two people holding one current number is a duplicate-people signal (G209): a question.
     _ask_shared_numbers(memory_path, reconciled, incoming, owner_id)

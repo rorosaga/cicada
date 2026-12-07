@@ -1443,6 +1443,11 @@ def reconcile_stage3(
         # One parse per subject: the class is the subject reader's own column.
         decay_class_fn = lambda sid: subject_fn(sid).decay_class  # noqa: E731
 
+    if memory_path:
+        # A watermark a decay pass moved without touching its page (`claim_watermarks`): every door reads the same date.
+        from api.services import claim_watermarks
+
+        claim_watermarks.apply(memory_path, (c for claims in existing_claims_by_subject.values() for c in claims))
     reconciled: dict[str, list[Claim]] = {
         sub: list(claims) for sub, claims in existing_claims_by_subject.items()
     }
