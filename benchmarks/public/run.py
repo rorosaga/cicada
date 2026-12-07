@@ -115,7 +115,8 @@ def unit_env(home: Path, bank: Path, cfg: dict, claude_home: str) -> dict[str, s
     # signed-in plan reads as signed out. Neither is a secret.
     # Thread caps pass through so an eval can keep to a few cores on a shared machine.
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "LC_ALL", "USER", "LOGNAME", "OMP_NUM_THREADS",
-                                      "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS", "TOKENIZERS_PARALLELISM")
+                                      "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS", "TOKENIZERS_PARALLELISM",
+                                      "CICADA_BENCH_LOOP_TRANSCRIPTS")
            if k in os.environ}
     env.update({
         "HOME": str(home), "CICADA_HOME": str(home), "CICADA_MEMORY_PATH": str(bank),

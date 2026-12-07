@@ -165,6 +165,27 @@ def test_bad_arguments_are_refused_by_the_contract_and_the_loop_goes_on(bank):
     assert trace.calls[0].error == "invalid_arguments" and "Invalid arguments" in llm.seen[1][1]
 
 
+def test_a_search_with_no_limit_shows_the_loops_own_breadth_and_a_named_limit_holds(bank, monkeypatch):
+    # The engine's habit must not decide how much of the record a search shows (G257 follow-up): no limit -> the
+    # loop's SEARCH_LIMIT, a named one -> the engine's own.
+    asked = []
+    real = conversation_search.search
+
+    def spy(*a, **k):
+        asked.append(k.get("limit"))
+        return real(*a, **k)
+
+    monkeypatch.setattr(conversation_search, "search", spy)
+    llm = _script({"calls": [{"tool": "cicada_search_conversations", "args": {"query": "sailboat"}},
+                             {"tool": "cicada_search_conversations", "args": {"query": "boat", "limit": 4}}]},
+                  {"answer": "Kestrel", "used_entities": []})
+    ask_loop.answer(bank, "what is the boat called?", llm_call=llm, single_llm_fn=_no_single)
+    assert asked == [ask_loop.SEARCH_LIMIT, 4]
+    assert f"{ask_loop.SEARCH_LIMIT} unless limit says otherwise" in llm.seen[0][0]
+    # The default fits one result's budget at a hit's usual size, so its last hits are not clipped away.
+    assert ask_loop.SEARCH_LIMIT * 220 < ask_loop.RESULT_CHARS
+
+
 def test_the_inner_ask_is_the_single_prompt_in_process(bank):
     single = []
 

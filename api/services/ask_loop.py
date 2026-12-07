@@ -48,6 +48,12 @@ MAX_STEPS = 6
 MAX_PER_STEP = 3
 #: One tool result as the engine sees it (a page can be long; ``recall_detail`` pages itself further on ask).
 RESULT_CHARS = 6000
+#: Hits a conversation search shows when the engine names no ``limit``. The tool's own default (10, for an outside
+#: agent's context) left breadth to each model's habit: a question whose facts are spread over many conversations
+#: (every item, how many, what all) saw a third of the turns when the engine left it out, and sonnet's own switch to
+#: asking 20 to 30 raised its LoCoMo score by 12 to 18 with no code change. 25 hits (about 210 characters each) fit
+#: one :data:`RESULT_CHARS` result. An engine that names a limit keeps its own.
+SEARCH_LIMIT = 25
 #: The whole transcript of results; past it the engine is told to answer from what it has.
 TRANSCRIPT_CHARS = 48_000
 #: Wall time for the loop; past it the next step must answer. The MCP door waits ``ask_failure.ASK_WAIT_S`` (600 s).
@@ -85,7 +91,7 @@ SCHEMAS: dict[str, dict] = {
 _TOOL_LINES = {
     "cicada_search_conversations": "cicada_search_conversations {query, since?, until?, speaker?, limit?}: search the "
                                    "stored conversations turn by turn; ranked turns (episode id, turn, date, speaker, "
-                                   "excerpt).",
+                                   f"excerpt), {SEARCH_LIMIT} unless limit says otherwise.",
     "cicada_sources": "cicada_sources {entity_id, from_turn?, to_turn?}: an episode id (ep_...) gives that "
                       "conversation, from_turn/to_turn a window of its turns; a page id gives the conversations behind "
                       "the page.",
@@ -213,8 +219,9 @@ def _run_tool(ctx, memory_path: Path, tool: str, args: dict, *, inner_ask: Calla
             return call
         a = checked.arguments
         if tool == "cicada_search_conversations":
+            limit = a.get("limit")
             reply = mcp_tools.search_conversations(ctx, a.get("query", ""), a.get("since"), a.get("until"), None,
-                                                   a.get("speaker"), a.get("limit"))
+                                                   a.get("speaker"), SEARCH_LIMIT if limit in (None, "") else limit)
         elif tool == "cicada_sources":
             reply = mcp_tools.sources(ctx, a.get("entity_id", ""), a.get("from_turn"), a.get("to_turn"))
         elif tool == "cicada_recall":

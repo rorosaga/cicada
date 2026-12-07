@@ -748,11 +748,26 @@ def make_ask_loop(bank: Path, settings, job: dict):
     model = job.get("loop_model") or job["answer_model"]
     loop_settings = settings.model_copy(update={"agent_model": model})
 
-    def answer(question: str, _qid: str) -> dict:
+    dump = os.environ.get("CICADA_BENCH_LOOP_TRANSCRIPTS", "")
+
+    def answer(question: str, qid: str) -> dict:
         trace = ask_loop.Trace()
-        response = ask_loop.answer(bank, question, 6, llm_call=ask_loop.step_llm_fn(loop_settings),
+        step = ask_loop.step_llm_fn(loop_settings)
+        steps: list[dict] = []
+
+        def llm_call(system: str, user: str, timeout: float = ask_loop.STEP_TIMEOUT_S) -> str:
+            raw = step(system, user, timeout)
+            if dump:
+                steps.append({"user": user, "reply": raw})
+            return raw
+        response = ask_loop.answer(bank, question, 6, llm_call=llm_call,
                                    single_llm_fn=ask_service.scoped_llm_fn(loop_settings), trace=trace)
         door = "\n\n".join(c.text for c in trace.calls)
+        if dump:
+            # A diagnosis aid (public datasets only): every step's prompt and reply, one line per question.
+            with open(dump, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"qid": qid, "model": model, "steps": steps,
+                                     "answer": response.get("answer")}, ensure_ascii=False) + "\n")
         return {**response, "_bench": {"door": door, "loop_model": model, "trace": trace.counts()}}
     return answer
 
