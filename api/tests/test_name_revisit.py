@@ -202,6 +202,9 @@ def test_a_name_the_person_calls_the_page_joins_it_as_an_undoable_settle_and_wha
     settled = (memory / "inbox" / "settled" / f"{path.stem}.md")
     rec = markdown_parser.parse(settled).frontmatter["settled"]
     assert rec["rule"] == "revisit_same" and rec["evidence_spans"][0]["kind"] == "user"
+    # G118: the page it joined keeps the model's own why, and its id
+    decided = markdown_parser.parse(memory / "entities" / "quartzline.md").frontmatter["decided"]
+    assert [(r["what"], r["by"], r["rule"], r["ref"]) for r in decided] == [("merge", "fake-main", "revisit_same", "QL")]
     assert [r["what"] for r in rows] == ["joined"] and rows[0]["kind"] == "name_no_page" and rows[0]["rule"] == "revisit_same"
     assert "ep_2026-11-14_001" in {s["episode"] for s in rows[0]["evidence"]}
     # Undo is the person saying they are two: the alias goes, what was held is back, and nothing asks or joins again.

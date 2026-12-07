@@ -737,6 +737,10 @@ def test_the_judging_model_is_the_author_when_the_engine_says_which_answered_and
     answer = {**_one(), "_model": "claude-sonnet-5-5"}
     assert _tend(memory, _judge(answer)).joined == 1
     assert "Cicada-Author: claude-sonnet-5-5" in _git(memory, "log", "-1", "--format=%B")
+    # G118: the page it joined keeps the model's own why, and its id, in that same commit
+    rows = markdown_parser.parse(memory / "entities" / "teo.md").frontmatter["decided"]
+    assert [(r["what"], r["why"], r["by"], r["rule"]) for r in rows] == [("merge", "r", "claude-sonnet-5-5", "full_name_one")]
+    assert "entities/teo.md" in _git(memory, "show", "--name-only", "--format=", "HEAD")
 
 
 def test_a_line_the_person_quoted_from_someone_else_is_no_join(memory):

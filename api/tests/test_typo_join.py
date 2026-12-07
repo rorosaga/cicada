@@ -169,6 +169,18 @@ def test_a_held_misspelling_joins_the_page_as_one_undoable_settle_with_no_questi
     assert _git(memory, "status", "--porcelain").strip() == ""
 
 
+@pytest.mark.parametrize("pages", [False, True])
+def test_the_page_it_joined_keeps_the_models_own_why_and_its_id(memory, pages):
+    """G118: a held misspelling, or a second page nobody asked about, joined on the model's reading."""
+    _world(memory, page_a=pages, asked=not pages)
+    if pages:
+        (memory / "inbox" / "x.tmp").unlink()
+        _commit(memory, "no question")
+    assert _tend(memory, _judge({**_one(), "reason": "spelt two ways", "_model": "synthetic-judge-1"})).joined == 1
+    rows = markdown_parser.parse(memory / "entities" / "marisol-quinn.md").frontmatter["decided"]
+    assert [(r["what"], r["why"], r["by"], r["rule"]) for r in rows] == [("merge", "spelt two ways", "synthetic-judge-1", "typo_one")]
+
+
 def test_undoing_the_join_is_the_person_saying_they_are_two(memory):
     _world(memory)
     _tend(memory, _judge(_one()))

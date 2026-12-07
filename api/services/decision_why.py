@@ -80,6 +80,37 @@ def add_to_page(frontmatter: dict, row: dict | None) -> None:
     frontmatter[PAGE_KEY] = [*rows, row][-PAGE_LIMIT:]
 
 
+#: Transient key on a Stage 2 change (never written as such): the join judge's own reasons for the names it joined onto
+#: this page, ``[{"why", "by", "ref"}]``. The page writer turns each into a ``merge`` row in the same write
+#: (:func:`join_rows`), as the fact fold's ``_fold_why`` becomes a ``fold`` row.
+JOIN_KEY = "_join_why"
+#: ``rule`` on a row Stage 2's join judge wrote.
+JOIN_RULE = "stage2_same"
+
+
+def add_join(change: dict, why: Any, *, by: str | None, ref: str) -> None:
+    """Stage 2 joined ``ref`` onto the page ``change`` writes, on its judge's ``same``: keep the judge's own reason and
+    its model id for the writer. Nothing when the judge gave no reason or named no model (a rule's join keeps none)."""
+    text = clean(why)
+    if not text or not by or not isinstance(change, dict):
+        return
+    entry = {"why": text, "by": str(by), "ref": clean(ref)}
+    rows = change.setdefault(JOIN_KEY, [])
+    if entry not in rows:
+        rows.append(entry)
+
+
+def join_rows(change: dict, at: str) -> list[dict]:
+    """The page's ``merge`` rows for the names Stage 2's judge joined onto it in this write (:func:`add_join`)."""
+    out = []
+    for entry in (change.get(JOIN_KEY) or []) if isinstance(change, dict) else ():
+        if isinstance(entry, dict):
+            row = make(entry.get("why"), by=entry.get("by"), at=at, rule=JOIN_RULE, what="merge", ref=entry.get("ref"))
+            if row:
+                out.append(row)
+    return out
+
+
 def archive_rule(*, last_said: Any, confidence: float, threshold: float, at: str) -> dict | None:
     """The decay rule's why for a page it archives: engine-free, its own sentence with its own numbers."""
     said = str(last_said or "")[:10]
