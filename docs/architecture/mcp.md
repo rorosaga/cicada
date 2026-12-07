@@ -1445,6 +1445,17 @@ same way.
   budget, else the word order stands: they are asked once, when the answer starts, beside the word work, and waited for only while 120 ms are left for the rest of the note (a wait down to 30 ms, while the backend ran at 80% CPU, timed out nearly every note on the owner's Mac after #1233). Every 20 s without a message it reads one light note on a fixed text (no vector, no walk), because the machine pages an idle process out: on the owner's Mac (swap 13.9 of 14.3 GB) it sat at 19 MB resident and the first note after a pause paid ~350 MB of page-ins. It starts no bank walk beside an answer (`search_index.deferring_catch_up`): a
   stale index is caught up once the answer is built. ~280 MB resident on the owner-sized bank.
   `CICADA_HOOK_SERVER=off` runs none (the suite).
+- **Long messages (G149, 2026-12-07).** After #1236 the live notes still timed out (9 of 9 in 30 minutes, p50 321 ms):
+  the messages were long. On a copy of the owner's bank a 2,500-character message took 680 ms with nothing waiting on
+  the process: the unread leg asked one word query per word of the message and parsed up to 12 whole transcripts
+  (~330 ms), the open question scored every inbox item against the message (~150 ms), the named pages' claim rows took
+  ~140 ms, and a capture between two messages made the next one rescan the unread conversations, the saved tab groups
+  and the common name words (each capture writes the index). Now each optional part stops at its own time: the unread
+  leg gives up 30 ms before the deadline (`UNREAD_FINISH_S`), no further page is built with less than 80 ms left
+  (`PAGES_FINISH_S`, the pages already built go out), the question's pointer is looked for only with 120 ms left
+  (`QUESTION_RESERVE_S`); and inside a note those three scans serve their last answer and are renewed after it
+  (`search_index.request_catch_up`, then `warm_reads`). With no vector in time, on the copy: notes over 300 ms went from
+  16 of 24 to 4 of 32 at 500–6,000 characters, and short messages were never over.
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not

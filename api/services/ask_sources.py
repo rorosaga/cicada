@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
@@ -1223,16 +1224,21 @@ def _held_near(folded: str, pattern, need: int) -> set[str]:
 
 
 def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[str] = frozenset(),
-                    session_id: str | None = None, pool: int = 12) -> list[tuple[str, object, dict, str]]:
+                    session_id: str | None = None, pool: int = 12, until: float | None = None,
+                    clock=time.monotonic) -> list[tuple[str, object, dict, str]]:
     """``[(episode id, turn, frontmatter, text)]``: what the person themselves said in a conversation Sleep has not read
     yet, about what ``query`` says (G207, 2026-11-06, the hook's leg): their own turn holding its rare words close
     together, at most one per conversation, best first, at most ``k``. The other side of a chat repeats a message's
     words but never did the thing; a long paste says every word somewhere. Never this session's own conversation, an
-    index-only record or a save with no reason. Engine-free; never raises; the query is never logged."""
+    index-only record or a save with no reason. Engine-free; never raises; the query is never logged.
+
+    ``until`` (a ``clock()`` value, the hook's): past it the leg gives up and answers ``[]`` — one word query per word
+    of the message and a parse per conversation took ~330 ms for a 2,500-character message on the owner-sized bank,
+    and a leg added below a note must never cost the note itself."""
     from api.services import history_index, search_index
 
     terms = sorted(search_terms(query))
-    if len(terms) < 2:
+    if len(terms) < 2 or (until is not None and clock() >= until):
         return []
     try:
         if search_index.ensure_fresh(memory_path) not in ("ready", "stale"):
@@ -1248,6 +1254,8 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
             weights: dict[str, float] = {}
             docs_of: dict[str, set[int]] = {}
             for t in terms:
+                if until is not None and clock() >= until:
+                    return []
                 found = [int(r) for (r,) in conn.execute("SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?",
                                                          (f'"{t}"*', cap))]
                 if found and len(found) < cap:
@@ -1267,6 +1275,8 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
         pattern = text_fold.term_pattern(weights)
         found_turns: list[tuple[float, str, object, dict, str]] = []
         for d in order:
+            if until is not None and clock() >= until:
+                return []
             ep = unread[d]
             if ep in recent:
                 continue
