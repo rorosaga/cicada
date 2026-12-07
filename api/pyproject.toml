@@ -57,6 +57,9 @@ local = ["sentence-transformers>=2.2"]
 [dependency-groups]
 dev = [
     "pytest>=9.1.0",
+    # `make test-changed` (api/tests/_affected.py): a timeout per test, so a hang names it, and several processes.
+    "pytest-timeout>=2.4",
+    "pytest-xdist>=3.8",
 ]
 
 [tool.pytest.ini_options]

@@ -86,8 +86,9 @@ test by test). So the work runs in tiers, plus the benchmarks:
   the test files that use a function, class or constant the diff touched (or a caller's that uses it, one hop), the
   tests that call a changed route through the app or name a changed file in a string, the repository-wide gates
   (`GATES`, ~30 s) when backend Python moved, the Swift classes that name a changed type plus every `*Lint*` class, and
-  the graph JS tests when the graph moved. `--explain` prints why each file was chosen; `SLOW=1` adds the `slow`
-  tests of the chosen files. It replaces grepping for importers by hand. Measured on the 40 merges before
+  the graph JS tests when the graph moved. The backend files run on up to 4 processes with a 300 s timeout per test,
+  so a hang names its test. `--explain` prints why each file was chosen; `SLOW=1` adds the `slow`
+  tests of the chosen files, and `BENCH=1` runs their `bench` tests afterwards, one at a time, 900 s each. It replaces grepping for importers by hand. Measured on the 40 merges before
   2026-11-24: one changed source file chooses a median of 42 test files (~3 min of test time, niced on a busy Mac,
   against ~45 min for the default suite); a whole feature branch a median of 136 (~12 min), most of it the tests that
   run Sleep end to end, which any change inside `sleep_cycle` can break. Its blind spot is a test that drives a
