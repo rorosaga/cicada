@@ -61,3 +61,42 @@ def test_a_monkeypatched_name_counts_as_used_and_a_named_file_selects_its_test(t
 def test_the_suite_wide_files_select_everything(tmp_path):
     repo = _repo(tmp_path)
     assert _select(repo, ["api/tests/conftest.py"]).everything == "api/tests/conftest.py"
+
+
+def _commands(monkeypatch, repo: Path, files: dict[str, str], **flags) -> list[list[str]]:
+    """The command lines `--run` would start for these test files, without starting them."""
+    seen: list[list[str]] = []
+    for name, text in files.items():
+        (repo / "api/tests").mkdir(parents=True, exist_ok=True)
+        (repo / "api/tests" / name).write_text(text)
+    monkeypatch.setattr(_affected.subprocess, "run",
+                        lambda cmd, **kw: seen.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    sel = _affected.Selection(pytest={name: "changed" for name in files})
+    assert _affected.run(sel, repo=repo, **{"slow": False, **flags}) == 0
+    # From "-m pytest" on: what comes before is `nice` and whichever interpreter runs the suite.
+    assert all(c[:3] == ["nice", "-n", "10"] for c in seen)
+    return [c[c.index("pytest") + 1:] for c in seen]
+
+
+PLAIN = "def test_a():\n    pass\n"
+TIMED = "import pytest\npytestmark = pytest.mark.bench\n" + PLAIN
+TAIL = ["-q", "-p", "no:cacheprovider"]
+
+
+def test_run_gives_every_test_a_timeout_and_no_more_processes_than_files(tmp_path, monkeypatch):
+    one = _commands(monkeypatch, tmp_path / "one", {"test_a.py": PLAIN})
+    assert one == [["-m", "not bench and not slow", "--timeout=300", *TAIL, "api/tests/test_a.py"]]
+
+    two = _commands(monkeypatch, tmp_path / "two", {f"test_{i}.py": PLAIN for i in range(2)})
+    nine = _commands(monkeypatch, tmp_path / "nine", {f"test_{i}.py": PLAIN for i in range(9)}, slow=True)
+    assert two[0][:5] == ["-m", "not bench and not slow", "-n", "2", "--timeout=300"]
+    assert nine[0][:5] == ["-m", "not bench", "-n", "4", "--timeout=300"]
+
+
+def test_run_leaves_bench_out_until_asked_then_runs_it_alone_and_one_at_a_time(tmp_path, monkeypatch):
+    files = {"test_a.py": PLAIN, "test_timed.py": TIMED}
+    assert len(_commands(monkeypatch, tmp_path / "without", files)) == 1
+
+    main, timed = _commands(monkeypatch, tmp_path / "with", files, bench=True)
+    assert main[:2] == ["-m", "not bench and not slow"]
+    assert timed == ["-m", "bench", "--timeout=900", *TAIL, "api/tests/test_timed.py"]

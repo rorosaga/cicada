@@ -16,7 +16,7 @@ help:
 	  'Targets:' \
 	  '  make install               # plug-and-play install (install.sh)' \
 	  '  make doctor                # health checks (scripts/doctor.sh)' \
-	  '  make test-changed          # while building: only the tests this branch can break (SLOW=1 adds `slow`)' \
+	  '  make test-changed          # while building: only the tests this branch can break (SLOW=1 adds `slow`, BENCH=1 `bench`)' \
 	  '  make test-crucial          # the daily tier: the tests that guard the rails (~2 min backend + Swift)' \
 	  '  make test                  # every backend and Swift test but the benchmarks (before a release)' \
 	  '  make test-bench            # the wall-clock budgets alone (the `bench` marker; quiet machine)' \
@@ -63,6 +63,8 @@ install:
 # stopwatches hang or fail under a full suite's load (`test-bench` alone, on a quiet machine).
 # `test-changed` (owner 2026-11-24) runs what this branch can break, chosen by api/tests/_affected.py from the diff
 # against origin/dev: the tests that use a changed function, its callers', the routes and files it names, the gates.
+# pytest runs on up to 4 processes with a 300 s timeout per test, so a hang names its test; `SLOW=1` adds `slow`,
+# `BENCH=1` runs the chosen files' `bench` tests afterwards, one at a time with 900 s each.
 # Cicada's embedded Tailscale node (ruling 51g): tailnet/bin/cicada-tailnet, found by the backend's tailnet_node.
 # Ruling 51g: log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
 TAILNET_TAGS := $(shell cat tailnet/build-tags)
@@ -75,7 +77,7 @@ test-tailnet:
 	cd tailnet && go vet -tags $(TAILNET_TAGS) ./... && go test -tags $(TAILNET_TAGS) -count=1 ./...
 
 test-changed:
-	$(PYTHON) api/tests/_affected.py --run $(if $(SLOW),--slow)
+	$(PYTHON) api/tests/_affected.py --run $(if $(SLOW),--slow) $(if $(BENCH),--bench)
 
 test-slow:
 	nice -n 10 $(PYTHON) -m pytest -m slow -q -p no:cacheprovider api/tests

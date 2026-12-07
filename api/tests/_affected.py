@@ -31,7 +31,8 @@ it is chosen only by what it imports or names, never by what the subprocess runs
 
 Run as a script: `--pytest` prints the backend test files (nothing when none), `--swift-filter` one `swift test
 --filter` regex (empty when none), `--node` the graph test files, `--explain` why each was chosen. `--base <ref>` diffs
-against another ref."""
+against another ref. `--run` runs the lot: pytest niced, on up to `WORKERS` processes, each test stopped at `TIMEOUT`
+seconds, without the `slow` (`--slow` adds them) and `bench` tests (`--bench` runs them after, one at a time)."""
 from __future__ import annotations
 
 import argparse
@@ -77,6 +78,10 @@ COMMON_NAMES = {"__init__.py", "README.md", "server.py", "main.py", "config.py",
                 "Package.swift", "index.html", "SKILL.md", "install.sh", "Makefile", "TODO.md"}
 
 WHOLE = "*"  # a module-level change, or a module handed around whole
+
+WORKERS = 4  # pytest-xdist processes, never more than the files chosen
+TIMEOUT = 300  # seconds a test may take before pytest-timeout stops it and names it
+BENCH_TIMEOUT = 900  # an owner-scale benchmark runs past TIMEOUT (one took 344 s on 2026-12-07)
 
 
 def _git(*args: str, repo: Path = REPO) -> str:
@@ -544,7 +549,19 @@ def swift_filter(classes) -> str:
     return "|".join(rf"\.{re.escape(c)}/" for c in sorted(classes))
 
 
-def run(sel: Selection, slow: bool, repo: Path = REPO) -> int:
+def pytest_command(files: list[str], markers: str, workers: int = 1, timeout: int = TIMEOUT) -> list[str]:
+    """One niced pytest run over `files`, on `workers` processes when more than one."""
+    parallel = ["-n", str(workers)] if workers > 1 else []
+    return ["nice", "-n", "10", sys.executable, "-m", "pytest", "-m", markers, *parallel, f"--timeout={timeout}",
+            "-q", "-p", "no:cacheprovider", *files]
+
+
+def _marked(files: list[str], marker: str, repo: Path) -> list[str]:
+    """The files that carry a marker, on a test or the whole module; the whole suite is left as it is."""
+    return [f for f in files if f == "api/tests" or f"mark.{marker}" in (repo / f).read_text(encoding="utf-8")]
+
+
+def run(sel: Selection, slow: bool, bench: bool = False, repo: Path = REPO) -> int:
     """`make test-changed`: the selection's backend files, Swift classes and graph tests, niced, one after another."""
     nice = ["nice", "-n", "10"]
     failed = 0
@@ -553,14 +570,20 @@ def run(sel: Selection, slow: bool, repo: Path = REPO) -> int:
         print(f"test-changed: {sel.everything} changed, so every backend test runs", flush=True)
     if files:
         print(f"test-changed: {len(files)} backend test files (`--explain` says why each)", flush=True)
-        cmd = [*nice, sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files]
-        if slow:
-            cmd[cmd.index("-q"):cmd.index("-q")] = ["-m", "not bench"]
-        failed |= subprocess.run(cmd, cwd=repo).returncode
-        held = [f for f in files if f != "api/tests" and "@pytest.mark.slow" in (repo / f).read_text(encoding="utf-8")]
-        if held and not slow:
-            print(f"test-changed: {len(held)} of these files hold `slow` tests, left out; `make test-changed SLOW=1` "
-                  f"runs them ({', '.join(Path(h).name for h in held[:5])}{', …' if len(held) > 5 else ''})", flush=True)
+        workers = WORKERS if sel.everything else min(WORKERS, len(files))
+        runs = [pytest_command(files, "not bench" if slow else "not bench and not slow", workers)]
+        # A benchmark is a stopwatch: on its own and one at a time, or the other processes' load fails it.
+        if bench and (timed := _marked(files, "bench", repo)):
+            runs.append(pytest_command(timed, "bench", timeout=BENCH_TIMEOUT))
+        for cmd in runs:
+            # 5 is "no test collected": every chosen test carries a marker this run leaves out.
+            failed |= subprocess.run(cmd, cwd=repo).returncode not in (0, 5)
+        for marker, asked, flag in (("slow", slow, "SLOW=1"), ("bench", bench, "BENCH=1")):
+            held = [] if asked or sel.everything else _marked(files, marker, repo)
+            if held:
+                print(f"test-changed: {len(held)} of these files hold `{marker}` tests, left out; "
+                      f"`make test-changed {flag}` runs them ({', '.join(Path(h).name for h in held[:5])}"
+                      f"{', …' if len(held) > 5 else ''})", flush=True)
     else:
         print("test-changed: no backend test reaches this change", flush=True)
     if sel.swift:
@@ -576,6 +599,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="origin/dev")
     ap.add_argument("--slow", action="store_true", help="with --run: the `slow` tests of the chosen files too")
+    ap.add_argument("--bench", action="store_true", help="with --run: then the `bench` tests of the chosen files")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", action="store_true")
     mode.add_argument("--pytest", action="store_true")
@@ -585,7 +609,7 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     sel = select(changed_files(args.base), base=args.base)
     if args.run:
-        return run(sel, args.slow)
+        return run(sel, args.slow, args.bench)
     if args.pytest:
         print("api/tests" if sel.everything else " ".join(f"api/tests/{f}" for f in sorted(sel.pytest)))
     elif args.swift_filter:
