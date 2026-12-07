@@ -215,10 +215,13 @@ struct PageSourcesOverview: Decodable, Hashable {
     let factsTotal: Int
     let factsWithSource: Int
     let lastChecked: String?
+    /// G118 slice 4 (`page-sources-3`): what Sleep decided on this page on its own and why, newest first. Empty on an
+    /// older backend and on a page Sleep never decided anything about.
+    let decisions: [PageDecision]
 
     init(entityId: String, entityType: String = "", sources: [PageSource] = [], links: [PageLink] = [],
          linksTotal: Int? = nil, conversations: PageConversations = PageConversations(), factsTotal: Int = 0,
-         factsWithSource: Int = 0, lastChecked: String? = nil) {
+         factsWithSource: Int = 0, lastChecked: String? = nil, decisions: [PageDecision] = []) {
         self.entityId = entityId
         self.entityType = entityType
         self.sources = sources
@@ -228,10 +231,12 @@ struct PageSourcesOverview: Decodable, Hashable {
         self.factsTotal = factsTotal
         self.factsWithSource = factsWithSource
         self.lastChecked = lastChecked
+        self.decisions = decisions
     }
 
     enum CodingKeys: String, CodingKey {
-        case entityId, entityType, sources, links, linksTotal, conversations, factsTotal, factsWithSource, lastChecked
+        case entityId, entityType, sources, links, linksTotal, conversations, factsTotal, factsWithSource, lastChecked,
+             decisions
     }
 
     init(from decoder: Decoder) throws {
@@ -245,6 +250,9 @@ struct PageSourcesOverview: Decodable, Hashable {
         factsTotal = try c.decodeIfPresent(Int.self, forKey: .factsTotal) ?? 0
         factsWithSource = try c.decodeIfPresent(Int.self, forKey: .factsWithSource) ?? 0
         lastChecked = try c.decodeIfPresent(String.self, forKey: .lastChecked)
+        // One malformed row never costs the card its sources: the rows that read stay.
+        decisions = ((try? c.decodeIfPresent([LenientRow<PageDecision>].self, forKey: .decisions)) ?? [])
+            .compactMap(\.value)
     }
 
     /// The sources' backing, by `EntitySource.id` — a source row finds what it backs after an edit replaced the list.
@@ -270,6 +278,102 @@ struct PageSourcesOverview: Decodable, Hashable {
         if who.isEmpty || who == "user" { return 0 }
         if s.accepted == true || s.verified != nil { return 1 }
         return who == ContributorIdentity.systemAuthor ? 2 : 3
+    }
+}
+
+/// One thing Sleep decided on a page on its own (`DecisionWhy`, G118 slice 4): a belief it closed, the page archived,
+/// another page joined into it, or a repeated line folded. `why` is the deciding model's own line (or a rule's
+/// sentence), never the person's words; `by` is the model id, or `cicada` for an engine-free rule.
+struct PageDecision: Decodable, Hashable {
+    enum Kind: String { case close, archive, merge, fold }
+
+    let what: String
+    let why: String
+    let by: String
+    let byKind: String
+    let at: String
+    let ref: String?
+    let claim: String?
+    let text: String?
+
+    init(what: String, why: String, by: String, byKind: String? = nil, at: String = "", ref: String? = nil,
+         claim: String? = nil, text: String? = nil) {
+        self.what = what
+        self.why = why
+        self.by = by
+        self.byKind = byKind ?? (by.isEmpty || by == ContributorIdentity.systemAuthor ? "rule" : "model")
+        self.at = at
+        self.ref = ref
+        self.claim = claim
+        self.text = text
+    }
+
+    enum CodingKeys: String, CodingKey { case what, why, by, byKind, at, ref, claim, text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(what: try c.decodeIfPresent(String.self, forKey: .what) ?? "",
+                  why: try c.decode(String.self, forKey: .why),
+                  by: try c.decodeIfPresent(String.self, forKey: .by) ?? "",
+                  byKind: try c.decodeIfPresent(String.self, forKey: .byKind),
+                  at: try c.decodeIfPresent(String.self, forKey: .at) ?? "",
+                  ref: try c.decodeIfPresent(String.self, forKey: .ref),
+                  claim: try c.decodeIfPresent(String.self, forKey: .claim),
+                  text: try c.decodeIfPresent(String.self, forKey: .text))
+    }
+
+    var kind: Kind? { Kind(rawValue: what) }
+    var isRule: Bool { byKind == "rule" }
+}
+
+/// A row that may fail to decode, read as nil instead of failing its whole list.
+private struct LenientRow<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// "What Cicada decided", pure and tested: what changed in words, the model's own why, and who decided and when.
+enum PageDecisionWords {
+    /// The first rows shown; the rest behind "Show all" (DR-81's five).
+    static let visible = 5
+
+    /// The decisions worth a row: those with a why (the server sends none without one; an empty one draws nothing).
+    static func rows(_ o: PageSourcesOverview?) -> [PageDecision] { rows(decisions: o?.decisions ?? []) }
+
+    static func rows(decisions: [PageDecision]) -> [PageDecision] {
+        decisions.filter { !$0.why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    static func shows(_ o: PageSourcesOverview?) -> Bool { !rows(o).isEmpty }
+
+    /// "Closed: works at alpha-co" · "Archived this page" · "Joined Bob into this page" · "Folded a repeated line: …".
+    static func title(_ d: PageDecision) -> String {
+        switch d.kind {
+        case .close: Copy.PageSources.decidedClosed(named(d.text) ?? named(d.ref))
+        case .archive: Copy.PageSources.decidedArchived
+        case .merge: Copy.PageSources.decidedJoined(named(d.ref))
+        case .fold: Copy.PageSources.decidedFolded(named(d.ref))
+        case nil: Copy.PageSources.decidedOther
+        }
+    }
+
+    /// The model's own why, as it gave it (one line, at most 240 characters server-side).
+    static func why(_ d: PageDecision) -> String { d.why.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Who decided: the model id as its honest name (`ContributorIdentity.displayName`), or "By a rule".
+    static func decider(_ d: PageDecision) -> String { d.isRule ? Copy.PageSources.decidedByRule : d.by }
+
+    /// "claude-sonnet-5-5 · Dec 3" (DR-58: the stored day, formatted when read).
+    static func detail(_ d: PageDecision, locale: Locale = .autoupdatingCurrent) -> String {
+        [decider(d), EntityDates.shortDay(d.at, locale: locale)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The picture beside it: Cicada's own for a rule, the model's mark for a model (DR-52, DR-77).
+    static func avatarKind(_ d: PageDecision) -> String { d.isRule ? "system" : "model" }
+
+    private static func named(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
     }
 }
 

@@ -47,5 +47,20 @@ extension Copy {
         public static let useAsSourceHelp = "Keep this link as a place to look this page up"
         public static func openLink(_ url: String) -> String { "Open \(url)" }
         public static let linkMenu = "Manage this link"
+
+        // G118 slice 4: what Sleep decided on this page on its own, in the deciding model's words.
+        public static let decidedLabel = "What Cicada decided"
+        public static let decidedNote = "Its own reasoning, not your words."
+        public static let decidedHelp = "What Cicada changed on this page on its own during Sleep, and why, in its own words."
+        public static func decidedClosed(_ text: String?) -> String { text.map { "Closed: \($0)" } ?? "Closed a belief" }
+        public static let decidedArchived = "Archived this page"
+        public static func decidedJoined(_ name: String?) -> String {
+            name.map { "Joined \($0) into this page" } ?? "Joined another page into this one"
+        }
+        public static func decidedFolded(_ line: String?) -> String {
+            line.map { "Folded a repeated line: \($0)" } ?? "Folded a repeated line"
+        }
+        public static let decidedOther = "Changed this page"
+        public static let decidedByRule = "By a rule"
     }
 }

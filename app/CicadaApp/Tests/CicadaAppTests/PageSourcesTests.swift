@@ -44,6 +44,7 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertEqual(o.conversations.apps.first?.harness, "claude-code")
         XCTAssertEqual([o.factsTotal, o.factsWithSource], [7, 6])
         XCTAssertEqual(o.lastChecked, "2026-10-05")
+        XCTAssertEqual(o.decisions, [], "the pinned page has no decision: the card draws nothing new")
     }
 
     func testAnOlderPayloadDecodesAsEmptyNeverAsAFailure() throws {
@@ -53,6 +54,8 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertEqual(o.sources.first?.facts, [])
         XCTAssertEqual(o.links, [])
         XCTAssertEqual(o.conversations.total, 0)
+        XCTAssertEqual(o.decisions, [])
+        XCTAssertFalse(PageDecisionWords.shows(o))
     }
 
     // MARK: Words
