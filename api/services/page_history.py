@@ -158,6 +158,7 @@ async def page(entity_id: str, memory_path: Path, *, limit: int = DEFAULT_LIMIT,
                      re.MULTILINE)
     rows: list[EntityHistoryEntry] = []
     undone: set[str] = set()   # newest first: an undo is read before the join it took back
+    turns = None               # G118 slice 3: one `TurnAuthorship` for the page, made only when a commit names a call
     for record in records[:limit]:
         head, _, patch = record.partition("\x1d")
         parts = head.split("\x1f", 4)
@@ -175,8 +176,17 @@ async def page(entity_id: str, memory_path: Path, *, limit: int = DEFAULT_LIMIT,
         join = page_join.kind_of(subject)
         if join == "undo":
             undone.update(m.group(1) for m in _UNDOES.finditer(body))
+        # G118 slice 3: the turn that asked for an agent's change, from its `Cicada-Call:` and the commit's sessions
+        # (the same join as `git_service.get_entity_history`). No trailer, no trace.
+        trace = None
+        if call := git_service._parse_call(body):
+            if turns is None:
+                from api.services import turn_authorship
+
+                turns = turn_authorship.TurnAuthorship(memory_path)
+            trace = turns.trace(git_service._parse_sessions(body), call)
         rows.append(EntityHistoryEntry(
-            join=join, undoable=join in ("merge", "split", "arrival") and commit not in undone,
+            trace=trace, join=join, undoable=join in ("merge", "split", "arrival") and commit not in undone,
             date=day, at=at, change_type=git_service._infer_change_type(subject, body, entity_id),
             description=git_service._build_description(subject, body, entity_id), author=author,
             author_kind=kind, author_provider=provider, commit_hash=commit,

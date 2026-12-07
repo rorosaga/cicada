@@ -262,12 +262,18 @@ struct HistoryRow: View {
                         .monospacedDigit()
                 }
                 let detail = HistoryRowWords.detail(entry)
-                if !detail.isEmpty || !entry.sessions.isEmpty || entry.undoable {
+                let traced = TraceWords.label(entry.trace) != nil
+                if !detail.isEmpty || !entry.sessions.isEmpty || entry.undoable || traced {
                     HStack(spacing: CicadaTheme.spacingMD) {
                         if !detail.isEmpty {
                             Text(detail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                         }
-                        ShowInConversationLink(sessionIds: entry.sessions, openEpisode: openEpisode)
+                        // G118 slice 3: who began the agent turn that made this change. When it opens the person's
+                        // words, "Show in conversation" would open the same conversation: it steps aside (DR-38).
+                        TraceMark(trace: entry.trace, subjectId: entityId.isEmpty ? nil : entityId)
+                        if !TraceWords.opensConversation(entry.trace) {
+                            ShowInConversationLink(sessionIds: entry.sessions, openEpisode: openEpisode)
+                        }
                         if entry.undoable, !entityId.isEmpty {
                             HistoryUndoButton(entry: entry, entityId: entityId, onUndone: onUndone)
                         }

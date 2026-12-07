@@ -247,3 +247,19 @@ def test_a_page_edit_traces_through_its_commit(roots, bank):
     rows, _ = asyncio.run(git_service.entity_history("alpha-project", bank))
     traced = [r.trace for r in rows if r.trace is not None]
     assert [(t.status, t.call) for t in traced] == [("asked", CALL)]
+
+
+def test_the_history_tabs_summary_rows_carry_the_trace_too(roots, bank):
+    """The app's History tab reads `?summary=true` (`page_history.page`), not `entity_history`: its rows trace too."""
+    import asyncio
+
+    from api.services import page_history
+
+    with write_trace.calling(CALL):
+        mcp_tools.write_claim(_ctx(bank), "alpha-project", "uses", "sqlite-vec", "agent", 0.8, None, None)
+    rows, _ = asyncio.run(page_history.page("alpha-project", bank))
+    assert [r.trace.status for r in rows if r.trace is not None] == ["pending"]
+    _capture(roots, bank, [_user(ASK), _tool(CALL), _result(CALL), _reply()])
+    rows, _ = asyncio.run(page_history.page("alpha-project", bank))
+    [t] = [r.trace for r in rows if r.trace is not None]
+    assert (t.status, t.call, t.by) == ("asked", CALL, "typed") and t.end > t.start
