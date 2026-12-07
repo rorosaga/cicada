@@ -47,8 +47,12 @@
 #
 # SILENCE is: the service's OWN process (launchd's `pid =` for com.cicada.backend, the systemd unit's MainPID;
 # never a name match) is alive AND is the one listening on the port we asked, AND the ask got no HTTP response
-# (curl exit 28 timeout, 7 refused, 52 empty reply, 56 reset). An HTTP answer of any kind (a status, an unreadable
-# body, "running") is an answer and ends the stretch. Who holds the port is read with `ss -ltnp` (Linux) or
+# (curl exit 28 timeout, 7 refused, 52 empty reply, 55 send failed, 56 reset). An HTTP answer of any kind (a status, an
+# unreadable body, "running") is an answer, but ONE answer does not end the stretch: two answered ticks in a row do
+# (2026-12-07: the backend hung 7.5 h in an OpenBLAS deadlock with its accept queue full; most asks were reset, and the
+# ones that ended in curl 55, "failed sending data", were read as busy and started the count over every few ticks, so
+# the bound never came). A backend that answers only now and then while its run record does not move is still frozen;
+# one that answers twice running is not. Any other curl failure (a TLS error) is neither: the stretch stays as it is. Who holds the port is read with `ss -ltnp` (Linux) or
 # `lsof -a -p PID -iTCP:PORT -sTCP:LISTEN` (both; macOS has only lsof). If no tool can tell, a refusal is NOT read
 # as silence: the older reading holds (a timeout is silence, a refusal is "nothing listening") and the log says so
 # once. A pid that does not hold the port (down, still starting, or listening on another port than the one asked)
@@ -63,9 +67,11 @@
 #   something else holds the port (a timeout,    | defers, changes nothing, the stretch ends and nothing counts
 #     empty reply or reset while the service's   | (`no backend process of ours holds port N`): something is
 #     own pid does not hold it)                  | listening and not answering, and it is not our service
-#   answering idle                               | the same; the stretch ends
-#   answering busy (running, writing, a drain    | defers, changes nothing, the stretch ends
-#     reading, an inbox tidy; an HTTP error)     |
+#   answering idle                               | the same; the stretch ends on the second answer in a row
+#   answering busy (running, writing, a drain    | defers, changes nothing; the stretch ends on the second
+#     reading, an inbox tidy; an HTTP error)     |   answered tick in a row (one answer between silences does not)
+#   another curl failure (not an HTTP answer and | defers; the stretch is left as it is
+#     not a silence code, e.g. a TLS error)      |
 #   alive and silent, under the bound            | defers like a busy one (no fetch, no fast-forward): code is
 #                                                | never moved under a possibly running process; the stretch grows
 #   alive and silent, past the bound             | the checkout guards first; then SIGUSR1 to the pid (stacks to
@@ -76,10 +82,11 @@
 #   past the bound, the run records unreadable   | defers, keeps counting (`the run records could not be read`):
 #                                                | never a restart on a guess
 #
-# The stretch is kept in logs/.auto-update-silent as "<first> <last> <pid>" (epoch seconds of the first and the
-# latest unanswered tick, and the backend's pid), because every tick is a fresh process; it is read as decimal, never
-# octal. Silence is counted only across ticks that really asked: a gap of more than 15 minutes between two
-# unanswered ticks (a closed lid, a timer that did not fire, a checkout that failed a guard and asked nothing), a
+# The stretch is kept in logs/.auto-update-silent as "<first> <last> <pid> <answers>" (epoch seconds of the first
+# unanswered tick and of the latest tick that asked, the backend's pid, and how many ticks in a row have answered since
+# the last silent one; a file without the fourth field reads as 0), because every tick is a fresh process; it is read as
+# decimal, never octal. Silence is counted only across ticks that really asked: a gap of more than 15 minutes between two
+# asking ticks (a closed lid, a timer that did not fire, a checkout that failed a guard and asked nothing), a
 # clock that went backwards, or a different pid (the backend was restarted by someone) starts the stretch over.
 # The bound is CICADA_AUTOUPDATE_SILENT_MINUTES (default 30, floor 10: a smaller number is raised to 10).
 #
@@ -152,11 +159,25 @@ frozen=0
 svc_pid=""           # the service's own pid, looked up once a tick (the stack signal goes to this same one)
 defer_why=""
 silence_clear() { rm -f "$SILENT_FILE" "$SILENT_FILE.tmp"; }
+# The backend gave an HTTP answer this tick. The second answer in a row ends the stretch; the first only notes it, so a
+# backend that answers now and then between silences keeps counting (2026-12-07). No stretch, nothing to note.
+silence_answered() {
+  local now first="" last="" spid="" answers=""
+  [ -r "$SILENT_FILE" ] || return 0
+  read -r first last spid answers < "$SILENT_FILE" || true
+  now="$(date +%s)"
+  [[ "$answers" =~ ^[0-9]{1,6}$ ]] && answers=$((10#$answers)) || answers=0
+  if ! [[ "$first" =~ ^[0-9]{1,12}$ && "$last" =~ ^[0-9]{1,12}$ ]] || [ "$answers" -ge 1 ] \
+     || [ $((10#$last)) -gt "$now" ] || [ $((now - 10#$last)) -gt "$SILENT_MAX_GAP" ]; then
+    silence_clear; return 0
+  fi
+  printf '%s %s %s %s\n' "$((10#$first))" "$now" "$spid" 1 > "$SILENT_FILE.tmp" && mv "$SILENT_FILE.tmp" "$SILENT_FILE"
+}
 # One more unanswered tick of the backend with this pid; sets silent_secs.
 silence_note() {
-  local now first="" last="" spid=""
+  local now first="" last="" spid="" answers=""
   now="$(date +%s)"
-  if [ -r "$SILENT_FILE" ]; then read -r first last spid < "$SILENT_FILE" || true; fi
+  if [ -r "$SILENT_FILE" ]; then read -r first last spid answers < "$SILENT_FILE" || true; fi
   if [[ "$first" =~ ^[0-9]{1,12}$ && "$last" =~ ^[0-9]{1,12}$ ]]; then
     first=$((10#$first)); last=$((10#$last))   # a file edited by hand with leading zeros is still decimal
     if [ "$first" -gt "$last" ] || [ "$last" -gt "$now" ] || [ $((now - last)) -gt "$SILENT_MAX_GAP" ] \
@@ -166,7 +187,7 @@ silence_note() {
   else
     first="$now"
   fi
-  printf '%s %s %s\n' "$first" "$now" "${svc_pid:-0}" > "$SILENT_FILE.tmp" && mv "$SILENT_FILE.tmp" "$SILENT_FILE"
+  printf '%s %s %s 0\n' "$first" "$now" "${svc_pid:-0}" > "$SILENT_FILE.tmp" && mv "$SILENT_FILE.tmp" "$SILENT_FILE"
   silent_secs=$((now - first))
 }
 # Does this pid hold a listening socket on this port? 0 yes, 1 no, 2 no tool could tell.
@@ -198,7 +219,7 @@ sleep_busy() {
   local rc=0
   body="$(curl -sf -m 10 -H "Authorization: Bearer $token" "http://127.0.0.1:$port/sleep/status" 2>/dev/null)" || rc=$?
   case "$rc" in
-    7|28|52|56)   # refused, timed out, empty reply, reset: no HTTP response. Who holds the port decides what that means.
+    7|28|52|55|56)   # refused, timed out, empty reply, send failed, reset: no HTTP response. Who holds the port decides what that means.
       svc_pid="$(backend_pid)"
       held=0; holds_port "$svc_pid" "$port" || held=$?
       if [ "$held" = 2 ]; then
@@ -218,7 +239,10 @@ sleep_busy() {
       defer_why="an ask failed (curl $rc), but no backend process of ours holds port $port"
       return 0 ;;
   esac
-  silence_clear   # it answered (an HTTP error too), or failed in a way that is not silence
+  case "$rc" in
+    0|22) silence_answered ;;   # an HTTP answer (an error too): the second in a row ends the stretch
+    *) ;;                       # another failure (a TLS error): neither an answer nor silence; the stretch stays
+  esac
   if [ "$rc" = 22 ]; then
     # An HTTP error. On a copy of the memory, `/sleep/status` is the HOME's answer, and while the home is away (asleep,
     # off the network) the copy answers 503 `home_away` with its own `replica` state: that is this computer's answer.

@@ -1016,14 +1016,8 @@ def test_linux_frozen_restart_follows_a_dependency_sync(linux, backends):
     assert linux.stamp() == new
 
 
-@pytest.mark.parametrize("answer", ["running", "http_500", "nothing_listening", "unreadable", "other_curl_failure"])
-def test_an_answered_tick_in_between_resets_the_stretch(rig, backends, answer):
-    rig.push_change("api/app.py")
-    rig.backend_pid = backends("backend").pid
-    _silent(rig)
-    _tick(rig, 0)
-    _tick_until(rig, 20)                           # 20 minutes of silence
-    # one tick on which the backend answered (or nothing was listening): the stretch ends
+def _answer(rig: Rig, answer: str) -> None:
+    """The next tick's answer: an HTTP one (`running`, `http_500`, `unreadable`), nothing listening, or another failure."""
     rig.curl_exit = ""
     rig.http_500 = answer == "http_500"
     if answer == "running":
@@ -1035,17 +1029,76 @@ def test_an_answered_tick_in_between_resets_the_stretch(rig, backends, answer):
         rig.holders = []                           # the pid holds no port: refused because nothing listens
     elif answer == "other_curl_failure":
         rig.curl_exit = "35"                       # not a silence-class failure (a TLS error)
-    _tick(rig)
-    assert not (rig.repo / "logs/.auto-update-silent").exists(), "the record is gone once the backend answers"
+
+
+def _silent_again(rig: Rig) -> None:
     rig.holders = None
     rig.curl_exit = "28"
     rig.http_500 = False
     rig.status_file.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("answer", ["running", "http_500", "unreadable"])
+def test_two_answered_ticks_in_a_row_end_the_stretch(rig, backends, answer):
+    rig.push_change("api/app.py")
+    rig.backend_pid = backends("backend").pid
+    _silent(rig)
+    _tick(rig, 0)
+    _tick_until(rig, 20)                           # 20 minutes of silence
+    _answer(rig, answer)
+    _tick(rig)
+    assert (rig.repo / "logs/.auto-update-silent").exists(), "one answer does not end the stretch"
+    _tick(rig)
+    assert not (rig.repo / "logs/.auto-update-silent").exists(), "the second answer in a row does"
+    _silent_again(rig)
     before = _restarts(rig)
     _tick_until(rig, 30)                           # first unanswered tick +5: 25 minutes of silence at +30
     assert _restarts(rig) == before
     _tick(rig, 5)                                  # 30 minutes of silence
     assert _restarts(rig) == before + 1
+
+
+@pytest.mark.parametrize("answer", ["running", "http_500", "unreadable", "other_curl_failure"])
+def test_a_backend_that_answers_now_and_then_still_reaches_the_bound(rig, backends, answer):
+    """2026-12-07: the backend hung 7.5 h; one ask in a few did not read as silence and the count started over each
+    time, so the 30-minute bound never came. One answer between silences no longer ends the stretch."""
+    rig.push_change("api/app.py")
+    rig.backend_pid = backends("backend").pid
+    _silent(rig)
+    _tick(rig, 0)
+    _tick_until(rig, 15)
+    _answer(rig, answer)
+    _tick(rig)                                     # minute 20: an answer (or another failure)
+    _silent_again(rig)
+    _tick(rig)                                     # minute 25
+    assert _restarts(rig) == 0
+    _tick(rig)                                     # minute 30 from the first silent tick
+    assert _restarts(rig) == 1
+    assert "backend restarted: it had been silent for 30 minutes" in rig.log()
+
+
+def test_nothing_listening_ends_the_stretch_at_once(rig, backends):
+    rig.push_change("api/app.py")
+    rig.backend_pid = backends("backend").pid
+    _silent(rig)
+    _tick(rig, 0)
+    _tick_until(rig, 20)
+    _answer(rig, "nothing_listening")
+    _tick(rig)
+    assert not (rig.repo / "logs/.auto-update-silent").exists(), "the service's own pid holds no port: not silence"
+
+
+def test_a_failed_send_is_silence(rig, backends):
+    """curl 55 ("failed sending data") is what a full accept queue gives as often as a reset (measured 2026-12-07)."""
+    rig.push_change("api/app.py")
+    rig.backend_pid = backends("backend").pid
+    (rig.home / "api_token").write_text("tok\n")
+    rig.curl_exit = "55"
+    _tick(rig, 0)
+    _tick_until(rig, 25)
+    assert _restarts(rig) == 0
+    _tick(rig, 5)
+    assert _restarts(rig) == 1
 
 
 def test_a_long_gap_between_two_unanswered_ticks_is_not_silence(rig, backends):

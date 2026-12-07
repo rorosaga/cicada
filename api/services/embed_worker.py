@@ -162,6 +162,9 @@ class _Worker:
         env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env.get("PYTHONPATH", "")) if p)
         for name in THREAD_ENV:
             env[name] = str(THREADS)
+        # `api` pins OpenBLAS to one thread in every process it loads into (`api.pin_blas`); this child is one thread
+        # that never forks, so it keeps the pool it is sized for.
+        env["CICADA_BLAS_THREADS"] = str(THREADS)
         argv = [sys.executable, "-m", "api.services.embed_worker", self.model_id, self.factory, "--nice", str(NICE)]
         if self.factory == VISION_FACTORY:
             argv += ["--ceiling-mb", str(VISION_MEMORY_MB)]
