@@ -2286,6 +2286,8 @@ not answered again directly: the tool says Ask is still working, so the job runs
 **Ask is a loop over Cicada's read tools (G257, 2026-12-05).** Every door (`POST /ask`, so the app and the CLI, and
 `cicada_ask`'s direct path) calls one body, `ask_loop.ask`. On an engine that loops, the engine answers one JSON object
 per call, either up to 3 tool calls or the answer in Ask's fields, and Cicada runs the tools in-process and calls again.
+A reply carrying both runs the calls and drops the answer, written before reading them; once no more calls are allowed
+(a bound below) the answer stands.
 The tools are `cicada_search_conversations`, `cicada_sources`, `cicada_recall`, `cicada_recall_detail` and `cicada_ask`
 (the single prompt, `answer_query`, in-process). They are the MCP bodies, checked by `tool_contract` against the MCP
 schemas (`test_ask_loop` holds them equal). Each step is an ordinary call through `resolve_llm_fn` (stage `ask`, Ask's
