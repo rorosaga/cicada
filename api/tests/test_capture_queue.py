@@ -17,9 +17,7 @@ from api.services import auth, history_index, markdown_parser
 def server(tmp_path, monkeypatch):
     from api import config
     from api.main import app
-    from api.routers import devices as devices_router
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)   # the /pair bucket is process-wide
     memory = _bank(tmp_path)
     (memory / "episodes" / "ep_2026-09-01_001.md").unlink()   # the synthetic bank's own waiting item: not this test's
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))

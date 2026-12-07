@@ -17,9 +17,7 @@ from api.services.claims import Claim, write_claims
 def server(tmp_path, monkeypatch):
     from api import config
     from api.main import app
-    from api.routers import devices as devices_router
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)   # the /pair bucket is process-wide
     memory = _bank(tmp_path)
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(memory))

@@ -116,9 +116,7 @@ def test_overdue_counts_from_the_unread_part(tmp_path):
 def server(tmp_path, monkeypatch):
     from api import config
     from api.main import app
-    from api.routers import devices as devices_router
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)
     memory = _bank(tmp_path)
     (memory / "episodes" / "ep_2026-09-01_001.md").unlink()
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
