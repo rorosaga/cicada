@@ -157,7 +157,7 @@ backs, though it still counts toward the conversations), `links[]` (the `## Link
 the evidence the Reader opens), `conversations` (`total`, `firstSaid`/`lastSaid`, `apps[]` by harness else origin:
 conversations, beliefs and passages backed, last said — grouped by `provenance.conversation_groups`, the grouping
 `/provenance` uses, so the totals agree), `factsTotal`, `factsWithSource` and `lastChecked` (the newest `verified`
-or `checked` stamp). Engine-free, never fetches, writes nothing; bounded so an owner-sized page answers in kilobytes,
+or `checked` stamp), and `decisions[]` (G118 slice 4, shape `page-sources-3`, additive: what Sleep decided on this page on its own and why, newest first, at most 20 — `{what: close|archive|merge|fold, why, by, byKind: model|rule, at, rule?, engine?, ref?, claim?, text?}`; `why` is the deciding model's or rule's line, never the person's words; `storage.md`). Engine-free, never fetches, writes nothing; bounded so an owner-sized page answers in kilobytes,
 and linear in beliefs + episodes (episode → beliefs/passages inverted once; review B1: ~170 ms warm at 5,900 beliefs over
 3,000 conversations). The card reads it when the section opens or the beliefs list shows, never on every open.
 ETag over `entities`+`episodes` with `extra` = `page_sources.SHAPE|<page>|<today>` (what is a current belief moves at

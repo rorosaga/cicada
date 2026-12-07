@@ -961,7 +961,7 @@ async def assess_group(memory_path: Path, cases: list[NameCase], judge, *, speak
         o.decision = inbox_tend.Decision(
             case.item_id, "merge_suggestion", RULE_SAME, {"action": "merge", "merge_target": case.b.id},
             answer=f"Same as {case.b.name}", quote=quote, model=model, fingerprint=prints[i], guard=guards[i],
-            reason=_reason_same(r1), spans=o.spans)
+            reason=_reason_same(r1), spans=o.spans, why=r1.reason)
     for i in diff:
         o, case = outcomes[i], cases[i]
         r1, r2 = first[i], second_diff[i]
@@ -975,7 +975,7 @@ async def assess_group(memory_path: Path, cases: list[NameCase], judge, *, speak
         o.decision = inbox_tend.Decision(
             case.item_id, "merge_suggestion", RULE_APART, {"action": "reject", "merge_target": case.b.id},
             answer=f"Not the same as {case.b.name}", model=model, fingerprint=prints[i], guard=guards[i],
-            reason=_reason_apart(case, r1), spans=o.spans)
+            reason=_reason_apart(case, r1), spans=o.spans, why=r1.reason)
     return outcomes, calls
 
 

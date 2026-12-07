@@ -37,8 +37,8 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import (bank_index, episode_ids, episode_scrub, inbox_questions, markdown_parser, predicates,
-                          role_people, text_fold, wrong_aliases)
+from api.services import (bank_index, decision_why, episode_ids, episode_scrub, inbox_questions, markdown_parser,
+                          predicates, role_people, text_fold, wrong_aliases)
 
 SOURCE = "web-check"
 SETTLED_DIR = "settled"
@@ -1128,6 +1128,9 @@ def settle(
                         before = old.to_dict()
                         old.valid_to = today
                         old.superseded_by = claim.id
+                        # G118 slice 4: why it closed, and who checked (the words are the page's, cited by the new claim).
+                        old.closed_why = decision_why.make(f"a page on {host or 'the web'} says {' and '.join(objs)}",
+                                                           by=checker or "agent", at=today, rule="web_check")
                         closed.append({"id": old.id, "before": json.dumps(before, sort_keys=True),
                                        "after": json.dumps(old.to_dict(), sort_keys=True)})
             claims.extend(new_claims)

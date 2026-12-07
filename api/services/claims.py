@@ -243,11 +243,19 @@ class Claim:
     # Both omitted when unset: a fact with none uses its page's class (`decay_policy.fact_multiplier`).
     decay_class: str | None = None
     class_by: str | None = None
+    # G118 slice 4 (2026-12-07): why Sleep closed this claim, and who decided — ``decision_why``'s shape,
+    # ``{why, by, at, rule?, engine?}``: the judging model's own one line (or an engine-free rule's sentence) and its model
+    # id. The model's words, never the person's: no reader that settles, counts or extracts reads it. Written after the
+    # close by the writer that closed it; like ``closed_by_revision`` it names THIS close, so a later write to
+    # ``valid_to`` / ``superseded_by`` drops it, and an open claim never carries it. Omitted when unset (R7's reason).
+    closed_why: dict | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         # The mark describes the close it was written with: a write to the close voids it, whoever writes.
-        if name in _CLOSE_FIELDS and self.__dict__.get("closed_by_revision") is not None:
-            object.__setattr__(self, "closed_by_revision", None)
+        if name in _CLOSE_FIELDS:
+            for mark in ("closed_by_revision", "closed_why"):
+                if self.__dict__.get(mark) is not None:
+                    object.__setattr__(self, mark, None)
         object.__setattr__(self, name, value)
 
     def all_session_ids(self) -> list[str]:
@@ -283,7 +291,7 @@ class Claim:
         if not data["participants"]:
             data.pop("participants", None)
         for key in ("recorded_ts", "recovered_from", "recovered_by", "closed_by_revision", "picked", "faded_by_age",
-                    "decay_class", "class_by"):
+                    "decay_class", "class_by", "closed_why"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -335,6 +343,8 @@ class Claim:
             closed_by_revision=(_opt_str(data.get("closed_by_revision"))
                                 if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by")) else None),
             picked=_opt_str(data.get("picked")),
+            closed_why=(_closed_why(data.get("closed_why"))
+                        if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by")) else None),
             faded_by_age=_opt_str(data.get("faded_by_age")),
             decay_class=_fact_class_text(data.get("decay_class")),
             class_by=_class_by_text(data.get("class_by")),
@@ -654,6 +664,12 @@ def is_faded(claim: "Claim") -> bool:
     """A current fact that has faded to where its page folds it away (ROR-129). A kept or evergreen fact never is, and
     an event is dated history, not a belief that fades. Presentation only: Ask, recall and agents read it as before."""
     return (not is_event(claim) and claim.decay_class != "evergreen" and claim.confidence < FADED_BELOW)
+
+
+def _closed_why(value: Any) -> dict | None:
+    from api.services import decision_why
+
+    return decision_why.read(value)
 
 
 def _opt_str(value: Any) -> str | None:

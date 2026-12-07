@@ -39,6 +39,9 @@ class Actor:
     fold_pages: bool = False
     #: Set by the commit hook once the commit returned: the resolver committed, and the record rode with it.
     committed: bool = False
+    #: G118 slice 4: why Sleep decided, ``decision_why``'s shape — stamped on what the settle closes or changes (a
+    #: claim's ``closed_why``, a page's ``decided`` row) so the person can see it beside the change.
+    why: dict | None = None
 
 
 _ACTOR: contextvars.ContextVar[Actor | None] = contextvars.ContextVar("inbox_actor", default=None)
@@ -106,6 +109,29 @@ def claim_origin(default: str = "clarification") -> str:
     ``claim_reconciler.is_human``); Sleep's reading of their words is not — it stands where an extraction of those
     words would, so a later statement of theirs can still supersede it."""
     return default if _ACTOR.get() is None else "inbox-tend"
+
+
+def why() -> dict | None:
+    """The settle's why (G118 slice 4), or None: the person answered, or Sleep had nothing to say."""
+    actor = _ACTOR.get()
+    return dict(actor.why) if actor is not None and actor.why else None
+
+
+def stamp_close(claim) -> None:
+    """Sleep closed ``claim`` in this settle: keep why, and who decided, on it. Call after every write to its close."""
+    reason = why()
+    if reason and (claim.valid_to or claim.superseded_by):
+        claim.closed_why = reason
+
+
+def stamp_page(frontmatter: dict, what: str, ref: str | None = None) -> None:
+    """Sleep changed this page in this settle (``what``: ``archive``, ``merge``): keep why, and who decided, in its
+    ``decided`` rows (``decision_why``)."""
+    reason = why()
+    if reason:
+        from api.services import decision_why
+
+        decision_why.add_to_page(frontmatter, {**reason, "what": what, **({"ref": decision_why.clean(ref)} if ref else {})})
 
 
 def folds_pages() -> bool:

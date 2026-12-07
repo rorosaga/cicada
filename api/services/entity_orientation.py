@@ -42,7 +42,7 @@ def context(body: str, *, name: str, entity_type: str, fields: dict,
     # a book: no model that writes a page reads those words.
     # A current claim never carries a close's mark (`Claim.closed_by_revision`), and a pick's mark (`Claim.picked`) is
     # the revision rules' alone: both keys are left out, so the prompt is what it was before the fields existed.
-    current = [{k: v for k, v in asdict(c).items() if k not in ("closed_by_revision", "picked")}
+    current = [{k: v for k, v in asdict(c).items() if k not in ("closed_by_revision", "closed_why", "picked")}
                for c in claims.parse_claims(body, strict=True)
                if claims.is_current(c, now=date.fromisoformat(today)) and not claims.is_record(c)
                and not claims.is_mark(c)]

@@ -259,6 +259,9 @@ class Decision:
     #: ``found_by_agent`` only (ruling 84): ``{"episode": the citations' episode, "evidence": [{where, quote}], "trail": [the
     #: audit of the session]}``. The claim's span points into the episode; the record keeps the evidence and the trail.
     found: dict | None = None
+    #: G118 slice 4: the judging model's own one line, when ``reason`` is a template built from the person's words (a
+    #: join's, a revisit's). Empty: a model's decision keeps ``reason`` as its why; an engine-free rule keeps none.
+    why: str = ""
 
 
 @dataclass
@@ -2307,7 +2310,7 @@ def _head(memory_path: Path) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None) -> dict:
+def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None, engine: str | None = None) -> dict:
     rec = {
         "group": GROUP, "at": _now(), "by": by, "by_kind": GROUP, "rule": d.rule,
         "reason": d.reason or RULES.get(d.rule, ""), "answer": d.answer, "entity_id": str(fm.get("entity_id") or ""),
@@ -2321,7 +2324,20 @@ def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None) -> dict:
     if d.found:
         rec["found"] = [dict(e) for e in d.found.get("evidence") or []]
         rec["trail"] = [dict(t) for t in d.found.get("trail") or []]
+    why = decision_why_of(d, engine=engine)
+    if why:
+        rec["why"] = why
     return rec
+
+
+def decision_why_of(d: Decision, *, engine: str | None = None) -> dict | None:
+    """G118 slice 4: why Sleep decided, and which model — only when a model decided (``d.model``): its own line
+    (``d.why``), else its ``reason``. An engine-free rule's fixed sentence is already the record's ``reason``."""
+    from api.services import decision_why
+
+    if not d.model:
+        return None
+    return decision_why.make(d.why or d.reason, by=d.model, at=_now(), rule=d.rule, engine=engine)
 
 
 def _now() -> str:
@@ -2412,8 +2428,10 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
                               extra_paths=[record_rel, *([found_rel] if found_rel else [])],
                               extra_lines=[line, *([f"{found_rel}: created (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})"]
                                                    if found_rel else [])],
-                              record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span)}, body),
-                              fold_pages=bool(d.request and d.request.get("action") == "merge"))
+                              record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span,
+                                                                             engine if d.model else None)}, body),
+                              fold_pages=bool(d.request and d.request.get("action") == "merge"),
+                              why=decision_why_of(d, engine=engine if d.model else None))
     if d.request and d.request.get("action") == NICKNAME_ACTION:
         # Not a settle (ruling 41): no record, no Sleep actor, no answer quote set — its own commit (`_nickname`).
         try:

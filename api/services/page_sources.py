@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 
 from api.models.schemas import (
+    DecisionWhy,
     EvidenceModel,
     OverviewApp,
     OverviewConversations,
@@ -33,6 +34,7 @@ from api.models.schemas import (
     SourceUpdate,
 )
 from api.services import (
+    decision_why,
     episode_ids,
     evidence,
     fact_sources,
@@ -49,7 +51,7 @@ MAX_FACTS = 4
 #: The ``## Links`` lines served; ``linksTotal`` says how many the page has.
 MAX_LINKS = 12
 #: Bumped when the payload changes for the same files (the route's ETag ``extra``).
-SHAPE = "page-sources-2"
+SHAPE = "page-sources-3"  # 3: `decisions` (G118 slice 4)
 
 # A titled link (`[T](url "bookmark")`, `link_views`) keeps its title; a bare URL is group 3.
 _LINK = re.compile(r"\[([^\]]*)\]" + link_views.LINK_TAIL + r"|(https?://[^\s<>\")\]]+)")
@@ -294,5 +296,7 @@ def overview(memory_path: Path, page: Path) -> SourcesOverview:
         facts_with_source=len(backed),
         last_checked=max(checked, key=episode_ids.timestamp_sort_key) if checked else None,
         updates=_updates(memory_path, all_claims),
+        decisions=[DecisionWhy(**row, by_kind=decision_why.by_kind(row.get("by", "")))
+                   for row in decision_why.for_page(fm, all_claims)],
     )
 

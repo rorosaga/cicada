@@ -3841,7 +3841,30 @@ def sources(ctx: ToolContext, entity_id: str, from_turn=None, to_turn=None) -> s
         gone = source_spans.removed_at(marks)
         note = f"{source_spans.removed_sentence(gone, deleted=source_spans.deleted(marks))}\n" if gone else ""
         parts.append(f"\n### episode {e['id']}\n{note}{(e.get('chunk') or '').strip()[:max_chars]}")
+    parts.extend(_decided_lines(ctx, entity_id))
     return "\n".join(parts)
+
+
+def _decided_lines(ctx: ToolContext, entity_id: str) -> list[str]:
+    """G118 slice 4: what Sleep decided on this page on its own, and why — each line the deciding model's own words (or a
+    rule's), never the person's. Nothing when it decided nothing (the reply is then as before)."""
+    from api.services import decision_why
+    from api.services.claims import parse_claims
+    from api.services.id_utils import resolve_entity_file
+
+    try:
+        page = resolve_entity_file(ctx.memory_path(), str(entity_id))
+        if page is None or not page.exists():
+            return []
+        parsed = markdown_parser.parse(page)
+        rows = decision_why.for_page(parsed.frontmatter or {}, parse_claims(parsed.body or ""))
+    except Exception as exc:  # noqa: BLE001 - the why is a footnote: never the reason sources fail
+        _log_failure("cicada_sources", exc)
+        return []
+    if not rows:
+        return []
+    return ["\n### What Cicada decided (its own reasoning, not the person's words)",
+            *(decision_why.line(r) for r in rows)]
 
 
 def _episode_read(ctx: ToolContext, episode_id: str, window: tuple[int | None, int | None] | None = None) -> str | Reply:
