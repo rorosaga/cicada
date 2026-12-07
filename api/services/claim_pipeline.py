@@ -51,8 +51,8 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import (episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers, revision_pairs,
-                          saves_bounded, telemetry, value_alignment, value_ended)
+from api.services import (claim_reads, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
+                          revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
 from api.services.claim_reconciler import reconcile_stage3
 from api.services.claims import Claim, is_event, parse_claims, route_values_to_their_thing, write_claims
 from api.services.entity_extractor import entities_to_claims
@@ -402,27 +402,17 @@ def _ask_shared_numbers(memory_path: Path, reconciled: dict[str, list[Claim]], i
         logger.warning(f"Shared-number question skipped: {type(e).__name__}")
 
 
-def _load_existing_claims_by_subject(memory_path: Path) -> dict[str, list[Claim]]:
+def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None = None) -> dict[str, list[Claim]]:
     """Parse every entity page's ```claims block into ``{subject_id: [Claim]}``.
 
     Keyed by the page stem (the subject id), which is what Stage 1 emission and
     the reconciler use as ``claim.subject``. Pages with no block contribute an
-    empty list so the reconciler still keys correctly.
+    empty list so the reconciler still keys correctly. Each page is parsed once
+    per version of it, across batches (`claim_reads`); every caller gets its own
+    claims, as a fresh parse gave them; ``versions`` gets each page's version as
+    read (`claim_reads.unchanged`).
     """
-    entities_dir = memory_path / "entities"
-    by_subject: dict[str, list[Claim]] = {}
-    if not entities_dir.exists():
-        return by_subject
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = markdown_parser.parse(filepath)
-        except Exception:
-            continue
-        existing = parse_claims(parsed.body)
-        # The page stem is the canonical subject id; existing claims may name a
-        # different subject string, but for write-back we route by stem.
-        by_subject[filepath.stem] = existing
-    return by_subject
+    return claim_reads.bank_claims(memory_path, versions=versions)
 
 
 class _ClaimsOnDemand:
@@ -440,10 +430,10 @@ class _ClaimsOnDemand:
             path = self._dir / f"{subject}.md"
             if not subject or "/" in subject or "\\" in subject or subject.startswith(".") or not path.is_file():
                 return default
-            try:
-                self._read[subject] = parse_claims(markdown_parser.parse(path).body)
-            except Exception:
+            claims = claim_reads.page_claims(path)
+            if claims is None:
                 return default
+            self._read[subject] = claims
         return self._read[subject]
 
 
@@ -593,10 +583,11 @@ def run_claim_pipeline(
                 logger.info(f"Claim pipeline: {len(held_withdrawn)} held claim(s) the removed text alone said dropped")
         except Exception as e:  # noqa: BLE001 - a store failure costs the move, never the cycle (R-HP10)
             logger.warning(f"Held spans not re-anchored: {type(e).__name__}")
-    existing_by_subject = _load_existing_claims_by_subject(memory_path)
-    # What each page holds now, by value: the reconciler edits claims in place (decay, supersede), so the write-back
-    # compares against this to render only the pages that changed (F6, benchmarks/scale).
-    as_read = {subject: [c.to_dict() for c in claims] for subject, claims in existing_by_subject.items()}
+    # What each page holds now, as read: the reconciler edits claims in place (decay, supersede), so the write-back
+    # compares against this to render only the pages that changed (F6, benchmarks/scale). A page whose claims still
+    # pickle to the bytes they were read from is skipped without a compare (`claim_reads.unchanged`, 2026-12-07).
+    read_versions: dict[str, bytes | None] = {}
+    existing_by_subject = _load_existing_claims_by_subject(memory_path, versions=read_versions)
     releases, released, credit = _releases(memory_path, name_to_id, existing_by_subject, decided_names)
     # G104 (2026-11-25): which line each claim released now left and the page it went to, by the claim object Stage 3 is
     # handed — a verdict made on a held claim is applied to that claim alone (`revision_pairs.apply`).
@@ -731,7 +722,9 @@ def run_claim_pipeline(
             page_less_claim_ids.extend(c.id for c in claims)
             page_less_offers[subject] = claims
             continue
-        if not credit.get(subject) and [c.to_dict() for c in claims] == as_read.get(subject):
+        version = read_versions.get(subject)
+        if not credit.get(subject) and (claim_reads.unchanged(claims, version)
+                                        or [c.to_dict() for c in claims] == claim_reads.as_read(version)):
             # Nothing to write: the fence would re-render to the bytes already on disk. Counted as before.
             subjects_written += 1
             written_subjects.append(subject)

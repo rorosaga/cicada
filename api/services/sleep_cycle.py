@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import tail_reads
+from api.services import claim_reads, tail_reads
 
 
 @dataclass
@@ -2968,8 +2968,12 @@ async def _run_batch(
         # dropped on every write and on every admitted writer's release (`markdown_parser.page_cache`).
         # The tail (5.5-5.7) reads each page once per version of it, across batches (`tail_reads`); the first batch of a
         # drain, and a plain cycle, read every page afresh: a page changed with no stamp moving is read once a night.
-        full = tail_reads.full_read() if batch is None or batch.index <= 1 else contextlib.nullcontext()
-        with agent_engine.use_scope(f"sleep:{batch_cycle_id}"), markdown_parser.page_cache(memory_path), full:
+        # Stage 5.56's claim load does the same (`claim_reads`), on the same batches.
+        first = batch is None or batch.index <= 1
+        full = tail_reads.full_read() if first else contextlib.nullcontext()
+        full_claims = claim_reads.full_read() if first else contextlib.nullcontext()
+        with agent_engine.use_scope(f"sleep:{batch_cycle_id}"), markdown_parser.page_cache(memory_path), full, \
+                full_claims:
             try:
                 outcome = await _run_stages(
                     settings, batch_cycle_id, memory_path, user_triggered=user_triggered,
