@@ -4,6 +4,8 @@ re-rank (R-H4). Synthetic bank only (alpha-project, bob-example, example.com);
 no real bank, no ~/.cicada, no model, no network."""
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pytest
 
@@ -427,3 +429,55 @@ def test_a_question_rides_a_sessions_notes_once_and_three_at_most():
     assert asked.state("s1", now=hook_recall.ASKED_TTL_S + 40.0) == (frozenset(), True)
     asked.remember(None, "inbox-009")
     assert asked.state(None) == (frozenset(), True)
+
+
+def test_a_named_page_is_parsed_once_until_it_changes(bank, monkeypatch):
+    """The pages a message names come back message after message; a big page's parse took ~140 ms of the note."""
+    from api.services import markdown_parser
+
+    parses: list = []
+    real = markdown_parser.parse
+    monkeypatch.setattr(markdown_parser, "parse", lambda p, *a, **k: parses.append(p) or real(p, *a, **k))
+    first = hook_recall._live_claim_rows(bank, "alpha-project")
+    assert hook_recall._live_claim_rows(bank, "alpha-project") == first and len(parses) == 1
+    page = bank / "entities" / "alpha-project.md"
+    page.write_text(page.read_text() + "\n")
+    hook_recall._live_claim_rows(bank, "alpha-project")
+    assert len(parses) == 2, "a changed page is read again"
+
+
+def test_an_unread_conversation_is_parsed_once_until_it_changes(tmp_path, monkeypatch):
+    """A transcript's frontmatter is most of a parse (2-20 ms, up to 12 per message); one waiting for Sleep rarely
+    changes, so the long-lived recall process parses it once."""
+    from api.services import ask_sources, evidence
+
+    (tmp_path / "episodes").mkdir()
+    ep = tmp_path / "episodes" / "ep_2026-12-01_001.md"
+    ep.write_text("---\nid: ep_2026-12-01_001\n---\nuser: the gamma launch slipped a week\n\nassistant: noted\n")
+    reads: list = []
+    real = evidence.source_document
+    monkeypatch.setattr(evidence, "source_document", lambda *a, **k: reads.append(a) or real(*a, **k))
+    first = ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001")
+    assert first is not None and [first[1][t.content_start:t.end] for t in first[2]] == ["the gamma launch slipped a week"]
+    assert ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001") is first and len(reads) == 1
+    ep.write_text(ep.read_text() + "\nuser: and the delta one too\n")
+    assert len(ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001")[2]) == 2 and len(reads) == 2
+
+
+def test_the_note_aims_before_the_route_stops_waiting(monkeypatch, tmp_path):
+    """A note done at 301 ms is a timeout: its deadline is the route's wait less the hand-back from its thread."""
+    import asyncio
+
+    from api.routers import capture
+
+    seen: dict = {}
+
+    def respond(root, **kw):
+        seen["left"] = kw["deadline"] - time.monotonic()
+        return hook_recall.Injection.none("no_match"), None
+
+    monkeypatch.setattr(hook_recall, "respond", respond)
+    req = capture.HookContextRequest(event="user_prompt_submit", harness="claude-code", session_id="s1", prompt="hi")
+    asyncio.run(capture.hook_context_answer(req, tmp_path))
+    assert hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S - 0.05 < seen["left"] <= (
+        hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S)

@@ -546,7 +546,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
-    deadline = time.monotonic() + budget
+    # The note aims a little before the wait gives up: its answer still has to come back from the thread to this loop.
+    deadline = time.monotonic() + budget - hook_recall.HANDOFF_S
     bank = None
     deferred: list = []
     try:
