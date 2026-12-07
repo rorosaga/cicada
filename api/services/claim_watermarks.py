@@ -6,7 +6,8 @@ charges them nothing a person could see, yet moving the date rewrote ~1,700 page
 put them all in git. Measured on a copy of the live bank, 7 Dec: of the 3,095 pages the decay batch wrote, 1,710 changed
 only watermarks (11,925 claims, all but one at 0).
 
-So a page whose claims change in nothing but ``decayed_through`` is not written. The dates go to one file at the bank
+So a page whose claims change in nothing but ``decayed_through`` is not written, and on a page Stage 5.56 writes for
+another claim, a claim whose line would change only its date keeps its line (`claim_pipeline._hold_watermarks`, G171). The dates go to one file at the bank
 root, ``_claim_watermarks.json``: for each such claim, the watermark its page holds (``base``) and the one the pass
 reached (``through``). It is committed like a page (files are the truth; git holds history), in the decay commit under
 ``cicada``. A night then changes one line per (base, through) group, not a page per claim.

@@ -1032,7 +1032,11 @@ Each item/source value is one scalar; span tokens are `s0:<start>:<end>:<kind co
 Codes `u/a/p/r/s/m` expand to user/assistant/page/reasoning/speaker/media. Reasoning
 has `-1:-1`; spans have `0 <= start < end`. No copied quotes, claim references,
 writer/cycle fields or stored `derived` rows. The source table deduplicates document/hash
-pairs, including multiple revisions of the same episode, and refresh prunes unused pairs.
+pairs, including multiple revisions of the same episode, and refresh prunes unused pairs. A source keeps its key from
+one write to the next (`encode(records, previous)`, G171, 2026-12-07): a new pair takes a key no longer cited (lowest
+first, so a revised conversation's new body takes its old body's key), then the next number; the table is in key order.
+Readers resolve keys only through the table, so the numbers mean nothing. Numbered by first use, one fact added near the
+top renumbered every row after it: 72% of an ordinary night's entity diff lines were that renumbering.
 
 The item key hashes `_normalize_fact(text)` for lookup; the mandatory exact text guard
 prevents normalization from recertifying edited words. Summary is one item; list items
@@ -2583,8 +2587,10 @@ in nothing else, as for a fact already at confidence 0, the page is not written:
 file instead (`claim_watermarks`), as `{claim id: (base, through)}`, grouped by `(through, base)` so a night changes a few
 group lines. The rule every reader applies: a claim's watermark is `through` while its page still holds `base`; any other
 date on the page is the page's own and wins. `reconcile_stage3` (every door), the claim pipeline's load and the line-level
-recompute writers (`age_recompute`, `read_on_time_recompute`, `fact_class_pass`) apply it; a page written with the claims as
-handed out takes the date back, which retires the entry. Keyed by claim id, so a merge that moves a claim keeps it. The
+recompute writers (`age_recompute`, `read_on_time_recompute`, `fact_class_pass`) apply it. On a page Stage 5.56 writes for
+another claim, a claim whose line would change only its date keeps its line and gets an entry the same way
+(`claim_pipeline._hold_watermarks`, 2026-12-07); any other writer that writes the claims as handed out takes the date
+back, which retires the entry. Keyed by claim id, so a merge that moves a claim keeps it. The
 file is rewritten after each batch from the pages as reconciled, and committed in the decay commit under `cicada` (else
 it rides the batch's commit). Losing it costs dates, never a claim: the page's older dates are charged again from there,
 capped as live silence always is. Measured on a copy of the live bank: the decay batch wrote 3,037 pages, now 1,381 and

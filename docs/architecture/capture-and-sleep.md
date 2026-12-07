@@ -3514,6 +3514,33 @@ page cache as Sleep runs it, two decay nights and four ordinary batches, old vs 
 block the old rewrite refreshed in passing (a neighbour's change; it refreshes on the page's next real write). Decay
 batch 44.7 s → 23.0 s and 35.6 s → 16.0 s; pages it writes 3,037 → 1,381 (+ the file, ~130 KB).
 
+**A batch writes only what changed (2026-12-07, G171).** The log's "N pages written" counted every page the claim
+pipeline reconciled (~4,100 a batch on the owner's bank), not the files it wrote: the claim layer's line now says
+`P pages written, S reconciled` (`pages_changed` beside `subjects_written`, which keeps its meaning). Measured on a copy of
+the live bank (three waiting conversations, one per batch, plan engine, the drain's decay on the last batch), an ordinary
+batch wrote 49-50 files, and four kinds of churn changed bytes nobody reads differently:
+- **Hubs** (`hub_builder._write_hub`): all 39 were rewritten every batch to bump `version`. A hub whose members and words
+  are as they stand is no longer written, its `version` and `generated` day with it.
+- **Section provenance** (`section_provenance.encode(records, previous)`): source keys were numbered by first use, so one
+  fact added near the top renumbered every row after it (72% of the entity diff lines of the owner's 6 Dec night). A
+  source now keeps its key (storage.md).
+- **Date-only claim lines on a page written anyway** (`claim_pipeline._hold_watermarks`): a page written for one claim
+  wrote every claim the decay pass had moved only `decayed_through` on; such a line now stays as the page holds it and
+  its date goes to `_claim_watermarks.json`, as for a page left alone. The owner's ledger after a decay night: 17,760 →
+  8,362 changed lines (what is left are confidence moves).
+- **Claim-edge order** (`graph_builder._in_claim_order`): Stage 5.7 wrote a page's edges in the order its claims sit,
+  and a changed ledger line spills back at the ledger's end (`claims_ledger.split`), so a decay night reshuffled ~3,800
+  of the owner's claims and with them the edges file: 75,978 changed lines for 13 new edges, now 26. A page's edges are
+  in claim-id order; of two rows with one key, the lower claim id's is kept.
+
+Old vs new on the same copy: an ordinary batch 50 → 12 and 49 → 10 files written, its commit 53 → 15 files (386 → 141
+lines) and 45 → 5 (113 → 31); Stage 5 to 5.7 wall time unchanged within noise (29 → 20 s, 10.7 → 10.5 s): writes were
+never its cost. The decay batch still writes ~2,200 pages: their stored confidence moved, ~46% of them by less than the
+shown percent (the 5 Dec night). Deferring a charge until the shown value moves would perturb the read-on-time and
+revival arithmetic by up to a point, so it is left for its own measured change. The slow part of a drain's last batch
+(~8 of its ~10 minutes) is the inbox policy pass (`inbox_tend.policy`): its model calls, a commit per settled item and a
+bank rescan per item, not page writes.
+
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
 contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new

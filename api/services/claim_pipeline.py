@@ -45,6 +45,7 @@ in-page blocks this module just wrote).
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from pathlib import Path
 from typing import Callable
@@ -414,6 +415,26 @@ def _only_watermarks(now: list[dict], on_page: list[dict] | None) -> bool:
     return True
 
 
+def _hold_watermarks(claims: list[Claim], on_page: list[Claim], watermarks: "claim_watermarks.Pending") -> list[Claim]:
+    """The claims to write onto a page that is written anyway: a claim that differs from its line on the page
+    (``on_page``, as parsed now) in nothing but ``decayed_through`` is written as the page holds it, a copy with the
+    page's date, and the newer date goes to ``claim_watermarks`` (G171, 2026-12-07). A real change to one fact on the
+    owner's page rewrote all ~8,900 of its ledger lines the night's decay had moved only the date of."""
+    lines = {c.id: c for c in on_page}
+    out: list[Claim] = []
+    for c in claims:
+        line = lines.get(c.id)
+        if line is not None and c.decayed_through != line.decayed_through:
+            held = copy.copy(c)
+            held.decayed_through = line.decayed_through
+            if held.to_dict() == line.to_dict():
+                watermarks.moved([c], {c.id: line.decayed_through})
+                out.append(held)
+                continue
+        out.append(c)
+    return out
+
+
 def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None = None,
                                      loaded: dict | None = None) -> dict[str, list[Claim]]:
     """Parse every entity page's ```claims block into ``{subject_id: [Claim]}``.
@@ -712,6 +733,7 @@ def run_claim_pipeline(
     entities_dir = memory_path / "entities"
     claims_written = 0
     subjects_written = 0
+    pages_changed = 0   # files this pass actually wrote; `subjects_written` also counts pages left as they were
     subjects_skipped = 0
     written_subjects: list[str] = []
     page_less_subjects: list[str] = []
@@ -774,7 +796,7 @@ def run_claim_pipeline(
             # strict guard: if the existing block is unparseable, raise (caught
             # below) instead of overwriting claims we could not read.
             before = parse_claims(parsed.body, strict=True)
-            new_body = write_claims(parsed.body, claims)
+            new_body = write_claims(parsed.body, _hold_watermarks(claims, before, watermarks))
             if new_body != parsed.body:
                 new_body = _retire_replaced(parsed.frontmatter, new_body, before, claims)
                 # Related names each link by the claims as now written, not as Stage 5 read them before this pass.
@@ -783,6 +805,7 @@ def run_claim_pipeline(
             credited = _credit_episodes(parsed.frontmatter, credit.get(subject))
             if new_body != parsed.body or credited:
                 markdown_parser.write(filepath, parsed.frontmatter, new_body)
+                pages_changed += 1
             subjects_written += 1
             written_subjects.append(subject)
             claims_written += len(claims)
@@ -844,7 +867,7 @@ def run_claim_pipeline(
 
     logger.info(
         f"Claim pipeline: {len(incoming)} emitted, "
-        f"{subjects_written} pages written ({claims_written} claims), "
+        f"{pages_changed} pages written, {subjects_written} reconciled ({claims_written} claims), "
         f"{claims_page_less} claim(s) on {subjects_skipped} subject(s) without a page not written, "
         f"{hold['claims_held']} held for a pending name ({hold['claims_hold_capped']} over the cap, "
         f"{hold['saves_held_capped']} of them a name only saves named), "
@@ -861,6 +884,7 @@ def run_claim_pipeline(
         "audit": audit,
         "claims_written": claims_written,
         "subjects_written": subjects_written,
+        "pages_changed": pages_changed,
         "subjects_skipped": subjects_skipped,
         "claims_page_less": claims_page_less,
         "page_less_subjects": sorted(page_less_subjects),
