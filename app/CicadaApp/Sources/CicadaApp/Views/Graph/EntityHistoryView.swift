@@ -13,7 +13,8 @@ import CicadaUI
 //
 // G118 slice 4: above the rows (All and Sleep), *What Cicada decided*: what Sleep decided on this page on its own and
 // the deciding model's own why (`WhatCicadaDecidedSection`, read from `/sources/overview`'s `decisions` through
-// `ProvenanceCache`, ETagged), left out on a page with none.
+// `ProvenanceCache`, ETagged), left out on a page with none. A tab that shows them is not empty: they count in its chip
+// and it draws no empty line.
 //
 // Speed: nothing here runs when the card opens. The tab reads `GET /entities/{id}/history?summary=true&limit=30` when it
 // is first shown (one `git log -p`, `page_history`), and "Older changes" the next 30.
@@ -67,6 +68,16 @@ struct EntityHistoryView: View {
         !decisions.isEmpty && (tab == nil || tab == .sleep)
     }
 
+    /// The line a tab with no change to draw says.
+    enum EmptyLine: Equatable { case noCommits, noneHere }
+
+    /// Nil when the tab draws a change, and nil when it draws Cicada's decisions: those are not "nothing".
+    static func emptyLine(_ rows: [EntityHistoryEntry], decisions: [PageDecision], under tab: HistoryBucket?) -> EmptyLine? {
+        if showsDecisions(decisions, under: tab) { return nil }
+        if rows.isEmpty { return .noCommits }
+        return HistoryBucket.filter(rows, tab).isEmpty ? .noneHere : nil
+    }
+
     /// What Sleep decided here: the held answer stays on a failure (never blank), a gone page has none.
     private func loadDecisions() async {
         if decisionsFor != entityId { decisions = []; decisionsFor = entityId }
@@ -82,7 +93,8 @@ struct EntityHistoryView: View {
     private var tabs: [TextTab<HistoryBucket>] {
         // Counts only once every change is read: a count over the newest 30 would say less than is there (DR-38).
         // A tab with nothing under it is not drawn once everything is read (DR-38: no "You 0"), unless it is selected.
-        let counts: [HistoryBucket?: Int] = pager.hasMore ? [:] : HistoryBucket.counts(pager.rows)
+        let counts: [HistoryBucket?: Int] = pager.hasMore ? [:]
+            : HistoryBucket.counts(pager.rows, decisions: decisions.count)
         return [TextTab(id: nil, label: Copy.Graph.all, count: counts[nil])]
             + HistoryBucket.allCases
             .filter { b in pager.hasMore || tab == b || (counts[Optional(b)] ?? 0) > 0 }
@@ -98,14 +110,14 @@ struct EntityHistoryView: View {
             }
         } else if !pager.loaded {
             SectionLoading(text: Copy.Graph.historyLoading)
-        } else if pager.rows.isEmpty {
+        } else if emptyLine == .noCommits {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 Text(Copy.Graph.noCommitsTitle).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                 Text(Copy.Graph.noCommitsDetail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                if shown.isEmpty {
+                if emptyLine == .noneHere {
                     Text(Copy.Graph.historyNoneHere).font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .padding(.bottom, CicadaTheme.spacingMD)
@@ -128,6 +140,8 @@ struct EntityHistoryView: View {
             }
         }
     }
+
+    private var emptyLine: EmptyLine? { Self.emptyLine(pager.rows, decisions: decisions, under: tab) }
 
     private struct Group { let day: String; let rows: [EntityHistoryEntry] }
 

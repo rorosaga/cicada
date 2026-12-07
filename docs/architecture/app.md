@@ -4670,7 +4670,8 @@ the shared marks and names (`ContributorAvatar`, `ContributorIdentity.displayNam
 from the inbox; at most three writers a part and four parts before "Show all" (DR-38/39). Words in `PageBlameWords`,
 copy in `Copy+PageEdits.swift`. **What Cicada decided** (G118 slice 4, `WhatCicadaDecidedSection`) draws the overview's `decisions`
 (`page-sources-3`) at the top of a page's **History** tab, under All and Sleep (`EntityHistoryView` reads
-`ProvenanceCache.sourcesOverview`, ETagged, when the tab shows; the held answer stays on a failure), and after Who wrote
+`ProvenanceCache.sourcesOverview`, ETagged, when the tab shows; the held answer stays on a failure; they count in those two
+tabs' chips, and a tab that shows them draws no empty line), and after Who wrote
 it in `PageSourcesSection` (which has no call site since Pages v2, #517): per thing Sleep decided on the page on its own (a belief closed,
 the page archived, another page joined in, a repeated line folded), what changed in words, the deciding model's own why
 in meta type (never the quote face: its reasoning, not the person's words, which the label's one note says), and the

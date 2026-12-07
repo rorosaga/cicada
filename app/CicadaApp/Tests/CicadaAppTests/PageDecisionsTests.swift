@@ -74,6 +74,31 @@ final class PageDecisionsTests: XCTestCase {
         XCTAssertFalse(EntityHistoryView.showsDecisions([], under: nil), "a page with none draws nothing new")
     }
 
+    /// A page whose only change is upkeep (All draws no change row), and one with no change at all: with decisions on
+    /// screen neither says "nothing", and each chip counts what its tab draws.
+    func testATabShowingDecisionsAndNoHistoryRowIsNotEmpty() throws {
+        let d = try Self.overview().decisions
+        let upkeep = HistoryBucket.filter(try PageHistoryTests.rows(), .upkeep)
+        XCTAssertEqual(upkeep.count, 1)
+        let tabs: [HistoryBucket?] = [nil] + HistoryBucket.allCases.map { Optional($0) }
+
+        for rows in [upkeep, []] {
+            XCTAssertNil(EntityHistoryView.emptyLine(rows, decisions: d, under: nil))
+            XCTAssertNil(EntityHistoryView.emptyLine(rows, decisions: d, under: .sleep))
+            let counts = HistoryBucket.counts(rows, decisions: d.count)
+            for tab in tabs {
+                let drawn = HistoryBucket.filter(rows, tab).count
+                    + (EntityHistoryView.showsDecisions(d, under: tab) ? d.count : 0)
+                XCTAssertEqual(counts[tab], drawn, "\(String(describing: tab))")
+            }
+        }
+        // A tab that does not show them keeps its own line, and so does a page with no decision.
+        XCTAssertEqual(EntityHistoryView.emptyLine(upkeep, decisions: d, under: .you), .noneHere)
+        XCTAssertEqual(EntityHistoryView.emptyLine(upkeep, decisions: [], under: nil), .noneHere)
+        XCTAssertEqual(EntityHistoryView.emptyLine([], decisions: [], under: nil), .noCommits)
+        XCTAssertNil(EntityHistoryView.emptyLine(upkeep, decisions: [], under: .upkeep))
+    }
+
     // MARK: Words
 
     func testEachDecisionIsSaidInWords() throws {
