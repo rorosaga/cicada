@@ -71,18 +71,22 @@ and it is not our service.
 connections at once; the ticks in that window read that as "nothing is listening", found nothing new on `dev` and said
 nothing, so nothing would ever have restarted it. **Silence** is now: the service's own process (launchd's `pid =` for `com.cicada.backend`, the systemd unit's
 `MainPID`; never a process-name match) is alive **and holds the port that was asked**, and the ask got no HTTP response
-(curl exit 28 timeout, 7 refused, 52 empty reply, 56 reset). The holder is read with `lsof -nP -a -p PID -iTCP:PORT
+(curl exit 28 timeout, 7 refused, 52 empty reply, 55 send failed, 56 reset). The holder is read with `lsof -nP -a -p PID -iTCP:PORT
 -sTCP:LISTEN -t` (macOS, and Linux when `ss` cannot say) or `ss -H -ltnp 'sport = :PORT'` (Linux). A pid that does not
 hold the port (down, still starting, or on another port than the one asked) is never silence, so a misread port never
 restarts a backend every 30 minutes; with no tool at all (`no ss or lsof` in the log, once) the older reading holds: a
-timeout is silence, a refusal is nothing listening. An HTTP answer of any kind ends the stretch.
+timeout is silence, a refusal is nothing listening. An HTTP answer of any kind is an answer, but **one answer does not end the stretch: two answered ticks in a row do**
+(2026-12-07: the backend hung 7.5 h in an OpenBLAS deadlock with its accept queue full; asks that ended in curl 55,
+"failed sending data", read as busy and started the count over every few ticks, so the 30 minutes never came). A
+backend that answers only now and then while its run record does not move is frozen. Another curl failure (a TLS
+error) is neither an answer nor silence: the stretch stays as it is.
 
 | the backend is | the tick |
 |---|---|
 | down (no pid, or a pid holding no listener on the port, and the ask was refused) | nothing to protect: fetch, fast-forward, install, restart only if backend code moved |
 | something else holds the port (a timeout, empty reply or reset while the service's own pid does not hold it) | defers, changes nothing, the stretch ends and nothing counts (`an ask failed (curl N), but no backend process of ours holds port P`) |
-| answering, idle | the same |
-| answering, busy (`running`, writing, a drain reading, an inbox tidy; an HTTP error) | defers, changes nothing |
+| answering, idle | the same; the stretch ends on the second answered tick in a row |
+| answering, busy (`running`, writing, a drain reading, an inbox tidy; an HTTP error) | defers, changes nothing; the stretch ends on the second answered tick in a row |
 | alive and silent, under the bound | defers like a busy one: no fetch, no fast-forward, no restart (`deferred: Sleep is running (the backend has not answered for N of 30 minutes)`) |
 | alive and silent, past the bound | after the checkout guards: `SIGUSR1` to the pid (its stacks land in its error log), 2 s, restart through the usual door even with no code moved, the stretch cleared |
 | past the bound, but a run record moved | defers and keeps counting (`a run record was written N minutes ago: not restarted`) |

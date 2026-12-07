@@ -26,3 +26,42 @@ def pin_litellm(environ: MutableMapping[str, str] | None = None) -> None:
 
 
 pin_litellm()
+
+
+#: **One OpenBLAS thread in every Cicada process** (2026-12-07: the live backend hung 7.5 h during Sleep). numpy's
+#: OpenBLAS starts a pool of worker threads on the first large product, and registers a fork handler that shuts that
+#: pool down. When one Python thread is inside a pooled product (Sleep's k-means, `x @ c.T`) while another forks a
+#: subprocess (a git commit, the embedding child), the fork handler joins pool threads the product is waiting on and the
+#: product waits for them: both spin forever, the forking thread holding the GIL, so the event loop never runs again.
+#: Reproduced 5 of 5 within 5 s with one product thread and one `subprocess.run` thread; never with one OpenBLAS
+#: thread, where no pool exists. The backend runs products from many threads and forks from many others, so the pool
+#: is off for the whole process, set before numpy can load. `CICADA_BLAS_THREADS` is the one way to ask for more: the
+#: embedding child (`embed_worker`) sets it, because it is a single-threaded worker that never forks.
+BLAS_THREADS_ENV = "CICADA_BLAS_THREADS"
+
+
+def blas_threads(environ: MutableMapping[str, str] | None = None) -> str:
+    """The OpenBLAS thread count this process runs with: ``CICADA_BLAS_THREADS`` when it is a positive number, else 1."""
+    env = os.environ if environ is None else environ
+    raw = (env.get(BLAS_THREADS_ENV) or "").strip()
+    return raw if raw.isdigit() and 0 < int(raw) <= 64 else "1"
+
+
+def pin_blas(environ: MutableMapping[str, str] | None = None) -> None:
+    """Force ``OPENBLAS_NUM_THREADS`` to :func:`blas_threads` in ``environ``; an inherited value never wins. If numpy
+    already loaded (something imported it before ``api``), its pool is limited at run time too. Idempotent."""
+    env = os.environ if environ is None else environ
+    env["OPENBLAS_NUM_THREADS"] = blas_threads(env)
+    if environ is None:
+        import sys
+
+        if "numpy" in sys.modules:
+            try:
+                from threadpoolctl import threadpool_limits
+
+                threadpool_limits(int(env["OPENBLAS_NUM_THREADS"]), user_api="blas")
+            except Exception:  # noqa: BLE001 - not installed, or no BLAS found: the variable still covers new processes
+                pass
+
+
+pin_blas()
