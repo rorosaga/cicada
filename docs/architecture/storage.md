@@ -2674,6 +2674,27 @@ in the developer set at the release lock's versions. Without that step a checkou
 pages of 150–260 words: e5-small ONNX 39 s, 785 MB peak RSS, 2 ms a query; EmbeddingGemma-300M on torch 98 s on the CPU
 (2.0 GB peak) and 53–116 s on the GPU (≈4.4 GB of GPU memory), 25–30 ms a query. The ONNX embedder runs one text at a
 time (`_BATCH = 1`): as fast as 32 per run at half the peak memory.
+**A full build holds a bounded footprint (index-oom-1207, G171, 2026-12-07).** A bank with no index, a model switch or
+a fresh install with a big import builds every table in full. It used to send the whole bank to the embedder in one
+call. On sentence-transformers with Apple's GPU (MPS), that call ran 32 texts at a time at the model's whole
+2,048-token window, and it tokenized a 9.2-million-character page whole. MPS memory also grew with every new batch
+shape, and emptying its cache gave none back. A clone of the owner's bank (10,726 pages, 41.7k passages, 26.7k
+claims) passed 22 GB of footprint in 34 s. On the live install the same error failed the page and conversation
+tables on 8 Oct: a fresh bank with no index, right after the hosted embedder ran out of credits and the model became
+a local one. Now:
+- every embed call takes at most `vector_index.BULK_CHUNK` (256) texts;
+- sentence-transformers models load on the CPU (`providers._load_st`);
+- a document embed clips a text to a prefix that still tokenizes to more than the window, so the model reads the
+  same tokens (`_st_clip`);
+- it batches longest first, at most `ST_BATCH_AREA` (2,048²) token² per batch: one full-window text, sixteen at 512.
+Measured on the same clone (`footprint -p`, under a 6 GB cap): before, killed at 22 GB after 34 s; after, a 2.47 GB
+peak and 56.6 min for the whole build (pages 16.6, passages 38, claims 2). The CPU is about 1.6x slower than MPS on
+full-window pages, which MPS could not finish. Same model, same vectors: on 256 of its pages
+the minimum cosine against a one-text-per-call embed is 0.9999999 (1.0 on the six longest), and top-5 recall agrees
+on every query. The default path (EmbeddingGemma 2 on Core ML in `embed_worker`) already ran in 256-text requests,
+so the chunks change nothing there. **The held-names index syncs by content hash** like the other kinds, always on
+the bank's model: Stage 2 rebuilds it after every batch, and re-embedding all ~7,000 held names each time cost
+16-20 s and 3.5 GB. A batch with no new or changed held name now embeds nothing; a name that leaves is a delete.
 **EmbeddingGemma 2 on the Neural Engine is the model wherever it runs (owner 2026-10-09).** `google/embeddinggemma-2:768`
 — the id carries the Matryoshka width, so a table records exactly which vector space it holds — runs through Core ML
 (`api/services/coreml_embedder.py`; `coremltools` is in both dependency sets) on Apple silicon with macOS 15+; the export
