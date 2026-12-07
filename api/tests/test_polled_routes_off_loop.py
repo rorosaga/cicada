@@ -9,8 +9,8 @@ So this runs every polled route in-process on a synthetic bank, and records each
 thread: a file opened, a folder listed, a process started, a sleep. A worker thread (`asyncio.to_thread`,
 `run_in_threadpool`) has no running loop, so the same calls there are fine. A new poll joins :data:`POLLED`.
 
-Not caught here: CPU work on the loop with no I/O (a big response validated and encoded on it). `api.md` ("The app's
-polls do no blocking work on the loop") says how that was measured; keep big bodies built in the worker thread too.
+Not caught here: CPU work on the loop with no I/O. A big response's validation and encoding run in a thread since
+2026-12-07 (`off_loop`, `test_off_loop.py`); `api.md` ("What that left") says how it was measured.
 """
 from __future__ import annotations
 

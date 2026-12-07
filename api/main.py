@@ -78,6 +78,10 @@ from api.routers import (
     ways_in as ways_in_router,
 )
 from api.services import bank_binding, bank_registry, response_compression, search_index, sleep_refusal, sleep_scheduler
+from api.services import off_loop
+
+# loop_rest 2026-12-07: a big response is validated and encoded in a thread, never on the loop (`off_loop`).
+off_loop.install()
 from api.services import question_order, sensitive_hold
 from api.services import bank_index
 from api.services.providers import warm_query_embedder
@@ -223,6 +227,14 @@ async def _replica_lifespan(app: FastAPI, settings):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # loop_rest 2026-12-07: a thread parsing the bank hands the interpreter lock over every 1 ms, not every 5, so the
+    # loop is not starved while the restart's cold reads run side by side (`off_loop`).
+    off_loop.share_the_lock()
+    # The same day: a full garbage collection holds the lock 50 to 180 ms; while the caches fill they ran every few
+    # seconds and found nothing to free (`gc_tuning`).
+    from api.services import gc_tuning
+
+    gc_tuning.spread_full_collections()
     settings = get_settings()
     settings_file.log_summary()
     if auth_enabled():

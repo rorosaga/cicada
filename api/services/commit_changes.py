@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from loguru import logger
@@ -79,14 +80,18 @@ def parse_name_status(out: str) -> list[tuple[str, str]]:
 
 
 async def _blobs(memory_path: Path, specs: list[str]) -> dict[str, str | None]:
-    """The text at each ``<rev>:<path>`` (``None`` when absent), through one ``git cat-file --batch``."""
+    """The text at each ``<rev>:<path>`` (``None`` when absent), through one ``git cat-file --batch``. In a worker
+    thread, spawn and parse both (loop_rest, 2026-12-07): a fork on the loop's thread costs 12 to 40 ms at a GB."""
     if not specs:
         return {}
-    proc = await asyncio.create_subprocess_exec(
-        "git", "cat-file", "--batch", cwd=str(memory_path), stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
-    out, _err = await proc.communicate("".join(f"{s}\n" for s in specs).encode())
+    return await asyncio.to_thread(_blobs_sync, memory_path, specs)
+
+
+def _blobs_sync(memory_path: Path, specs: list[str]) -> dict[str, str | None]:
+    out = subprocess.run(
+        ["git", "cat-file", "--batch"], cwd=str(memory_path), input="".join(f"{s}\n" for s in specs).encode(),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}, check=False,
+    ).stdout
     result: dict[str, str | None] = {}
     at = 0
     for spec in specs:
@@ -171,11 +176,15 @@ async def _read_fences(memory_path: Path, commit: str, ids: list[str], patches: 
 
 async def classify_commit(memory_path: Path, commit: str) -> dict | None:
     """The classified commit as a plain dict — ``{subject, files: [[status, path]…], pages: {id: [kind, was, now]},
-    triggers: {id: trigger}}`` — from the cache or from git. ``None`` when git cannot say (never cached)."""
+    triggers: {id: trigger}}`` — from the cache or from git. ``None`` when git cannot say (never cached).
+
+    Only the awaits run on the loop (loop_rest, 2026-12-07): the cache file, the patch's parse and every page's
+    verdict (a YAML header and a claims ledger each side) run in worker threads. On the loop they were the whole of a
+    restart's worst stall: a Sleep page over a run whose commits were not remembered held it 18 s."""
     memory_path = Path(memory_path)
     if not _HASH.fullmatch(commit or ""):
         return None
-    hit = cache_get(memory_path, commit)
+    hit = await asyncio.to_thread(cache_get, memory_path, commit)
     if hit is not None and "pages" in hit:
         return hit
     try:
@@ -196,18 +205,11 @@ async def classify_commit(memory_path: Path, commit: str) -> dict | None:
                 "--no-renames", "--diff-filter=M", "--no-commit-id", commit, "--", "entities/")
         except Exception:  # noqa: BLE001
             return None
-        patches = page_change.parse_patch(patch_text)
+        patches = await asyncio.to_thread(page_change.parse_patch, patch_text)
         await _read_fences(memory_path, commit, [e for e in sorted(modified)
                                                   if e not in ledger_moved and e in patches
                                                   and page_change.wants_fence(patches[e])], patches)
-        slow: list[str] = []
-        for eid in sorted(modified):
-            verdict = None if eid in ledger_moved else (page_change.fast_verdict(patches[eid])
-                                                        if eid in patches else None)
-            if verdict is None:
-                slow.append(eid)
-            else:
-                pages[eid] = (verdict.kind, *(verdict.status or (None, None)))
+        slow = await asyncio.to_thread(_fast_verdicts, modified, ledger_moved, patches, pages)
         if slow:
             specs: dict[str, str] = {}
             for eid in slow:
@@ -215,19 +217,37 @@ async def classify_commit(memory_path: Path, commit: str) -> dict | None:
                     specs[f"{tag}_md:{eid}"] = f"{rev}:entities/{eid}.md"
                     specs[f"{tag}_ledger:{eid}"] = f"{rev}:entities/{eid}.claims.jsonl"
             got = await _blobs(memory_path, list(specs.values()))
-            for eid in slow:
-                try:
-                    verdict = page_change.classify(
-                        got.get(specs[f"old_md:{eid}"]), got.get(specs[f"new_md:{eid}"]),
-                        got.get(specs[f"old_ledger:{eid}"]), got.get(specs[f"new_ledger:{eid}"]))
-                except Exception:  # noqa: BLE001 - a page that will not read is a change to look at, never hidden
-                    verdict = page_change.Verdict(page_change.SUBSTANCE)
-                pages[eid] = (verdict.kind, *(verdict.status or (None, None)))
+            await asyncio.to_thread(_slow_verdicts, slow, specs, got, pages)
     triggers = _triggers(body)
     state.update({
         "subject": subject, "files": [[s, p] for s, p in files],
         "pages": {k: list(v) for k, v in pages.items()},
         "triggers": {k: v for k, v in triggers.items() if pages.get(k, ("",))[0] != page_change.BOOKKEEPING},
     })
-    cache_put(memory_path, commit, state)
+    await asyncio.to_thread(cache_put, memory_path, commit, state)
     return state
+
+
+def _fast_verdicts(modified: set[str], ledger_moved: set[str], patches: dict, pages: dict) -> list[str]:
+    """Fill ``pages`` with the verdicts the patch alone gives; the ids it cannot decide, in order."""
+    slow: list[str] = []
+    for eid in sorted(modified):
+        verdict = None if eid in ledger_moved else (page_change.fast_verdict(patches[eid])
+                                                    if eid in patches else None)
+        if verdict is None:
+            slow.append(eid)
+        else:
+            pages[eid] = (verdict.kind, *(verdict.status or (None, None)))
+    return slow
+
+
+def _slow_verdicts(slow: list[str], specs: dict[str, str], got: dict, pages: dict) -> None:
+    """Fill ``pages`` for ``slow`` from both sides' page and ledger texts (the full comparison)."""
+    for eid in slow:
+        try:
+            verdict = page_change.classify(
+                got.get(specs[f"old_md:{eid}"]), got.get(specs[f"new_md:{eid}"]),
+                got.get(specs[f"old_ledger:{eid}"]), got.get(specs[f"new_ledger:{eid}"]))
+        except Exception:  # noqa: BLE001 - a page that will not read is a change to look at, never hidden
+            verdict = page_change.Verdict(page_change.SUBSTANCE)
+        pages[eid] = (verdict.kind, *(verdict.status or (None, None)))

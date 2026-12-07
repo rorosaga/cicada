@@ -1732,6 +1732,31 @@ Not caught there: CPU on the loop with no I/O, such as FastAPI's validation and 
 tens of ms for the 2 to 6 MB bodies, paid only on a 200). Still slow and left: a cold first call after a restart (each
 route's first read parses its folders) and the warm-ups in the first half minute, which starve the loop for up to 0.7 s.
 
+**What that left: big encodes, a restart's full collections, the Sleep figures (loop_rest, 2026-12-07).** Measured the
+same way (a scratch backend over a copy of the owner's bank and home, restarted with its caches warm, every polled route
+fetched once and then the app's polling for two minutes, `/healthz` probed every 250 ms). Three causes. (1) FastAPI
+validates and encodes an `async def` route's value on the loop's thread: 66 ms for the 17 MB `/graph`, 13 for the
+5.8 MB `/sources`, 9 for the 3.3 MB `/inbox`. pydantic-core encodes without the interpreter lock, so `off_loop.install`
+hands FastAPI's own `serialize_response` to a thread of its own when the value holds more than `BIG_NODES` items: the
+same function with the same arguments, so the bytes, headers and ETags are the same (`test_off_loop.py` compares them);
+on the loop's thread it now costs 0.1 to 0.4 ms, and a `/graph` 200 on the scratch server holds the loop at most 19 to
+24 ms (was 60 to 63; its first after a restart 226 → 32). The remote gzip of a body over 256 KB is made there too. (2)
+The 100 to 350 ms stalls after a restart were not the loop's work: they were full garbage collections (31 in the first
+minute and a half, each 50 to 180 ms with the lock held, each freeing nothing) while the caches filled, plus several
+threads parsing at once while the loop waited its turn for the lock. `gc_tuning.spread_full_collections` waits for 1,000
+younger collections between two full ones instead of 10 (a full collection forced after two and a half minutes found 9
+objects to free, so nothing piles up), and `off_loop.share_the_lock` makes a thread hand the lock over every 1 ms, not 5. (3) `/status` reads the last Sleep's date from `get_sleep_history(limit=50)`, which counted
+every one of the 50 runs' pages (`sleep_consolidated.figures`), classifying any commit not yet remembered on the loop's
+thread: after a night's Sleep, or with that cache empty, the first `/status` held the loop for seconds (51 s of stalls
+over 50 ms in a restart's first 75 s, the worst 1.7 s). `/status` now asks for `entries_only`, and `classify_commit`
+parses, classifies and reads its cache in worker threads (`git cat-file` spawned from one too). **Before → after
+(three runs before, one each after):** after a restart's first second, the worst stall 150 to 330 ms → 56 ms, stalls
+over 100 ms 11 to 15 → 0, stalls over 50 ms in the first 75 s 22 to 29 (2.9 to 3.5 s of them) → 4 (0.45 s); with the
+commit cache empty the worst 1.7 s → 60 ms and the first `/status` 30 s (timed out) → 0.3 s; the first calls' total
+12 to 15 s → 10 s; under the polling the worst loop lag 22 to 162 ms → 11 ms, `/healthz` p99 16 ms either way.
+**Left:** the lifespan's own start-up before the first answer (up to 0.5 s of the loop, nothing to answer yet), and
+stalls of 50 to 60 ms while the warm-ups parse beside the first calls.
+
 **A restart starts from what the last run parsed (2026-12-04, `header_snapshot`).** Every read model starts from
 `bank_index`'s cache of each file's header, and that cache lived in memory only: after a restart the first `/projects`,
 `/graph`, `/state` and `/inbox` waited while about 21,000 headers were parsed again (17 s of CPU on the owner's memory, 25

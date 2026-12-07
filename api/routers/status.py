@@ -282,7 +282,8 @@ async def _last_sleep_at(memory_path: Path) -> str | None:
     if cache_key in _last_sleep_cache:
         return _last_sleep_cache[cache_key]
 
-    history = await git_service.get_sleep_history(memory_path, limit=50)
+    # Only the subject and date are read here: no figures, no ledger join (loop_rest, 2026-12-07).
+    history = await git_service.get_sleep_history(memory_path, limit=50, entries_only=True)
     result = None
     for entry in history:
         if entry.message.lower().startswith("sleep cycle"):
