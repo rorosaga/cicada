@@ -3914,7 +3914,7 @@ each, stage `inbox_tend`) and settles one only when the engine copies the person
 the person's own turn (`evidence.verify`, kind `user`) — the conversation that raised a question never answers it; and
 **(2)**, once per drain (the batch that runs decay), assumes the small stuff by engine-free rules plus the duplicate
 judges on at most 30 questions (`JUDGE_CAP`, 6 until 2026-12-06) — duplicates, conflicts (label-only ones too, first by the person's newest words on them,
-`newest_words`), label folds, fading pages — and a name said once in passing (`in_passing`, part 3) — and then, on at
+`newest_words`), label folds (fading pages left the judge with ruling 105, below) — and a name said once in passing (`in_passing`, part 3) — and then, on at
 most 4 questions still open (a clarification, follow-up or conflict), **(3)** looks across the whole record for the
 person's own words already answering it (the page's evidence pointers plus the lexical index; located exactly in
 their own turn, `said_on_record`; `features.md` has the table). Each settle goes through the person's own resolver and
@@ -3923,6 +3923,31 @@ Sleep"; the state projection is refreshed once after. The engine is the batch's 
 stage; a plan limit stops the tending and trips the batch's breaker, so the drain pauses as for a Stage-1 limit. A
 cancel requested before the tending skips it. `inbox_settled` counts the run's settles on the wire. The one-time tidy
 of an existing backlog (`POST /inbox/tidy`) is the same policy outside Sleep, each settle under write admission.
+
+**Fading checks and quiet names settle by rule (ruling 105, owner 2026-12-07, `fading_close`).** In move (2), every
+fading check (`decay`) is settled by an engine-free rule or left for the person; the judge reads none (`JUDGED_KINDS`
+no longer holds `decay`: on the owner's bank 24 of a night's 30 reads had gone to fading checks and closed none).
+*A concept, tool, company or media page* (`fading_close.ARCHIVE_TYPES`) is never asked: Sleep archives it the night the
+check is raised, through the person's own archive resolver (`one_off` when only one conversation and nothing of the
+person's rests on it, else `fading_archived`; `unanswered` when ruling 86 (e) parked it first), undoable. A later mention
+brings it back: Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery
+(`conflict_resolver`, G66 §1.6) sets it `active` at 0.6 at least. *Any other page* (a person, project, skill, place,
+directory) waits for the person; after `QUIET_DAYS` (30) from the check's `created_date`, or at once when ruling 86 (e)
+counts it unanswered, the check closes with nothing written (`fading_closed`, the page as it is). The closed check's
+settled record keeps the confidence it stood at (`priority`), and both decay writers (`inbox_generator`) raise no new
+check for that page (`fading_close.held`) until a night's nudge takes it `FADES_FURTHER` (0.1) below that, or a
+conversation has named it since the close (`last_referenced` after the record's day); an undone close is no record and
+holds nothing. A page the person kept (`kept_on`), an evergreen page and the owner's own are never archived by a rule:
+they close as above. *A "what is X?"* (a clarification with no `asks`, no relation, not asked on purpose) about a name no
+page holds, raised 30 days ago or more in a dated conversation, that no conversation the lexical index finds has named
+for 30 days (fewer than `PASSING_SEARCH` found, else it stays), is dropped as the person's own dismiss would (`name_quiet`):
+nothing is written about who or what it is, the name stays in its conversations and the pending store, so recall's
+lexical and vector legs still find the conversation; Stage 2 raises a new question when a conversation names it again
+(`ClarificationManager.create` dedups against open questions only). Each is Sleep's commit under "Settled by Sleep" and
+undoable; an undone settle is `sleep_settle: undone` and never settled by a rule again. Measured on a copy of the owner's
+bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first night, 61 waiting out their 30 days; of 71
+clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
+find it.
 
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:

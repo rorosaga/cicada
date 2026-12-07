@@ -65,7 +65,9 @@ def _entity(memory: Path, eid: str, *, body: str | None = None, **fm) -> None:
 
 
 def _item(memory: Path, item_id: str, body: str = "Context.", **fm) -> Path:
-    base = {"status": "pending", "priority": 0.5, "created_date": "2026-09-01"}
+    # Ruling 105: a fading check or a "what is X?" waits 30 days from its creation before a quiet rule may close it.
+    fresh = fm.get("kind") in ("decay", "clarification")
+    base = {"status": "pending", "priority": 0.5, "created_date": TODAY if fresh else "2026-09-01"}
     base.update(fm)
     path = memory / "inbox" / f"{item_id}.md"
     markdown_parser.write(path, base, body)
@@ -170,7 +172,10 @@ def test_a_fold_cicada_ships_settles_by_rule_and_a_learned_one_still_asks(memory
     assert "seed_fold" in inbox_tend.ENGINE_FREE and "seed_fold" in inbox_tend.RULES
 
 
-def test_decay_one_off_only(memory):
+def test_a_fading_check_is_archived_by_kind_or_waits_for_the_person(memory):
+    """Ruling 105: a concept, tool, company or media page that fades is archived by Sleep (the one-off rule when only
+    one conversation and nothing of the person's rests on it); a person's page waits for the person, closing after 30
+    days with the page as it is; a page the person kept is never archived by a rule."""
     _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001"])
     _entity(memory, "bob-example", type="person", source_episodes=["ep_2026-05-01_001"])
     _entity(memory, "two-talks", type="concept", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
@@ -178,12 +183,14 @@ def test_decay_one_off_only(memory):
         id="clm_u", text="x", subject="said-once", predicate="description", object="a thing", observer="owner-example",
         source_trust="user_stated", origin="clarification", valid_from="2026-05-01", recorded_at="2026-05-01")])
     _entity(memory, "said-once", type="concept", source_episodes=["ep_2026-05-01_001"], body=kept)
-    for n, eid in enumerate(("example-gadget", "bob-example", "two-talks", "said-once"), start=1):
+    _entity(memory, "kept-tool", type="tool", source_episodes=["ep_2026-05-01_001"], kept_on=["2026-08-01"])
+    for n, eid in enumerate(("example-gadget", "bob-example", "two-talks", "said-once", "kept-tool"), start=1):
         _item(memory, f"inbox-00{n}", kind="decay", entity_id=eid, entity_name=eid)
-    assert _decide(memory, "inbox-001")[0].request == {"action": "archive"}
-    assert _decide(memory, "inbox-002") == (None, "judgement")    # a person: never assumed
-    assert _decide(memory, "inbox-003") == (None, "needs_judge")  # two conversations: only the judge
-    assert _decide(memory, "inbox-004") == (None, "needs_judge")  # the person's own words rest on it
+    assert (_decide(memory, "inbox-001")[0].rule, _decide(memory, "inbox-001")[0].request) == ("one_off", {"action": "archive"})
+    assert _decide(memory, "inbox-002") == (None, "needs_person")       # a person: theirs for 30 days
+    assert _decide(memory, "inbox-003")[0].rule == "fading_archived"    # two conversations: archived all the same
+    assert _decide(memory, "inbox-004")[0].rule == "fading_archived"    # the person's words on it: archived, undoable
+    assert _decide(memory, "inbox-005") == (None, "needs_person")       # the person's keep wins
 
 
 def _conflict_page(memory: Path, *, older_human: bool = False, same_day: bool = False) -> None:
@@ -780,24 +787,21 @@ def test_a_page_that_changed_since_the_decision_is_never_settled_on_the_stale_re
 
 
 def test_the_tidy_settles_each_question_right_after_judging_it_and_never_on_a_page_edited_meanwhile(memory):
-    _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-    _item(memory, "inbox-001", kind="decay", entity_id="example-gadget")
+    _tool_pairs(memory, 1)
     _commit(memory)
-    page = memory / "entities" / "example-gadget.md"
+    page = memory / "entities" / "tool-bee1.md"
 
     def person_edits(_prompt):   # the person's edit lands while the judge reads
         page.write_text(page.read_text() + "\nStill using it daily.\n")
 
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "archive", "confidence": 0.95}, before=person_edits)))
-    assert out["settled"] == 0 and out["by_kind"]["decay"] == {"left:changed": 1}
-    assert markdown_parser.parse(page).frontmatter["status"] == "decaying"
+                              llm_fn=_judge_fn({"verdict": "same", "confidence": 0.97}, before=person_edits)))
+    assert out["settled"] == 0 and out["by_kind"]["merge_suggestion"] == {"left:changed": 1}
+    assert page.exists()
 
 
 def test_the_tidy_stops_before_a_judge_call_once_sleep_holds_the_pages(memory, monkeypatch):
-    for n in (1, 2):
-        _entity(memory, f"gadget-{n}", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-        _item(memory, f"inbox-00{n}", kind="decay", entity_id=f"gadget-{n}")
+    _tool_pairs(memory, 2)
     _commit(memory)
     calls: list = []
 
@@ -806,8 +810,8 @@ def test_the_tidy_stops_before_a_judge_call_once_sleep_holds_the_pages(memory, m
         monkeypatch.setattr(sleep_cycle, "is_writing", lambda: True)
 
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "archive", "confidence": 0.95},
-                                               {"verdict": "archive", "confidence": 0.95}, before=sleep_starts)))
+                              llm_fn=_judge_fn({"verdict": "same", "confidence": 0.97},
+                                               {"verdict": "same", "confidence": 0.97}, before=sleep_starts)))
     assert out["stopped"] == "sleep_running" and out["settled"] == 0 and len(calls) == 1
 
 
@@ -932,9 +936,9 @@ def test_the_fold_judge_folds_a_same_meaning_and_leaves_a_changed_one(memory):
     assert (memory / "inbox" / "inbox-002.md").exists()
 
 
-def test_the_decay_judge_keeps_a_live_page_without_calling_it_the_persons_keep(memory):
-    from api.services import decay_policy
-
+def test_the_judge_never_reads_a_fading_check(memory):
+    """Ruling 105 (4): fading checks took 24 of the judge's 30 reads a night and it closed none. A rule settles them now,
+    or they wait for the person: the judge is never called on one."""
     _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
     _item(memory, "inbox-001", kind="decay", entity_id="example-gadget")
     _entity(memory, "alpha-project", type="project", source_episodes=["ep_2026-05-01_001"])
@@ -942,21 +946,25 @@ def test_the_decay_judge_keeps_a_live_page_without_calling_it_the_persons_keep(m
     _commit(memory)
     calls: list = []
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95, "reason": "still in use"},
-                                               before=calls.append)))
-    assert out["by_kind"] == {"decay": {"judged_keep": 1, "ask:judgement": 1}}
-    assert len(calls) == 1, "the person's project is never judged"
-    fm = markdown_parser.parse(memory / "entities" / "example-gadget.md").frontmatter
-    assert fm["status"] == "active" and not decay_policy.kept_dates(fm)
+                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95}, before=calls.append)))
+    assert calls == []
+    assert out["by_kind"] == {"decay": {"fading_archived": 1, "ask:needs_person": 1}}
+    assert "decay" not in inbox_tend.JUDGED_KINDS
+
+
+def _tool_pairs(memory: Path, count: int) -> None:
+    for n in range(1, count + 1):
+        _entity(memory, f"tool-b{n}", type="tool", name=f"Tool B{n}", status="active")
+        _entity(memory, f"tool-bee{n}", type="tool", name=f"Tool Bee{n}", status="active")
+        _item(memory, f"inbox-00{n}", kind="merge_suggestion", entity_id=f"tool-bee{n}", entity_name=f"Tool Bee{n}",
+              merge_target_hint=f"tool-b{n}", suggested_classification="tool")
 
 
 def test_sleeps_capped_judge_moves_on_past_what_it_found_unclear_until_a_page_changes(memory):
     """G113 (2026-12-06): the first questions in the inbox took the judge's whole cap on every drain, unclear each time,
     and the rest were never judged. What the judge found unclear is remembered outside the bank until a page it read
     changes; the person's own tidy (no cap) still judges every one."""
-    for n in (1, 2):
-        _entity(memory, f"example-gadget-{n}", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-        _item(memory, f"inbox-00{n}", kind="decay", entity_id=f"example-gadget-{n}")
+    _tool_pairs(memory, 2)
     _commit(memory)
     prompts: list = []
 
@@ -966,15 +974,14 @@ def test_sleeps_capped_judge_moves_on_past_what_it_found_unclear_until_a_page_ch
 
     drain()
     drain()
-    assert len(prompts) == 2 and "Example Gadget 1" in prompts[0] and "Example Gadget 2" in prompts[1]
+    assert len(prompts) == 2 and "Tool Bee1" in prompts[0] and "Tool Bee2" in prompts[1]
     drain()
     assert len(prompts) == 2                                     # both read and unclear, nothing changed: no call
     stored = (memory.parent / "home").rglob("*.json")
-    assert not any("Gadget" in p.read_text() for p in stored)   # ids and a digest only
-    _entity(memory, "example-gadget-1", type="tool", last_referenced="2026-06-02",
-            source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
+    assert not any("Tool" in p.read_text() for p in stored)   # ids and a digest only
+    _entity(memory, "tool-bee1", type="tool", name="Tool Bee1", status="active", last_referenced="2026-06-02")
     drain()
-    assert len(prompts) == 3 and "Example Gadget 1" in prompts[2]   # its page changed: judged again
+    assert len(prompts) == 3 and "Tool Bee1" in prompts[2]   # its page changed: judged again
 
 
 def test_the_judges_never_see_the_owners_page_or_a_persons_identity(memory):
@@ -993,26 +1000,6 @@ def test_the_judges_never_see_the_owners_page_or_a_persons_identity(memory):
 
 
 # --------------------------------------------------------------------------- re-review (2026-10-17)
-
-
-def test_sleeps_keep_invents_no_mention_reopens_no_claim_and_lifts_no_confidence(memory):
-    faded = Claim(id="clm_faded", text="Example Gadget runs on alpha-os", subject="example-gadget", predicate="takes-place-in",
-                  object="alpha-os", confidence=0.2, valid_from="2026-05-01", recorded_at="2026-05-01",
-                  valid_to="2026-09-01")
-    _entity(memory, "example-gadget", type="tool", last_referenced="2026-06-01", confidence=0.3,
-            source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"],
-            body=write_claims("## Summary\nA gadget.\n", [faded]))
-    _item(memory, "inbox-001", kind="decay", entity_id="example-gadget", claim_id="clm_faded")
-    _commit(memory)
-    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95, "reason": "in use"})))
-    assert out["by_kind"]["decay"] == {"judged_keep": 1}
-    parsed = markdown_parser.parse(memory / "entities" / "example-gadget.md")
-    assert parsed.frontmatter["status"] == "active"
-    assert str(parsed.frontmatter["last_referenced"]) == "2026-06-01", "no mention dated today"
-    assert float(parsed.frontmatter["confidence"]) == 0.3
-    claim = parse_claims(parsed.body)[0]
-    assert (claim.valid_to, claim.confidence) == ("2026-09-01", 0.2), "the person's 'still true' is theirs alone"
 
 
 def _words_conflict(memory: Path, *, newer_says_it_too: bool = False, newer_tracked: bool = False) -> None:

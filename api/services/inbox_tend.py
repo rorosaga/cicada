@@ -165,6 +165,10 @@ RULES: dict[str, str] = {
     "name_not_said": "It asked about a label Cicada made up, not something that was said; what is held about it is still held",
     # Ruling 84 (2026-11-25, `harness_agent`): Cicada's own agent read the person's files, the web or their browser.
     "found_by_agent": "Found by Cicada's agent: what it read is shown with the answer",
+    # Ruling 105 (owner 2026-12-07, `fading_close`): fading checks and names that went quiet.
+    "fading_closed": "Not answered in 30 days; the page stays as it is, and it is asked again if it fades further",
+    "fading_archived": "Faded with nothing new said about it; archived, and a later mention brings it back",
+    "name_quiet": "Not said in 30 days; the name is still findable, and it is asked again if it comes up",
 }
 #: What the settled list says each retired "same as?" question became (owner 2026-11-04, `pair_evidence`).
 RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
@@ -179,9 +183,12 @@ ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed
                          "multi_valued", "in_passing", "newest_words", "own_settings", "named_account",
                          "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "same_value", "moved_on",
                          "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
-                         "already_one_page", "already_a_name", "names_one_page", "which_one_folded"})
-#: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person).
-JUDGED_KINDS = frozenset({"merge_suggestion", "conflict", "normalization", "decay"})
+                         "already_one_page", "already_a_name", "names_one_page", "which_one_folded",
+                         "fading_closed", "fading_archived", "name_quiet"})
+#: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person). Not ``decay`` since ruling
+#: 105 (owner 2026-12-07): every fading check is settled by a rule (archived, or closed after 30 days) or waits for the
+#: person, so the judge's reads go to the questions it can close (24 of a night's 30 had gone to fading checks).
+JUDGED_KINDS = frozenset({"merge_suggestion", "conflict", "normalization"})
 MAX_REASON_CHARS = 160
 MAX_EVIDENCE_LINES = 2
 #: Kinds the person's words in a conversation may answer (decay is answered by the mention itself; a fold and a
@@ -562,8 +569,13 @@ def _confidence(fm: dict) -> float:
         return 0.0
 
 
-def _decay_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | None, str]:
-    from api.services import decay_policy
+def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = None) -> tuple[Decision | None, str]:
+    """A fading check, settled by a rule or left for the person; never the judge's (ruling 105, owner 2026-12-07).
+    A concept, tool, company or media page is archived (``one_off``, ``unanswered``, else ``fading_archived``); any
+    other page, or one the person kept or that never fades, is closed with the page as it is once the check has waited
+    :data:`fading_close.QUIET_DAYS` (``fading_closed``), or at once when it was offered twice in conversation with no
+    answer (ruling 86 (e), which parks only the archived kinds now). All undoable."""
+    from api.services import decay_policy, fading_close, fading_offers
     from api.services.claims import MalformedClaimsBlockError, parse_claims
 
     page = _page(memory_path, str(fm.get("entity_id") or ""))
@@ -572,32 +584,38 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
     _path, pfm, body = page
     from api.services.age_recompute import NUDGE_THRESHOLD
 
+    guard = _guard(memory_path, _path.stem)
     if str(pfm.get("status") or "") == "active" and _confidence(pfm) >= NUDGE_THRESHOLD:
         # The question asks whether something fading still matters; a later mention already lifted it back over the
         # line a decay question needs. Retired, no claim and no confidence touched: it raises again if it fades again.
-        return Decision(item_id, "decay", "not_fading", None, answer="Not fading any more",
-                        guard=_guard(memory_path, _path.stem)), ""
+        return Decision(item_id, "decay", "not_fading", None, answer="Not fading any more", guard=guard), ""
     cls, _rate = decay_policy.resolve(pfm)
-    if cls.value == "evergreen" or _is_owner_page(pfm):
-        return None, "judgement"
-    from api.services import fading_offers
-
+    # The person's keep wins (an evergreen page, the owner's own, a page they kept): never archived by a rule.
+    archivable = (_type_of(pfm) in fading_close.ARCHIVE_TYPES and cls.value != "evergreen" and not _is_owner_page(pfm)
+                  and not decay_policy.kept_dates(pfm))
+    closed = Decision(item_id, "decay", fading_close.CLOSED, None, answer="Closed: not answered", guard=guard)
     if fading_offers.unanswered(memory_path, item_id, since=str(fm.get("created_date") or "") or None):
-        # Ruling 86 (e) (owner 2026-12-01): offered in conversation twice, 14+ days apart, and never answered: the page is
-        # parked quietly (archived, undoable), whatever its type.
-        return Decision(item_id, "decay", "unanswered", {"action": "archive"}, answer="Archived",
-                        guard=_guard(memory_path, _path.stem)), ""
-    if _type_of(pfm) not in ONE_OFF_TYPES:
-        return None, "judgement"   # the person's projects, skills, people and places stay theirs
-    try:
-        claims = parse_claims(body, strict=True)
-    except MalformedClaimsBlockError:
-        return None, "judgement"
-    if (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
-            or decay_policy.kept_dates(pfm) or any(persons_words(c) for c in claims)):
-        return None, "needs_judge"   # the judge reads the page and its last mentions: still live?
-    return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived",
-                    guard=_guard(memory_path, _path.stem)), ""
+        # Ruling 86 (e) (owner 2026-12-01): offered in conversation twice, 14+ days apart, and never answered. Parked
+        # (archived, undoable) for the kinds Sleep archives; a person's, project's, skill's or place's page stays as it
+        # is (ruling 105 (1)).
+        if archivable:
+            return Decision(item_id, "decay", "unanswered", {"action": "archive"}, answer="Archived", guard=guard), ""
+        return closed, ""
+    if archivable:
+        try:
+            claims = parse_claims(body, strict=True)
+        except MalformedClaimsBlockError:
+            claims = None
+        if claims is not None and not (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
+                                       or any(persons_words(c) for c in claims)):
+            return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived", guard=guard), ""
+        # Ruling 105 (2): never asked; a later mention brings the page back (`conflict_resolver`'s recovery).
+        return Decision(item_id, "decay", fading_close.ARCHIVED, {"action": "archive"}, answer="Archived",
+                        guard=guard), ""
+    waited = fading_close.days_since(str(fm.get("created_date") or ""), date.fromisoformat(today) if today else None)
+    if waited is not None and waited >= fading_close.QUIET_DAYS:
+        return closed, ""   # ruling 105 (1): the page stays; asked again only if it fades further (`fading_close.held`)
+    return None, "needs_person"
 
 
 def persons_words(claim) -> bool:
@@ -956,7 +974,7 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
     if kind == "normalization":
         return _normalization_rule(item_id, fm)
     if kind == "decay":
-        return _decay_rule(memory_path, item_id, fm)
+        return _decay_rule(memory_path, item_id, fm, today)
     if kind == "conflict":
         return _conflict_rule(memory_path, item_id, fm)
     if kind == "clarification":
@@ -965,6 +983,9 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
             described = already_described(memory_path, item_id, fm, markdown_parser.parse(path).body)
             if described is not None:
                 return described, ""
+            quiet = quiet_name_rule(memory_path, item_id, fm, today)
+            if quiet is not None:
+                return quiet, ""
         return decided, why
     return None, "needs_person"
 
@@ -1239,6 +1260,45 @@ def passing_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | 
     return Decision(item_id, "clarification", "in_passing", {"action": "dismiss"},
                     answer="Code, mentioned in passing" if code else "Mentioned in passing",
                     guard=_guard(memory_path, entity_id)), ""
+
+
+def quiet_name_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = None) -> Decision | None:
+    """Ruling 105 (3) (owner 2026-12-07): a "what is X?" about a name with no page, asked
+    :data:`fading_close.QUIET_DAYS` ago or more, that no conversation has said for as long, is dropped (``name_quiet``,
+    the person's own dismiss: nothing is written about who or what it is, the name stays in its conversations and the
+    pending store, where recall finds it). Stage 2 raises it again when a conversation names it. Never a relation's
+    name, a meeting voice or any other ``asks`` question, and never a name a page holds. Engine-free: the item, the
+    page names and the lexical index; a name its own conversation does not say (a label made for it), an index that
+    cannot be read, or a name said in too many conversations to date them all, drops nothing."""
+    from api.services import episode_ids, evidence, fading_close, inbox_ask_gate, role_people
+
+    if (str(fm.get("asks") or "") or fm.get("owner_role") or fm.get("why_asked")
+            or str(fm.get("uncertainty_type") or "") == role_people.UNCERTAINTY):
+        return None
+    if not str(fm.get("entity_name") or fm.get("entity_mention") or "").strip():
+        return None
+    now = date.fromisoformat(today) if today else date.today()
+    waited = fading_close.days_since(str(fm.get("created_date") or ""), now)
+    if waited is None or waited < fading_close.QUIET_DAYS:
+        return None
+    full = inbox_ask_gate.with_page_names(memory_path, fm)
+    entity_id = str(fm.get("entity_id") or "")
+    if _page(memory_path, entity_id) is not None or set(inbox_ask_gate.names(full)) & _page_names(memory_path):
+        return None
+    source = str(fm.get("source_episode") or "")
+    if not source or not inbox_ask_gate.named_in(full, evidence.source_text(Path(memory_path), source) or ""):
+        return None   # its own conversation does not say it (a label made for it): nothing would find it once dropped
+    others = _other_conversations(memory_path, full, source)
+    if others is None or len(others) >= PASSING_SEARCH:
+        return None
+    days = [parsed[0] for eid in [source, *others] if (parsed := episode_ids.parse_episode_id(eid)) is not None]
+    if not days or episode_ids.parse_episode_id(source) is None:
+        return None   # no dated conversation it was raised in: nothing to measure the quiet from
+    quiet = fading_close.days_since(max(days), now)
+    if quiet is None or quiet < fading_close.QUIET_DAYS:
+        return None
+    return Decision(item_id, "clarification", fading_close.NAME_QUIET, {"action": "dismiss"},
+                    answer="Not said since", guard=_guard(memory_path, entity_id))
 
 
 # --------------------------------------------------------------------------- part 3: a label conflict's newest words
@@ -1582,23 +1642,6 @@ def _evidence_lines(memory_path: Path, claim, limit: int = MAX_EVIDENCE_LINES) -
     return out
 
 
-def _mention_lines(memory_path: Path, fm: dict, limit: int = MAX_EVIDENCE_LINES) -> list[tuple[str, str]]:
-    """``(day, line)`` for the page's latest conversations that name it, newest first."""
-    from api.services import episode_ids, evidence, inbox_ask_gate
-
-    names_fm = {"entity_name": fm.get("name"), "aliases": fm.get("aliases") or []}
-    refs = [str(r) for r in (fm.get("source_episodes") or []) if episode_ids.parse_episode_id(str(r))]
-    out: list[tuple[str, str]] = []
-    for ref in sorted(refs, reverse=True):
-        if len(out) >= limit:
-            break
-        text = evidence.source_text(Path(memory_path), ref) or ""
-        line = next((ln for ln in text.splitlines() if inbox_ask_gate.named_in(names_fm, ln)), "")
-        if line:
-            out.append((episode_ids.parse_episode_id(ref)[0], " ".join(line.split())[:240]))
-    return out
-
-
 async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[Decision | None, str]:
     """Owner, 2026-10-17: a conflict settles when the record clearly supports one side or one is clearly newer — never
     a machine's reading over the person's own words, never what only the person knows. A label-only conflict (no
@@ -1732,34 +1775,6 @@ async def judge_fold(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[D
                     answer=f"{raw} is {canonical}", model=model, guard=guard, reason=_reason(verdict)), ""
 
 
-async def judge_decay(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[Decision | None, str]:
-    """A fading concept/tool/media/company page: is it still live? Archive or keep; never the person's own
-    projects, skills or people (the rule never sends those)."""
-    page = _page(memory_path, str(fm.get("entity_id") or ""))
-    if page is None:
-        return None, "judgement"
-    guard = _guard(memory_path, page[0].stem)   # what the judge reads, as read
-    mentions = _mention_lines(memory_path, page[1])
-    told = "\n".join(f"- {day}: {line}" for day, line in mentions) or "- (no mention lines found)"
-    prompt = (
-        "A memory page has not come up in a while. From the page and its last mentions, decide whether it is still "
-        "live for this person (something they still use, follow or work with) or a passing thing that can be "
-        "archived. Archiving is undoable and keeps everything. Say \"keep\" or \"archive\" only when it is clear, "
-        "\"unsure\" otherwise. Reply JSON {\"verdict\":\"keep|archive|unsure\",\"confidence\":0..1,"
-        f"\"reason\":\"<one short line>\"}}.\n\nToday: {date.today().isoformat()}\nPAGE:\n{_page_text(page)}\n\n"
-        f"Last mentions (newest first):\n{told}"
-    )
-    verdict, model = await _ask(llm_fn, prompt)
-    word, confidence = _verdict(verdict)
-    if word not in ("keep", "archive") or confidence < JUDGE_THRESHOLD:
-        return None, "unsure"
-    if word == "archive":
-        return Decision(path.stem, "decay", "judged_archive", {"action": "archive"}, answer="Archived",
-                        model=model, guard=guard, reason=_reason(verdict)), ""
-    return Decision(path.stem, "decay", "judged_keep", {"action": "keep_active"}, answer="Still tracked",
-                    model=model, guard=guard, reason=_reason(verdict)), ""
-
-
 async def judge_item(memory_path: Path, path: Path, fm: dict, body: str, llm_fn) -> tuple[Decision | None, str]:
     kind = str(fm.get("kind") or "")
     if kind == "merge_suggestion":
@@ -1768,9 +1783,7 @@ async def judge_item(memory_path: Path, path: Path, fm: dict, body: str, llm_fn)
         return await judge_conflict(memory_path, path, fm, llm_fn)
     if kind == "normalization":
         return await judge_fold(memory_path, path, fm, llm_fn)
-    if kind == "decay":
-        return await judge_decay(memory_path, path, fm, llm_fn)
-    return None, "needs_person"
+    return None, "needs_person"   # a fading check is never judged (ruling 105): a rule settles it, or the person
 
 
 # --------------------------------------------------------------------------- move 1: answered in conversation
@@ -3053,6 +3066,9 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "seed_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "one_off": (frozenset({"decay"}), frozenset({"archive"})),
     "unanswered": (frozenset({"decay"}), frozenset({"archive"})),
+    "fading_archived": (frozenset({"decay"}), frozenset({"archive"})),
+    "fading_closed": (frozenset({"decay"}), frozenset({None})),
+    "name_quiet": (frozenset({"clarification"}), frozenset({"dismiss"})),
     "newest_evidence": (frozenset({"conflict"}), frozenset({"resolve"})),
     "multi_valued": (frozenset({"conflict"}), frozenset({"dismiss"})),
     "in_passing": (frozenset({"clarification"}), frozenset({"dismiss"})),
