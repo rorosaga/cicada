@@ -312,16 +312,62 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
 
 
 # --------------------------------------------------------------------------- #
+# the order two values were said in on one day
+# --------------------------------------------------------------------------- #
+
+#: ``closed_why.rule`` on a value a later word of the same conversation replaced (`said_order`).
+SAID_LATER = "said_later"
+
+
+def _last_word(claim: Claim, episode: str) -> int:
+    """Where ``claim`` was last said in ``episode``: the start of its last evidence span there, ``-1`` when none."""
+    return max((ev.start for ev in claim.evidence or [] if ev.is_span() and ev.episode == episode), default=-1)
+
+
+def _span_episodes(claim: Claim) -> set[str]:
+    return {ev.episode for ev in claim.evidence or [] if ev.is_span() and str(ev.episode).startswith("ep_")}
+
+
+def said_order(new: Claim, existing: Claim) -> tuple[int, str]:
+    """Which of two values of one day was said last, by where it was said: ``(1, episode)`` when ``new`` was, ``(-1,
+    episode)`` when ``existing`` was, ``(0, "")`` when it is not known.
+
+    Known only inside one conversation both are spans of (the latest such conversation): each value's last span there,
+    by offset. A number that changed during a working session ("72 ... no, make it 80") is one person's later word, not
+    two opinions, so the later closes the earlier instead of asking. Two conversations of one day are never ordered
+    here (a long session can outlast one started after it), nor is a value with no span: those still ask."""
+    from api.services import episode_ids
+
+    shared = _span_episodes(new) & _span_episodes(existing)
+    if not shared:
+        return 0, ""
+    episode = max(shared, key=lambda e: (episode_ids.parse_episode_id(e) or ("", -1), e))
+    a, b = _last_word(new, episode), _last_word(existing, episode)
+    if a == b:
+        return 0, ""
+    return (1 if a > b else -1), episode
+
+
+def _stamp_said_later(closed: Claim, episode: str, today: str) -> None:
+    """Why Sleep closed ``closed`` without asking (G118 slice 4 shape): the rule's own sentence, by Cicada."""
+    from api.services import decision_why
+
+    closed.closed_why = decision_why.make("A later word in the same conversation gave a different value",
+                                          by=decision_why.RULE, at=today, rule=SAID_LATER, what="close", ref=episode)
+
+
+# --------------------------------------------------------------------------- #
 # the trust decision table (§3)
 # --------------------------------------------------------------------------- #
 
 
-def trust_decision(new: Claim, existing: Claim) -> str:
+def trust_decision(new: Claim, existing: Claim, *, newer: bool | None = None) -> str:
     """Return one of SUPERSEDE | COEXIST_FLAG | CONFLICT_NUDGE | REJECT | KEEP_BOTH.
 
     Reached only on: same key K, both open, single-valued predicate, differing
     object. Reads ``new.source_trust`` × ``existing.source_trust`` using the
-    origin-gated human predicate (§6).
+    origin-gated human predicate (§6). ``newer`` overrides the day comparison: a value said later the same day
+    (:func:`said_order`) is newer.
     """
     new_human = is_human(new)
     old_human = is_human(existing)
@@ -341,7 +387,8 @@ def trust_decision(new: Claim, existing: Claim) -> str:
 
     new_t = tier(new, new_human)
     old_t = tier(existing, old_human)
-    newer = _date_key(new.valid_from) > _date_key(existing.valid_from)
+    if newer is None:
+        newer = _date_key(new.valid_from) > _date_key(existing.valid_from)
 
     # ----- existing is a protected human claim -----
     if old_t == "user_stated":
@@ -1018,17 +1065,41 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
             audit.append(_revised_entry(existing, new))
             return new
     action = trust_decision(new, existing)
+    # One day, one conversation (2026-12-07): the value said last in it is the newer one, so the table runs as for a
+    # newer day (`said_order`). Unordered, the pair asks as before; a value the person picked is never ordered away.
+    order, said_in = 0, ""
+    if (value and action == "CONFLICT_NUDGE" and _date_key(new.valid_from) == _date_key(existing.valid_from)
+            and not existing.picked and not new.picked):
+        order, said_in = said_order(new, existing)
+        if order > 0 and trust_decision(new, existing, newer=True) != "SUPERSEDE":
+            order = 0
+        if order < 0 and trust_decision(existing, new, newer=True) != "SUPERSEDE":
+            order = 0
     if value and action in ("SUPERSEDE", "CONFLICT_NUDGE"):
         # The owner's-words rail (`inbox_tend.may_close`, review 2026-10-17): a value resting only on the assistant's or
         # another speaker's words never closes one resting on the person's own — in either order. Ask instead.
         from api.services.inbox_tend import may_close
 
-        older = _date_key(new.valid_from) < _date_key(existing.valid_from)
+        older = _date_key(new.valid_from) < _date_key(existing.valid_from) or order < 0
         winner, loser = (existing, new) if older else (new, existing)
         if not may_close(winner, [loser]):
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "value_kept_for_persons_words", "kept": existing.id, "asked": new.id})
             return None
+    if order > 0:
+        _close(existing, by=_stamp_new(new, settings, today=today))
+        _stamp_said_later(existing, said_in, today)
+        slot.append(new)
+        audit.append({"action": "supersede_said_later", "closed": existing.id, "by": new.id, "episode": said_in})
+        return new
+    if order < 0:
+        # Said earlier in the conversation than the value the page holds: history, closed by it, never a question.
+        _stamp_new(new, settings, today=today)
+        new.valid_to, new.superseded_by = existing.valid_from, existing.id
+        _stamp_said_later(new, said_in, today)
+        slot.append(new)
+        audit.append({"action": "superseded_said_earlier", "kept": existing.id, "closed": new.id, "episode": said_in})
+        return new
     if value and action == "CONFLICT_NUDGE" and _date_key(new.valid_from) < _date_key(existing.valid_from):
         # A value said BEFORE the one the page holds (a drain reads conversations in any order): it is history,
         # closed by the first value said after it — never a question, never lost, and never overlapping another
