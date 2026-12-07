@@ -1847,7 +1847,7 @@ never read, nothing deleted) and put back where it waited when saved again; one 
 `unsavedAt` (ISO instant, null while kept; shape `unsaved-1`) is one field for every source, on `/sources` rows and
 `/episodes/{id}/text`; an unsaved row's `relevance` is half a kept save's. The same mark is
 written by a re-read of the site's list (`unsaved_lists`: a whole read, or the top of a list ordered newest saved
-first for a save whose click was seen), by the bookmark sync (gone from every browser) and by the stars sync. Both: 422 for an unknown site or a link that is not a post of it;
+first for a save whose click was seen; more than one read may take is a held end, settled by the next full read, G262), by the bookmark sync (gone from every browser) and by the stars sync. Both: 422 for an unknown site or a link that is not a post of it;
 409 in a demo bank or while Sleep holds the pages; committed alone as the person (`user/site_save`,
 `user/site_unsave`). Tests: `api/tests/test_site_save.py`.
 

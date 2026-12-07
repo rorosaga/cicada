@@ -1954,7 +1954,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
     from api.services import (folder_pass, media_ingestor, reading_settings, save_folders, saved_at, saved_lists,
-                              site_saves)
+                              site_saves, unsaved_lists)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
     memory_path = ctx.memory_path()
@@ -1993,6 +1993,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # The end of the list's own page, never of one folder's.
     at_end = _truthy(reached_end) and not folder_name
     was_whole = saved_lists.whole(memory_path, key)
+    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles")}   # G262: a held end
     if outcome in saved_lists.PAUSING:
         saved_lists.note(memory_path, key, outcome, **who)
         _ask_sign_in_for_list(ctx, memory_path, p)
@@ -2028,7 +2029,11 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     if isinstance(items, list) and not items and not closes_pass:
         # The list is there and has nothing in it: a read of an empty list, not a failed page (sources-truth).
         # An empty list has no further end to reach.
-        saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing, reached_end=not folder_name, **who)
+        # G262: a page that never loaded looks empty too. With more of this list in memory than one read may take off
+        # it, an empty page is not the end of the list (nothing is marked here either way).
+        kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder) if p.origin else 0
+        saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
+                         reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
         if folder_name:
             saved_lists.stamp_folder(memory_path, key, folder_name)
         return (f"Recorded: the person's {p.name} {p.label} is empty"
@@ -2177,8 +2182,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                      continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
     # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
     # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
-    unsaved_now, unsaved_doubt = ([], 0) if (folder_name or p.bounded) else _mark_gone_saves(
-        memory_path, key, p, whole=at_end)
+    unsaved_now, unsaved_doubt, end_held = ([], 0, False) if (folder_name or p.bounded) else _mark_gone_saves(
+        memory_path, key, p, whole=at_end, before=before)
     paths += [path for path in unsaved_now if path not in paths]
     if folder_name:
         saved_lists.stamp_folder(memory_path, key, folder_name)
@@ -2206,6 +2211,10 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     elif p.bounded and not was_whole:
         stop = (f" Keep within {p.max_screens} screens, and set `reached_end=true` on the last call to say you went that "
                 "deep.")
+    elif end_held:
+        stop = (f" {unsaved_doubt} saved post(s) memory holds for this list were not among the rows, too many to be "
+                "taken off it since the last read, so this is not taken as the end of the list and nothing was marked. "
+                f"{saved_lists.FOCUS_WORDS} The next read of the whole list settles them.")
     elif at_end:
         stop = " The whole list is in memory now; later reads only look for what is new."
     elif not was_whole and not folder_name:
@@ -2221,35 +2230,47 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
             if unsaved_now else "") + (
         f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
-        "was marked." if unsaved_doubt else "") + (
+        "was marked." if unsaved_doubt and not end_held else "") + (
         f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
             + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
             f"{more}{stop}{left}{folders_said()}{started}{extra}{unkept}")
 
 
-def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool) -> tuple[list[str], int]:
-    """Ruling 87: the saves of this list the open pass shows are off it (``unsaved_lists.gone``) are marked so, each
+def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dict) -> tuple[list[str], int, bool]:
+    """Ruling 87: the saves of this list the open pass shows are off it (``unsaved_lists.look``) are marked so, each
     under its episode's lock: one no model read leaves the queue and the pile, one already read keeps what was learned
-    and carries the mark. Returns ``(paths, held_back)``: the episodes that changed, for the read's own commit, and how
-    many looked gone but were too many for one read to settle. Never raises."""
+    and carries the mark. G262: at the end of a whole read, too many for one read is a held end
+    (``saved_lists.hold_end``: the list is not taken as read to its end, the saves wait as a pending check), and a held
+    end the read settled is cleared. ``before``: the list's entry as it was before this call. Returns ``(paths,
+    held_back, end_held)``: the episodes that changed, for the read's own commit, how many looked gone but were too
+    many for one read to settle, and whether the end was held. Never raises."""
     from api.services import saved_lists, site_saves, unsaved_lists
 
     paths: list[str] = []
     try:
-        ids, doubt = unsaved_lists.gone(memory_path, key=key, origin=p.origin, seen=saved_lists.pass_seen(memory_path, key),
-                                        whole=whole, folder=p.folder)
+        seen = saved_lists.pass_seen(memory_path, key)
+        pending = saved_lists.pending_gone(memory_path, key) if whole else {}
+        found = unsaved_lists.look(memory_path, key=key, origin=p.origin, seen=seen, whole=whole, folder=p.folder,
+                                   pending=pending)
         at = episode_ids.utc_now_seconds()
-        for episode_id in ids:
+        for episode_id in found.ids:
             path = memory_path / "episodes" / f"{episode_id}.md"
             if "/" not in episode_id and path.is_file() and site_saves.mark_left(path, at):
                 paths.append(f"episodes/{episode_id}.md")
+        held = whole and bool(found.held)
+        if held:
+            # A shorter read held again never lowers the bar the next one must reach.
+            saved_lists.hold_end(memory_path, key, found.held, before=before, pass_id=seen.get("id"),
+                                 shown=max(len(seen.get("shown") or ()), int(pending.get("shown") or 0)))
+        elif found.settled:
+            saved_lists.clear_pending(memory_path, key)
     except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
         from loguru import logger
 
         logger.warning(f"saved list: saves off the list were not marked ({type(exc).__name__})")
-        return paths, 0
-    return paths, doubt
+        return paths, 0, False
+    return paths, len(found.held), held
 
 
 def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:
