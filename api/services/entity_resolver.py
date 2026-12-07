@@ -8,14 +8,14 @@ import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import litellm
 from loguru import logger
 from thefuzz import fuzz
 
 from api.config import Settings
-from api.services import (agent_engine, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
+from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
                           project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
@@ -665,6 +665,7 @@ async def resolve(
                 if candidate["id"] != owner_id and not exact_only:
                     ask(_candidate_display_name(candidate), entity, siblings)   # a stake on a page already there (G239)
                 change = (resolved_updates if candidate["source"] == "existing" else resolved_creates)[candidate["id"]]
+                join_why(change, match, name)   # G118: the judge's own why, when a judge joined it
                 if _is_fallback(candidate):
                     _settle_fallback(change, project_birth.birth_of(entity, siblings))
                 _fold_named_handle_lines(change, name_lower, named_handle_lines, name_to_id, promoted_pending)
@@ -2537,6 +2538,8 @@ class _Unborn:
     #: Judged a part of the page it lands on (2026-10-29): its own other names are never that page's aliases.
     part: bool = False
     birth: dict | None = None
+    #: The judge's ``same`` that joined it to another name or page, with its why (`_pick_match`, G118).
+    join: dict | None = None
 
     def mentions(self) -> tuple[dict, ...]:
         if self.stored:
@@ -2626,6 +2629,7 @@ async def _join_held_to_creates(
         held_names.discard(name_lower)
         for incoming in (entity, *siblings):
             _merge_into_create(resolved_creates[target], incoming)
+        join_why(resolved_creates[target], match, name)
         if pending_entry is not None:
             _fold_pending(resolved_creates[target], pending_entry)
         # The line this batch parked for it (and any earlier one) leaves the store once Stage 5 wrote the page.
@@ -2809,6 +2813,7 @@ async def _settle_unborn(
             continue
         candidate = match["candidate"] if match is not None else None
         if match is not None and match["decision"] == "same":
+            u.join = match
             if candidate["source"] in ("existing", "created"):
                 on_page.setdefault(candidate["id"], (candidate, []))[1].append(u)
             elif candidate["source"] == "unborn":
@@ -2832,6 +2837,8 @@ async def _settle_unborn(
         groups.append([u])
 
     def credit(change: dict, m: _Unborn, page_id: str) -> None:
+        if m.join is not None:
+            join_why(change, m.join, m.name)
         if m.pending is not None:
             _fold_pending(change, m.pending)
             promoted_pending.append(m.pending.name)
@@ -4170,6 +4177,36 @@ _UNSHARED_NOTE = ("Note: these names share no word. That is no lead either way: 
                   "or when there is too little to tell.\n")
 
 
+class Verdict(str):
+    """The judge's ``same``, still a plain ``str`` to every caller (``Verdict("same") == "same"``), carrying the
+    judge's own one-line ``reason`` (``why``) and the model id that answered (``by``) — G118: a join Stage 2 makes
+    keeps the model's own why on the page it joins (`decision_why.add_join`). Every prompt already asks for that
+    reason; only the parse used to drop it, so keeping it adds no prompt token."""
+
+    why: str = ""
+    by: str = ""
+
+    def __new__(cls, word: str, why: Any = "", by: Any = ""):
+        verdict = super().__new__(cls, word)
+        verdict.why = " ".join(str(why or "").split())
+        verdict.by = str(by or "")
+        return verdict
+
+
+def _verdict(word: str, reason: Any, model: str) -> str:
+    """``same`` with a reason becomes a :class:`Verdict`; any other word stays the plain word it always was."""
+    return Verdict(word, reason, model) if word == "same" and str(reason or "").strip() else word
+
+
+def _answered_by(response: Any, asked: str) -> str:
+    """The model id the engine says answered, else the one asked (a plan engine's shim and litellm both name it)."""
+    try:
+        model = response["model"]
+    except (TypeError, KeyError, IndexError):
+        model = getattr(response, "model", None)
+    return str(model or asked or "")
+
+
 async def _llm_judge_same_entity(
     new_name: str,
     new_type: str,
@@ -4235,7 +4272,7 @@ async def _llm_judge_same_entity(
         parsed = json_parse.parse_json_object(raw)
         decision = str(parsed.get("decision", "")).strip().lower()
         if decision in {"same", "different", "unsure"}:
-            return decision
+            return _verdict(decision, parsed.get("reason"), _answered_by(response, disambig_model))
         related = entity_relations.parse(decision, parsed.get("relation"))
         if related is not None:
             return _for_type(related, new_type)
@@ -4302,7 +4339,7 @@ def _for_type(decision: str, new_type: str) -> str:
     return decision
 
 
-def _batch_decisions(parsed: dict, count: int, new_type: str = "") -> list[str]:
+def _batch_decisions(parsed: dict, count: int, new_type: str = "", model: str = "") -> list[str]:
     """One decision per entry from a batch answer, lined up by `json_parse.numbered_rows` (the numbers exactly 1..n,
     or no numbers and exactly n rows). An answer that does not line up is ``unsure`` for every entry, and a row whose
     decision is not one of the four words is ``unsure`` — the reading an unreadable one-pair answer gets; never a
@@ -4315,7 +4352,8 @@ def _batch_decisions(parsed: dict, count: int, new_type: str = "") -> list[str]:
     for row in rows:
         decision = str(row.get("decision", "")).strip().lower()
         related = entity_relations.parse(decision, row.get("relation"))
-        out.append(decision if decision in words else _for_type(related, new_type) if related else "unsure")
+        out.append(_verdict(decision, row.get("reason"), model) if decision in words
+                   else _for_type(related, new_type) if related else "unsure")
     return out
 
 
@@ -4372,7 +4410,7 @@ async def _llm_judge_batch(
             timeout=120,
         ))
         answered = _batch_decisions(json_parse.parse_json_object(response.choices[0].message.content or "{}"),
-                                    len(asked), new_type)
+                                    len(asked), new_type, _answered_by(response, disambig_model))
     except engine_errors.EngineError:
         raise  # G74(a): an engine failure is never a model's uncertainty
     except Exception as e:
@@ -4380,7 +4418,7 @@ async def _llm_judge_batch(
         answered = ["unsure"] * len(asked)
     for i, decision in zip(asked, answered):
         decisions[i] = decision
-    return [str(d) for d in decisions]
+    return [d if isinstance(d, str) else str(d) for d in decisions]   # a Verdict keeps its why (`str()` would drop it)
 
 
 #: More pages than this answering to one name or nickname ("babe", "bro", initials) make it common, not a lead
@@ -4693,13 +4731,25 @@ async def _judge_candidates(
     return judged
 
 
+def _why_of(decision: str) -> dict:
+    """``{"why", "by"}`` of a judge's :class:`Verdict`, or nothing (a cached plain word, a rule's join)."""
+    why, by = getattr(decision, "why", ""), getattr(decision, "by", "")
+    return {"why": why, "by": by} if why and by else {}
+
+
+def join_why(change: dict, match: dict, name: str) -> None:
+    """G118: the page ``change`` writes was joined to ``name`` on the judge's ``same``: keep its why for the writer."""
+    if match.get("why"):
+        decision_why.add_join(change, match["why"], by=match.get("by"), ref=name)
+
+
 def _pick_match(new_name: str, judged: list[tuple[dict, str]]) -> dict | None:
     """The first ``same`` in judging order, else the first ``unsure``, else ``None``."""
     unsure_candidate: dict | None = None
     for candidate, decision in judged:
         if decision == "same":
             logger.info(f"LLM disambiguation merged '{new_name}' -> '{_candidate_display_name(candidate)}'")
-            return {"decision": "same", "candidate": candidate}
+            return {"decision": "same", "candidate": candidate, **_why_of(decision)}
         if decision == "unsure" and unsure_candidate is None:
             unsure_candidate = candidate
     if unsure_candidate is not None:

@@ -948,6 +948,9 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                     frontmatter, body = follows.attach(frontmatter, body, entity_id)
                 except Exception as exc:  # noqa: BLE001 — the page is still born
                     logger.warning(f"Stage 5: a followed account was not attached ({type(exc).__name__})")
+            # G118: a name Stage 2's judge joined onto this new page keeps the judge's own why, and its model.
+            for row in decision_why.join_rows(change, learned):
+                decision_why.add_to_page(frontmatter, row)
             markdown_parser.write(filepath, frontmatter, body)
 
         elif action == "update" and filepath.exists():
@@ -1124,6 +1127,9 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             section_provenance.refresh(parsed.frontmatter, original_body, final_body, selected)
             # G118 slice 4: a bullet the fact fold took off the page keeps why, and which model judged it.
             for row in fact_fold.page_rows(change, original_body, final_body):
+                decision_why.add_to_page(parsed.frontmatter, row)
+            # ... and a name Stage 2's judge joined onto it keeps the judge's own why, and its model.
+            for row in decision_why.join_rows(change, learned):
                 decision_why.add_to_page(parsed.frontmatter, row)
             if lift and change.get("decay_params") and parsed.frontmatter.get(decay_policy.FADED_BY_AGE_KEY):
                 untimed_ids = _untimed_once(untimed_ids, memory_path)

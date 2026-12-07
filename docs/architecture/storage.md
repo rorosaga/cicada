@@ -871,7 +871,8 @@ by the writer that already decides, in the same commit**; no new file, no new wr
   spans already say why.
 - page frontmatter `decided: [row, ...]` (newest last, at most 12; git keeps the rest): `archive` (the decay rule, with
   its numbers, `by: cicada`; a Sleep decay judge's line and model), `merge` (a Sleep "same" settle, `ref` the name
-  joined), `fold` (a Key Fact the fact fold took off the page, `ref` the bullet, why "said in full by: <holder>", the
+  joined; or a join Stage 2's judge made, `rule: stage2_same`, its own reason and model, carried on the change as
+  `_join_why` and written by the page writer in the same write), `fold` (a Key Fact the fact fold took off the page, `ref` the bullet, why "said in full by: <holder>", the
   small tier's model; only when the write really removed it — a new fact folded before it was written keeps no row).
   A page merge keeps both pages' rows.
 - `settled.why` on an `inbox/settled/` record, only when a model decided: its own line beside the rule's `reason`
@@ -884,8 +885,9 @@ claims reads these keys. **Cost: no prompt token** — every model why kept is o
 code used to discard. **Read:** `GET /entities/{id}/sources/overview` → `decisions` (newest first, at most 20,
 `{what, why, by, byKind: model|rule, at, rule?, engine?, ref?, claim?, text?}`, SHAPE `page-sources-3`);
 `cicada_sources(<page>)` ends with "What Cicada decided (its own reasoning, not the person's words)" when there is
-any. **Not yet kept:** Stage 2's join judge (`entity_resolver._llm_judge_same_entity`) asks for a reason and returns
-only the decision word; a dedup sweep and the arrival join (not live) keep none.
+any. Stage 2's judge returns its `same` as `entity_resolver.Verdict`, a plain `str` to every caller that carries the
+reason and model id the reply gave (a cached plain word or a rule's join keeps none). **Not yet kept:** a dedup sweep
+and the arrival join (not live) keep none.
 
 **A merge keeps both claim sets (audit 2026-10-05 P1-1).** `entity_merge.merge_entities` — the dedup sweep's and
 the inbox's one merge primitive — carries every claim the loser held into the winner's fence: re-subjected to the
