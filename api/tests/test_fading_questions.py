@@ -11,6 +11,8 @@ from api.tests import test_inbox_tend as ti
 from api.tests.test_inbox_tend import memory  # noqa: F401 - the shared fixture
 from api.tests.test_question_meaning import _fake_embed
 
+#: Raised before the first offer, and fewer than 30 days before the pinned day (ruling 105's close waits 30).
+RAISED = "2026-11-30"
 DECAY = {"kind": "decay", "status": "pending", "entity_id": "tool-a", "entity_name": "Tool A"}
 
 
@@ -56,23 +58,30 @@ def _offered_twice(memory, item_id):  # noqa: F811
     fading_offers.offered(memory, item_id, today="2026-12-20")
 
 
-def test_sleep_parks_an_unanswered_page_whatever_its_type_but_never_the_owners(offers):
+def test_sleep_parks_an_unanswered_page_it_archives_and_closes_a_persons_with_the_page_kept(offers):
+    """Ruling 86 (e) as amended by ruling 105 (1): two offers with no answer park a page of the kinds Sleep archives;
+    a person's, project's, skill's or place's check closes and the page stays as it is."""
+    from api.services import markdown_parser
+
     ti._entity(offers, "bob-example", type="person", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-    ti._item(offers, "inbox-001", kind="decay", entity_id="bob-example", entity_name="Bob Example")
-    ti._item(offers, "inbox-002", kind="decay", entity_id="owner-example", entity_name="Owner Example")
-    assert ti._decide(offers, "inbox-001") == (None, "judgement")              # not offered: a person stays theirs
+    ti._entity(offers, "tool-a", type="tool", kept_on=["2026-08-01"], source_episodes=["ep_2026-05-01_001"])
+    ti._item(offers, "inbox-001", kind="decay", entity_id="bob-example", entity_name="Bob Example", created_date=RAISED)
+    ti._item(offers, "inbox-002", kind="decay", entity_id="tool-a", entity_name="Tool A", created_date=RAISED)
+    assert ti._decide(offers, "inbox-001") == (None, "needs_person")           # not offered, not 30 days: theirs
     _offered_twice(offers, "inbox-001")
     _offered_twice(offers, "inbox-002")
     d, _ = ti._decide(offers, "inbox-001")
-    assert d.rule == "unanswered" and d.request == {"action": "archive"}
-    assert ti._decide(offers, "inbox-002") == (None, "judgement")
+    assert d.rule == "fading_closed" and d.request is None
+    d, _ = ti._decide(offers, "inbox-002")
+    assert d.rule == "fading_closed", "a page the person kept is never archived by a rule"
+    assert markdown_parser.parse(offers / "entities" / "bob-example.md").frontmatter["status"] == "decaying"
 
 
 def test_parking_is_sleeps_commit_and_undoable(offers):
     from api.services import inbox_tend, markdown_parser, web_settle
 
-    ti._entity(offers, "tool-a", type="project", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-    ti._item(offers, "inbox-001", kind="decay", entity_id="tool-a", entity_name="Tool A")
+    ti._entity(offers, "tool-a", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
+    ti._item(offers, "inbox-001", kind="decay", entity_id="tool-a", entity_name="Tool A", created_date=RAISED)
     ti._commit(offers)
     _offered_twice(offers, "inbox-001")
     d, _ = ti._decide(offers, "inbox-001")

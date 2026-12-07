@@ -86,7 +86,9 @@ def _entity(memory: Path, eid: str, *, body: str | None = None, **fm) -> None:
 
 
 def _item(memory: Path, item_id: str, body: str = "Context.", **fm) -> Path:
-    base = {"status": "pending", "priority": 0.5, "created_date": "2026-09-01"}
+    # Ruling 105: a "what is X?" waits 30 days from its creation before the quiet-name rule may drop it.
+    base = {"status": "pending", "priority": 0.5,
+            "created_date": _clock.PINNED_DAY.isoformat() if fm.get("kind") in ("decay", "clarification") else "2026-09-01"}
     base.update(fm)
     path = memory / "inbox" / f"{item_id}.md"
     markdown_parser.write(path, base, body)

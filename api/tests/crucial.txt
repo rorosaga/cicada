@@ -107,6 +107,11 @@ test_plan_first_inbox.py::test_each_measured_shape_is_classified_as_pinned
 test_plan_first_inbox.py::test_the_sweeps_dry_run_counts_and_writes_nothing
 test_plan_first_inbox.py::test_the_sweep_settles_each_with_a_citation_one_commit_each_and_each_is_undoable
 
+## Ruling 105: silence settles only by rule, undoably; a closed fading check stays closed until the page fades further
+test_fading_close.py::test_a_persons_check_closes_after_30_days_with_the_page_as_it_is_and_undo_brings_it_back
+test_fading_close.py::test_a_closed_check_is_asked_again_only_when_the_page_fades_further_or_after_a_new_mention
+test_fading_close.py::test_a_name_said_lately_asked_lately_a_relations_name_or_an_unsaid_label_is_never_dropped
+
 ## Temporal decay: evergreen never decays or is proposed; a mention never lowers; age counts from when it was said
 test_decay_policy.py::test_agent_producible_set_excludes_evergreen
 test_decay_policy.py::test_evergreen_always_resolves_to_a_zero_rate

@@ -160,6 +160,11 @@ work, update both.
   **74b (2026-11-24):** a name held in full joins its short-name page on the person's own located words naming both as one, read twice; an undo keeps them apart.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
+  **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
+  without asking (a mention brings it back); any other page's fading check closes after 30 days unanswered, the page as it
+  is, asked again only if it fades a further 0.1 or fades again after a mention; a "what is X?" about a name no page holds
+  and no conversation has said for 30 days is dropped, the name still findable, asked again if it comes up. All undoable,
+  engine-free; the judge never reads a fading check (`fading_close`, `capture-and-sleep.md`).
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;

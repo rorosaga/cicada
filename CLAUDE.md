@@ -47,7 +47,7 @@ between them is this rule.**
 - Five stages, plus an engine-independent tail on every exit.
 - Read everything; a plan limit pauses; never a metered key nobody chose.
 - Refuse writes during Sleep only through `write_admission`.
-- Settle a question only on the person's own words, undoably.
+- Settle on the person's own words or silence (105), undoably.
 - An edited conversation is a revision; never re-anchor fuzzily.
 - Find sensitive text with no model; hold it back from every engine.
 - A page only on the 2+ rule; Sleep never makes a project.
