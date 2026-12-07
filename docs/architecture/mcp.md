@@ -1456,6 +1456,14 @@ same way.
   (`QUESTION_RESERVE_S`); and inside a note those three scans serve their last answer and are renewed after it
   (`search_index.request_catch_up`, then `warm_reads`). With no vector in time, on the copy: notes over 300 ms went from
   16 of 24 to 4 of 32 at 500–6,000 characters, and short messages were never over.
+- **Read once (G149, 2026-12-07).** Live after #1239 still 9 of 9 timed out, at 306–310 ms: the note finished just after
+  the route stopped waiting. Through the recall process on a copy of the bank, the unread leg's time was nearly all
+  parsing transcripts (their frontmatter, the turns sidecar: 2–20 ms each under load, up to 12 a message) and a big
+  named page's claim rows took ~140 ms. The recall process lives long, so it keeps both per file and its stat
+  (`ask_sources._unread_doc`: the person's own quotable turns, at most 32 M characters, least recently used out;
+  `hook_recall._live_claim_rows`: 128 pages) and reads a file again only once it changes; and the note aims
+  `HANDOFF_S` (15 ms) before the route's wait ends, the time its answer takes to come back from its thread. Long
+  messages (300–4,000 characters) on the copy: 8–9 of 40 timeouts → 0 of 40, p50 270 → 154 ms.
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not

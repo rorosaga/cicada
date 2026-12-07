@@ -352,16 +352,39 @@ def message_subject(prompt: str, named: tuple[str, ...]) -> set[str]:
     return {t for t in text_fold.subject_terms(prompt_window(prompt)) if t not in STOPWORDS} - names
 
 
+#: A page's live claim rows per file and its stat (G149, 2026-12-07): the pages a message names come back message after
+#: message (the project being worked on), and a big page's parse took ~140 ms of the 300 ms note.
+_CLAIM_ROWS: "OrderedDict[str, tuple[tuple[int, int], list[tuple[str, dict]] | None]]" = OrderedDict()
+_CLAIM_ROWS_LOCK = threading.Lock()
+CLAIM_ROWS_PAGES = 128
+
+
 def _live_claim_rows(memory_path: Path, ref: str) -> list[tuple[str, dict]] | None:
-    """A bounded hook page read: old FTS metadata cannot undo a closure."""
+    """A bounded hook page read: old FTS metadata cannot undo a closure. Read again whenever the file changes."""
     from api.services import markdown_parser
+    path = memory_path / "entities" / f"{ref}.md"
     try:
-        parsed = markdown_parser.parse(memory_path / "entities" / f"{ref}.md")
-        if parsed.frontmatter.get("status") == "dropped":
-            return None
-        return [(c.text, search_index.claim_payload(c)) for c in parse_claims(parsed.body) if not is_record(c)]
+        st = path.stat()
+    except OSError:
+        return None
+    key, stamp = str(path), (st.st_mtime_ns, st.st_size)
+    with _CLAIM_ROWS_LOCK:
+        hit = _CLAIM_ROWS.get(key)
+        if hit is not None and hit[0] == stamp:
+            _CLAIM_ROWS.move_to_end(key)
+            return None if hit[1] is None else list(hit[1])
+    try:
+        parsed = markdown_parser.parse(path)
+        rows = (None if parsed.frontmatter.get("status") == "dropped" else
+                [(c.text, search_index.claim_payload(c)) for c in parse_claims(parsed.body) if not is_record(c)])
     except Exception:
         return None
+    with _CLAIM_ROWS_LOCK:
+        _CLAIM_ROWS[key] = (stamp, rows)
+        _CLAIM_ROWS.move_to_end(key)
+        while len(_CLAIM_ROWS) > CLAIM_ROWS_PAGES:
+            _CLAIM_ROWS.popitem(last=False)
+    return None if rows is None else list(rows)
 
 
 def _page_note(doc: search_index.Doc, claim_rows: list[tuple[str, dict]],
@@ -827,6 +850,9 @@ def shown_line(note: Injection) -> str | None:
 UNREAD_LINES = 2
 UNREAD_LINE_CHARS = 280
 UNREAD_RESERVE_S = 0.06
+#: The note's own deadline comes this long before the route stops waiting for it (`capture.hook_context_answer`): the
+#: answer still crosses from its thread back to the event loop, and a note done at 301 ms is a timeout.
+HANDOFF_S = 0.015
 #: The unread leg gives up this long before the deadline: what is left composes the note and sends it.
 UNREAD_FINISH_S = 0.03
 #: The page notes stop being built this long before the deadline, keeping those already built (a long message names

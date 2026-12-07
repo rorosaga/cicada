@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
@@ -1223,6 +1225,56 @@ def _held_near(folded: str, pattern, need: int) -> set[str]:
     return best if len(best) >= need else set()
 
 
+#: The unread conversations' parsed turns, per file and its stat (G149, 2026-12-07): a transcript's frontmatter (its turns
+#: sidecar) is most of a parse, 2-20 ms each and up to :data:`UNREAD_POOL` per message, 100-235 ms of a 300 ms note under
+#: load. A conversation waiting for Sleep rarely changes, so the recall process, which lives long, parses each once.
+#: Bounded by the characters held; least recently used goes first.
+_UNREAD_DOCS: "OrderedDict[str, tuple[tuple[int, int], tuple[dict, str, tuple] | None]]" = OrderedDict()
+_UNREAD_DOCS_CHARS = [0]
+_UNREAD_DOCS_LOCK = threading.Lock()
+UNREAD_DOCS_MAX_CHARS = 32_000_000
+
+
+def _unread_doc(memory_path: Path, ep: str) -> tuple[dict, str, tuple] | None:
+    """``(frontmatter, text, the person's own turns short enough to quote)`` of one conversation, from
+    :data:`_UNREAD_DOCS` while its file is unchanged. ``None`` as :func:`evidence.source_document` gives it."""
+    path = evidence.source_path(memory_path, ep)
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    key = str(path)
+    with _UNREAD_DOCS_LOCK:
+        hit = _UNREAD_DOCS.get(key)
+        if hit is not None and hit[0] == stamp:
+            _UNREAD_DOCS.move_to_end(key)
+            return hit[1]
+    doc = evidence.source_document(memory_path, ep)
+    value = None
+    if doc is not None:
+        fm, text = doc
+        own = tuple(turn for turn in evidence.turns(text, stamps=evidence.turn_stamps(fm), override=authorship.of(fm),
+                                                    gaps=evidence.gap_ranges(fm, text))
+                    if turn.role == "user" and turn.end - turn.content_start <= UNREAD_TURN_CHARS)
+        value = (fm, text, own)
+    size = len(value[1]) if value is not None else 0
+    with _UNREAD_DOCS_LOCK:
+        old = _UNREAD_DOCS.pop(key, None)
+        if old is not None and old[1] is not None:
+            _UNREAD_DOCS_CHARS[0] -= len(old[1][1])
+        if size <= UNREAD_DOCS_MAX_CHARS // 4:
+            _UNREAD_DOCS[key] = (stamp, value)
+            _UNREAD_DOCS_CHARS[0] += size
+            while _UNREAD_DOCS_CHARS[0] > UNREAD_DOCS_MAX_CHARS and _UNREAD_DOCS:
+                _k, (_s, gone) = _UNREAD_DOCS.popitem(last=False)
+                if gone is not None:
+                    _UNREAD_DOCS_CHARS[0] -= len(gone[1])
+    return value
+
+
 def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[str] = frozenset(),
                     session_id: str | None = None, pool: int = 12, until: float | None = None,
                     clock=time.monotonic) -> list[tuple[str, object, dict, str]]:
@@ -1280,19 +1332,16 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
             ep = unread[d]
             if ep in recent:
                 continue
-            doc = evidence.source_document(memory_path, ep)
+            doc = _unread_doc(memory_path, ep)
             if doc is None:
                 continue
-            fm, text = doc
+            fm, text, own_turns = doc
             if fm.get("processed") or history_index.is_index_only(fm):
                 continue
             if session_id and str(fm.get("session_id") or "") == session_id:
                 continue
             best: tuple[float, object] | None = None
-            for turn in evidence.turns(text, stamps=evidence.turn_stamps(fm), override=authorship.of(fm),
-                                       gaps=evidence.gap_ranges(fm, text)):
-                if turn.role != "user" or turn.end - turn.content_start > UNREAD_TURN_CHARS:
-                    continue
+            for turn in own_turns:
                 held = _held_near(text_fold.fold(text[turn.content_start:turn.end]), pattern, need)
                 score = sum(weights[t] for t in held)
                 if held and score >= UNREAD_MIN_COVER * total and (best is None or score > best[0]):
