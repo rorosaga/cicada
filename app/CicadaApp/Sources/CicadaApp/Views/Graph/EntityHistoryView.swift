@@ -11,6 +11,10 @@ import CicadaUI
 // Sleep row always shows up to four of its changed lines. Hovering a row (or focusing it) shows who, what changed and
 // when; a click pins that card with the change itself.
 //
+// G118 slice 4: above the rows (All and Sleep), *What Cicada decided*: what Sleep decided on this page on its own and
+// the deciding model's own why (`WhatCicadaDecidedSection`, read from `/sources/overview`'s `decisions` through
+// `ProvenanceCache`, ETagged), left out on a page with none.
+//
 // Speed: nothing here runs when the card opens. The tab reads `GET /entities/{id}/history?summary=true&limit=30` when it
 // is first shown (one `git log -p`, `page_history`), and "Older changes" the next 30.
 
@@ -28,6 +32,8 @@ struct EntityHistoryView: View {
     }
     /// Tests and screenshots hand the rows in; the live tab reads them.
     var initial: HistoryPager? = nil
+    /// Tests and screenshots hand the decisions in; the live tab reads them from the page's sources overview.
+    var initialDecisions: [PageDecision]? = nil
 
     @State private var pager = HistoryPager()
     @State private var loading = false
@@ -35,6 +41,9 @@ struct EntityHistoryView: View {
     @State private var tab: HistoryBucket?
     @State private var hovered: String?
     @State private var pinned: String?
+    @State private var decisions: [PageDecision] = []
+    @State private var decisionsFor: String?
+    @Environment(ProvenanceCache.self) private var provenanceCache: ProvenanceCache?
 
     private var shown: [EntityHistoryEntry] { HistoryBucket.filter(pager.rows, tab) }
 
@@ -43,10 +52,31 @@ struct EntityHistoryView: View {
             if pager.loaded, !pager.rows.isEmpty {
                 TextTabs(tabs: tabs, selection: $tab)
             }
+            if Self.showsDecisions(decisions, under: tab) {
+                WhatCicadaDecidedSection(decisions: decisions).id(entityId)
+            }
             content
         }
         .frame(maxWidth: CicadaTheme.scaled(760), alignment: .leading)
         .task(id: entityId) { await loadFirst() }
+        .task(id: entityId) { await loadDecisions() }
+    }
+
+    /// Sleep's decisions show under All and Sleep, never under another writer's filter, and not at all when there are none.
+    static func showsDecisions(_ decisions: [PageDecision], under tab: HistoryBucket?) -> Bool {
+        !decisions.isEmpty && (tab == nil || tab == .sleep)
+    }
+
+    /// What Sleep decided here: the held answer stays on a failure (never blank), a gone page has none.
+    private func loadDecisions() async {
+        if decisionsFor != entityId { decisions = []; decisionsFor = entityId }
+        if let initialDecisions { decisions = PageDecisionWords.rows(decisions: initialDecisions); return }
+        guard let provenanceCache else { return }
+        switch await provenanceCache.sourcesOverview(entityId: entityId) {
+        case let .loaded(overview): decisions = PageDecisionWords.rows(overview)
+        case .gone: decisions = []
+        default: break
+        }
     }
 
     private var tabs: [TextTab<HistoryBucket>] {

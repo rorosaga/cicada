@@ -4668,7 +4668,15 @@ text (an H2, an Article section as "Article › title", the opening before any h
 the shared marks and names (`ContributorAvatar`, `ContributorIdentity.displayName`), how many lines and the day
 (`EntityDates.shortDay`, DR-58), and an agent edit's reason in quotes, "· accepted by you" when the person applied it
 from the inbox; at most three writers a part and four parts before "Show all" (DR-38/39). Words in `PageBlameWords`,
-copy in `Copy+PageEdits.swift`. Chips read the router
+copy in `Copy+PageEdits.swift`. **What Cicada decided** (G118 slice 4, `WhatCicadaDecidedSection`) draws the overview's `decisions`
+(`page-sources-3`) at the top of a page's **History** tab, under All and Sleep (`EntityHistoryView` reads
+`ProvenanceCache.sourcesOverview`, ETagged, when the tab shows; the held answer stays on a failure), and after Who wrote
+it in `PageSourcesSection` (which has no call site since Pages v2, #517): per thing Sleep decided on the page on its own (a belief closed,
+the page archived, another page joined in, a repeated line folded), what changed in words, the deciding model's own why
+in meta type (never the quote face: its reasoning, not the person's words, which the label's one note says), and the
+decider's picture and name (the model id, or "By a rule" with Cicada's own picture) with the day; five before "Show all"
+(DR-81). A page with none, or an older backend, draws nothing. Words in `PageDecisionWords`, copy in
+`Copy+PageSources.swift`. Chips read the router
 and cache as optional environment values, so a chip outside the main window renders without a
 click-through rather than trapping; the Ask sheet steps aside when the Reader
 opens (the Belief Timeline is inline in its tab since DS-3a), and a bank switch closes it and empties the cache (episode ids repeat across banks).
