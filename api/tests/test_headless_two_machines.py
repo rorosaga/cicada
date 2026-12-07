@@ -21,6 +21,9 @@ from pathlib import Path
 
 import pytest
 
+from api.hooks import capture
+from api.tests import _hook_children
+
 REPO = Path(__file__).resolve().parents[2]
 PY = sys.executable
 SID = "22222222-3333-4444-8555-666666666666"
@@ -168,6 +171,7 @@ def machines(tmp_path_factory):
     finally:
         server.stop()
         laptop.stop()
+        _hook_children.stop(root)      # a firing that did not land left a detached retrier; it ends with the module
 
 
 @pytest.mark.slow
@@ -284,6 +288,11 @@ def test_revoking_the_device_ends_it_at_once(machines):
     assert code == 1 and out["code"] == "unauthorized"
     transcript.write_text(transcript.read_text() + _line("user", "after the revoke", sid=sid, ts="2026-10-16T12:00:00Z"))
     assert "spooled: http 401" in _hook(env, transcript, sid=sid)  # kept for a new token, never lost
+    # A revoked token never lands, so the retrier would wait out its two hours: this run leaked one (2026-12-07).
+    retriers = _hook_children.running(machines["root"])
+    assert any(capture.RETRY_ARG in command for command in retriers.values()), retriers
+    _hook_children.stop(machines["root"])
+    assert not [pid for pid in retriers if _hook_children.alive(pid)]
     (episode,) = server.episodes(sid)
     assert "after the revoke" not in episode.read_text()
 
