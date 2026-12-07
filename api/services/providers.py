@@ -66,6 +66,116 @@ def _default_sentence_transformer_factory():
     return factory
 
 
+# Sentence-transformers document embeds (index-oom-1207). A full build sent a bank's pages in one ``encode``: its
+# batches of 32 texts at the model's whole window (2,048 tokens for EmbeddingGemma 300m) took 8-22 GB of MPS
+# memory, and a 9-million-character page went whole through the tokenizer although the model reads its first
+# 2,048 tokens. The model now runs on the CPU (:func:`_load_st`) and these bound one call's working set.
+#: A batch holds at most this many token² (attention memory grows with the batch times its length squared): one
+#: text at a 2,048-token window, sixteen at 512, the usual 32 below 362.
+ST_BATCH_AREA = 2048 * 2048
+ST_MAX_BATCH = 32
+#: Texts between two releases of the GPU allocator's cache.
+ST_RELEASE_EVERY = 256
+#: A text longer than this many characters per window token is cut before tokenizing, once its cut tokenizes to
+#: more than the window (so the model reads the same tokens).
+ST_CLIP_CHARS_PER_TOKEN = 8
+_ST_CLIP_MARGIN = 16
+
+
+def _load_st(factory, source: str):
+    """A sentence-transformers model on the CPU (index-oom-1207). On Apple's GPU (MPS) memory grew with every new
+    batch shape and emptying the allocator's cache gave none of it back: a full build passed 22 GB of footprint, a
+    1,000-page embed 8.9 GB, and a backend that embeds a few hundred pages each Sleep batch kept growing until MPS
+    ran out. The CPU holds one bounded working set (measured 3.5 GB peak on the longest pages) for about 1.6x the
+    time on long pages; the vectors are the same. A factory that takes no ``device`` (a test's) gets the name."""
+    try:
+        return factory(source, device="cpu")
+    except TypeError:
+        return factory(source)
+
+
+def _st_window(st_model) -> int:
+    try:
+        return int(getattr(st_model, "max_seq_length", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _st_clip(text: str, tokenizer, window: int) -> str:
+    """``text`` cut to a prefix that still holds more than ``window`` tokens: the model truncates to its window, so
+    it reads the same tokens, and the tokenizer never walks megabytes it then throws away."""
+    if not window or tokenizer is None or len(text) <= window * ST_CLIP_CHARS_PER_TOKEN:
+        return text
+    cut = window * ST_CLIP_CHARS_PER_TOKEN
+    while cut < len(text):
+        ids = tokenizer(text[:cut], add_special_tokens=False, verbose=False)["input_ids"]
+        if len(ids) > window + _ST_CLIP_MARGIN:
+            return text[:cut]
+        cut *= 4
+    return text
+
+
+def _st_lengths(texts: list[str], tokenizer, window: int) -> list[int]:
+    """Each text's token count as the model will see it (at most ``window``); a character estimate without a
+    tokenizer."""
+    if tokenizer is not None:
+        try:
+            kwargs = {"truncation": True, "max_length": window} if window else {}
+            return [len(ids) for ids in tokenizer(texts, add_special_tokens=True, **kwargs)["input_ids"]]
+        except Exception:  # noqa: BLE001 — a tokenizer that can't count: the estimate below
+            pass
+    est = [len(t) // 4 + 2 for t in texts]
+    return [min(n, window) for n in est] if window else est
+
+
+def _st_release(st_model) -> None:
+    """Give the GPU allocator's cached blocks back to the system (MPS keeps freed memory until told)."""
+    kind = getattr(getattr(st_model, "device", None), "type", None)
+    if kind not in ("mps", "cuda"):
+        return
+    try:
+        import torch
+
+        (torch.mps if kind == "mps" else torch.cuda).empty_cache()
+    except Exception:  # noqa: BLE001 — releasing is best effort
+        pass
+
+
+def _st_documents(st_model, texts: list[str]) -> np.ndarray:
+    """Documents through sentence-transformers with a bounded working set: giant texts clipped to what the model
+    reads, longest first in batches of at most :data:`ST_BATCH_AREA` token², the GPU cache released every
+    :data:`ST_RELEASE_EVERY` texts and at the end. Same model, same vectors, in the caller's order."""
+    if not texts:
+        return np.asarray(st_model.encode_document(texts), dtype=np.float32)
+    window = _st_window(st_model)
+    tokenizer = getattr(st_model, "tokenizer", None)
+    if not callable(tokenizer):
+        tokenizer = None
+    clipped = [_st_clip(t, tokenizer, window) for t in texts]
+    lengths = _st_lengths(clipped, tokenizer, window)
+    order = sorted(range(len(texts)), key=lambda i: -lengths[i])
+    out: list[np.ndarray | None] = [None] * len(texts)
+    done = since_release = 0
+    try:
+        while done < len(order):
+            longest = max(1, lengths[order[done]])
+            size = max(1, min(ST_MAX_BATCH, ST_BATCH_AREA // (longest * longest)))
+            batch = order[done : done + size]
+            vectors = np.asarray(st_model.encode_document([clipped[i] for i in batch]), dtype=np.float32)
+            if vectors.ndim != 2 or vectors.shape[0] != len(batch):
+                raise ValueError(f"encode_document returned shape {vectors.shape} for {len(batch)} texts")
+            for i, vector in zip(batch, vectors):
+                out[i] = vector
+            done += len(batch)
+            since_release += len(batch)
+            if since_release >= ST_RELEASE_EVERY:
+                _st_release(st_model)
+                since_release = 0
+    finally:
+        _st_release(st_model)
+    return np.stack(out)
+
+
 def clear_embed_cache() -> None:
     with _EMBED_LOCK:
         _EMBED_CACHE.clear()
@@ -1024,11 +1134,12 @@ def resolve_embed_fn(
         from sentence_transformers import SentenceTransformer
 
         sentence_transformer_factory = SentenceTransformer
-    st_model = sentence_transformer_factory(_local_source(model))
+    st_model = _load_st(sentence_transformer_factory, _local_source(model))
 
     def _local_embed(texts: list[str], *, is_query: bool = False) -> np.ndarray:
-        encode = st_model.encode_query if is_query else st_model.encode_document
-        return np.asarray(encode(texts), dtype=np.float32)
+        if is_query:
+            return np.asarray(st_model.encode_query(texts), dtype=np.float32)
+        return _st_documents(st_model, texts)
 
     return _local_embed, model
 
@@ -1178,10 +1289,11 @@ def resolve_embed_fn_for_model(
         from sentence_transformers import SentenceTransformer
 
         sentence_transformer_factory = SentenceTransformer
-    st_model = sentence_transformer_factory(_local_source(mid))
+    st_model = _load_st(sentence_transformer_factory, _local_source(mid))
 
     def _local_for_model(texts: list[str], *, is_query: bool = False) -> np.ndarray:
-        encode = st_model.encode_query if is_query else st_model.encode_document
-        return np.asarray(encode(texts), dtype=np.float32)
+        if is_query:
+            return np.asarray(st_model.encode_query(texts), dtype=np.float32)
+        return _st_documents(st_model, texts)
 
     return _local_for_model, mid

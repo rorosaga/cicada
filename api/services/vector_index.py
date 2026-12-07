@@ -72,6 +72,10 @@ _WRITE_LOCKS: dict[str, threading.Lock] = {}
 _WRITE_LOCKS_GUARD = threading.Lock()
 #: How many texts one embed call takes while a stoppable sync runs (the re-embed checks between calls).
 STOPPABLE_CHUNK = 64
+#: The most texts any one embed call takes (index-oom-1207): a full build of a bank sent every document in one call,
+#: and an embedder's working set for that call (tokens, activations, a GPU allocator's cache) grew with the bank, to
+#: 22 GB of footprint on a 10,000-page bank. Chunks bound it whatever the bank's size.
+BULK_CHUNK = 256
 
 
 class IndexSyncStopped(RuntimeError):
@@ -398,7 +402,8 @@ class SqliteVecIndexer:
         return build_fn, model
 
     def _embed_documents(self, embed_fn: EmbedFn, texts: list[str], model: str | None = None) -> np.ndarray:
-        """Documents through ``embed_fn``; a stoppable sync embeds in chunks and gives way between them.
+        """Documents through ``embed_fn``, at most :data:`BULK_CHUNK` per call (a full build is a bank's worth); a
+        stoppable sync embeds in smaller chunks and gives way between them.
 
         A long batch for an on-device ``model`` is embedded in a child process with that same model
         (``embed_worker``): Core ML holds the GIL for every predict, and minutes of them in this process starved
@@ -408,15 +413,17 @@ class SqliteVecIndexer:
 
             if embed_worker.eligible(model):
                 embed_fn = embed_worker.documents(model, embed_fn)
-        if self._should_stop is None:
+        stoppable = self._should_stop is not None
+        if not stoppable and len(texts) <= BULK_CHUNK:
             return self._checked(embed_fn(texts, is_query=False), len(texts))
+        size = STOPPABLE_CHUNK if stoppable else BULK_CHUNK
         parts: list[np.ndarray] = []
-        for start in range(0, len(texts), STOPPABLE_CHUNK):
-            if self._should_stop():
+        for start in range(0, len(texts), size):
+            if stoppable and self._should_stop():
                 raise IndexSyncStopped("the index sync gave way")
-            chunk = texts[start : start + STOPPABLE_CHUNK]
+            chunk = texts[start : start + size]
             parts.append(self._checked(embed_fn(chunk, is_query=False), len(chunk)))
-        if self._should_stop():
+        if stoppable and self._should_stop():
             raise IndexSyncStopped("the index sync gave way")
         return np.concatenate(parts, axis=0) if parts else np.zeros((0, 0), dtype=np.float32)
 
@@ -447,10 +454,11 @@ class SqliteVecIndexer:
 
     def _sync_kind_locked(self, kind: str, staged: list[tuple[str, str, dict]],
                           extra_meta: dict[str, str] | None = None,
-                          only_stems: set[str] | None = None) -> dict[str, int]:
+                          only_stems: set[str] | None = None, *, bank_model: bool = False) -> dict[str, int]:
         """``only_stems`` (G207 step 0): ``staged`` is just those documents' passages. Only their own rows may change
         or go; every other row stays as it is, and a table this sync cannot diff (another model, another width) is
-        left alone — ``skipped`` — rather than rebuilt from a part of the bank. With no table yet it builds one."""
+        left alone — ``skipped`` — rather than rebuilt from a part of the bank. With no table yet it builds one.
+        ``bank_model``: always the bank's build model, never a deferral (a table under another model is rebuilt)."""
         unique_keys: list[str] = []
         seen: dict[str, int] = {}
         for key, _text, _meta in staged:
@@ -466,7 +474,7 @@ class SqliteVecIndexer:
         conn = self._connect()
         try:
             # The model this table is built with, before the diff: the bank's, or — deferred — its own.
-            embed_fn, model = self._build_embedder(kind, self._recorded_kind_model(conn, kind))
+            embed_fn, model = self._build_embedder(kind, None if bank_model else self._recorded_kind_model(conn, kind))
             existing = self._existing_rows(conn, kind, model)
             partial = only_stems is not None
             if partial and (not staged or (existing is None and self._has_table(conn, kind))):
@@ -1076,17 +1084,12 @@ class SqliteVecIndexer:
                     finally:
                         conn.close()
             return
-        texts = [texts[i] for i in keep]
-        rows_meta = [rows_meta[i] for i in keep]
-        # Always rebuilt in full, so always with the bank's model (a few hundred short names, never a deferral).
+        # Synced by content hash like the other kinds (index-oom-1207): Stage 2 calls this on every batch, and
+        # re-embedding all ~7,000 held names each time cost 16-20 s and 3.5 GB of footprint. Always the bank's
+        # model, never a deferral: a table built with another model is rebuilt in full.
+        staged = [(entries[i].name, texts[i], rows_meta[i]) for i in keep]
         with _write_lock(self.db_path):
-            embeddings = self._embed_documents(self._ensure_or_global(), texts, self.model_name)
-            rows = [(embeddings[i], texts[i], rows_meta[i]) for i in range(len(texts))]
-            conn = self._connect()
-            try:
-                self._rebuild_table(conn, "pending", rows)
-            finally:
-                conn.close()
+            self.last_sync["pending"] = self._sync_kind_locked("pending", staged, bank_model=True)
 
     def search_pending(self, query: str, top_k: int = 5) -> list[dict]:
         return self._search_kind("pending", query, top_k)
