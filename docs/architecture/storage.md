@@ -2522,6 +2522,19 @@ no git of its own, or a refused commit, leaves it dirty and never fails the writ
 `inbox_generator._next_inbox_num` (an open, settled or decided number is never reused); `inbox_service`, `inbox_migration`,
 `role_people` and `clarification_manager` call it.
 
+**A claim's decay watermark may live in `_claim_watermarks.json` (G171, 2026-12-07).** A decay pass stamps every open
+claim's `decayed_through` with the day it charged through (each interval charged once, ruling 1). When a page's claims change
+in nothing else, as for a fact already at confidence 0, the page is not written: Stage 5.56 puts the date in this bank-root
+file instead (`claim_watermarks`), as `{claim id: (base, through)}`, grouped by `(through, base)` so a night changes a few
+group lines. The rule every reader applies: a claim's watermark is `through` while its page still holds `base`; any other
+date on the page is the page's own and wins. `reconcile_stage3` (every door), the claim pipeline's load and the line-level
+recompute writers (`age_recompute`, `read_on_time_recompute`, `fact_class_pass`) apply it; a page written with the claims as
+handed out takes the date back, which retires the entry. Keyed by claim id, so a merge that moves a claim keeps it. The
+file is rewritten after each batch from the pages as reconciled, and committed in the decay commit under `cicada` (else
+it rides the batch's commit). Losing it costs dates, never a claim: the page's older dates are charged again from there,
+capped as live silence always is. Measured on a copy of the live bank: the decay batch wrote 3,037 pages, now 1,381 and
+the file (~130 KB, 4,200 entries).
+
 ### Live state + handshake (G53 / G75)
 
 **`<bank>/_state.md` is a *cursor* into the graph, never a copy of it** — YAML frontmatter plus a

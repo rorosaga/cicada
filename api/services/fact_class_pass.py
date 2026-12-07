@@ -35,6 +35,7 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import claim_watermarks
 from api.services import (
     claims, claims_ledger, conflict_resolver, decay_policy, git_service, json_parse, markdown_parser,
     page_lock, write_admission,
@@ -348,7 +349,8 @@ async def read(result: Survey, settings) -> Survey:
     return result
 
 
-def _write_page(body: str, answers: dict[str, str | None], about, untimed, result: Survey) -> tuple[str, int]:
+def _write_page(body: str, answers: dict[str, str | None], about, untimed, result: Survey, *,
+                watermarks: dict | None = None) -> tuple[str, int]:
     """``(body, facts written)``: the fence lines whose fact is still open, classless and not the person's carry the
     answer, and are charged the silence their conversations prove at that class's pace; every other line is kept byte
     for byte."""
@@ -364,8 +366,9 @@ def _write_page(body: str, answers: dict[str, str | None], about, untimed, resul
             continue
         try:
             raw = json.loads(line)
+            claim_watermarks.apply_raw(watermarks, raw)   # a date a decay pass kept off the page (`claim_watermarks`)
             claim = Claim.from_dict(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, AttributeError):
             continue
         if claim.id not in answers or not isinstance(raw, dict) or not open_(claim) or is_event(claim):
             continue
@@ -401,6 +404,7 @@ def _write_answers(memory_path: Path, result: Survey) -> list[str]:
             # No class in the answer: read, like Stage 1's, the default (``class_by: model``), never asked again.
             answers.setdefault(fact.page, {})[fact.claim_id] = batch.answers.get(fact.claim_id)
     untimed = episode_time.untimed_ids(memory_path)
+    watermarks = claim_watermarks.load(memory_path)
     rels: list[str] = []
     for stem, page_answers in answers.items():
         path, surveyed, about = result._pages[stem]
@@ -408,7 +412,7 @@ def _write_answers(memory_path: Path, result: Survey) -> list[str]:
             result.changed_since_read += len(page_answers)
             continue
         parsed = markdown_parser.parse(path)
-        body, n = _write_page(parsed.body, page_answers, about, untimed, result)
+        body, n = _write_page(parsed.body, page_answers, about, untimed, result, watermarks=watermarks)
         if not n:
             continue
         for rel in claims_ledger.with_ledgers(memory_path, [f"entities/{path.name}"], existing_only=False):

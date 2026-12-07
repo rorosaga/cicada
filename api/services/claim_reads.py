@@ -146,6 +146,14 @@ def unchanged(claims: list, version: bytes | None) -> bool:
         return False
 
 
+def version_of(claims: list) -> bytes | None:
+    """``claims`` as a version (:func:`unchanged`, :func:`as_read`); ``None`` when they do not pickle."""
+    try:
+        return pickle.dumps(claims, protocol=pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, TypeError, AttributeError):
+        return None
+
+
 def as_read(version: bytes | None) -> list | None:
     """The claims of a version as read, as ``Claim.to_dict`` rows; ``None`` without one."""
     if version is None:

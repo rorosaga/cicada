@@ -3490,6 +3490,20 @@ dumps when edges did change (~2 s each).
 
 **Stage 5.56 reads only the claims that changed (2026-12-07, G171).** The claim pipeline reconciles a batch against every page's claims, and parsed every page again for it in every batch, then turned every claim into a dict twice to find the pages it changed: ~21 s of each batch of the owner's 6 Dec night (33 batches, 10,700 pages, 27k claims). Each page's parsed claims are now kept per version of the page (`claim_reads`, keyed on the page's `(st_ino, st_mtime_ns, st_size)` and its claims ledger's stamp), and each caller gets its own copy (a pickle round trip), since Stage 3 edits what it is handed. The question refresh (`claims_on_demand`) and the revision readers go through the same store. The write-back skips a page whose claims still pickle to the bytes they were read from, and compares the rest as before. The reconciler still sees every page, decay included, so its output is a full read's. As for the tail, the first batch of every drain and a plain cycle read every page afresh (`claim_reads.full_read`). Process-local only: a restart costs one full read. On a copy of the owner's bank (old code against new, five batches, the last with decay) every count, nudge and audit entry, and every page and inbox file, came out identical; a warm batch's 5.56 went 6.7 s → 3.4 s, its claim load 5.1 s → 0.45 s.
 
+**Stage 5.56's decay batch writes only the pages a reader would see change (2026-12-07, G171).** The drain's decay batch
+stamps every open claim's `decayed_through`, and on the owner's memory most of those claims already stand at 0: on a copy
+of the live bank the batch wrote 3,037 pages, 1,710 of them only because such watermarks moved (11,925 claims), each
+re-related and committed every night. A page whose claims differ from the file in nothing but `decayed_through` is now
+neither written nor re-related; the dates go to `<bank>/_claim_watermarks.json` (`claim_watermarks`, see storage.md: valid
+only while the page holds the date it was made from, read by every door that reconciles or recomputes claims), committed in
+the decay commit. `refresh_related` also reads each linked page once per version of it within a pass (`reads=`, keyed on
+the file's stamp): ~10,000 neighbour fences were parsed again for ~1,400 refreshes. The pending-name store keeps its last
+read per file stamp (`pending_store.load`: one unpickle, each caller its own lines). Measured on the copy, under the batch
+page cache as Sleep runs it, two decay nights and four ordinary batches, old vs new: every reconcile output identical
+(counts, nudge and audit ids), 9,057 pages identical, 1,687 differing only by dates the file holds, and 2 whose Related
+block the old rewrite refreshed in passing (a neighbour's change; it refreshes on the page's next real write). Decay
+batch 44.7 s → 23.0 s and 35.6 s → 16.0 s; pages it writes 3,037 → 1,381 (+ the file, ~130 KB).
+
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
 contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new

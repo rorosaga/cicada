@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -1413,10 +1414,13 @@ def _edges_by_entity(memory_path) -> dict[str, list[dict]]:
 
 
 def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_entity: dict[str, list[dict]],
-                       own_claims: list | None = None) -> str:
+                       own_claims: list | None = None, reads: dict | None = None) -> str:
     """Rebuild the ``## Related`` block from `related` slugs + graph_edges.yaml.
 
     ``own_claims``: the page's claims as about to be written (the claim pipeline's); by default, as on disk.
+    ``reads``: a pass's own memo of what each linked page gave (name, type, fence claims), keyed on the file's stamp, so
+    a pass that refreshes many pages reads each neighbour once per version of it (the claim pipeline's decay batch:
+    ~1,400 refreshes reading ~10,000 neighbour fences, 2026-12-07). Read only, never edited.
 
     Related is a derived view — graph_edges.yaml is canonical, read once per write pass (:func:`_edges_by_entity`).
     Display names are read only for the ids actually referenced, so per-entity cost stays proportional to its degree.
@@ -1438,12 +1442,11 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
         if not filepath.exists():
             continue
         try:
-            parsed_ref = markdown_parser.parse(filepath, ledger=False)
-            fm = parsed_ref.frontmatter or {}
-            id_to_name[ref] = str(fm.get("name", ref.replace("-", " ").title()))
-            id_to_type[ref] = str(fm.get("type") or "")
+            name, kind, ref_claims = _linked_page(filepath, ref, ref in mirrored_from, reads)
+            id_to_name[ref] = name
+            id_to_type[ref] = kind
             if ref in mirrored_from:   # an inbound edge's claims are on the page it starts from
-                claims_by_page[ref] = _page_claims(parsed_ref.body)
+                claims_by_page[ref] = ref_claims
         except Exception:
             continue
     own = entities_dir / f"{entity_id}.md"
@@ -1469,7 +1472,7 @@ _RELATED_SECTION = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```cla
 
 
 def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, edges_by_entity: dict[str, list[dict]],
-                    claims: list) -> str:
+                    claims: list, *, reads: dict | None = None) -> str:
     """``body`` with its ``## Related`` block named by ``claims`` — the claim pipeline's write, after Stage 3 closed or
     opened a belief (2026-10-23): the page's Related is rebuilt at Stage 5, before this batch's claims exist, so a job
     left or a tool dropped would read as current until the page's next write. Every other byte is kept; a page with no
@@ -1477,10 +1480,31 @@ def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, e
     match = _RELATED_SECTION.search(body)
     if match is None:
         return body
-    block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims)
+    block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims, reads=reads)
     if not block.strip() or block.strip() == match.group("block").strip():
         return body
     return body[:match.start("block")] + block.strip("\n") + "\n\n" + body[match.end("block"):].lstrip("\n")
+
+
+def _linked_page(filepath: Path, ref: str, with_claims: bool, reads: dict | None) -> tuple[str, str, list | None]:
+    """A linked page's display name, type and (when asked) the claims of its own fence, as on disk now."""
+    key = stamp = None
+    if reads is not None:
+        try:
+            st = filepath.stat()
+            key, stamp = os.fspath(filepath), (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = None
+        hit = reads.get(key) if key is not None else None
+        if hit is not None and hit[0] == stamp and (hit[3] is not None or not with_claims):
+            return hit[1], hit[2], hit[3]
+    parsed_ref = markdown_parser.parse(filepath, ledger=False)
+    fm = parsed_ref.frontmatter or {}
+    name, kind = str(fm.get("name", ref.replace("-", " ").title())), str(fm.get("type") or "")
+    found = _page_claims(parsed_ref.body) if with_claims else None
+    if key is not None:
+        reads[key] = (stamp, name, kind, found)
+    return name, kind, found
 
 
 def _page_claims(body: str) -> list:

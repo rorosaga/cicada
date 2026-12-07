@@ -37,6 +37,7 @@ from typing import Callable
 from loguru import logger
 
 from api.models.schemas import DecayClass
+from api.services import claim_watermarks
 from api.services import (
     claims, decay_policy, decay_tuning, episode_time, git_service, markdown_parser, page_lock, write_admission,
 )
@@ -127,7 +128,7 @@ def _age_bucket(said: date, today: date) -> str:
 
 
 def _recompute_claims(body: str, subject_about, multiplier: float, untimed, result: Survey, *,
-                      per_claim: Callable[[Claim], float] | None = None) -> str:
+                      per_claim: Callable[[Claim], float] | None = None, watermarks: dict | None = None) -> str:
     """The page body with its open claims charged their proven silence; only changed fence lines rewritten.
     ``per_claim`` (ROR-129): each fact's own multiplier — its class, else its page's — instead of the page's alone."""
     match = claims._CLAIMS_BLOCK_RE.search(body or "")
@@ -146,8 +147,9 @@ def _recompute_claims(body: str, subject_about, multiplier: float, untimed, resu
             continue
         try:
             raw = json.loads(line)
+            claim_watermarks.apply_raw(watermarks, raw)   # a date a decay pass kept off the page (`claim_watermarks`)
             claim = Claim.from_dict(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, AttributeError):
             continue   # an unreadable line is kept byte for byte
         if not isinstance(raw, dict) or not open_(claim) or is_event(claim):
             continue
@@ -201,6 +203,7 @@ def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:
             dirty = frozenset()
     added = added_days(memory_path)
     untimed = episode_time.untimed_ids(memory_path)
+    watermarks = claim_watermarks.load(memory_path)
     tuning = decay_tuning.load(memory_path)
     alpha, floor = decay_policy.spacing_params(settings)
     subject = decay_policy.subject_lookup(memory_path, tuning=tuning)
@@ -280,7 +283,8 @@ def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:
         about = subject(path.stem)
         new_body = _recompute_claims(
             body, about, decay_policy.claim_multiplier(about.decay_class), untimed, result,
-            per_claim=lambda c, _a=about: decay_policy.fact_multiplier(c.decay_class, c.class_by, _a.decay_class, _a.entity_type))
+            per_claim=lambda c, _a=about: decay_policy.fact_multiplier(c.decay_class, c.class_by, _a.decay_class, _a.entity_type),
+            watermarks=watermarks)
         if new_body != body and "learned_on" not in new_fm:
             # The page's claims were charged: mark it so a second run never charges them again.
             new_fm["learned_on"] = max(said, added.get(path.name, said)).isoformat()

@@ -5439,6 +5439,11 @@ async def _finalize(
             decay_message = git_service.build_commit_message(
                 f"Sleep cycle {date_str} (decay)", decay_lines, authors=["cicada"]
             )
+            # The claim watermarks the pass moved without writing their pages are decay arithmetic too (`claim_watermarks`).
+            from api.services import claim_watermarks
+
+            if (memory_path / claim_watermarks.FILENAME).exists():
+                decay_paths = [*decay_paths, claim_watermarks.FILENAME]
             try:
                 async with _lock:
                     await git_service.commit_paths(memory_path, decay_message, decay_paths)

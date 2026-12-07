@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -278,12 +279,25 @@ def store_path(memory_path: Path) -> Path:
     return Path(memory_path) / PENDING_STORE_FILE
 
 
+#: ``load``'s last read: (store path, (mtime_ns, size, inode), the lines pickled). A Sleep batch loads the store several
+#: times (release, hold, the waiting count; ~0.9 s each on the owner's 7,000-line store, 2026-12-07); unchanged since,
+#: a load is one unpickle. Each caller still gets its own lines to change. ``save`` replaces the file: a new stamp.
+_LOADED: tuple[str, tuple[int, int, int], bytes] | None = None
+
+
 def load(memory_path: Path) -> list[PendingEntity]:
     """Every line, in file order. A line that is not JSON is skipped, as
     ``SqliteVecIndexer._load_pending`` always did."""
+    global _LOADED
     path = store_path(memory_path)
-    if not path.exists():
+    try:
+        st = path.stat()
+    except OSError:
         return []
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    cached = _LOADED
+    if cached is not None and cached[0] == str(path) and cached[1] == stamp:
+        return pickle.loads(cached[2])
     out: list[PendingEntity] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -293,6 +307,12 @@ def load(memory_path: Path) -> list[PendingEntity]:
             out.append(PendingEntity.from_dict(json.loads(line)))
         except Exception:
             continue
+    try:
+        st = path.stat()
+        if (st.st_mtime_ns, st.st_size, st.st_ino) == stamp:   # unchanged while read: kept
+            _LOADED = (str(path), stamp, pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL))
+    except (OSError, pickle.PicklingError, TypeError, AttributeError):
+        pass
     return out
 
 

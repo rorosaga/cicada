@@ -190,3 +190,24 @@ def test_labels_match_a_scan_of_every_claim_on_a_large_page():
         return current + ended
 
     assert conflict_resolver.related_edges("owner", edges, claims, normalize=lambda text: text) == reference("owner")
+
+
+def test_a_pass_memo_reads_each_linked_page_once_per_version(tmp_path):
+    """The claim pipeline refreshes many pages a pass (`refresh_related(reads=)`): the labels are the ones a fresh read
+    gives, and a page written since is read again."""
+    bank = _bank(tmp_path, JOB_CHANGE, CLAIMS)
+    edges = conflict_resolver._edges_by_entity(bank)
+    reads: dict = {}
+
+    def related(eid):
+        fm = markdown_parser.parse(bank / "entities" / f"{eid}.md").frontmatter
+        return conflict_resolver._reconcile_related(eid, fm, bank, edges, reads=reads).splitlines()
+
+    assert related("old-co") == ["- [[Bob Example]]: left"] and related("new-co") == ["- [[Bob Example]]: works at"]
+    owner_page = bank / "entities" / "owner.md"
+    assert reads[str(owner_page)][3] is not None   # the owner's fence, read once for both
+    parsed = markdown_parser.parse(owner_page)
+    markdown_parser.write(owner_page, parsed.frontmatter, write_claims(parsed.body, [
+        *CLAIMS["owner"][:3], _claim("owner", "works-at", "new-co", "2026-09-22", until="2026-11-01"),
+        _claim("owner", "left", "new-co", "2026-11-01"), *CLAIMS["owner"][4:]]))
+    assert related("new-co") == _related(bank, "new-co") == ["- [[Bob Example]]: interviewing with"]
