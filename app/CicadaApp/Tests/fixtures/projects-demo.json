@@ -1070,6 +1070,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
+      "trace": null,
       "validFrom": "2026-09-23",
       "validTo": null
      },
@@ -1208,6 +1209,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+      "trace": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -1556,6 +1558,7 @@
        "supersedes": null,
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -1653,6 +1656,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+      "trace": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -1774,6 +1778,7 @@
        "supersedes": null,
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -2411,6 +2416,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
+      "trace": null,
       "validFrom": "2026-09-23",
       "validTo": null
      },
@@ -2549,6 +2555,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+      "trace": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -2815,6 +2822,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob started calibrating the gripper camera",
+      "trace": null,
       "validFrom": "2026-08-30",
       "validTo": null
      },
@@ -2960,6 +2968,7 @@
       "supersedes": null,
       "target": null,
       "text": "The arm is fully assembled",
+      "trace": null,
       "validFrom": "2026-08-09",
       "validTo": "2026-08-09"
      },
@@ -3121,6 +3130,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob started the Rover Arm Project",
+      "trace": null,
       "validFrom": "2026-07-15",
       "validTo": "2026-07-15"
      },
@@ -3235,6 +3245,7 @@
        "supersedes": "clm_rover-arm-project_due_2b13f02f",
        "target": "2026-10-01",
        "text": "First grasp",
+       "trace": null,
        "validFrom": "2026-09-10",
        "validTo": null
       },
@@ -3284,6 +3295,7 @@
        "supersedes": null,
        "target": null,
        "text": "First grasp due 2026-09-09",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-09-09"
       }
@@ -3346,6 +3358,7 @@
        "supersedes": null,
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -3408,6 +3421,7 @@
        "supersedes": null,
        "target": null,
        "text": "Lab showcase due 2026-11-02",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -3468,6 +3482,7 @@
        "supersedes": "clm_rover-arm-project_due_093f2e5d",
        "target": "2026-08-12",
        "text": "Arm assembled",
+       "trace": null,
        "validFrom": "2026-08-09",
        "validTo": null
       },
@@ -3517,6 +3532,7 @@
        "supersedes": null,
        "target": null,
        "text": "Arm assembled due 2026-08-12",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-08-12"
       }
@@ -3618,6 +3634,7 @@
       "supersedes": null,
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+      "trace": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -3737,6 +3754,7 @@
        "supersedes": "clm_rover-arm-project_due_2b13f02f",
        "target": "2026-10-01",
        "text": "First grasp",
+       "trace": null,
        "validFrom": "2026-09-10",
        "validTo": null
       },
@@ -3786,6 +3804,7 @@
        "supersedes": null,
        "target": null,
        "text": "First grasp due 2026-09-09",
+       "trace": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-09-09"
       }
