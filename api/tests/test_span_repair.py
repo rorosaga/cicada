@@ -123,3 +123,20 @@ def test_a_page_id_with_any_file_name_character_is_written_and_a_path_out_is_not
     escape = [dict(r, page="../episodes/" + EP) for r in rows]
     assert span_repair.apply(memory, escape, sleep_running=lambda: False).skipped == {"page_missing": 1}
     assert span_repair.apply(memory, rows, sleep_running=lambda: False).spans == 1
+
+
+def test_verify_tells_a_moved_span_from_a_stale_sibling_at_the_same_offsets(tmp_path):
+    """A claim minted on two versions holds two entries at the same offsets; only the row's own (new hash) is checked."""
+    memory = _bank(tmp_path)
+    rows = span_repair.plan(memory)
+    span_repair.apply(memory, rows, sleep_running=lambda: False)
+    moved = next(r for r in rows if r["outcome"] == span_repair.MOVED)
+    page = memory / "entities" / "alpha.md"
+    parsed = markdown_parser.parse(page)
+    claims = parse_claims(parsed.body)
+    for c in claims:
+        if c.id == moved["claim"]:
+            c.evidence = [evidence.Evidence(episode=EP, start=moved["new_start"], end=moved["new_end"], kind="user",
+                                            hash="ffffffffffff"), *c.evidence]
+    markdown_parser.write(page, parsed.frontmatter, write_claims(parsed.body, claims))
+    assert span_repair.verify(memory, rows)["moved_current_exact"] == 1

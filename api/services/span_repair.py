@@ -293,10 +293,13 @@ def verify(memory_path, rows: list[dict]) -> dict:
             texts[r["episode"]] = doc[1] if doc else None
         text = texts[r["episode"]]
         evs = held.get((r["page"], r["claim"], r["episode"]), [])
-        if r["outcome"] == MOVED and any(e.start == r["new_start"] and e.end == r["new_end"] for e in evs):
-            ev = next(e for e in evs if e.start == r["new_start"] and e.end == r["new_end"])
-            ok = (text is not None and evidence.span_status(text, end=ev.end, hash=ev.hash) == evidence.SPAN_CURRENT
-                  and bytes_hash(text[ev.start:ev.end]) == r["cited"])
+        if r["outcome"] == MOVED:
+            # Matched on offsets AND the new hash: one claim can hold several entries at the same offsets, each minted
+            # on another version of the conversation (a sibling the plan left stale is not this row's span).
+            ok = text is not None and any(
+                e.start == r["new_start"] and e.end == r["new_end"] and e.hash == r["new_hash"]
+                and evidence.span_status(text, end=e.end, hash=e.hash) == evidence.SPAN_CURRENT
+                and bytes_hash(text[e.start:e.end]) == r["cited"] for e in evs)
             out["moved_current_exact" if ok else "moved_FAILED_check"] += 1
             continue
         old = [e for e in evs if e.start == r["start"] and e.end == r["end"] and e.hash == r["hash"]]
