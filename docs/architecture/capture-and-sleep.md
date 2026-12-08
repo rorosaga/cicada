@@ -5334,6 +5334,26 @@ extraction prompt, or the merge's own input. An address or a full name the perso
 rail places its span as before. The account's profile name is not filtered on its own, because it is often the
 owner's own page.
 
+**An agent's own label is never a page (G264, 2026-12-08, `agent_labels`).** A captured agent session names its
+agents: the session's own name, a team worker's window name, an orchestrator's or main session's role. Stage 1 read
+them as entities, and on the owner's bank worker labels had become `tool`, `concept` and even `person` pages (the
+windowed read of #1255 happened to drop them; a whole-session read made them three times in three). Capture now keeps
+the name Claude Code records for a session (its `custom-title` line, from `claude -n` or `/rename`; the last one holds)
+as the episode's `session_name`, with the other capture metadata. Stage 1 then gathers, with no model, the labels an
+agent session gives (`agent_labels.of_text`: `-n <label>`, `rex window new`, `tmux new-window -n`, `team-tell <project>
+<role> <label>`, `tell-<role> <label>`, `briefs/<label>-0215.md`, "You are worker <label>", a team role used in that
+syntax), the batch's (a worker named in its orchestrator's session, read the same night) and every captured session's
+`session_name` in the bank (`bank_index.derived_over`, cached until the folders change). Beside `engine_identity`'s
+scrub it drops an entity named for a label (also "<label> worker", "the <label> session"), a label alias, and a
+relationship or value about one, logging only a count. Only an episode with a `harness` is scrubbed: a label means
+nothing in a chat or a meeting, so a thing the person names there still reaches its page under the 2+ rule. The name of a
+live page the bank already holds (and a project's or organisation's aliases) and the owner's name are never labels: a
+worker named after Unity never takes Unity away, while a label the model once added as an alias, or a label's own page
+once archived, shields nothing. `scripts/agent_label_pages.py` lists a bank's pages made from labels (ids, types,
+source counts; never titles) and, with `--apply`, archives them the way `list_pages.retire_source` retires a source's
+pages: `status: archived`, `retired_by: agent-label`, one Cicada commit, undone by reverting it; a page any of the
+person's own conversations names is kept.
+
 **Every child run is held at the one door (ROR-139, 2026-11-07).** The same account leaked outside Sleep: a scratch
 memory's Ask reply and a web search's query named the signed-in account's owner (reproduced; the CLI's `userEmail`
 block reaches a child run under every pinned flag, and `ANTHROPIC_UNIX_SOCKET` is the only switch that drops it, so
