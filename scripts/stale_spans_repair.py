@@ -6,10 +6,12 @@
       old and new offsets and hashes, moved / no_match / no_version). Never a word of a conversation.
   api/.venv/bin/python scripts/stale_spans_repair.py --memory <live bank> --apply plan.jsonl [--check]
       the LIVE run: only the plan's ``moved`` rows; held in write admission, Sleep must be idle (asked of the
-      backend), ONE commit authored ``cicada`` (``git revert`` undoes it). ``--check`` writes nothing.
+      backend), ONE commit authored ``cicada`` (``git revert`` undoes it), then a check of every row as the page holds
+      it now. ``--check`` writes nothing. Only a move whose bytes at the new offset are the cited bytes is written.
 """
 import argparse
 import json
+import os
 import sys
 import urllib.request
 from pathlib import Path
@@ -45,7 +47,11 @@ def main() -> int:
     mem = args.memory.expanduser().resolve()
     if args.plan:
         rows = span_repair.plan(mem)
-        args.plan.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        # Ids, offsets and hashes only; still the owner's: readable by him alone.
+        fd = os.open(args.plan, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(args.plan, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
         print(json.dumps(span_repair.totals(rows)))
         return 0
     rows = [json.loads(line) for line in args.apply.read_text().splitlines() if line.strip()]
@@ -56,6 +62,8 @@ def main() -> int:
         print(f"nothing written: {exc}")
         return 2
     print(json.dumps(result.as_dict()))
+    if not args.check:
+        print(json.dumps({"verify": span_repair.verify(mem, rows)}))
     return 0
 
 

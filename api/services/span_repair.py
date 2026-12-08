@@ -11,11 +11,14 @@ whole time an edited episode waits in Sleep's queue.
 whose text no longer hashes to it is looked up in the episode's own git history: the version its hash names
 (`episode_revision.minted_versions`). Its words are located again in today's text by Sleep's own rule
 (`episode_revision.older_revision` and ``_relocate``: the matching lines of the diff, then exact, whitespace,
-case-insensitive, never fuzzy), with the kind the words' turn gives now. A row carries ids, offsets, hashes and an
-outcome (:data:`MOVED`, :data:`NO_MATCH`, :data:`NO_VERSION`), never a word of a conversation.
+case-insensitive, never fuzzy), with the kind the words' turn gives now. Only the SAME bytes move: a span the
+whitespace or case rung found is :data:`NOT_EXACT` and left stale. A row carries ids, offsets, hashes (``cited``: the
+cited bytes' hash) and an outcome (:data:`MOVED`, :data:`NOT_EXACT`, :data:`NO_MATCH`, :data:`NO_VERSION`), never a
+word of a conversation.
 
 **Apply** (:func:`apply`, no model): writes exactly the ``moved`` rows of a reviewed plan, only the span the row names
-on the claim it names, as long as the episode still hashes to the plan's new hash (else ``episode_changed``) and the
+on the claim it names, as long as the episode still hashes to the plan's new hash (else ``episode_changed``), the bytes
+at the new offset still hash to ``cited`` (else ``bytes_differ``; checked by the tool at write time) and the
 page's claim line still carries the old span (else ``span_changed``). Every other byte of a claim line is kept: the line
 is decoded, its one evidence entry replaced, and encoded by the one encoder (`claims._jsonl_line`). A span that does not
 move is left as it is: it reads ``stale``, which is the truth about that source, and is shown so (`source_spans`); it is
@@ -25,6 +28,7 @@ ONE commit authored ``cicada`` with trailers, so ``git revert`` undoes it.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -39,11 +43,17 @@ from api.services.claims import _CLAIMS_BLOCK_RE, _jsonl_line, is_jsonl_payload,
 
 MOVED = "moved"
 NO_MATCH = "no_match"       # the version is in git; its words are not in today's text
+NOT_EXACT = "not_exact"     # located only by the whitespace or case rung: the bytes at the new offset differ
 NO_VERSION = "no_version"   # git holds no version the span's hash names
 TRIGGER = "repair/stale-spans"
 #: The one-time plan walks an episode's whole history (a live session can hold hundreds of capture commits); Sleep's
 #: own lookup stops at `episode_revision.MINTED_HISTORY`.
 HISTORY = 5000
+
+
+def bytes_hash(text: str) -> str:
+    """``sha256[:12]`` of the cited words' bytes: what the plan carries instead of the words."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 class SleepRunning(RuntimeError):
@@ -100,8 +110,12 @@ def plan(memory_path, *, only: set[str] | None = None) -> list[dict]:
             elif moved is None:
                 row["outcome"] = NO_MATCH
             else:
-                row.update(outcome=MOVED, new_start=moved.start, new_end=moved.end, new_hash=moved.hash,
-                           new_kind=moved.kind)
+                # A move is the SAME bytes at the new offset, checked here and again at apply (`cited`); a span the
+                # whitespace or case rung found is left stale, never moved onto different bytes.
+                cited = bytes_hash(rev.prior[ev.start:ev.end])
+                exact = bytes_hash(text[moved.start:moved.end]) == cited
+                row.update(outcome=MOVED if exact else NOT_EXACT, new_start=moved.start, new_end=moved.end,
+                           new_hash=moved.hash, new_kind=moved.kind, cited=cited)
             rows.append(row)
         docs[episode_id] = None   # a long session's text is not kept past its own rows
     return rows
@@ -167,6 +181,7 @@ def _move_line(line: str, rows: list[dict], done: set[int]) -> str:
 
 
 def _apply_page(path: Path, rows: list[dict], current: dict[str, str], result: Result, check: bool) -> bool:
+    """``current``: each episode's evidence text now."""
     try:
         parsed = markdown_parser.parse(path)
     except Exception:  # noqa: BLE001
@@ -179,8 +194,11 @@ def _apply_page(path: Path, rows: list[dict], current: dict[str, str], result: R
         return False
     live = []
     for row in rows:
-        if current.get(row["episode"]) != row["new_hash"]:
+        text = current.get(row["episode"])
+        if text is None or evidence.body_hash(text) != row["new_hash"]:
             result.skip("episode_changed")
+        elif not row.get("cited") or bytes_hash(text[row["new_start"]:row["new_end"]]) != row["cited"]:
+            result.skip("bytes_differ")      # the exact-bytes check, made by the tool at write time
         else:
             live.append(row)
     if not live:
@@ -228,7 +246,7 @@ def apply(memory_path, rows: list[dict], *, sleep_running: Callable[[], bool], c
             for episode_id in {r["episode"] for rs in by_page.values() for r in rs}:
                 doc = evidence.source_document(memory_path, episode_id)
                 if doc is not None:
-                    current[episode_id] = evidence.body_hash(doc[1])
+                    current[episode_id] = doc[1]
             for page_id, page_rows in sorted(by_page.items()):
                 result.pages += 1
                 path = memory_path / "entities" / f"{page_id}.md"
@@ -254,3 +272,34 @@ def apply(memory_path, rows: list[dict], *, sleep_running: Callable[[], bool], c
     if written and not check:
         logger.info(f"stale-span repair: {result.spans} span(s) on {len(written)} page(s)")
     return result
+
+
+def verify(memory_path, rows: list[dict]) -> dict:
+    """After an apply: each plan row's span as the page holds it now, read by `evidence.span_status` (the rule every
+    reader shows), counted by outcome and status. A moved span reads ``current`` with its cited bytes at its offsets;
+    every span left in place reads ``stale``. A read."""
+    memory_path = Path(memory_path)
+    held: dict[tuple, list] = defaultdict(list)
+    for page, claim_id, ev in _episode_spans(memory_path):
+        held[(page, claim_id, ev.episode)].append(ev)
+    texts: dict[str, str | None] = {}
+    out: dict = defaultdict(int)
+    for r in rows:
+        if r["episode"] not in texts:
+            doc = evidence.source_document(memory_path, r["episode"])
+            texts[r["episode"]] = doc[1] if doc else None
+        text = texts[r["episode"]]
+        evs = held.get((r["page"], r["claim"], r["episode"]), [])
+        if r["outcome"] == MOVED and any(e.start == r["new_start"] and e.end == r["new_end"] for e in evs):
+            ev = next(e for e in evs if e.start == r["new_start"] and e.end == r["new_end"])
+            ok = (text is not None and evidence.span_status(text, end=ev.end, hash=ev.hash) == evidence.SPAN_CURRENT
+                  and bytes_hash(text[ev.start:ev.end]) == r["cited"])
+            out["moved_current_exact" if ok else "moved_FAILED_check"] += 1
+            continue
+        old = [e for e in evs if e.start == r["start"] and e.end == r["end"] and e.hash == r["hash"]]
+        if not old:
+            out[f"{r['outcome']}_span_gone_from_page"] += 1
+            continue
+        status = evidence.span_status(text or "", end=old[0].end, hash=old[0].hash)
+        out[f"{r['outcome']}_left_{status}"] += 1
+    return dict(out)

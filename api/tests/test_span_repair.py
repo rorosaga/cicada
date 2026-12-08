@@ -89,3 +89,26 @@ def test_apply_refuses_while_sleep_runs_and_skips_an_episode_changed_since(tmp_p
     markdown_parser.write(memory / "episodes" / f"{EP}.md", {"id": EP, "source": "claude-code"}, V2 + "\nuser: more")
     result = span_repair.apply(memory, rows, sleep_running=lambda: False)
     assert result.spans == 0 and result.skipped == {"episode_changed": 1}
+
+
+def test_a_span_found_only_by_case_is_not_moved(tmp_path):
+    """Only the same bytes move: a span the case-insensitive rung found is left stale."""
+    memory = _bank(tmp_path)
+    markdown_parser.write(memory / "episodes" / f"{EP}.md", {"id": EP, "source": "claude-code"},
+                          V2.replace("we target Linux only", "We Target Linux Only"))
+    _commit(memory, "edit")
+    rows = {r["claim"]: r for r in span_repair.plan(memory)}
+    assert rows["c1"]["outcome"] == span_repair.NOT_EXACT
+    result = span_repair.apply(memory, list(rows.values()), sleep_running=lambda: False)
+    assert result.spans == 0 and not result.committed
+
+
+def test_apply_checks_the_bytes_again_and_verify_reads_every_row(tmp_path):
+    memory = _bank(tmp_path)
+    rows = span_repair.plan(memory)
+    forged = [dict(r, cited="000000000000") if r["outcome"] == span_repair.MOVED else r for r in rows]
+    result = span_repair.apply(memory, forged, sleep_running=lambda: False)
+    assert result.spans == 0 and result.skipped == {"bytes_differ": 1}
+    span_repair.apply(memory, rows, sleep_running=lambda: False)
+    assert span_repair.verify(memory, rows) == {"moved_current_exact": 1, "no_match_left_stale": 1,
+                                                 "no_version_left_stale": 1}
