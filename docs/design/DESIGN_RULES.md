@@ -250,6 +250,31 @@ The Inbox draws no cell (ruling 48 (2)); where its page needs a tile it wears `t
 - **Accent, never per theme:** `accent` (the system's), `accentText`, `onAccent`.
 - **Derived per appearance from the theme:** `settingsCardFill`, `settingsPanelFill`, `bgRailHover`, `commandBarFill`, `codeBackground`.
 
+### 3.11 What the references measure (extract-taste, 2026-12-08)
+
+The owner's two UI references (§9, 2026-11-05; names kept out of this public file) and Cicada itself (Graphite dark,
+`demo` bank) were measured with the extract-taste skill (ibelick/skills at `aa3806d`, MIT), one canvas each. The
+canvases, with each source's screenshot, live outside the repo in `~/code/cicada-work/design-taste/` (`ref-a`, `ref-b`,
+`cicada`) and are never committed. Each canvas states numbered rules; where both references agree with D, the rule is
+written here with its numbers and the DR it confirms. None of these changes a token.
+
+| # | Both references | D already says | DR |
+|---|---|---|---|
+| TR-1 | Selection is a neutral fill (a white wash of 9%, or one grey step up), never a hue. | `bgSelected`, never the accent | P-a, DR-5, DR-22 |
+| TR-2 | Hover changes the fill only, in 150 ms; a lift, where there is one, is at most 1 pt. | `CicadaCurve.ease(0.15)`; a 1–2 pt lift only on sparse tiles | DR-61, DR-63 |
+| TR-3 | Panels are fills one step off the ground; no border around a card and no divider between rows. | rings, not borders; the column edge is the only rule | P-b, DR-9, DR-11 |
+| TR-4 | Body text is off-white, never `#ffffff`; two or three ink steps carry the hierarchy, not weight. | four text steps, `textPrimary` `#F5F5F6` | P-d, DR-2 |
+| TR-5 | Colour is spent once: one hue for one live state (a voice or recording control), none on chrome. | the accent's six uses; hue on identity | P-c, DR-5 |
+| TR-6 | The system face at 400–600; nothing heavier than 700, no all caps. | SF Pro only; semibold at most; sentence case | DR-15, DR-16, DR-20 |
+| TR-7 | The reading column caps near 760 (768 in one reference) with the composer on the same width. | 760 pt text column | DR-36 |
+| TR-8 | Layout moves run 200–250 ms on an ease-out curve; nothing ambient on a working surface. | 300 ms ceiling; drawer 250 ms | P-g, DR-61, DR-62 |
+| TR-9 | A translucent, blurred surface is chrome (a sidebar, a floating panel), never content. | Liquid Glass stays in the chrome | DR-14 |
+
+**Where they differ, D holds** (each is an owner call, not a change made here): both references draw every control
+as a full pill (radius 999) and the composer as a pill (28 radius, or 36 pt tall), where D's buttons and rows are 8 and
+the composer 16 (DR-12, DR-40); one reference floats its windows on a layered shadow with a 1 pt white ring, which DR-10
+keeps out of dark mode.
+
 ---
 
 ## 4. Type
@@ -978,6 +1003,7 @@ This file landed on its own, as docs, on 2026-09-23; CLAUDE.md points here. As o
 - **2026-12-01: A faded fact is quiet text at the end of the article (owner, ruling 94 (d): *a fact that has faded dims and moves to an older part of the page, never closed or hidden*; ROR-129; amends DR-80; DR-81, DR-38, DR-13, DR-15).** The article ends with one paragraph under an "Older" `SectionLabel`, before References: the facts that have faded, in `textTertiary`, the most recently said first, each with its source marks, at most five (DR-81), then "N more in Perspectives". It is **not a fold**, not a list and not a second *Earlier* (DR-80 still has none): open and static; a fact is never hidden from the page, only moved down and dimmed. *Keep this fact* is one quiet text button at the foot of that fact's sources popover, so it costs the page nothing at rest. A page with nothing faded draws no label (DR-81).
 - **2026-12-05: Settings → Storage's bar takes the sidebar tiles' hues (owner: "a storage page ... snappy"; G258; applies DR-5, DR-8, DR-9, DR-40, DR-41, DR-60, DR-82; one departure).** The page is the system's own Storage in D: the total at 22 pt semibold, a 14 pt stacked bar in `radiusXS` on the `wash`, one segment per category group, and a legend under it (an 8 pt dot, the label, the size). **Departure:** the segments wear the sidebar tiles' hues (DR-82's palette, which keeps them apart from the accent and every data or semantic hue; DR-82 names them for destinations only), without lavender, which read as one with the search model's purple in the first render, and logs and other files take `textTertiary`'s grey, as the system's Storage greys its system data. The legend names every segment, so the hue never carries meaning alone. Rows are the Settings row grammar with the size right-aligned in `textSecondary` (monospaced digits, `numericText` as numbers change in place), and *Clear* a compact `NeutralButton` (DR-40) only on a disposable row; clearing the word index has one confirm. No spinner: the page opens on the last numbers and says *Measuring…* in the caption while a measure runs.
 - **2026-12-08: An unslop pass over the copy (owner: "do an unslop-ui pass to unslop our apps UI"; checklist felipebasurto/unslop-ui at 78cf65d, applied as a checklist, never a restyle; applies DR-38, DR-53, DR-59).** Removed: a trailing → on a button (the demo bar's *Finish setting up*, Sources' *Import in Sleep*), lines that point at a control already on screen ("Turn it on above", "The details are below", "Each row shows when it applies"), a roadmap note, filler lead-ins ("Almost there:", "One more step:"), a status chain's second clause, `.help` that repeats a visible label, colons joining two clauses, "Tap" on the Mac, and a provider named as signing the person in. **Kept on purpose:** the trailing › on a text link (this file's link affordance: *Show all ›*, *See your page ›*); title case where a screen follows Rex or Notes on the owner's word (Settings → Devices, the Tailscale card, a notes page's date groups) and in macOS menus; consent and privacy lines, even when they point at a switch; menu paths with → (a breadcrumb); the provider names of the engine menu, which name the person's own choice.
+- **2026-12-08: The references are measured, not only described (owner: "use the skill extract-taste ... run it on his references and on Cicada's current app ... align DESIGN_RULES with the numbered rules where they agree with direction D"; confirms P-a, P-b, P-c, P-d, P-g, DR-2, DR-5, DR-9, DR-11, DR-14, DR-15, DR-16, DR-20, DR-22, DR-36, DR-61, DR-62, DR-63).** §3.11 holds nine rules both references share, each with its numbers and the DR it confirms; no token moves. The two places they differ from D (pill controls and composer; a layered window shadow) stay as they are and wait for the owner. Canvases and screenshots are kept outside the repo; no reference's name, mark or words enter it.
 
 ## 10. Extending D to other screens
 
