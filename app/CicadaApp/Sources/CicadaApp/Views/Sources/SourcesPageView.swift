@@ -447,6 +447,7 @@ struct SourcesPageView: View {
                           size: .compact, isDisabled: check.isChecking) {
                 Task { await runCheck([], catalog: catalog) }
             }
+            .pillButtons()   // DR-85: the page header's own action
         }
     }
 

@@ -51,8 +51,7 @@ from typing import Callable
 import yaml
 from loguru import logger
 
-from api.services import osfiles
-from api.services import oslock
+from api.services import agent_name, osfiles, oslock
 from api.services import continuity_sessions, episode_ids, evidence, markdown_parser, workspace_identity
 from api.services import sensitive_flags
 
@@ -69,7 +68,6 @@ POINTER_CHARS = 240
 MAX_LISTED = 3
 #: The slice of an assembly's deadline kept for the one full parse after the index refresh.
 VIEW_RESERVE_S = 0.05
-HARNESS_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
 UNREADABLE = "unreadable"
 
 _ROW_STR_KEYS = ("id", "harness", "session_id", "captured_at", "last_turn_at", "processed_by")
@@ -765,7 +763,9 @@ def clip(text: str, limit: int) -> str:
 def consolidation(v: SessionView) -> str:
     if not v.processed:
         return "not yet consolidated"
-    return "consolidated by Sleep" if v.processed_by == "sleep" else "marked processed by an agent"
+    from api.services import agent_name
+
+    return "consolidated by Sleep" if v.processed_by == "sleep" else f"marked processed by {agent_name.name(v.processed_by)}"
 
 
 def gap_lines(ctx: WorkingContext) -> list[str]:
@@ -956,7 +956,7 @@ def full_text(ctx: WorkingContext, *, before: str | None = None, cap: int = REPL
                  "Two or more sessions here were active at about the same time. Ask the person which one to continue "
                  "(once), then read it with the call shown beside it. Workspace state not checked."]
         for name, row in sel.listed:
-            lines.append(f"- {HARNESS_NAMES.get(row['harness'], row['harness'])}, episode `{row['id']}`, last active "
+            lines.append(f"- {agent_name.name(row['harness'])}, episode `{row['id']}`, last active "
                          f"{_local(activity(row, None))}: {call(row['id'], spelling)}")
             v = view(ctx.memory_path, (name, row))
             req = _last(v.turns(), "user") if v else None
@@ -988,7 +988,7 @@ def full_text(ctx: WorkingContext, *, before: str | None = None, cap: int = REPL
     if sel.kind == "latest" and not ctx.complete:
         which = "the most recent session Cicada could read here (the search was incomplete)"
     reserved = [
-        f"# Where the work stopped: {HARNESS_NAMES.get(v.harness, v.harness)} session, episode `{v.episode_id}`",
+        f"# Where the work stopped: {agent_name.name(v.harness)} session, episode `{v.episode_id}`",
         f"- {which}; revision `{v.content_hash}`; last active {_local(act)} ({_age(act, now)} ago); "
         f"{v.turn_count or len(v.turns())} captured turns; {consolidation(v)}.",
     ]

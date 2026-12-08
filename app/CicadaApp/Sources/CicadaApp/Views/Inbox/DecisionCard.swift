@@ -23,7 +23,7 @@ struct DecisionCard: View {
                     if let origin = info?.askerOrigin, OriginMark.hasRealMark(origin) {
                         OriginMark(origin: origin, size: 14)
                     }
-                    Text(Copy.Decisions.eyebrow(asker: info?.askerName, hoursLeft: info?.hoursLeft))
+                    Text(Copy.Decisions.eyebrow(asker: info?.askerName ?? AgentName.cap(AgentName.unknown), hoursLeft: info?.hoursLeft))
                         .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                 }
                 Text(item.question ?? item.title)

@@ -59,8 +59,9 @@ extension Copy {
         static let notPartOfIt = "Not part of it"
         static let notPartOfItHelp = "Leave this page out of the project. Nothing about it is deleted, and Cicada won't add it back."
         static let youTiedIt = "You tied it"
-        static func agentTiedIt(_ by: String) -> String { "\(OriginIconography.label(for: by)) tied it" }
-        static func suggestedBy(_ by: String) -> String { "Suggested by \(OriginIconography.label(for: by))" }
+        /// Ruling 106: the agent by name, "An unknown agent" when the record names none.
+        static func agentTiedIt(_ by: String?) -> String { "\(AgentName.cap(AgentName.name(harness: by))) tied it" }
+        static func suggestedBy(_ by: String?) -> String { "Suggested by \(AgentName.name(harness: by))" }
         static let takeIt = "Add"
         static let takeItHelp = "Make it part of this project"
         static func pagesLine(_ counts: [String: Int]) -> String {

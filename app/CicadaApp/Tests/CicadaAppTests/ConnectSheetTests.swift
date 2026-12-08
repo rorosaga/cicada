@@ -168,6 +168,7 @@ final class ConnectSheetTests: XCTestCase {
         XCTAssertEqual(panel.components(separatedBy: "Copy.Connect.done").count - 1, 1)
         XCTAssertFalse(panel.contains("ChatSheetFooter"))
         XCTAssertFalse(panel.contains(".borderedProminent"))
+        XCTAssertFalse(panel.contains(".prominentPillStyle()"))
         let connected = try XCTUnwrap(panel.range(of: "private var connectedStep"))
         let signIn = try XCTUnwrap(panel.range(of: "private var signInStep"))
         let done = try XCTUnwrap(panel.range(of: "Copy.Connect.done"))

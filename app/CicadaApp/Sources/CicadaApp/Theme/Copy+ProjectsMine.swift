@@ -40,11 +40,12 @@ extension Copy {
         static let editNameHelp = "Rename (Return to save, Esc to cancel)"
         static let editDescriptionHelp = "Edit the description (⌘Return to save, Esc to cancel)"
         static let addDescription = "Add a description"
-        static func startedLine(_ via: String?, day: String?) -> String {
+        /// `by` is the agent that started it, when the record sends it (ruling 106: by name, else "An unknown agent").
+        static func startedLine(_ via: String?, day: String?, by: String? = nil) -> String {
             let how: String
             switch via {
             case "app", "cli": how = "You started this project"
-            case "agent": how = "An agent started this on your ask"
+            case "agent": how = "\(AgentName.cap(AgentName.name(harness: by))) started this on your ask"
             case "accepted": how = "You added this project"
             case "folder": how = "You named this folder as a project"
             case "import": how = "You made this project in Claude"
@@ -54,7 +55,7 @@ extension Copy {
             return Self.day(day).map { "\(how) · \($0)" } ?? how
         }
         static func editedBy(_ by: String, day: String?) -> String {
-            let who = by == "user" ? "you" : "\(OriginIconography.label(for: by)) on your ask"
+            let who = by == "user" ? "you" : "\(AgentName.name(harness: by)) on your ask"
             return "Description last edited by \(who)" + (Self.day(day).map { " · \($0)" } ?? "")
         }
 
@@ -95,7 +96,7 @@ extension Copy {
             switch by {
             case "user": who = "added by you"
             case "sleep": who = "from Sleep"
-            default: who = "\(OriginIconography.label(for: by)) wrote"
+            default: who = "\(AgentName.cap(AgentName.name(harness: by))) wrote"
             }
             return who + (Self.day(day).map { " · \($0)" } ?? "")
         }

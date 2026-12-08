@@ -307,14 +307,13 @@ extension Copy.Inbox {
             guard let by, !by.isEmpty else { return "Asked \(when)" }
             return "Asked \(when) by \(by)"
         }
-        static let anAgent = "an agent"
         /// The hover: what kind of asker it was, so a person can weigh the question (UX principle 2). One sentence per
-        /// `how` (`question_origin.HOWS`).
-        static func how(_ how: String?) -> String? {
+        /// `how` (`question_origin.HOWS`). `agent` is the proposing agent by name (`InboxAskedLine.by`, ruling 106).
+        static func how(_ how: String?, agent: String? = nil) -> String? {
             switch how {
             case "rule": "A rule found this from what Cicada already holds. No model read anything for it."
             case "model": "A model read a conversation and raised this."
-            case "agent": "An agent proposed this through Cicada's tools."
+            case "agent": "\(AgentName.cap(agent ?? AgentName.unknown)) proposed this through Cicada's tools."
             case "check": "Found by re-checking a source."
             default: nil
             }

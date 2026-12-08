@@ -48,7 +48,7 @@ final class SkillsPageTests: XCTestCase {
         XCTAssertFalse(skill.agents[1].canToggle)
         XCTAssertEqual(page.drafts.first?.authorLabel, "Codex")
         XCTAssertEqual(SkillRequestWords.line(page.requests[0], agents: page.agents),
-                       "cursor wants to give macos-harness to Codex")
+                       "Cursor wants to give macos-harness to Codex")   // ruling 106: the agent by name
     }
 
     func testABrokenSectionNeverBlanksThePage() throws {

@@ -41,7 +41,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import agent_methods, runtime_layout, skill_catalog, state_dictionary
+from api.services import agent_methods, agent_name, runtime_layout, skill_catalog, state_dictionary
 from api.services.auth import cicada_home
 
 # Bump when the contract or capability copy changes: the cache key carries
@@ -724,7 +724,7 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     if convs:
         lines.append("- Recent conversations (id · harness · title):")
         for c in convs:
-            lines.append(f"  - `{c['id']}` · {c.get('harness') or 'unknown'} · {c.get('title', '')}")
+            lines.append(f"  - `{c['id']}` · {agent_name.name(c.get('harness'))} · {c.get('title', '')}")
     return "\n".join(lines)
 
 
@@ -736,7 +736,7 @@ def _preference(p: dict) -> str:
         # Scrubbed again at render (review of #560): a `_state.md` written before the scrub may hold it raw.
         from api.services import episode_scrub
 
-        return f"{episode_scrub.scrub(text)[0]} ({state_dictionary.AGENT_NOTE_MARK}, `{p['id']}`)"
+        return f"{episode_scrub.scrub(text)[0]} ({state_dictionary.agent_note_mark(p)}, `{p['id']}`)"
     return text
 
 

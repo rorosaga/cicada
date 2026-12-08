@@ -58,7 +58,7 @@ struct VideoBlock: View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             SectionLabel(Copy.Videos.blockTitle)
             HStack(spacing: CicadaTheme.spacingSM) {
-                if let tag = VideoWords.stateTag(state.state) { Tag(text: tag) }
+                if let tag = VideoWords.stateTag(state.state, by: state.recordedBy) { Tag(text: tag) }
                 if state.state != .none, let line = attribution(state) {
                     if let harness = state.recordedBy { OriginMark(origin: harness, size: CicadaTheme.scaled(12)) }
                     Text(line)
@@ -124,7 +124,7 @@ struct VideoBlock: View {
                     .font(CicadaTheme.icon(.inline))
                     .foregroundStyle(CicadaTheme.warning)
                     .accessibilityHidden(true)
-                Text(Copy.Videos.couldntDo(reason))
+                Text(Copy.Videos.couldntDo(VideoWords.agentName(state?.claimedBy), reason))
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -8,9 +8,9 @@ extension Copy {
         public static let send = "Send"
         public static let cancel = "Cancel"
 
-        /// "connectors · 2 days left": who asked and how long it waits.
-        public static func eyebrow(asker: String?, hoursLeft: Int?) -> String {
-            let who = asker ?? "An agent"
+        /// "Claude Code · connectors · 2 days left": who asked, by name (ruling 106: `DecisionInfo.askerName`), and how
+        /// long it waits.
+        public static func eyebrow(asker who: String, hoursLeft: Int?) -> String {
             guard let hours = hoursLeft else { return who }
             let left: String
             switch hours {

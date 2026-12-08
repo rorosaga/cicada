@@ -52,8 +52,14 @@ final class WriteTraceTests: XCTestCase {
 
     func testAnAgentOrScriptTraceNamesWhoAskedAndNeverOpensTheirWordsAsThePersons() throws {
         let peer = try claim(#"{"status": "agent", "call": "toolu_03", "by": "peer", "episode": "ep_x", "start": 0, "end": 40}"#)
-        XCTAssertEqual(TraceWords.label(peer.trace), "Another agent asked")
+        // An older backend sends no `asker`: the record does not say which agent (ruling 106).
+        XCTAssertEqual(TraceWords.label(peer.trace), "An unknown agent asked")
+        XCTAssertEqual(TraceWords.help(peer.trace!), "An unknown agent started the turn that wrote this, not you.")
         XCTAssertNil(TraceWords.target(peer.trace, subjectId: peer.subject))
+        let named = try claim(#"{"status": "agent", "call": "toolu_09", "by": "peer", "asker": "another Claude Code session"}"#)
+        XCTAssertEqual(named.trace?.asker, "another Claude Code session")
+        XCTAssertEqual(TraceWords.label(named.trace), "Another Claude Code session asked")
+        XCTAssertEqual(TraceWords.help(named.trace!), "Another Claude Code session started the turn that wrote this, not you.")
         let script = try row(#"{"status": "agent", "call": "toolu_04", "by": "headless", "episode": "ep_x", "start": 0, "end": 40}"#)
         XCTAssertEqual(TraceWords.label(script.trace), "A script asked")
         XCTAssertFalse(TraceWords.opensConversation(script.trace))
@@ -86,10 +92,12 @@ final class WriteTraceTests: XCTestCase {
         XCTAssertNil(TraceWords.target(reversed.trace, subjectId: nil))
     }
 
+    /// The marks' own words name no provider; the agent that asked is the server's words (ruling 106), not the copy's.
     func testTheMarksCopyHasNoEmDashAndNamesNoProvider() {
-        let words = [Copy.WriteTrace.asked, Copy.WriteTrace.agent, Copy.WriteTrace.script, Copy.WriteTrace.unasked,
-                     Copy.WriteTrace.pending, Copy.WriteTrace.askedHelp, Copy.WriteTrace.askedNoWordsHelp,
-                     Copy.WriteTrace.agentHelp, Copy.WriteTrace.unaskedHelp, Copy.WriteTrace.pendingHelp]
+        let words = [Copy.WriteTrace.asked, Copy.WriteTrace.agent("An unknown agent"), Copy.WriteTrace.script,
+                     Copy.WriteTrace.unasked, Copy.WriteTrace.pending, Copy.WriteTrace.askedHelp,
+                     Copy.WriteTrace.askedNoWordsHelp, Copy.WriteTrace.agentHelp("A script"),
+                     Copy.WriteTrace.unaskedHelp, Copy.WriteTrace.pendingHelp]
         for w in words {
             XCTAssertFalse(w.contains("\u{2014}"), w)
             for provider in ["Claude", "Codex", "ChatGPT", "Gemini", "Ollama", "OpenAI", "Anthropic"] {

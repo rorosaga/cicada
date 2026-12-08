@@ -84,7 +84,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
-from api.services import oslock
+from api.services import agent_name, oslock
 from api.services import (bank_index, episode_scrub, evidence, fact_sources, markdown_parser, page_lock,
                           people_directory)
 from api.services.claims import Claim, MalformedClaimsBlockError, parse_claims, write_claims
@@ -1400,7 +1400,7 @@ def write_profile_episode(memory_path: Path, *, entity_id: str, name: str, url: 
     via_clean = reading_asks.clean_via(via)
     summary, n = episode_scrub.scrub(" ".join(str(summary or "").split())[:500])
     episode_scrub.record(CHANNEL_ID, n, bank=memory_path.name)
-    label = reader if reader and reader != "agent" else "an agent"
+    label = agent_name.name(reader)
     lines = [f"assistant: {summary or f'Read the LinkedIn profile of {name}.'}"]
     if quotes:
         lines += ["", f"attachment [linkedin.com]: as {label} read it", *(f"> {q}" for q in quotes)]

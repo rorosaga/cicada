@@ -108,6 +108,7 @@ final class SearchFilesTests: XCTestCase {
         let folderPart = rows.components(separatedBy: "/// G134 — Wispr Flow").first ?? rows
         XCTAssertFalse(folderPart.contains(".buttonStyle(.bordered)"))
         XCTAssertFalse(folderPart.contains(".buttonStyle(.borderedProminent)"))
+        XCTAssertFalse(folderPart.contains(".prominentPillStyle()"))
         // DR-7: a failure is never drawn in danger.
         XCTAssertFalse(folderPart.contains("CicadaTheme.danger"))
     }

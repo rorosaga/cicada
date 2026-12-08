@@ -72,7 +72,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import bank_index, episode_scrub, inbox_service, markdown_parser, sensitive_flags, session_stats, sync_service
+from api.services import agent_name, bank_index, episode_scrub, inbox_service, markdown_parser, sensitive_flags, session_stats, sync_service
 from api.services.claims import strip_claims_block
 from api.services.fresh_flight import FreshFlight
 from api.services.hub_builder import _one_line_summary
@@ -307,14 +307,18 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
 AGENT_NOTE_TYPES = frozenset({"feedback", "user"})
 #: The most rows of "How to work with me" agent notes may take.
 AGENT_NOTE_PREFERENCES = 2
-#: How an agent note's row is marked wherever it is shown: the agent's words, never the person's.
-AGENT_NOTE_MARK = "an agent's note"
+#: How an agent note's row is marked wherever it is shown: the agent's words, never the person's, and by name (ruling
+#: 106): "Claude Code's note", "an unknown agent's note" when the episode names no harness.
+def agent_note_mark(row: dict) -> str:
+    from api.services import agent_name
+
+    return f"{agent_name.possessive(row.get('agent') or agent_name.UNKNOWN)} note"
 
 
 def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
     """At most ``n`` of an agent's own memory notes typed ``feedback`` or ``user`` (``agent_memory_notes``; ruling 43),
     ``feedback`` first (guidance on how to work — what the row is for; a ``user`` note is often who the person is),
-    each newest first, as "How to work with me" rows marked :data:`AGENT_NOTE_MARK` — an agent's summary of how the person works with it, still its
+    each newest first, as "How to work with me" rows marked :func:`agent_note_mark` — an agent's summary of how the person works with it, still its
     words (``evidence_kind: assistant``), never theirs. A deleted note (tombstoned) never rides. The row is a cursor:
     the note's episode id and its own one-line description, never its body."""
     if n <= 0:
@@ -338,7 +342,7 @@ def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
         kind = str(memo.get("type") or "").strip().lower()
         rows.append((kind == "feedback", str(fm.get("timestamp") or ""), f.stem,
                      {"id": str(fm.get("id") or f.stem), "name": title or f.stem, "one_liner": line,
-                      "agent_note": True}))
+                      "agent_note": True, "agent": agent_name.name(fm.get("harness"))}))
     rows.sort(key=lambda r: r[:3], reverse=True)
     return [r[3] for r in rows[:n]]
 
@@ -760,10 +764,10 @@ def render_body(fm: dict) -> str:
     lines += ["", "## People"]
     lines += [row(p) for p in fm["people"]] or ["- (none yet)"]
     lines += ["", "## Recent conversations"]
-    lines += [f"- `{c['id']}` · {c['harness'] or 'unknown'} · {c['title']} · {c['last_seen'][:10]}"
+    lines += [f"- `{c['id']}` · {agent_name.name(c['harness'])} · {c['title']} · {c['last_seen'][:10]}"
               for c in fm["conversations"]] or ["- (none recorded)"]
     lines += ["", "## How to work with me"]
-    lines += [f"- {p['one_liner'] or p['name']}: {AGENT_NOTE_MARK} (`{p['id']}`)" if p.get("agent_note") else row(p)
+    lines += [f"- {p['one_liner'] or p['name']}: {agent_note_mark(p)} (`{p['id']}`)" if p.get("agent_note") else row(p)
               for p in fm["preferences"]] or ["- (none extracted yet)"]
     lines += ["", "## Standing"]
     lines += [row(p) for p in fm.get("standing") or []] or ["- (none yet)"]

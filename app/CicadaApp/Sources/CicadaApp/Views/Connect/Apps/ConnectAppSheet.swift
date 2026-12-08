@@ -48,6 +48,7 @@ struct ConnectAppSheet: View {
                         .keyboardShortcut(.cancelAction)
                 }
             }
+            .pillButtons()   // DR-85: a primary's action row
             .padding(.horizontal, CicadaTheme.spacingLG)
             .padding(.vertical, CicadaTheme.spacingMD)
         }
@@ -186,6 +187,7 @@ struct ConnectAppSheet: View {
                         .accessibilityIdentifier("connect.open")
                 } else {
                     NeutralButton(title: Copy.ConnectApps.open(provider.name), size: .compact) { open(page) }
+                        .pillButtons()   // DR-85
                 }
             }
         }

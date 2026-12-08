@@ -113,9 +113,9 @@ struct ImportPreviewSection: View {
                 }
                 HStack(spacing: CicadaTheme.spacingSM) {
                     Button("Import these") { onConfirm(file) }
-                        .buttonStyle(.borderedProminent)
+                        .prominentPillStyle()
                         .accessibilityLabel("Import \(preview.total) items")
-                    Button("Cancel", action: onCancel).buttonStyle(.bordered)
+                    Button("Cancel", action: onCancel).borderedButton(standalone: true)
                 }
             }
         case .importing:

@@ -2657,7 +2657,7 @@ claims parsed once per rebuild, and the page itself is unchanged — never below
 (`state_dictionary.PREFERENCE_FLOOR`): the least stale fill up to it, marked "(may be out of date)"; since 2026-10-29
 also at most two of an agent's own memory notes typed `feedback` or `user` (ruling 43), after the skills tagged as
 working agreements and before the rest — `_fit` trims the list from its end under the 6 KiB cap, so the order is also
-what survives — each rendered "… (an agent's note, `ep_…`)": the agent's words, never the person's; on a read-only
+what survives — each rendered "… (Claude Code's note, `ep_…`)" (the note's harness by name, ruling 106): the agent's words, never the person's; on a read-only
 copy of the owner's bank the row went from 3 skill one-liners to 2 working agreements an agent had noted plus 2
 skills, primer 1,643 → 1,690 tokens), long-standing
 durable/evergreen pages — then **Current** — projects, each project with its `now`/`next` (G141),

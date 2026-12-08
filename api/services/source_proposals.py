@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, urlparse
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import authorship, fact_sources, markdown_parser, page_lock, person_photo, text_fold
 
 ASKS = "sources"
@@ -719,7 +720,7 @@ def _body(rows: list[dict]) -> str:
                  else f"a link you saved, {ev['episode']}" if ev.get("episode") and ev.get("kind") == "save"
                  else f"in {ev['episode']}" if ev.get("episode")
                  else f"listed as its official site on Wikidata ({ev.get('item')})" if ev.get("lookup") == "wikidata"
-                 else "in the page's own text" if ev.get("page") else f"added by {r.get('added_by') or 'an agent'}")
+                 else "in the page's own text" if ev.get("page") else f"added by {agent_name.name(r.get('added_by'))}")
         lines.append(f"- {r['page_name']}: {r['label']} ({r['link_kind']}) {r['ref']}: {where}")
     return "\n".join(lines) + "\n"
 

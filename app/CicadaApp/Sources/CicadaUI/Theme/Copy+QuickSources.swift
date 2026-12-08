@@ -22,7 +22,6 @@ extension Copy {
         public static let empty = "Nothing yet. A link you add for a page, or one your agent adds, shows here."
         public static func more(_ n: Int) -> String { n == 1 ? "1 more on its page." : "\(n) more on their pages." }
         public static let you = "You"
-        public static let anAgent = "An agent"
         public static let waiting = "waiting for your yes"
         public static let remove = "Remove"
         public static func removeHelp(_ page: String) -> String {

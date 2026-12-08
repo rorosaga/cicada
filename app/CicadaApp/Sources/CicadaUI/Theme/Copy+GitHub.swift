@@ -113,7 +113,8 @@ extension Copy {
         public static func started(_ name: String) -> String { "Started your project \(name)." }
         public static let failed = "Couldn't do that right now. Try again in a moment."
         public static let byCheckout = "Linked by the checkout you work in"
-        public static let byAgent = "Linked by an agent"
+        /// Ruling 106: the agent by name (`AgentName`); a repo link's record keeps none, so "an unknown agent".
+        public static func byAgent(_ agent: String) -> String { "Linked by \(agent)" }
         public static let repositoriesTitle = "Repositories"
         public static let repositoriesEmpty = "No repository linked yet."
         public static let linkRepository = "Link a repository"

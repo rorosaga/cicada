@@ -150,10 +150,9 @@ def who_label(by: str | None) -> str:
         return "You"
     if value == CICADA:
         return "Cicada"
-    from api.services.source_overview import HARNESS_LABELS, UNKNOWN
+    from api.services import agent_name
 
-    label = HARNESS_LABELS.get(value) if value != UNKNOWN else None
-    return label or "An agent"
+    return agent_name.cap(agent_name.name(value))   # ruling 106: named, or "An unknown agent"
 
 
 def author_of(note: Note) -> str:

@@ -257,7 +257,7 @@ def test_record_check_writes_one_episode_one_checks_row_and_one_commit_under_the
     assert f.frontmatter["processed_by"] == "agent" and "evidence_kind" not in f.frontmatter
     assert f.frontmatter["checker_kind"] == "agent" and f.frontmatter["item_id"] == ITEM
     assert f.body.startswith("assistant: The staff page lists him under company-b.")
-    assert "attachment [team-labs.io]: as claude-code read it" in f.body
+    assert "attachment [team-labs.io]: as Claude Code read it" in f.body
     text = evidence.source_text(memory, ep)
     start = text.index(QUOTE["quote"])
     assert evidence.kind_for(ep, text, start) == "page", "a quote is what the page said, as the agent read it (D4)"
@@ -426,7 +426,7 @@ def test_check_nudges_shows_check_first_then_checked_by_and_hides_the_quote_with
     _record(server)
     bank_index.invalidate()
     out = server.handle_tool("cicada_check_nudges", {})
-    assert "Checked by claude-code" in out and QUOTE["quote"] in out and "supports company-b" in out
+    assert "Checked by Claude Code" in out and QUOTE["quote"] in out and "supports company-b" in out
     assert "(reported, not verified; the person still answers)" in out
     assert f"Check first: {TEAM}" not in out, "a source just looked at is not offered again"
     # a remote connection without `sources` never sees the page's words; one without record never sees Check first

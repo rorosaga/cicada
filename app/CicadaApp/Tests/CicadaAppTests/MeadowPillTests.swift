@@ -15,7 +15,8 @@ final class MeadowPillTests: XCTestCase {
     func testThePillIsTheSystemProminentButton() throws {
         let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("CicadaUI/Theme/LiquidGlass.swift") })
         let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(text.contains("content.buttonStyle(.borderedProminent).tint(CicadaTheme.meadow)"))
+        XCTAssertTrue(text.contains("content.prominentPillStyle().tint(CicadaTheme.meadow)"))
+        XCTAssertTrue(text.contains("Button(configuration).buttonStyle(.borderedProminent)"), "DR-85: the system button, as a pill")
         XCTAssertFalse(text.contains("MeadowCapsuleButtonStyle"), "D5: no hand-drawn capsule")
     }
 }

@@ -1838,7 +1838,7 @@ curated summaries, often a cleaner record than the raw turns. The transcripts be
 - **The note's `type` (2026-10-29).** Claude Code types each note `user`, `feedback`, `project` or `reference`;
   `feedback` (guidance on how to work) and `user` (who the person is) notes are candidates for the handshake's *How to
   work with me* — at most two rows, `feedback` first, newest first, never a tombstoned note — each shown as the
-  agent's ("… (an agent's note, `ep_…`)"), never the person's words; the row is the note's episode id and its own
+  agent's ("… (Claude Code's note, `ep_…`)", by the note's harness, ruling 106), never the person's words; the row is the note's episode id and its own
   description (`state_dictionary._agent_note_rows`, `storage.md`). `project` and `reference` notes are read by Sleep as
   before and never ride the handshake.
 - **The index.** `MEMORY.md` is mostly one link per note, each captured on its own; a line that links to a note file
@@ -2359,7 +2359,7 @@ its `content_hash`, so the queue is derived from the bank — a move or a restor
   queued for Sleep. Nothing is read from the Goodreads site.
 - **An agent's add (2026-11-06, `cicada_add_book`; `mcp.md`).** The fourth way in: an agent the person asked adds a book by the
   ISBN it found, through the scan's episode and writer with `book.by` = the harness, no status and no model. The page's
-  way in reads "Added by an agent" (`books.AGENT_WORDS`) unless the person also scanned it; a book already on a page is
+  way in reads "Added by <agent>" by the scan's harness, else "Added by an unknown agent" (`books.agent_words`, ruling 106) unless the person also scanned it; a book already on a page is
   joined by identifier like any scan.
 - **A door's list** (`channel_items`): `GET /sources/channels/{apple-books|goodreads|book-scan}/items` is that door's
   books, one row each, a `page` row once it has its book page (a book has no saved link, so a click opens the page).

@@ -87,7 +87,8 @@ final class DesignConsistencyLintTests: XCTestCase {
         for file in try viewSources()
         where !sheetDirs.contains(where: { file.path.contains($0) }) && !kinds.contains(where: { file.path.hasSuffix($0) }) {
             for (n, line) in try lines(file)
-            where line.contains(".buttonStyle(.bordered)") || line.contains(".buttonStyle(.borderedProminent)") {
+            where line.contains(".buttonStyle(.bordered)") || line.contains(".buttonStyle(.borderedProminent)")
+                || line.contains(".prominentPillStyle()") || line.contains(".borderedButton(") {
                 offenders.append("\(file.lastPathComponent):\(n)")
             }
         }

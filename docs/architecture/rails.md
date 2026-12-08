@@ -418,7 +418,13 @@ work, update both.
   never on a timer (G191 v4, `app.md`). An answer given is never dropped for a dismissal or a late sync, and a touched
   panel closes only on the person's act; the star on a saved page never prompts for Automation (2026-10-19).
 - **Copy is provider-neutral** (2026-09-30): never name a provider or model as the one doing a job — describe the
-  step; a name appears only where it shows the person's own current choice.
+  step; a name appears only where it shows the person's own current choice. **Cicada names the agent** (ruling 106,
+  2026-12-08): a past conversation or an agent's write is said by the harness or
+  app it came from, from the episode's own fields ("Claude Code (Opus)", "Codex", "ChatGPT"), or "an unknown agent"
+  when the record names none; never "an agent". One helper, `agent_name` (backend) and `AgentName` (app), feeds every
+  surface. This is no exception to the rule above: that rule is about Cicada's own UI claiming a provider does
+  Cicada's work, this names where a conversation happened. The person stays "you"; Cicada's own agent and a Sleep
+  model's stamp stay "Cicada".
 - **Prices and plan usage show only on the Sleep page's Past sleeps run detail and engine menu** (ruling 12), each figure with its basis. **One
   exception (ruling 51h, 2026-12-08):** the opt-in hosted service's own price, on that service's sign-up and settings screen.
 - **Sync:** one Store, hydrated from disk, SSE deltas, **never blank**; writes are optimistic with rollback. **Ship an

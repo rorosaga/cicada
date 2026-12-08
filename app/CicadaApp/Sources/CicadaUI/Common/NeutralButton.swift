@@ -70,7 +70,8 @@ public struct NeutralButton: View {
         } else {
             // The system draws the bezel, the press, the hover and the disabled look (D5).
             Button(role: danger ? .destructive : nil, action: action) { words }
-            .buttonStyle(.bordered)
+            // DR-85: the regular size is a standalone action; a compact one is inline unless its row is a pill row.
+            .borderedButton(standalone: size == .regular)
             .modifier(DangerTint(on: danger, label: false))
             .controlSize(size.controlSize)
             .keyboardShortcut(shortcut)
@@ -101,6 +102,11 @@ public struct NeutralButton: View {
         .modifier(DangerTint(on: danger, label: true))
     }
 
+    /// DR-85: the standalone (regular) quiet button's hover fill is a pill; the compact one keeps D's 8.
+    private var quietShape: AnyShape {
+        size == .regular ? AnyShape(Capsule()) : AnyShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+    }
+
     /// The quiet one is DR-40's text button at this button's height and type.
     private var quietLabel: some View {
         words
@@ -108,8 +114,7 @@ public struct NeutralButton: View {
         .foregroundStyle(hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
         .padding(.horizontal, CicadaTheme.scaled(size == .compact ? 10 : 12))
         .frame(height: CicadaTheme.scaled(size.height))
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
-            .fill(hovering && !isDisabled ? CicadaTheme.bgSelected : Color.clear))
+        .background(quietShape.fill(hovering && !isDisabled ? CicadaTheme.bgSelected : Color.clear))
     }
 }
 

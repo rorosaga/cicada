@@ -265,7 +265,7 @@ struct LooksDetailColumn: View {
                 section(Copy.Looks.savedFrom) {
                     Text(Copy.Looks.savedLine(day: LooksDay.words(summary.day),
                                               by: summary.addedBy == "user" ? Copy.Looks.byYou
-                                                  : OriginIconography.label(for: summary.addedBy),
+                                                  : AgentName.name(harness: summary.addedBy),   // ruling 106
                                               via: Copy.Looks.via(summary.via)))
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
@@ -293,7 +293,7 @@ struct LooksDetailColumn: View {
 /// "Noted by <agent>", and an agent's empty note shows no section at all.
 enum LooksNote {
     static func agentName(_ id: String) -> String {
-        id == "agent" || id == "unknown" || id.isEmpty ? Copy.Looks.anAgent : OriginIconography.label(for: id)
+        AgentName.name(harness: id)   // ruling 106: "Claude Code", or "an unknown agent"
     }
 
     static func heading(_ summary: DesignRefSummary) -> String? {

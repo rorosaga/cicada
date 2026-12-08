@@ -303,7 +303,9 @@ def is_tombstoned(fm: dict, ref: str, predicate=None, *, via_agent: bool = False
 
 
 def _who_words(by: str) -> str:
-    return "the person" if by == USER else "Cicada" if by == CICADA else "an agent"
+    from api.services import agent_name
+
+    return "the person" if by == USER else "Cicada" if by == CICADA else agent_name.name(by)
 
 
 def _removed_message(tomb: dict) -> str:
@@ -746,7 +748,8 @@ def voiced_hint(source: dict) -> str:
     words. Now only ``user`` says "You said"; a harness is named through
     ``source_overview.HARNESS_LABELS`` (the one harness→name map; its ``unknown``
     bucket is not a name), ``cicada`` is Cicada, and anything else — a model id,
-    ``agent`` — is "An agent". The ref stays in every sentence: the app finds its
+    ``agent`` — is "An unknown agent" (ruling 106: named, or said to be unknown); a Sleep model's
+    id is Cicada's own find, never named by its model. The ref stays in every sentence: the app finds its
     "Open source ↗" link by scanning the hint for a URL (``QuestionView.firstURL``)
     and the MCP render prints the hint as it is. An entry with no ``added_by`` is
     the person's — the wire model's default (``EntitySource.added_by``), and what
@@ -762,12 +765,14 @@ def voiced_hint(source: dict) -> str:
         return f"You said {ref} is where to check this"
     if who == CICADA:
         return f"Cicada found {ref} as where to check this"
-    from api.services.source_overview import HARNESS_LABELS, UNKNOWN
+    from api.services import agent_name
 
-    label = HARNESS_LABELS.get(who) if who != UNKNOWN else None
-    if label:
-        return f"{label} added {ref} as where to check this"
-    return f"An agent found {ref} as where to check this"
+    named = agent_name.name(who)
+    if named == "Cicada":
+        return f"Cicada found {ref} as where to check this"
+    if agent_name.known(who):
+        return f"{named} added {ref} as where to check this"
+    return f"An unknown agent found {ref} as where to check this"
 
 
 def silenced(sources, predicate: str | None) -> bool:
@@ -897,7 +902,7 @@ def attach_cited_urls(memory_path: Path, subject: str, claim, locus_of) -> list[
     ``reasoning`` entry, and never a stale one (``evidence.span_status``: the
     offsets must still point at the words they were minted on); at most
     :data:`MAX_CITED_URLS`. ``added_by`` is the claim's stamped author — a model
-    id — so the hint says "An agent found …" and the source is not settle-grade
+    id — so the hint says "Cicada found …" (Sleep's own find, ruling 106) and the source is not settle-grade
     until the person accepts it (spec §4.3). Returns the refs it attached.
     """
     if locus_of(getattr(claim, "predicate", "")) not in ("world", "artifact"):

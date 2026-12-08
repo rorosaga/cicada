@@ -53,7 +53,10 @@ final class InboxTopCardsTests: XCTestCase {
         XCTAssertTrue(Copy.WhereToCheck.fromListing(doubt: "homepage_unconfirmed").contains("homepage"))
         XCTAssertFalse(WhereToCheckWords.why(row(.init(lookup: "wikidata"))).contains("mentioned"))
         XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "save"))), Copy.WhereToCheck.fromSave)
-        XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "inferred"))), Copy.WhereToCheck.fromAgent)
+        XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "inferred"))), "An unknown agent found it in a conversation.")
+        var named = row(.init(kind: "inferred"))
+        named.addedBy = "codex"   // ruling 106: the agent by name
+        XCTAssertEqual(WhereToCheckWords.why(named), "Codex found it in a conversation.")
         XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "user"))), Copy.WhereToCheck.fromYou)
     }
 

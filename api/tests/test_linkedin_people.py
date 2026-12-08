@@ -330,7 +330,7 @@ def test_a_profile_read_writes_the_newest_dated_facts_with_page_spans_as_the_har
     episode = next((memory / "episodes").glob("*.md"))
     ep = markdown_parser.parse(sorted((memory / "episodes").glob("*.md"))[-1])
     assert ep.frontmatter["source"] == "profile-read" and ep.frontmatter["processed"] is True
-    assert "attachment [linkedin.com]: as claude-code read it" in ep.body and episode
+    assert "attachment [linkedin.com]: as Claude Code read it" in ep.body and episode
     log = _git(memory, "log", "-1", "--format=%b")
     assert "Cicada-Author: claude-code" in log
 

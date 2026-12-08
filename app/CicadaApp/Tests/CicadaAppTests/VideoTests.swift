@@ -331,7 +331,11 @@ final class VideoWordsTests: XCTestCase {
         XCTAssertEqual(VideoWords.sleepLine(s), "Sleep hasn't read this yet. Wording is approximate (a model's reading, not captions).")
         s.engine = .other
         XCTAssertEqual(VideoWords.sleepLine(s), "Sleep hasn't read this yet. Wording may be approximate: the agent didn't say it came from captions.")
-        XCTAssertEqual(VideoWords.caveatLine(s), "An agent recorded that it watched this. Cicada saw no frames itself.")
+        XCTAssertEqual(VideoWords.caveatLine(s), "An unknown agent recorded that it watched this. Cicada saw no frames itself.")
+        s.recordedBy = "codex"   // ruling 106: the agent by name
+        XCTAssertEqual(VideoWords.caveatLine(s), "Codex recorded that it watched this. Cicada saw no frames itself.")
+        XCTAssertEqual(VideoWords.stateTag(.watched, by: "codex"), "Watched by Codex")
+        XCTAssertEqual(VideoWords.stateTag(.watched), "Watched by an unknown agent")
         s.state = .transcript
         s.readBySleep = nil
         s.fidelity = .verbatim
@@ -645,11 +649,11 @@ final class ProvenanceFidelityTests: XCTestCase {
     func testTheReaderHeaderIsBuiltFromData() {
         func doc(_ watch: EpisodeWatch?) -> EpisodeText { EpisodeText(episode: "e", text: "", harness: "acme-agent", watch: watch) }
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: .both, engine: .videoLink))),
-                       "A watch record: an agent recorded it from the video's frames and its transcript, reading the link directly. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it from the video's frames and its transcript, reading the link directly. Cicada saw no frames itself.")
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: .transcript, engine: .captions))),
-                       "A watch record: an agent recorded it from the video's transcript, from captions. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it from the video's transcript, from captions. Cicada saw no frames itself.")
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: nil, engine: nil))),
-                       "A watch record: an agent recorded it without saying how it was read. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it without saying how it was read. Cicada saw no frames itself.")
         for engine in [VideoEngine.captions, .videoLink, .localFrames, .speechToText, .browser, .other] {
             let line = ReaderHeader.captureLine(doc(EpisodeWatch(basis: .frames, engine: engine))) ?? ""
             for name in VideoCopyNeutralityTests.names { XCTAssertFalse(line.lowercased().contains(name), line) }

@@ -4689,7 +4689,8 @@ opens (the Belief Timeline is inline in its tab since DS-3a), and a bank switch 
 **Trigger traces (G118 slice 3, the app's half).** `Claim.trace` and `EntityHistoryEntry.trace` decode the wire's
 `TraceModel` (`WriteTrace`; the History tab's `?summary=true` rows carry it too, `page_history.page`, which #1249 left out; a status this app does not know, or a bad shape, decodes to nothing drawn). `TraceMark` sits
 in a `BeliefRow`'s footer beside the evidence chips and in a `HistoryRow`'s detail line: "You asked for this",
-"Another agent asked" ("A script asked" for `by: headless`), "Done unasked", "Not read yet" (`pending`), in the
+"<asker> asked" by the trace's `asker` (ruling 106: "Another Claude Code session asked", else "An unknown agent asked";
+"A script asked" for `by: headless`), "Done unasked", "Not read yet" (`pending`), in the
 evidence chip's face with no icon of its own (the row carries the writer's mark, DR-52/DR-77). Only an `asked` trace with
 its span opens, through `ProvenanceRouter`, on the person's words (`.span`, not derived); a script's or another agent's
 words are never opened as the person's. A History row whose mark opens the conversation drops "Show in conversation"

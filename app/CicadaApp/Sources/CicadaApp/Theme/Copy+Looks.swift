@@ -54,7 +54,7 @@ extension Copy {
             case "app_capture": "captured in Cicada"
             case "paste": "pasted"
             case "drop": "dropped in"
-            case "agent": "sent by an agent"
+            case "agent": "sent through Cicada's tools"   // ruling 106: `by` names the agent
             case "explore": "kept while exploring"
             case "save": "saved for its design"
             case "demo": "example"
@@ -88,7 +88,6 @@ extension Copy {
         // MARK: Looks v2 (2026-10-15) — whose words, the page's type and colour roles, and "Save its look"
         /// An agent's note, under its own name — never "What you liked", which is only ever the person's words.
         static func notedBy(_ agent: String) -> String { "Noted by \(agent)" }
-        static let anAgent = "an agent"
         static let colourRoles = "Colour roles"
         static func typeRole(_ role: String) -> String {
             switch role {

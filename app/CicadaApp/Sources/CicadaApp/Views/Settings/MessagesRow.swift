@@ -132,7 +132,7 @@ struct MessagesPanel: View {
             HStack {
                 Spacer()
                 Button(Copy.Messages.done, action: onDone)
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
                     .keyboardShortcut(.defaultAction)
             }
         }

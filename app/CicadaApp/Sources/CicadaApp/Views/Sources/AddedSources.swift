@@ -82,7 +82,7 @@ enum AddedSourcesLogic {
 
     /// "You · Oct 20" or "Claude Code · Oct 24", with the fact it is for when it names one.
     static func credit(_ row: AddedSourceRow, today: ISODay) -> String {
-        let who = row.isYours ? Copy.QuickSources.you : (row.agent ?? Copy.QuickSources.anAgent)
+        let who = row.isYours ? Copy.QuickSources.you : AgentName.cap(AgentName.name(harness: row.agent ?? row.addedBy))
         let when = ISODay(row.addedAt).map { RelativeDay.phrase($0, today: today) } ?? ""
         let fact = row.predicate.map { $0.replacingOccurrences(of: "-", with: " ") } ?? ""
         return Eyebrow.text(who, when, fact, row.proposed ? Copy.QuickSources.waiting : "")

@@ -161,12 +161,12 @@ def is_request_id(item_id: str) -> bool:
 
 def _agent_label(agent: str, via: str | None = None) -> str:
     """The agent's name for the surface it asked from. A way that is two products (Claude Desktop here, claude.ai on
-    the web and phone) is named only when the row says which; an older row that does not is "An agent", never the
+    the web and phone) is named only when the row says which; an older row that does not is "An unknown agent", never the
     other product's name (ruling 39, 2026-10-24)."""
     way = agent_catalog.way(agent)
     if way is None or agent == agent_catalog.OTHER:
-        return "An agent"
-    return way.name_for(via) or "An agent"
+        return "An unknown agent"   # ruling 106: said to be unknown, never "An agent"
+    return way.name_for(via) or "An unknown agent"
 
 
 def notification(row: dict) -> dict:

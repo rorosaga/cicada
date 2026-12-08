@@ -29,9 +29,12 @@ struct WriteTrace: Codable, Hashable {
     let episode: String?
     let start: Int?
     let end: Int?
+    /// Ruling 106: who began an `agent` turn, by name ("another Claude Code session", "a script", "an unknown
+    /// agent"); nil from an older backend, and then the mark says "An unknown agent asked".
+    let asker: String?
 
     init(status: Status, call: String = "", tool: String? = nil, by: String? = nil,
-         episode: String? = nil, start: Int? = nil, end: Int? = nil) {
+         episode: String? = nil, start: Int? = nil, end: Int? = nil, asker: String? = nil) {
         self.status = status
         self.call = call
         self.tool = tool
@@ -39,9 +42,10 @@ struct WriteTrace: Codable, Hashable {
         self.episode = episode
         self.start = start
         self.end = end
+        self.asker = asker
     }
 
-    enum CodingKeys: String, CodingKey { case status, call, tool, by, episode, start, end }
+    enum CodingKeys: String, CodingKey { case status, call, tool, by, episode, start, end, asker }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,6 +57,7 @@ struct WriteTrace: Codable, Hashable {
         episode = (try? c.decodeIfPresent(String.self, forKey: .episode)) ?? nil
         start = (try? c.decodeIfPresent(Int.self, forKey: .start)) ?? nil
         end = (try? c.decodeIfPresent(Int.self, forKey: .end)) ?? nil
+        asker = (try? c.decodeIfPresent(String.self, forKey: .asker)) ?? nil
     }
 
     /// The person's own words that began the turn, when the server found them: only an `asked` trace opens, since a
@@ -71,7 +76,7 @@ enum TraceWords {
     static func label(_ trace: WriteTrace?) -> String? {
         switch trace?.status {
         case .asked: Copy.WriteTrace.asked
-        case .agent: trace?.by == "headless" ? Copy.WriteTrace.script : Copy.WriteTrace.agent
+        case .agent: trace?.by == "headless" ? Copy.WriteTrace.script : Copy.WriteTrace.agent(asker(trace))
         case .unasked: Copy.WriteTrace.unasked
         case .pending: Copy.WriteTrace.pending
         case .unknown, nil: nil
@@ -81,11 +86,19 @@ enum TraceWords {
     static func help(_ trace: WriteTrace) -> String {
         switch trace.status {
         case .asked: trace.personSpan == nil ? Copy.WriteTrace.askedNoWordsHelp : Copy.WriteTrace.askedHelp
-        case .agent: Copy.WriteTrace.agentHelp
+        case .agent: Copy.WriteTrace.agentHelp(asker(trace))
         case .unasked: Copy.WriteTrace.unaskedHelp
         case .pending: Copy.WriteTrace.pendingHelp
         case .unknown: ""
         }
+    }
+
+    /// Who began an `agent` turn, at a sentence start: the server's words, "A script" for a headless one, else
+    /// "An unknown agent" (ruling 106: never "another agent").
+    static func asker(_ trace: WriteTrace?) -> String {
+        if trace?.by == "headless" { return AgentName.cap("a script") }
+        let words = (trace?.asker ?? "").trimmingCharacters(in: .whitespaces)
+        return AgentName.cap(words.isEmpty ? AgentName.unknown : words)
     }
 
     /// Where a click opens: the Reader on the person's words, landed and washed as words they said.

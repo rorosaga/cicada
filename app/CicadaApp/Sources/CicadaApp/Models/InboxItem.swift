@@ -246,11 +246,15 @@ struct DecisionInfo: Codable, Equatable {
     var askedBy: Asker?
     var state: String?
 
-    /// Who asked, in the card's words: the name the asker gave, else its app or harness.
-    var askerName: String? {
-        if let title = askedBy?.title, !title.isEmpty { return title }
-        // DR-54: an app or harness id reads as its name ("Claude Code"), never the raw id.
-        return (askedBy?.harness ?? askedBy?.app ?? askedBy?.author).map(OriginIconography.label(for:))
+    /// Who asked, in the card's words (ruling 106): the agent by name ("Claude Code"), then the name the asker gave
+    /// its session when it gave one ("Claude Code · alpha-agent"); "An unknown agent" when the record names none.
+    /// DR-54: an app or harness id reads as its name, never the raw id.
+    var askerName: String {
+        let id = [askedBy?.harness, askedBy?.app, askedBy?.author].compactMap { $0 }.first(where: AgentName.known)
+        let title = (askedBy?.title ?? "").trimmingCharacters(in: .whitespaces)
+        guard let id else { return title.isEmpty ? AgentName.cap(AgentName.unknown) : title }
+        let name = AgentName.name(harness: id)
+        return title.isEmpty || title == name ? name : "\(name) · \(title)"
     }
     /// The mark the card draws (an origin id `SourceLogoTile` knows).
     var askerOrigin: String { askedBy?.harness ?? askedBy?.app ?? "other" }
