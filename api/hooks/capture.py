@@ -113,6 +113,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from workspace_identity import observe_if_needed, remember  # stdlib sibling, run by path
 import hook_client as remote_client  # stdlib sibling: a client of a server elsewhere (G181 phase 2)
 import hook_spool as spool  # stdlib sibling: what a client could not deliver yet
+from hook_lock import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 import memory_notes  # stdlib sibling: the agent's own memory notes (ruling 43)
 import host_identity  # stdlib sibling: the app that launched this harness, if any (G228)
 
@@ -366,7 +367,6 @@ RETRY_LOCK = ".retry.lock"
 
 def _retry_lock(home: Path):
     """The retrier's lock (an open fd holding it), or None when another retrier has it."""
-    from api.services import oslock
 
     try:
         fd = os.open(spool.spool_dir(home) / RETRY_LOCK, os.O_WRONLY | os.O_CREAT, 0o600)
@@ -383,7 +383,6 @@ def _retry_lock(home: Path):
 def _retry_later(post, environ, home: Path, harness: str) -> bool:
     """Start the detached retrier when this machine is a plain client and none runs. Only for the real network
     ``post`` (a test's injected one never starts a process). True when one was started."""
-    from api.services import oslock
 
     if post is not _client_send or not remote_client.is_client(environ) or str(environ.get(RETRIER_ENV) or "") == "1":
         return False

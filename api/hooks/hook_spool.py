@@ -50,13 +50,16 @@ import hashlib
 import json
 import os
 import secrets
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from api.services import oslock
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+from hook_lock import oslock  # noqa: E402 — stdlib sibling: Cicada's one file lock, loaded by path (G187)
 
 MAX_ENTRIES = 2000
 MAX_BYTES = 128 * 1024 * 1024

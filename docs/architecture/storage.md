@@ -3389,7 +3389,8 @@ instead of colliding on `index.lock`. **Across processes (G266):** the outermost
 every process that commits through `git_service` is serialized on the bank: the backend, the stdio
 MCP server, the `cicada` CLI (the same tool bodies), repair, sweep and backfill scripts
 (`api/scripts/`, `scripts/`), and bench runs. The holder writes its pid there; a waiter past 10 s logs
-it. The kernel drops an flock when its holder dies, so a killed writer never blocks the bank; a bank
+it. The kernel drops an flock when its holder dies, so a killed writer never blocks the bank (on Windows the
+same lock is `oslock`'s `LockFileEx`: [`headless.md`](headless.md), "Windows"); a bank
 with no `.git` yet takes the file lock on its first hold after `git init`. It costs about 40 µs a
 hold (a 3,000-page bank: a 1,000-page batch commit about 300 ms and a one-page commit about 70 ms,
 the same before and after). Outside it: `install.sh`'s first commit (before any backend runs), bench
