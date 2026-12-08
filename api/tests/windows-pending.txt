@@ -1,0 +1,4 @@
+# Crucial test files not yet held to pass on Windows (G187). One file name per line. The `crucial-windows` CI job runs
+# the crucial tier without these and must pass; it runs these apart and fails when a file here has no failing test
+# left (`api/tests/_windows_pending.py`), so a line leaves as soon as its file is green on Windows and none comes back
+# unnoticed. `test_oslock.py` holds every line to a real crucial file. The goal is an empty list (slice W6).

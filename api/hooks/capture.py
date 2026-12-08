@@ -366,14 +366,14 @@ RETRY_LOCK = ".retry.lock"
 
 def _retry_lock(home: Path):
     """The retrier's lock (an open fd holding it), or None when another retrier has it."""
-    import fcntl
+    from api.services import oslock
 
     try:
         fd = os.open(spool.spool_dir(home) / RETRY_LOCK, os.O_WRONLY | os.O_CREAT, 0o600)
     except OSError:
         return None
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
     except OSError:
         os.close(fd)
         return None
@@ -383,7 +383,7 @@ def _retry_lock(home: Path):
 def _retry_later(post, environ, home: Path, harness: str) -> bool:
     """Start the detached retrier when this machine is a plain client and none runs. Only for the real network
     ``post`` (a test's injected one never starts a process). True when one was started."""
-    import fcntl
+    from api.services import oslock
 
     if post is not _client_send or not remote_client.is_client(environ) or str(environ.get(RETRIER_ENV) or "") == "1":
         return False
@@ -393,7 +393,7 @@ def _retry_later(post, environ, home: Path, harness: str) -> bool:
     if fd is None:
         return False                    # one is running: it will see this entry
     try:
-        fcntl.flock(fd, fcntl.LOCK_UN)  # the child takes it
+        oslock.flock(fd, oslock.LOCK_UN)  # the child takes it
     finally:
         os.close(fd)
     try:

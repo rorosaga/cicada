@@ -12,7 +12,7 @@ gate. Its mtime (and the count of leases and expiries that have come due, see
   ``sources/url_index.json``. The file is machine-wide, so it holds no link the
   person saved.
 * **Two processes write it** (the backend and every stdio MCP server), so every
-  write is a read-modify-write under an ``fcntl.flock`` on a sidecar lock and
+  write is a read-modify-write under an ``oslock.flock`` on a sidecar lock and
   lands by temp file plus ``os.replace``: a reader never sees half a file.
 * **Expiry and lease lapse are applied in memory on every read and persisted
   only inside a write.** A read that wrote would move the mtime the sync
@@ -50,7 +50,6 @@ Nothing here fetches a video, a caption, a frame or a stream (Track V).
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -63,6 +62,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from api.services import oslock
 from api.services import episode_scrub, media_ingestor, video_state
 from api.services.auth import cicada_home
 
@@ -262,11 +262,11 @@ def _locked(memory_path: Path):
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = target.with_name(target.name + ".lock")
     with open(lock_path, "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _write(target: Path, rows: list[dict], batches: dict[str, dict]) -> None:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import oslock
 from api.models.schemas import (
     Contributor,
     ContributorCommit,
@@ -603,12 +604,10 @@ def _git_dir(key: str) -> str | None:
 def _flock(fd: int, deadline: float | None, key: str) -> bool:
     """``LOCK_EX`` on ``fd`` by ``deadline`` (monotonic; ``None`` waits for ever). Polls rather than blocks so a long
     wait can say who holds it, and a timed acquire keeps its timeout."""
-    import fcntl
-
     delay, began, said = 0.002, time.monotonic(), False
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
             return True
         except BlockingIOError:
             pass
@@ -618,7 +617,7 @@ def _flock(fd: int, deadline: float | None, key: str) -> bool:
         if not said and now - began >= WRITER_WAIT_LOG_S:
             said = True
             try:
-                holder = os.pread(fd, 32, 0).decode("ascii", "replace").strip() or "unknown"
+                holder = oslock.pread(fd, 32, 0).decode("ascii", "replace").strip() or "unknown"
             except OSError:
                 holder = "unknown"
             logger.warning(f"git writer lock: waiting {now - began:.0f}s for another process (pid {holder}) "
@@ -676,7 +675,7 @@ class BankWriteLock:
                 return False
             try:   # who holds it, for a waiter's log line only
                 os.ftruncate(fd, 0)
-                os.pwrite(fd, str(os.getpid()).encode(), 0)
+                oslock.pwrite(fd, str(os.getpid()).encode(), 0)
             except OSError:
                 pass
         except BaseException:
@@ -693,10 +692,8 @@ class BankWriteLock:
             _held_keys().discard(self.key)
             fd, self._fd = self._fd, None
             if fd is not None:
-                import fcntl
-
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_UN)   # explicit: a forked child sharing the descriptor must not keep it
+                    oslock.flock(fd, oslock.LOCK_UN)   # explicit: a forked child sharing the descriptor must not keep it
                 finally:
                     os.close(fd)
         self._rlock.release()

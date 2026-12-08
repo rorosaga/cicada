@@ -24,7 +24,7 @@ then every write answers ``unavailable`` and nothing is created. The derived
 index's lock (``continuity.py``) uses the same guard.
 
 **Bounded.** ``apply`` is one read-modify-write under a non-blocking
-``fcntl.flock`` tried until the caller's deadline (``busy`` past it,
+``oslock.flock`` tried until the caller's deadline (``busy`` past it,
 ``skipped`` when no time was left at all); the file is capped at
 ``MAX_BYTES`` and ``MAX_ROWS``; rows expire after ``EXPIRES_AFTER_DAYS``,
 applied in memory on every read. Errors are an enum; the exception's class is
@@ -33,7 +33,6 @@ logged, never its message (it can carry a path). It never raises.
 from __future__ import annotations
 
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -46,6 +45,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import episode_ids, workspace_identity, harness_integrations
 
 EXPIRES_AFTER_DAYS = 30
@@ -297,7 +297,7 @@ def _lock(lock_path: Path, deadline: float | None) -> int | None:
     until = deadline if deadline is not None else time.monotonic() + UNBOUNDED_WAIT_S
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
             return fd
         except BlockingIOError:
             if time.monotonic() >= until:

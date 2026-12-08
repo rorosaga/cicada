@@ -224,20 +224,25 @@ def test_independent_processes_mint_distinct_ids(bank):
     assert all(markdown_parser.parse(f).frontmatter["id"] == f.stem for f in files)
 
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+
+
 def test_the_episode_lock_excludes_another_process(bank):
     episodes = bank / "episodes"
     probe = (
-        "import fcntl, os, sys\n"
-        "fd = os.open(sys.argv[1], os.O_RDONLY)\n"
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[2])\n"
+        "from api.services import oslock\n"
+        "fd = oslock.open_dir(sys.argv[1])\n"
         "try:\n"
-        "    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); print('acquired')\n"
+        "    oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB); print('acquired')\n"
         "except BlockingIOError:\n"
         "    print('blocked')\n"
     )
     with episode_ids.episode_lock(episodes):
         with episode_ids.episode_lock(episodes):  # re-entrant within a thread
-            held = subprocess.run([sys.executable, "-c", probe, str(episodes)], capture_output=True, text=True)
-    free = subprocess.run([sys.executable, "-c", probe, str(episodes)], capture_output=True, text=True)
+            held = subprocess.run([sys.executable, "-c", probe, str(episodes), _REPO_ROOT], capture_output=True, text=True)
+    free = subprocess.run([sys.executable, "-c", probe, str(episodes), _REPO_ROOT], capture_output=True, text=True)
     assert held.stdout.strip() == "blocked"
     assert free.stdout.strip() == "acquired"
 

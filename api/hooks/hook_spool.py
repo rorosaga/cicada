@@ -46,7 +46,6 @@ idempotent) rather than hang.
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -56,6 +55,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
+
+from api.services import oslock
 
 MAX_ENTRIES = 2000
 MAX_BYTES = 128 * 1024 * 1024
@@ -217,7 +218,7 @@ def _marking(folder: Path):
         end = time.monotonic() + MARK_WAIT_S
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
                 held = True
                 break
             except OSError:
@@ -564,7 +565,7 @@ def flush(home: Path, send: Callable[[str, dict], int | None], *, deadline: floa
         return 0, 0, left()
     try:
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(lock_fd, oslock.LOCK_EX | oslock.LOCK_NB)
         except OSError:
             return 0, 0, left()
         sent, final = _flush_locked(home, send, deadline=deadline, keep=keep, size_of=size_of, base=base,

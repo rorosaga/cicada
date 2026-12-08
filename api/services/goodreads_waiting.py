@@ -15,7 +15,6 @@ brought it, and a file imported later edits it in place.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -25,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+from api.services import oslock
 from api.services import books, episode_staging, goodreads_export
 from api.services.auth import cicada_home
 
@@ -73,13 +73,13 @@ def _locked() -> Iterator[dict]:
     lock = path().with_suffix(".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        oslock.flock(handle.fileno(), oslock.LOCK_EX)
         try:
             data = _load()
             yield data
             _save(data)
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            oslock.flock(handle.fileno(), oslock.LOCK_UN)
 
 
 def _bank(data: dict, memory_path: Path) -> dict:

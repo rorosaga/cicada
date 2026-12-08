@@ -31,7 +31,6 @@ look at X's Following page has not been made (see the table's own comment).
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import re
 from contextlib import contextmanager
@@ -43,6 +42,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, evidence, fact_sources, markdown_parser, page_lock, people_directory
 from api.services.claims import Claim, MalformedClaimsBlockError, parse_claims, write_claims
 
@@ -229,11 +229,11 @@ def _rows(held: dict) -> list[Row]:
 def _locked(bank: str, site_key: str) -> Iterator[None]:
     folder = people_directory.ensure(bank)
     with open(folder / f".follows-{site_key}.lock", "a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        oslock.flock(handle.fileno(), oslock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            oslock.flock(handle.fileno(), oslock.LOCK_UN)
 
 
 def _save(bank: str, s: Site, held: dict, rows: list[Row]) -> None:

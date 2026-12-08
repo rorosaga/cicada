@@ -213,13 +213,13 @@ def test_remove_and_accept_name_the_file_that_was_sent(tmp_path):
 
 
 def test_a_held_lock_never_hangs_a_hook(tmp_path, monkeypatch):
-    import fcntl
+    from api.services import oslock
 
     home = tmp_path / "cicada"
     path = _put(home, "s1")
     monkeypatch.setattr(spool, "MARK_WAIT_S", 0.1)
     fd = os.open(spool.spool_dir(home) / spool.MARK_LOCK, os.O_WRONLY | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         started = time.monotonic()
         assert spool.remove(path, spool.signature(path)) is False   # skipped: the entry stays, a resend is idempotent

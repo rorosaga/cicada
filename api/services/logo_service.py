@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import ipaddress
 import json
 import os
@@ -56,6 +55,7 @@ from urllib.parse import urljoin, urlparse
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import markdown_parser, net_guard, svg_raster
 from api.services.auth import cicada_home
 
@@ -158,7 +158,7 @@ def _meta_flock(bank: str):
     with handle:
         locked = True
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         except OSError:
             locked = False
         try:
@@ -166,7 +166,7 @@ def _meta_flock(bank: str):
         finally:
             if locked:
                 try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    oslock.flock(handle.fileno(), oslock.LOCK_UN)
                 except OSError:
                     pass
 
@@ -1126,7 +1126,7 @@ def _record_meta_sync(bank: str, entity_id: str, entry: dict) -> None:
     with handle:
         locked = True
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         except OSError as exc:  # e.g. a filesystem without flock support
             locked = False
             logger.debug(f"flock unsupported for {lock_path}: {type(exc).__name__}: {exc}")
@@ -1137,7 +1137,7 @@ def _record_meta_sync(bank: str, entity_id: str, entry: dict) -> None:
         finally:
             if locked:
                 try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    oslock.flock(handle.fileno(), oslock.LOCK_UN)
                 except OSError:
                     pass
 

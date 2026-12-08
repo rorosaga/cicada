@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -75,6 +74,7 @@ from urllib.parse import quote, urljoin, urlparse
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import logo_service, markdown_parser, net_guard
 from api.services.logo_service import FetchResult
 
@@ -400,7 +400,7 @@ def _take_budget_sync() -> bool:
     today = datetime.now(timezone.utc).date().isoformat()
     with open(path.with_name(BUDGET_FILENAME + ".lock"), "a+") as handle:
         with contextlib.suppress(OSError):
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -547,14 +547,14 @@ def _flock(bank: str):
     directory.mkdir(parents=True, exist_ok=True)
     with open(directory / LOCK_FILENAME, "a+") as handle:
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         except OSError:
             pass
         try:
             yield
         finally:
             with contextlib.suppress(OSError):
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                oslock.flock(handle.fileno(), oslock.LOCK_UN)
 
 
 def _record_sync(bank: str, entity_id: str, entry: dict | None) -> None:

@@ -69,7 +69,6 @@ import or Sleep's rematch.
 from __future__ import annotations
 
 import csv
-import fcntl
 import hashlib
 import io
 import json
@@ -85,6 +84,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import (bank_index, episode_scrub, evidence, fact_sources, markdown_parser, page_lock,
                           people_directory)
 from api.services.claims import Claim, MalformedClaimsBlockError, parse_claims, write_claims
@@ -913,11 +913,11 @@ def _locked(bank: str) -> Iterator[None]:
     """Read-modify-write of the directory under an ``flock`` (the backend's import and a stdio server's read both write it)."""
     folder = people_directory.ensure(bank)
     with open(folder / ".linkedin.lock", "a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        oslock.flock(handle.fileno(), oslock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            oslock.flock(handle.fileno(), oslock.LOCK_UN)
 
 
 def _number(rows: list[Connection]) -> list[Connection]:

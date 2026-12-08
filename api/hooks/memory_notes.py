@@ -301,7 +301,7 @@ def main(argv=None, environ=None) -> int:
         return 0
     if str(environ.get("CICADA_CAPTURE", "")).strip().lower() == "off":
         return 0
-    import fcntl
+    from api.services import oslock
 
     home = _home(environ)
     if home is None:
@@ -314,7 +314,7 @@ def main(argv=None, environ=None) -> int:
         return 0
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
         except OSError:
             return 0   # another sweep is running; it reads the same notes
         _log(environ, sweep(environ))

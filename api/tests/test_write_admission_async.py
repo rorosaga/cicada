@@ -109,10 +109,14 @@ def test_a_cancelled_route_keeps_admission_until_its_worker_and_commit_are_done(
     assert write_admission.holders(bank) == 0
 
 
+_REPO_ROOT = str(__import__("pathlib").Path(__file__).resolve().parents[2])
+
 _EX_HOLDER = textwrap.dedent("""
-    import fcntl, os, sys
-    fd = os.open(sys.argv[1], os.O_RDONLY)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    import sys
+    sys.path.insert(0, sys.argv[2])
+    from api.services import oslock
+    fd = oslock.open_lock(sys.argv[1])
+    oslock.flock(fd, oslock.LOCK_EX)
     print("held", flush=True)
     sys.stdin.readline()
 """)
@@ -121,7 +125,7 @@ _EX_HOLDER = textwrap.dedent("""
 def test_admission_never_blocks_the_event_loop(bank, window):
     """Another process holds the inode exclusively for a while; entering admission from a coroutine must leave the
     loop free to run its callbacks meanwhile."""
-    proc = subprocess.Popen([sys.executable, "-c", _EX_HOLDER, str(bank / ".git")],
+    proc = subprocess.Popen([sys.executable, "-c", _EX_HOLDER, str(bank / ".git"), _REPO_ROOT],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert proc.stdout.readline().strip() == "held"
@@ -242,14 +246,15 @@ def test_loop_teardown_does_not_release_the_hold_before_the_worker_and_commit(ba
 
 
 def test_a_late_acquisition_on_a_closed_loop_releases_itself(bank, window):
-    import fcntl
     import os
+
+    from api.services import oslock
 
     from api.services import sleep_local
 
     lock = sleep_local.bank_dir(bank) / write_admission.SIDECAR
     fd = os.open(lock, os.O_RDONLY | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)   # Sleep's instant, stretched: the shared acquisition blocks in its thread
+    oslock.flock(fd, oslock.LOCK_EX)   # Sleep's instant, stretched: the shared acquisition blocks in its thread
     loop = asyncio.new_event_loop()
     try:
         task = loop.create_task(write_admission._acquire_off_loop(write_admission._key(bank)))
@@ -258,7 +263,7 @@ def test_a_late_acquisition_on_a_closed_loop_releases_itself(bank, window):
         loop.run_until_complete(asyncio.gather(task, return_exceptions=True))
     finally:
         loop.close()                  # no callback on this loop can ever run again
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oslock.flock(fd, oslock.LOCK_UN)
         os.close(fd)
     _wait_until(lambda: write_admission.holders(bank) == 0)
     assert write_admission.wait_for_writers(bank, give_up_after=5) is True

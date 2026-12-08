@@ -308,7 +308,7 @@ def test_index_io_failures_fall_back_to_memory(bank, monkeypatch, fail):
     if fail == "open":
         monkeypatch.setattr(continuity_sessions, "open_lock", boom)
     elif fail == "flock":
-        monkeypatch.setattr(continuity.fcntl, "flock", boom)
+        monkeypatch.setattr(continuity.oslock, "flock", boom)
     elif fail == "write":
         monkeypatch.setattr(continuity.json, "dump", boom)
     else:

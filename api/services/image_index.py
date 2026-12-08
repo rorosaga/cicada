@@ -45,7 +45,6 @@ pass never touch it (the prefix pass never reaches this module at all).
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -58,6 +57,8 @@ from typing import Callable
 
 import numpy as np
 from loguru import logger
+
+from api.services import oslock
 
 KIND = "images"
 #: A picture is a hit only when its cosine to the query is at least this far above the query's mean cosine over every
@@ -336,7 +337,7 @@ def _refreshing(memory_path: Path):
         return
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
         except OSError:
             yield False
             return
