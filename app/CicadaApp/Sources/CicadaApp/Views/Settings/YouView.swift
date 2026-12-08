@@ -71,12 +71,11 @@ struct YouView: View {
 
     /// The owner page's url sources, plus the saved GitHub handle as its profile link when no source names it.
     private var rows: [ProfileRow] {
-        var out = profiles.enumerated().filter { $0.element.kind == "url" }
-            .map { ProfileRow(url: $0.element.ref, index: $0.offset) }
+        var out = profiles.filter { $0.kind == "url" }.map { ProfileRow(url: $0.ref, source: $0) }
         if let handle = saved?.handle, !handle.isEmpty {
             let url = "https://github.com/\(handle)"
             if !out.contains(where: { $0.url.lowercased().contains("github.com/\(handle.lowercased())") }) {
-                out.insert(ProfileRow(url: url, index: nil), at: 0)
+                out.insert(ProfileRow(url: url, source: nil), at: 0)
             }
         }
         return out
@@ -141,9 +140,10 @@ struct YouView: View {
         let origin = BankScope.onScreen
         Task { @MainActor in
             do {
-                if let index = row.index {
+                if let source = row.source {
+                    // By the entry's own key, never its place in the list: a second removal would shift the places.
                     profiles = try await BankScope.bound(to: origin) {
-                        try await APIClient.shared.deleteEntitySource(entityId: id, index: index)
+                        try await APIClient.shared.changeEntitySource(entityId: id, source: source, change: .remove)
                     }
                 } else {
                     // The pre-D6 GitHub handle: clearing it is the person's remove.
@@ -161,9 +161,9 @@ struct YouView: View {
 
 private struct ProfileRow: Identifiable {
     let url: String
-    /// The source's index on the owner page; nil for the GitHub handle shown as a link.
-    let index: Int?
-    var id: String { "\(index.map(String.init) ?? "handle"):\(url)" }
+    /// The owner page's source; nil for the GitHub handle shown as a link.
+    let source: EntitySource?
+    var id: String { source?.id ?? "handle:\(url)" }
 }
 
 /// A pasted profile link, as-is: any site (owner, 2026-10-22: "it might as well be a personal website, a google

@@ -6,8 +6,8 @@ import Foundation
 /// Order: memory → `~/Library/Application Support/Cicada/logos/<bank>/<id>` →
 /// `GET /entities/{id}/logo`. A 404 (no logo for this entity) is remembered in
 /// memory as a negative result so a graph full of concept nodes doesn't
-/// re-ask on every scroll; negatives are **not** written to disk, so a restart
-/// picks up whatever the Sleep cycle warmed in the meantime.
+/// re-ask on every scroll; negatives are **not** written to disk. A graph
+/// snapshot that says a page has a mark now drops its negative (`forgetMisses`).
 ///
 /// The disk copy is capped (G258: the Storage page shows what Cicada takes): past `diskLimit` bytes the least recently
 /// used files go first, down to 80% of the cap, across every bank under `root`. The default cap is 50 MB (a logo is
@@ -149,6 +149,11 @@ actor LogoStore {
               let png = rep.representation(using: .png, properties: [:])
         else { return nil }
         return "data:image/png;base64," + png.base64EncodedString()
+    }
+
+    /// The graph says these pages have a mark now: a "no logo" answer from before is out of date.
+    func forgetMisses(_ entityIds: Set<String>, bank: String) {
+        misses.subtract(entityIds.map { key($0, bank) })
     }
 
     /// Drop everything for one bank (bank switch, or a manual refresh).

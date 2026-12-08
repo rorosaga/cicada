@@ -2488,11 +2488,6 @@ actor APIClient {
         return try JSONDecoder().decode(EntitySourceList.self, from: data).sources
     }
 
-    func deleteEntitySource(entityId: String, index: Int) async throws -> [EntitySource] {
-        let data = try await delete("/entities/\(encodedID(entityId))/sources/\(index)")
-        return try JSONDecoder().decode(EntitySourceList.self, from: data).sources
-    }
-
     // MARK: - Claims (CPCG claim layer)
 
     /// `GET /entities/{id}/claims` — the subject's claims. By default only

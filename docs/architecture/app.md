@@ -4876,7 +4876,8 @@ the idle/on-power pause — none is rendered until something computes it.
 (0.12 s; `ContentView` gives the page `.transition(.opacity)`); the ⌘ key runs the same action in `Instant`. `PicturePrefetch`
 (`ImageMemory.swift`) reads the pictures already on disk (`PictureStore.warm`, `LogoStore.warm`: nonisolated, no network, no
 actor hop) into `ImageMemory` after `Store.hydrate` and each graph refresh, on a utility task, ≤ 800 a pass; a picture
-not on disk still loads through the avatar's own `.task`. **`LogoStore`'s folder is capped (G258, 2026-12-06):** past 50 MB the
+not on disk still loads through the avatar's own `.task`. **A mark cached while the graph is open is sent by itself (2026-12-08):** a snapshot in which a node gains `hasLogo`
+drops the store's remembered "no logo" for it (`forgetMisses`) and, with Show logos on, pushes the marks again. **`LogoStore`'s folder is capped (G258, 2026-12-06):** past 50 MB the
 least recently used files go first, down to 80% of the cap, across every bank (a disk hit refreshes its file's date; the first
 write of a launch and every 50th trim); a logo that went is fetched again when it shows. Recorded with `capture-cicada-motion.sh` (see the snappy report).
 
