@@ -1277,6 +1277,12 @@ import needs no Mac app).
 - **Identity and dedup.** One saved thing is one `url_index` row keyed by its normalized URL — the identity bookmarks,
   connectors, uploads and single saves already share — so an export never forks a link saved another way, and the
   shared stager (`episode_staging`) is not used: its `source_id` would be a second identity for the same link.
+  The normalization (`media_ingestor.normalize_url`) is also one spelling of the link: an escape's hex in capitals, a
+  needless escape read back, raw non-ASCII escaped, an international host in punycode (the query was already decoded).
+  "Already saved" and "still on the list" both compare it, so a list showing a stored link in another spelling neither
+  saves it again nor reads it as gone, and a save is on a list when the pass showed its record or its link
+  (`unsaved_lists.look`). A row or a bookmark seen-set written before 2026-12-08 keeps its old hash and is found anyway:
+  the index adds the identity as an `alias_of` row on load, and the bookmark sync reads the old hash as the new one.
   `RawItem.aliases` names other URLs of the same thing, indexed as `alias_of` rows (the papers shape every reader
   skips): the Reddit connector records a link post's permalink, so the export (permalinks only) and the connector
   (outbound links) dedupe in either order; a duplicate found under a new URL adds that URL as an alias. Within one

@@ -226,7 +226,7 @@ async def list_reading_asks(request: Request, response: Response, settings: Sett
         rows = []
     asks = []
     for row in rows:
-        entry = idx.get(row["url_hash"]) or {}
+        entry = media_ingestor.index_entry(idx, row["url_hash"]) or {}
         asks.append({
             "urlHash": row["url_hash"], "mediaEntityId": entry.get("media_entity_id") or None,
             "host": row.get("host") or None, "hostClass": row.get("host_class"), "state": row["state"],

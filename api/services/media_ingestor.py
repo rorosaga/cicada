@@ -22,12 +22,13 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from loguru import logger
 
@@ -218,8 +219,41 @@ def _youtube_video_id(parsed) -> str | None:
     return None
 
 
-def normalize_url(url: str) -> str:
-    """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash.
+_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+#: What a browser writes as an escape in a path: a space, a control or non-ASCII character, and ``"<>`{}``.
+_UNWRITABLE = re.compile(r'''[^\x21-\x7e]|["<>`{}]''')
+#: A link that has, or may take, more than one spelling (an ASCII link with none of these has one).
+_SPELLED = re.compile(r'''[%\s"<>`{}]''')
+
+
+def _one_path(path: str) -> str:
+    """One spelling of a path (RFC 3986 §6.2.2): an escape's hex in capitals, a needless escape read back, and what
+    cannot be written raw escaped as UTF-8, so a page's ``/café`` and a stored ``/caf%c3%a9`` are one link."""
+    def escape(found) -> str:
+        char = chr(int(found[1], 16))
+        return char if char in _UNRESERVED else "%" + found[1].upper()
+
+    return _UNWRITABLE.sub(lambda c: "".join(f"%{b:02X}" for b in c[0].encode("utf-8", "surrogatepass")),
+                           _ESCAPE.sub(escape, path))
+
+
+def _one_host(host: str) -> str:
+    """An international host in its ASCII (punycode) form, the one a browser stores."""
+    if "%" in host:
+        host = unquote(host).lower()
+    if host.isascii():
+        return host
+    # Label by label with ``punycode``: the stdlib's ``idna`` codec is the 2003 table (it reads ``ß`` as ``ss``).
+    return ".".join(label if label.isascii() else "xn--" + label.encode("punycode").decode("ascii")
+                    for label in unicodedata.normalize("NFC", host).split("."))
+
+
+def normalize_url(url: str, *, as_written: bool = False) -> str:
+    """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash, and give the host and path
+    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already). This is a link's identity:
+    what "already saved" and "still on the list" both compare. ``as_written`` skips the spelling step — the identity
+    before 2026-12-08, only for matching a hash stored then (:func:`legacy_url_hash`).
 
     YouTube links canonicalize to ``https://www.youtube.com/watch?v=<id>`` so
     ``youtu.be/<id>``, ``/shorts/<id>`` and ``&t=``/``&list=`` variants dedup
@@ -252,6 +286,8 @@ def normalize_url(url: str) -> str:
     query = "&".join(f"{k}={v}" if v else k for k, v in kept)
 
     path = parsed.path.rstrip("/") or ""
+    if not as_written:
+        host, path = _one_host(host), _one_path(path)
     scheme = (parsed.scheme or "https").lower()
     out = f"{scheme}://{host}{path}"
     if query:
@@ -261,6 +297,11 @@ def normalize_url(url: str) -> str:
 
 def url_hash(url: str) -> str:
     return hashlib.sha256(normalize_url(url).encode()).hexdigest()[:12]
+
+
+def legacy_url_hash(url: str) -> str:
+    """:func:`url_hash` as it was for the link's own spelling, for a hash a file stored before there was one identity."""
+    return hashlib.sha256(normalize_url(url, as_written=True).encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 def _classify(url: str, from_bookmark_file: bool = False) -> str:
@@ -2522,9 +2563,32 @@ def load_url_index(memory_path: Path) -> dict:
     if not idx_file.exists():
         return {}
     try:
-        return json.loads(idx_file.read_text(encoding="utf-8")) or {}
+        idx = json.loads(idx_file.read_text(encoding="utf-8")) or {}
     except Exception:
         return {}
+    _file_by_identity(idx)
+    return idx
+
+
+def _file_by_identity(idx: dict) -> None:
+    """A row filed under an older spelling of its link is also found by the link's identity, as an ``alias_of`` row
+    (kept by the next save of the index). Nothing is moved or removed."""
+    added: dict[str, dict] = {}
+    for key, entry in idx.items():
+        url = entry.get("url") if isinstance(entry, dict) else None
+        if not isinstance(url, str) or (url.isascii() and not _SPELLED.search(url)):
+            continue
+        h = url_hash(url)
+        if h not in idx:
+            added.setdefault(h, {"media_entity_id": entry.get("media_entity_id", ""), "url": url,
+                                 "alias_of": entry.get("alias_of") or key})
+    idx.update(added)
+
+
+def index_entry(idx: dict, h: str) -> dict | None:
+    """The page row ``h`` names, an ``alias_of`` row followed."""
+    entry = idx.get(_primary(idx, h))
+    return entry if isinstance(entry, dict) else None
 
 
 def save_url_index(memory_path: Path, idx: dict) -> None:
