@@ -135,3 +135,13 @@ extension Copy {
         }
     }
 }
+
+extension Copy {
+    /// G92, ruling 51h — the off-Mac backup interest row. No price, and no name of anyone's service.
+    public enum OffMacBackup {
+        public static let title = "Back up off this Mac"
+        public static let detail = "Not built yet. An encrypted copy elsewhere, in case this Mac is lost."
+        public static let tellMe = "Tell me when"
+        public static let tellMeHelp = "Opens a new email for you to send. Nothing is sent by itself."
+    }
+}
