@@ -10,7 +10,7 @@ extension Copy.Streams {
     public static func followingSearch(_ total: Int?) -> String {
         total.map { "Search \(UsageFormat.count($0)) account\($0 == 1 ? "" : "s")" } ?? "Search accounts"
     }
-    public static let followingOff = "Following is off. Turn it on above and your AI app reads who you follow."
+    public static let followingOff = "Following is off. Once it is on, your AI app reads who you follow."
     public static let followingWaiting = "Nothing read yet. Your AI app reads it on its next visit."
     public static let followingFailed = "Couldn't read the kept accounts. Try again in a moment."
     public static let followingLoading = "Reading the accounts you follow"

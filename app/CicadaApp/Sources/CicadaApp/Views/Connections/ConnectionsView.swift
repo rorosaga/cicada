@@ -294,7 +294,7 @@ private struct ConnectionCard: View {
         } else {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 if let cmd = connection.login?.command, connection.login?.mode == "terminal" {
-                    Text("Cicada can't sign you in. Claude Code does. Run this once and this card updates itself:")
+                    Text("Cicada can't sign you in here. Run this once in Terminal and this card updates itself:")
                         .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                     CommandBox(command: cmd)
                 }

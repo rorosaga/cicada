@@ -12,7 +12,7 @@ extension Copy {
         public static let bannerLine = "Made-up memories. Nothing you do here reaches your own."
         public static let restartTour = "Restart tour"
         public static let restartTourHelp = "Walk through the pages again, from the search bar"
-        public static let finishSetup = "Finish setting up →"
+        public static let finishSetup = "Finish setting up"
         public static let finishSetupHelp = "Leave the demo and set up your own memory"
         public static let leaveFailed = "Couldn't leave the demo. Try again, or switch memory from the bar at the top."
         /// While Consolidate reads the run is pinned to its bank, so leaving waits for it (the server's sentence).

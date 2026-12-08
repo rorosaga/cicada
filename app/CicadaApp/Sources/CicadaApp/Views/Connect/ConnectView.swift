@@ -171,7 +171,7 @@ enum AgentSetupCatalog {
                 name: "Claude Desktop",
                 monogram: "C",
                 brand: BrandHue.claudeDesktop,
-                blurb: "The Claude macOS app, covers everyday chat, not just coding.",
+                blurb: "The Claude macOS app, for everyday chat as well as coding.",
                 steps: [
                     .init(
                         label: "Merge this into ~/Library/Application Support/Claude/claude_desktop_config.json",

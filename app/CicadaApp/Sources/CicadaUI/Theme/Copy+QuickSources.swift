@@ -6,7 +6,7 @@ extension Copy {
     public enum QuickSources {
         public static let title = "Where to check"
         public static let intro = "Links Cicada and your agents keep pages up to date from. Add one here, or tell your agent "
-            + "\"add this source\". What they add shows below, with who added it."
+            + "\"add this source\"."
         public static let linkPrompt = "Paste a link"
         public static let pagePrompt = "For a page (optional)"
         public static let clearPage = "Choose another page"

@@ -378,7 +378,7 @@ struct DiffView: View {
             HStack(spacing: CicadaTheme.spacingXS) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(CicadaTheme.diffRemoved)
-                Text("Couldn't load this diff. Tap to retry")
+                Text("Couldn't load this diff. Click to retry")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
             }

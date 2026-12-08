@@ -51,7 +51,7 @@ extension Copy {
         menuBarVisible ? "Starts quietly: no window, just the bookworm in the menu bar."
                        : "Starts quietly: no window, just Cicada in the Dock."
     }
-    public static let loginItemNeedsApproval = "Almost there: allow Cicada in System Settings → General → Login Items."
+    public static let loginItemNeedsApproval = "Allow Cicada in System Settings → General → Login Items."
     /// R-FA7 — the person asked, macOS did not keep it: an ad-hoc-signed build may never be enabled, and the row
     /// must never pretend it was (D3).
     public static let loginItemNotKept = "macOS isn't opening Cicada at login. If you didn't turn it off there, "
@@ -123,7 +123,7 @@ extension Copy {
 
     // MARK: Remembers automatically (G149) — plain words; no prices, no token counts (DR-59)
     public static let autoRecallGroup = "Remembers automatically"
-    public static let autoRecallMixedDetail = "Cicada offers context in supported chats. Each row shows when it applies."
+    public static let autoRecallMixedDetail = "Cicada offers context in supported chats."
     public static let autoRecallStartupOn = "On for new local chats."
     public static let autoRecallStartupOff = "Off for new local chats."
     public static let autoRecallStartupStale = "Startup context needs an update."
