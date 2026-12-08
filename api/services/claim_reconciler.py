@@ -319,9 +319,11 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
 SAID_LATER = "said_later"
 
 
-def _last_word(claim: Claim, episode: str) -> int:
-    """Where ``claim`` was last said in ``episode``: the start of its last evidence span there, ``-1`` when none."""
-    return max((ev.start for ev in claim.evidence or [] if ev.is_span() and ev.episode == episode), default=-1)
+def _last_word(claim: Claim, episode: str, *, kind: str | None = None) -> int:
+    """Where ``claim`` was last said in ``episode``: the start of its last evidence span there, ``-1`` when none.
+    ``kind="user"`` counts the person's own turns only."""
+    return max((ev.start for ev in claim.evidence or []
+                if ev.is_span() and ev.episode == episode and (kind is None or ev.kind == kind)), default=-1)
 
 
 def _span_episodes(claim: Claim) -> set[str]:
@@ -329,23 +331,25 @@ def _span_episodes(claim: Claim) -> set[str]:
 
 
 def said_order(new: Claim, existing: Claim) -> tuple[int, str]:
-    """Which of two values of one day was said last, by where it was said: ``(1, episode)`` when ``new`` was, ``(-1,
-    episode)`` when ``existing`` was, ``(0, "")`` when it is not known.
+    """Which of two values of one day the person said last: ``(1, episode)`` when it is ``new``, ``(-1, episode)`` when
+    it is ``existing``, ``(0, "")`` when the person did not say.
 
-    Known only inside one conversation both are spans of (the latest such conversation): each value's last span there,
-    by offset. A number that changed during a working session ("72 ... no, make it 80") is one person's later word, not
-    two opinions, so the later closes the earlier instead of asking. Two conversations of one day are never ordered
-    here (a long session can outlast one started after it), nor is a value with no span: those still ask."""
+    Known only inside one conversation both are spans of (the latest such conversation). A value wins only when the
+    person's own turn says it after everything said there for the other: a number they changed during a working session
+    ("72 ... no, make it 80") is their later word. A later value in an assistant's, an agent's or another speaker's turn
+    orders nothing (owner 2026-12-08: an agent's words are never the person's). Two conversations of one day are never
+    ordered here (a long session can outlast one started after it), nor is a value with no span: those still ask."""
     from api.services import episode_ids
 
     shared = _span_episodes(new) & _span_episodes(existing)
     if not shared:
         return 0, ""
     episode = max(shared, key=lambda e: (episode_ids.parse_episode_id(e) or ("", -1), e))
-    a, b = _last_word(new, episode), _last_word(existing, episode)
-    if a == b:
-        return 0, ""
-    return (1 if a > b else -1), episode
+    if _last_word(new, episode, kind="user") > _last_word(existing, episode):
+        return 1, episode
+    if _last_word(existing, episode, kind="user") > _last_word(new, episode):
+        return -1, episode
+    return 0, ""
 
 
 def _stamp_said_later(closed: Claim, episode: str, today: str) -> None:
@@ -1065,8 +1069,8 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
             audit.append(_revised_entry(existing, new))
             return new
     action = trust_decision(new, existing)
-    # One day, one conversation (2026-12-07): the value said last in it is the newer one, so the table runs as for a
-    # newer day (`said_order`). Unordered, the pair asks as before; a value the person picked is never ordered away.
+    # One day, one conversation (2026-12-07): the value the person said last in it is the newer one, so the table runs
+    # as for a newer day (`said_order`). Unordered, the pair asks as before; a value the person picked is never ordered away.
     order, said_in = 0, ""
     if (value and action == "CONFLICT_NUDGE" and _date_key(new.valid_from) == _date_key(existing.valid_from)
             and not existing.picked and not new.picked):

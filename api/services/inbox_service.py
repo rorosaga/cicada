@@ -2604,9 +2604,11 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
             if not inbox_actor.is_sleep():
                 # G104 shape 3: the person's own pick, which no revision rule replaces (`Claim.picked`).
                 winner.picked = today
-            # The person's words that picked it, when they came from a conversation (owner, 2026-10-14).
-            winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
-                                                   if e not in winner.evidence)]
+            # The person's words that picked it, when they came from a conversation (owner, 2026-10-14). Under
+            # ``said_later`` the span is where the offered value was said, so a held value that wins takes none of it.
+            if not (winner_was_there and actor is not None and actor.rule == "said_later"):
+                winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
+                                                       if e not in winner.evidence)]
         closed_on_page = False
         for loser in option_claims:
             if winner is not None and loser.id == winner.id:
@@ -2644,6 +2646,8 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
         )
         if inbox_actor.is_sleep() and winner_was_there and not closed_on_page:
             sentence = ""   # no value on the page changed: Sleep adds no line saying so
+        if actor is not None and actor.rule == "said_later":
+            sentence = ""   # the reconciler's close, which writes claims only: nobody confirmed anything
 
     else:
         if option_key == "both":

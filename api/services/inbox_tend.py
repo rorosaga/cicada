@@ -97,6 +97,8 @@ from loguru import logger
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
 
 GROUP = "sleep"
+#: ``claim_reconciler.SAID_LATER``.
+SAID_LATER = "said_later"
 SETTLED_DIR = "settled"
 #: The restored question remembers the person took Sleep's answer back: Sleep never settles it again.
 UNDONE_KEY = "sleep_settle"
@@ -139,6 +141,8 @@ RULES: dict[str, str] = {
     "not_started": "It is not one of your projects",
     "name_once": "They have come up once; their name is asked if they come up again",
     "same_value": "The same value, said two ways",
+    # `claim_reconciler.SAID_LATER`, #1256's sentence, for a question raised before it (`said_later_decision`).
+    "said_later": "A later word in the same conversation gave a different value",
     "moved_on": "It moved: the latest is current, the earlier ones are kept as past",
     "own_bookkeeping": "About Cicada's own counters, which Cicada already knows",
     "already_described": "Sleep already read what it is; nothing was changed",
@@ -830,6 +834,74 @@ def _value_rule(memory_path: Path, item_id: str, fm: dict, predicate: str, page)
     kept = mine or max(options, key=lambda o: (len(value_words.fold(o["label"])), on_page[str(o["key"])] is not None))
     return Decision(item_id, "conflict", "same_value", {"action": "resolve", "option_key": str(kept["key"])},
                     answer=str(kept["label"]), guard=_guard(memory_path, page[0].stem))
+
+
+def said_later_decision(memory_path: Path, item_id: str, fm: dict) -> Decision | None:
+    """The reconciler's ``said_later`` (G98, #1256) for a question raised before it: both values said on one day in the
+    conversation that raised it, and the person's own turn says one of them after everything said there for the other
+    (an offered value said before the held one is written as closed history). Stricter than at arrival, because the
+    question kept no span for the offered value: it is located whole-word, and a pair whose values interleave stays a
+    question. Not part of :func:`policy`, so Sleep never runs it: only a vetted row asks for it."""
+    from api.services import evidence
+    from api.services.claim_reconciler import said_order
+    from api.services.claims import Claim, Evidence, MalformedClaimsBlockError, is_value_predicate, parse_claims
+
+    predicate = str(fm.get("predicate") or "")
+    page = _page(memory_path, str(fm.get("entity_id") or ""))
+    if str(fm.get("kind") or "") != "conflict" or not is_value_predicate(predicate) or page is None:
+        return None
+    try:
+        claims = {c.id: c for c in parse_claims(page[2], strict=True)}
+    except MalformedClaimsBlockError:
+        return None
+    options = [o for o in inbox_questions.normalize_options(fm.get("options")) if str(o.get("key")) not in _GENERIC_KEYS]
+    held = claims.get(str(fm.get("existing_claim_id") or ""))
+    offer = next((o for o in options if str(o.get("claim_id") or "") == str(fm.get("claim_id") or "")), None)
+    if held is None or offer is None or len(options) != 2 or held.valid_to or held.superseded_by or held.picked:
+        return None
+    if str(offer["claim_id"]) in claims or {str(o.get("claim_id") or "") for o in options} != {held.id, str(offer["claim_id"])}:
+        return None
+    label, episode = str(offer.get("label") or "").strip(), str(fm.get("source_episode") or "")
+    day = str(offer.get("observed_at") or "")[:10]
+    doc = evidence.source_document(memory_path, episode)
+    if doc is None or not label or not day or day != str(held.valid_from or "")[:10]:
+        return None
+    ep_fm, text = doc
+    # A span minted before the conversation was rewritten no longer says where anything was said: it orders nothing.
+    spans = [ev for ev in held.evidence or [] if ev.is_span() and ev.episode == episode
+             and evidence.span_status(text, end=ev.end, hash=ev.hash) != evidence.SPAN_STALE]
+    if not spans:
+        return None
+    gaps = evidence.gap_ranges(ep_fm, text)
+
+    def where(value: str) -> list[Evidence]:
+        found = evidence._pattern(value, whole_word=True, flags=re.IGNORECASE).finditer(text) if value else ()
+        return [Evidence(episode=episode, start=m.start(), end=m.end(), hash="",
+                         kind=evidence.kind_for(episode, text, m.start(), override=ep_fm.get("evidence_kind"), gaps=gaps))
+                for m in found]
+
+    hits = where(label)
+    if not hits:
+        return None
+    # Every place the conversation shows each value, so the order is read over all of them.
+    said = Claim(id=str(offer["claim_id"]), text=label, subject=held.subject, predicate=predicate, object=label,
+                 evidence=hits)
+    seen = Claim(id=held.id, text=held.text, subject=held.subject, predicate=predicate, object=held.object,
+                 evidence=[*spans, *where(str(held.object or "").strip())])
+    order = said_order(said, seen)[0]
+    last = max(ev.start for ev in spans)
+    if order > 0 and hits[0].start < max(ev.end for ev in spans if ev.start == last):
+        return None   # the offered value was also said before the held one
+    if order < 0 and hits[-1].end > last:
+        return None
+    if not order:
+        return None
+    kept = offer if order > 0 else next(o for o in options if o is not offer)
+    # The offered value's own span: the person's last words for it when it wins.
+    at = [ev for ev in hits if ev.kind == "user"][-1] if order > 0 else hits[-1]
+    return Decision(item_id, "conflict", SAID_LATER, {"action": "resolve", "option_key": str(kept["key"])},
+                    answer=str(kept.get("label") or ""), guard=_guard(memory_path, page[0].stem),
+                    spans=[{"episode": episode, "start": at.start, "end": at.end, "kind": at.kind}])
 
 
 #: Predicates whose value moves: a part belongs to a new whole when the project moves (question audit A10, owner
@@ -2350,6 +2422,10 @@ def decision_why_of(d: Decision, *, engine: str | None = None) -> dict | None:
     (``d.why``), else its ``reason``. An engine-free rule's fixed sentence is already the record's ``reason``."""
     from api.services import decision_why
 
+    if d.rule == SAID_LATER:
+        # The same ``closed_why`` Stage 3 leaves when it closes a value this way, the conversation as ``ref``.
+        return decision_why.make(RULES[SAID_LATER], by=decision_why.RULE, at=date.today().isoformat(), rule=SAID_LATER,
+                                 what="close", ref=d.spans[0]["episode"])
     if not d.model:
         return None
     return decision_why.make(d.why or d.reason, by=d.model, at=_now(), rule=d.rule, engine=engine)
@@ -2392,7 +2468,7 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
         from api.services import name_revisit
 
         return name_revisit.still_holds(memory_path, d)
-    if d.rule not in ENGINE_FREE:
+    if d.rule not in ENGINE_FREE and d.rule != SAID_LATER:
         return True
     path = _inbox(Path(memory_path)) / f"{d.item_id}.md"
     try:
@@ -2403,7 +2479,8 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
         from api.services import revision_cascade
 
         return bool(d.basis) and revision_cascade.question_withdrawal(Path(memory_path), dict(fm), d.basis) is not None
-    again, _why = policy(Path(memory_path), path, fm)
+    again = (said_later_decision(Path(memory_path), d.item_id, dict(fm)) if d.rule == SAID_LATER
+             else policy(Path(memory_path), path, fm)[0])
     return again is not None and (again.rule, again.request) == (d.rule, d.request)
 
 
@@ -2472,6 +2549,12 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     token = inbox_actor.set_actor(actor)
     found_quote = ([{"episode": d.found["episode"], "quote": d.found["evidence"][0]["quote"]}]
                    if d.found and d.found.get("evidence") else None)
+    if d.rule == SAID_LATER:
+        # Where the later value was said: the kept claim's evidence span, and the day the earlier one closes.
+        said = d.spans[0]
+        text = evidence.source_document(memory_path, said["episode"])[1]
+        found_quote = [{"episode": said["episode"], "quote": text[said["start"]:said["end"]],
+                        "window": [said["start"], said["end"]]}]
     quote_token = inbox_service._ANSWER_QUOTE.set([d.quote] if d.quote else found_quote)
     try:
         # One picture of the tree, taken before the first file is touched and inside the same admitted write; every writer
@@ -3322,6 +3405,7 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "not_started": (frozenset({"followup"}), frozenset({None})),
     "name_once": (frozenset({"clarification"}), frozenset({None})),
     "same_value": (frozenset({"conflict"}), frozenset({"resolve"})),
+    "said_later": (frozenset({"conflict"}), frozenset({"resolve"})),
     "moved_on": (frozenset({"conflict"}), frozenset({"resolve"})),
     "own_bookkeeping": (frozenset({"conflict"}), frozenset({None})),
     "prose_compare": (frozenset({"conflict"}), frozenset({None})),
@@ -3557,7 +3641,9 @@ def vetted_decision(memory_path: Path, row: dict) -> tuple[Decision, str | None]
     fresh, why = policy(memory_path, path, fm, today=today)
     entity_id = str(fm.get("entity_id") or "")
 
-    if rule in ENGINE_FREE:
+    if rule == SAID_LATER:
+        fresh = said_later_decision(memory_path, item_id, fm)
+    if rule in ENGINE_FREE or rule == SAID_LATER:
         if fresh is None or fresh.rule != rule or fresh.request != request:
             raise Unvetted("changed")
         _vetted_guard(memory_path, plan.get("guard") or {}, fresh.guard)
