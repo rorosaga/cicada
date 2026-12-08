@@ -911,7 +911,9 @@ survives (2026-10-21):** both pages' `kept_on` days are unioned (oldest first, t
 picture choice travels when the winner has none of its own (G146) — an upload's file moves to
 `assets/pictures/<winner>.<ext>`, "use initials" is copied, an upload mark whose file is gone does not travel, and a
 loser's upload that the winner's own choice outranks is removed (git keeps it), so no file nothing names is left behind;
-one plan (`entity_picture._merge_plan`) feeds the footprint and the writer. The inbox's
+one plan (`entity_picture._merge_plan`) feeds the footprint and the writer. The file is copied beside the winner's
+page write and the loser's removed beside its page's deletion (G146), so a merge that raises part-way, at a door with no
+rollback, leaves no page naming a picture that is not at its id. The inbox's
 rename-to-the-cleaner-slug branch repoints the same references (`rename_references`), which also moves the page's
 uploaded picture to its new id (`entity_picture.carry_on_rename`; the placeholder repair's `_rename_footprint` names
 it), and every inbox note lands above the fence. `episodes/` is never rewritten. **The dedup sweep commits its own merges (G183(e)):** `POST
@@ -3422,7 +3424,9 @@ keeps one write whole but not two (both reported `written`, one survived). `page
 cross-process, re-entrant `flock` as `episode_lock` (`episode_ids.dir_lock`), on the bank directory itself — is held
 by `agentic_write.write_claim`/`retract_claim`, `progress`'s event writers, `fact_sources`' source writers and
 `paper_metadata`'s page updates, the dedup sweep's merges (each across its commit), the app's decay-class and
-repo-link rewrites, the inbox's normalization answer (its covered pages, `_predicates.yaml` — written atomically — and
+repo-link rewrites, the person's source routes (add, change, remove, cadence, ask: one section from the read through the
+commit, so a removal by index forgets the entry it removed), the Contacts sync's page write (re-reading what the person
+removed), the inbox's normalization answer (its covered pages, `_predicates.yaml` — written atomically — and
 the item, re-read under the lock, through its own `user` commit, inside the answer's write admission and with git's
 write lock held throughout; G98/G115), and by the MCP's page-writing tools (`write_claim`, `retract_claim`, `note_progress`,
 `add_source`, `change_source`, `record_check`, `record_read`, `edit_page` (G198; its inbox answers are posted after the

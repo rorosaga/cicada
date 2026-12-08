@@ -1179,16 +1179,28 @@ def _sources_payload(memory_path: Path, entity_id: str) -> EntitySourceList:
     return EntitySourceList(entity_id=entity_id, sources=rows)
 
 
-async def _commit_sources(memory_path: Path, entity_id: str, verb: str, extra: tuple[str, ...] = ()) -> None:
-    paths = [f"entities/{entity_id}.md", *extra]
-    message = git_service.build_commit_message(
-        f"{verb} fact source {date.today().isoformat()}",
-        [f"{p}: updated (trigger: user/companion_app)" for p in paths],
-        authors=["user"],
-    )
-    # Scoped, never ``git add -A``: adding one fact source must not sweep an
-    # unrelated dirty file in memory/ into an "Add fact source" commit.
-    await git_service.commit_paths(memory_path, message, paths)
+async def _write_sources(memory_path: Path, entity_id: str, write) -> None:
+    """The person's change to a page's sources and its commit as ONE page-lock section, in a worker thread (G183), so
+    what ``write`` reads is what it changes and no other page writer commits the change under its own name in between.
+    ``write()`` returns ``(verb, other bank-relative paths it wrote)``. An edit already on a path is committed apart
+    first, unauthored."""
+    def run() -> None:
+        with page_lock.page_lock(memory_path):   # under the caller's admission: no Sleep window opens here
+            before = git_service.snapshot_dirty_sync(memory_path)
+            verb, extra = write()
+            if not (memory_path / ".git").exists():
+                return
+            paths = [f"entities/{entity_id}.md", *extra]
+            message = git_service.build_commit_message(
+                f"{verb} fact source {date.today().isoformat()}",
+                [f"{p}: updated (trigger: user/companion_app)" for p in paths],
+                authors=["user"],
+            )
+            # Scoped, never ``git add -A``: adding one fact source must not sweep an
+            # unrelated dirty file in memory/ into an "Add fact source" commit.
+            git_service.commit_touched_sync(memory_path, message, paths, before=before)
+
+    await asyncio.to_thread(run)
 
 
 @router.get("/entities/{entity_id}/sources", response_model=EntitySourceList)
@@ -1402,22 +1414,25 @@ async def add_entity_source(
     if not (request.ref or "").strip():
         raise HTTPException(400, "ref is required")
 
-    try:
-        fact_sources.add_source(
-            settings.memory_path,
-            entity_id,
-            request.ref,
-            kind=request.kind,
-            predicate=request.predicate,
-            added_by="user",
-            access=request.access,
-            accepted=request.accepted,
-            only_me=request.only_me,
-            entity=request.entity,
-        )
-    except fact_sources.InvalidSource as exc:
-        raise HTTPException(400, str(exc)) from exc
-    await _commit_sources(settings.memory_path, entity_id, "Add")
+    def add():
+        try:
+            fact_sources.add_source(
+                settings.memory_path,
+                entity_id,
+                request.ref,
+                kind=request.kind,
+                predicate=request.predicate,
+                added_by="user",
+                access=request.access,
+                accepted=request.accepted,
+                only_me=request.only_me,
+                entity=request.entity,
+            )
+        except fact_sources.InvalidSource as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return "Add", ()
+
+    await _write_sources(settings.memory_path, entity_id, add)
     return _sources_payload(settings.memory_path, entity_id)
 
 
@@ -1439,28 +1454,29 @@ async def change_entity_source(
         raise HTTPException(404, f"Entity {entity_id} not found")
     if not (request.ref or "").strip():
         raise HTTPException(400, "ref is required")
-    removing = next((s for s in fact_sources.list_sources(settings.memory_path, entity_id)
-                     if str(s.get("ref", "")).strip() == request.ref.strip()
-                     and fact_sources.same_predicate(s.get("predicate"), request.predicate)), None)
-    result = fact_sources.change_source(
-        settings.memory_path, entity_id, request.ref, request.predicate,
-        actor=fact_sources.USER, action=request.action, reason=request.reason,
-        new_ref=request.new_ref, new_predicate=request.new_predicate, access=request.access,
-        entity=request.entity if "entity" in request.model_fields_set else fact_sources._UNSET,
-        accepted=request.accepted, only_me=request.only_me,
-    )
-    if result.action == "not_found":
-        raise HTTPException(404, result.message)
-    if result.action in ("refused", "not_yours"):
-        raise HTTPException(400, result.message)
-    extra: tuple[str, ...] = ()
-    if result.action == "removed":
+    def change():
+        removing = next((s for s in fact_sources.list_sources(settings.memory_path, entity_id)
+                         if str(s.get("ref", "")).strip() == request.ref.strip()
+                         and fact_sources.same_predicate(s.get("predicate"), request.predicate)), None)
+        result = fact_sources.change_source(
+            settings.memory_path, entity_id, request.ref, request.predicate,
+            actor=fact_sources.USER, action=request.action, reason=request.reason,
+            new_ref=request.new_ref, new_predicate=request.new_predicate, access=request.access,
+            entity=request.entity if "entity" in request.model_fields_set else fact_sources._UNSET,
+            accepted=request.accepted, only_me=request.only_me,
+        )
+        if result.action == "not_found":
+            raise HTTPException(404, result.message)
+        if result.action in ("refused", "not_yours"):
+            raise HTTPException(400, result.message)
+        if result.action != "removed":
+            return "Change", ()
         from api.services import contacts_local
 
         refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
-        extra = (refused,) if refused else ()
-    await _commit_sources(
-        settings.memory_path, entity_id, "Remove" if result.action == "removed" else "Change", extra)
+        return "Remove", (refused,) if refused else ()
+
+    await _write_sources(settings.memory_path, entity_id, change)
     return _sources_payload(settings.memory_path, entity_id)
 
 
@@ -1492,21 +1508,24 @@ async def refresh_entity_source(
     if entry is None:
         raise HTTPException(404, "No source with that link and fact on this page")
     if request.every_days is not None or request.clear:
-        def cadence() -> None:
+        def cadence():
             source_refresh.set_every(memory_path, entity_id, ref, request.predicate,
                                      None if request.clear else request.every_days)
+            return "Change", ()
 
         async def body():
-            await asyncio.to_thread(cadence)
-            await _commit_sources(memory_path, entity_id, "Change")
+            await _write_sources(memory_path, entity_id, cadence)
         await write_admission.run_admitted(memory_path, body, refuse=lambda: SleepWriting(SOURCE_BUSY))
         return _sources_payload(memory_path, entity_id)
     if not source_refresh.tracked(entry):
         raise HTTPException(400, "Only a source you added or took, or one Cicada's own read confirmed, is re-checked")
     if source_refresh.checker(entry) == source_refresh.AGENT:
+        def mark():
+            source_refresh.mark_asked(memory_path, entity_id, ref, request.predicate)
+            return "Ask to re-check", ()
+
         async def ask():
-            await asyncio.to_thread(source_refresh.mark_asked, memory_path, entity_id, ref, request.predicate)
-            await _commit_sources(memory_path, entity_id, "Ask to re-check")
+            await _write_sources(memory_path, entity_id, mark)
         await write_admission.run_admitted(memory_path, ask, refuse=lambda: SleepWriting(SOURCE_BUSY))
         return _sources_payload(memory_path, entity_id)
     item = await asyncio.to_thread(source_refresh.asked_item, memory_path, entity_id, ref, request.predicate)
@@ -1547,21 +1566,27 @@ async def delete_entity_source(
     entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
     if not entity_path.exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
-    # The same list `delete_source` indexes (every dict entry, file order) — `list_sources` also drops ref-less ones.
-    raw = markdown_parser.parse(entity_path).frontmatter.get("sources") or []
-    current = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
-    removing = current[index] if 0 <= index < len(current) else None
-    # G61 S3-a: the person's removal is remembered like an agent's (`sources_removed`, by `user`) — an older client's
-    # index delete included — so no machine writer puts the key back. A Contacts card keeps its own memory (below).
-    remembered = None if str((removing or {}).get("ref") or "").startswith("addressbook://") else fact_sources.USER
-    if not fact_sources.delete_source(settings.memory_path, entity_id, index, remembered_by=remembered):
-        raise HTTPException(404, f"No source at index {index} on {entity_id}")
-    # Round-4 final review, finding 1: a Contacts entry the person removes stays removed — the next Contacts sync
-    # would otherwise put it back under the person's own name. Committed with the removal, one `user` commit.
-    from api.services import contacts_local
 
-    refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
-    await _commit_sources(settings.memory_path, entity_id, "Remove", (refused,) if refused else ())
+    def remove():
+        # The same list `delete_source` indexes (every dict entry, file order) — `list_sources` also drops ref-less
+        # ones. Read under the same lock as the delete, so the entry remembered below is the one removed.
+        raw = markdown_parser.parse(entity_path).frontmatter.get("sources") or []
+        current = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
+        removing = current[index] if 0 <= index < len(current) else None
+        # G61 S3-a: the person's removal is remembered like an agent's (`sources_removed`, by `user`) — an older
+        # client's index delete included — so no machine writer puts the key back. A Contacts card keeps its own
+        # memory (below).
+        remembered = None if str((removing or {}).get("ref") or "").startswith("addressbook://") else fact_sources.USER
+        if not fact_sources.delete_source(settings.memory_path, entity_id, index, remembered_by=remembered):
+            raise HTTPException(404, f"No source at index {index} on {entity_id}")
+        # Round-4 final review, finding 1: a Contacts entry the person removes stays removed — the next Contacts sync
+        # would otherwise put it back under the person's own name. Committed with the removal, one `user` commit.
+        from api.services import contacts_local
+
+        refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
+        return "Remove", (refused,) if refused else ()
+
+    await _write_sources(settings.memory_path, entity_id, remove)
     return _sources_payload(settings.memory_path, entity_id)
 
 
