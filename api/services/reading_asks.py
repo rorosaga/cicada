@@ -17,7 +17,7 @@ refreshes), and the link's wire joins the row at read time.
   the mtime the sync component polls about once a second, and two processes
   could then chase each other's refreshes.
 * **Two processes write it** (the backend and each stdio MCP server), so every
-  write is read-modify-write under an ``fcntl.flock`` on a sidecar lock file and
+  write is read-modify-write under an ``oslock.flock`` on a sidecar lock file and
   lands by temp file plus ``os.replace``. A reader never sees half a file.
 * An ask on a URL that already has a row resets it to ``waiting``: that is
   "Ask again".
@@ -34,7 +34,6 @@ person's words.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -43,6 +42,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from api.services import oslock
 from api.services import episode_ids, episode_scrub
 from api.services.auth import cicada_home
 
@@ -210,11 +210,11 @@ def _locked(memory_path: Path):
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = target.with_name(target.name + ".lock")
     with open(lock_path, "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _bounded(rows: list[dict]) -> list[dict]:

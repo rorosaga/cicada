@@ -29,7 +29,6 @@ demo bank is never asked about.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -41,6 +40,7 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import media_ingestor, reading_asks, reading_hosts, reading_settings, video_queue, video_state
 from api.services.auth import cicada_home
 
@@ -130,11 +130,11 @@ def _locked(memory_path: Path):
     target = _path(memory_path)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(target.with_name(target.name + ".lock"), "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _save(target: Path, state: dict) -> None:

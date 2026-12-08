@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import hook_client as remote_client  # stdlib sibling
+from hook_lock import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 
 HARNESS = "claude-code"
 ROUTE = "/capture/agent-memory"
@@ -301,7 +302,6 @@ def main(argv=None, environ=None) -> int:
         return 0
     if str(environ.get("CICADA_CAPTURE", "")).strip().lower() == "off":
         return 0
-    import fcntl
 
     home = _home(environ)
     if home is None:
@@ -314,7 +314,7 @@ def main(argv=None, environ=None) -> int:
         return 0
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
         except OSError:
             return 0   # another sweep is running; it reads the same notes
         _log(environ, sweep(environ))

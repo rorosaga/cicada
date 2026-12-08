@@ -38,16 +38,28 @@ import pytest
 # `HOME` and `CICADA_HOME` under one session tmp dir; the per-test default still gives each test its own on top.
 # `test_suite_home_isolation.py` holds it.
 import atexit as _atexit
-import pwd as _pwd
 import shutil as _shutil
 import tempfile as _tempfile
 
+
+def _account_home() -> str:
+    """The account's own home, whatever ``HOME`` says: the user database on POSIX, the profile on Windows."""
+    if sys.platform == "win32":
+        return os.environ.get("USERPROFILE") or ""
+    import pwd
+
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
 _SUITE_ROOT = Path(_tempfile.mkdtemp(prefix="cicada-suite-")).resolve()
 os.environ["CICADA_SUITE_CALLER_HOMES"] = os.pathsep.join(
-    dict.fromkeys(p for p in (os.environ.get("HOME"), _pwd.getpwuid(os.getuid()).pw_dir) if p))
+    dict.fromkeys(p for p in (os.environ.get("HOME"), _account_home()) if p))
 (_SUITE_ROOT / "home").mkdir()
 os.environ["CICADA_SUITE_ROOT"] = str(_SUITE_ROOT)
 os.environ["HOME"] = str(_SUITE_ROOT / "home")
+if sys.platform == "win32":   # Windows resolves `~` from USERPROFILE, and Cicada's folder locks live in LOCALAPPDATA
+    os.environ["USERPROFILE"] = os.environ["HOME"]
+    os.environ["LOCALAPPDATA"] = str(_SUITE_ROOT / "home" / "AppData" / "Local")
 os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"
@@ -875,6 +887,8 @@ def pytest_configure(config):
         "markers", "slow: takes 5 s or more (several backends, a demo bank); CI's shards, `make test-slow` and `make test`")
     config.addinivalue_line(
         "markers", "shipped_engine_default: a bare Settings() keeps the shipped llm_mode (auto) instead of the suite's key")
+    config.addinivalue_line(
+        "markers", "windows_pending: in a file `windows-pending.txt` names; not yet held to pass on Windows (G187)")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -892,6 +906,14 @@ def pytest_collection_modifyitems(config, items):
                 # The daily tier never waits on a wall-clock budget (suite cut 3): a rail's guard asserts behaviour.
                 raise pytest.UsageError(f"crucial.txt names a `bench` test: {item.nodeid}")
             item.add_marker(pytest.mark.crucial)
+    # G187: the Windows job runs `-m "crucial and not windows_pending"` and must pass; the pending files run apart,
+    # and `_windows_pending.py` fails the job when one of them has stopped failing, so the list only shrinks.
+    from api.tests import _windows_pending
+
+    pending = _windows_pending.files()
+    for item in items:
+        if item.path.name in pending:
+            item.add_marker(pytest.mark.windows_pending)
 
 
 @pytest.fixture

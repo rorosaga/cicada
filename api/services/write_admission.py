@@ -36,7 +36,6 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
-import fcntl
 import functools
 import logging
 import os
@@ -45,6 +44,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Awaitable, Callable, Iterator, TypeVar
+
+from api.services import oslock
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -105,7 +106,7 @@ def _open_locks(key: str) -> list[int]:
         fds.append(os.open(sleep_local.bank_dir(Path(key)) / SIDECAR, os.O_RDONLY | os.O_CREAT, 0o600))
         git = os.path.join(key, ".git")
         if os.path.lexists(git):
-            fds.append(os.open(git, os.O_RDONLY))
+            fds.append(oslock.open_lock(git))   # a folder, or a worktree's file
         return fds
     except OSError as exc:
         _close_all(fds)
@@ -148,7 +149,7 @@ def _acquire(key: str) -> list[int]:
         fds = _open_locks(key)
         try:
             for fd in fds:   # always in the same order: the sidecar, then .git
-                fcntl.flock(fd, fcntl.LOCK_SH)
+                oslock.flock(fd, oslock.LOCK_SH)
         except BaseException:
             _close_all(fds)
             raise
@@ -436,12 +437,12 @@ def wait_for_writers(memory_path, *, log_after: float | None = None, give_up_aft
             taken = 0
             try:
                 for fd in fds:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
                     taken += 1
                 return True   # no holder anywhere; let go at once (closing below)
             except BlockingIOError:
                 for fd in fds[:taken]:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                    oslock.flock(fd, oslock.LOCK_UN)
                 if not waited(1):
                     return False
                 time.sleep(_POLL_S)

@@ -365,3 +365,6 @@ test_group_sort.py::test_engine_other_and_unsure_without_a_local_vote_land_in_ot
 test_group_sort.py::test_a_save_nobody_read_waits_unplaced_never_guessed_into_other
 test_group_sort.py::test_undo_takes_a_nights_sorting_back_but_never_his_moves
 test_group_sort.py::test_a_question_never_waits_beside_a_suggestion
+
+## Windows (G187): every lock goes through `oslock` and means the same on each system; nothing else imports fcntl; the pending list only shrinks
+test_oslock.py

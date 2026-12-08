@@ -37,7 +37,6 @@ or a turn.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -52,6 +51,7 @@ from typing import Callable
 import yaml
 from loguru import logger
 
+from api.services import oslock
 from api.services import continuity_sessions, episode_ids, evidence, markdown_parser, workspace_identity
 from api.services import sensitive_flags
 
@@ -248,7 +248,7 @@ def _persist(memory_path: Path, entries: dict[str, list], bank_paths) -> None:
         return
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
         except OSError:
             # Contention (another refresh is writing) or a filesystem without locks
             # (review finding 6): either way this snapshot stays in memory.

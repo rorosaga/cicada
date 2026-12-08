@@ -39,7 +39,6 @@ stdio server write it). Ids, enums, counts and times only; never a title or a UR
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -52,6 +51,7 @@ from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlparse
 
+from api.services import oslock
 from api.services import folder_pass, reading_settings
 from api.services.auth import cicada_home
 
@@ -325,13 +325,13 @@ def _locked() -> Iterator[dict]:
     lock = path().with_suffix(".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a+") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        oslock.flock(handle.fileno(), oslock.LOCK_EX)
         try:
             data = _load()
             yield data
             _save(data)
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            oslock.flock(handle.fileno(), oslock.LOCK_UN)
 
 
 def _bank_key(memory_path: Path) -> str:

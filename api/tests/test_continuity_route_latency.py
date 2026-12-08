@@ -17,7 +17,6 @@ warm after the first read. End-to-end hook latency (the stdlib hook posting
 through the same app) is reported separately."""
 from __future__ import annotations
 
-import fcntl
 import io
 import json
 import os
@@ -32,6 +31,7 @@ from fastapi.testclient import TestClient
 
 from _continuity_fixtures import CWD, sid, write_other_episode, write_session
 from _reading_fixtures import enable
+from api.services import oslock
 from api import config, main
 from api.services import continuity, continuity_sessions, hook_recall
 
@@ -119,7 +119,7 @@ def test_near_the_deadline_with_a_held_lock_the_answer_is_on_time(client, big, m
     home = continuity_sessions.continuity_home((big["memory"],))
     lock = home / f"{continuity_sessions.bank_file_id(big['memory'])}.lock"
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         data = _start(client, 900)
     finally:

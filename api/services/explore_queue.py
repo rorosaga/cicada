@@ -7,7 +7,7 @@ It copies :mod:`video_queue` on purpose — the same file discipline, a differen
   (``reading_hosts.site_of``, a bare host-like name) and the depth asked. No URL, no title: they are joined at read
   from the bank's ``sources/url_index.json``.
 * **Two processes write it** (the backend and every stdio MCP server): each write is a read-modify-write under an
-  ``fcntl.flock`` on a sidecar lock, landed by temp file plus ``os.replace``.
+  ``oslock.flock`` on a sidecar lock, landed by temp file plus ``os.replace``.
 * **Expiry and lease lapse are applied in memory on every read** and persisted only inside a write, so the sync
   component's mtime moves only when something was written (``stamp`` counts what came due with nothing written).
 * **One live lease per site, across every agent and session.** Parallelism is only ever across sites. A site is
@@ -26,7 +26,6 @@ starts only on the person's click or a trusted local agent they asked in chat (D
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -38,6 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from api.services import oslock
 from api.services import episode_scrub, video_queue
 from api.services.auth import cicada_home
 
@@ -266,11 +266,11 @@ def _locked(memory_path: Path):
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = target.with_name(target.name + ".lock")
     with open(lock_path, "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _write(target: Path, data: dict) -> None:

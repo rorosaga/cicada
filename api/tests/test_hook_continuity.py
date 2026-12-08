@@ -7,7 +7,6 @@ its answer times out); the whole `additionalContext` is measured as the final
 string; the ledger carries enums only. Synthetic banks only."""
 from __future__ import annotations
 
-import fcntl
 import os
 import time
 
@@ -15,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _continuity_fixtures import CWD, sid, write_session
+from api.services import oslock
 from api import config, main
 from api.services import (
     bank_registry, continuity, continuity_sessions, handshake, hook_recall, recall_text, telemetry,
@@ -118,7 +118,7 @@ def test_a_held_registry_lock_never_costs_the_answer(client, bank, monkeypatch):
                               events={"started_at": "2026-10-01T00:00:00+00:00"}, deadline=None)
     home = continuity_sessions.continuity_home((bank,))
     fd = os.open(home / f"{continuity_sessions.bank_file_id(bank)}.lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         data = _start(client)
         # Server-side latency: TestClient's per-request loop also waits for the
@@ -183,7 +183,7 @@ def test_near_the_deadline_with_a_held_lock_there_is_no_partial_note(client, ban
                               events={"started_at": "2026-10-01T00:00:00+00:00"}, deadline=None)
     home = continuity_sessions.continuity_home((bank,))
     fd = os.open(home / f"{continuity_sessions.bank_file_id(bank)}.lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         data = _start(client, session=sid(90))
     finally:

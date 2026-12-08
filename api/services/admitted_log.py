@@ -19,7 +19,6 @@ person's own words, like the outbox's — never logged, never sent anywhere but 
 from __future__ import annotations
 
 import base64
-import fcntl
 import json
 import os
 import subprocess
@@ -27,6 +26,8 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from api.services import oslock
 
 FILE = "admitted.jsonl"
 KEEP_S = 8 * 24 * 3600
@@ -53,7 +54,7 @@ def _append(memory_path, entry: dict) -> None:
     line = (json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslock.flock(fd, oslock.LOCK_EX)
         os.write(fd, line)
     finally:
         os.close(fd)

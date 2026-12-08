@@ -39,6 +39,43 @@ jobs:
       - name: The crucial tier
         run: make test-crucial-backend
 
+  # The same tier on Windows (G187). `api/tests/windows-pending.txt` names the crucial files not yet held to pass
+  # there: the first step runs the tier without them and must pass; the second runs them apart and fails when one has
+  # no failing test left, so its line leaves the list and the list only shrinks.
+  crucial-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
+        with:
+          python-version: "3.12.11"
+
+      - name: The backend's venv, from the lock
+        run: cd api && uv sync --frozen
+
+      - name: The crucial tier, without the files still pending on Windows
+        run: |
+          PY=api/.venv/Scripts/python
+          if ! "$PY" -m pytest -m "crucial and not windows_pending" -q -p no:cacheprovider -n 4 --timeout=180 --tb=short --junitxml=crucial.xml $("$PY" api/tests/_crucial.py --files); then
+            echo "::group::Files with a failure on Windows"
+            "$PY" api/tests/_windows_pending.py --failing crucial.xml
+            echo "::endgroup::"
+            exit 1
+          fi
+
+      - name: The pending files, each still failing (a file that passes must leave the list)
+        run: |
+          PY=api/.venv/Scripts/python
+          "$PY" -m pytest -m "crucial and windows_pending" -q -p no:cacheprovider -n 4 --timeout=180 --tb=no --junitxml=pending.xml $("$PY" api/tests/_crucial.py --files) || true
+          "$PY" api/tests/_windows_pending.py pending.xml
+
   # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
   # tailnet. Built without cgo, as the release builds it.
   tailnet-node:

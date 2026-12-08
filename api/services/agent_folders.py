@@ -23,13 +23,13 @@ another disk, behind a link, not a folder, or too large to walk. Each refusal is
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import tempfile
 from datetime import date
 from pathlib import Path
 
+from api.services import oslock
 from api.services import harness_files as hf
 from api.services.auth import cicada_home
 
@@ -94,7 +94,7 @@ def _edit():
     lock = path().with_name(LOCK_FILENAME)
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        oslock.flock(handle, oslock.LOCK_EX)
         try:
             doc = _read_doc()
             folders = doc.get("folders")
@@ -103,7 +103,7 @@ def _edit():
             yield folders
             _write(doc)
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            oslock.flock(handle, oslock.LOCK_UN)
 
 
 def _names(home: Path, key: str, folder_id: str) -> bool:

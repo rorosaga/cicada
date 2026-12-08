@@ -34,7 +34,6 @@ The rails, each a G150 ruling:
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import unicodedata
@@ -47,6 +46,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, markdown_parser
 
 BACKLOG_DIR = "backlog"
@@ -618,10 +618,10 @@ def _locked(path: Path):
     — two processes appending notes to one item never lose one."""
     fd = os.open(path, os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslock.flock(fd, oslock.LOCK_EX)
         yield fd
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oslock.flock(fd, oslock.LOCK_UN)
         os.close(fd)
 
 

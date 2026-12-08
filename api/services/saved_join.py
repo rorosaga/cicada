@@ -29,7 +29,6 @@ to an existing bank the owner approves after a dry run. No model, no fetch. Noth
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -39,6 +38,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, evidence, history_index
 
 #: Spans kept per save: the newest conversations that hold its link (a note's revisions are one conversation).
@@ -302,11 +302,11 @@ def _cursor_lock():
     home.mkdir(parents=True, exist_ok=True)
     lock = home / (_CURSOR_FILE + ".lock")
     with open(lock, "a+") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        oslock.flock(fh, oslock.LOCK_EX)
         try:
             yield home / _CURSOR_FILE
         finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+            oslock.flock(fh, oslock.LOCK_UN)
 
 
 def since_for(memory_path: Path, now: str) -> str:

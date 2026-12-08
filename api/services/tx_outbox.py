@@ -30,7 +30,6 @@ Bounded by :data:`MAX_ENTRIES` and :data:`MAX_TOTAL_BYTES`: a write that does no
 from __future__ import annotations
 
 import base64
-import fcntl
 import json
 import os
 import threading
@@ -38,6 +37,8 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+
+from api.services import oslock
 
 EXPIRE_S = 7 * 24 * 3600
 HOLD_RETRY_S = 600.0
@@ -73,7 +74,7 @@ def _locked(home: Path | None = None):
     with _LOCK:
         fd = os.open(folder(home) / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            oslock.flock(fd, oslock.LOCK_EX)
             yield
         finally:
             os.close(fd)

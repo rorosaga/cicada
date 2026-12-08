@@ -30,7 +30,6 @@ One file lock (``$CICADA_HOME/skills/.lock``) serialises writers across processe
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -43,6 +42,7 @@ from pathlib import Path
 
 import yaml
 
+from api.services import oslock
 from api.services import skill_folders, skill_tools
 from api.services.auth import cicada_home
 
@@ -74,11 +74,11 @@ def state_dir() -> Path:
 def _locked():
     lock = state_dir() / ".lock"
     with open(lock, "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        oslock.flock(handle, oslock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            oslock.flock(handle, oslock.LOCK_UN)
 
 
 def _check_name(name: str) -> str:

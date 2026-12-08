@@ -29,7 +29,6 @@ read-modify-write of an existing episode, Sleep's retirement included.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import re
@@ -39,6 +38,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
+from api.services import oslock
 from api.services import markdown_parser
 
 # Anchored so the stem `ep_2026-09-01_001` matches and `ep_2026-09-01_x`,
@@ -204,9 +204,9 @@ def dir_lock(directory: Path) -> Iterator[None]:
     with rlock:
         depth, fd = _HELD.get(key, (0, -1))
         if depth == 0:
-            fd = os.open(key, os.O_RDONLY)
+            fd = oslock.open_dir(key)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                oslock.flock(fd, oslock.LOCK_EX)
             except BaseException:
                 os.close(fd)
                 raise
@@ -218,7 +218,7 @@ def dir_lock(directory: Path) -> Iterator[None]:
             if depth == 1:
                 del _HELD[key]
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                    oslock.flock(fd, oslock.LOCK_UN)
                 finally:
                     os.close(fd)
             else:

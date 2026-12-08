@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -20,6 +21,10 @@ _ENV_WORD = re.compile(r" [A-Za-z_][A-Za-z0-9_]*=")
 
 def _processes():
     """``(pid, command line, environment entries)`` of every process whose environment can be read."""
+    if sys.platform == "win32":
+        # G187: Windows shows no other process's environment, and the hooks' detached children are not built there
+        # yet (slice W3 gives them a way to be found). Nothing is listed, so nothing is matched or ended.
+        return
     proc = Path("/proc")
     if proc.is_dir():
         for entry in proc.iterdir():

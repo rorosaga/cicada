@@ -46,7 +46,6 @@ and the person's cadence under ``recheck_days``. Every write is a page's frontma
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -61,6 +60,7 @@ from typing import Awaitable, Callable
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, episode_ids, episode_scrub, fact_sources, git_service, markdown_parser, \
     page_lock, reading_hosts
 from api.services import write_trace
@@ -369,11 +369,11 @@ def _locked(memory_path: Path):
     target = queue_path(memory_path)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(target.with_name(target.name + ".lock"), "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _read(target: Path) -> dict:

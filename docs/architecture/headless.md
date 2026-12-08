@@ -895,6 +895,39 @@ Away from home, nothing reaches the Mac until slice 2 (router port mapping, IPv6
 person's own tailnet; until then, away-from-home captures land at the next time the phone is home with the Mac awake.
 No push wakes the phone (that needs a server holding Cicada's push key): it learns of new inbox questions when opened.
 
+## Windows (G187, in progress)
+
+Native Windows, not WSL. The backend, the CLI, the MCP server and the hooks are being made to run there in slices;
+the Mac app does not run there and a web UI served by the backend replaces it (decided 2026-12-08, not built). Windows
+is tested on a GitHub `windows-latest` runner only.
+
+**Built: one file lock for every system (`api/services/oslock.py`).** Every cross-process lock in Cicada is an
+`flock`, and Windows has no `fcntl` module, so nothing that imported it could load. `oslock` is the only module that
+imports it (`test_oslock.py` lints the rest):
+
+| | macOS and Linux | Windows |
+|---|---|---|
+| `oslock.flock` | `fcntl.flock` itself | `LockFileEx` on one byte far past the end of the file. Windows locks are mandatory over the bytes they cover; a byte nobody reads keeps the lock advisory, so a waiter can still read the holder's pid |
+| A second lock call on the same open file | converts the lock | released, then taken: the same result, and it never waits on itself |
+| A blocking wait | in the kernel | polled (2 ms, doubling to 50 ms), so Ctrl-C and a test's timeout still interrupt it |
+| `oslock.open_dir`, to lock a folder (the episode id lock, the page lock, a bank's `.git` for write admission) | the folder's own descriptor | Windows cannot open a folder for this: a file stands in for it, `%LOCALAPPDATA%\Cicada\locks\<hash of the folder's real path>.lock`. Outside every bank, and not under `CICADA_HOME`, so two processes that disagree about `CICADA_HOME` still meet |
+| A holder that dies | the kernel drops its lock | the same |
+
+One difference to know: the Windows stand-in is named by the folder's path, so a folder renamed while it is locked is
+a new lock. A POSIX lock follows the folder.
+
+**The Windows CI job (`crucial-windows` in `dev-ci.yml`).** It runs the crucial tier on `windows-latest` without the
+files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
+`api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
+as soon as its file is green and the list only shrinks. A new crucial test file is held to pass on Windows from its
+first day.
+
+**Not built yet:** files (atomic replace under an open reader, UTF-8 and LF line ends for every bank file, long
+paths), processes (process groups, engine commands, the hook socket), the hook, MCP and CLI launchers and
+`install.ps1`, Windows Credential Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path
+(ONNX Runtime on the CPU, as on Linux). Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
+notch, Caffeinate) stay the Mac's.
+
 ## Decided, not built (G132, ruling 51)
 
 Everything above describes what ships (the home's publishing, just above, is phase 1's first half). This section

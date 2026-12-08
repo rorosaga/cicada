@@ -5,7 +5,6 @@ merges are monotone so an out-of-order writer cannot move a time backwards;
 nothing is ever written inside a configured bank."""
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import stat
@@ -14,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from api.services import oslock
 from api.tests import _clock
 from api.services import continuity_sessions as cs
 
@@ -114,7 +114,7 @@ def test_a_held_lock_answers_busy_within_the_deadline(env):
     _apply(env, {"started_at": _t(0)})
     lock = cs.continuity_home(env["paths"]) / f"{cs.bank_file_id(env['bank'])}.lock"
     fd = os.open(lock, os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         started = time.monotonic()
         assert _apply(env, {"last_prompt_at": _t(1)}, deadline=time.monotonic() + 0.05) == "busy"

@@ -29,7 +29,6 @@ the person may shorten either. **Wipe** deletes the folder and the key (crypto-s
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -40,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from api.services import oslock
 from api.services import runtime_layout, trace_keys, trace_policy, trace_seal
 
 DIR_NAME = "traces"
@@ -217,10 +217,10 @@ class TraceStore:
                 pass
             fd = os.open(self.root / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                oslock.flock(fd, oslock.LOCK_EX)
                 yield
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                oslock.flock(fd, oslock.LOCK_UN)
                 os.close(fd)
 
     def _dir(self, kind: str) -> Path:

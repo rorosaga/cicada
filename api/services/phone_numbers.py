@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import fcntl
 import hashlib
 import hmac
 import json
@@ -66,6 +65,7 @@ from typing import Iterable
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import episode_scrub, people_directory
 
 #: The claim predicate a number lands under: the one `contacts_local.FACT_PREDICATES` already names for a card's fact.
@@ -252,11 +252,11 @@ def _vault_lock(bank):
     with _LOCK:
         with open(people_directory.path(name, f".{VAULT_FILE}.lock"), "a") as handle:
             os.chmod(handle.name, 0o600)
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            oslock.flock(handle, oslock.LOCK_EX)
             try:
                 yield
             finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                oslock.flock(handle, oslock.LOCK_UN)
 
 
 def _read(name: str) -> dict | None:
