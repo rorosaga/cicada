@@ -550,21 +550,27 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     deadline = time.monotonic() + budget - hook_recall.HANDOFF_S
     bank = None
     deferred: list = []
+    ready = hook_recall.Ready() if req.event == "user_prompt_submit" else None
+    sent = False
     try:
         with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
             result, bank = await asyncio.wait_for(asyncio.to_thread(
                 hook_recall.respond, memory_root, event=req.event, harness=req.harness,
                 session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
-                start=arrived, workspace=req.workspace), timeout=budget)
-        if req.event == "user_prompt_submit":
-            hook_recall.RECENT.remember(req.session_id, result.injected)
-            # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
-            hook_recall.ASKED.remember(req.session_id, result.inbox_id)
+                start=arrived, workspace=req.workspace, ready=ready), timeout=budget)
+        sent = True
     except TimeoutError:
-        result = hook_recall.Injection.none("timeout")
+        # The budget ran out: the part of the note already whole goes out (its pages first), else nothing.
+        held = ready.note if ready is not None else None
+        result, bank = (held, ready.bank) if held is not None else (hook_recall.Injection.none("timeout"), bank)
+        sent = held is not None
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback
         logger.warning(f"hook-context: failed ({type(exc).__name__})")
         result = hook_recall.Injection.none("error")
+    if sent and req.event == "user_prompt_submit":
+        hook_recall.RECENT.remember(req.session_id, result.injected)
+        # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
+        hook_recall.ASKED.remember(req.session_id, result.inbox_id)
     latency_ms = int((time.perf_counter() - started) * 1000)
     hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank)
     if bank and result.injected:

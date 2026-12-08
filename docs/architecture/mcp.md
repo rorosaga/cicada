@@ -1432,7 +1432,7 @@ same way.
   rule, its tables warmed at launch), worded as a statement
   the agent can act on naturally ("if the message already answers it, it is recorded … and not asked"), with a
   pointer to `cicada_check_nudges(mode="list")`. A follow-up never rides a note. The note is ≤ 400 tokens or
-  nothing, produced within a hard 300 ms.
+  nothing, sent within a hard 300 ms: what of it is finished then (below, *What is ready*).
 - **The note arrives (ruling 86 (a), 2026-12-01).** On the owner's bank the 300 ms budget timed out on 200 of 203 prompts
   that day (`~/.cicada/logs/recall.log`, reason `timeout`). Measured on a copy (22,000 indexed files): the first prompt
   after half a minute's quiet took ~1.3 s, of which `count(*)` on the passage and claim tables (~210 ms each on a fresh
@@ -1476,6 +1476,17 @@ same way.
   `hook_recall._live_claim_rows`: 128 pages) and reads a file again only once it changes; and the note aims
   `HANDOFF_S` (15 ms) before the route's wait ends, the time its answer takes to come back from its thread. Long
   messages (300–4,000 characters) on the copy: 8–9 of 40 timeouts → 0 of 40, p50 270 → 154 ms.
+- **What is ready (G149, 2026-12-08).** Live on 7 Dec 17 of 20 long messages still timed out and sent nothing: a long
+  message's optional legs run to their own stop times, so its note ends a few ms before the deadline, and on a loaded Mac
+  (load 6-12, swap 9-10 GB, a process read back in after a pause) one more step lands past it. Now the note is kept as
+  it is built (`hook_recall.Ready`): the pages it names (or the topic lines), then the saved hits, then the unread
+  conversation's lines; when the route's wait ends, the last whole part goes out with its own reason, and the session's
+  window and asked questions count it as shown. Only with nothing whole is the answer `timeout`. The primer is unchanged.
+  The same 40 made-up messages, 66 s apart, on two recall processes over clones of the owner's bank run side by side
+  under background QoS (a stand-in for a loaded Mac): a page in the note 11 → 16 of 40 (long messages 7 → 12 of 20),
+  `timeout` 15 → 7; on a quiet machine both 23 of 40. Tried and dropped: a keep-warm tick that read the last message
+  again instead of the fixed text: under the same load it held the interpreter while the next prompt came and pushed
+  notes to 445-513 ms.
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not
