@@ -204,6 +204,9 @@ _OPEN_FENCE_RE = re.compile(r"```.*\Z", re.DOTALL)
 # always contains this; an attachment / file-history-snapshot line usually
 # does not, and those are the bulk of a large transcript.
 _CLAUDE_PREFILTER = re.compile(r'"type"\s*:\s*"(?:user|assistant)"')
+#: G264: the record Claude Code writes when a session is named (`claude -n <name>`, `/rename`); the last one holds.
+_CLAUDE_TITLE = re.compile(r'"type"\s*:\s*"custom-title"')
+SESSION_NAME_MAX = 120
 
 @dataclass
 class Turn:
@@ -248,6 +251,8 @@ class Conversation:
     sent_marks: list = field(default_factory=list)
     # G118 slice 3: every Cicada tool call seen, oldest first (``Call``); ids and enums, never words.
     calls: list = field(default_factory=list)
+    # G264: the name the session was given (Claude Code's `-n` / `/rename`), an agent's own label: never a page.
+    session_name: str | None = None
 
 
 # --- cleaning ----------------------------------------------------------------
@@ -322,6 +327,7 @@ class _Builder:
         # the agent passed to a tool. Hashed as read; the words are never held.
         from api.services import chat_marks
 
+        self.session_name: str | None = None   # G264: set by a harness that records one
         self.salt = chat_marks._salt(create=False)   # made by the capture that writes (`transcript_capture`)
         self.prompt_sources: Counter = Counter()
         self.prompt_marks: list[str] = []
@@ -505,6 +511,7 @@ class _Builder:
             prompt_marks=list(self.prompt_marks),
             sent_marks=list(self.sent_marks),
             calls=list(self.calls),
+            session_name=self.session_name,
             summary={
                 "kept": {"user": self.kept["user"], "assistant": self.kept["assistant"]},
                 "dropped_blocks": dict(self.dropped_blocks),
@@ -555,6 +562,9 @@ def extract_claude_code(
         if not raw:
             continue
         if not _CLAUDE_PREFILTER.search(raw):
+            if _CLAUDE_TITLE.search(raw) and isinstance(obj := _parse(raw, b), dict) and obj.get("type") == "custom-title":
+                name, _ = scrub_secrets(" ".join(str(obj.get("customTitle") or "").split())[:SESSION_NAME_MAX])
+                b.session_name = name or None   # a rename to nothing clears it
             b.count_msg("other_type")
             continue
         obj = _parse(raw, b)

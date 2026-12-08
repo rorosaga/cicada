@@ -518,6 +518,32 @@ async def remove_sensitive(payload: dict = Body(...), settings: Settings = Depen
     return answer
 
 
+@router.post("/agent-label-pages/archive")
+async def archive_agent_label_pages(payload: dict = Body(...), settings: Settings = Depends(get_settings)):
+    """G264's one-time sweep (`scripts/agent_label_pages.py --apply`): archive the pages Sleep made from an agent's own
+    label, exactly as the dry run's ``plan`` stamp listed them, less ``keep`` (page ids). Cicada's own repair of its
+    own wrong pages, run here so the commit goes through the bank's one git writer: one admitted transaction, 409 while
+    Sleep holds the pages or when the plan moved since. The answer is counts only."""
+    from api.services import agent_label_sweep, write_admission
+
+    stamp = payload.get("plan")
+    if not isinstance(stamp, str) or not stamp:
+        raise HTTPException(400, "plan is the stamp the dry run printed.")
+    keep = payload.get("keep") or []
+    if not (isinstance(keep, list) and all(isinstance(k, str) for k in keep)):
+        raise HTTPException(400, "keep is a list of page ids.")
+
+    async def admitted():
+        return await asyncio.to_thread(agent_label_sweep.archive_planned, settings.memory_path, stamp, keep)
+
+    try:
+        return await write_admission.run_admitted(
+            settings.memory_path, admitted,
+            refuse=lambda: HTTPException(409, "Cicada is consolidating memory right now. Try again in a few minutes."))
+    except agent_label_sweep.PlanMoved as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.post("/agent-requests", status_code=201)
 async def file_agent_request(payload: dict = Body(...), settings: Settings = Depends(get_settings)):
     """G205's REST door: an agent that cannot use Cicada's MCP tools asks the person to sign in to a site so it can

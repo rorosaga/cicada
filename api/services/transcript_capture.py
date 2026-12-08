@@ -225,7 +225,9 @@ META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "repl
              # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
              "prompt_sources", "prompt_marks", "sent_marks",
              # G118 slice 3: each Cicada tool call and the offset of the person turn that began it — ids, enums, offsets.
-             "agent_calls")
+             "agent_calls",
+             # G264: the session's own name (`claude -n`, `/rename`): an agent's label, which Stage 1 never makes a page.
+             "session_name")
 
 
 def capture_meta(conv: Conversation, body: str) -> dict:
@@ -273,6 +275,8 @@ def capture_meta(conv: Conversation, body: str) -> dict:
         meta["sent_marks"] = list(conv.sent_marks)
     if calls := _calls_meta(conv, offsets):
         meta["agent_calls"] = calls
+    if conv.session_name:
+        meta["session_name"] = conv.session_name
     return meta
 
 

@@ -268,6 +268,7 @@ ROUTES: dict[str, str] = {
     "POST /inbox/web-check": FORWARD,
     "POST /inbox/{item_id}/resolve": FORWARD,
     "POST /sensitive/remove": FORWARD,
+    "POST /agent-label-pages/archive": FORWARD,   # G264: the one-time sweep, the home writes
     "POST /intake/import": FORWARD,
     "POST /memory-import": FORWARD,                     # G254: another AI app's memory, one episode at the home
     "DELETE /memory-import/{episode_id}": FORWARD,

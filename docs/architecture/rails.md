@@ -125,6 +125,10 @@ work, update both.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
   an agent's shell) — `assistant` throughout, never a promotion exchange, its claims `external:<harness>`
   (`authorship`, `storage.md`).
+  **G264 (2026-12-08):** nor is an agent's own label a page: a session's name (Claude Code's `-n` / `/rename`, kept at
+  capture as `session_name`), a team worker's window name, an orchestrator's or main session's role. Stage 1 drops,
+  with no model, an entity named for one, a label alias and what is said about one, in agent sessions only; a live page's
+  own name (a project's or organisation's aliases too) and the owner's name are never labels (`agent_labels`, `capture-and-sleep.md`).
 
 ### Sleep
 

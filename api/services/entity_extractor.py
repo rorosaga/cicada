@@ -15,7 +15,7 @@ from loguru import logger
 from tqdm import tqdm
 
 from api.config import Settings
-from api.services import (act_object, coined_names, meeting_speakers, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
+from api.services import (act_object, agent_labels, coined_names, meeting_speakers, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
                           episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
                           sensitive_flags, source_dates)
 from api.services.json_parse import parse_json_object
@@ -1126,6 +1126,12 @@ async def extract(
     from api.services.claims import current_day
 
     today = today or current_day()
+    # G264: the labels this batch's agent sessions give themselves and their workers (a worker named in its
+    # orchestrator's session, read in the same Sleep), taken out of every agent session's read below.
+    batch_labels: set[str] = set()
+    for item in episodes:
+        if isinstance(item, dict) and agent_labels.is_agent_session(item):
+            batch_labels |= agent_labels.own_labels(item, str(item.get("content") or ""))
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
     themes_read: list[list[str]] = []
     #: Ruling 64: one book at a time, each told the themes the last ones named, so two books can land on one name and
@@ -1492,6 +1498,11 @@ async def extract(
                 if plan_ids and engine_identity.scrub_extraction(all_entities, all_relationships, all_values,
                                                                  given, plan_ids):
                     logger.info(f"  {ep_id}: dropped what the engine took from its own account, not the conversation")
+                # G264: an agent's own label (a session's name, a worker's window, a team role) is never a page.
+                labels = agent_labels.labels_for(episode, content, memory_path=getattr(settings, "memory_path", None),
+                                                 batch=batch_labels, owner=owner)
+                if dropped_labels := agent_labels.scrub(all_entities, all_relationships, all_values, labels):
+                    logger.info(f"  {ep_id}: {dropped_labels} item(s) named an agent's own label, never a page")
 
                 ep_origin = episode.get("origin", "unknown")
                 # The promotion rule's "more than 3 exchanges" and "the person's own words", counted on the
