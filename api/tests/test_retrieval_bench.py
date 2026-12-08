@@ -126,3 +126,51 @@ def test_the_gate_reads_its_operating_point_on_the_memory_turns():
     assert search_gate.at_threshold(scores, labels, 0.75) == {"memory_kept": 0.5, "other_skipped": 1.0,
                                                                "n_memory": 4, "n_other": 4}
     assert search_gate.FIRST_PERSON.search("what did I say") and not search_gate.FIRST_PERSON.search("Write a regex")
+
+
+def test_an_arena_door_offers_only_the_other_systems_read_tools():
+    from benchmarks.public import arena
+
+    class OtherSystem:
+        TOOLS = [{"name": n, "description": n, "inputSchema": {"type": "object"}}
+                 for n in ("session_search", "memory")]
+
+        def __init__(self):
+            self.seen = []
+
+        def call_tool(self, name, arguments):
+            self.seen.append(name)
+            return {"content": [{"type": "text", "text": "found"}]}
+
+    server = OtherSystem()
+    door = agent_loop.Door(REPO, server=server, toolsets={"arena-hermes": arena.READ_TOOLS["arena-hermes"]})
+    try:
+        door.open_visit("q|arena-hermes", "arena-hermes", cap=3)
+        visit = door.visits["q|arena-hermes"]
+        assert door.handle(visit, {"id": 1, "method": "tools/list"})["result"]["tools"] == [server.TOOLS[0]]
+        # Its write tool is never offered: one question's loop must not change what the next one reads.
+        assert door.call(visit, "memory", {"action": "add"})["isError"] and server.seen == []
+        assert door.call(visit, "session_search", {"query": "x"})["content"][0]["text"] == "found"
+    finally:
+        door.close()
+    argv = agent_loop.argv("sonnet", "arena-hermes", cap=3, effort=None, mcp_config="{}",
+                           tools=arena.READ_TOOLS["arena-hermes"], system="S")
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__cicada__session_search" and argv[-1] == "--system-prompt=S"
+
+
+def test_arena_sessions_keep_roles_speakers_and_dates():
+    from benchmarks.public import arena
+
+    unit = {"owner": {"name": "Ana"}, "other": {"name": "Bo", "kind": "person"},
+            "sessions": [{"source_id": "s1", "date": "2023-05-08T13:56:00+00:00", "turns": [
+                {"speaker": "user", "text": "hi"}, {"speaker": "other", "text": "hello"}]}]}
+    sessions, people = arena.sessions_for(unit, prefix_names=True)
+    assert people == ["Ana", "Bo"] and sessions[0]["date"] == "2023-05-08T13:56:00+00:00"
+    assert [(t["role"], t["speaker"], t["text"]) for t in sessions[0]["turns"]] == [
+        ("user", "Ana", "Ana: hi"), ("assistant", "Bo", "Bo: hello")]
+    lme = {"owner": None, "other": None, "sessions": [{"source_id": "c", "date": "2023-07-17T00:00:00+00:00",
+                                                       "turns": [{"speaker": "assistant", "text": "sure"}]}]}
+    sessions, people = arena.sessions_for(lme, prefix_names=True)
+    assert people == [] and sessions[0]["turns"] == [{"role": "assistant", "speaker": None, "text": "sure"}]
+    assert "Today is" not in arena.system_prompt("arena-mem0", 10, "") and arena.system_prompt(
+        "arena-hermes", 10, "CTX").endswith("\n\nCTX")

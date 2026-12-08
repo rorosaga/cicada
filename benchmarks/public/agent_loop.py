@@ -94,10 +94,12 @@ class Visit:
 class Door:
     """Cicada's tools for one unit, served on a unix socket to every loop that unit runs (see the module docstring)."""
 
-    def __init__(self, repo: Path, *, server=None):
+    def __init__(self, repo: Path, *, server=None, toolsets: dict[str, tuple[str, ...]] | None = None):
         self.server = server if server is not None else load_server(repo)
         self.schemas = {t["name"]: t for t in self.server.TOOLS}
-        missing = sorted({n for names in TOOLSETS.values() for n in names} - set(self.schemas))
+        # Another memory system's door (``arena``) brings its own tools and path names.
+        self.toolsets = toolsets if toolsets is not None else TOOLSETS
+        missing = sorted({n for names in self.toolsets.values() for n in names} - set(self.schemas))
         if missing:
             raise RuntimeError(f"this checkout's MCP server has no {', '.join(missing)} (G257 not in it)")
         # AF_UNIX paths are short (104 bytes on macOS): the socket lives in the temp folder, named per door.
@@ -173,7 +175,7 @@ class Door:
         if method == "ping":
             return {"jsonrpc": "2.0", "id": rid, "result": {}}
         if method == "tools/list":
-            names = TOOLSETS.get(visit.path, ()) if visit else ()
+            names = self.toolsets.get(visit.path, ()) if visit else ()
             return {"jsonrpc": "2.0", "id": rid, "result": {"tools": [self.schemas[n] for n in names]}}
         if method == "tools/call":
             params = request.get("params") or {}
@@ -181,7 +183,7 @@ class Door:
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
     def call(self, visit: Visit | None, name, arguments) -> dict:
-        if visit is None or name not in TOOLSETS.get(visit.path, ()):
+        if visit is None or name not in self.toolsets.get(visit.path, ()):
             return {"content": [{"type": "text", "text": f"Error: Unknown tool: {str(name)[:80]}"}], "isError": True}
         record = {"n": len(visit.calls) + 1, "tool": name, "arguments": arguments if isinstance(arguments, dict) else {}}
         if visit.spent >= visit.cap:
@@ -201,12 +203,13 @@ class Door:
         return result
 
 
-def argv(model: str, path: str, *, cap: int, effort: str | None, mcp_config: str) -> list[str]:
-    allowed = ",".join(f"mcp__{SERVER_NAME}__{n}" for n in TOOLSETS[path])
+def argv(model: str, path: str, *, cap: int, effort: str | None, mcp_config: str,
+         tools: tuple[str, ...] | None = None, system: str | None = None) -> list[str]:
+    allowed = ",".join(f"mcp__{SERVER_NAME}__{n}" for n in (tools if tools is not None else TOOLSETS[path]))
     out = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--model", model,
            "--strict-mcp-config", "--mcp-config", mcp_config, "--tools", "", "--setting-sources", "",
            "--disable-slash-commands", "--no-session-persistence", "--allowedTools", allowed,
-           f"--system-prompt={LOOP_SYSTEM.format(cap=cap)} {TOOL_HINT[path]}"]
+           f"--system-prompt={system if system is not None else LOOP_SYSTEM.format(cap=cap) + ' ' + TOOL_HINT[path]}"]
     if effort:
         out += ["--effort", effort]
     return out
@@ -259,7 +262,8 @@ def final_answer(text: str) -> str:
 
 
 def run_loop(door: Door, *, question: str, today: str, path: str, model: str, cap: int, effort: str | None,
-             token: str, env: dict, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dict:
+             token: str, env: dict, cwd: Path, timeout: int = DEFAULT_TIMEOUT,
+             tools: tuple[str, ...] | None = None, system: str | None = None) -> dict:
     """One question through one loop: the answer, the plan's own usage figures, and the door's record of the calls."""
     visit = door.open_visit(token, path, cap)
     shim = Path(__file__).with_name("mcp_shim.py")
@@ -267,7 +271,7 @@ def run_loop(door: Door, *, question: str, today: str, path: str, model: str, ca
         "type": "stdio", "command": sys.executable, "args": ["-I", "-S", str(shim), str(door.sock_path), token]}}})
     started = time.perf_counter()
     try:
-        proc = subprocess.run(argv(model, path, cap=cap, effort=effort, mcp_config=config),
+        proc = subprocess.run(argv(model, path, cap=cap, effort=effort, mcp_config=config, tools=tools, system=system),
                               input=user_prompt(question, today), text=True, capture_output=True, env=env,
                               cwd=str(cwd), timeout=timeout, check=False)
         stdout, code, timed_out = proc.stdout, proc.returncode, False

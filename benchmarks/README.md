@@ -19,6 +19,9 @@ two phases of conversations. See [`consolidation/README.md`](consolidation/READM
   `--loop-cap`), `turns-*` and `picker-*` (a cross-encoder reranker and an evidence picker over the turn search,
   `retrieval_arms.py`), plus `search_gate.py` (does a turn need memory at all), `rerank_reach.py` (no model call)
   and `plan_meter.py` (the weekly plan figure, read before and after a run).
+  Other memory systems on the same questions (2026-12-09, G269): `arena-openclaw|arena-hermes|arena-mem0` put
+  bettermemory's OpenClaw and Hermes presets and mem0 behind the same loop, model, cap and judge (`arena.py`; their
+  setup, pinned, in [`public/arena/README.md`](public/arena/README.md)).
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run
