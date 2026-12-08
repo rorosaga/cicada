@@ -236,6 +236,26 @@ def take(memory_path: Path) -> Mark:
     return mark
 
 
+def child(mark: Mark) -> Mark:
+    """A mark for one settle inside a batch that already holds ``mark`` (``inbox_tend.batch``): the same picture of the
+    tree, no ``git status`` again, and its own record of what this settle writes, so this settle alone can be put back.
+    Its records join the batch's with :func:`adopt` once it is kept."""
+    return Mark(mark.memory_path, root=mark.root, head=mark.head, pictured=mark.pictured, staged=mark.staged)
+
+
+def adopt(mark: Mark, sub: Mark) -> None:
+    """``sub``'s writes become the batch's: put back with it if the batch's commit does not land. A path both wrote keeps
+    the batch's earlier picture and takes what ``sub`` left."""
+    with mark.lock, sub.lock:
+        for rel, rec in sub.recs.items():
+            have = mark.recs.get(rel)
+            if have is None:
+                mark.recs[rel] = rec
+            else:
+                have.left = rec.left if rec.left is not _UNSET else have.left
+                have.declared = have.declared or rec.declared
+
+
 # --------------------------------------------------------------------------- what the settle says it wrote
 
 

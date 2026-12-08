@@ -79,6 +79,8 @@ commit does not land (the settle is then reported as not having happened).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import os
 import re
 import subprocess
@@ -2405,9 +2407,16 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
     return again is not None and (again.rule, again.request) == (d.rule, d.request)
 
 
-async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None = None) -> bool:
+async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None = None,
+                decided_now: bool = False) -> bool:
     """Settle one question through the person's own resolver, as Sleep. The caller holds the bank (Sleep's window,
-    or the tidy's per-item admission). True when it settled and committed; False leaves the question as it was."""
+    or the tidy's per-item admission). True when it settled and committed; False leaves the question as it was.
+
+    Inside a Sleep pass's :func:`batch`, a retire (nothing written but the question's move to its record) and an engine-free
+    archive or dismiss whose files no other settle of the batch wrote are written now and committed with the pass's others
+    (:func:`flush_sync`); any other settle commits the batch first, then alone.
+    ``decided_now``: the caller decided ``d`` a moment ago inside the same hold, with nothing written in between (Sleep's
+    policy pass), so an engine-free rule is not derived a second time; the pages it read are still checked (``guard``)."""
     from api.models.schemas import InboxResolveRequest
     from api.services import evidence, inbox_service
 
@@ -2418,7 +2427,7 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     raw = path.read_bytes()
     if d.fingerprint and raw != d.fingerprint:
         return False   # the question changed since it was read: it is read again next time
-    if not still_holds(memory_path, d):
+    if not (guard_holds(memory_path, d) if decided_now and d.rule in ENGINE_FREE else still_holds(memory_path, d)):
         return False   # a page it read changed since (a conversation, an edit, a Sleep batch): read again next time
     parsed = markdown_parser.parse(path)
     fm, body = dict(parsed.frontmatter), parsed.body
@@ -2445,6 +2454,14 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
                                                                              engine if d.model else None)}, body),
                               fold_pages=bool(d.request and d.request.get("action") == "merge"),
                               why=decision_why_of(d, engine=engine if d.model else None))
+    held = _BATCH.get()
+    joins = False
+    if held is not None and held.memory_path == memory_path:
+        if d.request is None and not d.found:
+            return await asyncio.to_thread(_retire_batched, held, path, fm, d, actor)
+        joins = _joins(held, d, fm, actor)
+        if not joins and not await asyncio.to_thread(flush_sync, held):
+            return False   # the batch did not land (its retires were put back): nothing more is settled on top of it
     if d.request and d.request.get("action") == NICKNAME_ACTION:
         # Not a settle (ruling 41): no record, no Sleep actor, no answer quote set — its own commit (`_nickname`).
         try:
@@ -2463,6 +2480,13 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
         mine = [f"inbox/{d.item_id}.md", record_rel]
         if d.request is None:
             await asyncio.to_thread(_guarded_thread, memory_path, actor, mine, lambda: _retire(memory_path, path, fm, d, actor))
+        elif joins and await asyncio.to_thread(_resolve_batched, held, actor, mine, fm, d, settings) != "apart":
+            pass   # written, its commit the batch's (or skipped by its resolver and put back)
+        elif joins:
+            # It wrote a file another settle of the batch wrote: put back, so the batch lands first and it commits alone.
+            if not await asyncio.to_thread(flush_sync, held):
+                return False
+            await asyncio.to_thread(_guarded_thread, memory_path, actor, mine, lambda: _resolve_page_locked(memory_path, d, settings))
         elif d.kind == "normalization":
             # Its resolver takes the page lock itself, in a thread of its own, so the resolver cannot run inside one
             # locked thread (the lock is a thread's). It awaits here, and the restore is a worker thread that takes the same
@@ -2599,7 +2623,7 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
     path.unlink()
     settle_guard.wrote(path, None)
     inbox_actor.write_record(actor)
-    bank_index.invalidate(memory_path)
+    bank_index.invalidate(memory_path, INBOX_SUBDIRS)   # only the question and its record moved
     lines = [f"{rel}: settled (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})", *actor.extra_lines]
     message = git_service.build_commit_message(
         f"Inbox settled by Sleep ({d.kind}) {date.today().isoformat()}", lines, authors=actor.authors)
@@ -2607,6 +2631,13 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
                                     kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
                                     kept_trigger="inbox/kept-apart")
     actor.committed = True
+    _retire_row(memory_path, fm, d)
+
+
+def _retire_row(memory_path: Path, fm: dict, d: Decision) -> None:
+    """The G113 ledger row of a retire that landed: ids and enums only."""
+    from api.services import telemetry
+
     try:
         telemetry.record(telemetry.UsageEvent(
             kind="resolution", stage="feedback", bank=Path(memory_path).name, invocations=0, billing="free",
@@ -2614,6 +2645,204 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
                   "action": "retire", "verdict": "neutral", "by": GROUP, "rule": d.rule}))
     except Exception:  # noqa: BLE001 — a ledger row never fails a settle
         pass
+
+
+# --------------------------------------------------------------------------- one commit per pass
+
+#: What a retire writes: the question and its record. Nothing else in the bank's header cache is forgotten for it.
+INBOX_SUBDIRS = ("inbox", f"inbox/{SETTLED_DIR}")
+#: The manifest line every settle writes for each of its files names the question it is for (``source: <id>``): in a
+#: commit that carries several settles, an undo takes back only the files of its own question.
+_BATCH_SUBJECT = re.compile(r"Inbox settled by Sleep \(\d+ questions\) ")
+_SOURCE_RE = re.compile(r"^(?P<path>[^\n]+?): [a-z_ -]+ \(source: (?P<item>inbox-\d{3,})[,)]", re.M)
+
+
+@dataclass
+class _Batch:
+    """The retires one Sleep pass decided, each written when decided (so every later decision reads the inbox exactly as
+    it would have) and committed together by :func:`flush` (G113, 2026-12-07: a commit, a git status and a re-parse
+    of every header per settled question made the drain's last batch spend 8 of its 10 minutes here). One settle guard
+    covers them all: a batch whose commit does not land puts back every file it wrote, and its retires count as left."""
+    memory_path: Path
+    report: Report | None = None
+    mark: settle_guard.Mark | None = None
+    before: dict | None = None
+    paths: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    authors: list[str] = field(default_factory=list)
+    #: ``(decision, question frontmatter, retired)``: a retire's telemetry row is written when the batch lands; a resolver's
+    #: was written by the resolver.
+    items: list[tuple[Decision, dict, bool]] = field(default_factory=list)
+    commits: int = 0
+
+
+_BATCH: "contextvars.ContextVar[_Batch | None]" = contextvars.ContextVar("inbox_tend_batch", default=None)
+
+
+@contextlib.asynccontextmanager
+async def batch(memory_path: Path, report: Report | None = None):
+    """Within this block (Sleep's own window: nothing else writes the bank), :func:`apply`'s retires share one commit,
+    made when the block ends or before any other settle. Nested: the outer batch holds."""
+    if _BATCH.get() is not None:
+        yield _BATCH.get()
+        return
+    held = _Batch(Path(memory_path), report=report)
+    token = _BATCH.set(held)
+    try:
+        yield held
+    finally:
+        _BATCH.reset(token)
+        if held.items:
+            await asyncio.shield(asyncio.to_thread(flush_sync, held))
+
+
+def _retire_batched(held: _Batch, path: Path, fm: dict, d: Decision, actor: inbox_actor.Actor) -> bool:
+    """:func:`_retire`'s writes, no commit: the question moves to its record under the page lock, inside the batch's guard."""
+    from api.services import page_lock
+
+    memory_path = held.memory_path
+    rel = path.relative_to(memory_path).as_posix()
+    with page_lock.page_lock(memory_path):
+        _start(held)
+        settle_guard.declare(held.mark, rel, *actor.extra_paths)
+        with settle_guard.activate(held.mark):
+            settle_guard.writing(path)
+            path.unlink()
+            settle_guard.wrote(path, None)
+            inbox_actor.write_record(actor)
+    bank_index.invalidate(memory_path, INBOX_SUBDIRS)
+    held.paths += [rel, *actor.extra_paths]
+    held.lines += [f"{rel}: settled (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})", *actor.extra_lines]
+    held.authors += [a for a in actor.authors if a not in held.authors]
+    held.items.append((d, fm, True))
+    return True
+
+
+#: The settles that may ride in a pass's commit besides retires: engine-free, one page at most (an archive, a dismissal).
+_JOIN_ACTIONS = frozenset({("decay", "archive"), ("decay", "keep_active"), ("clarification", "dismiss")})
+
+
+def _joins(held: _Batch, d: Decision, fm: dict, actor: inbox_actor.Actor) -> bool:
+    """Whether ``d`` is written into the batch rather than committed alone: an archive or dismissal no model decided,
+    whose page no settle of the batch has written yet (one file, one question: an undo takes back only its own)."""
+    if d.found or d.model or actor.engine or not d.request or (d.kind, d.request.get("action")) not in _JOIN_ACTIONS:
+        return False
+    page = str(fm.get("entity_id") or "")
+    return not page or not ({f"entities/{page}.md", f"entities/{page}.claims.jsonl"} & set(held.paths))
+
+
+def _resolve_batched(held: _Batch, actor: inbox_actor.Actor, mine: list[str], fm: dict, d: Decision, settings) -> str:
+    """The resolver's writes under the page lock, its commit handed to the batch (``Actor.defer``). Its own guard (a child
+    of the batch's) puts back what it wrote when its resolver skips, raises, or wrote a file the batch already holds
+    (``"apart"``: the caller lands the batch, then settles it alone). ``"joined"`` or ``"skipped"`` otherwise."""
+    from api.models.schemas import InboxResolveRequest
+    from api.services import inbox_service, page_lock
+
+    memory_path = held.memory_path
+    got: dict = {}
+    actor.defer = lambda lines, paths, authors: got.update(lines=list(lines), paths=list(dict.fromkeys(paths)),
+                                                           authors=list(authors))
+    try:
+        with page_lock.page_lock(memory_path):
+            _start(held)
+            mark = settle_guard.child(held.mark)
+            settle_guard.declare(mark, *mine)
+            with settle_guard.activate(mark):
+                try:
+                    asyncio.run(inbox_service._resolve_admitted(d.item_id, InboxResolveRequest(**d.request), settings, None))
+                except BaseException:
+                    settle_guard.put_back(mark)
+                    raise
+            ours = set(got.get("paths") or ()) | set(mark.recs)
+            if not got or ours & (set(held.paths) | set(held.mark.recs)):
+                settle_guard.put_back(mark)
+                actor.committed = False
+                return "apart" if got else "skipped"
+            settle_guard.adopt(held.mark, mark)
+    finally:
+        actor.defer = None
+    tag = f" (source: {d.item_id}, trigger: "
+    held.paths += got["paths"]
+    held.lines += [line if "(source: " in line else line.replace(" (trigger: ", tag, 1) for line in got["lines"]]
+    held.authors += [a for a in got["authors"] if a not in held.authors]
+    held.items.append((d, fm, False))
+    return "joined"
+
+
+def _start(held: _Batch) -> None:
+    """The batch's picture of the tree and of the uncommitted edits before its first write (the caller holds the page lock)."""
+    from api.services import git_service
+
+    if held.mark is None:
+        held.before = git_service.snapshot_dirty_sync(held.memory_path)
+        held.mark = settle_guard.take(held.memory_path)
+
+
+def flush_sync(held: _Batch) -> bool:
+    """Commit the batch's retires as one Sleep commit: one manifest line per file naming its question, the authors of
+    every settle in it. One retire alone keeps the single settle's subject; several say how many (:data:`_BATCH_SUBJECT`,
+    which tells :func:`undo` to take back only its own question's files). True when it landed (or there was nothing);
+    False puts back every file it wrote."""
+    from api.services import git_service, page_lock
+
+    if not held.items:
+        return True
+    memory_path, items = held.memory_path, list(held.items)
+    kinds = sorted({d.kind for d, _fm, _retired in items})
+    what = kinds[0] if len(items) == 1 else f"{len(items)} questions"
+    message = git_service.build_commit_message(f"Inbox settled by Sleep ({what}) {date.today().isoformat()}",
+                                               held.lines, authors=held.authors or ["cicada"])
+    mark = held.mark
+    landed = False
+    with page_lock.page_lock(memory_path):
+        with settle_guard.activate(mark) if mark is not None else contextlib.nullcontext():
+            try:
+                git_service.commit_touched_sync(memory_path, message, held.paths, before=held.before,
+                                                kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
+                                                kept_trigger="inbox/kept-apart")
+                landed = True
+            except BaseException as exc:
+                if mark is not None and mark.landed:
+                    landed = True
+                    settle_guard.after_landing(exc)
+                else:
+                    if mark is not None:
+                        settle_guard.put_back(mark)
+                    logger.info(f"inbox tend: {len(items)} settle(s) left for the person ({type(exc).__name__})")
+                    if not isinstance(exc, Exception):
+                        _reset(held)
+                        raise
+    _reset(held)
+    if landed:
+        held.commits += 1
+        for d, fm, retired in items:
+            if retired:
+                _retire_row(memory_path, fm, d)
+    elif held.report is not None:
+        for d, _fm, _retired in items:
+            held.report.settled -= 1
+            held.report.asked += 1
+            held.report.count(d.kind, "left:changed")
+            row = held.report.by_kind.get(d.kind or "unknown", {})
+            if row.get(d.rule):
+                row[d.rule] -= 1
+    return landed
+
+
+def _reset(held: _Batch) -> None:
+    held.mark, held.before = None, None
+    held.paths, held.lines, held.authors, held.items = [], [], [], []
+
+
+def own_paths(memory_path: Path, sha: str, item_id: str) -> set[str] | None:
+    """The files of ``item_id`` in a commit that carries several questions' settles (its manifest names more than one
+    ``source``); ``None`` for a commit of one question's settle, whose every file is that question's."""
+    proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%B", sha], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise NotUndoable("The settle's commit could not be read; nothing was changed.")
+    if not _BATCH_SUBJECT.match(proc.stdout):
+        return None
+    return {m.group("path") for m in _SOURCE_RE.finditer(proc.stdout) if m.group("item") == item_id}
 
 
 # --------------------------------------------------------------------------- the passes
@@ -2624,7 +2853,7 @@ class _SleepStarted(Exception):
 
 
 async def _settle_one(memory_path: Path, settings, d: Decision, report: Report, *, engine: str | None,
-                      admitted: bool) -> bool:
+                      admitted: bool, decided_now: bool = False) -> bool:
     """Settle ``d`` now — right after it was decided — inside Sleep's own window, or (the tidy) under the bank's write
     admission, refused while Sleep holds the pages. False when the pass must stop."""
     from api.services import write_admission
@@ -2637,7 +2866,7 @@ async def _settle_one(memory_path: Path, settings, d: Decision, report: Report, 
             report.stopped = "sleep_running"
             return False
     else:
-        ok = await apply(memory_path, settings, d, engine=engine)
+        ok = await apply(memory_path, settings, d, engine=engine, decided_now=decided_now)
     if ok:
         report.settled += 1
         report.count(d.kind, d.rule)
@@ -2824,7 +3053,10 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             report.settled += 1
             report.count(kind, d.rule)
             continue
-        ok = await _settle_one(memory_path, settings, d, report, engine=engine, admitted=admitted)
+        # Sleep's window: decided this moment with nothing written since, so the rule is not derived again (the tidy is
+        # admitted per question, and another write may come between its decision and its settle).
+        ok = await _settle_one(memory_path, settings, d, report, engine=engine, admitted=admitted,
+                               decided_now=not admitted)
         if progress is not None:
             progress()    # the counts so far survive a restart (the tidy's own file, outside the bank)
         if not ok:
@@ -2893,8 +3125,8 @@ async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str],
 async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy: bool, llm_fn=None,
                engine: str | None = None, corrected: dict[str, str] | None = None) -> Report:
     """One Sleep batch's tending, inside Sleep's own write window, after the batch's commit: move 1 for what its
-    conversations touched, and (once per drain) move 2 over the whole inbox. Each settle commits alone; the state
-    projection is left to the run's tail."""
+    conversations touched, and (once per drain) move 2 over the whole inbox. The retires share one commit
+    (:func:`batch`); a settle that writes pages commits alone. The state projection is left to the run's tail."""
     memory_path = Path(memory_path)
     report = Report(engine=engine)
     if not (memory_path / ".git").exists() or not _inbox(memory_path).is_dir():
@@ -2905,11 +3137,12 @@ async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy:
         except Exception as exc:  # noqa: BLE001 — no engine: the engine-free rules still run
             logger.info(f"inbox tend: no engine ({type(exc).__name__}); engine-free rules only")
             llm_fn = None
-    if corrected:
-        await corrected_pass(memory_path, settings, corrected, report, engine=engine)
-    await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
-    if run_policy and not report.stopped:
-        await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
+    async with batch(memory_path, report):   # the passes' retires share one commit (G113, 2026-12-07)
+        if corrected:
+            await corrected_pass(memory_path, settings, corrected, report, engine=engine)
+        await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
+        if run_policy and not report.stopped:
+            await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
     # The state projection is refreshed by Sleep's own tail at the end of the run, once.
     return report
 
@@ -3558,7 +3791,10 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
     if not sha:
         raise NotUndoable("The settle's commit could not be found; nothing was changed.")
     writes: list[tuple[str, bytes | None]] = []
+    own = own_paths(memory_path, sha, item_id)   # a commit of several settles: only this question's files are its own
     for rel in _changed(memory_path, sha):
+        if own is not None and rel not in own:
+            continue
         if rel in (f"inbox/{item_id}.md", record_rel):
             continue   # the question and its record are put back below
         before = _git_bytes(memory_path, f"{sha}^:{rel}")

@@ -42,6 +42,9 @@ class Actor:
     #: G118 slice 4: why Sleep decided, ``decision_why``'s shape — stamped on what the settle closes or changes (a
     #: claim's ``closed_why``, a page's ``decided`` row) so the person can see it beside the change.
     why: dict | None = None
+    #: Set by a Sleep pass's batch (`inbox_tend.batch`): the resolver's commit is handed to it, ``defer(lines, paths,
+    #: authors)``, and rides in the pass's one commit instead of being made alone.
+    defer: object = None
 
 
 _ACTOR: contextvars.ContextVar[Actor | None] = contextvars.ContextVar("inbox_actor", default=None)
