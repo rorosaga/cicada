@@ -328,6 +328,7 @@ struct SleepControlRow: View {
                     }
                 }
             }
+            .pillButtons()   // DR-85: a primary's action row
     }
 
     private var hasCaptions: Bool { caption != nil }

@@ -518,6 +518,7 @@ struct LeadQuestionCard: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .pillButtons()   // DR-85: a primary's action row
             }
         }
         .padding(CicadaTheme.scaled(HomeLayout.leadInset))

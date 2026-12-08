@@ -142,10 +142,64 @@ public struct PrimaryActionButton: View {
 }
 
 /// The owner's "muted green pill" (design §7, D-4), as a system control (D5, owner 2026-12-03): `.borderedProminent`
-/// tinted `meadow`. The colour is the owner's; the shape, press and disabled look are the system's.
+/// tinted `meadow`. The colour is the owner's, the capsule is DR-85's (`PillButtonStyle`); the press and disabled look
+/// are the system's.
 private struct MeadowPillStyleModifier: ViewModifier {
     func body(content: Content) -> some View {
-        content.buttonStyle(.borderedProminent).tint(CicadaTheme.meadow)
+        content.prominentPillStyle().tint(CicadaTheme.meadow)
+    }
+}
+
+/// DR-85 — the pill, written once: the system's own bordered button with its ends trimmed. `buttonBorderShape(.capsule)`
+/// alone does nothing here: the app's binary records SDK 14, so macOS draws its older bezel and ignores the shape
+/// (rendered offscreen both ways, 2026-12-08; an SDK 27 build honours it). The system still draws the fill, the press,
+/// the tint, the role and the disabled look. The clip takes the light bezel's own edge with it, so light draws D's
+/// resting ring back (DR-9: a hairline, never a shadow).
+public struct PillButtonStyle: PrimitiveButtonStyle {
+    public init(prominent: Bool = false) { self.prominent = prominent }
+    public var prominent = false
+
+    public func makeBody(configuration: Configuration) -> some View {
+        bezel(configuration)
+            .buttonBorderShape(.capsule)
+            .clipShape(Capsule())
+            .overlay {
+                if CicadaTheme.mode == .light {
+                    Capsule().strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1).allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func bezel(_ configuration: Configuration) -> some View {
+        if prominent {
+            Button(configuration).buttonStyle(.borderedProminent)
+        } else {
+            Button(configuration).buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct PillRowKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// DR-85 — true inside a primary's action row: its neutral buttons are pills too.
+    var inPillRow: Bool {
+        get { self[PillRowKey.self] }
+        set { self[PillRowKey.self] = newValue }
+    }
+}
+
+private struct BorderedButton: ViewModifier {
+    let standalone: Bool
+    @Environment(\.inPillRow) private var inPillRow
+
+    func body(content: Content) -> some View {
+        if standalone || inPillRow {
+            content.buttonStyle(PillButtonStyle())
+        } else {
+            content.buttonStyle(.bordered)
+        }
     }
 }
 
@@ -212,8 +266,22 @@ extension View {
     /// uses `primaryActionInk()`, never a bare `onAccent`.
     @ViewBuilder
     public func primaryActionStyle() -> some View {
-        buttonStyle(.borderedProminent).tint(CicadaTheme.accent)
+        prominentPillStyle().tint(CicadaTheme.accent)
     }
+
+    /// DR-85 — the neutral buttons in this view are pills: the row of actions a primary stands in. Rows, cards and
+    /// forms never ask.
+    public func pillButtons() -> some View { environment(\.inPillRow, true) }
+
+    /// DR-85 — the neutral bordered button: a pill when it stands alone or sits in a `pillButtons()` row, D's own
+    /// shape otherwise.
+    public func borderedButton(standalone: Bool = false) -> some View {
+        modifier(BorderedButton(standalone: standalone))
+    }
+
+    /// DR-85 — every filled button: the system's `.borderedProminent` as a pill. `.borderedProminent` is written
+    /// nowhere else (`PillShapeLintTests`).
+    public func prominentPillStyle() -> some View { buttonStyle(PillButtonStyle(prominent: true)) }
 
     /// The prominent action's label ink — see `PrimaryActionInk`.
     public func primaryActionInk() -> some View { modifier(PrimaryActionInk()) }

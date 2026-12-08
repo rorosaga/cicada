@@ -21,6 +21,7 @@ public struct PageAddButton: View {
     public var body: some View {
         NeutralButton(title: title, systemImage: "plus", size: .compact, shortcut: shortcut, help: help,
                       action: action)
+            .pillButtons()   // DR-85: a page's one add is a standalone button.
             .fixedSize(horizontal: true, vertical: false)   // A narrow window shortens the eyebrow, never this verb.
             .accessibilityLabel(title)
     }

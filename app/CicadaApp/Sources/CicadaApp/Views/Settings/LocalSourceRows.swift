@@ -219,6 +219,7 @@ struct AddFolderRow: View {
                               disabledHelp: disabledReason) { pick() }
             }
         }
+        .pillButtons()   // DR-85: a primary's action row
         .padding(.horizontal, CicadaTheme.spacingMD)
         .padding(.vertical, CicadaTheme.spacingSM)
         .sheet(item: $picked) { picked in
@@ -614,10 +615,11 @@ struct WisprFlowPanel: View {
             HStack {
                 if localSources.wisprSettings.enabled {
                     Button("Turn off", role: .destructive) { save(enabled: false) }
+                        .borderedButton(standalone: true)
                 }
                 Spacer()
                 Button(localSources.wisprSettings.enabled ? "Save" : "Turn on") { save(enabled: true) }
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
             }
         }
         .disabled(busy)

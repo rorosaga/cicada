@@ -155,8 +155,9 @@ It is never used for selection, nav, badges, tabs or chips. `[lint]` An allowlis
 | Token | Value | Use |
 |---|---|---|
 | `radiusLarge` | 16 (was 18) | focus card, Settings panel, error and empty cards |
+| `radiusComposer` | 22, scaled | the chat composer only (DR-85) |
 | `cornerRadius` | 10 (was 12) | command bar, menus, popovers, the palette, grouped blocks |
-| `cornerRadiusSmall` | 8 | rows, option rows, buttons, rail cells, tabs, fields |
+| `cornerRadiusSmall` | 8 | rows, option rows, inline buttons (DR-85), rail cells, tabs, fields |
 | `radiusXS` | 4 | keycaps, the span wash (badges and tags are capsules) |
 | `radiusTile` | 6 | the sidebar's 24 pt icon tiles (2026-11-24, §3.9) |
 | spacing | 4 / 8 / 12 / 16 / 24 / 32, plus new `spacingCard` 28 and `spacingGutter` 40 | |
@@ -164,6 +165,16 @@ It is never used for selection, nav, badges, tabs or chips. `[lint]` An allowlis
 **DR-12. Radii are continuous and concentric.** `[lint]` `ContinuousCornerLintTests`: no bare `RoundedRectangle(cornerRadius:` outside `Theme/`.
 - Every rounded rectangle goes through `CicadaTheme.shape(_:)` (new), which draws `.continuous` corners.
 - A nested pair derives its outer radius from `CicadaTheme.concentric(inner:padding:)` (new). This is needed because padding scales with `uiScale` and radii do not.
+
+**DR-85. The composer and the primary or standalone buttons are pills (owner, 2026-12-08 about 23:10: "yeah go with what you recommend", §9).** `[lint]` `PillShapeLintTests`. Amends §3.6 and DR-40.
+1. **Pill, fully rounded:** the chat composer, and primary or standalone buttons only. Nothing else.
+   - **The composer** takes `radiusComposer`: one line is a full pill, a longer message keeps round ends.
+   - **Primary:** every filled button (`primaryActionStyle()`, `meadowPillStyle()`, `prominentPillStyle()`).
+   - **Standalone:** `NeutralButton` at its regular size, `PageAddButton`, a page header's or a banner's own action, the buttons in a primary's own action row (`pillButtons()`), and a button that is the primary in another state of the same place.
+2. **Unchanged:** cards, panels, list rows and small inline controls (compact buttons in a row, card or form, `TextButton`, `IconButton`, tabs, fields, option rows) keep D's 8 and 16 radii.
+3. **No layered floating shadows.** D's flat surfaces and hairlines stay (DR-9, DR-10): a pill takes no new shadow or ring.
+- **On the Mac** the shape is written once, `PillButtonStyle`: the system's bordered button, clipped to a capsule, with the resting ring back in light. `buttonBorderShape(.capsule)` alone draws nothing, because the app's binary records SDK 14 and macOS then keeps its older bezel (rendered both ways, 2026-12-08).
+- The phone follows the same three points (`Radius.pill` in `cicada-app`).
 
 ### 3.7 D and Meadow (G137)
 
@@ -270,10 +281,11 @@ written here with its numbers and the DR it confirms. None of these changes a to
 | TR-8 | Layout moves run 200–250 ms on an ease-out curve; nothing ambient on a working surface. | 300 ms ceiling; drawer 250 ms | P-g, DR-61, DR-62 |
 | TR-9 | A translucent, blurred surface is chrome (a sidebar, a floating panel), never content. | Liquid Glass stays in the chrome | DR-14 |
 
-**Where they differ, D holds** (each is an owner call, not a change made here): both references draw every control
-as a full pill (radius 999) and the composer as a pill (28 radius, or 36 pt tall), where D's buttons and rows are 8 and
-the composer 16 (DR-12, DR-40); one reference floats its windows on a layered shadow with a 1 pt white ring, which DR-10
-keeps out of dark mode.
+**Where they differ** (each was an owner call, not a change made when this was measured): both references draw every
+control as a full pill (radius 999) and the composer as a pill (28 radius, or 36 pt tall), where D's buttons and rows
+were 8; one reference floats its windows on a layered shadow with a 1 pt white ring. **Ruled the same day (DR-85):**
+the composer and the primary or standalone buttons are now pills, rows and inline controls keep D's radii, and the
+layered shadow stays out (DR-10).
 
 ---
 
@@ -497,7 +509,7 @@ It never animates (DR-60). `[test]`
 
 ## 6. Components: one vocabulary each
 
-**DR-40. There are four kinds of button, and none is hand-rolled.** `[lint]` `WhiteLiteralLintTests`, plus an allowlist of button styles.
+**DR-40. There are four kinds of button, and none is hand-rolled.** `[lint]` `WhiteLiteralLintTests`, plus an allowlist of button styles. Which of them is a pill is DR-85.
 
 | Kind | Look | Where |
 |---|---|---|
@@ -1004,6 +1016,7 @@ This file landed on its own, as docs, on 2026-09-23; CLAUDE.md points here. As o
 - **2026-12-05: Settings → Storage's bar takes the sidebar tiles' hues (owner: "a storage page ... snappy"; G258; applies DR-5, DR-8, DR-9, DR-40, DR-41, DR-60, DR-82; one departure).** The page is the system's own Storage in D: the total at 22 pt semibold, a 14 pt stacked bar in `radiusXS` on the `wash`, one segment per category group, and a legend under it (an 8 pt dot, the label, the size). **Departure:** the segments wear the sidebar tiles' hues (DR-82's palette, which keeps them apart from the accent and every data or semantic hue; DR-82 names them for destinations only), without lavender, which read as one with the search model's purple in the first render, and logs and other files take `textTertiary`'s grey, as the system's Storage greys its system data. The legend names every segment, so the hue never carries meaning alone. Rows are the Settings row grammar with the size right-aligned in `textSecondary` (monospaced digits, `numericText` as numbers change in place), and *Clear* a compact `NeutralButton` (DR-40) only on a disposable row; clearing the word index has one confirm. No spinner: the page opens on the last numbers and says *Measuring…* in the caption while a measure runs.
 - **2026-12-08: An unslop pass over the copy (owner: "do an unslop-ui pass to unslop our apps UI"; checklist felipebasurto/unslop-ui at 78cf65d, applied as a checklist, never a restyle; applies DR-38, DR-53, DR-59).** Removed: a trailing → on a button (the demo bar's *Finish setting up*, Sources' *Import in Sleep*), lines that point at a control already on screen ("Turn it on above", "The details are below", "Each row shows when it applies"), a roadmap note, filler lead-ins ("Almost there:", "One more step:"), a status chain's second clause, `.help` that repeats a visible label, colons joining two clauses, "Tap" on the Mac, and a provider named as signing the person in. **Kept on purpose:** the trailing › on a text link (this file's link affordance: *Show all ›*, *See your page ›*); title case where a screen follows Rex or Notes on the owner's word (Settings → Devices, the Tailscale card, a notes page's date groups) and in macOS menus; consent and privacy lines, even when they point at a switch; menu paths with → (a breadcrumb); the provider names of the engine menu, which name the person's own choice.
 - **2026-12-08: The references are measured, not only described (owner: "use the skill extract-taste ... run it on his references and on Cicada's current app ... align DESIGN_RULES with the numbered rules where they agree with direction D"; confirms P-a, P-b, P-c, P-d, P-g, DR-2, DR-5, DR-9, DR-11, DR-14, DR-15, DR-16, DR-20, DR-22, DR-36, DR-61, DR-62, DR-63).** §3.11 holds nine rules both references share, each with its numbers and the DR it confirms; no token moves. The two places they differ from D (pill controls and composer; a layered window shadow) stay as they are and wait for the owner. Canvases and screenshots are kept outside the repo; no reference's name, mark or words enter it.
+- **2026-12-08 (about 23:10): The composer and the primary or standalone buttons are pills (owner, on the recommendation after §3.11: "yeah go with what you recommend"; DR-85; amends §3.6 and DR-40; keeps DR-9, DR-10, DR-12).** Both references draw their composer and main actions fully rounded. Cards, panels, rows and small inline controls keep 8 and 16, and no layered shadow arrives with the shape.
 
 ## 10. Extending D to other screens
 
@@ -1075,6 +1088,7 @@ Each number appears once, and each is a link to the page that owns it. An empty 
 | `ColorLiteralLintTests` (2026-12-05) | DR-83 | no hex, component or named colour outside `Theme/`; one allowlisted file (the sprite renderer) |
 | `PageRootLintTests` (2026-12-05) | DR-84, DR-60 | every page container draws through `pageRoot` / `.pageIn`; pointer paths ask for `pageIn`, keys stay `Instant` |
 | `ThemeCatalogTests` (2026-12-05) | DR-1, DR-2, DR-83 | the defaults are the graphite tables; every theme clears the §3.2 bars; a tinted theme is one hue on Graphite's ladder |
+| `PillShapeLintTests` (2026-12-08) | DR-85 | `.borderedProminent` and the capsule border shape are written in one file; the regular neutral button, the page's add button and the composer are pills; the compact one is not |
 
 **Proposed new lints and tests.** Each is a source scan plus an allowlist file.
 

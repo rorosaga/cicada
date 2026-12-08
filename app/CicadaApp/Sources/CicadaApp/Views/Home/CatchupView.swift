@@ -268,9 +268,9 @@ struct CatchupView: View {
                 .disabled(session.finished || session.current == nil)
                 .onSubmit { Task { await session.send() } }
         }
-        .padding(.horizontal, CicadaTheme.spacingMD)
+        .padding(.horizontal, CicadaTheme.spacingLG)
         .padding(.vertical, CicadaTheme.scaled(10))
-        .softCard(shape: .block, inset: .none)
+        .softCard(shape: .composer, inset: .none)   // DR-85
         .frame(maxWidth: CicadaTheme.scaled(HomeLayout.columnWidth))
         .padding(.horizontal, CicadaTheme.spacingGutter)
         .padding(.bottom, CicadaTheme.spacingLG)

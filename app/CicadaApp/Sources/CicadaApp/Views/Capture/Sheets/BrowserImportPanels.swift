@@ -215,7 +215,7 @@ struct SafariTabsPanel: View {
                     }
                     HStack(spacing: CicadaTheme.spacingSM) {
                         Button(stage == .importing ? "Importing…" : "Import \(selectedCount) \(selectedCount == 1 ? "tab" : "tabs")") { importSelected() }
-                            .buttonStyle(.borderedProminent)
+                            .prominentPillStyle()
                             .disabled(stage == .importing || selectedCount == 0)
                             .accessibilityLabel("Import \(selectedCount) tabs")
                         if stage == .importing { ProgressView().controlSize(.small) }
@@ -324,7 +324,7 @@ struct BookmarkFolderPanel: View {
                     let count = selection.selectedCount(in: tree)
                     HStack(spacing: CicadaTheme.spacingSM) {
                         Button(stage == .importing ? "Importing…" : "Import \(count) \(count == 1 ? "bookmark" : "bookmarks")") { importSelected() }
-                            .buttonStyle(.borderedProminent)
+                            .prominentPillStyle()
                             .disabled(stage == .importing || count == 0)
                             .accessibilityLabel("Import \(count) bookmarks")
                         if stage == .importing { ProgressView().controlSize(.small) }

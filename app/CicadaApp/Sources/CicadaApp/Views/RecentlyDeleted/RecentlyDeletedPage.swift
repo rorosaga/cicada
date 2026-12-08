@@ -20,6 +20,7 @@ struct RecentlyDeletedPage: View {
             PageHeader(title: Copy.RecentlyDeleted.title) {
                 if model.canDeleteAll {
                     NeutralButton(title: Copy.RecentlyDeleted.deleteAll, size: .compact) { confirmingAll = true }
+                        .pillButtons()   // DR-85: the page header's own action
                 }
             }
             .frame(maxWidth: 820, alignment: .leading)

@@ -669,7 +669,7 @@ struct AddSourceSheet: View {
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                 Button("Choose file…") { pickSavedContent() }
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
                     .accessibilityLabel("Choose a bookmarks file to import")
             case .pasteLink:
                 textFlow(placeholder: "https://…", text: $linkText, action: "Save") { await saveLink() }
@@ -691,7 +691,7 @@ struct AddSourceSheet: View {
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                 Button("Refresh") { Task { await syncNotes() } }
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
                     .disabled(busy)
                     .accessibilityLabel("Sync Apple Notes now")
             case .telegram:
@@ -710,7 +710,7 @@ struct AddSourceSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await run() } }
             Button(action) { Task { await run() } }
-                .buttonStyle(.borderedProminent)
+                .prominentPillStyle()
                 .disabled(busy || text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityLabel(action)
         }

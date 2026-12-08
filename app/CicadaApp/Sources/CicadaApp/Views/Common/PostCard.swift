@@ -218,6 +218,7 @@ struct PostCard: View {
             HStack(spacing: CicadaTheme.spacingSM) {
                 NeutralButton(title: platform.openTitle, systemImage: "arrow.up.right", size: .compact,
                               isDisabled: true, disabledHelp: Copy.PostCard.linkComing) {}
+                    .pillButtons()   // DR-85: the same button, before its link arrives
                 Text(Copy.PostCard.linkComing)
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)

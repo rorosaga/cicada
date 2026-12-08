@@ -68,8 +68,8 @@ struct LinkedInConnectionsPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: CicadaTheme.spacingSM) {
                     Button(LinkedInConnectionsWords.confirm(preview)) { confirm(payload) }
-                        .buttonStyle(.borderedProminent)
-                    Button("Cancel") { stage = .idle }
+                        .prominentPillStyle()
+                    Button("Cancel") { stage = .idle }.borderedButton(standalone: true)
                 }
             }
         case .importing:
