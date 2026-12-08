@@ -100,6 +100,6 @@ final class OriginIconographyTests: XCTestCase {
         XCTAssertEqual(OriginIconography.label(for: "gemini-cli"), "Gemini CLI")
         XCTAssertEqual(OriginIconography.label(for: "antigravity"), "Antigravity", "G248: its own harness, not Gemini CLI")
         // The legacy agent-save origin reads as a person would say it (DR-54; nothing keys on the label).
-        XCTAssertEqual(OriginIconography.label(for: "mcp"), "Saved by an agent", "DR-54: never the protocol's name")
+        XCTAssertEqual(OriginIconography.label(for: "mcp"), "Saved by agents", "DR-54: never the protocol's name")
     }
 }

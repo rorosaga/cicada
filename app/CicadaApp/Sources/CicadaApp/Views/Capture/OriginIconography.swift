@@ -103,7 +103,9 @@ enum OriginIconography {
         // "mcp" is the legacy origin of what an agent saved through Cicada's own tools (before G9 normalised the
         // harness ids; "claude-code" is the newer id for the same source). DR-54 (QA 2026-10-16): named the way a
         // person would, never the protocol — the Sleep page's Waiting group read "MCP".
-        case "mcp": "Saved by an agent"
+        // Ruling 106: a group label over every agent's saves (the Sleep page), so plural, never "an agent"; the phone
+        // app uses the same words.
+        case "mcp": "Saved by agents"
         case "claude-code": "Claude Code"
         // 2026-11-23 — something the person did in Cicada's own app (a reason written on a bookmark's page).
         case OriginIconography.cicada: "Cicada"

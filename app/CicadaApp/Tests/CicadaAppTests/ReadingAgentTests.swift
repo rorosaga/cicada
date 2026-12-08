@@ -63,7 +63,7 @@ final class ReadingAgentTests: XCTestCase {
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "waiting"), day: nil), "Waiting for your agent")
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent", harness: "claude-code"), day: "Sep 29"),
                        "Read by Claude Code · Sep 29")
-        XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent"), day: nil), "Read by an agent")
+        XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent"), day: nil), "Read by an unknown agent")
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "needs_login", host: "LinkedIn"), day: nil),
                        "Needs you to sign in to LinkedIn")
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "blocked", host: "example.com"), day: nil),

@@ -161,7 +161,9 @@ class TraceModel(CamelModel):
     ``episode``/``start``/``end`` span their words when the capture keeps them), ``agent`` (a script or another agent
     began it), ``unasked`` (nothing asked: a background task's notice), ``pending`` (the session's capture has not
     landed the call yet). ``call`` is the harness's id for the tool call; ``tool`` the Cicada tool; ``by`` who began
-    the turn (``typed|command|headless|peer|none``). Ids, enums and offsets; never words."""
+    the turn (``typed|command|headless|peer|none``). Ids, enums and offsets; never the person's words. ``asker``
+    (ruling 106), on ``agent`` only: who began the turn by name, from the harness table ("another Claude Code
+    session", "a script", "an unknown agent")."""
 
     status: str
     call: str
@@ -169,6 +171,7 @@ class TraceModel(CamelModel):
     by: Optional[str] = None
     episode: Optional[str] = None
     start: Optional[int] = None
+    asker: Optional[str] = None
     end: Optional[int] = None
 
 

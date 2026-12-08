@@ -37,6 +37,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import (bank_index, decision_why, episode_ids, episode_scrub, inbox_questions, markdown_parser,
                           predicates, role_people, text_fold, wrong_aliases)
 
@@ -1092,7 +1093,7 @@ def settle(
         raise NotSettleable("That option says how things stand for the person, not what the thing is; it stays "
                             "for them.")
     predicate = predicates.load_normalizer(memory_path)(c.predicate) or c.predicate or "description"
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     episode_id = _write_episode(memory_path, c=c, ref=ref, host=host, quote=quote, checker_label=label,
                                 checker_kind=checker_kind, origin=origin, session_frontmatter=session_frontmatter)
     paths = [f"episodes/{episode_id}.md"]
@@ -1223,7 +1224,7 @@ def settle_pair(
     predicate = entity_relations.predicate_for(relation)
     obj = c.entity_id
     answer = entity_relations.phrase(relation, c.name, c.other_name)
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     pair_c = Candidate(**{**c.__dict__, "name": f"{c.name} and {c.other_name}"})
     page = markdown_parser.parse(entity_path)
     try:

@@ -61,7 +61,7 @@ extension Copy {
         /// Who started it: the person's click says nothing; an agent's start names it (D5).
         static func startedBy(_ s: ExploreStarter) -> String? {
             guard s.isAgent else { return nil }
-            return "Started by \(s.harness.map { ReadWords.harnessName($0) } ?? "an agent") at your request"
+            return "Started by \(AgentName.name(harness: s.harness)) at your request"   // ruling 106
         }
 
         static func loadFailed(_ error: any Error) -> String {

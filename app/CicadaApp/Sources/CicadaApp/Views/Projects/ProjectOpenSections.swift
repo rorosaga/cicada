@@ -360,7 +360,7 @@ struct ProjectPagesBlock: View {
                 } else if p.tie == "user" {
                     Tag(text: Copy.ProjectsOpen.youTiedIt)
                 } else if p.tie == "agent" {
-                    Tag(text: Copy.ProjectsOpen.agentTiedIt(p.by ?? "agent"))
+                    Tag(text: Copy.ProjectsOpen.agentTiedIt(p.by))
                 } else if p.count > 0 {
                     Text(UsageFormat.count(p.count)).font(CicadaTheme.metaFont).monospacedDigit()
                         .foregroundStyle(CicadaTheme.textTertiary)
@@ -370,7 +370,7 @@ struct ProjectPagesBlock: View {
             // neutral text buttons), so neither the name nor a label is ever cut short.
             if p.isProposed {
                 HStack(spacing: CicadaTheme.spacingXS) {
-                    Text(Copy.ProjectsOpen.suggestedBy(p.by ?? "agent"))
+                    Text(Copy.ProjectsOpen.suggestedBy(p.by))
                         .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
                     Spacer(minLength: CicadaTheme.spacingXS)
                     TextButton(title: Copy.ProjectsOpen.takeIt, help: Copy.ProjectsOpen.takeItHelp, inline: true) {

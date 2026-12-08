@@ -154,8 +154,8 @@ def test_stage_one_is_told_whose_note_it_is_and_gives_the_agent_its_claims():
 
 
 def test_ask_names_the_note_by_its_agent_and_the_persons_cli_note_as_theirs():
-    assert episode_actor.actor(NOTE_FM, ids=False) == "an agent's saved note from a Claude Code session"
-    assert episode_actor.actor({"source": "mcp", "origin": "mcp"}) == "an agent's saved note"
+    assert episode_actor.actor(NOTE_FM, ids=False) == "Claude Code's saved note"   # ruling 106: by name
+    assert episode_actor.actor({"source": "mcp", "origin": "mcp"}) == "an unknown agent's saved note"
     assert episode_actor.actor({"source": "cli", "origin": "mcp"}) is None
 
 

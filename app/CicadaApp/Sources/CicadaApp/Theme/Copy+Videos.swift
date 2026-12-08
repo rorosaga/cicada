@@ -42,7 +42,8 @@ extension Copy {
         // MARK: What Cicada has — the states (Tag words) and the row's trailing word
         static let stateNone = "Metadata only"
         static let stateTranscript = "Transcript read"
-        static let stateWatched = "Watched by an agent"
+        /// Ruling 106: the agent that recorded the watch, by name (`VideoWords.agentName`).
+        static func stateWatched(_ agent: String) -> String { "Watched by \(agent)" }
         static let stateBoth = "Watched, with transcript"
         static let stateRecorded = "Recorded, method not given"
         static let rowTranscript = "Transcript"
@@ -76,8 +77,10 @@ extension Copy {
         static let fromMention = "Here because you talked about it"
         static func pickedUp(_ want: VideoWant) -> String { want == .watch ? "to watch" : "to read" }
         static func pickedUpBy(_ agent: String, want: VideoWant) -> String { "Picked up by \(agent) \(pickedUp(want))" }
-        static func couldntDo(_ reason: String) -> String { "An agent couldn't do this one: \(reason)" }
-        static let anAgent = "an agent"
+        /// `agent` by name (ruling 106); a hand-back's record keeps no claimer, so it is usually "an unknown agent".
+        static func couldntDo(_ agent: String, _ reason: String) -> String {
+            "\(AgentName.cap(agent)) couldn't do this one: \(reason)"
+        }
         static let reasonNeedsLogin = "it needs you to sign in"
         static let reasonNoCaptions = "no captions on this video"
         static let reasonNotFound = "the video wasn't found"
@@ -89,7 +92,10 @@ extension Copy {
         static let browserPermissionOn = "Your agent may use your browser. Try again."
 
         // The honesty line: what the record is and is not.
-        static let sawNoFrames = "An agent recorded that it watched this. Cicada saw no frames itself."
+        static let sawNoFramesTail = "Cicada saw no frames itself."
+        static func sawNoFrames(_ agent: String) -> String {
+            "\(AgentName.cap(agent)) recorded that it watched this. \(sawNoFramesTail)"
+        }
         static let basisNotGiven = "The agent didn't say how it read this."
         static let readBySleep = "Read by Sleep."
         static let notReadBySleep = "Sleep hasn't read this yet."
@@ -101,7 +107,8 @@ extension Copy {
         static func recordedOn(_ day: String) -> String { day }
 
         // MARK: The reader's view of a watch record
-        static func watchRecord(basis: VideoBasis?, engine: VideoEngine?) -> String {
+        /// `agent` is the record's harness by name (ruling 106: `AgentName`, "an unknown agent" when it names none).
+        static func watchRecord(basis: VideoBasis?, engine: VideoEngine?, agent: String = AgentName.unknown) -> String {
             let how: String
             switch basis {
             case .transcript?: how = "from the video's transcript"
@@ -110,7 +117,7 @@ extension Copy {
             case nil: how = "without saying how it was read"
             }
             let tail = engineTail(engine)
-            return "A watch record: an agent recorded it \(how)\(tail). Cicada saw no frames itself."
+            return "A watch record: \(agent) recorded it \(how)\(tail). \(sawNoFramesTail)"
         }
         /// What the agent said it did, reported plainly. `other` and absent say nothing.
         static func engineTail(_ engine: VideoEngine?) -> String {

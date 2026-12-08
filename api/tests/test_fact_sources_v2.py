@@ -97,9 +97,9 @@ def test_a_repeat_add_returns_the_stored_entry_unchanged(tmp_path):
     ("claude-code", f"Claude Code added {TEAM} as where to check this"),
     ("claude-web", f"Claude added {TEAM} as where to check this"),
     ("cicada", f"Cicada found {TEAM} as where to check this"),
-    ("gpt-5.4-mini", f"An agent found {TEAM} as where to check this"),
-    ("agent", f"An agent found {TEAM} as where to check this"),
-    ("unknown", f"An agent found {TEAM} as where to check this"),
+    ("gpt-5.4-mini", f"Cicada found {TEAM} as where to check this"),   # Sleep's model: Cicada's, never named
+    ("agent", f"An unknown agent found {TEAM} as where to check this"),   # ruling 106
+    ("unknown", f"An unknown agent found {TEAM} as where to check this"),
 ])
 def test_the_hint_says_who_added_the_source_and_always_carries_the_ref(added_by, sentence):
     source = {"ref": TEAM, "kind": "url", "predicate": "works-at"}

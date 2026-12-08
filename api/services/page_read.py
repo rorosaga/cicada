@@ -59,6 +59,7 @@ import hashlib
 from datetime import date, datetime
 from pathlib import Path
 
+from api.services import agent_name
 from api.services import (
     agentic_write, bank_index, episode_ids, episode_scrub, markdown_parser, media_ingestor, reading_hosts,
 )
@@ -307,7 +308,7 @@ def record(
     episode_scrub.record("mcp", scrubbed, bank=memory_path.name)
 
     host = reading_hosts.display_host(reading_hosts.host_of(target.url)) or "page"
-    label = author if author and author != "agent" else "an agent"
+    label = agent_name.name(author)
     # A fact's quote is one more line of the page's words; one the excerpts already hold is not written twice.
     quotes += [q for q in dict.fromkeys(f["quote"] for f in fact_items) if q not in quotes]
     quote_lines = [f"> {q}" for q in quotes]

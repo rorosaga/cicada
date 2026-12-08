@@ -51,9 +51,11 @@ final class EntityContentTests: XCTestCase {
         let app = FactSourceWords.addedBy("claude-code")
         XCTAssertEqual(app.words, "Added by Claude Code")
         XCTAssertEqual(app.origin, "claude-code")
-        XCTAssertEqual(FactSourceWords.addedBy("gpt-5.4-mini").words, "Found by an agent")
+        XCTAssertEqual(FactSourceWords.addedBy("gpt-5.4-mini").words, "Found by an unknown agent")   // ruling 106
         XCTAssertNil(FactSourceWords.addedBy("gpt-5.4-mini").origin)
-        XCTAssertEqual(FactSourceWords.addedBy("agent").words, "Found by an agent")
+        XCTAssertEqual(FactSourceWords.addedBy("agent").words, "Found by an unknown agent")
+        XCTAssertEqual(FactSourceWords.addedBy("unknown").words, "Found by an unknown agent")
+        XCTAssertEqual(FactSourceWords.addedBy("codex").words, "Added by Codex")
     }
 
     func testTheWholeLine() throws {
@@ -62,7 +64,7 @@ final class EntityContentTests: XCTestCase {
         XCTAssertTrue(line.isLink)
         XCTAssertEqual(line.forFact, "For works at")
         XCTAssertNil(line.readBy)
-        XCTAssertEqual(line.addedBy, "Found by an agent · Aug 30")
+        XCTAssertEqual(line.addedBy, "Found by an unknown agent · Aug 30")
         XCTAssertEqual(line.note, "You chose to use this")
         XCTAssertTrue(line.help.contains("gpt-5.4-mini"), "the id is reachable in help only (DR-54)")
         XCTAssertEqual(FactSourceWords.note(accepted: true, onlyMe: true), "Only you know this", "only-me wins")

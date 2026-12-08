@@ -619,7 +619,10 @@ def save_draft(name: str, description: str, body: str, *, author: str, session: 
     with _locked():
         meta = _read_json(folder / "draft.json", {})
         if meta and meta.get("author") not in (None, author):
-            raise StoreError(f"Another agent already drafted a skill called {name}. Pick another name.")
+            from api.services import agent_name
+
+            raise StoreError(f"{agent_name.cap(agent_name.name(meta.get('author')))} already drafted a skill called "
+                             f"{name}. Pick another name.")   # ruling 106: the other agent by name
         record = {"name": name, "author": author, "session": session or None, "reason": " ".join(reason.split()),
                   "created": meta.get("created") or now_iso(), "updated": now_iso(),
                   "revision": int(meta.get("revision") or 0) + 1, "state": "held"}

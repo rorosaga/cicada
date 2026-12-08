@@ -139,14 +139,16 @@ enum WhereToCheckWords {
 
     /// Why Cicada proposed it, from where it was found (DR-54: never an episode id).
     static func why(_ row: WhereToCheckRow) -> String {
-        guard let evidence = row.evidence else { return Copy.WhereToCheck.fromAgentNoLine }
+        // Ruling 106: the agent that proposed it, by name ("Codex suggested it."), or "An unknown agent".
+        let agent = AgentName.cap(AgentName.addedByLabel(row.addedBy) ?? AgentName.unknown)
+        guard let evidence = row.evidence else { return Copy.WhereToCheck.fromAgentNoLine(agent) }
         if evidence.page == true { return Copy.WhereToCheck.fromPage }
         // A public listing (never "you mentioned it"): where it came from and what stopped Cicada trusting it alone.
         if evidence.lookup != nil { return Copy.WhereToCheck.fromListing(doubt: evidence.reason) }
         switch evidence.kind ?? "user" {
         case "user": return Copy.WhereToCheck.fromYou
         case "save": return Copy.WhereToCheck.fromSave
-        default: return Copy.WhereToCheck.fromAgent
+        default: return Copy.WhereToCheck.fromAgent(agent)
         }
     }
 

@@ -438,7 +438,7 @@ def test_feedback_and_user_notes_are_how_to_work_with_me_candidates_in_the_agent
     assert [r["one_liner"] for r in rows] == ["Squash-merge every PR into dev", "Works as a placeholder researcher"], \
         "feedback first (how to work), then user; project and reference notes never"
     assert all(r["agent_note"] and r["id"].startswith("ep_") for r in rows)
-    assert "Squash-merge every PR into dev (an agent's note, `ep_" in line, "said as the agent's, with where from"
+    assert "Squash-merge every PR into dev (Claude Code's note, `ep_" in line, "said as the agent's, with where from"
 
 
 def test_agent_notes_take_at_most_two_rows_between_tagged_and_other_skills(bank):
@@ -477,7 +477,7 @@ def test_a_secret_in_a_notes_head_never_reaches_the_frontmatter_the_primer_or_st
     assert "[redacted]" in ep.frontmatter["agent_memory"]["description"]
     fm, body = state_dictionary.build(bank, git_runner=lambda *a, **k: "", repo_resolver=lambda *a, **k: None)
     primer = handshake.build(fm, variant="claude-code", bank="default")
-    assert "Use token [redacted] for deploys (an agent's note" in primer
+    assert "Use token [redacted] for deploys (Claude Code's note" in primer
     assert TOKEN not in primer and TOKEN not in state_dictionary.render(fm, body)
 
 

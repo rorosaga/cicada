@@ -40,6 +40,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import design_refs, episode_scrub
 
 STAGE = "look_read"
@@ -186,7 +187,7 @@ def describe(ref: design_refs.Reference) -> str:
     if explored and explored.get("page_kind"):
         lines.append(f"Page: the {explored['page_kind']} page")
     if ref.note:
-        whose = "The person's own words" if ref.note_by == design_refs.USER else "An agent's note"
+        whose = "The person's own words" if ref.note_by == design_refs.USER else f"{agent_name.cap(agent_name.possessive(design_refs.agent_label(ref.note_by)))} note"
         lines.append(f"{whose} on why it was saved: {' '.join(ref.note.split())[:1200]}")
     if ref.look:
         lines.append("Colour, read from the pixels: " + ", ".join(ref.look))

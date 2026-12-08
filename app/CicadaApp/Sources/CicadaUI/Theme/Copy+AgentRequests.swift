@@ -5,7 +5,8 @@ extension Copy {
     public enum AgentRequests {
         public static let signedIn = "I signed in"
         public static let notNow = "Not now"
-        public static func title(site: String?) -> String { site.map { "Sign in to \($0)" } ?? "An agent needs you" }
+        /// `agent` by name at a sentence start (ruling 106: "Claude Code", "An unknown agent").
+        public static func title(site: String?, agent: String) -> String { site.map { "Sign in to \($0)" } ?? "\(agent) needs you" }
         public static func open(_ site: String) -> String { "Open \(site) in your browser" }
         public static let askLine = "Get a notification when an agent asks?"
         public static let notifyMe = "Notify me"
@@ -21,8 +22,9 @@ extension Copy {
         public static let notTheirs = "Not theirs"
         public static let notThis = "Not this one"
         public static let fromYou = "You mentioned it in a conversation."
-        public static let fromAgent = "An agent found it in a conversation."
-        public static let fromAgentNoLine = "An agent suggested it."
+        /// `agent` by name at a sentence start (ruling 106: "Codex", "An unknown agent").
+        public static func fromAgent(_ agent: String) -> String { "\(agent) found it in a conversation." }
+        public static func fromAgentNoLine(_ agent: String) -> String { "\(agent) suggested it." }
         public static let fromPage = "It's written on the page."
         public static let fromSave = "It's a link you saved."
         /// A public listing named this as the page's official site; `doubt` is why Cicada did not trust it alone.

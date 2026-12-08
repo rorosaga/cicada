@@ -29,7 +29,7 @@ def test_a_read_is_an_episode_with_the_summary_as_the_agents_and_the_quotes_as_t
     eid, ep, cid = ids(record(server))
     parsed = markdown_parser.parse(memory / "episodes" / f"{ep}.md")
     assert parsed.body.splitlines() == [
-        f"assistant: {SUMMARY}", "", "attachment [blog.bob-example.org]: as claude-code read it",
+        f"assistant: {SUMMARY}", "", "attachment [blog.bob-example.org]: as Claude Code read it",
         "> search is one lookup", "> we keep every vector on the laptop"]
     fm = parsed.frontmatter
     assert (fm["source"], fm["origin"], fm["processed"], fm["processed_by"], fm["media_entity_id"]) == (

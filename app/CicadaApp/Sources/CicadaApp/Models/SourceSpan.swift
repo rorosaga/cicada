@@ -31,7 +31,7 @@ struct CorrectedBy: Codable, Hashable {
     var note: String? {
         let who = harness.trimmingCharacters(in: .whitespaces)
         guard !who.isEmpty else { return nil }
-        return Copy.Provenance.correctedBy(ReadWords.harnessName(who), model: model.map(ModelNames.display))
+        return Copy.Provenance.correctedBy(AgentName.name(harness: who), model: model.map(ModelNames.display))
     }
 }
 

@@ -175,5 +175,5 @@ def test_an_agents_saved_note_is_never_shown_as_the_person_speaking(bank):
                            "processed": True, "content_hash": evidence.body_hash(body)}, body)
     prompt = _ask(bank, "What does Alice's necklace symbolize?")
     said = prompt.split("WHAT WAS SAID", 1)[1]
-    assert "an agent's saved note (not the person's own words)" in said
+    assert "an unknown agent's saved note (not the person's own words)" in said
     assert "the person this memory belongs to" not in said

@@ -319,13 +319,12 @@ enum InboxAskedLine {
         return Copy.Inbox.AskedBy.line(when, by: by(item))
     }
 
-    /// Who, in words: the step as the server said it, or the harness for an agent's proposal, or "an agent".
+    /// Who, in words: the step as the server said it, or the agent for an agent's proposal by name (ruling 106:
+    /// "Codex", "an unknown agent"). The harness id wins; the server's `by` is already the name when it sent none.
     static func by(_ item: InboxItem) -> String? {
         guard let asked = item.askedBy else { return nil }
         if asked.how == "agent" {
-            let id = (asked.agent ?? "").trimmingCharacters(in: .whitespaces)
-            guard !id.isEmpty, id != "mcp", id != "unknown" else { return Copy.Inbox.AskedBy.anAgent }
-            return OriginIconography.label(for: id)
+            return AgentName.name(harness: AgentName.known(asked.agent) ? asked.agent : asked.by)
         }
         let words = (asked.by ?? "").trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? nil : words
@@ -335,7 +334,7 @@ enum InboxAskedLine {
     /// when it was seen again if that differs. nil when there is nothing to add to the line.
     static func help(_ item: InboxItem, locale: Locale = .autoupdatingCurrent) -> String? {
         guard let first = ISODay(item.createdDate) else { return nil }
-        var lines = [Copy.Inbox.AskedBy.how(item.askedBy?.how), Copy.Inbox.AskedBy.onDay(RelativeDay.full(first, locale: locale))]
+        var lines = [Copy.Inbox.AskedBy.how(item.askedBy?.how, agent: by(item)), Copy.Inbox.AskedBy.onDay(RelativeDay.full(first, locale: locale))]
         if let again = item.updatedDate.flatMap({ ISODay($0) }), again != first {
             lines.append(Copy.Inbox.AskedBy.seenAgain(RelativeDay.full(again, locale: locale)))
         }

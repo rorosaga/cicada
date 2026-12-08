@@ -306,7 +306,7 @@ enum VideoRunProgress {
     /// The second line of a flat row: what was asked for, or what came of it.
     static func line(_ member: VideoRunMember) -> String {
         switch member.status {
-        case .recorded: return VideoWords.stateTag(member.row.state.state) ?? Copy.Videos.recordedNoMethod
+        case .recorded: return VideoWords.stateTag(member.row.state.state, by: member.row.state.recordedBy) ?? Copy.Videos.recordedNoMethod
         case .failed:
             return Copy.Videos.couldntDoLine(want: member.want, reason: VideoWords.failedReason(member.row.state))
         case .pickedUp, .waiting:
@@ -318,7 +318,7 @@ enum VideoRunProgress {
     /// "Recorded, method not given", "Waiting"). A lapsed lease is back in the queue, so it reads Waiting.
     static func listWord(_ member: VideoRunMember) -> String {
         switch member.status {
-        case .recorded: return VideoWords.stateTag(member.row.state.state) ?? Copy.Videos.recordedNoMethod
+        case .recorded: return VideoWords.stateTag(member.row.state.state, by: member.row.state.recordedBy) ?? Copy.Videos.recordedNoMethod
         case .failed: return Copy.Videos.rowCouldntDo
         case .pickedUp: return Copy.Videos.rowPickedUp
         case .waiting: return Copy.Videos.rowWaiting

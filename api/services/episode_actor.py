@@ -40,7 +40,8 @@ def actor(fm: dict | None, *, ids: bool = True) -> str | None:
 
     - a hook-captured agent session: ``a Claude Code session (id <session>, resumable, model <m>)`` — "resumable"
       only for a harness whose id resumes it (:data:`RESUMABLE`), the model only when its last agent turn recorded it;
-    - an agent's saved note: ``an agent's saved note from a Claude Code session (id <session>)``;
+    - an agent's saved note, by name (ruling 106): ``Claude Code (Opus)'s saved note (id <session>)``, or
+      ``an unknown agent's saved note`` when the record names no harness;
     - a turn a hookless app relayed (ruling 32): ``Claude, relayed through the remote connector``, or, on the desktop
       app's own connection (ruling 57), ``Claude Desktop, relayed by its model``;
     - a texted correspondent: ``Instinct (an AI agent), over Messages`` / ``<name>, over Messages``;
@@ -63,11 +64,14 @@ def actor(fm: dict | None, *, ids: bool = True) -> str | None:
 
     saved_note = authorship.agent_saved(fm)   # ruling 50: an agent's saved note, by its own record
     if harness and harness != "unknown" and (session or saved_note):
+        from api.services import agent_name
+
         label = _label(harness)
-        if saved_note:
-            return f"an agent's saved note from a {label} session" + (f" (id {session})" if session and ids else "")
+        if saved_note:   # ruling 106: by name, "Claude Code's saved note", never "an agent's"
+            who = agent_name.name(harness, _last_model(fm))
+            return f"{agent_name.possessive(who)} saved note" + (f" (id {session})" if session and ids else "")
         if not ids:
-            return f"a {label} session"
+            return f"a {agent_name.name(harness, _last_model(fm))} session"
         parts = []
         if session:
             parts.append(f"id {session}")
@@ -88,12 +92,12 @@ def actor(fm: dict | None, *, ids: bool = True) -> str | None:
         from api.services import memory_import
 
         app = memory_import.provider(str(fm.get(memory_import.PROVIDER_KEY) or ""))
-        name = app.name if app and app.id != "other" else "an AI app"
+        name = app.name if app and app.id != "other" else "an unknown AI app"
         return f"{name}, from the memory it gave when asked"
     if origin in EXPORT_APPS:
         return f"{EXPORT_APPS[origin]}{EXPORT_SUFFIX}"
     if saved_note:
-        return "an agent's saved note"
+        return "an unknown agent's saved note"   # ruling 106: the record names no harness, and says so
     return None
 
 

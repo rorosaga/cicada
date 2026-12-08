@@ -93,11 +93,11 @@ def test_only_products_that_can_reach_cicada_are_named():
 
 def test_a_removed_agent_someone_already_connected_still_lights_another_agent():
     """Hyrum: a registry row written while Cline was named keeps lighting the ``other`` pill, and an old sign-in
-    request from Poke reads "An agent" with no logo — never a crash or a blank row."""
+    request from Poke reads "An unknown agent" with no logo — never a crash or a blank row."""
     assert agent_live._fold_other({"cline": "2026-10-20T10:00:00Z"})["other"] == "2026-10-20T10:00:00Z"
     info = agent_requests.wire({"id": "req-1", "kind": "agent_request", "agent": "poke", "site": "example.com",
                                 "created_at": "2026-10-20T10:00:00Z"})
-    assert (info["agentName"], info["logo"], info["umbrella"]) == ("An agent", None, None)
+    assert (info["agentName"], info["logo"], info["umbrella"]) == ("An unknown agent", None, None)
 
 
 def test_every_setup_id_and_every_key_card_the_table_names_exists(env):
@@ -303,7 +303,7 @@ def test_the_rest_door_files_a_request_and_refuses_a_non_host(env):
     client = TestClient(main.app)
     made = client.post("/agent-requests", json={"site": "example.com", "reason": "to read a thread",
                                                 "agent": "not-in-the-table"})
-    assert made.status_code == 201 and made.json()["agentName"] == "An agent"
+    assert made.status_code == 201 and made.json()["agentName"] == "An unknown agent"
     assert client.post("/agent-requests", json={"site": "https://example.com/a?b"}).status_code == 422
     assert client.post("/agent-requests", json={"site": "example.com", "kind": "pay"}).status_code == 422
 
@@ -355,7 +355,7 @@ def test_a_sign_in_request_names_the_surface_that_asked(env):
     assert local_wire["agentName"] == "Claude Desktop"
     # A row written before the surface was recorded names neither product.
     legacy = {k: v for k, v in remote.items() if k != "via"}
-    assert agent_requests.wire(legacy)["agentName"] == "An agent"
+    assert agent_requests.wire(legacy)["agentName"] == "An unknown agent"
 
 
 def test_requests_expire_and_never_show_in_a_demo_bank(env):

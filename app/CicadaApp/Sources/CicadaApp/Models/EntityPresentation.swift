@@ -247,7 +247,7 @@ enum FactSourceWords {
     static func line(_ s: EntitySource, locale: Locale = .autoupdatingCurrent) -> Line {
         let who = addedBy(s.addedBy)
         let words = EntityDates.shortDay(s.addedAt, locale: locale).map { "\(who.words) · \($0)" } ?? who.words
-        let rawShown = who.origin != nil || who.words != Copy.Graph.foundByAnAgent
+        let rawShown = who.origin != nil || who.words != Copy.Graph.foundBy(AgentName.unknown)
         // G154 (R-SR16) — a Contacts card is named as one; its `addressbook://` id is only ever in the tooltip.
         let shown = s.ref.hasPrefix("addressbook://") ? Copy.contactsCardRef : s.ref
         return Line(ref: shown, isLink: s.url != nil, forFact: forFact(s.predicate),
@@ -297,10 +297,11 @@ enum FactSourceWords {
         let who = raw.trimmingCharacters(in: .whitespaces)
         if who.isEmpty || who == "user" { return (Copy.Graph.addedByYou, nil) }
         if who == ContributorIdentity.systemAuthor { return (Copy.Graph.foundByCicada, nil) }
-        if who != "unknown", OriginIconography.logoName(for: who) != nil || OriginIconography.appBundleId(for: who) != nil {
-            return (Copy.Graph.addedBy(OriginIconography.label(for: who)), who)
-        }
-        return (Copy.Graph.foundByAnAgent, nil)
+        // Ruling 106: a harness or app the app knows is named, with its mark when it has one. A model id or a
+        // placeholder does not say which agent it was, and the words say so (the raw id stays in the help, DR-54).
+        let marked = OriginIconography.logoName(for: who) != nil || OriginIconography.appBundleId(for: who) != nil
+        guard let name = AgentName.addedByLabel(who) else { return (Copy.Graph.foundBy(AgentName.unknown), nil) }
+        return (Copy.Graph.addedBy(name), marked ? who : nil)
     }
 
     static func note(accepted: Bool?, onlyMe: Bool?) -> String? {

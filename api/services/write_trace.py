@@ -104,9 +104,24 @@ class Trace:
     episode: str | None = None
     start: int | None = None
     end: int | None = None
+    #: Ruling 106: who began the turn when it was not the person, by name: "another Claude Code session" (a peer
+    #: prompt, which only the same harness sends), "a script" (headless), else "an unknown agent". None otherwise.
+    asker: str | None = None
 
 
 UNTRACED = Trace(status="untraced")
+
+
+def asker_words(by: str | None, harness: str | None) -> str:
+    """Ruling 106: who began an ``agent`` turn, in words. A peer prompt comes from another session of the same harness
+    (Claude Code's own messaging); a headless one from a script; nothing else is known, and the words say so."""
+    from api.services import agent_name
+
+    if by == "headless":
+        return "a script"
+    if by == "peer" and agent_name.known(harness):
+        return f"another {agent_name.label(harness)} session"
+    return agent_name.UNKNOWN
 
 
 def _entry(fm: dict | None, call: str) -> dict | None:
@@ -145,7 +160,8 @@ def resolve(join, session_ids, call: str | None) -> Trace:
         tool = str(entry.get("tool") or "") or None
         span = span_at(join.body(episode), entry.get("at")) if status in ("asked", "agent") else None
         start, end = span if span is not None else (None, None)
-        return Trace(status=status, call=call, tool=tool, by=by, episode=episode, start=start, end=end)
+        asker = asker_words(by, (join.frontmatter(episode) or {}).get("harness")) if status == "agent" else None
+        return Trace(status=status, call=call, tool=tool, by=by, episode=episode, start=start, end=end, asker=asker)
     return Trace(status="pending", call=call)
 
 
@@ -168,7 +184,7 @@ def trace_dict(trace: Trace) -> dict | None:
     if trace.status == "untraced":
         return None
     out = {"status": trace.status, "call": trace.call}
-    for key in ("tool", "by", "episode", "start", "end"):
+    for key in ("tool", "by", "episode", "start", "end", "asker"):
         if getattr(trace, key) is not None:
             out[key] = getattr(trace, key)
     return out

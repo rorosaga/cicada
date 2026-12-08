@@ -19,7 +19,7 @@ final class GitHubAgentAccessTests: XCTestCase {
         var unnamed = read
         unnamed.harness = ""
         unnamed.door = ""
-        XCTAssertEqual(GitHubAccessLogic.who(unnamed), Copy.Reading.anAgent)
+        XCTAssertEqual(GitHubAccessLogic.who(unnamed), "An unknown agent")
     }
 
     func testTheWireShapeDecodes() throws {

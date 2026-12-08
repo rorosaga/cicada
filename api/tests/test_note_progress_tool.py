@@ -186,7 +186,7 @@ def test_retract_withdraws_an_event_through_progress_and_never_someone_elses(ban
     assert reply.startswith(f"Withdrew claim `{cid}` on `pick-and-place-demo`"), reply
     page = _claims(bank, "pick-and-place-demo")
     target = next(c for c in page if c.id == cid)
-    assert mcp_tools._how_closed(target, page).startswith("withdrawn by claude-code")
+    assert mcp_tools._how_closed(target, page).startswith("withdrawn by Claude Code")
 
     full = demo(tmp_path / "full", index=False, person=False, followups=False)
     s3 = next(c for c in _claims(full, "rover-arm-project")

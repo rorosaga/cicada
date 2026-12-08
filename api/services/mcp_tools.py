@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Callable
 
 from api.services import agent_commits, agentic_write, demo_guard, episode_ids, episode_scrub, episode_time
-from api.services import write_trace
+from api.services import agent_name, write_trace
 from api.services import book_marks, entity_relations, episode_actor, page_blocks, source_spans
 from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
@@ -1293,7 +1293,7 @@ def check_lines(ctx: ToolContext, memory_path: Path, item_id: str, fm: dict, *, 
     options = {str(o.get("key")): str(o.get("label")) for o in (fm.get("options") or []) if isinstance(o, dict)}
     checks = [c for c in (fm.get("checks") or []) if isinstance(c, dict) and c.get("at") and c.get("outcome")]
     for c in sorted(checks, key=lambda c: str(c["at"]), reverse=True)[:2]:
-        who = "a connected app" if c.get("checker_kind") == "remote" else str(c.get("checker") or "an agent")
+        who = "a connected app" if c.get("checker_kind") == "remote" else agent_name.name(c.get("checker"))
         said = {"supports": f"supports {options.get(str(c.get('option_key')), c.get('option_key') or 'an option')}",
                 "proposes": "proposes another answer", "unclear": "was unclear",
                 "contradicts_all": "contradicts every option"}.get(str(c["outcome"]), str(c["outcome"]))
@@ -1393,7 +1393,7 @@ def _video_lines(rows: list[dict], saved: dict, *, state_words: bool = False, to
         if video.duration_s:
             bits.append(video_chapters.stamp(video.duration_s))
         if state_words:
-            bits.append("picked up by " + (row.get("claimed_by") or "an agent") if row["state"] == "claimed"
+            bits.append("picked up by " + agent_name.name(row.get("claimed_by")) if row["state"] == "claimed"
                         else "waiting")
         # The token goes before the provider's title, so no title can put a look-alike ahead of it.
         token = f"lease_token: {row['lease_token']} · " if tokens and row.get("lease_token") else ""
@@ -1423,7 +1423,7 @@ def video_queue_list(ctx: ToolContext, limit=None) -> str:
     if not live:
         return "Nothing is waiting in the person's video queue."
     waiting = sum(1 for r in live if r["state"] == "queued")
-    head = (f"The person's video queue: {waiting} waiting, {len(live) - waiting} picked up by an agent. "
+    head = (f"The person's video queue: {waiting} waiting, {len(live) - waiting} picked up (each below names who). "
             "This is a read-only list; it took no lease."
             + (" Use cicada_video_claim to take videos." if ctx.can("cicada_video_claim") else ""))
     lines = _video_lines(live[:cap], saved, state_words=True)
@@ -3042,7 +3042,7 @@ def _recall(ctx: ToolContext, query: str) -> str:
             who = episode_actor.actor_for(memory_path, excerpt.episode)
             text = " ".join(excerpt.text.split())
             turns_shown.setdefault(excerpt.episode, []).append(text)
-            ep_lines.append(_excerpt_head(memory_path, excerpt.episode, who, quoted_heads) + f" {_speaker_word(excerpt)}: {text}")
+            ep_lines.append(_excerpt_head(memory_path, excerpt.episode, who, quoted_heads) + f" {_speaker_word(excerpt, memory_path)}: {text}")
         episode_hits = _fuse_episode_hits(_vector_search_episodes(memory_path, query, top_k=3),
                                           _lexical_search_episodes(memory_path, query, top_k=3), top_k=3)
         for ep in episode_hits:
@@ -4080,7 +4080,7 @@ def search_conversations(ctx: ToolContext, query: str, since=None, until=None, s
         return Reply("No conversation turn matches." + (" Try without the filters, or other words."
                                                         if since or until or source or speaker else " Try other words."),
                      data=data)
-    lines = [f"- {h.id} · turn {h.turn} · {h.date or 'undated'} · {h.source} · {h.speaker}: {h.text}" for h in hits]
+    lines = [f"- {h.id} · turn {h.turn} · {h.date or 'undated'} · {h.source} · {h.said_by}: {h.text}" for h in hits]
     own = f"{len(hits)} turn(s), best first.\n"
     if ctx.can("cicada_sources") and not ctx.is_cli:
         tail = ("\n_Read around a hit: `cicada_sources(entity_id=\"<id>\", from_turn=<turn - 2>, "
@@ -4255,8 +4255,9 @@ def project(ctx: ToolContext, project: str, since=None, tz: str | None = None) -
         extra.append(f"Pages in this project: {shown}" + (f", and {more} more." if more > 0 else "."))
     proposed = [p for p in timeline.pages if p.tie == "proposed"]
     if proposed:
-        extra.append("Proposed by an agent, waiting for the person: " +
-                     ", ".join(f"{p.name} ({p.id})" for p in proposed[:5]) + ".")
+        extra.append("Proposed, waiting for the person: " +   # ruling 106: each by the agent that proposed it
+                     ", ".join(f"{p.name} ({p.id}, by {agent_name.name(getattr(p, 'by', None))})"
+                               for p in proposed[:5]) + ".")
     # G230: a project may span several repositories (owner 2026-11-03), each with its own page.
     from api.services import github_repos
 
@@ -6186,9 +6187,12 @@ def _vector_search_entities(memory_path: Path, query: str, top_k: int) -> list[d
     return out
 
 
-def _speaker_word(excerpt) -> str:
-    """Who said a quoted turn, in the fewest words that stay true: an agent's turn is never the person's."""
-    return {"user": "the person", "assistant": "an agent"}.get(excerpt.role) or excerpt.who
+def _speaker_word(excerpt, memory_path=None) -> str:
+    """Who said a quoted turn, in the fewest words that stay true: an agent's turn is never the person's, and the agent
+    is named (ruling 106)."""
+    if excerpt.role == "assistant":
+        return (agent_name.for_episode(memory_path, excerpt.episode) if memory_path else None) or agent_name.UNKNOWN
+    return {"user": "the person"}.get(excerpt.role) or excerpt.who
 
 
 def _repeats_a_turn(snippet: str, turns: "list[str] | tuple") -> bool:
@@ -6767,7 +6771,7 @@ def _how_closed(old, page: list) -> str:
     """How a closed claim stopped being current, read off the page alone."""
     new = {c.id: c for c in page}.get(old.superseded_by or "")
     if new is not None and _is_record(new):
-        return f"withdrawn by {new.authored_by or 'an agent'}: {_clip(new.text, 160)}"
+        return f"withdrawn by {agent_name.name(new.authored_by)}: {_clip(new.text, 160)}"
     from api.services.claims import is_current, read_valid_to
     if not old.superseded_by and (_ended_at_stated_end(old) or (old.valid_to is None and read_valid_to(old))):
         return "ended at its stated end"
@@ -6791,7 +6795,7 @@ def _event_closed_note(old, page: list) -> str:
         return ""
     new = {c.id: c for c in page}.get(old.superseded_by)
     if new is not None and _is_record(new):
-        return f" (withdrawn by {new.authored_by or 'an agent'}: {_clip(new.text, 160)})"
+        return f" (withdrawn by {agent_name.name(new.authored_by)}: {_clip(new.text, 160)})"
     if new is not None and _is_event(new) and new.status:
         return f" (then {new.status})"
     return f" ({_how_closed(old, page)})"
@@ -6806,7 +6810,7 @@ def _history_line(eid: str, old, page: list) -> str:
     on = str(old.valid_to or "")[:10]
     new = {c.id: c for c in page}.get(old.superseded_by or "")
     if new is not None and _is_record(new):
-        return f"{head} {was}, withdrawn on {on} by {new.authored_by or 'an agent'}: {_clip(new.text, 160)}"
+        return f"{head} {was}, withdrawn on {on} by {agent_name.name(new.authored_by)}: {_clip(new.text, 160)}"
     if not old.superseded_by and _ended_at_stated_end(old):
         return f"{head} {was}, ended on {on} (its stated end)"
     from api.services.claims import is_current
@@ -7790,7 +7794,7 @@ def _recall_decision_lead(ctx: ToolContext, memory_path: Path) -> str | None:
         while len(_RECALL_DECISIONS) > 512:
             _RECALL_DECISIONS.popitem(last=False)
     who = r.get("askedBy", {})
-    asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+    asker = who.get("title") or agent_name.name(who.get("harness") or who.get("author"))
     opts = "; ".join(f"{o['label']} (option_key={o['key']})" + (", recommended" if o["key"] == r.get("recommended")
                                                                 else "") for o in r.get("options") or [])
     available = getattr(ctx, "available", None)
@@ -7817,7 +7821,7 @@ def _with_decision_lead(ctx: ToolContext, rest: "Reply | str") -> "Reply | str":
         return rest
     r = rows[0]
     who = r.get("askedBy", {})
-    asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+    asker = who.get("title") or agent_name.name(who.get("harness") or who.get("author"))
     opts = "; ".join(f"{o['label']} (option_key={o['key']})" + (", recommended" if o["key"] == r.get("recommended") else "")
                      for o in r.get("options") or [])
     how = "option_key or answer"   # a decision takes the person's words on every door
@@ -7852,7 +7856,7 @@ def decisions_block(ctx: ToolContext) -> "Reply | str":
                                 "cicada_resolve_inbox(id, option_key or answer, quote=<their exact words>)."))
     for r in rows:
         who = r.get("askedBy", {})
-        asker = who.get("title") or who.get("harness") or who.get("author") or "an agent"
+        asker = who.get("title") or agent_name.name(who.get("harness") or who.get("author"))
         opts = "".join(f"\n  - `{o['key']}` {o['label']}" + (" (recommended)" if o["key"] == r.get("recommended") else "")
                        for o in r.get("options") or [])
         why = f"\n  Why: {r['why']}" if r.get("why") else ""
@@ -8914,7 +8918,7 @@ def explore_queue_list(ctx: ToolContext, limit=None) -> str:
     lines = []
     for i, row in enumerate(live[:cap], 1):
         site = saved[row["key"]]
-        state = {"queued": "waiting", "claimed": "picked up by " + (row.get("claimed_by") or "an agent"),
+        state = {"queued": "waiting", "claimed": "picked up by " + agent_name.name(row.get("claimed_by")),
                  "paused": "paused"}[row["state"]]
         lines.append(f"{i}. {site.url}: \"{_one_line(site.title, 120) or 'Untitled'}\" · {state}")
     more = len(live) - cap

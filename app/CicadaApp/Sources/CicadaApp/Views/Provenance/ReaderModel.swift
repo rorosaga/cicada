@@ -24,9 +24,7 @@ enum EvidenceSpeaker {
     /// the model a turn ran with (round-4 D1) is added by `ModelNames.agentLine`
     /// where a surface has one.
     static func agentName(harness: String?, origin: String?) -> String? {
-        if let h = harness?.trimmingCharacters(in: .whitespaces), !h.isEmpty, h != "unknown", h != "mcp" {
-            return OriginIconography.label(for: h)
-        }
+        if let name = AgentName.label(harness) { return name }   // ruling 106: one harness→name map
         switch origin {
         case "claude-export": return "Claude"
         case "chatgpt-export": return "ChatGPT"
@@ -104,7 +102,7 @@ enum EvidenceSpeaker {
                 ?? Copy.Provenance.theAgent
         case "page":
             // What an agent reported from a page is that agent's reading, not a file the person attached.
-            if source == pageReadSource { return Copy.Provenance.fromThePageAsRead(by: agentName(harness: harness, origin: origin)) }
+            if source == pageReadSource { return Copy.Provenance.fromThePageAsRead(by: agentName(harness: harness, origin: origin) ?? AgentName.unknown) }
             return attachmentName(turn.marker).map(Copy.Provenance.attached) ?? ""
         case "media":
             // G162 — "From the video · 4:05 · approximate wording": what the video said, never the person's words.
@@ -522,7 +520,10 @@ enum ReaderHeader {
         // Ruling 32 — a relayed conversation: the person's side came through the app's model.
         if doc.relay != nil { return Copy.Provenance.relayHonesty }
         // G162 — a watch record says how the agent said it read the video, and that Cicada saw no frames itself.
-        if let watch = doc.watch { return Copy.Videos.watchRecord(basis: watch.basis, engine: watch.engine) }
+        if let watch = doc.watch {
+            return Copy.Videos.watchRecord(basis: watch.basis, engine: watch.engine,
+                                           agent: EvidenceSpeaker.agentName(harness: doc.harness, origin: nil) ?? AgentName.unknown)
+        }
         if doc.captureKind == hookCaptureKind { return Copy.Provenance.captureHonesty }
         if let origin = doc.origin, origin.hasSuffix("-export"),
            let vendor = EvidenceSpeaker.agentName(harness: nil, origin: origin) {

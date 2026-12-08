@@ -93,9 +93,9 @@ extension Copy {
         public static let notCaptured = "Not captured · Cicada's note"
         public static let fromThePage = "From the page"
         /// A quote an agent reported from a page (G166): Cicada never had the page and cannot check it, so the label
-        /// says whose reading it is.
-        public static func fromThePageAsRead(by agent: String?) -> String {
-            "From the page, as \(agent ?? "an agent") read it"
+        /// says whose reading it is, by name (ruling 106: `AgentName`, "an unknown agent" when the record holds none).
+        public static func fromThePageAsRead(by agent: String) -> String {
+            "From the page, as \(agent) read it"
         }
         /// The Reader's line over a file's text that Claude extracted from an upload (`attachment [<name>]:`).
         public static func attached(_ fileName: String) -> String { "Attached · \(fileName)" }
