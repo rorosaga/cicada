@@ -4113,7 +4113,9 @@ test's fake stays the answer. It sits where a plan's CLI sits: the shared semaph
 breaker, the drain's seam retry, one ledger row a call (`engine: anthropic-api`, `billing: usage`, `cost_source: table`). The
 prompts are the plan's own (`marshal_prompt`, `JSON_ONLY_SUFFIX`) without `CONTEXT_GUARD`: the API attaches no context. A
 caller's "reasoning off" is `output_config.effort` at `agent_low_effort`, sent only to a model that takes it; `temperature`,
-`response_format` and `extra_body` go nowhere. Every call streams, so `max_tokens` is 64,000 (the model's own limit when the list
+`response_format` and `extra_body` go nowhere. The fold judge and the value judge ask for it too (2026-12-10, `fact_fold`,
+`value_alignment`): naming no effort, they ran at the model's default and spent their output thinking (fold: 1,048 output
+tokens a call against 620 on the facts bench, the same facts held). Every call streams, so `max_tokens` is 64,000 (the model's own limit when the list
 gives one; output limits count tokens as they are produced, never `max_tokens`), a caller's cap gains 2,048 for thinking, and
 `timeout` is checked as a wall clock while the answer arrives. A refusal (`stop_reason: refusal`) is `EngineRefused`: the
 conversation's own `refused`, never retried; a cut-off or empty answer is `EngineProtocolError`, one retry.
