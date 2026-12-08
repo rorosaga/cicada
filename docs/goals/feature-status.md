@@ -11,7 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
-| [G268](memory-evolution.md#g268) | Offline licence keys (Ed25519, checked on the Mac, no account), the trial and licensed states in Settings > General, `scripts/release/licence.py`; off unless a build is made with `CICADA_LICENSING=1` | merged, off by default | (this PR) | 2026-12-08 |
+| [G268](memory-evolution.md#g268) | Offline licence keys (Ed25519, checked on the Mac, no account), the trial and licensed states in Settings > General, `scripts/release/licence.py`; off unless a build is made with `CICADA_LICENSING=1` | merged, off by default | #1287 | 2026-12-08 |
 | [G146](memory-evolution.md#g146) | A logo cached while the graph is open shows without turning Show logos off and on; a profile link in Settings is removed by its own key (G61) | verified-in-app | #1275 | 2026-12-08 |
 | [G146](memory-evolution.md#g146) | A merge or rename that raises part-way leaves no page naming a picture that is not at its id: the upload is copied beside the winner's write and the loser's removed with its page | merged | #1274 | 2026-12-08 |
 | [G61](memory-evolution.md#g61) | Removing a source is one locked write: the source routes read, write and commit under the page lock, and the Contacts sync writes under it, re-reading what the person removed (G183) | merged | #1274 | 2026-12-08 |
