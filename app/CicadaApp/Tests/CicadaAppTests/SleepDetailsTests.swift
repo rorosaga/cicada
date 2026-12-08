@@ -53,7 +53,7 @@ final class SleepDetailsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.kind), [.failed, .cancelled, .capped, .warning])
         XCTAssertEqual(rows.map(\.title), ["Sleep cycle error", "Cancelled", "Episode cap reached (2)",
                                            "Completed with warnings"])
-        XCTAssertEqual(rows[1].text, "Stopped cleanly before any writes. Nothing was lost.")
+        XCTAssertEqual(rows[1].text, "Stopped before any writes. Nothing was lost.")
         XCTAssertEqual(rows[2].text, "2 of 3 processed. The rest stay queued for the next cycle.")
         XCTAssertEqual(rows.map(\.needsYou), [true, false, false, true])
     }
