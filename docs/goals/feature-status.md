@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G76](memory-evolution.md#g76) | The skill says a quoted number or boolean is refused (true since 0.7.1; it said "still read in this release") and states the grounding rule once | merged | #1292 | 2026-12-09 |
 | [G268](memory-evolution.md#g268) | Offline licence keys (Ed25519, checked on the Mac, no account), the trial and licensed states in Settings > General, `scripts/release/licence.py`; off unless a build is made with `CICADA_LICENSING=1` | merged, off by default | #1287 | 2026-12-08 |
 | [G137](memory-evolution.md#g137) | Pill shape (DR-85, owner 2026-12-08): the chat composer and the primary or standalone buttons are fully rounded on the Mac and the phone; cards, rows and inline controls keep 8 and 16, no layered shadow | merged | #1288 | 2026-12-08 |
 | [G146](memory-evolution.md#g146) | A logo cached while the graph is open shows without turning Show logos off and on; a profile link in Settings is removed by its own key (G61) | verified-in-app | #1275 | 2026-12-08 |
