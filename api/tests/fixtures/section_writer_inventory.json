@@ -229,6 +229,12 @@
     {
       "function": "apply_changes",
       "method": "write",
+      "frontmatter": "fm",
+      "disposition": "refresh_or_preserve"
+    },
+    {
+      "function": "apply_changes",
+      "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "refresh_or_preserve"
     }

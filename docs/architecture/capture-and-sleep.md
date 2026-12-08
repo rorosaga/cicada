@@ -5922,6 +5922,22 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   model's prose the light one shares (a number to read by, never a verdict); never a word of a page or an answer. A
   light write that fails or raises is a row naming the class, never the run's problem. `writer_shadow.py report`
   prints the rows of the latest run and totals. *The night of 2026-11-30* (268 pages): 118 save-only; the light model never failed the check where the main model passed; two answers invalid; prose agreement 0.86; about $0.002 a page against about $0.034 on the main model.
+- **A page's prose once per run, not once per batch (cost lever 1, G237, 2026-12-08; `prose_owed`).** A drain's batch on
+  the person's model (`BatchPlan.prose = "defer"`) gives a page the article writer would be called for the deterministic
+  merge a stub already gets (its facts, dated lines and questions into the record, the update's summary sentences into
+  Key Facts) and stamps it `prose_owed` in its frontmatter: the days its deferred updates were said on and a 12-character
+  hash of each summary sentence the merge put in Key Facts, never a word. The drain's last batch (`"all"`) writes every
+  page still owed, with its own update when it has one, else as an `action: prose` change that moves no mention, source
+  or clock; a last batch on the lighter model (`"own"`) writes only its own pages, and the **finishing pass** (the
+  episode-less `Finishing ·` pass that already runs decay when the planned last batch read nothing) writes the rest on
+  the person's model, unless the person's spending line is reached. The writer is given the hashed Key Facts as what
+  the updates said (`entity_article.build(owed_said=…)`, kind `said`, on the stamp's days); those its article carries
+  leave Key Facts (`payload["carried"]`, `compose`), the rest stay, so the page reads as if it had been written in the
+  batch. The stamp is the queue: a run that pauses, meets a limit or is cut leaves its pages complete and stamped, and
+  the next run's last batch writes them; any write of the page (a light-tier write in its own batch, a plain cycle)
+  clears it, whatever the answer, so a failed write is never retried in a loop. A page edited by hand since, or one
+  with articles switched off, is owed no more with no call. The Writer's light tier still writes its pages in their own
+  batch (cheaper there than owed to the person's model). A plain cycle writes as before. *Measured:* see the G237 row.
 - **A hub's Related rolls up** (`entity_body.RELATED_MAX`, 60 linked pages; owner page 2026-10-14): `## Related` is a
   view of `graph_edges.yaml` rebuilt on every write, so on a page linking more pages than that, the block is **never
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker

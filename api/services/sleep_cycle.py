@@ -69,6 +69,8 @@ class SleepState:
     corrections_batch: dict | None = None
     # T6: held prose items dropped before Stage 2 this batch (carried into the cascade report's ``held.prose_dropped``).
     held_prose_dropped: int = 0
+    # Cost lever 1: pages this batch merged and left owed their prose (`prose_owed`), for the drain's finishing pass.
+    prose_deferred: int = 0
     # G141 PJ-0 (R-CS3): claims Stage 5.56 could neither write nor hold (PJ-0b)
     # because their subject has no page, and how many page-less subjects there
     # were. Counts only — G141's M3 measure, carried into the `sleep_run`
@@ -921,6 +923,10 @@ class BatchPlan:
     #: Ruling 80 (G246): this batch is old bulk material read on the engine's lighter model (``resolved`` is its copy). A batch
     #: is read by one model, so it is all of one kind (``sleep_drain.next_batch_retrying``).
     lighter: bool = False
+    #: Cost lever 1 (`prose_owed`): when Stage 3 calls the article writer. ``defer`` for a drain's batch on the
+    #: person's model (merged now, written once when the run finishes), ``own`` on the lighter model (its own pages
+    #: only), ``all`` for the last batch and the finishing pass (every page still owed too).
+    prose: str = "all"
 
 
 def _words_taken(rev) -> frozenset[str]:
@@ -2936,6 +2942,7 @@ def _reset_batch_counters() -> None:
     _state.revision_cascade = None
     _state.corrections_batch = None
     _state.held_prose_dropped = 0
+    _state.prose_deferred = 0
     _state.write_started = False
 
 
@@ -3390,11 +3397,18 @@ async def _drain(
             keep_cancel=not is_last,
             label=f"Batch {ds.batch} of {ds.batches} · " if ds.batches > 1 else "",
             index=ds.batch, of=ds.batches, drain_id=ds.drain_id, ds=ds,
+            # Cost lever 1: a page's prose once per run. The batches before the last merge and leave it owed; the last
+            # (on the person's model) writes every page owed, and a batch on the lighter model writes only its own.
+            prose="own" if on_lighter else ("all" if is_last else "defer"),
         )
         last = await _run_batch(
             settings, f"{cycle_id}_b{ds.batch:03d}", memory_path, user_triggered=user_triggered, batch=plan)
         if not last.committed:
             _state.read_by_origin, _state.episodes_total = before_read, before_total
+        elif plan.prose == "all":
+            ds.prose_owed = 0
+        else:
+            ds.prose_owed += int(_state.prose_deferred or 0)
         _fold(last, batch_ids, decays=plan.decay, links=plan.links)
         if ds.spend is not None and last.committed:
             ds.spend.note_filed(len(last.filed_ids))
@@ -3457,23 +3471,32 @@ async def _drain(
             ds.skipped_ids |= set(batch_ids)
             ds.settled |= set(batch_ids)
 
-    if stop is None and ds.committed_batches and not ds.decay_ran:
+    # Cost lever 1: pages the batches left owed their prose are written in the finishing pass, unless a line the person
+    # set is reached (they stay owed, merged and complete, for the next run).
+    line = ds.guard or ds.spend
+    prose_left = bool(ds.prose_owed) and not (line is not None and line.is_reached())
+    if stop is None and ds.committed_batches and (not ds.decay_ran or prose_left):
         # The batch planned as last read nothing (its ids were read elsewhere
         # mid-run), so decay and the page reads have not run: one pass without
-        # episodes gives them their once.
+        # episodes gives them their once. It also writes the pages owed their prose.
         before_read, before_total = dict(_state.read_by_origin), _state.episodes_total
         _reset_batch_counters()
         ds.batch_counted = False
         ds.live = sleep_drain.BatchLive(index=ds.batch, total=0)
+        decays, links = not ds.decay_ran, not ds.links_ran
         plan = BatchPlan(
-            only_ids=[], resolved=resolved, decay=True, links=True, keep_cancel=False,
+            only_ids=[], resolved=resolved, decay=decays, links=links, keep_cancel=False,
             label="Finishing · ", index=ds.batch, of=ds.batches, drain_id=ds.drain_id, decay_only=True, ds=ds,
+            prose="all" if prose_left else "own",
         )
         last = await _run_batch(
-            settings, f"{cycle_id}_decay", memory_path, user_triggered=user_triggered, batch=plan)
+            settings, f"{cycle_id}_decay" if decays else f"{cycle_id}_prose", memory_path,
+            user_triggered=user_triggered, batch=plan)
         if not last.committed:
             _state.read_by_origin, _state.episodes_total = before_read, before_total
-        _fold(last, [], decays=True, links=True)
+        elif prose_left:
+            ds.prose_owed = 0
+        _fold(last, [], decays=decays, links=links)
         stop = last.stop
 
     questions = False
@@ -4349,7 +4372,10 @@ async def _run_stages(
         **_accepting(resolve_and_prune, fact_judge=fact_fold.judge_for(settings)),
         # A pause must be able to land between pages (each is a paid call), and the strip counts them.
         **(_accepting(resolve_and_prune, cancel_check=_cancel_requested,
-                      progress_callback=_decide_progress(live)) if live is not None else {}))
+                      progress_callback=_decide_progress(live)) if live is not None else {}),
+        **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}))
+    from api.services import prose_owed
+    _state.prose_deferred = sum(1 for c in changes if c.get(prose_owed.KEY))
     logger.info(f"Stage 3 complete: {len(changes)} total changes")
     _state.stage = 3
 
