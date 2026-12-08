@@ -118,6 +118,20 @@ def test_the_floor_injects_only_what_the_message_names(bank, prompt, expected):
     assert (result.text is None) == (not expected)
 
 
+def test_a_prompt_the_harness_wrote_gets_no_note(bank):
+    """Claude Code runs the prompt hook when a background task reports back; the report's words are not a message."""
+    report = ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n\n"
+              "<task-notification>\n<task-id>a1</task-id>\n<result>The alpha project status is green.</result>\n"
+              "</task-notification>")
+    for prompt in (report, report.split("\n\n", 1)[1], '<task-notification kind="x">alpha project</task-notification>'):
+        result = hook_recall.prompt_context(bank, prompt)
+        assert result.text is None and not result.injected and result.reason == "not_typed"
+    assert not hook_recall.typed(report) and "not_typed" in hook_recall.REASONS
+    # Typed words that only mention the tag far into a paste are still a message.
+    typed = "alpha project status? " + "x" * hook_recall.NOT_TYPED_HEAD_CHARS + " <task-notification>"
+    assert hook_recall.typed(typed) and list(hook_recall.prompt_context(bank, typed).injected) == ["alpha-project"]
+
+
 def test_a_miss_says_why_in_an_enum(bank):
     assert hook_recall.prompt_context(bank, "ok").reason == "no_terms"
     assert hook_recall.prompt_context(bank, "fix the failing test").reason == "no_match"

@@ -1433,6 +1433,12 @@ same way.
   the agent can act on naturally ("if the message already answers it, it is recorded … and not asked"), with a
   pointer to `cicada_check_nudges(mode="list")`. A follow-up never rides a note. The note is ≤ 400 tokens or
   nothing, sent within a hard 300 ms: what of it is finished then (below, *What is ready*).
+  **Only for a message someone typed (2026-12-09).** Claude Code runs the prompt hook for text it wrote itself too:
+  a background task reporting back arrives as a prompt that carries `<task-notification>`. Its words are an agent's
+  report, and the pages they name are ones nobody asked about, so such a prompt gets no note and no vector ask
+  (`hook_recall.typed`, reason `not_typed`; the tag set is capture's own `transcript_extract.UNASKED_TAGS`, looked
+  for in the first 1,000 characters so a paste that mentions it far down is still a message). Seen in a worker
+  session: four of five notes were on such reports, up to 400 tokens each, kept for every later step.
 - **The note arrives (ruling 86 (a), 2026-12-01).** On the owner's bank the 300 ms budget timed out on 200 of 203 prompts
   that day (`~/.cicada/logs/recall.log`, reason `timeout`). Measured on a copy (22,000 indexed files): the first prompt
   after half a minute's quiet took ~1.3 s, of which `count(*)` on the passage and claim tables (~210 ms each on a fresh

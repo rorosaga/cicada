@@ -82,7 +82,10 @@ SEMANTIC_K = 30
 SEMANTIC_CHARS = 2_000
 
 REASONS = ("injected", "primer", "no_terms", "no_match", "recently_shown", "index_not_ready", "no_bank",
-           "timeout", "error", "reading", "topic", "saved", "unread")
+           "timeout", "error", "reading", "topic", "saved", "unread", "not_typed")
+#: A harness runs the prompt hook for text it wrote itself too (Claude Code: a background task reporting back). Such a
+#: prompt opens with the harness's own notice and then the tag capture knows it by, so the tag is looked for here.
+NOT_TYPED_HEAD_CHARS = 1_000
 # The topic leg (2026-10-29): a message that names no page gets at most TOPIC_LINES current claims its words find.
 TOPIC_LINES = 3
 #: Ruling 86 (b): the longest the note's question card may be (the card clips its quote first).
@@ -212,6 +215,16 @@ def prompt_window(prompt: str) -> str:
     if len(prompt) <= HEAD_CHARS + TAIL_CHARS:
         return prompt
     return prompt[:HEAD_CHARS] + "\n" + prompt[-TAIL_CHARS:]
+
+
+def typed(prompt: str) -> bool:
+    """False for a prompt the harness wrote and nobody typed: one that carries, near its start, a tag capture drops as
+    unasked (``transcript_extract.UNASKED_TAGS``, a background task's report). The note is for the person's message;
+    the words of an agent's report name pages nobody asked about."""
+    from api.services import transcript_extract
+
+    head = (prompt or "")[:NOT_TYPED_HEAD_CHARS]
+    return not any(f"<{tag}>" in head or f"<{tag} " in head for tag in transcript_extract.UNASKED_TAGS)
 
 
 def prompt_terms(prompt: str) -> tuple[list[str], list[str]]:
@@ -937,7 +950,10 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
 
 def prompt_context(memory_path: Path, prompt: str, *, recent: frozenset[str] = frozenset(),
                    deadline: float | None = None, clock=time.monotonic, session_id: str | None = None) -> Injection:
-    """The note for one message: :func:`_named_or_topic_note`, plus any conversation still waiting for Sleep."""
+    """The note for one message: :func:`_named_or_topic_note`, plus any conversation still waiting for Sleep. A prompt
+    nobody typed (:func:`typed`) gets none."""
+    if not typed(prompt):
+        return Injection.none("not_typed")
     note = _offer(_named_or_topic_note(memory_path, prompt, recent=recent, deadline=deadline, clock=clock))
     if note.reason in ("no_terms", "index_not_ready"):
         return note

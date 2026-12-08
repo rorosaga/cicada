@@ -77,8 +77,8 @@ def prefetch(memory_root: Path, prompt: str, answer_by: float, pool) -> dict | N
     from api.services import hook_recall
 
     texts = prompt_texts(prompt)
-    if not texts or not hook_recall.prompt_terms(prompt)[1]:
-        return None   # a message with no word to find (`no_terms`) is answered with nothing; no vector is wanted
+    if not texts or not hook_recall.typed(prompt) or not hook_recall.prompt_terms(prompt)[1]:
+        return None   # no word to find (`no_terms`) or nobody typed it (`not_typed`): no note, so no vector is wanted
 
     def fetch():
         from api.services import bank_registry, hook_recall, providers
