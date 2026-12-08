@@ -39,11 +39,12 @@ BANK_MARKER = "_bench.yaml"
 RUN_MARKER = "_bench_run.yaml"
 PATHS = ("ask", "full-context", "closed-book", "wrong-bank", "recall", "hook", "agent-recall", "agent-hook", "doors", "reach",
          "loop-raw", "loop-pages", "loop-both", "ask-loop", "turns-fused", "turns-rerank-minilm", "turns-rerank-bge",
-         "picker-local", "picker-haiku")
+         "picker-local", "picker-haiku", "arena-openclaw", "arena-hermes", "arena-mem0")
 #: The run's settings that must match on --resume (anything else would mix two experiments in one table).
 PINNED = ("dataset", "sleep_model", "disambiguation_model", "answer_model", "judge_model", "paths",
           "sleep_schedule", "batch_size", "embedding_model", "units", "only", "per_category", "limit",
-          "include_adversarial", "questions", "questions_lang", "turns", "loop_model", "loop_cap", "loop_effort", "picker_model")
+          "include_adversarial", "questions", "questions_lang", "turns", "loop_model", "loop_cap", "loop_effort", "picker_model",
+          "arena_ingest_model", "arena_embedder")
 
 
 def _mark(path: Path, marker: str) -> None:
@@ -154,6 +155,11 @@ def _config(args) -> dict:
         "wrong_bank": str(Path(args.wrong_bank).absolute()) if args.wrong_bank else "",
         "loop_model": args.loop_model or args.answer_model, "loop_cap": args.loop_cap,
         "loop_effort": args.loop_effort or "", "picker_model": args.picker_model, "picker_url": args.picker_url,
+        "arena_bettermemory": str(Path(args.arena_bettermemory).expanduser().absolute()) if args.arena_bettermemory else "",
+        "arena_mem0_python": str(Path(args.arena_mem0_python).expanduser().absolute()) if args.arena_mem0_python else "",
+        "arena_hf_home": str(Path(args.arena_hf_home).expanduser().absolute()) if args.arena_hf_home else "",
+        "arena_ingest_model": args.arena_ingest_model or "", "arena_embedder": args.arena_embedder,
+        "arena_from": str(Path(args.arena_from).absolute()) if args.arena_from else "",
     }
 
 
@@ -229,7 +235,9 @@ def run(args) -> int:
         job = {"unit_path": str(out / "unit.json"), "bank": str(bank), "out_dir": str(out),
                **{k: cfg[k] for k in ("sleep_model", "disambiguation_model", "answer_model", "judge_model", "paths",
                                       "sleep_schedule", "batch_size", "concurrency")},
-               **{k: cfg.get(k) for k in ("loop_model", "loop_cap", "loop_effort", "picker_model", "picker_url")},
+               **{k: cfg.get(k) for k in ("loop_model", "loop_cap", "loop_effort", "picker_model", "picker_url",
+                                          "arena_bettermemory", "arena_mem0_python", "arena_hf_home",
+                                          "arena_ingest_model", "arena_embedder", "arena_from")},
                "fake_engine": bool(cfg.get("fake_engine")),
                "reuse_from": str(Path(cfg["reuse_from"]) / "units" / uid) if cfg.get("reuse_from") else "",
                "wrong_bank": cfg.get("wrong_bank") or _other_bank(run_dir, cfg, uid)}
@@ -362,7 +370,8 @@ def parser() -> argparse.ArgumentParser:
                    "loop-raw, loop-pages, loop-both (an agent that calls Cicada's tools in a loop: the stored "
                    "conversations, the pages and Ask, or both; see agent_loop); turns-fused, turns-rerank-minilm, "
                    "turns-rerank-bge, picker-local, picker-haiku (small fast models over the turn search: a "
-                   "cross-encoder reranker, an evidence picker; see retrieval_arms)")
+                   "cross-encoder reranker, an evidence picker; see retrieval_arms); arena-openclaw, arena-hermes, "
+                   "arena-mem0 (another memory system behind the same loop; see arena)")
     r.add_argument("--loop-model", help="the loop-* paths' model on the plan (default: --answer-model, which a "
                                         "cicada_ask inside a loop keeps)")
     r.add_argument("--loop-cap", type=int, default=10, help="tool calls per question on a loop-* path")
@@ -370,6 +379,12 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--picker-model", default="ministral-3:8b", help="picker-local's model on the local server")
     r.add_argument("--picker-url", default="http://127.0.0.1:11434/v1",
                    help="picker-local's OpenAI-compatible server (loopback only)")
+    r.add_argument("--arena-bettermemory", help="arena-openclaw/-hermes: a built bettermemory package folder")
+    r.add_argument("--arena-mem0-python", help="arena-mem0: the python of a venv holding mem0ai[extras,nlp]")
+    r.add_argument("--arena-hf-home", help="arena-mem0: the HF_HOME holding its embedder (fetched beforehand)")
+    r.add_argument("--arena-ingest-model", help="arena-mem0's intake model on the plan (default: --sleep-model)")
+    r.add_argument("--arena-from", help="an earlier run folder whose arena intake to copy instead of redoing it")
+    r.add_argument("--arena-embedder", default="BAAI/bge-base-en-v1.5", help="arena-mem0's sentence-transformers model")
     r.add_argument("--sleep-schedule", choices=("once", "per-session", "none"), default="once",
                    help="none: stage and index only, no Sleep (Ask over the raw conversations' search leg); "
                         "once: one drain after everything is staged; per-session: a drain after each session, "

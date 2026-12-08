@@ -1,0 +1,56 @@
+# Memory arena: other memory systems on the same questions
+
+The `arena-*` paths of `benchmarks.public.run` put another memory system behind the same `claude -p` loop as Cicada's
+`loop-*` paths: the same model, the same cap of tool calls, the same instruction and the same judge. Only the memory
+differs. See `../arena.py` for what each arm is and what it is offered.
+
+Each system is installed outside this repo, in a folder of its own, and is never imported by Cicada.
+
+## bettermemory (`arena-openclaw`, `arena-hermes`)
+
+MIT, TypeScript; pinned at commit `619d702` (2026-12-03). Node 22 or later.
+
+```sh
+git clone https://github.com/better-memory/bettermemory.git <arena>/bettermemory
+git -C <arena>/bettermemory checkout 619d702
+cd <arena>/bettermemory && pnpm install --frozen-lockfile --ignore-scripts --filter "@bettermemory/core..."
+cd packages/bettermemory && pnpm build
+```
+
+Pass `--arena-bettermemory <arena>/bettermemory/packages/bettermemory`.
+
+## mem0 (`arena-mem0`)
+
+Apache-2.0, Python; pinned at `mem0ai` 2.2.1 with its BM25 and spaCy extras.
+
+```sh
+uv venv -p 3.12 <arena>/mem0-venv
+VIRTUAL_ENV=<arena>/mem0-venv uv pip install "mem0ai[extras,nlp]==2.2.1" sentence-transformers pip
+<arena>/mem0-venv/bin/python -m spacy download en_core_web_sm
+HF_HOME=<arena>/hf <arena>/mem0-venv/bin/python -c "from sentence_transformers import SentenceTransformer as S; S('BAAI/bge-base-en-v1.5')"
+<arena>/mem0-venv/bin/python -c "from fastembed import SparseTextEmbedding as S; S(model_name='Qdrant/bm25', cache_dir='<arena>/fastembed')"
+```
+
+Pass `--arena-mem0-python <arena>/mem0-venv/bin/python --arena-hf-home <arena>/hf` (the BM25 model is read from
+`<arena>/fastembed`, beside it). The run itself is offline: every fetch happens above.
+
+## A run
+
+```sh
+api/.venv/bin/python -m benchmarks.public.run run --cache <cache> --dataset locomo --units 5 --limit 40 \
+  --banks-from <an earlier run> --sleep-model haiku --answer-model haiku --judge-model haiku --loop-model sonnet \
+  --paths ask-loop,loop-both,arena-openclaw,arena-hermes,arena-mem0 \
+  --arena-bettermemory ... --arena-mem0-python ... --arena-hf-home ...
+```
+
+`--arena-from <run>` copies an earlier run's intake of the same units, so a new slice of questions costs no intake.
+mem0's intake model defaults to the run's `--sleep-model` (`--arena-ingest-model` changes it); its calls are counted in
+`<unit>/arena/mem0/llm_calls.jsonl` and summed in `ingest.json`.
+
+## What is not here
+
+- Zep and Graphiti: Zep is a hosted service; Graphiti needs a graph database and about ten model calls per episode at
+  intake, several times Cicada's Sleep. Not run (see the arena report).
+- bettermemory's memory files (`MEMORY.md`, `USER.md`, daily notes) stay empty: v0 writes them only when the agent
+  itself calls a write tool during a live conversation, and has no background summaries. The arms measure what a
+  drop-in gives over past sessions.

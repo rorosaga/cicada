@@ -430,14 +430,24 @@ async def run_unit(job: dict) -> int:
     if any(p in retrieval_arms.ARM_PATHS for _q, p in todo):
         answer_fn.update(retrieval_arms.make_arms(bank, answer_settings, {**job, "paths": [p for _q, p in todo]}))
     door = None
+    loops = Checkpoint(out / "loops.jsonl")   # one writer for every loop path and arena arm of this unit
     if any(p in agent_loop.LOOP_PATHS for _q, p in todo):
         # One door for the whole unit: its tools on this bank, this clock and this counted engine (agent_loop).
         door = agent_loop.Door(Path(__file__).resolve().parents[2])
-        loops = Checkpoint(out / "loops.jsonl")
         answer_fn.update({p: make_looper(door, p, job, out, loops) for p in agent_loop.LOOP_PATHS})
 
     if any(p == "ask-loop" for _q, p in todo):
         answer_fn["ask-loop"] = make_ask_loop(bank, answer_settings, job)
+    from . import arena as arena_mod
+
+    arena = None
+    if any(p in arena_mod.ARENA_PATHS for _q, p in todo):
+        # Other memory systems behind the same loop (arena): their own intake once per unit, then their read tools.
+        arena = arena_mod.Arena(unit, job, out)
+        for p in dict.fromkeys(p for _q, p in todo if p in arena_mod.ARENA_PATHS):
+            arena.arm(p)   # each system's intake before any answer, so an answer's seconds never include it
+        answer_fn.update({p: arena_mod.make_arena_looper(arena, p, job, out, loops)
+                          for p in arena_mod.ARENA_PATHS})
 
     def answer_one(item):
         q, path = item
@@ -459,7 +469,8 @@ async def run_unit(job: dict) -> int:
         seen = response.pop("_bench", None) or {}
         prompt = seen.get("prompt")
         key = f"{q['qid']}|{path}"
-        if not err and path not in agent_loop.LOOP_PATHS and getattr(calls.spent, "last_failed", False):
+        if not err and path not in agent_loop.LOOP_PATHS and path not in arena_mod.ARENA_PATHS \
+                and getattr(calls.spent, "last_failed", False):
             # An engine that dropped: Ask answers in words, so nothing raised, and those words would be judged wrong
             # (80 of 200 in one run). A failed answer, which --resume retries.
             err = "EngineNoAnswer: the last model call failed"
@@ -493,7 +504,7 @@ async def run_unit(job: dict) -> int:
             shown = seen.get("door") or ""
             extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown),
                      **{k: seen.get(k) for k in ("loop_model", "trace")}}
-        if path in agent_loop.LOOP_PATHS:
+        if path in agent_loop.LOOP_PATHS or path in arena_mod.ARENA_PATHS:
             # What the loop read (every tool reply), what it cost on the plan, and how many calls it made.
             shown = seen.get("door") or ""
             extra = {"door_chars": len(shown), **evidence_shown(unit, q, shown),
@@ -516,6 +527,8 @@ async def run_unit(job: dict) -> int:
         finally:
             if door is not None:
                 door.close()
+            if arena is not None:
+                arena.close()
 
     # ---- judge ------------------------------------------------------------------------------------------------
     calls.phase = "judge"
