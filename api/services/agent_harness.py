@@ -181,7 +181,7 @@ def set_choice(kind: str, on: bool, base: Path | None = None) -> dict:
 def _skill_text(tool: skill_tools.Tool) -> str | None:
     """What the installed harness prints as its skill; synchronous, for the command line."""
     try:
-        done = subprocess.run([tool.command, *tool.skill_args], capture_output=True, text=True, timeout=8)
+        done = subprocess.run([tool.command, *tool.skill_args], capture_output=True, text=True, encoding="utf-8", timeout=8)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 and done.stdout.strip() else None

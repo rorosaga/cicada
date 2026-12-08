@@ -338,7 +338,7 @@ def _line_before_birth(memory_path: Path, entity_id: str, said: str):
     if not shas or not _SHA.match(shas[0]):
         return None
     store = subprocess.run(["git", "-C", str(memory_path), "show", f"{shas[0]}^:{pending_store.PENDING_STORE_FILE}"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8")
     if store.returncode != 0:
         return None
     for raw in store.stdout.splitlines():

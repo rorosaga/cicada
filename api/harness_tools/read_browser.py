@@ -840,7 +840,7 @@ def _run(code: str, grant: dict | None = None):
     env.update({"BH_REQUIRE_EXISTING_DAEMON": "1", "BH_TELEMETRY": "0", "BH_UPDATE_CHECK": "0", "BH_TAB_MARKER": "0"})
     grant = grant or {}
     try:
-        proc = subprocess.run([_harness(grant)], input=code, text=True, capture_output=True, timeout=_timeout(grant), env=env)
+        proc = subprocess.run([_harness(grant)], input=code, text=True, encoding="utf-8", capture_output=True, timeout=_timeout(grant), env=env)
     except FileNotFoundError:
         return None, "the browser harness is not installed"
     except subprocess.TimeoutExpired as exc:

@@ -201,7 +201,7 @@ def _hand_lines(memory_path: Path, rel: str) -> set[str] | None:
         if tracked.returncode != 0:
             return set()     # never committed: no edit of anyone's on it
         out = subprocess.run(["git", "blame", "--porcelain", "--", rel], cwd=memory_path, capture_output=True,
-                             text=True, timeout=30, env=env)
+                             text=True, encoding="utf-8", timeout=30, env=env)
         if out.returncode != 0:
             return None
         by_sha: dict[str, list[str]] = {}
@@ -216,7 +216,7 @@ def _hand_lines(memory_path: Path, rel: str) -> set[str] | None:
         if not shas:
             return set()
         log = subprocess.run(["git", "log", "--no-walk=unsorted", "--format=%H%x1f%s", *shas, "--"], cwd=memory_path,
-                             capture_output=True, text=True, timeout=30, env=env)
+                             capture_output=True, text=True, encoding="utf-8", timeout=30, env=env)
         if log.returncode != 0:
             return None
     except (OSError, subprocess.SubprocessError):

@@ -430,7 +430,7 @@ def _tracked_sync(memory_path, paths: list[str]) -> list[str]:
             continue
         try:
             done = subprocess.run(["git", "-C", str(memory_path), "ls-files", "--", rel], capture_output=True,
-                                  text=True, timeout=10)
+                                  text=True, encoding="utf-8", timeout=10)
         except (OSError, subprocess.SubprocessError):
             continue
         if done.stdout.strip():

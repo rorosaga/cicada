@@ -72,6 +72,26 @@ _n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 for _i, _key in enumerate(("maintenance.autoDetach", "gc.autoDetach"), _n):
     os.environ[f"GIT_CONFIG_KEY_{_i}"], os.environ[f"GIT_CONFIG_VALUE_{_i}"] = _key, "false"
 os.environ["GIT_CONFIG_COUNT"] = str(_n + 2)
+if sys.platform == "win32":
+    # G187: Git for Windows installs `core.autocrlf=true` system-wide. A fixture that builds a bank with plain git
+    # commands would get CRLF pages back from a checkout; the product sets the bank's own config
+    # (`git_service.keep_bank_bytes`), and `test_winmode.py` proves that against a global `autocrlf=true`.
+    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+
+if sys.platform == "win32":
+    import ctypes as _ctypes
+    import time as _time
+
+    def _windows_tzset() -> None:
+        """The suite's stand-in for ``time.tzset`` on Windows (G187), which Python does not have there: 30 test files
+        set ``TZ`` and call it. The C runtime re-reads ``TZ`` and local time follows. It knows ``UTC`` and the POSIX
+        forms, not a zone's IANA name, so a test that asks for one is skipped: it would run in the wrong zone."""
+        zone = os.environ.get("TZ") or ""
+        if "/" in zone:
+            pytest.skip(f"Windows' C runtime knows no zone named {zone}")
+        _ctypes.CDLL("ucrtbase")._tzset()
+
+    _time.tzset = _windows_tzset
 _atexit.register(_shutil.rmtree, _SUITE_ROOT, ignore_errors=True)
 
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any

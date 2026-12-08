@@ -368,3 +368,7 @@ test_group_sort.py::test_a_question_never_waits_beside_a_suggestion
 
 ## Windows (G187): every lock goes through `oslock` and means the same on each system; nothing else imports fcntl; the pending list only shrinks
 test_oslock.py
+
+## Windows (G187): a file written there holds the bytes macOS and Linux write (UTF-8, LF); a bank's repo never converts line ends; a pipe to a child names its encoding
+test_winmode.py
+test_osfiles.py

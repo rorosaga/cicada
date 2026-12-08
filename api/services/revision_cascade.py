@@ -218,7 +218,7 @@ def _person_commits(memory_path: Path, page_id: str, *, limit: int = 40) -> list
     try:
         proc = subprocess.run(
             ["git", "log", f"-n{limit}", "--format=%x1e%H%x1f%b", "--end-of-options", "HEAD", "--",
-             f"entities/{page_id}.md"], cwd=str(memory_path), capture_output=True, text=True, timeout=30)
+             f"entities/{page_id}.md"], cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -238,7 +238,7 @@ def _person_commits(memory_path: Path, page_id: str, *, limit: int = 40) -> list
 def _added_lines(memory_path: Path, page_id: str, sha: str) -> str | None:
     try:
         proc = subprocess.run(["git", "show", "--format=", "--unified=0", sha, "--", f"entities/{page_id}.md"],
-                              cwd=str(memory_path), capture_output=True, text=True, timeout=30)
+                              cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:

@@ -37,7 +37,7 @@ def _commit(root: Path = CODE_ROOT) -> tuple[str | None, str | None]:
         return None, None
     try:
         out = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%H %ct"], capture_output=True,
-                             text=True, timeout=GIT_TIMEOUT_S, check=False).stdout.strip()
+                             text=True, encoding="utf-8", timeout=GIT_TIMEOUT_S, check=False).stdout.strip()
         sha, _, ct = out.partition(" ")
         if _SHA.match(sha) and ct.isdigit():
             return sha, _iso(float(ct))

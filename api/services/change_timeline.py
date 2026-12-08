@@ -114,7 +114,7 @@ def _git_log(memory_path: Path, since: date, until: date) -> str | None:
             ["git", "log", f"-n{MAX_COMMITS}", f"--since={(since - timedelta(days=1)).isoformat()}T00:00:00",
              f"--until={(until + timedelta(days=1)).isoformat()}T23:59:59", "--date=iso-strict",
              f"--format=%H{_SEP}%ad{_SEP}%s{_SEP}%b{_REC}"],
-            cwd=str(memory_path), capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False,
+            cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=GIT_TIMEOUT_S, check=False,
         )
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return None

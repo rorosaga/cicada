@@ -1494,7 +1494,7 @@ def _signed_in(plan: PlanSignIn, binary: str) -> bool | None:
     from api.services.connections.base import scrubbed_env
 
     try:
-        done = subprocess.run([binary, *plan.status], capture_output=True, text=True, timeout=20,
+        done = subprocess.run([binary, *plan.status], capture_output=True, text=True, encoding="utf-8", timeout=20,
                               env=scrubbed_env(plan.binary), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None

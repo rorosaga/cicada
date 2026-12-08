@@ -163,7 +163,7 @@ def _checkouts() -> list[Path]:
     roots = [REPO]
     try:
         common = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=5).stdout.strip()
+                                capture_output=True, text=True, encoding="utf-8", timeout=5).stdout.strip()
         if common:
             roots.append(Path(common).parent)
     except (OSError, subprocess.SubprocessError):

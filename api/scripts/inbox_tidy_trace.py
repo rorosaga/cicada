@@ -36,6 +36,8 @@ import os
 import sys
 from pathlib import Path
 
+from api.services import osfiles
+
 PLAN_ENGINE = "plan"
 CONFIGURED_ENGINE = "configured"
 #: The apply's HTTP wait: a base plus a few seconds per row (a merge folds two pages), bounded.
@@ -50,7 +52,7 @@ class TraceFile:
 
     def __init__(self, path: Path) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        os.fchmod(fd, 0o600)
+        osfiles.make_private(fd)
         self._file = os.fdopen(fd, "w", encoding="utf-8")
         self.rows = 0
 

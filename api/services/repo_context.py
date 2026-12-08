@@ -346,7 +346,7 @@ def run_repo_commands(path: str, *, timeout_s: float = 2.0) -> tuple[dict[str, d
             proc = subprocess.run(
                 ["git", *GIT_PREFIX, "-C", target, *args],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8",
                 timeout=timeout_s,
                 check=False,
                 env=env,

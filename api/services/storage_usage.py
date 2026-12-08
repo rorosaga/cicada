@@ -33,6 +33,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import osfiles
+
 STATE_FILE = "storage_usage.json"
 APP_FILE = "storage_app.json"
 FORMAT = 1
@@ -144,7 +146,7 @@ def _size(path: Path, *, skip: frozenset[str] = frozenset(), library: Path | Non
     except OSError:
         return 0
     if not os.path.isdir(path) or path.is_symlink():
-        return st.st_blocks * 512 if not path.is_symlink() else 0
+        return osfiles.disk_bytes(st) if not path.is_symlink() else 0
     total = 0
     stack = [str(path)]
     lib = str(library)
@@ -165,7 +167,7 @@ def _size(path: Path, *, skip: frozenset[str] = frozenset(), library: Path | Non
                     if entry.is_dir(follow_symlinks=False):
                         stack.append(entry.path)
                     elif not entry.is_symlink():
-                        total += entry.stat(follow_symlinks=False).st_blocks * 512
+                        total += osfiles.disk_bytes(entry.stat(follow_symlinks=False))
                 except OSError:
                     continue
         first = False
@@ -230,7 +232,7 @@ def _bank_rows(path: Path, *, legacy: bool) -> tuple[dict[str, int], dict[str, i
                             if f.is_dir(follow_symlinks=False):
                                 whole += _size(Path(f.path))
                             elif not f.is_symlink():
-                                size = f.stat(follow_symlinks=False).st_blocks * 512
+                                size = osfiles.disk_bytes(f.stat(follow_symlinks=False))
                                 whole += size
                                 if f.name.endswith(".claims.jsonl"):
                                     claims += size
@@ -533,7 +535,7 @@ def _empty_folder(folder: Path, *, keep: tuple[str, ...] = (".lock", ".rule")) -
                 continue
             p = Path(current) / name
             try:
-                size = p.lstat().st_blocks * 512
+                size = osfiles.disk_bytes(p.lstat())
                 p.unlink()
                 freed += size
             except OSError:

@@ -601,6 +601,31 @@ def _git_dir(key: str) -> str | None:
     return target if os.path.isdir(target) else None
 
 
+#: What a bank's repo is told on Windows, once per process, the first time this process holds its writer lock.
+#: Git for Windows ships with ``core.autocrlf=true``: a checkout, a reset or a stash pop would rewrite every page with
+#: CRLF line ends, and a span minted on the LF bytes would no longer point at its words. ``core.longpaths`` lets git
+#: itself pass 260 characters.
+BANK_REPO_ON_WINDOWS = (("core.autocrlf", "false"), ("core.longpaths", "true"))
+_BANK_REPO_TOLD: set[str] = set()
+
+
+def keep_bank_bytes(gitdir: str, *, windows: bool | None = None) -> bool:
+    """On Windows, write :data:`BANK_REPO_ON_WINDOWS` into the bank's own git config (the repo's, never the
+    person's global one: their other repos keep their own choice). Under the writer lock, so before any commit or
+    checkout this process makes. True when it wrote. A failure is logged and tried again on the next hold."""
+    if not (oslock.WINDOWS if windows is None else windows) or gitdir in _BANK_REPO_TOLD:
+        return False
+    try:
+        for name, value in BANK_REPO_ON_WINDOWS:
+            subprocess.run(["git", f"--git-dir={gitdir}", "config", name, value], check=True, capture_output=True,
+                           timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(f"git: could not set the bank's line-end settings ({type(exc).__name__})")
+        return False
+    _BANK_REPO_TOLD.add(gitdir)
+    return True
+
+
 def _flock(fd: int, deadline: float | None, key: str) -> bool:
     """``LOCK_EX`` on ``fd`` by ``deadline`` (monotonic; ``None`` waits for ever). Polls rather than blocks so a long
     wait can say who holds it, and a timed acquire keeps its timeout."""
@@ -682,6 +707,7 @@ class BankWriteLock:
             os.close(fd)
             raise
         self._fd = fd
+        keep_bank_bytes(gitdir)
         return True
 
     def release(self) -> None:

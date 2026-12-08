@@ -2393,7 +2393,7 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *,
 
 def _head(memory_path: Path) -> str:
     proc = subprocess.run(["git", "-C", str(memory_path), "rev-parse", "-q", "--verify", "HEAD"],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
@@ -2920,7 +2920,7 @@ def _reset(held: _Batch) -> None:
 def own_paths(memory_path: Path, sha: str, item_id: str) -> set[str] | None:
     """The files of ``item_id`` in a commit that carries several questions' settles (its manifest names more than one
     ``source``); ``None`` for a commit of one question's settle, whose every file is that question's."""
-    proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%B", sha], capture_output=True, text=True)
+    proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%B", sha], capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0:
         raise NotUndoable("The settle's commit could not be read; nothing was changed.")
     if not _BATCH_SUBJECT.match(proc.stdout):
@@ -3765,7 +3765,7 @@ def _git_bytes(memory_path: Path, rev_path: str) -> bytes | None:
 
 def _commit_of(memory_path: Path, record_rel: str) -> str:
     proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--diff-filter=A", "--format=%H", "--",
-                           record_rel], capture_output=True, text=True)
+                           record_rel], capture_output=True, text=True, encoding="utf-8")
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 

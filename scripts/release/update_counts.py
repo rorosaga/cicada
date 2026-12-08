@@ -60,7 +60,7 @@ def table(found: list[dict]) -> str:
 
 def _fetch(repo: str) -> list[dict]:
     reply = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases"],
-                           capture_output=True, text=True, check=True).stdout
+                           capture_output=True, text=True, encoding="utf-8", check=True).stdout
     return [release for page in json.loads(reply) for release in page]
 
 
