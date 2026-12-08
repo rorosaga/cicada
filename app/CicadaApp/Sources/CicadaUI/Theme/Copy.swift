@@ -274,7 +274,7 @@ public enum Copy {
     /// a few seconds. Said plainly rather than left for the user to wonder
     /// why the button didn't clear the instant the cycle stopped.
     public static let cancelSleepExplainer =
-        "Stops at the next safe point, never mid-write. Nothing is lost: any "
+        "Stops at the next safe point, never mid-write. Nothing is lost. Any "
         + "conversations not yet read stay queued for the next cycle. A few "
         + "housekeeping checks (logos, connectors) can still run right after, "
         + "so \"Cancelling…\" may stay up a few seconds longer than expected."

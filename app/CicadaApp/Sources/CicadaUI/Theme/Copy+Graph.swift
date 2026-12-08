@@ -53,7 +53,6 @@ extension Copy {
         public static func orMore(_ n: Int) -> String { "\(n) or more" }
         public static let showAll = "Show all"
         public static let showLogos = "Show logos"
-        public static let showLogosHelp = "Show entity logos on graph nodes"
         /// ROR-134 — closeness by meaning. Distance only; the help says it draws nothing.
         public static let byMeaning = "Group by meaning"
         public static let byMeaningHelp = "Pages about the same subject sit nearer each other, with or without a link. It only moves them; it draws no connection."

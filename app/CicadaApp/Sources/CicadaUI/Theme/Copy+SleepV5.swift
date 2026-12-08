@@ -304,7 +304,7 @@ extension Copy {
             "Your \(window) isn't reported by this engine, so it can't be kept free."
         }
         public static let reserveHelp =
-            "Sleep stops starting new reads once a window passes this line. Reads already running finish, so it is a line, not a guarantee."
+            "Sleep stops starting new reads once a window passes this line. Reads already running finish."
         /// How a scheduled run spends (ruling 16), from `preview.scheduled.billing` — never a provider name.
         public static func scheduledSpend(_ billing: String?) -> String? {
             switch billing {

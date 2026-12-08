@@ -2767,15 +2767,7 @@ function draw() {
             ctx.setLineDash([4 / transform.k, 3 / transform.k]);
         }
 
-        // Glow only for the hovered node. The original implementation put
-        // an SVG feGaussianBlur on every circle and that was the single
-        // biggest perf cost in the SVG version.
-        if (hoverActive && n.id === hoveredNode.id && !nodeIsBubble(n)) {
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 12;
-        } else {
-            ctx.shadowBlur = 0;
-        }
+        ctx.shadowBlur = 0;
 
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -2803,7 +2795,15 @@ function draw() {
             ctx.setLineDash([]);
         }
 
-        ctx.shadowBlur = 0;
+        // The hovered node takes a ring in its own hue, a step out from the disc: depth is a ring, never a
+        // shadow or a glow (DR-9; unslop pass 2026-12-08, U17).
+        if (hoverActive && n.id === hoveredNode.id && !nodeIsBubble(n)) {
+            ctx.lineWidth = 1.5 / transform.k;
+            ctx.strokeStyle = color;
+            ctx.beginPath();
+            ctx.arc(n.x, n.y, r + 2.5 / transform.k, 0, Math.PI * 2);
+            ctx.stroke();
+        }
 
         // A quiet node: the faint fill above, ringed in its own hue at a steadier alpha so it still reads as a dot.
         if (quiet && alpha < 1 && alpha > 0.05) {

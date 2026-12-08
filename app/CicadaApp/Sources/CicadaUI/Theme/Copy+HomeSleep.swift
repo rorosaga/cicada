@@ -79,7 +79,7 @@ extension Copy {
         public static let planCoversAll = "covers all your use of the plan"
         public static let windowRolledOver = "window reset meanwhile"
         public static let firstSeenNote =
-            "Claude reports a window only after a call, so the first figure is the reading after the cycle's first call."
+            "Your plan reports a window only after a call, so the first figure is the reading after the cycle's first call."
         public static let windowReset = "Window has reset since it was read"
         public static let perMillionNote = "Prices are per million tokens: input / output."
         /// Ruling 12: a price Cicada keeps itself says where it read it (G237).
@@ -207,7 +207,7 @@ extension Copy {
         public static func episodeIdHelp(_ id: String) -> String { "Episode \(id)" }
         public static let failedTitle = "Sleep cycle error"
         public static let cancelledTitle = "Cancelled"
-        public static let cancelledText = "Stopped cleanly before any writes. Nothing was lost."
+        public static let cancelledText = "Stopped before any writes. Nothing was lost."
         /// A stopped person-started run (G163): earlier batches are filed and stay so; the batch that was
         /// still reading is dropped and read again next time, so this never says "nothing was lost".
         public static func cancelledDrainText(filed: Int, frozen: Int, locale: Locale = .autoupdatingCurrent) -> String {
