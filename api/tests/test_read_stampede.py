@@ -86,6 +86,15 @@ def test_one_after_another_each_gets_its_own_run():
     assert flight.run("k", lambda: next(counter)) == (1, False), "a caller after a finished run sees a new one"
 
 
+def test_a_clock_that_has_not_moved_never_hands_back_the_run_before(monkeypatch):
+    """Windows' monotonic clock steps every 15.6 ms: two reads with a write between them can see one instant."""
+    monkeypatch.setattr(time, "monotonic_ns", lambda: 1)
+    flight: FreshFlight = FreshFlight()
+    seen = iter(["before the write", "after the write"])
+    assert flight.run("k", lambda: next(seen)) == ("before the write", False)
+    assert flight.run("k", lambda: next(seen)) == ("after the write", False)
+
+
 def test_a_failed_run_reaches_its_caller_and_the_waiters_try_again():
     flight: FreshFlight = FreshFlight()
     calls = []

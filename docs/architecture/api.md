@@ -1601,7 +1601,8 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   pages, 11,000 conversations, ten agents' hooks, the app and a second device) answered `GET /projects` in 28 s, then
   153 s: every caller walked the bank itself and several rebuilt the inbox and `_state.md` side by side, so twenty
   worker threads fought over one interpreter. The rule now: **a caller is answered by a run that started no earlier
-  than it arrived** (as exact as running alone; its own earlier write is in it); one run per key at a time, at most one
+  than it arrived** (as exact as running alone; its own earlier write is in it; the order is a counter, never a clock,
+  because Windows' monotonic clock steps every 15.6 ms); one run per key at a time, at most one
   queued. It covers a folder's walk (`bank_index._scan_shared`; a walk that finds the same files hands back the same
   listing object, so its fingerprint and the parse cache answer by identity), the inbox build (`load_inbox`) and the
   state refresh (`state_dictionary.refresh`, where only the caller that ran it commits). Never a result older than
