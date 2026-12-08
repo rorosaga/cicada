@@ -1675,6 +1675,10 @@ stamp differs, the older version cannot be committed, or Sleep holds the pages; 
 `{removed, failed, files, committed, left, still_found, stayed}` (`still_found`: files, conversations included, still holding
 what it was to take out: a distinctive value anywhere, any other on a line that speaks of a secret, tied or not; `stayed`: tokens left in other files on purpose, unsure or
 common in the bank). A row in the card's own resolve that could not be done answers 409 and stays.
+**`POST /agent-label-pages/archive` (G264):** the one-time sweep `scripts/agent_label_pages.py --apply` calls: `{plan, keep?}`,
+`plan` the dry run's stamp over the ids it would archive, `keep` page ids to spare. Archives the pages Sleep made from an
+agent's own label (`agent_label_sweep`) in one admitted transaction and one Cicada commit; 409 while Sleep holds the pages
+or when the plan moved since the dry run. Answers counts only: `{archived, kept}`.
 **The older saves not read yet (ruling 62, 2026-11-04; the meaning of `kept` changed by ruling 80, 2026-11-24).** `GET /sleep/queue`
 and each row of `GET /sources/overview` carry `kept` and **`keptPerNight`** (additive; the fields keep their names for every
 other client): `kept` is the number of saves in the older pile (`history_index.save_state == "pile"`, a post of a saved list

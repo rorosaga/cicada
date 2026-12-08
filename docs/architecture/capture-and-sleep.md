@@ -5350,9 +5350,14 @@ nothing in a chat or a meeting, so a thing the person names there still reaches 
 live page the bank already holds (and a project's or organisation's aliases) and the owner's name are never labels: a
 worker named after Unity never takes Unity away, while a label the model once added as an alias, or a label's own page
 once archived, shields nothing. `scripts/agent_label_pages.py` lists a bank's pages made from labels (ids, types,
-source counts; never titles) and, with `--apply`, archives them the way `list_pages.retire_source` retires a source's
-pages: `status: archived`, `retired_by: agent-label`, one Cicada commit, undone by reverting it; a page any of the
-person's own conversations names is kept.
+source counts; never titles; `agent_label_sweep.plan`) and, with `--apply`, asks the running backend to archive them
+(`POST /agent-label-pages/archive`, one admitted transaction, 409 while Sleep holds the pages or when the plan moved
+since the dry run), so the commit goes through the bank's one git writer. Each page is archived the way
+`list_pages.retire_source` retires a source's pages: `status: archived`, `retired_by: agent-label`, one Cicada commit,
+undone by reverting it; a page any of the person's own conversations names is kept. (The owner's bank was swept on
+2026-12-08 by an earlier form of the script that committed from its own process under the admission and page flocks
+but beside the backend's git lock, which is per process; the bank's git state was clean after it, and the backend
+committed on top of it.)
 
 **Every child run is held at the one door (ROR-139, 2026-11-07).** The same account leaked outside Sleep: a scratch
 memory's Ask reply and a web search's query named the signed-in account's owner (reproduced; the CLI's `userEmail`

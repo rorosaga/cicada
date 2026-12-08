@@ -160,18 +160,7 @@ def test_a_worker_named_in_its_orchestrators_session_is_a_label_in_the_same_slee
     assert all(o["entities"] == [] for o in out)
 
 
-# --- the one-time listing of a bank's label pages -----------------------------------------------------------------
-
-
-def _script():
-    import importlib.util
-    from pathlib import Path
-
-    path = Path(__file__).resolve().parents[2] / "scripts" / "agent_label_pages.py"
-    spec = importlib.util.spec_from_file_location("agent_label_pages", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+# --- the one-time sweep of a bank's label pages (through the backend) --------------------------------------------
 
 
 def _page(root, pid: str, typ: str, sources: list[str], status: str = "active") -> None:
@@ -180,20 +169,55 @@ def _page(root, pid: str, typ: str, sources: list[str], status: str = "active") 
                                                  f"source_episodes:{srcs}\n---\n\nA page.\n")
 
 
-def test_the_listing_finds_label_pages_and_keeps_one_the_persons_own_conversation_names(tmp_path):
-    (tmp_path / "episodes").mkdir()
-    (tmp_path / "entities").mkdir()
-    (tmp_path / "episodes" / "ep_2026-12-02_001.md").write_text(
+def _sweep_bank(root):
+    (root / "episodes").mkdir(parents=True)
+    (root / "entities").mkdir()
+    (root / "episodes" / "ep_2026-12-02_001.md").write_text(
         "---\nid: ep_2026-12-02_001\nharness: claude-code\n---\n\n"
         "user: You are worker alpha_worker of the team. rex window new beta_task -- claude\n")
-    (tmp_path / "episodes" / "ep_2026-12-02_002.md").write_text(
+    (root / "episodes" / "ep_2026-12-02_002.md").write_text(
         "---\nid: ep_2026-12-02_002\norigin: chatgpt\n---\n\nuser: my beta task list is long\n")
-    _page(tmp_path, "alpha_worker", "person", ["ep_2026-12-02_001"])
-    _page(tmp_path, "beta_task", "concept", ["ep_2026-12-02_001", "ep_2026-12-02_002"])
-    _page(tmp_path, "alpha_worker_old", "tool", ["ep_2026-12-02_001"], status="archived")
-    _page(tmp_path, "bob-example", "person", ["ep_2026-12-02_002"])
-    rows, n = _script().scan(tmp_path)
+    _page(root, "alpha_worker", "person", ["ep_2026-12-02_001"])
+    _page(root, "beta_task", "concept", ["ep_2026-12-02_001", "ep_2026-12-02_002"])
+    _page(root, "alpha_worker_old", "tool", ["ep_2026-12-02_001"], status="archived")
+    _page(root, "bob-example", "person", ["ep_2026-12-02_002"])
+    return root
+
+
+def test_the_plan_finds_label_pages_and_keeps_one_the_persons_own_conversation_names(tmp_path):
+    from api.services import agent_label_sweep
+
+    rows, _n = agent_label_sweep.plan(_sweep_bank(tmp_path))
     got = {r["id"]: r for r in rows}
     assert set(got) == {"alpha_worker", "beta_task"}
     assert got["alpha_worker"]["keep"] is False and got["alpha_worker"]["agent_sources"] == 1
     assert got["beta_task"]["keep"] is True and got["beta_task"]["person_says_it"] == 1
+
+
+def test_the_backend_archives_the_plan_in_one_cicada_commit_and_refuses_a_moved_plan(tmp_path, monkeypatch):
+    import subprocess
+
+    from fastapi.testclient import TestClient
+
+    from api import config, main
+    from api.services import agent_label_sweep, markdown_parser
+
+    memory = _sweep_bank(tmp_path / "bank")
+    git = lambda *a: subprocess.run(["git", "-C", str(memory), *a], check=True, capture_output=True, text=True).stdout
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "seed")
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(memory))
+    config.get_settings.cache_clear()
+    client = TestClient(main.app)
+    rows, _n = agent_label_sweep.plan(memory)
+
+    assert client.post("/agent-label-pages/archive", json={"plan": "0000000000"}).status_code == 409
+    answer = client.post("/agent-label-pages/archive", json={"plan": agent_label_sweep.stamp(rows)})
+    assert answer.status_code == 200 and answer.json() == {"archived": 1, "kept": 1}
+    fm = markdown_parser.parse(memory / "entities" / "alpha_worker.md").frontmatter
+    assert fm["status"] == "archived" and fm["retired_by"] == "agent-label"
+    assert git("log", "-1", "--name-only", "--format=").split() == ["entities/alpha_worker.md"]
+    assert "Cicada-Author: cicada" in git("log", "-1", "--format=%B")
+    assert git("status", "--porcelain") == ""

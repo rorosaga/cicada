@@ -381,6 +381,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /ask": (OUTSIDE, None),   # the pages it read are counted in $CICADA_HOME/page-reads (ruling 70)
     "POST /inbox/{item_id}/resolve": (ADMITTED, "api.services.inbox_service.resolve"),
     "POST /sensitive/remove": (ADMITTED, None),   # G235: the person's Remove, run_admitted in the route itself
+    "POST /agent-label-pages/archive": (ADMITTED, None),   # G264: the one-time sweep, run_admitted in the route
     # Ruling 48 (8): the catch-up chat's turn reads and calls the engine, writing nothing (its answer is applied
     # through /resolve above); its record is one source-keyed episode per session (capture-shaped, never a page).
     "POST /inbox/catchup/turn": (NONE, None),
