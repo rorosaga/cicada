@@ -344,12 +344,19 @@ def _w_predicates(memory):
     return lambda: predicates.update_runtime_map(memory, lambda data: data.update(confirmed_folds={"used": "uses"}) or True)
 
 
+def _merge_pictures(memory, loser, winner):
+    """The merge's picture writes, in its order (`entity_merge.merge_entities`)."""
+    picture = entity_picture.carry_on_merge(memory, "tool-bee", loser, "tool-b", winner)
+    entity_picture.copy_on_merge(memory, picture)
+    entity_picture.drop_on_merge(memory, picture)
+
+
 def _w_picture_merge(memory):
     (memory / "assets" / "pictures").mkdir(parents=True)
     (memory / "assets" / "pictures" / "tool-bee.png").write_bytes(settle_families.PNG)
     ti._commit(memory)
     loser = {"picture": {"kind": "upload", "ext": "png"}}
-    return lambda: entity_picture.carry_on_merge(memory, "tool-bee", loser, "tool-b", {})
+    return lambda: _merge_pictures(memory, loser, {})
 
 
 def _w_picture_removed(memory):
@@ -357,7 +364,7 @@ def _w_picture_removed(memory):
     (memory / "assets" / "pictures" / "tool-bee.png").write_bytes(settle_families.PNG)
     ti._commit(memory)
     loser, winner = {"picture": {"kind": "upload", "ext": "png"}}, {"picture": {"kind": "initials"}}
-    return lambda: entity_picture.carry_on_merge(memory, "tool-bee", loser, "tool-b", winner)
+    return lambda: _merge_pictures(memory, loser, winner)
 
 
 def _w_picture_rename(memory):

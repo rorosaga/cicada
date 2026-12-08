@@ -376,6 +376,11 @@ def rename_references(memory_path: Path, old_id: str, old_name: str, new_id: str
     page = Path(memory_path) / "entities" / f"{new_id}.md"
     parsed = markdown_parser.parse(page)
     fm, body = dict(parsed.frontmatter), parsed.body
+    # G146: the person's uploaded picture lives at a path derived from the id, so it moves with the page — first, as the
+    # page has already moved and a corrupt claims block below raises.
+    from api.services import entity_picture
+
+    picture_paths = entity_picture.carry_on_rename(memory_path, old_id, new_id, fm)
     own = parse_claims(body, strict=True)
     old = _names(old_id, old_name)
     changed = False
@@ -397,10 +402,7 @@ def rename_references(memory_path: Path, old_id: str, old_name: str, new_id: str
     if changed or n:
         markdown_parser.write(page, fm, body)
         paths.append(f"entities/{new_id}.md")
-    # G146: the person's uploaded picture lives at a path derived from the id, so it moves with the page.
-    from api.services import entity_picture
-
-    paths += entity_picture.carry_on_rename(memory_path, old_id, new_id, fm)
+    paths += picture_paths
     if repoint_edges(memory_path, old_id, new_id) is not None:
         paths.append("graph_edges.yaml")
     # The old id keeps resolving to the renamed page (`page_redirects`).
@@ -503,10 +505,11 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     if kept:
         wfm[decay_policy.KEPT_ON_KEY] = kept
     # G146: the person's own picture choice travels when the winner has none of its own (its file moves to the
-    # winner's id); a loser's upload the winner's own choice outranks is removed — git keeps it.
+    # winner's id); a loser's upload the winner's own choice outranks is removed — git keeps it. The file is copied
+    # beside the winner's write and the loser's removed beside its page's: some doors have no rollback.
     from api.services import entity_picture
 
-    picture_paths = entity_picture.carry_on_merge(memory_path, loser_id, lfm, winner_id, wfm)
+    picture = entity_picture.carry_on_merge(memory_path, loser_id, lfm, winner_id, wfm)
     wfm["confidence"] = max(float(wfm.get("confidence", 0) or 0),
                             float(lfm.get("confidence", 0) or 0))
     # Mentioned most recently on either page: a merge must not make the
@@ -583,8 +586,14 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     all_claims = _carry_claims(winner_claims, loser_claims, loser_id, loser_name, winner_id)
     if all_claims:
         new_body = write_claims(new_body, all_claims)
-    markdown_parser.write(wp, wfm, new_body)
-    paths = [f"entities/{winner_id}.md", *picture_paths]
+    placed = entity_picture.copy_on_merge(memory_path, picture)
+    try:
+        markdown_parser.write(wp, wfm, new_body)
+    except BaseException:
+        if placed is not None:
+            placed.unlink(missing_ok=True)   # no page names it
+        raise
+    paths = [f"entities/{winner_id}.md", *picture.paths]
 
     repointed = repoint_edges(memory_path, loser_id, winner_id)
     if repointed is not None:
@@ -611,6 +620,7 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     settle_guard.writing(lp)   # inside a Sleep settle: the loser's page as it is now is its picture (`settle_guard`)
     lp.unlink()
     settle_guard.wrote(lp, None)
+    entity_picture.drop_on_merge(memory_path, picture)
     paths.append(f"entities/{loser_id}.md")
     # Old links and ids that name the loser keep resolving: to the winner (`page_redirects`).
     from api.services import page_redirects

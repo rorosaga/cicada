@@ -469,30 +469,60 @@ def _merge_plan(memory_path, loser_id: str, loser_fm: dict, winner_id: str,
 
 
 def merge_footprint(memory_path, loser_id: str, loser_fm: dict, winner_id: str, winner_fm: dict) -> list[str]:
-    """The picture files :func:`carry_on_merge` would move or remove, without touching anything."""
+    """The picture files a merge would move or remove, without touching anything."""
     _mark, move, removed = _merge_plan(memory_path, loser_id, loser_fm, winner_id, winner_fm)
     return [*(move or ()), *([removed] if removed else [])]
 
 
-def carry_on_merge(memory_path, loser_id: str, loser_fm: dict, winner_id: str, winner_fm: dict) -> list[str]:
-    """Carry the person's picture choice from a merge's loser onto the winner's frontmatter (mutated in place; the
-    caller writes it) and move or remove the loser's file. Returns the bank-relative paths it moved or removed."""
-    mark, move, removed = _merge_plan(memory_path, loser_id, loser_fm, winner_id, winner_fm)
-    base = Path(memory_path)
-    from api.services import settle_guard   # inside a Sleep settle each file moved or removed is reported to it
+@dataclass(frozen=True)
+class MergePicture:
+    """What a merge does to the picture files, in two steps: ``copy`` before the winner's page is written, ``drop`` only
+    once the loser's page is gone. A merge that raises between them leaves every page's picture where the page says."""
 
+    copy: tuple[str, str] | None = None   # (the loser's file, the winner's)
+    drop: str | None = None               # the loser's file
+
+    @property
+    def paths(self) -> list[str]:
+        return list(self.copy) if self.copy else [self.drop] if self.drop else []
+
+
+def carry_on_merge(memory_path, loser_id: str, loser_fm: dict, winner_id: str, winner_fm: dict) -> MergePicture:
+    """Carry the person's picture choice from a merge's loser onto the winner's frontmatter (mutated in place; the
+    caller writes it). Touches no file: :func:`copy_on_merge` and :func:`drop_on_merge` do."""
+    mark, move, removed = _merge_plan(memory_path, loser_id, loser_fm, winner_id, winner_fm)
     if mark is not None:
         winner_fm["picture"] = mark
-    if move is not None:
-        settle_guard.writing(base / move[0])
-        settle_guard.writing(base / move[1])
-        os.replace(base / move[0], base / move[1])
-        settle_guard.renamed(base / move[0], base / move[1])
-    if removed is not None:
-        settle_guard.writing(base / removed)
-        (base / removed).unlink(missing_ok=True)
-        settle_guard.wrote(base / removed, None)
-    return [*(move or ()), *([removed] if removed else [])]
+    return MergePicture(copy=move, drop=move[0] if move else removed)
+
+
+def copy_on_merge(memory_path, picture: MergePicture) -> Path | None:
+    """Put the travelling upload at the winner's id. Returns the file when it did not exist before, so a caller whose
+    page write then fails can take it away again."""
+    if picture.copy is None:
+        return None
+    from api.services import settle_guard   # inside a Sleep settle each file written or removed is reported to it
+
+    src, dst = (Path(memory_path) / rel for rel in picture.copy)
+    new = not dst.exists()
+    settle_guard.writing(dst)
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(src.read_bytes())
+    os.replace(tmp, dst)
+    settle_guard.wrote_now(dst)
+    return dst if new else None
+
+
+def drop_on_merge(memory_path, picture: MergePicture) -> None:
+    """The loser's file leaves with its page (git keeps it)."""
+    if picture.drop is None:
+        return
+    from api.services import settle_guard
+
+    path = Path(memory_path) / picture.drop
+    settle_guard.writing(path)
+    path.unlink(missing_ok=True)
+    settle_guard.wrote(path, None)
 
 
 def rename_footprint(memory_path, old_id: str, new_id: str, fm: dict) -> list[str]:

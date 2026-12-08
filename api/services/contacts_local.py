@@ -46,7 +46,7 @@ from pathlib import Path
 
 import yaml
 
-from api.services import bank_index, fact_sources, markdown_parser, people_directory, phone_numbers
+from api.services import bank_index, fact_sources, markdown_parser, page_lock, people_directory, phone_numbers
 from api.services.auth import cicada_home
 
 CHANNEL_ID = "contacts-local"
@@ -289,15 +289,18 @@ def _apply_card(fm: dict, eid: str, contact: dict | None, photo: tuple[bytes, st
 def _write_page(memory_path: Path, eid: str, contact: dict | None, photo, *, bank: str, refused: set, today: str,
                 counts: dict) -> bool:
     path = memory_path / "entities" / f"{eid}.md"
-    if not path.exists():
+    with page_lock.page_lock(memory_path):   # G183: a source the person adds or removes meanwhile is never overwritten
+        if not path.exists():
+            return False
+        parsed = markdown_parser.parse(path)
+        fm = dict(parsed.frontmatter)
+        # Read again under the lock: a removal made since the sync began holds.
+        _apply_card(fm, eid, contact, photo, bank=bank, refused=refused | load_refused(memory_path), today=today,
+                    counts=counts)
+        if fm != parsed.frontmatter:
+            markdown_parser.write(path, fm, parsed.body)
+            return True
         return False
-    parsed = markdown_parser.parse(path)
-    fm = dict(parsed.frontmatter)
-    _apply_card(fm, eid, contact, photo, bank=bank, refused=refused, today=today, counts=counts)
-    if fm != parsed.frontmatter:
-        markdown_parser.write(path, fm, parsed.body)
-        return True
-    return False
 
 
 def _counts() -> dict:

@@ -11,6 +11,8 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G146](memory-evolution.md#g146) | A merge or rename that raises part-way leaves no page naming a picture that is not at its id: the upload is copied beside the winner's write and the loser's removed with its page | merged | #1274 | 2026-12-08 |
+| [G61](memory-evolution.md#g61) | Removing a source is one locked write: the source routes read, write and commit under the page lock, and the Contacts sync writes under it, re-reading what the person removed (G183) | merged | #1274 | 2026-12-08 |
 | [G104](memory-evolution.md#g104) | A span minted on a version Sleep never marked read (a session that grew while it was read) is re-anchored from the version git holds under its hash, never fuzzily; a one-time `scripts/stale_spans_repair.py` (per-span plan, then one `cicada` commit) moved the stale spans already on pages | merged | #1270 | 2026-12-08 |
 | [G257](memory-evolution.md#g257) | A conversation's day is the person's own in `cicada_sources`' header, recall's unread label and the removed or deleted line, as its turns are dated (ruling 34) | merged | #1267 | 2026-12-08 |
 | [G104](memory-evolution.md#g104) | Stage 1 makes no chunk that only repeats the tail of the one before; every other boundary unchanged | merged | #1267 | 2026-12-08 |
