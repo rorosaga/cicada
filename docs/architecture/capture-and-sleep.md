@@ -2615,6 +2615,13 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
 - **The same conversation.** The episode keeps its id, so the 2+ conversations rule, promotion and decay credit count
   it once; `processed_by` stays `sleep`. A revision Stage 1 failed to read stays queued with its claims untouched.
   The claim pipeline logs the counts (spans re-anchored, no longer in the text, replaced, withdrawn).
+- **A span minted on another version** (2026-12-08, `episode_revision.place_older`): a session that grew while Sleep
+  read it is committed unread, and an agent's claim can cite a session mid-way, so a span may name a version that is
+  neither the one Sleep read nor a prefix of it. Before re-anchoring, the version git holds under the span's hash is
+  found in the episode's own history (`minted_versions`, newest first, at most 200 commits) and the words are placed
+  from it by the same rule; not found, the span stays and closes nothing. A version git holds is read with the
+  newlines a file read gives (`_split`: CRLF to LF, as `Path.read_text` does), so a conversation with CRLF lines hashes
+  as its live body did; before, none of its spans was ever on the version read.
 - **Measured after** (the same four notes, Claude plan at haiku): the second Sleep made 5 calls, 22,927 input tokens
   (extraction ran for the two edits with new words only), 0 questions, 0 pages, 5 spans re-anchored, 1 claim withdrawn
   (the removed line), 0 duplicated spans. `test_episode_revision_sleep.py` pins the four cases on the engine seam

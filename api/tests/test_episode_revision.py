@@ -562,3 +562,69 @@ def test_a_grown_transcript_shows_what_is_new_never_what_its_cap_slid_out(tmp_pa
     changes = provenance.episode_document(memory, EP).changes
     assert changes.state == "updated" and changes.removed == []
     assert len(changes.changed) == 1
+
+
+# --------------------------------------------------------------------------- spans minted on a version Sleep never read
+
+
+def test_a_span_minted_on_an_unread_version_is_placed_from_git(tmp_path):
+    """2026-12-08: a session that grew while Sleep read it is committed unread, so its spans name a version that is not
+    the one Sleep read. Re-anchoring places them from the version git holds under their hash, by the same rule."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    read = "user: notes\nthe head turn.\nassistant: ok"
+    _episode(memory, read, processed=True, processed_by="sleep")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    # The capped session slid: its tail moved, so this version is no prefix of the next and the read one no prefix of it.
+    unread = "user: notes\n[gap]\nuser: we target Linux only.\nassistant: noted"
+    _episode(memory, unread, processed=False)
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "capture")
+    linux = _claim("c1", unread, "we target Linux only")
+    gone = _claim("c2", unread, "noted")
+    body = "user: notes\nthe head turn.\nassistant: ok\nuser: more\n[gap]\nuser: we target Linux only.\nassistant: fine"
+    ep = _episode(memory, body, processed=False)
+    revisions = er.attach(memory, [ep])
+    rev = revisions[EP]
+    assert rev.prior == read
+    assert not er._on_prior(rev, linux.evidence[0])                      # no prefix of the read version
+    assert er.place_older(memory, [linux, gone], revisions) == 1
+    plan = er.reanchor({"alpha": [linux, gone]}, revisions)
+    (ev,) = linux.evidence
+    assert rev.body[ev.start:ev.end] == "we target Linux only" and ev.hash == rev.hash
+    assert plan.reanchored == 1
+    # Its words gone, a span from an unread version stays as it was (it reads `stale`) and never closes its claim.
+    assert gone.evidence[0].hash != rev.hash and "c2" not in plan.revised_out
+
+
+def test_an_older_version_git_does_not_hold_leaves_the_span(tmp_path):
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _episode(memory, "user: first.", processed=True, processed_by="sleep")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    ep = _episode(memory, "user: second.", processed=False)
+    revisions = er.attach(memory, [ep])
+    orphan = _claim("c1", "user: never committed.", "never committed")
+    assert er.place_older(memory, [orphan], revisions) == 0
+    before = list(orphan.evidence)
+    er.reanchor({"alpha": [orphan]}, revisions)
+    assert orphan.evidence == before
+
+
+def test_a_version_with_crlf_lines_reads_as_the_live_body(tmp_path):
+    """2026-12-08: a version git holds is read with the newlines a file read gives, so its spans are on it."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    path = memory / "episodes" / f"{EP}.md"
+    path.write_bytes(f"---\nid: {EP}\nsource: note\n---\nuser: notes\r\nwe target Linux only.\r\n".encode())
+    live = markdown_parser.parse(path).body
+    claim = _claim("c1", live, "we target Linux only")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "capture")
+    (ev,) = claim.evidence
+    assert er.minted_versions(memory, EP, {ev.hash: ev.end}) == {ev.hash: live}
