@@ -46,6 +46,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let memoryCopy = SettingsRowID("memoryCopy")
     // Devices → Relay (G132 phase 3b): the relay address (off), pairing and joining through it
     static let relay = SettingsRowID("relay")
+    // Devices → Back up off this Mac (G92, ruling 51h): the interest row, in Where your memory lives
+    static let offMacBackup = SettingsRowID("offMacBackup")
     // Agents → Command-line tool (G180, TODO ruling 21; on General's Setup card until the Hyrum audit's B11)
     static let commandLineTool = SettingsRowID("commandLineTool")
     // Agents → Agent skill (G76, 2026-12-05): Cicada's own skill in this Mac's agents (`cicada skill`)

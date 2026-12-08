@@ -244,6 +244,17 @@ struct DevicesSettingsView: View {
                         connectionStatus
                     }
                 }
+                // G92, ruling 51h: counting interest before anything is built. Only the home has a memory to back up,
+                // and only a release with an address has somewhere for the person's own mail to go.
+                if model.canManage, let mail = BackupInterest.mailURL(email: ProblemReport.reportEmail()) {
+                    SettingsDivider()
+                    SettingsRow(.offMacBackup, title: Copy.OffMacBackup.title, detail: Copy.OffMacBackup.detail) {
+                        NeutralButton(title: Copy.OffMacBackup.tellMe, size: .compact, help: Copy.OffMacBackup.tellMeHelp) {
+                            NSWorkspace.shared.open(mail)
+                        }
+                        .accessibilityIdentifier("devices.backup.tellMe")
+                    }
+                }
             }
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
             MemoryCopySetting(model: copyModel)

@@ -93,6 +93,10 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   profile link pasted as-is, stored as the owner page's sources (`/entities/{owner}/sources`, G61); a pre-D6 GitHub
   handle shows as its profile link. *Connect* only for a service read through a connection (X, Reddit, Pinterest),
   which opens the Sources page.
+- **Back up off this Mac (G92, ruling 51h, 2026-12-08):** one row in Devices' *Where your memory lives* card, drawn only
+  on the home and only in a release that carries the report address (`CICADA_REPORT_EMAIL`): *Tell me when* opens the
+  person's own mail with a fixed subject (`BackupInterest`). No server, no telemetry, no price; nothing is built behind
+  it.
 - **Devices:** `GET /devices/status` rows — the server by its Computer Name, never "this Mac" — each a dot and one word,
   how it connects, last seen and its waiting count, Revoke; *Pair a device* (`PairDeviceSheet`) draws the
   `POST /devices/pairing` code as a CoreImage QR (level M) with the code beside it, polls every 2 s, cancels on close.

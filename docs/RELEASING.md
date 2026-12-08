@@ -189,6 +189,9 @@ stamps it into the app's Info.plist as `CicadaReportEmail`. Set or change it wit
 gh variable set CICADA_REPORT_EMAIL --body "<the address>"
 ```
 
+The same address receives *Tell me when* from Settings → Devices → Back up off this Mac (G92): count the mail whose
+subject is "Cicada: off-Mac backup". Without the variable the row is not drawn.
+
 and it applies from the next release. Unset (and in every developer build) the app has no Send: the sheet offers Copy
 and Save and says "Send this to the person who gave you Cicada". There is no fallback to public GitHub issues.
 
