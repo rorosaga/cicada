@@ -47,6 +47,7 @@ from api.services import (bank_index, entity_bands, link_views, markdown_parser,
                           write_admission)
 # One header and pair of markers for text the caller did not write (R-R29, G200 A9), re-exported for the bodies here.
 from api.services.tool_contract import FENCE_CLOSE, FENCE_OPEN, REFERENCE_HEADER  # noqa: F401
+from api.services import sensitive_titles
 
 
 def _loopback_post(url: str, payload: dict, headers: dict[str, str], timeout: float = 8) -> dict:
@@ -3945,7 +3946,7 @@ def _episode_read(ctx: ToolContext, episode_id: str, window: tuple[int | None, i
         return _turn_window(ctx, episode_id, fm, parsed.body, day, window)
     body = evidence.label_gaps(parsed.body, evidence.gap_ranges(fm, parsed.body)).strip()
     who = episode_actor.actor(fm)
-    title = " ".join(str(fm.get("title") or "").split())
+    title = " ".join(str(sensitive_titles.title_shown(str(fm.get("title") or ""), fm) or "").split())
     head = [f"**Conversation `{episode_id}`** · {day}" + (f" · {title}" if title else "")]
     head.append(f"With: {who}." if who else "With: nobody else is named on this record (the person's own capture).")
     if (gone := source_spans.removed_at(fm)):
@@ -3991,7 +3992,7 @@ def _turn_window(ctx: ToolContext, episode_id: str, fm: dict, body: str, day: st
                      "has no turns to read.", data={"episode_id": episode_id, "excluded": why})
     win = conversation_search.window(fm, body, span[0], span[1])
     who = episode_actor.actor(fm)
-    title = " ".join(str(fm.get("title") or "").split())
+    title = " ".join(str(sensitive_titles.title_shown(str(fm.get("title") or ""), fm) or "").split())
     head = [f"**Conversation `{episode_id}`** · {day}" + (f" · {title}" if title else "")]
     head.append(f"With: {who}." if who else "With: nobody else is named on this record (the person's own capture).")
     if (gone := source_spans.removed_at(fm)):

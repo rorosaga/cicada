@@ -735,3 +735,24 @@ def test_a_removal_refreshes_the_cursor_for_real_and_it_commits_alone(bank):
                                               SimpleNamespace(memory_path=bank)))
     assert VALUE not in (bank / "_state.md").read_text(encoding="utf-8")
     assert _git(bank, "show", "--name-only", "--format=", "HEAD").split() == ["_state.md"]
+
+
+@pytest.mark.parametrize("key", ["password", "wifi_password", "wifiPassword", "contraseña"])
+def test_a_plain_word_under_a_field_named_for_a_secret_is_taken_from_a_tied_page_not_only_counted(bank, key):
+    _ep(bank, EP, "user: mi contraseña del wifi es guatemala.")
+    tied = _page(bank, "wifi", {key: "guatemala", "place": "guatemala", "source": EP}, "The trip to guatemala.")
+    _commit(bank)
+    out = _remove(bank, EP)
+    fm = markdown_parser.parse(tied).frontmatter
+    assert fm[key] == "[removed: password]" and fm["place"] == "guatemala"   # only the field that names a secret
+    assert "The trip to guatemala." in markdown_parser.parse(tied).body
+    assert out["still_found"] == 0
+
+
+def test_a_field_named_for_a_secret_on_an_untied_page_keeps_its_plain_word(bank):
+    _ep(bank, EP, "user: mi contraseña del wifi es guatemala.")
+    untied = _page(bank, "router", {"password": "guatemala"}, "Some other router.")
+    _commit(bank)
+    before = untied.read_bytes()
+    out = _remove(bank, EP)
+    assert untied.read_bytes() == before and out["still_found"] == 1    # counted where nothing ties it, never taken

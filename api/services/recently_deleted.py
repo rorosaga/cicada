@@ -23,6 +23,7 @@ import secrets
 import subprocess
 import tempfile
 import threading
+from api.services import sensitive_titles
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -99,7 +100,7 @@ def _about(memory_path: Path, episodes: list[str]) -> dict:
         path = Path(memory_path) / "episodes" / f"{eid}.md"
         if path.is_file():
             fm = markdown_parser.header(path)[0]
-            return {"title": str(fm.get("title") or "")[:200], "day": str(fm.get("timestamp") or eid[3:13])[:10],
+            return {"title": sensitive_titles.title_shown(str(fm.get("title") or ""), fm)[:200], "day": str(fm.get("timestamp") or eid[3:13])[:10],
                     "source": str(fm.get("source") or "")}
     return {"title": "", "day": "", "source": ""}
 

@@ -62,6 +62,7 @@ from api.services import (authorship, bank_index, bank_registry, episode_ids, ev
                           inbox_questions, markdown_parser, text_fold, window_join)
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
+from api.services import sensitive_titles
 
 DB_FILE = "search_index.db"
 # "2": withdrawal records (G140 Q-R5) are no longer indexed as claims. A bump
@@ -83,7 +84,7 @@ DB_FILE = "search_index.db"
 # "11": `pas.pairs` holds the overlapping pairs of unspaced scripts (G148, `text_fold.unspaced_pairs`); every index rebuilds once.
 # "12": a saved link's site key (`docs.meta.site`) is its own host, not its registrable domain (owner 2026-11-23:
 # a page on a subdomain drew its parked parent's icon); every index rebuilds once.
-SCHEMA_VERSION = "13"
+SCHEMA_VERSION = "14"   # 14: a title shows no value it holds (G235)
 TOKENIZER = "unicode61 remove_diacritics 2"
 # Prefix indexes for 2-, 3- and 4-character prefixes: type-as-you-go queries
 # are mostly that short, and a prefix with no index is a range scan over
@@ -588,7 +589,7 @@ def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
         return   # G233: a scan is an act whose subject is the book; a search finds the book's page (its ISBN is an alias)
     ref = f.path.stem  # the evidence doc id (G118 R3) — the file stem, not `fm["id"]`
     meta = {
-        "title": str(fm.get("title") or "").strip(),
+        "title": sensitive_titles.title_shown(str(fm.get("title") or "").strip(), fm),
         "harness": str(fm.get("harness") or "").strip(),
         "origin": str(fm.get("origin") or "").strip(),
         # The same identity rule as session_stats._group (G48).

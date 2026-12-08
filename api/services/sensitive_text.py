@@ -1,4 +1,4 @@
-"""What in a conversation is likely a credential, a card, a bank account or an ID number (G235, owner 2026-11-04).
+"""What in a conversation is likely a credential, a card, a bank account, an ID number or a recovery phrase (G235, owner 2026-11-04).
 
 `episode_scrub` replaces known secret SHAPES before anything is stored; it is permanent, so it only takes what cannot be
 anything else ("false negatives over lost words", #502). Ordinary wording gets past it: "my password is <short>" reaches
@@ -16,6 +16,8 @@ something a sentence about passwords does not have:
   whole PEM block, a password inside a connection URL, and an UPPER_CASE_SECRET=value line the person pasted.
 * ``password``: a statement that gives one. The word alone never counts: the value must be a single token that reads
   like a password and unlike a property of passwords, code, a placeholder or a test fixture (:func:`_password_value`).
+* ``seed``: a wallet's recovery phrase, twelve or more words in a row from one BIP-39 list (English or Spanish), across
+  lines when numbered. Sure when its checksum holds or a recovery word stands beside it (:func:`_seeds`).
 
 **Who said it matters** (:class:`Context`). A person's line, or a chat member's, is read for every kind. An agent's reply
 (the bulk of every coding session) is read only for validated numbers and vendor shapes, plus "your password is <strong
@@ -31,16 +33,20 @@ A :class:`Hit` holds offsets and a kind. Nothing here returns, logs or hashes a 
 password, to anyone with a wordlist."""
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable
 
 from api.services import authorship, episode_scrub, evidence
 
-PASSWORD, KEY, CARD, BANK, ID = "password", "key", "card", "bank", "id"
+PASSWORD, KEY, CARD, BANK, ID, SEED = "password", "key", "card", "bank", "id", "seed"
 #: The order a row names them in. Telemetry and the wire carry these enums, never a value.
-KINDS: tuple[str, ...] = (PASSWORD, KEY, CARD, BANK, ID)
+KINDS: tuple[str, ...] = (PASSWORD, KEY, CARD, BANK, ID, SEED)
 
 #: One typed mark per kind, in what an engine reads when a confident hit is held back (:func:`held_text`) and in a body
 #: after the person removed it. Neither ever carries anything of the value.
@@ -618,6 +624,142 @@ def _ids(line: str, base: int, ctx: Context) -> Iterable[Hit]:
             yield Hit(ID, base + m.start("value"), base + end, claimed)
 
 
+# ---- seed ----------------------------------------------------------------------------------------------------------
+
+#: The BIP-39 lists (bitcoin/bips, sha256 checked in the tests). English is what nearly every wallet shows; Spanish is the
+#: other language this detector reads. A word is matched without its accents, as wallets accept it typed.
+_BIP39_DIR = Path(__file__).resolve().parents[1] / "data" / "bip39"
+_BIP39_FILES = ("english.txt", "spanish.txt")
+#: A phrase is 12 to 24 words. A longer run of list words is a list, not a phrase (or the phrase and the words after it,
+#: which its checksum still finds inside).
+_SEED_MIN, _SEED_MAX = 12, 30
+_SEED_SIZES = (24, 21, 18, 15, 12)
+_SEED_TOKEN_RE = re.compile(r"(?:[^\W\d_]|[\u0300-\u036f])+")   # a decomposed accent stays in its word
+#: What may stand between two words of one phrase on a line: a space, a comma, or a number heading the next word.
+_SEED_GAP_RE = re.compile(r"[ \t]*,?[ \t]*(?:\(?\d{1,2}[.):]?[ \t]+)?")
+#: What may open a line that goes on with a phrase: a number or a bullet. And what may close one: a comma.
+_SEED_LEAD_RE = re.compile(r"[ \t]*(?:(?:\(?\d{1,2}[.):]?|[-*•])[ \t]+)?")
+_SEED_TAIL_RE = re.compile(r"[ \t]*,?[ \t]*")
+#: Beside a phrase, what says it is one: a run with nothing to check it against is then still sure.
+_SEED_WORD_RE = re.compile(
+    r"\b(?:seed|mnemonic|recovery\s+(?:phrase|words?|key)|secret\s+(?:recovery\s+)?phrase|backup\s+phrase|wallet|"
+    r"metamask|ledger|trezor|phantom|frase\s+(?:semilla|secreta|de\s+recuperaci[oó]n)|semilla|"
+    r"palabras\s+(?:de\s+recuperaci[oó]n|secretas|clave)|cartera|billetera|monedero)\b", re.IGNORECASE)
+
+
+def _plain(word: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c)).casefold()
+
+
+@functools.lru_cache(maxsize=1)
+def _wordlists() -> dict[str, tuple[int, ...]]:
+    """Every list word, without its accents, as its index in each list (``-1``: not in that one). Twelve words are in
+    both. An unreadable list is no list: the detector never fails a read."""
+    out: dict[str, list[int]] = {}
+    for n, name in enumerate(_BIP39_FILES):
+        try:
+            words = (_BIP39_DIR / name).read_text(encoding="utf-8").split()
+        except OSError:
+            continue
+        for i, w in enumerate(words):
+            out.setdefault(_plain(w), [-1] * len(_BIP39_FILES))[n] = i
+    return {w: tuple(at) for w, at in out.items()}
+
+
+def _seed_entropy(indices: list[int]) -> bytes | None:
+    """BIP-39: the last ``n // 3`` bits of the words are the first bits of the SHA-256 of the rest. The rest (the
+    entropy) when they are, else ``None``. A random run of list words passes one time in 16 (12 words) to one in 256 (24)."""
+    n = len(indices)
+    if n not in _SEED_SIZES:
+        return None
+    bits = 0
+    for i in indices:
+        bits = (bits << 11) | i
+    cs = n * 11 // 33
+    entropy = (bits >> cs).to_bytes((n * 11 - cs) // 8, "big")
+    return entropy if hashlib.sha256(entropy).digest()[0] >> (8 - cs) == bits & ((1 << cs) - 1) else None
+
+
+def _test_vector(entropy: bytes) -> bool:
+    """The specification's own examples ("abandon … about", "legal winner …", "zoo … wrong"): one byte repeated. In every
+    explainer and wallet library's tests, like a card issuer's test numbers; nobody's wallet."""
+    return len(set(entropy)) == 1
+
+
+def _seed_runs(rows: list[tuple[int, str, Context, int] | None]) -> Iterable[tuple[list[tuple[int, int, int]], list[int]]]:
+    """Runs of words from one list, across lines when the phrase goes on there: ``(start, end, row)`` each, and their
+    indices in that list. ``rows`` are the body's lines in order: ``(offset, text, ctx, turn)``, or ``None`` for one not
+    read, which ends a run. Every word of every line read passes here once, so the common path is one lookup."""
+    words = _wordlists()
+    run: list[tuple[int, int, int]] = []
+    at: list[tuple[int, ...]] = []
+    lists: set[int] = set()
+    last: tuple[int, int, int] | None = None          # (row, end within the row, turn) of the run's last word
+
+    def done():
+        if len(run) >= _SEED_MIN:
+            n = min(lists)
+            return run, [a[n] for a in at]
+        return None
+
+    for r, row in enumerate(rows):
+        if row is None:
+            if (out := done()) is not None:
+                yield out
+            run, at, last = [], [], None
+            continue
+        base, text, _ctx, turn = row
+        for m in _SEED_TOKEN_RE.finditer(text):
+            token = m.group(0)
+            got = words.get(token.lower() if token.isascii() else _plain(token))
+            if got is None:
+                if last is not None:
+                    if (out := done()) is not None:
+                        yield out
+                    run, at, last = [], [], None
+                continue
+            mine = {n for n, i in enumerate(got) if i >= 0}
+            follows = False
+            if last is not None and last[2] == turn and mine & lists:
+                if last[0] == r:
+                    follows = _SEED_GAP_RE.fullmatch(text, last[1], m.start()) is not None
+                elif last[0] == r - 1:
+                    follows = (_SEED_TAIL_RE.fullmatch(rows[r - 1][1], last[1]) is not None
+                               and _SEED_LEAD_RE.fullmatch(text, 0, m.start()) is not None)
+            if follows:
+                lists &= mine
+            else:
+                if (out := done()) is not None:
+                    yield out
+                run, at, lists = [], [], mine
+            run.append((base + m.start(), base + m.end(), r))
+            at.append(got)
+            last = (r, m.end(), turn)
+    if (out := done()) is not None:
+        yield out
+
+
+def _seeds(rows: list[tuple[int, str, Context, int] | None]) -> Iterable[Hit]:
+    """A recovery phrase. A person's run of 12 or more list words, mostly different, is one: no prose this was measured
+    on (21,470 files of docs, code and package text) held more than ten in a row. Sure when an aligned window's checksum
+    holds, or a recovery word stands on its lines or the two before. An agent's reply or a code fence counts only on the
+    checksum: a model writing out a phrase it made is the one case it does that."""
+    for run, indices in _seed_runs(rows):
+        if not _SEED_MIN <= len(run) <= _SEED_MAX or len(set(indices)) * 4 < len(run) * 3:
+            continue
+        entropies = [e for size in _SEED_SIZES if size <= len(run) for i in range(len(run) - size + 1)
+                     if (e := _seed_entropy(indices[i:i + size])) is not None]
+        if any(_test_vector(e) for e in entropies):
+            continue
+        checked = bool(entropies)
+        first, last_row = run[0][2], run[-1][2]
+        ctx = rows[first][2]
+        if (ctx.speaker == "agent" or ctx.fenced) and not checked:
+            continue
+        near = " ".join(rows[i][1] for i in range(max(0, first - 2), last_row + 1) if rows[i] is not None)
+        yield Hit(SEED, run[0][0], run[-1][1], checked or _SEED_WORD_RE.search(near) is not None)
+
+
 # ---- reading a body ------------------------------------------------------------------------------------------------
 
 _FENCE_RE = re.compile(r"^\s*(?:(?:user|human|assistant|ai|chatgpt|claude|system|speaker:[^:]*)\s*:\s*)?(?:```|~~~)", re.IGNORECASE)
@@ -661,6 +803,8 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
     if "PRIVATE KEY-----" in text and not saved:
         hits.extend(Hit(KEY, m.start(), m.end()) for m in _PEM_RE.finditer(text))
     speaker = "skip" if saved else ("agent" if override in ("assistant", evidence.AGENT_KIND) else "person")
+    rows: list[tuple[int, str, Context, int] | None] = []     # every line as read, for what runs across lines
+    turn = 0
     for raw in text.splitlines(keepends=True):
         line = raw.rstrip("\r\n")
         if saved and line.startswith("## "):
@@ -670,6 +814,7 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
         content_at = 0
         if marker is not None:
             fenced = False           # a new turn closes whatever the last one left open
+            turn += 1
             kind = marker[0]
             content_at = marker[2]
             if not saved:
@@ -681,10 +826,15 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
                            else "skip" if kind in ("media", "page", "gap") else "person")
         if _FENCE_RE.match(line):
             fenced = not fenced
+            rows.append(None)
         elif speaker != "skip" and not evidence.touches_gap(offset, offset + len(line), gaps):
             ctx = Context(speaker=speaker, harness=harness, fenced=fenced)
             hits.extend(find_in_line(line[content_at:], offset + content_at, ctx))
+            rows.append((offset + content_at, line[content_at:], ctx, turn))
+        else:
+            rows.append(None)
         offset += len(raw)
+    hits.extend(_seeds(rows))
     return _dedupe(hits)
 
 
@@ -829,6 +979,14 @@ def take_out(text: str, marks: dict[str, str], *, speaks: bool = False) -> tuple
 
 def speaks_of_a_secret(text: str) -> bool:
     return _SPEAKS_RE.search(text) is not None
+
+
+def key_names_a_secret(key) -> bool:
+    """Does a field's name say its value is a secret (``password``, ``wifi_password``, ``bankAccount``)? Then the field
+    speaks of one as a line would: a value read by itself never shows the key beside it."""
+    if not isinstance(key, str) or not key:
+        return False
+    return speaks_of_a_secret(re.sub(r"(?<=[a-z])(?=[A-Z])|[_\-.]+", " ", key))
 
 
 def strip_values(text: str, values: Iterable[str], mark: str = "[removed]") -> tuple[str, int]:

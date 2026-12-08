@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from api.services import bank_index, claims_ledger, episode_ids, evidence, section_provenance, source_spans
+from api.services import sensitive_titles
 
 #: The References shown under the article (DR-80: at most six lines, then a line pointing to History).
 MAX_SHOWN_REFS = 6
@@ -156,7 +157,7 @@ class _Sources:
             kind = "web" if str(fm.get("source") or "") == web_settle.SOURCE else "conversation"
             correspondent = fm.get("correspondent")
             ref = self._add(_Ref(
-                n=0, key=key, kind=kind, title=str(fm.get("title") or ""),
+                n=0, key=key, kind=kind, title=sensitive_titles.title_shown(str(fm.get("title") or ""), fm),
                 origin=_opt(fm.get("origin")) or _opt(fm.get("source")), harness=_opt(fm.get("harness")),
                 correspondent=_opt(correspondent.get("name")) if isinstance(correspondent, dict) else None,
                 conversation_id=conversation, source_kind=source_spans.kind_of(doc_id, fm)))

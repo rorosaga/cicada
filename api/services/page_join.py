@@ -39,6 +39,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import markdown_parser
+from api.services import sensitive_titles
 
 SUBJECT_MERGE = "Merged pages"
 SUBJECT_SPLIT = "Split a page"
@@ -330,7 +331,7 @@ def split_plan(memory_path, page_id: str, moves=(), *, own_words: str | None = N
     for eid in fm.get("source_episodes") or []:
         ep = bank_index.file(memory_path, "episodes", f"{eid}.md")
         efm = (ep.frontmatter if ep is not None else {}) or {}
-        conversations.append({"id": str(eid), "title": str(efm.get("title") or "") or None,
+        conversations.append({"id": str(eid), "title": sensitive_titles.title_shown(str(efm.get("title") or ""), efm) or None,
                               "date": str(efm.get("timestamp") or "")[:10] or None})
     staying = {str(e) for e in fm.get("source_episodes") or []}
     references = [{"page_id": r.page_id, "name": r.name, "claims": len(r.claims), "links": r.links,

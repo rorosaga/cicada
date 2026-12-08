@@ -4326,7 +4326,11 @@ Home's "Last read" shows the last batch's pages. Details' last-cycle figures —
 
 `episode_scrub` replaces secret shapes before anything is stored and is permanent, so it stays narrow. `sensitive_text`
 finds what ordinary wording gets past it and changes nothing: `Hit(kind, start, end, sure)`, never the words and never a
-hash of them. Pure and engine-free. Kinds, the reading per speaker, and the measured figures are on G235.
+hash of them. Pure and engine-free. Kinds, the reading per speaker, and the measured figures are on G235. Kind `seed`
+(2026-12-08, `DETECTOR_VERSION` 2): twelve to thirty words in a row from one BIP-39 list (`api/data/bip39`, English and
+Spanish, sha256 checked by a test, matched without accents), across lines when numbered or bulleted, mostly different
+words, never the specification's one-byte test vectors; sure on an aligned window's checksum or a recovery word on its
+lines or the two before; an agent's reply or a code fence only on the checksum.
 
 - **One door to every engine (`sensitive_hold`, inside `providers.resolve_llm_fn`).** Every callable the resolver returns
   masks the messages first, on every engine and for every job: Stage 1, a reply note, a question's evidence, a web lookup,
@@ -4350,6 +4354,20 @@ hash of them. Pure and engine-free. Kinds, the reading per speaker, and the meas
   pages before `_finalize`, by structure. After a removal the door no longer knows the value, so a revision's removed text
   is masked against the passage it became (`masked_for_engine`, `masked_against`), and a conversation's title on its way
   to an agent's primer or continuation goes through `title_for_others` (a capture's title is its first line).
+- **A title shows no value, wherever it is drawn** (`sensitive_titles.title_shown`, 2026-12-08). A capture's title is its
+  first line, so it can hold the value. Every list, Find, the notch, the Sleep page, a page's sources and citations, the
+  inbox's "where it came up", Recently Deleted, the phone (`/capture/mine`), `cicada_pending` and the header of
+  `cicada_sources`, the timeline and Ask's conversations read it through this one helper: the value dotted out
+  (`•••`), and what a title cut by its length kept of one too (the detector asked of the place the cut stands, completed;
+  a long number or an IBAN's opening; in the person's own title that speaks of a secret, a token with a digit or what
+  follows `=`/`:`; a cut word that begins a word describing passwords shows). Read from the title alone, as the record
+  says whose words it is, so a list reads no body: a save's title is a page's words, never read; a kind the person left
+  shows. The word index (schema 14) and the vector passages' metadata store the dotted title, so a value is not found
+  by its title and the conversation still is by its other words; opened, the record is whole (ruling 60). A list's
+  preview line (the Sleep queue's first characters, a chat's last line) goes through it too. Guarded by
+  `test_sensitive_titles`, which plants values in titles alone on the demo bank and sweeps every GET route, Find and
+  every MCP read for them. Not changed: an entity page's name (Sleep's names are cleaned at Stage 1; a media page's is a
+  save's) and Find's body snippets, the record read on request.
 - **The record** is the episode's `sensitive` frontmatter: `read: [{engine, at, kinds, held?}]` written before the send,
   under `episode_lock`, frontmatter only; `engine` omitted rather than guessed; `kept: {kind: n}`; `removed: {kinds, at,
   pending?}`. Kinds, counts, labels and dates only. A kind the person left (`kept`) is neither held back nor stripped on a
@@ -4366,7 +4384,9 @@ hash of them. Pure and engine-free. Kinds, the reading per speaker, and the meas
   conversation and the lines or claims that speak of a secret in a file naming that conversation by its whole id.
   **Then every file a value may leave**, one atomic replace each (`sensitive_purge`, by what the file is: frontmatter, YAML
   and JSON loaded, walked and dumped; a claim fence written by its one encoder; a wikilink that held it becomes the mark
-  alone; a key or id field left; a file that does not parse left and counted). Every text store in the bank is walked:
+  alone; a key or id field left; a file that does not parse left and counted; a field whose name says it is a secret,
+  `password: <word>`, `wifiPassword`, `contraseña`, speaks of one as its line would, so a common word leaves it in a tied
+  file: `sensitive_text.key_names_a_secret`, also on the conversation's own strings). Every text store in the bank is walked:
   pages, ledgers, hubs, backlog, inbox, nudges, clarifications, `pending_entities.jsonl`, `_index.md`. Then **every other
   conversation holding a value that travels**, in its words or beside them, through the same revision path (only beside them:
   the strings are cleaned and Sleep has nothing new to read). **The body last**: `[removed: <kind>]`

@@ -37,6 +37,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import authorship, evidence, question_intent, text_fold
+from api.services import sensitive_titles
 
 MAX_EPISODES = 8
 MAX_EXCERPTS = 10
@@ -291,7 +292,7 @@ def _take(candidates: list[tuple], docs: dict[str, tuple], terms: set[str], owne
         said = local_day(turn.ts or fm.get("timestamp"))
         day = said.isoformat() if said is not None else episode_day(ep)
         excerpt = Excerpt(episode=ep, day=day, who=_who(turn, fm, owner_name), text=text_shown,
-                          order=(day, ep, i), title=str(fm.get("title") or "").strip(),
+                          order=(day, ep, i), title=sensitive_titles.title_shown(str(fm.get("title") or "").strip(), fm),
                           stamp=str(turn.ts or fm.get("timestamp") or "") or day, unread=unread, role=turn.role)
         taken.add((ep, i))
         used += len(clipped)
@@ -2267,4 +2268,3 @@ def render(excerpts: list[Excerpt], *, with_episode: bool = False) -> str:
         if e.after:
             lines.append(f"- {at}, {e.after[0]} (the reply): \"{e.after[1]}\"")
     return "\n".join(lines)
-

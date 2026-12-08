@@ -47,6 +47,7 @@ from api.services.id_utils import resolve_entity_file, sanitize_id
 from api.services.inbox_generator import _next_inbox_num as fold_next_inbox_num
 from api.services.inbox_generator import fold_claims
 from api.services.sleep_refusal import SleepWriting
+from api.services import sensitive_titles
 
 logger = logging.getLogger(__name__)
 
@@ -409,7 +410,8 @@ def _where_it_came_up(fm: dict, context: "inbox_context.InboxContext") -> str | 
     if str(fm.get("kind") or "") != "clarification":
         return None
     episode = context.episode(str(fm.get("source_episode") or "") or None)
-    title = str(((episode.frontmatter if episode is not None else {}) or {}).get("title") or "").strip()
+    efm = (episode.frontmatter if episode is not None else {}) or {}
+    title = sensitive_titles.title_shown(str(efm.get("title") or "").strip(), efm)
     return title or None
 
 

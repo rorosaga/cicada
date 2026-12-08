@@ -35,6 +35,7 @@ from api.services.telegram_capture import (
 )
 from api.services import turn_capture as turn_capture_mod
 from api.services.transcript_capture import capture_posted, capture_transcript
+from api.services import sensitive_titles
 
 router = APIRouter()
 
@@ -975,7 +976,7 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
                 continue
             if fm.get("device") != device.id:
                 continue
-            mine.append({"id": fm.get("id") or path.stem, "title": fm.get("title"),
+            mine.append({"id": fm.get("id") or path.stem, "title": sensitive_titles.title_shown(fm.get("title"), fm),
                          "timestamp": str(fm.get("timestamp") or ""), "processed": bool(fm.get("processed")),
                          "url": fm.get("url") or fm.get("source_url")})
             if len(mine) >= MINE_LIMIT:
@@ -1075,7 +1076,7 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
                 break
         processed = bool(fm.get("processed"))
         state = "consolidated" if processed and pages else ("read" if processed else "waiting")
-        return {"id": fm.get("id") or episode_id, "title": fm.get("title"),
+        return {"id": fm.get("id") or episode_id, "title": sensitive_titles.title_shown(fm.get("title"), fm),
                 "url": fm.get("url") or fm.get("source_url"), "origin": fm.get("origin") or fm.get("source"),
                 "kind": fm.get("note_kind") or ("picture" if saved_images.is_saved_image(fm) else None),
                 "timestamp": str(fm.get("timestamp") or ""), "deviceName": device.name,

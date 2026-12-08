@@ -47,6 +47,7 @@ from api.services.claim_reconciler import is_human, reconcile_stage3
 from api.services.claims import (EVENT_PREDICATES, RETRACT_PREDICATE, Claim, MalformedClaimsBlockError,
                                  parse_claims, write_claims)
 from api.services.id_utils import resolve_entity_file, sanitize_id
+from api.services import sensitive_titles
 
 _EP_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
@@ -871,7 +872,7 @@ def list_unprocessed_episodes(memory_path: Path, limit: int = 50, *, newest_firs
                 continue
         out.append({
             "id": fm.get("id", filepath.stem),
-            "title": fm.get("title", filepath.stem),
+            "title": sensitive_titles.title_shown(fm.get("title", filepath.stem), fm),
             "content": parsed.body,
             # The text the caller is handed, so its mark can retire exactly this and nothing newer (A01).
             "revision": episode_ids.body_revision(parsed.body),

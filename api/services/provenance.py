@@ -82,6 +82,7 @@ from api.services import (
 )
 from api.services.claims import Claim, Evidence, is_current, is_event, is_record, parse_claims, served_prose
 from api.services.id_utils import resolve_entity_file
+from api.services import sensitive_titles
 
 # The Reader's cap (R-PB5). A Stop-hook episode is already capped at 1,000,000
 # chars of turn text (`transcript_extract.SESSION_CAP_CHARS`, ruling 100), and this
@@ -225,7 +226,7 @@ def episode_document(
         length=length,
         hash=evidence.body_hash(text),
         truncated=truncated,
-        title=_opt(fm.get("title") if is_episode else fm.get("name")) or doc_id,
+        title=_opt(sensitive_titles.title_shown(fm.get("title"), fm) if is_episode else fm.get("name")) or doc_id,
         timestamp=_opt(fm.get("timestamp")),
         received_at=episode_time.received_shown(fm) if is_episode else None,
         unsaved_at=history_index.unsaved_wire(fm) if is_episode else None,
@@ -628,7 +629,7 @@ def entity_provenance(
             conversation_id=group["id"],
             episode_id=last[1],
             episode_ids=ep_ids,
-            title=str(first[2].get("title") or ""),
+            title=sensitive_titles.title_shown(str(first[2].get("title") or ""), first[2]),
             harness=next((_opt(e[2].get("harness")) for e in group["episodes"] if _opt(e[2].get("harness"))), None),
             origin=_opt(last[2].get("origin")) or _opt(last[2].get("source")),
             source=_opt(last[2].get("source")),
@@ -695,7 +696,7 @@ def _section_evidence(ev: Evidence, docs: _Episodes, allowed: set[str]) -> Secti
     row = SectionEvidence(
         evidence=EvidenceModel(**ev.to_dict()),
         source_available=safe,
-        source_title=str(fm.get('title') or ev.episode),
+        source_title=str(sensitive_titles.title_shown(fm.get('title'), fm) or ev.episode),
         conversation_id=_opt(fm.get('session_id')) or _opt(fm.get('source_id')),
         status='not_checked' if safe else 'missing',
         source_removed=bool(safe and is_episode and source_spans.removed_at(fm) is not None),

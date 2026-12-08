@@ -57,13 +57,14 @@ def _cites(entry: dict, tied: tuple[str, ...]) -> bool:
 
 
 def _walk(value, marks: dict[str, str], *, key=None, speaks: bool = False, tied: tuple[str, ...] = ()):
-    """``(value, changes)`` through a loaded structure. Keys and ids stay. A list item that was nothing but the value goes
+    """``(value, changes)`` through a loaded structure. Keys and ids stay. A field whose name says it is a secret
+    (``password: <word>``) speaks of one, as its line would. A list item that was nothing but the value goes
     (an alias of ``[removed: password]`` names nothing); a scalar field keeps its mark. A claim citing the conversation
     (``tied``) with the value as its whole object is about that value, whatever its predicate calls it."""
     if isinstance(value, str):
         if episode_scrub._is_key_field(key):
             return value, 0
-        return sensitive_text.take_out(value, marks, speaks=speaks)
+        return sensitive_text.take_out(value, marks, speaks=speaks or sensitive_text.key_names_a_secret(key))
     if isinstance(value, dict):
         obj = value.get("object")
         here = (speaks or any(isinstance(v, str) and sensitive_text.speaks_of_a_secret(v) for v in value.values())
