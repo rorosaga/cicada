@@ -33,8 +33,8 @@ extension Copy {
             + "Refresh to try again."
         /// chats-ux-v2 (owner 2026-10-29: a bare "Couldn't send the chat to Cicada." over his self-chat) — what failed
         /// and what to do, never a bare "couldn't": the backend's own sentence when it gave one, else these.
-        static let syncFailed = "Cicada couldn't save this chat's messages. Refresh to try again; if it fails again, "
-            + "update Cicada: this version may not read something in the chat."
+        static let syncFailed = "Cicada couldn't save this chat's messages. Refresh to try again. If it fails again, "
+            + "update Cicada, since this version may not read something in the chat."
         static func saveFailed(_ status: Int) -> String {
             "Cicada's backend refused this chat's messages (error \(status)). Refresh to try again; if it fails "
                 + "again, update Cicada."

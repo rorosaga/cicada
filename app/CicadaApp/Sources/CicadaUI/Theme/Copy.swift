@@ -144,7 +144,7 @@ public enum Copy {
     /// choosing to call a tool, and not a property of any one MCP client),
     /// so the sentence names the harnesses rather than the client.
     public static let aboutCicadaCapture =
-        "Every Claude Code and Codex session is saved as it ends, by the harness's own hook, no button, no tool call. "
+        "Every Claude Code and Codex session is saved as it ends by its own hook, with no button and no tool call. "
         + "Bookmarks, feeds, calendars and chat exports arrive through \(settingsIntegrations) and the + on the Sleep page."
 
     /// Sleep. Nothing consolidates until a schedule is chosen

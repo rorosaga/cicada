@@ -191,7 +191,7 @@ extension Copy {
         static func plannedOn(target: String, on: String) -> String { "\(target): planned \(on)" }
         static func movedByYou(target: String, on: String) -> String { "\(target): moved by you on \(on)" }
         static func movedOnDay(target: String, on: String) -> String { "\(target): moved on \(on)" }
-        static let noPlan = "No plan yet. Nothing here is late or missing. It just hasn't been dated."
+        static let noPlan = "No plan yet. Nothing here is late or missing. It hasn't been dated."
         static let documentsAndLinks = "Documents & links"
         static let partsOfThisProject = "Parts of this project"
         static func lastSeen(_ day: String) -> String { "last \(day)" }

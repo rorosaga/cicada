@@ -128,7 +128,7 @@ extension Copy {
         public static func askOff(_ name: String, _ agent: String) -> String { "take \(name) away from \(agent)" }
         public static func askRefresh(_ name: String) -> String { "refresh \(name)'s instructions" }
         public static let review = "Review"
-        public static let approve = "Do it"
+        public static let approve = "Approve"
         public static let dismiss = "Dismiss"
 
         // Suggested
@@ -148,7 +148,7 @@ extension Copy {
         public static let discard = "Discard"
         public static let readIt = "Read it"
         public static let noticedTitle = "Noticed by Sleep"
-        public static let noticedLine = "Habits Sleep noticed in your conversations. Turning one into a skill comes later."
+        public static let noticedLine = "Habits Sleep noticed in your conversations."
         public static func noticedState(_ state: String, _ n: Int) -> String {
             state == "held" ? "Seen in one conversation so far" : (n == 1 ? "Seen in 1 conversation" : "Seen in \(n) conversations")
         }

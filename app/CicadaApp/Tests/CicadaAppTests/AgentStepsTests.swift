@@ -134,7 +134,7 @@ final class AgentStepsTests: XCTestCase {
 
     func testTheSummaryCountsWhatIsConnected() {
         XCTAssertEqual(Copy.agentsConnectedSummary(0), "Connect as many as you like")
-        XCTAssertEqual(Copy.agentsConnectedSummary(2), "2 connected · connect as many as you like")
+        XCTAssertEqual(Copy.agentsConnectedSummary(2), "2 connected")
     }
 
     // MARK: R-OB12 — onboarding turns on Remembers automatically with the connection

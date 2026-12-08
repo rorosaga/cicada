@@ -92,7 +92,7 @@ struct BrowserStatusLight: View {
         case .blocked:
             "Cicada isn't allowed to read this browser's file."
         case .failed:
-            "The last sync didn't finish. Try Refresh. The details are below."
+            "The last sync didn't finish. Try Refresh."
         case .absent:
             "This browser isn't installed on this Mac, or has no bookmarks yet."
         case .off:

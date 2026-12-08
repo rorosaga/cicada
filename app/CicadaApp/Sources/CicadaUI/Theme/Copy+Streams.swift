@@ -123,7 +123,7 @@ extension Copy {
         public static func connectionsSearch(_ total: Int?) -> String {
             total.map { "Search \(UsageFormat.count($0)) connection\($0 == 1 ? "" : "s")" } ?? "Search connections"
         }
-        public static let connectionsOff = "Connections is off. Turn it on above and your AI app reads who you have connected with."
+        public static let connectionsOff = "Connections is off. Once it is on, your AI app reads who you have connected with."
         public static let connectionsWaiting = "Nothing read yet. Your AI app reads it on its next visit."
         public static let connectionsFailed = "Couldn't read the kept connections. Try again in a moment."
         public static let connectionsLoading = "Reading your connections"

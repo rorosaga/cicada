@@ -83,7 +83,7 @@ extension Copy {
             "\(name) is using another profile; only its Default profile is read."
         }
         static let checkAgain = "Check again"
-        static let nothingWatched = "No browser on this Mac is watched, so nothing will ask. Turn one on above."
+        static let nothingWatched = "No browser on this Mac is watched, so nothing will ask."
         static func leftOff(_ names: [String]) -> String {
             "\(list(names)) \(names.count == 1 ? "is" : "are") off, so \(names.count == 1 ? "its" : "their") bookmarks won't ask."
         }

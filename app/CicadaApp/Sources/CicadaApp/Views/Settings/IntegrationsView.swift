@@ -444,7 +444,7 @@ private struct IntegrationExportOnlyRow: View {
                     .foregroundStyle(CicadaTheme.textSecondary)
             }
             Spacer()
-            Button("Import in Sleep →", action: onImport)
+            Button("Import in Sleep", action: onImport)
                 .buttonStyle(.bordered)
         }
         .padding(.horizontal, CicadaTheme.spacingMD)

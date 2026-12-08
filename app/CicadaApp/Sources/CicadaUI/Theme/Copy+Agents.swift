@@ -6,7 +6,7 @@ import Foundation
 extension Copy {
     public static let agentsYourAgents = "Your agents"
     public static func agentsConnectedSummary(_ n: Int) -> String {
-        n == 0 ? "Connect as many as you like" : "\(n) connected · connect as many as you like"
+        n == 0 ? "Connect as many as you like" : "\(n) connected"
     }
     public static func agentConnectTitle(_ name: String) -> String { "Connect \(name)" }
     public static let agentFoundOnMac = "Found on this Mac."

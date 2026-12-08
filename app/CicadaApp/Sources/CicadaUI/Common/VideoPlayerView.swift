@@ -200,7 +200,6 @@ public struct VideoPlayerView: View {
                         .foregroundStyle(CicadaTheme.accent)
                 }
                 .buttonStyle(.cicadaPlain)
-                .help("Show the file in Finder")
 
                 Button {
                     NSWorkspace.shared.open(url)
@@ -210,7 +209,6 @@ public struct VideoPlayerView: View {
                         .foregroundStyle(CicadaTheme.textSecondary)
                 }
                 .buttonStyle(.cicadaPlain)
-                .help("Hand the file to the system")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

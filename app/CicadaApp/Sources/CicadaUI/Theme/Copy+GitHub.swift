@@ -74,7 +74,7 @@ extension Copy {
         public static func codeLabel(_ code: String) -> String { "Code to enter on GitHub: \(code)" }
         public static let disconnectDetail = "Cicada forgets its access; your repository pages stay. To remove the approval "
             + "on GitHub too, open your GitHub applications."
-        public static let installTitle = "One more step: install Cicada on your GitHub account"
+        public static let installTitle = "Install Cicada on your GitHub account"
         public static let installWhy = "It lets Cicada read your own repositories (all of them, or the ones you pick) "
             + "read-only. Your stars already come in."
         public static let install = "Install on GitHub"
