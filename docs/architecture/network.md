@@ -1129,6 +1129,9 @@ Owner, 2026-11-03: *"yes i think we should copy t3 code … if we can make it al
 rented server, no cloud mailbox, no Tailscale requirement; *"we sync when a machine is on"*. The design is T3 Code's
 connection model (research: [`2026-11-03-sync-without-a-rented-relay.md`](../research/2026-11-03-sync-without-a-rented-relay.md) §12).
 
+**Amended by ruling 51h (2026-12-08):** "no cloud mailbox" has one exception, an opt-in hosted service (an encrypted
+off-site backup plus a relay mailbox for the phone), off by default, end-to-end encrypted, never Sleep. Not built.
+
 **The route list (`sync_routes`).** Each device keeps an ordered list of routes to its home and uses the first that
 answers: `lan` (the home's door at a private address of this network) → `tailnet` (the door at its tailnet address,
 only when Tailscale already runs on both; never required) → `configured` (the address the person set — their

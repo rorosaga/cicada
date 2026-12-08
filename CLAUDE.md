@@ -87,22 +87,22 @@ between them is this rule.**
 - Continuity: only the hook reads git identity.
 
 ### The app
-- The chat is the primary surface; features live behind the API.
+- Chat is the primary surface; features live behind the API.
 - Design direction D binds; a UI PR cites its DR ids.
 - A save inside a site: only the person's own click.
 - Chat text: only the listed AI apps, opt-in, read-only.
 - Remove a bookmark only on the person's click.
 - Copy never names a provider as doing a job.
-- Prices and plan usage only on the Sleep page.
+- Prices, plan usage: Sleep page; hosted price: its screen.
 - Sync is never blank; ship an ETag with its client mapping.
 - d3-force stays; every custom force scales by alpha.
 
 ### The network
 - Three fetch gates; every outside URL through `net_guard`.
 - An update installs only once its signature verifies.
-- The search model: fetched only on the person's click.
+- Search model: fetched only on the person's click.
 - Weather: its own gate, public only.
 - ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
 - Credentials only in `~/.cicada/secrets.env` or the keychain.
-- Headless: the home binds 127.0.0.1; never a public port.
+- Headless: home binds 127.0.0.1; never a public port.
 - Video: only a provider's own player.
