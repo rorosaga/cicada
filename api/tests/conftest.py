@@ -962,3 +962,13 @@ def old_capture_caps(monkeypatch):
             monkeypatch.setattr(mod, "TURN_CAP_CHARS", 2000)
         if hasattr(mod, "SESSION_CAP_CHARS"):
             monkeypatch.setattr(mod, "SESSION_CAP_CHARS", 100_000)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _lock_order_is_strict():
+    """G266: a thread that holds a bank's git writer lock and asks for its write admission or page lock for the first
+    time fails its test, rather than logging once as production does."""
+    from api.services import git_service
+
+    git_service.STRICT_LOCK_ORDER = True
+    yield

@@ -225,7 +225,7 @@ _WRITE_LITERAL = re.compile(
 
 
 def _python_files():
-    for root in (REPO / "api", REPO / "mcp"):
+    for root in (REPO / "api", REPO / "mcp", REPO / "scripts"):   # scripts open the live bank too (G266)
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             dirnames[:] = [d for d in dirnames if d not in {".venv", "tests", "__pycache__"}]
             for name in filenames:
