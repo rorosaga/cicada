@@ -169,7 +169,7 @@ def _apply_title(memory_path: Path, target: Target, title: str) -> bool:
     overwritten. Both places that hold it move together (the index's ``title``
     is what the Feed lists)."""
     idx = media_ingestor.load_url_index(memory_path)
-    entry = idx.get(media_ingestor.url_hash(target.url))
+    entry = media_ingestor.index_entry(idx, media_ingestor.url_hash(target.url))
     if not isinstance(entry, dict) or not entry.get("title") \
             or not media_ingestor.is_placeholder_title(target.url, entry.get("title")):
         return False

@@ -123,7 +123,7 @@ def ask_entries(memory_path: Path, rows: list[dict], idx: dict) -> list[Entry]:
     for row in rows:
         if row.get("state") != "waiting":
             continue
-        entry = idx.get(row["url_hash"]) or {}
+        entry = media_ingestor.index_entry(idx, row["url_hash"]) or {}
         url = str(entry.get("url") or "").strip()
         if not url:
             continue
@@ -330,7 +330,7 @@ def entries(memory_path: Path, *, include_words_origin: bool = True, now: dateti
 def _saved_episodes(memory_path: Path, entry: Entry, idx: dict) -> list[str]:
     """The episodes a saved link's reason can sit on: its index row's episode and its page's source episodes (a link
     saved again keeps a reason per save, G191 v3)."""
-    row = idx.get(entry.url_hash) or {}
+    row = media_ingestor.index_entry(idx, entry.url_hash) or {}
     out = [str(row.get("episode_id") or "")]
     media_id = str(row.get("media_entity_id") or "")
     if media_id:

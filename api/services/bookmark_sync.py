@@ -416,7 +416,8 @@ async def sync_bookmarks(
     for origin, items in _batches(chrome_data, safari_data, chromium):
         items = filter_by_folders(items, folders) if folders else items
         channel = CHANNEL_BY_ORIGIN[origin]
-        prev_entry = prev_seen.get(channel)
+        stored_entry = prev_seen.get(channel)
+        prev_entry = _by_identity(stored_entry, items)
         current_hashes = sorted({media_ingestor.url_hash(i.url) for i in items if i.url})
         refusal = _not_comparable(prev_entry, current_hashes, folders)
         created = duplicates = 0
@@ -461,7 +462,7 @@ async def sync_bookmarks(
             left = bookmark_seen.next_left(base, current_hashes, removed, at=at, held=set(idx))
             total_left += len(set(left) - set(base["left"]))
             wanted = {"folders": folders, "hashes": current_hashes, "newest_added": newest_added(items), "left": left}
-            if bookmark_seen.entry_unchanged(prev_entry, **wanted):
+            if bookmark_seen.entry_unchanged(stored_entry, **wanted):
                 continue   # nothing moved but the clock: no rewrite, no commit, no sources tick (perf 2026-10-24)
             bookmark_seen.write_channel_seen(memory_path, channel, at=at, **wanted)
             seen_touched = True
@@ -515,7 +516,7 @@ def fresh_preview(
                           "episode_id": "", "media_entity_id": "",
                           "added_at": saved_at.validate_instant(item.added_at), "resave": False})
         # G191 v3: a link held already but saved again — the early look asks about it like a new one.
-        prev_entry = prev_seen.get(channel)
+        prev_entry = _by_identity(prev_seen.get(channel), items)
         current = sorted({media_ingestor.url_hash(i.url) for i in items if i.url})
         comparable = _not_comparable(prev_entry, current, None) is None
         fresh.extend(_resaved(items, memory_path, origin=origin, channel=channel,
@@ -527,6 +528,21 @@ def fresh_preview(
 #: G191 — how many newly saved bookmarks a sync lists by name. The app asks only when exactly one is new, so a few is
 #: plenty to tell one from many; `fresh_total` carries the real count.
 FRESH_CAP = 3
+
+
+def _by_identity(entry: dict | None, items: list[RawItem]) -> dict | None:
+    """The channel's stored seen-set with the hashes of links this browser still holds in today's form. A set written
+    before a link had one identity holds its spelling's own hash, which would read as a removed bookmark."""
+    if not isinstance(entry, dict):
+        return entry
+    renamed = {old: new for old, new in ((media_ingestor.legacy_url_hash(i.url), media_ingestor.url_hash(i.url))
+                                         for i in items if i.url) if old != new}
+    if not renamed:
+        return entry
+    out = {**entry, "hashes": sorted({renamed.get(str(h), str(h)) for h in entry.get("hashes") or ()})}
+    if left := bookmark_seen.left_of(entry):
+        out["left"] = {renamed.get(h, h): at for h, at in left.items()}
+    return out
 
 
 def _unseen(items: list[RawItem], memory_path: Path) -> list[RawItem]:
@@ -677,6 +693,10 @@ def _settle_unsaved(memory_path: Path) -> list[str]:
     def is_bookmark(fm: dict) -> bool:
         return str(fm.get("origin") or "").endswith("-bookmark") and history_index.save_shaped(fm) is not None
 
+    def in_a_browser(fm: dict) -> bool:
+        url = str(fm.get("url") or "")
+        return bool({media_ingestor.url_hash(url), media_ingestor.legacy_url_hash(url)} & present)
+
     for h, marks in left.items():
         row = idx.get(h)
         if isinstance(row, dict) and row.get("alias_of"):
@@ -686,13 +706,15 @@ def _settle_unsaved(memory_path: Path) -> list[str]:
         if h in present or held is None or not is_bookmark(held.frontmatter or {}):
             continue
         fm = held.frontmatter or {}
+        if in_a_browser(fm):
+            continue   # another browser's set still holds it under an older hash
         if history_index.unsaved_at(fm) and history_index.save_state(fm) not in ("waiting", "pile"):
             continue   # already says so
         if site_saves.mark_left(held.path, max(at for _, at in marks)):
             paths.append(f"episodes/{held.path.name}")
     for held in bank_index.files(memory_path, "episodes"):
         fm = held.frontmatter or {}
-        if history_index.unsaved_at(fm) and is_bookmark(fm) and media_ingestor.url_hash(str(fm.get("url") or "")) in present:
+        if history_index.unsaved_at(fm) and is_bookmark(fm) and in_a_browser(fm):
             if site_saves.clear_left(held.path):
                 paths.append(f"episodes/{held.path.name}")
     if paths:

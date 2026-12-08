@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import bank_index, history_index, site_later
+from api.services import bank_index, history_index, media_ingestor, site_later
 
 #: Lists their site shows newest saved first, so a row's place says when it was saved.
 ORDERED = frozenset({"x", "instagram", "linkedin", "reddit", "tiktok", "pinterest"})
@@ -95,6 +95,22 @@ def _held(memory_path: Path, origin: str, folder: str | None) -> list[tuple[str,
     return held
 
 
+def _link(fm: dict) -> str | None:
+    """The link's identity, the one "already saved" compares (``media_ingestor.url_hash``)."""
+    url = str(fm.get("url") or "")
+    return media_ingestor.url_hash(url) if url else None
+
+
+def _links_of(memory_path: Path, ids: set[str]) -> set[str]:
+    """The links of these episodes, whatever list each is on."""
+    out: set[str] = set()
+    for entry in bank_index.files(Path(memory_path), "episodes"):
+        fm = entry.frontmatter or {}
+        if str(fm.get("id") or entry.path.stem) in ids and (link := _link(fm)):
+            out.add(link)
+    return out
+
+
 def on_list(memory_path: Path, *, origin: str, folder: str | None = None) -> int:
     """How many saves Cicada holds as on this list: what a read of it that comes back empty is weighed against."""
     if not origin:
@@ -115,8 +131,11 @@ def look(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool, f
     held = _held(memory_path, origin, folder)
     older = sorted(at for eid, fm in held if eid in shown and (at := _received(fm)) is not None)
     out: list[str] = []
+    # A save is on the list when the pass showed it or showed its link: one post held twice (two spellings) is two
+    # records and one row on the page.
+    links = _links_of(memory_path, shown)
     for eid, fm in held:
-        if eid in shown or history_index.unsaved_at(fm):
+        if eid in shown or history_index.unsaved_at(fm) or _link(fm) in links:
             continue
         received = _received(fm)
         if received is None or received > started - MARGIN:

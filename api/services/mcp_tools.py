@@ -2102,13 +2102,14 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             dropped += 1
             continue
         url, aliases = found
-        if url in seen:
+        link = media_ingestor.url_hash(url)   # one post however its link is spelled
+        if link in seen:
             continue
         author = _one_line(row.get("author"), 60)
         if me and saved_lists.is_own_post(url, author, me):
             own += 1   # the person's own post on their own timeline, never a repost: counted, never filed
             continue
-        seen.add(url)
+        seen.add(link)
         text = _post_text(row.get("text"), SAVED_TEXT_MAX)   # ruling 88: its line breaks kept, for a new save
         if p.site == "x.com" and author and not author.startswith("@") and " " not in author:
             author = "@" + author
@@ -2472,9 +2473,10 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list, folder: str
             dropped += 1
             continue
         url, aliases = found
-        if url in seen:
+        link = media_ingestor.url_hash(url)
+        if link in seen:
             continue
-        seen.add(url)
+        seen.add(link)
         title = _one_line(row.get("title"), 200)
         author = _one_line(row.get("author"), 60)
         publication = _one_line(row.get("publication"), 120) or None
