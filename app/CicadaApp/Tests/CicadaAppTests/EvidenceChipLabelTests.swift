@@ -83,7 +83,7 @@ final class EvidenceChipLabelTests: XCTestCase {
         XCTAssertEqual(EvidenceLabel.chipText(quote, meta: nil, locale: us, timeZone: utc), "From the page · Sep 3",
                        "no episode facts: an ordinary page quote keeps its label")
         XCTAssertEqual(EvidenceLabel.speaker(kind: .page, agent: nil, source: EvidenceSpeaker.pageReadSource),
-                       "From the page, as an agent read it")
+                       "From the page, as an unknown agent read it")   // ruling 106
         XCTAssertTrue(EvidenceLabel.accessibility(quote, meta: meta, opens: false, locale: us, timeZone: utc)
             .hasPrefix("From the page, as Claude Code read it, September 3"))
         XCTAssertEqual(EvidenceLabel.speaker(kind: .assistant, agent: "Claude Code", source: "page-read"),

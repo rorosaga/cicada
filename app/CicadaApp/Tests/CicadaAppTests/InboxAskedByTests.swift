@@ -22,12 +22,22 @@ final class InboxAskedByTests: XCTestCase {
                                            today: today), "Asked today by Sleep's decay check")
     }
 
-    func testAnAgentIsTheHarnessTheRecordNamesOrJustAnAgent() throws {
-        let named = try item(#","askedBy":{"how":"agent","by":"an agent","agent":"claude-code"}"#, created: "2026-11-03")
+    /// Ruling 106: an agent's question names the agent ("Codex"); a record that names none says "an unknown agent".
+    func testAnAgentIsTheHarnessTheRecordNamesOrAnUnknownAgent() throws {
+        let named = try item(#","askedBy":{"how":"agent","by":"Claude Code","agent":"claude-code"}"#, created: "2026-11-03")
         XCTAssertEqual(InboxAskedLine.text(named, today: today), "Asked 3 weeks ago by Claude Code")
+        XCTAssertEqual(Copy.Inbox.AskedBy.how("agent", agent: InboxAskedLine.by(named)),
+                       "Claude Code proposed this through Cicada's tools.")
+        // The server's name alone (no harness id) is used as sent.
+        let byName = try item(#","askedBy":{"how":"agent","by":"Codex"}"#)
+        XCTAssertEqual(InboxAskedLine.text(byName, today: today), "Asked 13 days ago by Codex")
         for agent in [#","agent":null"#, #","agent":"mcp""#, #","agent":"unknown""#, ""] {
-            let bare = try item(#","askedBy":{"how":"agent","by":"an agent"\#(agent)}"#)
-            XCTAssertEqual(InboxAskedLine.text(bare, today: today), "Asked 13 days ago by an agent", agent)
+            for by in ["an agent", "an unknown agent"] {
+                let bare = try item(#","askedBy":{"how":"agent","by":"\#(by)"\#(agent)}"#)
+                XCTAssertEqual(InboxAskedLine.text(bare, today: today), "Asked 13 days ago by an unknown agent", agent)
+                XCTAssertEqual(Copy.Inbox.AskedBy.how("agent", agent: InboxAskedLine.by(bare)),
+                               "An unknown agent proposed this through Cicada's tools.")
+            }
         }
     }
 
@@ -69,7 +79,8 @@ final class InboxAskedByTests: XCTestCase {
     }
 
     /// Every `how` the server can send (`question_origin.HOWS`) has a sentence, and none of the words names a provider
-    /// or a model (CLAUDE.md, "Copy is provider-neutral"): a model's name stays where provenance already shows it.
+    /// or a model (CLAUDE.md, "Copy is provider-neutral"): a model's name stays where provenance already shows it. An
+    /// agent's own name is passed in (ruling 106), never part of the copy.
     func testEveryHowHasWordsAndNoWordNamesAProviderOrAModel() throws {
         let banned = ["claude", "anthropic", "openai", "gpt", "gemini", "haiku", "sonnet", "opus", "codex", "ollama"]
         for how in ["rule", "model", "agent", "check"] {

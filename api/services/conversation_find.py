@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from api.services import agent_name
 from api.services import continuity
 
 LIMIT = 5
@@ -102,7 +103,7 @@ def list_text(memory_path: Path, found: list[tuple[str, dict]], *, query: str | 
         turns = v.turns()
         first = next((t for t in turns if t.speaker == "user"), None)
         last = next((t for t in reversed(turns) if t.speaker == "user"), None)
-        lines.append(f"\n- {continuity.HARNESS_NAMES.get(v.harness, v.harness)}, episode `{v.episode_id}`, last active "
+        lines.append(f"\n- {agent_name.name(v.harness)}, episode `{v.episode_id}`, last active "
                      f"{continuity._local(act)} ({continuity._age(act, now)} ago), "
                      f"{v.turn_count or len(turns)} turns; {read}. Read it: {continuity.call(v.episode_id, spelling)}")
         if first is not None:

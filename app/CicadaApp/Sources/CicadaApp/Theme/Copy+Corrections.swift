@@ -102,13 +102,13 @@ enum CorrectionsPresentation {
     }
 
     /// G244: who edited the revised conversations' source files, one line; `nil` when the server named nobody. Harness
-    /// names are the app's own (`ReadWords.harnessName`), in the order of their count, then of first appearance.
+    /// names are the app's own (`AgentName`, ruling 106), in the order of their count, then of first appearance.
     static func editedByLine(_ c: SleepRunDetail.Corrections, locale: Locale = .autoupdatingCurrent) -> String? {
         var order: [String] = []
         var counts: [String: Int] = [:]
         for entry in c.revised {
             guard let by = entry.by else { continue }
-            let name = ReadWords.harnessName(by)
+            let name = AgentName.name(harness: by)
             if counts[name] == nil { order.append(name) }
             counts[name, default: 0] += 1
         }

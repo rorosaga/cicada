@@ -303,9 +303,9 @@ def agent_label(author: str) -> str:
     """An agent's name as the person reads it (the Sources page's one harness table)."""
     from api.services.source_overview import HARNESS_LABELS
 
-    if author in (AGENT, "unknown", ""):
-        return "an agent"
-    return HARNESS_LABELS.get(author) or author
+    from api.services import agent_name
+
+    return agent_name.name(author)   # ruling 106: "an unknown agent" when the record names none
 
 
 def list_refs(memory_path) -> list[Reference]:

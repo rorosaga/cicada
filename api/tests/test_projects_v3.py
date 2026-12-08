@@ -147,7 +147,7 @@ def test_an_untrusted_or_remote_client_only_proposes_and_the_persons_add_takes_i
     assert pages["carol-example"].tie == "proposed"
     # Proposals come first on the panel, and the agent reply keeps them apart from the project's pages.
     text = str(mcp_tools.project(_ctx(bank), "alpha-project"))
-    assert "Proposed by an agent, waiting for the person:" in text and "Pages in this project" not in text
+    assert "Proposed, waiting for the person:" in text and "Pages in this project" not in text
     project_ownership.tie_page(bank, "alpha-project", "delta-tool")
     assert _pages(bank)["delta-tool"].tie == "user"
     assert "Pages in this project: Delta Tool (delta-tool)." in str(mcp_tools.project(_ctx(bank), "alpha-project"))

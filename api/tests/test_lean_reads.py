@@ -152,7 +152,7 @@ def _episode(memory, eid, fm, body="user: hello\nassistant: hi there\n"):
     ({"harness": "codex", "session_id": "ses-b2", "source": "codex"}, "a Codex session (id ses-b2, resumable)"),
     ({"harness": "cursor", "session_id": "ses-c3", "source": "cursor"}, "a Cursor session (id ses-c3)"),
     ({"harness": "claude-code", "session_id": "ses-d4", "source": "mcp"},
-     "an agent's saved note from a Claude Code session (id ses-d4)"),
+     "Claude Code's saved note (id ses-d4)"),
     ({"harness": "claude-web", "session_id": "rc_x", "relay": {"app": "claude", "channel": "remote"}},
      "Claude, relayed through the remote connector"),
     ({"origin": "imessage", "service": "iMessage", "correspondent": {"name": "Agent-example", "kind": "agent"}},
@@ -181,7 +181,7 @@ def test_asks_speaker_label_names_the_agent_and_keeps_the_old_words_when_the_rec
     texted = {"correspondent": {"name": "Agent-example", "kind": "agent"}, "service": "iMessage"}
     assert ask_sources._who(Turn, texted, None).startswith("Agent-example (an AI agent), over Messages")
     # An imported or benchmark conversation names nobody: the prompt's words are byte for byte what they were.
-    assert ask_sources._who(Turn, {"source": "import"}, None) == "the assistant (an AI agent, not the person)"
+    assert ask_sources._who(Turn, {"source": "import"}, None) == "the assistant (an unknown agent, not the person)"
 
 
 def test_asks_reply_names_who_spoke_in_listed_and_cited_conversations(tmp_path):

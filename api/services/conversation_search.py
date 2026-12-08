@@ -35,6 +35,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import evidence, history_index, search_index, text_fold
 
 #: The most hits one search returns (the schema's ``maximum``), its default, and the remote connector's cap.
@@ -62,10 +63,17 @@ class Hit:
     source: str
     speaker: str
     text: str
+    #: Ruling 106: on an agent's turn, that agent by name ("Claude Code (Opus)", "an unknown agent"); else None.
+    agent: str | None = None
 
     def wire(self) -> dict:
         return {"id": self.id, "turn": self.turn, "date": self.date, "source": self.source,
                 "speaker": self.speaker, "text": self.text}
+
+    @property
+    def said_by(self) -> str:
+        """The speaker as a line shows it: the agent's name on an agent's turn, else the speaker word."""
+        return self.agent if self.speaker == "agent" and self.agent else self.speaker
 
 
 @dataclass
@@ -315,7 +323,8 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
             continue   # ruling 98: a masked turn is only the mark, never a hit
         at = ask_sources._first_match(body, wanted)  # noqa: SLF001 - the one matcher
         snippet = ask_sources._clip(body, at, SNIPPET_CHARS)  # noqa: SLF001 - the one clipper
-        hits.append(Hit(id=ep, turn=t.n, date=t.day, source=source_of(fm), speaker=t.speaker, text=snippet))
+        hits.append(Hit(id=ep, turn=t.n, date=t.day, source=source_of(fm), speaker=t.speaker, text=snippet,
+                        agent=agent_name.of_episode(fm) if t.speaker == "agent" else None))
         if len(hits) >= limit:
             break
     return hits

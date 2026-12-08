@@ -105,7 +105,7 @@ enum HistoryRowWords {
         switch ContributorIdentity.kind(author: e.author, serverKind: e.authorKind) {
         case "user": return Copy.you
         case "system": return "Cicada"
-        case "harness": return OriginIconography.label(for: e.author)
+        case "harness": return AgentName.cap(AgentName.name(harness: e.author))   // ruling 106
         case "unknown": return Copy.Graph.historyBeforeProvenance
         default: return ModelNames.display(e.author)
         }
@@ -149,7 +149,12 @@ enum HistoryRowWords {
         var parts: [String] = []
         switch HistoryBucket.of(e) {
         case .sleep where !e.sessions.isEmpty: parts.append("Read \(n(e.sessions.count, "conversation", "conversations"))")
-        case .agents: parts.append(e.via == "remote" ? Copy.Graph.historyRelayed : Copy.Graph.historyFromAgent)
+        // Ruling 106: an agent's change names the agent. A harness author is already named by `sentence`; a model or
+        // an untrailered author does not say which agent sent it, and the line says so.
+        case .agents where e.via == "remote": parts.append(Copy.Graph.historyRelayed)
+        case .agents where ContributorIdentity.kind(author: e.author, serverKind: e.authorKind) != "harness":
+            parts.append(Copy.Graph.historyFrom(AgentName.unknown))
+        case .agents: break
         case .you: parts.append(e.via == "inbox" ? Copy.Graph.historyFromInbox : Copy.Graph.historyInCicada)
         default: break
         }

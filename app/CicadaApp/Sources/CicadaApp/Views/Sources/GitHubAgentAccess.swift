@@ -12,10 +12,9 @@ import CicadaUI
 
 /// The pure decisions: what a line says.
 enum GitHubAccessLogic {
-    /// "Claude Code" for `claude-code`; the door when no harness was named.
+    /// "Claude Code" for `claude-code`; the door when no harness was named; "an unknown agent" with neither (ruling 106).
     static func who(_ entry: GitHubAccessEntry) -> String {
-        if !entry.harness.isEmpty { return ReadWords.harnessName(entry.harness) }
-        return entry.door.isEmpty ? Copy.Reading.anAgent : ReadWords.harnessName(entry.door)
+        AgentName.cap(AgentName.name(harness: entry.harness.isEmpty ? entry.door : entry.harness))
     }
 
     /// "Read src/main.py in alpha-project", with how it ended when it did not read.

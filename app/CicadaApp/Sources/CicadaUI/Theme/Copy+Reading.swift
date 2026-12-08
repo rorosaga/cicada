@@ -54,7 +54,7 @@ extension Copy {
         /// Critic L6(b): the sheet's wording changed since the person last ticked it, so the switch reads off until
         /// they read it again.
         public static let reAskHelp = "The first-use sheet changed since you last agreed to it. The switch reads off until you read it and tick “I understand” again."
-        public static func lastRead(_ day: String) -> String { "An agent has recorded a read · last \(day)" }
+        public static func lastRead(_ day: String) -> String { "Agents have recorded reads · last \(day)" }
         public static let copyPrompt = "Copy for an agent"
         public static let copyPromptHelp = "The sentence to give your agent so it works through the pages waiting for it: ones you asked about and pages from sites you allowed"
         public static let promptCopied = "Copied. Give it to your agent."
@@ -155,7 +155,6 @@ extension Copy {
 
         // MARK: Feed → Read
         public static let sectionLabel = "Read"
-        public static let anAgent = "an agent"
         public static let cicadasReader = "Cicada’s reader"
         public static let thisSite = "this site"
         public static let notRead = "Not read by an agent"

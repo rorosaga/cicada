@@ -165,8 +165,10 @@ def _clip(text: str, at: int | None, limit: int) -> str:
 
 def _who(turn, fm: dict, owner_name: str | None) -> str:
     if turn.marker is None and authorship.agent_saved(fm):
-        # Ruling 50: an agent's saved note (its turns are `assistant`), under the label Ask always gave it.
-        return "an agent's saved note (not the person's own words)"
+        # Ruling 50: an agent's saved note (its turns are `assistant`); ruling 106: by the agent's name.
+        from api.services import agent_name
+
+        return f"{agent_name.possessive(agent_name.of_episode(fm))} saved note (not the person's own words)"
     if turn.role == "user":
         return f"{owner_name} (the person this memory belongs to)" if owner_name else "the person this memory belongs to"
     if turn.role == "assistant":
@@ -175,7 +177,7 @@ def _who(turn, fm: dict, owner_name: str | None) -> str:
         from api.services import episode_actor
 
         actor = episode_actor.actor(fm, ids=False)
-        return f"{actor}, the assistant, not the person" if actor else "the assistant (an AI agent, not the person)"
+        return f"{actor}, the assistant, not the person" if actor else "the assistant (an unknown agent, not the person)"
     if turn.role == "speaker":
         label = (turn.marker or "").split(":", 1)[-1].strip() or "someone else"
         corr = fm.get("correspondent") if isinstance(fm.get("correspondent"), dict) else {}

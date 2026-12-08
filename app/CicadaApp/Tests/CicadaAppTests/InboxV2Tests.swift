@@ -192,7 +192,7 @@ final class InboxV2Tests: XCTestCase {
                        ref: "https://github.com/example/alpha", kind: "repo")
         XCTAssertFalse(WhereToCheckWords.effect(repo, kind: "repo").contains("picture"),
                        "a picture comes only from a person's own account (G146)")
-        XCTAssertEqual(WhereToCheckWords.why(repo), Copy.WhereToCheck.fromAgentNoLine)
+        XCTAssertEqual(WhereToCheckWords.why(repo), "Cicada suggested it.")   // ruling 106: who added it, by name
         XCTAssertEqual(WhereToCheckWords.shortRef(repo.ref), "github.com/example/alpha")
     }
 

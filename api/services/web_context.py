@@ -66,6 +66,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import bank_index, page_relevance, promotion, text_fold, web_settle
 
 STAGE = "web_context"
@@ -1022,7 +1023,7 @@ def apply(memory_path: Path, page: Page, found: list[Fact], *, checker: str, ori
     rows = [f for f in found if any(c.predicate == f.predicate and c.value == f.value for c in to_write)]
     ending = [f for f in rows if f.ended]
     rows = [f for f in rows if not f.ended]
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     episode_id = _write_episode(memory_path, page, rows + ending, label, origin)
     from api.services.web_settle import _evidence_for
 

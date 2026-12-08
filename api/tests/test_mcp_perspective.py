@@ -174,5 +174,5 @@ def test_get_perspective_history_says_a_happening_was_withdrawn(tmp_path, monkey
     _write_subject(tmp_path, "alpha-project", "Alpha Project", claims)
     out = server.handle_get_perspective("alpha-project", None, None, True)
     happened = out.split("Happened and earlier states, newest first (2):")[1]
-    assert "- 2026-09-22 · done · Got the guide from Hana Example (withdrawn by claude-code: " in happened
+    assert "- 2026-09-22 · done · Got the guide from Hana Example (withdrawn by Claude Code: " in happened
     assert "- 2026-09-10 · planned · First grasp (then done)" in happened

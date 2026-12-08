@@ -71,7 +71,7 @@ enum RepositoryText {
     static func linkHelp(_ how: String, name: String) -> String {
         switch how {
         case "origin": "\(name) · \(Copy.GitHub.byCheckout)"
-        case "agent": "\(name) · \(Copy.GitHub.byAgent)"
+        case "agent": "\(name) · \(Copy.GitHub.byAgent(AgentName.unknown))"
         default: name
         }
     }

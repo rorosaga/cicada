@@ -116,7 +116,8 @@ struct AgentRequestCard: View {
         HStack(alignment: .top, spacing: CicadaTheme.scaled(12)) {
             SourceLogoTile(origin: request?.agent ?? "other", logo: request?.logo)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
-                Text(Copy.AgentRequests.title(site: request?.site))
+                Text(Copy.AgentRequests.title(site: request?.site, agent: AgentName.cap(AgentName.name(
+                    harness: AgentName.known(request?.agentName) ? request?.agentName : request?.agent))))
                     .font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                 Text(Eyebrow.text(request?.agentName ?? item.displayName, request?.reason ?? ""))
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)

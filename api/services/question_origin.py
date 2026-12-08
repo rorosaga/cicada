@@ -157,7 +157,9 @@ def of(fm: dict, kind: str | None = None) -> Asked | None:
     kind = _text(kind or fm.get("kind"))
     by_agent, harness = _agent(fm)
     if by_agent:
-        return Asked(step=None, how=AGENT, by="an agent", agent=harness)
+        from api.services import agent_name
+
+        return Asked(step=None, how=AGENT, by=agent_name.name(harness), agent=harness)
     step = _step(fm, kind)
     if step is None:
         return None
@@ -174,7 +176,7 @@ def wire(fm: dict, kind: str | None = None) -> dict | None:
 _HOW_WORDS = {
     RULE: "a rule found it; no model read anything for it",
     MODEL: "a model read a conversation to raise it",
-    AGENT: "an agent proposed it through Cicada's tools",
+    AGENT: "proposed through Cicada's tools",
     CHECK: "found by re-checking a source",
 }
 
@@ -191,5 +193,4 @@ def line(fm: dict, today: str, kind: str | None = None) -> str | None:
     asked = of(fm, kind)
     if asked is None or asked.by is None:
         return f"Asked {when}."
-    who = asked.by if asked.how != AGENT or not asked.agent else f"an agent ({asked.agent})"
-    return f"Asked {when} by {who} ({_HOW_WORDS[asked.how or RULE]})."
+    return f"Asked {when} by {asked.by} ({_HOW_WORDS[asked.how or RULE]})."   # ruling 106: the agent by name

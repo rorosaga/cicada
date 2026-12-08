@@ -214,7 +214,7 @@ def test_an_agent_s_note_is_its_own_and_the_person_s_is_what_they_liked(bank):
     assert "## What I liked\n\nThe calm cards." in (bank / mine.path).read_text() and mine.note_by == "user"
     nameless = design_refs.add_ref(bank, image=_png(_neon_page()), note="Neon.", via="agent", look=([], []))["ref"]
     assert nameless.added_by == "agent" and nameless.note_by == "agent", "an agent door never writes as the person"
-    assert "## Noted by an agent" in (bank / nameless.path).read_text()
+    assert "## Noted by an unknown agent" in (bank / nameless.path).read_text()
 
 
 def test_a_reference_saved_before_looks_v2_by_an_agent_through_rest_reads_as_the_agent_s(bank):

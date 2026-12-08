@@ -229,7 +229,7 @@ enum SkillPluginWords {
 enum SkillRequestWords {
     static func line(_ request: SkillRequest, agents: [SkillAgentInfo]) -> String {
         let who = request.authorLabel ?? agents.first { $0.id == request.author }?.label
-            ?? (request.author.isEmpty ? "An agent" : request.author)
+            ?? AgentName.cap(AgentName.name(harness: request.author))   // ruling 106: by name, or "An unknown agent"
         let name = request.name ?? ""
         let agent = request.agents.first.map { id in agents.first { $0.id == id }?.label ?? id } ?? ""
         let what: String

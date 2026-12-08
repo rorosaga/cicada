@@ -58,7 +58,7 @@ def test_an_agents_proposal_names_its_harness_and_never_a_step():
     for fm in ({"kind": "page_edit", "proposed_by": "claude-code", "trigger": "mcp/claude-code"},
                {"kind": "page_edit", "trigger": "mcp/claude-code"}):
         asked = _asked(fm)
-        assert (asked.how, asked.agent, asked.step, asked.by) == ("agent", "claude-code", None, "an agent")
+        assert (asked.how, asked.agent, asked.step, asked.by) == ("agent", "claude-code", None, "Claude Code")
     generic = _asked({"kind": "page_edit", "proposed_by": "agent"})
     assert (generic.how, generic.agent) == ("agent", None), "the record says only 'an agent': the card says so too"
 
@@ -156,7 +156,7 @@ def test_the_agents_line_says_when_and_by_what(tmp_path):
         "(a model read a conversation to raise it).")
     agent = {"kind": "page_edit", "proposed_by": "claude-code", "created_date": "2026-11-23"}
     assert question_origin.line(agent, TODAY) == (
-        "Asked yesterday by an agent (claude-code) (an agent proposed it through Cicada's tools).")
+        "Asked yesterday by Claude Code (proposed through Cicada's tools).")
     assert question_origin.line({"kind": "clarification", "created_date": "2026-11-11"}, TODAY) == "Asked 13 days ago."
     assert question_origin.line({"kind": "decay"}, TODAY) is None, "no day, nothing said"
     assert question_origin.line({"kind": "decay", "created_date": "not a day"}, TODAY) is None

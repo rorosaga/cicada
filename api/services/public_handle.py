@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from api.services import agent_name
 from api.services import name_guard, pair_evidence, person_leads
 
 #: Chats and the person's address book: a name said here (outside a link) is someone from their life.
@@ -408,7 +409,7 @@ def settle(memory_path: Path, item_id: str, *, ref: str, quote: str, checker: st
         name=f"{pair.handle} and {pair.name}", entity_type="person", has_page=True, predicate=predicate, options=[],
         category=[])
     episode_id = web_settle._write_episode(memory_path, c=c, ref=ref, host=host, quote=quote,
-                                           checker_label=checker if checker and checker != "agent" else "an agent",
+                                           checker_label=agent_name.name(checker),
                                            checker_kind=checker_kind, origin=origin,
                                            session_frontmatter=session_frontmatter)
     answer = f"{pair.name} goes by “{pair.handle}” online"

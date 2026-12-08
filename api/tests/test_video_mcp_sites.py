@@ -101,7 +101,7 @@ def test_the_queue_tool_takes_no_lease_and_lists_what_waits(rig):
     mcp_tools.video_claim(ctx, limit=1)
     video_queue.put(memory, keys[1], "transcript")
     out = mcp_tools.video_queue_list(ctx)
-    assert "1 waiting, 1 picked up by an agent" in out and "picked up by claude-code" in out
+    assert "1 waiting, 1 picked up (each below names who)" in out and "picked up by Claude Code" in out
     assert "took no lease" in out
     assert _raw_row(memory, keys[1])["state"] == "queued"
 

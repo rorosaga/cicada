@@ -253,7 +253,7 @@ struct ProjectKnowledgePanel: View {
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
             conversationRow(row)
             HStack(spacing: CicadaTheme.spacingXS) {
-                Text(Copy.ProjectsOpen.suggestedBy(row.by ?? "agent"))
+                Text(Copy.ProjectsOpen.suggestedBy(row.by))
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
                 Spacer(minLength: CicadaTheme.spacingXS)
                 TextButton(title: Copy.ProjectsOpen.takeIt, inline: true) { take(row) }.disabled(blocked)

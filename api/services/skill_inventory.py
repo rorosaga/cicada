@@ -96,7 +96,7 @@ def _source_view(src: dict, entry: dict | None) -> dict:
     if origin == "cicada":
         return {"kind": "cicada", "label": "Made by Cicada"}
     if origin == "draft":
-        author = src.get("author") or "an agent"
+        author = src.get("author") or "agent"
         return {"kind": "made", "label": f"Made by {skill_catalog_label(author)}"}
     if repo:
         path = src.get("path") or ""
@@ -110,8 +110,10 @@ def _source_view(src: dict, entry: dict | None) -> dict:
 
 
 def skill_catalog_label(harness: str) -> str:
+    from api.services import agent_name
+
     agent = skill_folders.BY_ID.get(harness)
-    return agent.label if agent else harness
+    return agent.label if agent else agent_name.name(harness)   # ruling 106: "an unknown agent", never "an agent"
 
 
 def _version(src: dict, tool_version: str | None) -> dict:
@@ -396,7 +398,7 @@ def _own_suggestion(name: str) -> dict:
 def _draft_view(draft: dict, personal: skill_kind.Personal | None = None, chosen: dict | None = None) -> dict:
     rule = skill_kind.candidate(skill_kind.links(draft.get("text", "")), personal or skill_kind.Personal(None))
     return {"name": draft["name"], "description": draft.get("description", ""), "author": draft.get("author"),
-            "authorLabel": skill_catalog_label(str(draft.get("author") or "an agent")),
+            "authorLabel": skill_catalog_label(str(draft.get("author") or "agent")),
             "reason": draft.get("reason"), "created": draft.get("created"), "updated": draft.get("updated"),
             "revision": draft.get("revision"), "state": "held", "text": draft.get("text", ""),
             **_kind_fields(skill_kind.key("draft", draft["name"]), rule, chosen or {})}

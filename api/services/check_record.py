@@ -22,6 +22,7 @@ import hashlib
 from datetime import datetime
 from pathlib import Path
 
+from api.services import agent_name
 from api.services import bank_index, episode_ids, episode_scrub, markdown_parser, reading_hosts
 
 SOURCE = "source-check"
@@ -76,7 +77,7 @@ def record(
     summary = (summary or f"Looked at {host} for this question.")[:MAX_SUMMARY_CHARS].rstrip()
     value, n2 = episode_scrub.scrub(_one_line(proposed_value)[:MAX_VALUE_CHARS])
     episode_scrub.record("mcp", n1 + n2, bank=memory_path.name)
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     quote_lines = [f"> {q}" for q in quotes]
     head = f"{MARKER} [{host}]: as {label} read it"
     body = "\n".join([f"assistant: {summary}", *(["", head, *quote_lines] if quote_lines else [])])

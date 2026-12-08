@@ -141,7 +141,8 @@ extension Copy.Graph {
     public static let anApp = "An app"
     public static let addedByYou = "Added by you"
     public static let foundByCicada = "Found by Cicada"
-    public static let foundByAnAgent = "Found by an agent"
+    /// "Found by an unknown agent": a source whose record names no agent (ruling 106).
+    public static func foundBy(_ agent: String) -> String { "Found by \(agent)" }
     public static func addedBy(_ app: String) -> String { "Added by \(app)" }
     public static func addedByRaw(_ id: String) -> String { "Added by \(id)" }
     public static let onlyYouKnow = "Only you know this"
@@ -260,7 +261,8 @@ extension Copy.Graph {
     public static let historyDecay = "Faded with time"
     public static func historyPlaced(_ who: String) -> String { "\(who) placed it on the map" }
     public static let historyRelayed = "Relayed from a connected app"
-    public static let historyFromAgent = "From an agent"
+    /// "From an unknown agent": an agent's change whose record does not name the agent (ruling 106).
+    public static func historyFrom(_ agent: String) -> String { "From \(agent)" }
     public static let historyFromInbox = "From the inbox"
     public static let historyInCicada = "In Cicada"
     public static let historyNoLineChanges = "No line changes"

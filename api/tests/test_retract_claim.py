@@ -185,13 +185,13 @@ def test_history_says_withdrawn(srv, monkeypatch, today):
     claim_id = _write(server)
     _retract(server, claim_id)
     full = server.handle_tool("cicada_get_perspective", {"subject": "alpha-project", "history": True})
-    assert f"withdrawn by claude-code: {REASON}" in full
+    assert f"withdrawn by Claude Code: {REASON}" in full
     # The count is what pins the filter: a listed record would render as its
     # reason text with "closed", and never print the word `retracts`.
     assert "Earlier, newest first (1):" in full, "a record is bookkeeping, never listed as a belief"
     lines = mcp_tools._recent_changes(memory / "entities", [{"entity_id": "alpha-project"}],
                                       date.fromisoformat(today))
-    assert lines == [f'- `alpha-project` uses: "sqlite-vec", withdrawn on {today} by claude-code: {REASON}']
+    assert lines == [f'- `alpha-project` uses: "sqlite-vec", withdrawn on {today} by Claude Code: {REASON}']
 
 
 def test_a_connection_can_only_withdraw_what_it_wrote(tmp_path, monkeypatch):

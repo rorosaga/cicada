@@ -580,7 +580,7 @@ def test_an_agent_drafts_a_skill_that_is_held_until_the_person_publishes_it(home
     assert (draft["name"], draft["author"], draft["authorLabel"], draft["state"]) == \
         ("release-notes", "codex", "Codex", "held")
     assert "name: release-notes" in draft["text"] and "Group by area" in draft["text"]
-    assert "Another agent" in mcp_tools.create_skill(_ctx(tmp_path, "claude-code"), "release-notes", "d", "b")
+    assert "Codex already drafted" in mcp_tools.create_skill(_ctx(tmp_path, "claude-code"), "release-notes", "d", "b")
     skill_store.publish_draft("release-notes", ["claude-code"])
     mark = json.loads((home / ".claude/skills/release-notes" / skill_folders.MARKER).read_text())
     assert (mark["origin"], mark["author"]) == ("draft", "codex")

@@ -33,7 +33,7 @@ final class LooksV2Tests: XCTestCase {
     func testAnOlderServersAgentSaveIsStillNotThePersonsWords() {
         let rest = DesignRefSummary(id: "c", addedBy: "user", via: "agent", notePreview: "Noted while browsing.")
         XCTAssertEqual(rest.noteBy, "agent")
-        XCTAssertEqual(LooksNote.heading(rest), "Noted by an agent")
+        XCTAssertEqual(LooksNote.heading(rest), "Noted by an unknown agent")   // ruling 106
         XCTAssertEqual(DesignRefSummary(id: "d", addedBy: "claude-code", via: "explore").noteBy, "user",
                        "an explore Look's note is the person's saved reason")
     }
