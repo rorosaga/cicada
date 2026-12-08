@@ -4,10 +4,12 @@ Measured on the owner's bank (counts only): value conflicts were the largest sha
 paired two values from one conversation — a number that changed during a working session. The trust table supersedes
 only on a newer day, so a same-day pair always asked, and the offered value was held only in the question, so nothing
 could ever settle it. ``claim_reconciler.said_order`` now orders two values of one day by where each was last said in a
-conversation both are spans of. The owner's-words rail is unchanged: a value resting only on the assistant's words never
-closes one resting on the person's own, in either order. Synthetic names only; no model, no network.
+conversation both are spans of. Only the person's own turns order anything (owner 2026-12-08): a later value in an
+assistant's turn closes nothing. Synthetic names only; no model, no network.
 """
 from __future__ import annotations
+
+import pytest
 
 from api.services import predicates
 from api.services.claim_reconciler import SAID_LATER, reconcile_stage3, said_order
@@ -25,7 +27,7 @@ class _Settings:
         self.decay_nudge_threshold = 0.4
 
 
-def _value(cid, value, spans, *, kind="assistant", day=DAY, origin="claude-code", episode=EP, **kw):
+def _value(cid, value, spans, *, kind="user", day=DAY, origin="claude-code", episode=EP, **kw):
     """A value of one attribute said at ``spans`` (start offsets) in ``episode``."""
     return Claim(id=cid, text=f"bench-example shelf height: {value}", subject="bench-example",
                  predicate=value_predicate("shelf height"), object=value, object_kind="literal", valid_from=day,
@@ -57,6 +59,28 @@ def test_the_later_value_in_one_conversation_closes_the_earlier(tmp_path):
     assert any(a["action"] == "supersede_said_later" and a["episode"] == EP for a in audit)
     why = by_id["clm_72"].closed_why
     assert why["rule"] == SAID_LATER and why["by"] == "cicada" and why["ref"] == EP
+
+
+@pytest.mark.parametrize("kind", ["assistant", "speaker", "media", "reasoning", "page"])
+def test_a_later_value_the_person_did_not_say_closes_nothing(tmp_path, kind):
+    held = _value("clm_72", "72 cm", [100], kind="assistant")
+    later = _value("clm_80", "80 cm", [500], kind=kind)
+    by_id, nudges, audit = _reconcile(tmp_path, [later], [held])
+    assert by_id["clm_72"].valid_to is None and "clm_80" not in by_id and _asked(nudges)
+    assert not any(a["action"] in ("supersede_said_later", "superseded_said_earlier") for a in audit)
+
+
+def test_the_persons_later_word_closes_the_assistants_earlier_value(tmp_path):
+    held = _value("clm_72", "72 cm", [100], kind="assistant")
+    by_id, nudges, _ = _reconcile(tmp_path, [_value("clm_80", "80 cm", [500])], [held])
+    assert by_id["clm_72"].superseded_by == "clm_80" and _asked(nudges) == []
+
+
+def test_an_assistants_later_return_to_a_value_is_not_the_persons_order(tmp_path):
+    """The person said 80, the assistant then said 72 again: neither is the person's last word over the other."""
+    held = _value("clm_72", "72 cm", [900], kind="assistant")
+    by_id, nudges, _ = _reconcile(tmp_path, [_value("clm_80", "80 cm", [500])], [held])
+    assert by_id["clm_72"].valid_to is None and _asked(nudges)
 
 
 def test_a_value_read_after_but_said_before_is_history(tmp_path):
@@ -134,9 +158,9 @@ def test_the_persons_inbox_answer_is_untouched(tmp_path):
 
 def test_said_order_reads_the_latest_shared_conversation():
     a = _value("clm_a", "1", [900], episode="ep_2023-08-11_001")
-    a.evidence.append(Evidence(episode="ep_2023-08-11_004", start=10, end=20, kind="assistant", hash="h"))
+    a.evidence.append(Evidence(episode="ep_2023-08-11_004", start=10, end=20, kind="user", hash="h"))
     b = _value("clm_b", "2", [50], episode="ep_2023-08-11_001")
-    b.evidence.append(Evidence(episode="ep_2023-08-11_004", start=40, end=50, kind="assistant", hash="h"))
+    b.evidence.append(Evidence(episode="ep_2023-08-11_004", start=40, end=50, kind="user", hash="h"))
     assert said_order(b, a) == (1, "ep_2023-08-11_004")
     assert said_order(a, b) == (-1, "ep_2023-08-11_004")
     assert said_order(a, _value("clm_c", "3", [], episode="ep_2023-08-11_001")) == (0, "")
