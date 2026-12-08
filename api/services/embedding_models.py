@@ -321,7 +321,7 @@ def _pip_install(target: Path, environ) -> None:
             [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir",
              "--only-binary", ":all:", "--require-hashes", "--no-deps", "--target", str(target),
              "-r", str(EXTRAS_LOCK)],
-            capture_output=True, text=True, timeout=INSTALL_TIMEOUT_S, env=env)
+            capture_output=True, text=True, encoding="utf-8", timeout=INSTALL_TIMEOUT_S, env=env)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("The download took over an hour and was stopped. Check your connection and try again.") from exc
     if done.returncode != 0:

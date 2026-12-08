@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import hook_client as remote_client  # stdlib sibling
-from hook_lock import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
+from hook_os import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 
 HARNESS = "claude-code"
 ROUTE = "/capture/agent-memory"

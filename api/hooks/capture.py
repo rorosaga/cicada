@@ -113,7 +113,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from workspace_identity import observe_if_needed, remember  # stdlib sibling, run by path
 import hook_client as remote_client  # stdlib sibling: a client of a server elsewhere (G181 phase 2)
 import hook_spool as spool  # stdlib sibling: what a client could not deliver yet
-from hook_lock import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
+from hook_os import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 import memory_notes  # stdlib sibling: the agent's own memory notes (ruling 43)
 import host_identity  # stdlib sibling: the app that launched this harness, if any (G228)
 

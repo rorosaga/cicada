@@ -75,7 +75,7 @@ def computer_name() -> str:
         if sys.platform == "darwin":
             try:
                 name = subprocess.run(["/usr/sbin/scutil", "--get", "ComputerName"], capture_output=True,
-                                      text=True, timeout=2).stdout.strip()
+                                      text=True, encoding="utf-8", timeout=2).stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 name = ""
         if not name:
@@ -96,10 +96,10 @@ def _model() -> str:
         model = ""
         if sys.platform == "darwin":
             try:
-                batt = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True,
+                batt = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, encoding="utf-8",
                                       timeout=2).stdout
                 model = "laptop" if "InternalBattery" in batt else subprocess.run(
-                    ["/usr/sbin/sysctl", "-n", "hw.model"], capture_output=True, text=True, timeout=2).stdout.strip()
+                    ["/usr/sbin/sysctl", "-n", "hw.model"], capture_output=True, text=True, encoding="utf-8", timeout=2).stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 model = ""
         _MODEL = model

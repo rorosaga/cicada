@@ -524,7 +524,7 @@ def _default_git_runner(memory_path: Path, args: list[str]) -> str | None:
     """One bounded, sync ``git`` call (R8): ``check=False``, a timeout, and
     ``None`` for every failure — a bank without git still gets a file."""
     try:
-        proc = subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True, text=True,
+        proc = subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8",
                               timeout=GIT_TIMEOUT_S, check=False)
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return None

@@ -188,7 +188,7 @@ def _warm_daemon() -> None:
     env.update({"BH_TELEMETRY": "0", "BH_UPDATE_CHECK": "0"})
     try:
         proc = subprocess.Popen([harness], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                env=env, start_new_session=True, close_fds=True, text=True)
+                                env=env, start_new_session=True, close_fds=True, text=True, encoding="utf-8")
         proc.stdin.write("print('ok')\n")
         proc.stdin.close()
     except OSError:

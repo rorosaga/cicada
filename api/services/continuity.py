@@ -51,7 +51,7 @@ from typing import Callable
 import yaml
 from loguru import logger
 
-from api.services import agent_name, oslock
+from api.services import agent_name, osfiles, oslock
 from api.services import continuity_sessions, episode_ids, evidence, markdown_parser, workspace_identity
 from api.services import sensitive_flags
 
@@ -221,7 +221,7 @@ def _write_index(target: Path, entries: dict[str, list]) -> None:
     """A whole-file replace beside the registry: a fresh 0600 temp file (never
     through a symlink), then ``os.replace``. Raises ``OSError``."""
     tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = osfiles.open_nofollow(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"schema": SCHEMA, "entries": entries}, fh)

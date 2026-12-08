@@ -123,7 +123,7 @@ def _commit(memory_path: Path, subject: str, lines: list[str], paths: list[str],
                                         kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
                                         kept_trigger="user/kept-apart")
         out = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%H%x1f%s"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
     sha, _, subj = out.stdout.strip().partition("\x1f")
     return sha if out.returncode == 0 and subj.startswith(subject) else None
 
@@ -895,14 +895,14 @@ def _repoint_edges(memory_path: Path, old_id: str, new_id: str, claim_ids: set[s
 
 def _subject(memory_path: Path, sha: str) -> str:
     out = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%s", sha], capture_output=True,
-                         text=True)
+                         text=True, encoding="utf-8")
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
 def undone(memory_path, sha: str) -> bool:
     """Has a later commit taken this join back?"""
     out = subprocess.run(["git", "-C", str(memory_path), "log", "--format=%H", "-F", f"--grep={UNDOES}{sha}",
-                          "-n1", "HEAD"], capture_output=True, text=True)
+                          "-n1", "HEAD"], capture_output=True, text=True, encoding="utf-8")
     return out.returncode == 0 and bool(out.stdout.strip())
 
 
@@ -913,7 +913,7 @@ def latest(memory_path, page_id: str) -> tuple[str, str] | None:
     if not (memory_path / ".git").exists():
         return None
     out = subprocess.run(["git", "-C", str(memory_path), "log", "-n200", "--format=%x1e%H%x1f%s%x1f%b",
-                          "--", f"entities/{page_id}.md"], capture_output=True, text=True)
+                          "--", f"entities/{page_id}.md"], capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
         return None
     taken_back: set[str] = set()
@@ -943,7 +943,7 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
     if not _SHA.match(sha):
         raise JoinError("No such change.", 404)
     full = subprocess.run(["git", "-C", str(memory_path), "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
     kind = kind_of(_subject(memory_path, full)) if full else None
     if kind not in ("merge", "split"):
         raise JoinError("That change is not a merge or a split.", 404)

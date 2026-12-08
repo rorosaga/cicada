@@ -105,7 +105,7 @@ def _run(argv: list[str]) -> str:
     if tool is None:
         return ""
     try:
-        return subprocess.run([tool, *argv[1:]], capture_output=True, text=True, timeout=_TIMEOUT_S,
+        return subprocess.run([tool, *argv[1:]], capture_output=True, text=True, encoding="utf-8", timeout=_TIMEOUT_S,
                               stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""

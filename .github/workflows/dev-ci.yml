@@ -45,6 +45,10 @@ jobs:
   crucial-windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      # The tests' own pipes to child processes (`text=True`, about 400 of them) decode as UTF-8, as the product's
+      # name it. What the product does without this is `test_winmode.py`'s to hold.
+      PYTHONUTF8: "1"
     defaults:
       run:
         shell: bash

@@ -35,6 +35,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import osfiles
+
 BIN_ENV = "CICADA_TAILNET_BIN"
 SWITCH_ENV = "CICADA_TAILNET"          # "off": never start (the suite, a server that refuses it)
 HOSTNAME_ENV = "CICADA_TAILNET_HOSTNAME"
@@ -154,7 +156,7 @@ def _write_switch(data: dict) -> None:
         d = _dir()
         fd, tmp = tempfile.mkstemp(prefix=".on-", suffix=".tmp", dir=d)
         try:
-            os.fchmod(fd, 0o600)
+            osfiles.make_private(fd)
             with os.fdopen(fd, "w") as f:
                 json.dump(data, f)
             os.replace(tmp, d / SWITCH_FILE)

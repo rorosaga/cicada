@@ -916,16 +916,45 @@ imports it (`test_oslock.py` lints the rest):
 One difference to know: the Windows stand-in is named by the folder's path, so a folder renamed while it is locked is
 a new lock. A POSIX lock follows the folder.
 
+**Built: a file holds the same bytes on every system (`api/services/winmode.py`).** Files are the truth, evidence is
+a span of its source, and a memory moves between machines, so a page written on Windows must not differ from the same
+page written on a Mac. Left alone it would, three ways. `winmode.install()` removes each for the whole process, on
+Windows only; `api/__init__.py` calls it, so the backend, the CLI and the MCP server are set up before they open a
+file, and a hook (which loads no backend package) gets the same file by path through its sibling `api/hooks/hook_os.py`.
+
+| What Windows does alone | What a Cicada process does |
+|---|---|
+| A text-mode write turns every `\n` into `\r\n` | A file opened for writing in text mode with no `newline` named gets `newline="\n"`. A caller that names one keeps it |
+| Text is read and written in the system's code page | A text-mode `open` with no `encoding` named is UTF-8; the standard streams are UTF-8; every child Python starts with `PYTHONUTF8=1` |
+| `os.open` gives a text-mode descriptor, on which `os.write` itself adds `\r` | `os.open` is binary unless `O_TEXT` is asked for |
+| A pipe to a child decodes in the code page | Not reachable from one place: each `subprocess` call with `text=True` names `encoding="utf-8"` (43 did not), and `test_winmode.py` lints it |
+
+`open`, `io.open` (so `pathlib`, `os.fdopen` and `tempfile`) and `os.open` are wrapped, which reaches libraries in
+the same process too: no code path in a Cicada process writes a CRLF it was not handed. One edge: a file opened to
+read and write at once (`r+`, `w+`) then also reads without folding `\r\n`.
+
+**Built: a bank's repo never converts line ends.** Git for Windows installs `core.autocrlf=true`: a checkout, a reset
+or a stash pop would hand every page back with CRLF. The first time a process holds a bank's writer lock on Windows,
+`git_service.keep_bank_bytes` writes `core.autocrlf=false` and `core.longpaths=true` into that bank's own git config.
+Never the person's global config: their other repos keep their own choice. Not yet covered: a bank cloned by hand
+with plain `git clone` is converted by that clone before Cicada ever holds its lock.
+
+**Built: the file calls Windows lacks (`api/services/osfiles.py`).** `open_nofollow` (POSIX asks the kernel with
+`O_NOFOLLOW`; Windows has no such flag, so a symlink or junction at the path is refused by a check before the open,
+which is weaker than the kernel's and bounded by Windows needing an administrator or developer mode to make a link),
+`make_private` (`fchmod 0600`; Windows keeps no mode bits and a file under the person's profile is already theirs
+alone) and `disk_bytes` (`st_blocks`; Windows reports none, so the file's length).
+
 **The Windows CI job (`crucial-windows` in `dev-ci.yml`).** It runs the crucial tier on `windows-latest` without the
 files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
 `api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
 as soon as its file is green and the list only shrinks. A new crucial test file is held to pass on Windows from its
 first day.
 
-**Not built yet:** files (atomic replace under an open reader, UTF-8 and LF line ends for every bank file, long
-paths), processes (process groups, engine commands, the hook socket), the hook, MCP and CLI launchers and
-`install.ps1`, Windows Credential Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path
-(ONNX Runtime on the CPU, as on Linux). Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
+**Not built yet:** processes (process groups, engine commands, the hook socket, a backend started by a test), the
+hook, MCP and CLI launchers and `install.ps1` (with the continuity hook's folder-relative opens), Windows Credential
+Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path (ONNX Runtime on the CPU, as on
+Linux). Python's own 260-character path limit still applies unless Windows' long-path setting is on. Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
 notch, Caffeinate) stay the Mac's.
 
 ## Decided, not built (G132, ruling 51)

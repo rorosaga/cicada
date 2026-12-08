@@ -359,7 +359,7 @@ def _registry(*, create: bool = True) -> Path:
 
 def _command_of(pid: int) -> str:
     try:
-        return subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True,
+        return subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, encoding="utf-8",
                               timeout=5).stdout.strip()
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return ""
@@ -486,7 +486,7 @@ def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout:
     used = {"files": 0, "bytes": 0}
     started = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                                 cwd=cwd, env=env, start_new_session=True)
     except OSError:
         session.stopped = "no_binary"

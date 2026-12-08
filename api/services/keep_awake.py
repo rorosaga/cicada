@@ -162,7 +162,7 @@ ASSERT_WAIT_S = 3.0
 def asserting(pid: int) -> bool:
     """Whether macOS lists an assertion held by ``pid`` (``pmset -g assertions``). Read-only."""
     try:
-        out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True, timeout=3,
+        out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True, encoding="utf-8", timeout=3,
                              stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return False

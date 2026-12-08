@@ -368,7 +368,7 @@ def daemon_probe(harness_env: dict | None = None, harness: str = "") -> tuple[bo
         env.update({k: v for k, v in (harness_env or {}).items() if k in HARNESS_ENV_KEYS})
         env[read_browser.GRANT_ENV] = str(grant_file)
         try:
-            proc = subprocess.run([sys.executable, str(Path(read_browser.__file__).resolve()), "status"], capture_output=True, text=True,
+            proc = subprocess.run([sys.executable, str(Path(read_browser.__file__).resolve()), "status"], capture_output=True, text=True, encoding="utf-8",
                                   timeout=25.0, env=env)
         except (OSError, subprocess.TimeoutExpired):
             return False, "the browser did not answer in time", ""
@@ -390,7 +390,7 @@ def close_tabs(setup: Setup) -> None:
     env.update({k: v for k, v in setup.harness_env.items() if k in HARNESS_ENV_KEYS})
     env[read_browser.GRANT_ENV], env[read_browser.STATE_ENV] = setup.grant, setup.state
     try:
-        subprocess.run([sys.executable, str(Path(read_browser.__file__).resolve()), "close"], capture_output=True, text=True,
+        subprocess.run([sys.executable, str(Path(read_browser.__file__).resolve()), "close"], capture_output=True, text=True, encoding="utf-8",
                        timeout=45.0, env=env)
     except (OSError, subprocess.TimeoutExpired):
         pass

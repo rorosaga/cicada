@@ -98,7 +98,7 @@ def git_env(token: str = "") -> dict[str, str]:
 
 def _git(args: list[str], *, cwd: Path | None, token: str) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(["git", *args], cwd=cwd, env=git_env(token), capture_output=True, text=True,
+        return subprocess.run(["git", *args], cwd=cwd, env=git_env(token), capture_output=True, text=True, encoding="utf-8",
                               timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise CloneError(f"The clone took longer than {GIT_TIMEOUT_S // 60} minutes and was stopped.", "timeout") \

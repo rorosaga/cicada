@@ -37,6 +37,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from api.services import osfiles
 from api.services import agent_commits, agentic_write, demo_guard, episode_ids, episode_scrub, episode_time
 from api.services import agent_name, write_trace
 from api.services import book_marks, entity_relations, episode_actor, page_blocks, source_spans
@@ -8275,7 +8276,7 @@ def _design_read_file(given: Path, memory_path: Path, cap: int) -> bytes | str:
     if _design_inside_refused(real, refused):
         return refusal
     try:
-        fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = osfiles.open_nofollow(real, os.O_RDONLY)
     except OSError:
         return Reply("Not saved: there's no file Cicada can read at that path.", code="refused")
     try:

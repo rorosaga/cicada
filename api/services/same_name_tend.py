@@ -292,7 +292,7 @@ def _undone(memory_path: Path) -> set[str]:
     from api.services import page_join
 
     out = subprocess.run(["git", "-C", str(memory_path), "log", "--format=%b", "-F", f"--grep={page_join.UNDOES}", "HEAD"],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
         return set()
     return {line[len(page_join.UNDOES):].strip() for line in out.stdout.splitlines() if line.startswith(page_join.UNDOES)}

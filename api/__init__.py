@@ -65,3 +65,18 @@ def pin_blas(environ: MutableMapping[str, str] | None = None) -> None:
 
 
 pin_blas()
+
+
+def windows_mode() -> None:
+    """On Windows, every file this process writes is UTF-8 with LF line ends, the bytes macOS and Linux write (G187,
+    ``services/winmode.py``). Here because the backend, the CLI, the MCP server and the tests import this package
+    first: no file is opened before it. Nothing happens on any other system."""
+    import sys
+
+    if sys.platform == "win32":
+        from api.services import winmode
+
+        winmode.install()
+
+
+windows_mode()

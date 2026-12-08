@@ -61,7 +61,7 @@ def seed_bytes(key: Ed25519PrivateKey) -> bytes:
 
 def _keychain_seed() -> str | None:
     out = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8")
     return out.stdout.strip() or None if out.returncode == 0 else None
 
 
@@ -106,7 +106,7 @@ def keygen() -> int:
     seed = base64.b64encode(seed_bytes(Ed25519PrivateKey.generate())).decode()
     # `security -i` reads the command from stdin, so the seed never appears in a process list.
     cmd = f'add-generic-password -s "{SERVICE}" -a "{ACCOUNT}" -w "{seed}" -T ""\n'
-    done = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True)
+    done = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0 or not _keychain_seed():
         sys.exit("could not store the key in the keychain")
     print(f'stored in the login keychain as "{SERVICE}". Next: licence.py public-key > {PUBLIC_KEY_FILE.name}')

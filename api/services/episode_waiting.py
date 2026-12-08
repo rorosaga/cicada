@@ -87,7 +87,7 @@ def _read_legacy(memory_path: Path, key: str) -> None:
             out = subprocess.run(
                 ["git", "-C", str(memory_path), "log", f"--since={LEGACY_DAYS}.days", "--grep=^Sleep cycle",
                  "--format=%x00%cI", "--name-only", "--", "episodes"],
-                capture_output=True, text=True, timeout=LEGACY_TIMEOUT_S, check=False,
+                capture_output=True, text=True, encoding="utf-8", timeout=LEGACY_TIMEOUT_S, check=False,
             ).stdout
         except (OSError, subprocess.SubprocessError) as exc:
             logger.info(f"episode_waiting: no legacy read times ({type(exc).__name__})")

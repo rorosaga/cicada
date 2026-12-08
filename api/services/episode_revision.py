@@ -352,7 +352,7 @@ def _split(blob: bytes | None) -> tuple[dict, str] | None:
 
 def _from_history(memory_path: Path, rel: str, wanted: str | None) -> str | None:
     proc = subprocess.run(["git", "log", f"-n{HISTORY_MAX}", "--format=%H", "--end-of-options", "HEAD", "--", rel],
-                          cwd=str(memory_path), capture_output=True, text=True, timeout=30)
+                          cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=30)
     if proc.returncode != 0:
         return None
     commits = proc.stdout.split()
@@ -385,7 +385,7 @@ def versions_around(memory_path: Path, rel: str, lines: list[str]):
     while True:
         proc = subprocess.run(["git", "log", f"-n{LOOKUP_PAGE}", f"--skip={skip}", "--format=%H", f"-G{pattern}",
                                "--end-of-options", "HEAD", "--", rel],
-                              cwd=str(memory_path), capture_output=True, text=True, timeout=60)
+                              cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=60)
         if proc.returncode != 0:
             return
         commits = proc.stdout.split()
@@ -484,7 +484,7 @@ def minted_versions(memory_path: Path, episode_id: str, wanted: dict[str, int], 
     rel = f"episodes/{episode_id}.md"
     try:
         proc = subprocess.run(["git", "log", f"-n{history}", "--format=%H", "--end-of-options", "HEAD", "--", rel],
-                              cwd=str(memory_path), capture_output=True, text=True, timeout=60)
+                              cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=60)
         commits = proc.stdout.split() if proc.returncode == 0 else []
         for i in range(0, len(commits), LOOKUP_PAGE):
             for blob in _blobs(memory_path, [f"{c}:{rel}" for c in commits[i:i + LOOKUP_PAGE]]):

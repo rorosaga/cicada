@@ -224,7 +224,7 @@ def restore(memory_path: Path, rel: str) -> None:
 
 
 def _git(memory_path: Path, *args: str) -> str:
-    out = subprocess.run(["git", "-C", str(memory_path), *args], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", str(memory_path), *args], capture_output=True, text=True, encoding="utf-8")
     return out.stdout if out.returncode == 0 else ""
 
 

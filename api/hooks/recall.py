@@ -64,6 +64,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import hook_os  # noqa: F401 — stdlib sibling: on Windows, UTF-8 and LF before anything is read or printed (G187)
 from workspace_identity import observe_if_needed, remember  # stdlib sibling, run by path
 
 TIMEOUT_S = 0.9

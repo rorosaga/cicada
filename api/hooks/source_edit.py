@@ -39,6 +39,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+import hook_os  # noqa: E402,F401 — stdlib sibling: on Windows, UTF-8 and LF before anything is read or printed (G187)
+
 HARNESS = "claude-code"
 ROUTE = "/capture/source-edit"
 FOLDERS_ROUTE = "/sources/folders"
