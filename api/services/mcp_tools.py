@@ -3916,7 +3916,7 @@ def _episode_read(ctx: ToolContext, episode_id: str, window: tuple[int | None, i
         _log_failure("cicada_sources", exc)
         return Reply(f"Could not read conversation '{episode_id}' ({type(exc).__name__}).", code="error")
     fm = parsed.frontmatter or {}
-    day = str(fm.get("timestamp") or "")[:10] or episode_id[3:13]
+    day = _said_day(fm, episode_id)
     kind = history_index.kind(fm)
     if kind is not None:
         # A watched day, a month's summary, a trace day or a locked note is one line saying what it is and where to ask,
@@ -6348,6 +6348,13 @@ def _excerpt_head(memory_path: Path, episode_id: str, who: str | None, shown: se
     return f"- [{episode_id}]{_unread_label(memory_path, episode_id)}" + (f" with {who}:" if who else "")
 
 
+def _said_day(fm: dict, episode_id: str) -> str:
+    """The day a conversation was said, where a reply prints it: its stamp in the person's zone (ruling 34), as its turns
+    and search hits are dated — never the stamp's first ten characters, which are the UTC day. The id's day without one."""
+    said = episode_ids.local_day(fm.get("timestamp"))
+    return said.isoformat() if said is not None else episode_id[3:13]
+
+
 def _unread_label(memory_path: Path, episode_id: str) -> str:
     """`` (<day>, not yet read by Sleep)`` for a conversation still ``processed: false``, else ``""``. Ruling 39: the
     day Cicada received it joins as ``added <day>`` when it is days after the item's own date (an old article from a
@@ -6363,7 +6370,7 @@ def _unread_label(memory_path: Path, episode_id: str) -> str:
     added = f"added {episode_ids.local_day(received).isoformat()}" if received else None
     if fm.get("processed"):
         return f" ({added})" if added else ""
-    day = str(fm.get("timestamp") or "")[:10] or episode_id[3:13]
+    day = _said_day(fm, episode_id)
     return " (" + ", ".join(p for p in (day, added, "not yet read by Sleep") if p) + ")"
 
 

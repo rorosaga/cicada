@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from api.models.schemas import SourceCorrection, SourceSpan, SourceSpanGroup, SourceSpans, SpanAt
-from api.services import authorship, bank_index, evidence, markdown_parser
+from api.services import authorship, bank_index, episode_ids, evidence, markdown_parser
 from api.services.claims import Claim, is_current, is_event, is_record, parse_claims, current_day
 
 CURRENT, GROWN, STALE, DERIVED, HELD, UNLOCATED = "current", "grown", "stale", "derived", "held", "unlocated"
@@ -66,7 +66,10 @@ def removed_at(fm: dict | None) -> str | None:
     if (deleted := episode_delete.deleted_at(fm)) is not None:
         return deleted   # ruling 97: the person deleted it; its words are gone, what it taught stays
     at = (fm or {}).get("source_deleted_at")
-    return (str(at)[:10] or None) if at else None
+    if not at:
+        return None
+    day = episode_ids.local_day(at)   # ruling 34: the person's day, never the stamp's UTC one
+    return day.isoformat() if day is not None else str(at)[:10] or None
 
 
 def deleted(fm: dict | None) -> bool:

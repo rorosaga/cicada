@@ -493,6 +493,8 @@ def _chunk_spans(content: str) -> list[tuple[int, int]]:
             if newline_pos > start:
                 end = newline_pos + 1
         spans.append((start, end))
+        if end >= len(content):
+            break   # this chunk reached the end: a further one would hold only its own tail again
         start = end - CHUNK_OVERLAP
     return spans
 

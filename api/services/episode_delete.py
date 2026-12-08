@@ -44,10 +44,13 @@ def is_deleted(fm: dict | None) -> bool:
 
 
 def deleted_at(fm: dict | None) -> str | None:
-    """The day the person deleted this conversation, or ``None``."""
+    """The day the person deleted this conversation, in their zone (ruling 34), or ``None``."""
     record = (fm or {}).get(KEY)
     at = record.get("at") if isinstance(record, dict) else None
-    return str(at)[:10] if at else None
+    if not at:
+        return None
+    day = episode_ids.local_day(at)
+    return day.isoformat() if day is not None else str(at)[:10]
 
 
 def emptied(fm: dict, *, at: str, by: str) -> dict:

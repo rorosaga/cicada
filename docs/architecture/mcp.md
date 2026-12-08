@@ -74,7 +74,7 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
 **What Cicada decided, and why (G118 slice 4, 2026-12-07).** `cicada_sources(<page>)` ends, when Sleep decided anything on that page on its own, with "What Cicada decided (its own reasoning, not the person's words)": one line per closed belief, archive, join or fold, newest first (at most 20) — what, when, the deciding model's or rule's line, and the model id (`decision_why`, `storage.md`). Nothing is added when there is none, so the golden replies are unchanged.
 
 **Every episode id reads (2026-10-27).** `cicada_sources(entity_id)` takes an episode id Cicada printed (`ep_<day>_<n>`
-from Ask, recall's excerpts, a page) and returns that conversation: a header (id, day, title), `With: <actor>`, a
+from Ask, recall's excerpts, a page) and returns that conversation: a header (id, the day it was said in this machine's zone as its turns are dated, title), `With: <actor>`, a
 removed-from-source or not-yet-read note when true, then its words as stored — scrubbed at capture, the dropped-middle
 marker labelled (gate B2). **Ruling 80 (the words, `saved_words`):** a save in the older pile answers one line with its title
 and link, says it is not read yet and when (about `SAVES_PER_DAY` a night, newest first, one first when the person talks
