@@ -7,7 +7,6 @@
 # Each line says why, and the slice that clears it.
 
 # W2, files: text written with CRLF line ends, read as cp1252; mode bits; open flags Windows lacks
-test_hub_pages.py                              # a ledger line comes back with CRLF
 test_section_provenance_writer_inventory.py    # a source file read as cp1252
 test_connection_secrets.py                     # 0600 is asserted from mode bits Windows does not keep
 test_write_admission.py                        # a lock made unopenable by chmod still opens
@@ -16,9 +15,6 @@ test_backend_never_reads_folders.py            # a declared folder's path compar
 
 # W3, processes: engine commands the tests fake as shell scripts; tzset; a module import at startup
 test_cli_engines.py
-test_clock_pin.py                              # time.tzset, and a source file read as cp1252
-test_trace_routes.py                           # time.tzset in a fixture
-test_trace_store.py                            # time.tzset in a fixture
 test_sync_relay_isolation.py                   # api.main does not import on Windows yet
 test_fetch_embedding_model.py                  # runs scripts/fetch-embedding-model.sh
 test_reading_never_spawns_browser.py           # the allowed file is named with a forward slash
