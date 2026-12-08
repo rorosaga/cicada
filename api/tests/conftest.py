@@ -475,8 +475,15 @@ def _disable_connector_fetch(monkeypatch):
 @pytest.fixture(autouse=True)
 def _disable_harness_agent(monkeypatch):
     """Ruling 84's agent starts a background run after a Sleep cycle. No test's cycle may start one (it would outlive
-    the test and log while the interpreter shuts down); the agent's own tests build their settings and call it directly."""
+    the test and log while the interpreter shuts down); the agent's own tests build their settings and call it directly.
+    The switch only reaches real ``Settings``: a stand-in without the field still starts a run, which woke 5 s later
+    inside another test (dev CI 2026-12-08), so what a test started is stopped when it ends."""
     monkeypatch.setenv("CICADA_HARNESS_AGENT", "off")
+    yield
+    questions = sys.modules.get("api.services.harness_questions")
+    if questions is not None and any(t.is_alive() for t in questions._THREADS):
+        questions._stop_runs()          # wakes a run still waiting out its delay; it leaves without running
+        questions._STOPPING.clear()
 
 
 @pytest.fixture(autouse=True)
