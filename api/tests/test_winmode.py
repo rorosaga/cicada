@@ -23,6 +23,8 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="what Windows 
     ("r+", None, None, False, ("utf-8", "\n")),
     ("r", None, None, False, ("utf-8", None)),          # a read keeps universal newlines
     ("w", None, None, True, (None, "\n")),              # UTF-8 mode already decides the encoding
+    ("w", "locale", None, False, ("utf-8", "\n")),      # what pathlib passes when its caller named none
+    ("r", "locale", None, False, ("utf-8", None)),
     ("w", "latin-1", "\r\n", False, ("latin-1", "\r\n")),   # whatever the caller named is kept
     ("w", None, "", False, ("utf-8", "")),
     ("wb", None, None, False, (None, None)),            # bytes are never touched

@@ -8,7 +8,8 @@ removes each for the whole process, once, on Windows only; on macOS and Linux it
   no ``newline`` named gets ``newline="\\n"``: what is written is what was passed, as on POSIX. A caller that names a
   ``newline`` keeps it. (A file opened to read AND write, ``r+`` or ``w+``, then also reads without translation.)
 * **Encoding.** Text is read and written as the system's code page (cp1252 for most) unless Python runs in UTF-8
-  mode. Here a text-mode ``open`` with no ``encoding`` named gets UTF-8, the standard streams are set to UTF-8, and
+  mode. Here a text-mode ``open`` with no ``encoding`` named (or ``"locale"``, which is what ``pathlib`` passes on
+  for a caller that named none) gets UTF-8, the standard streams are set to UTF-8, and
   ``PYTHONUTF8=1`` is set for every child. A pipe to a child still needs its encoding named; ``test_winmode.py``
   lints that.
 * **Descriptors.** ``os.open`` gives a text-mode descriptor, on which ``os.write`` itself turns ``\\n`` into
@@ -40,8 +41,8 @@ def text_defaults(mode, encoding, newline, utf8_mode: bool):
     """``(encoding, newline)`` for an ``open`` call on Windows. Pure, so every system tests it."""
     if not isinstance(mode, str) or "b" in mode:
         return encoding, newline
-    if encoding is None and not utf8_mode:
-        encoding = "utf-8"
+    if (encoding is None or encoding == "locale") and not utf8_mode:
+        encoding = "utf-8"   # "locale" is what pathlib passes when its caller named none
     if newline is None and _WRITES & set(mode):
         newline = "\n"
     return encoding, newline
