@@ -30,7 +30,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -251,7 +250,11 @@ def apply(memory_path, rows: list[dict], *, sleep_running: Callable[[], bool], c
                 result.pages += 1
                 path = memory_path / "entities" / f"{page_id}.md"
                 rel = f"entities/{page_id}.md"
-                if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", page_id) or not path.is_file():
+                # A page id as the plan read it off a file name (any character a page file may carry): only one file
+                # directly inside `entities/`, never a path that leaves it.
+                inside = "/" not in page_id and "\\" not in page_id and page_id not in ("", ".", "..") \
+                    and path.resolve().parent == (memory_path / "entities").resolve()
+                if not inside or not path.is_file():
                     result.skip("page_missing", len(page_rows))
                     continue
                 if rel in dirty:

@@ -112,3 +112,14 @@ def test_apply_checks_the_bytes_again_and_verify_reads_every_row(tmp_path):
     span_repair.apply(memory, rows, sleep_running=lambda: False)
     assert span_repair.verify(memory, rows) == {"moved_current_exact": 1, "no_match_left_stale": 1,
                                                  "no_version_left_stale": 1}
+
+
+def test_a_page_id_with_any_file_name_character_is_written_and_a_path_out_is_not(tmp_path):
+    memory = _bank(tmp_path)
+    (memory / "entities" / "alpha.md").rename(memory / "entities" / "~-alpha é.md")
+    _commit(memory, "rename")
+    rows = span_repair.plan(memory)
+    assert {r["page"] for r in rows} == {"~-alpha é"}
+    escape = [dict(r, page="../episodes/" + EP) for r in rows]
+    assert span_repair.apply(memory, escape, sleep_running=lambda: False).skipped == {"page_missing": 1}
+    assert span_repair.apply(memory, rows, sleep_running=lambda: False).spans == 1
