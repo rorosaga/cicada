@@ -5,12 +5,14 @@ exclusion is checked on both legs: a row the word index never holds can still co
 """
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from _stdio_server import stdio_server
 from api.remote import catalog
 from api.services import (bank_index, cli_map, conversation_search, delete_tombstone, evidence, markdown_parser,
-                          mcp_tools, search_index)
+                          mcp_tools, search_index, source_spans)
 
 mcp = stdio_server()
 
@@ -242,3 +244,26 @@ def test_stdio_dispatch(bank, monkeypatch):
     assert "ep_2026-11-20_001 · turn 1" in out
     out = mcp.handle_tool("cicada_sources", {"entity_id": "ep_2026-11-20_001", "from_turn": 2})
     assert "[2] agent" in out
+
+
+def test_a_conversation_past_utc_midnight_is_dated_by_the_persons_day_everywhere(bank, monkeypatch):
+    """Ruling 34: 23:30 UTC on the 2nd is 00:30 on the 3rd in Madrid, and the header, the window's header, the turns,
+    the search hit, recall's unread label and the removed line all say the 3rd."""
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    try:
+        ep, late = "ep_2026-11-02_002", "2026-11-02T23:30:00+00:00"
+        _episode(bank, ep, ["user: the pergola gets painted blue"], processed=False, timestamp=late,
+                 source_deleted_at=late)
+        _reindex(bank)
+        for reply in (mcp_tools.sources(_ctx(bank), ep), mcp_tools.sources(_ctx(bank), ep, from_turn=1)):
+            assert f"**Conversation `{ep}`** · 2026-11-03" in reply
+            assert "Removed from its source on 2026-11-03" in reply
+            assert "2026-11-02T" not in reply and "· 2026-11-02" not in reply and "on 2026-11-02" not in reply
+        assert "[1] person · 2026-11-03:" in mcp_tools.sources(_ctx(bank), ep, from_turn=1)
+        assert conversation_search.search(bank, "pergola")[0].date == "2026-11-03"
+        assert "(2026-11-03, not yet read by Sleep)" in mcp_tools._unread_label(bank, ep)
+        assert source_spans.removed_at({"deleted": {"at": late}}) == "2026-11-03"
+    finally:
+        monkeypatch.undo()
+        time.tzset()

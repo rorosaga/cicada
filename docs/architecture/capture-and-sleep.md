@@ -324,7 +324,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   ids, names, paths) were only in what was dropped, 12.4% of the person's own; a session under 100k still lost about
   12% (long replies), one over 250k 68%. With 16,000 a turn and 1,000,000 a session every measured session is kept
   whole (the largest was 566k) and 0.0% of those facts are lost, for about 2.8M more characters over 11 weeks. Sleep
-  is the compaction: Stage 1 reads a body in 12,000-character chunks and a recaptured session's new turns as a
+  is the compaction: Stage 1 reads a body in 12,000-character chunks (500 of overlap, and none after the chunk that reaches the end) and a recaptured session's new turns as a
   revision (G104), so nothing is digested before Sleep reads it and every span points at the words said. Over the
   1M ceiling (none measured) the head and tail below stay, and the capture ledger row says so (`session_cap_hit`,
   `refused_turns`); a model-written digest of a dropped middle is built only once a session does.
@@ -444,7 +444,8 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   person's zone instead, and `ask` dates each line by the local day its turn was said. **One reading rule:**
   `episode_ids.local_day` reads any stored stamp (naive legacy = this machine's time, `Z`, `+00:00`, a YAML datetime, a
   bare day) as the day it was said in this machine's zone; `ask_sources.local_day` and `change_timeline` call it, and
-  Sleep dates every conversation through it (*Dates in the prompts*, below). Legacy files are not
+  Sleep dates every conversation through it (*Dates in the prompts*, below), as do the day `cicada_sources` and recall print
+  for a conversation and the day it was removed or deleted. Legacy files are not
   migrated: readers accept both shapes and the queue sorts by `timestamp_sort_key`. A processed
   episode carries `processed_by` (`sleep` vs `agent`) so a flipped flag is distinguishable from a
   consolidation. `processed_by` also takes `user` — a companion note the person wrote in the app
