@@ -56,5 +56,6 @@ final class SensitiveReviewTests: XCTestCase {
         XCTAssertTrue(Copy.Sensitive.effect.contains("History keeps an older copy"))
         XCTAssertTrue(Copy.Sensitive.effect.contains("can't be unread"))
         XCTAssertEqual(Copy.Sensitive.kinds(["key"]), "A key")
+        XCTAssertEqual(Copy.Sensitive.kinds(["password", "seed"]), "A password, a recovery phrase")
     }
 }

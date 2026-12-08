@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from api.services import sensitive_titles
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -431,7 +432,7 @@ def _shape(memory_path: Path, parsed: dict, calls: list[Call], query: str) -> di
         entry = bank_index.file(memory_path, "episodes", f"{ep}.md")
         if entry is None:
             continue
-        conversations.append({"episode_id": ep, "title": str(entry.frontmatter.get("title") or ""),
+        conversations.append({"episode_id": ep, "title": sensitive_titles.title_shown(str(entry.frontmatter.get("title") or ""), entry.frontmatter),
                               "day": ask_sources.said_day(memory_path, ep)})
 
     if cited and not used and not conversations:

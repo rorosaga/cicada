@@ -19,6 +19,7 @@ extension Copy {
             case "card": "A card number"
             case "bank": "A bank account"
             case "id": "An ID number"
+            case "seed": "A recovery phrase"
             default: "Something sensitive"
             }
         }

@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete, window_join
+from api.services import sensitive_titles
 
 EXPORT_SOURCES = {"chatgpt": "chatgpt", "claude": "claude"}
 TRANSCRIPT_KINDS = frozenset({"transcript"})
@@ -51,7 +52,7 @@ def _people_title(fm: dict) -> str:
         value = fm.get(holder)
         if isinstance(value, dict) and str(value.get("name") or "").strip():
             return str(value["name"]).strip()
-    title = str(fm.get("title") or "")
+    title = sensitive_titles.title_shown(str(fm.get("title") or ""), fm)
     return title.split(" · ")[1] if title.count(" · ") >= 2 else (title or "A chat")
 
 
@@ -117,7 +118,7 @@ def _build(entries) -> dict:
             chat["last_at"] = str(newest[2].get("sitting_last_at") or newest[2].get("timestamp") or "")
             chat["newest"] = newest
             continue
-        chat["title"] = str(first_fm.get("title") or "") or "Untitled"
+        chat["title"] = sensitive_titles.title_shown(str(first_fm.get("title") or ""), first_fm) or "Untitled"
         chat["provider"] = _provider(first_fm)
         chat["first_at"] = str(first_fm.get("timestamp") or "")
         chat["last_at"] = _when(newest[2])
@@ -214,7 +215,8 @@ def rows(memory_path: Path, *, days: int | None = None, role: str | None = None,
     out.sort(key=lambda r: not r["pinned"])
     out = out[:limit]
     for row in out:
-        row["preview"] = _preview(row.pop("_path"), row.pop("_fm"))
+        fm = row.pop("_fm")
+        row["preview"] = sensitive_titles.title_shown(_preview(row.pop("_path"), fm), fm)
     return out
 
 

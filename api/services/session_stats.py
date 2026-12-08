@@ -25,6 +25,7 @@ from pathlib import Path
 
 from api.services import bank_index, source_overview, text_fold
 from api.services.claims import parse_claims
+from api.services import sensitive_titles
 
 # A Claude Code session id is a canonical UUID (`--session-id` requires one).
 # Anything else — notably a minted `ses_YYYY-MM-DD_xxxxxxxx` id — can never
@@ -200,7 +201,7 @@ def _build_groups(episode_files, entity_files, *, links=None) -> dict[str, dict]
         first_ts, _first_id, first_fm = group["episodes"][0]
         last_ts, _last_id, last_fm = group["episodes"][-1]
 
-        group["title"] = str(first_fm.get("title") or "") or "Untitled"
+        group["title"] = sensitive_titles.title_shown(str(first_fm.get("title") or ""), first_fm) or "Untitled"
         group["first_seen"] = first_ts
         group["last_seen"] = last_ts
         group["episode_count"] = len(group["episodes"])

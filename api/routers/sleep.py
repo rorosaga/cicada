@@ -93,6 +93,7 @@ from api.services.sleep_cycle import (
     reserve_cycle,
     run,
 )
+from api.services import sensitive_titles
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -583,8 +584,8 @@ def _episode_items(mp, window) -> list[EpisodeQueueItem]:
                 timestamp=ep["timestamp"],
                 source=ep["source"],
                 origin=ep["origin"],
-                title=ep["title"],
-                preview=meeting_transcripts.summary_plain(body) or body.lstrip()[:200].strip(),
+                title=sensitive_titles.title_shown(ep["title"], fm),
+                preview=sensitive_titles.title_shown(meeting_transcripts.summary_plain(body) or body.lstrip()[:200].strip(), fm),
                 chars=len(body),
                 processed=ep["processed"],
                 processed_by=ep["processed_by"],

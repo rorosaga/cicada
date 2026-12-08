@@ -262,3 +262,66 @@ def test_a_connection_string_written_as_an_example_holds_no_credential():
     assert st.find("user: the bug: postgres://admin:pw@… passes the scrub") == []
     assert st.find("user: postgres://admin:Kp92mQzxL@<host>:5432/main") == []
     assert st.find("user: postgres://admin:Kp92mQzxL@db.internal:5432/main")      # a real host still holds
+
+
+# ---- recovery phrases ------------------------------------------------------------------------------------------------
+
+from api.tests.fixtures.sensitive_corpus import _broken, _numbered, _phrase  # noqa: E402
+
+
+def test_the_bip39_lists_are_the_published_ones():
+    import hashlib
+
+    want = {"english.txt": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda",
+            "spanish.txt": "46846a5a0139d1e3cb77293e521c2865f7bcdb82c44e8d0a06a2cd0ecba48c0b"}
+    for name, digest in want.items():
+        assert hashlib.sha256((st._BIP39_DIR / name).read_bytes()).hexdigest() == digest
+    assert sum(i >= 0 for at in st._wordlists().values() for i in at) == 4096    # unique without accents, as typed
+
+
+@pytest.mark.parametrize("body,sure", [
+    (f"user: {_phrase('t1')}", True),                                    # the checksum holds
+    (f"user: {_broken(_phrase('t2'))}", False),                          # nothing checks it, nothing names it
+    (f"user: my metamask words: {_broken(_phrase('t3'))}", True),        # named
+    (f"user: recovery phrase\n{_numbered(_broken(_phrase('t4', 15)))}", True),
+])
+def test_a_recovery_phrase_is_sure_on_its_checksum_or_a_word_beside_it(body, sure):
+    (hit,) = st.find(body)
+    assert hit.kind == st.SEED and hit.sure is sure
+
+
+def test_a_numbered_phrase_is_one_value_across_its_lines_and_is_held_whole():
+    phrase = _phrase("t5", 24)
+    body = f"user: the 24 words\n{_numbered(phrase)}\nassistant: Got it."
+    (hit,) = st.find(body)
+    assert body[hit.start:hit.end].split()[0] == phrase.split()[0]
+    assert body[hit.start:hit.end].endswith(phrase.split()[-1])
+    held = st.held_text(body, 0, len(body), [hit])
+    assert not any(w in held for w in set(phrase.split()) - set("the 24 words got it".split()))
+
+
+def test_an_agent_or_a_fence_counts_only_a_phrase_whose_checksum_holds():
+    assert _kinds(f"assistant: {_phrase('t6')}") == {st.SEED}
+    assert _kinds(f"assistant: {_broken(_phrase('t7'))}") == set()
+    assert _kinds(f"user: ```\n{_broken(_phrase('t8'))}\n```") == set()
+
+
+def test_a_saved_page_or_a_short_or_repeating_run_is_no_phrase():
+    assert st.find(f"## Page\n{_phrase('t9')}", override=evidence.SAVE_KIND) == []
+    assert _kinds(f"user: {' '.join(_phrase('t10').split()[:11])}") == set()
+    assert _kinds("user: " + " ".join(["wave", "worth", "useful", "legal"] * 3)) == set()
+
+
+def test_a_turn_ends_a_phrase():
+    words = _phrase("t11").split()
+    assert _kinds(f"user: {' '.join(words[:6])}\nassistant: {' '.join(words[6:])}") == set()
+
+
+def test_a_spanish_phrase_is_found_with_or_without_its_accents():
+    import unicodedata
+
+    phrase = _phrase("t12", 12, "spanish")
+    bare = "".join(c for c in unicodedata.normalize("NFKD", phrase) if not unicodedata.combining(c))
+    assert _kinds(f"user: {unicodedata.normalize('NFC', phrase)}") == {st.SEED}
+    assert _kinds(f"user: {bare}") == {st.SEED}
+    assert _kinds(f"user: {unicodedata.normalize('NFKD', phrase)}") == {st.SEED}      # an accent written apart

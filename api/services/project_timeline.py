@@ -52,6 +52,7 @@ from api.services.claims import (
 from api.services.hub_builder import _one_line_summary
 from api.services.id_utils import sanitize_id
 from api.services.transclusion_resolver import claim_to_model
+from api.services import sensitive_titles
 
 # Bumped when a payload gains a field a client must see (the graph.NODE_SHAPE rule); rides both ETags.
 # g141-2 (T5): happenings, open threads and `milestone` chains join the payload.
@@ -1028,7 +1029,7 @@ def _conversation(bank: _Bank, ep: str) -> TimelineConversation | None:
         resumable = bool(sid) and bool(bank.transcript_exists(fm.get("project_dir"), sid))
     except Exception:  # noqa: BLE001 — a resumability probe never fails the read
         resumable = False
-    return TimelineConversation(id=cid, episode_id=ep, title=str(fm.get("title") or ""),
+    return TimelineConversation(id=cid, episode_id=ep, title=sensitive_titles.title_shown(str(fm.get("title") or ""), fm),
                                 origin=fm.get("origin"), harness=fm.get("harness"), resumable=resumable)
 
 

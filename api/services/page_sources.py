@@ -45,6 +45,7 @@ from api.services import (
     section_provenance,
 )
 from api.services.claims import is_current, is_event, is_record, parse_claims
+from api.services import sensitive_titles
 
 #: The beliefs one source row lists; ``factCount`` says how many it backs in all.
 MAX_FACTS = 4
@@ -221,7 +222,7 @@ def overview(memory_path: Path, page: Path) -> SourcesOverview:
         indexed = docs.meta(ev.episode)
         efm = indexed.frontmatter if indexed is not None else {}
         return OverviewLinkOrigin(
-            episode=ev.episode, title=str(efm.get("title") or ""),
+            episode=ev.episode, title=sensitive_titles.title_shown(str(efm.get("title") or ""), efm),
             harness=_opt(efm.get("harness")), origin=_opt(efm.get("origin")) or _opt(efm.get("source")),
             said=provenance._said(str(efm.get("timestamp") or ""), ev.episode),
             available=indexed is not None, evidence=EvidenceModel(**ev.to_dict()))
@@ -299,4 +300,3 @@ def overview(memory_path: Path, page: Path) -> SourcesOverview:
         decisions=[DecisionWhy(**row, by_kind=decision_why.by_kind(row.get("by", "")))
                    for row in decision_why.for_page(fm, all_claims)],
     )
-

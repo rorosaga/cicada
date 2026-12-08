@@ -35,6 +35,7 @@ from pathlib import Path
 
 from api.services import bank_index, evidence, evidence_window, inbox_questions
 from api.services.id_utils import sanitize_id
+from api.services import sensitive_titles
 
 _log = logging.getLogger(__name__)
 
@@ -527,7 +528,7 @@ class InboxContext:
                 timestamp=_opt(efm.get("timestamp")),
                 conversation_id=_opt(efm.get("session_id")) or _opt(efm.get("source_id")),
                 harness=_opt(efm.get("harness")), origin=_opt(efm.get("origin")) or _opt(efm.get("source")),
-                conversation_title=_opt(efm.get("title")),
+                conversation_title=_opt(sensitive_titles.title_shown(efm.get("title"), efm)),
                 excerpt=ex.excerpt, mention_offsets=ex.mention_offsets, start=ex.start, end=ex.end,
                 span_kind=span_kind, focus=list(at) if at is not None and ex.mention_offsets else None,
                 turns=ex.turns, cut_before=ex.cut_before, cut_after=ex.cut_after,

@@ -12,6 +12,7 @@ from pathlib import Path
 from api.models.schemas import SleepQueueItem
 from api.services import bank_index, episode_copy, episode_revision, episode_waiting, history_index, sleep_drain, sleep_parked
 from api.services.sleep_cycle import _episode_sort_key, get_sleep_state, queue_origin
+from api.services import sensitive_titles
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,7 @@ def collect(memory_path: Path, *, origin: str | None = None, state: str | None =
         rows.append(QueueRow(
             item=SleepQueueItem(
                 id=ep_id, timestamp=str(fm.get("timestamp", "") or ""), origin=o,
-                title=(str(fm["title"]) if fm.get("title") else None), state=st, reason=reason,
+                title=(sensitive_titles.title_shown(str(fm["title"]), fm) if fm.get("title") else None), state=st, reason=reason,
                 attempts=attempts,
                 batch=ds.live.index if (ds is not None and ep_id in in_batch) else None,
                 device=episode_copy.wire_device(fm.get("device"), own_device),

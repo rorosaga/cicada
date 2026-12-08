@@ -35,6 +35,7 @@ from api.services import pending_store as _store
 # G141 PJ-0b (R-HP1): the pending store is its own module now. These two names
 # stay importable from here — entity_resolver, link_recon and the tests use them.
 from api.services.pending_store import PENDING_STORE_FILE, PendingEntity  # noqa: F401
+from api.services import sensitive_titles
 
 # An embed function takes texts and a query/document flag (EmbeddingGemma and
 # other instruction-aware models embed queries and documents differently).
@@ -905,7 +906,7 @@ class SqliteVecIndexer:
                 "episode_id": str(fm.get("id", filepath.stem)),
                 "source": str(fm.get("source", "unknown")),
                 "timestamp": str(fm.get("timestamp", "")),
-                "title": str(fm.get("title", "")),
+                "title": str(sensitive_titles.title_shown(str(fm.get("title", "")), fm) or ""),
                 "file_path": str(filepath),
             }))
         return bodies

@@ -50,6 +50,7 @@ from api.models.schemas import (
     EpisodeMeetingBrief,
 )
 from api.services import bank_index, commit_changes, git_service, markdown_parser, page_change
+from api.services import sensitive_titles
 
 #: Folded into the routes' ETag: bump it when the body's shape changes.
 #: items-2 (G227): a page row whose title another page shares adds `qualifier` and `displayName`.
@@ -99,7 +100,7 @@ def _conversation(memory_path: Path, name: str, own_device: str | None = None) -
     facets = episode_copy.row_facets(fm, own_device) if fm else {"site": None, "device": None, "meeting": None}
     return SleepConsolidatedConversation(
         id=str(fm.get("id") or name[:-3]),
-        title=(str(fm.get("title")).strip() or None) if fm.get("title") else None,
+        title=(sensitive_titles.title_shown(str(fm.get("title")).strip(), fm) or None) if fm.get("title") else None,
         origin=queue_origin(fm) if fm else "unknown",
         timestamp=str(fm.get("timestamp")) if fm.get("timestamp") else None,
         device=facets["device"], site=facets["site"],

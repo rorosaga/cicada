@@ -111,6 +111,7 @@ from api.services import (
     wispr_flow,
 )
 from api.services.channel_registry import CHANNEL_IDS
+from api.services import sensitive_titles
 
 #: Folded into the route's ETag: bump it when the body changes for the same bank files.
 #: `g161-2`: a bookmark channel also lists the links that left the browser, with `left` (G191 v4).
@@ -348,7 +349,7 @@ def _build_episode_row(fm: dict, stem: str, *, when_key: str | None = None) -> d
     # An event's day is its own calendar day as written (`2026-10-01T09:00:00-05:00` is Oct 1), never shifted to UTC.
     day = _day(str(own)[:10]) if own and len(str(own)) >= 10 else _day(when)
     row = _row("episode", str(fm.get("id") or stem),
-               _without_own_name(_without_day(_title(fm.get("title")), day), fm.get("origin")), day,
+               _without_own_name(_without_day(sensitive_titles.title_shown(_title(fm.get("title")), fm), day), fm.get("origin")), day,
                _instant(when) or _instant(fm.get("timestamp")))
     return _with_received(row, episode_time.received_after(when, fm.get(episode_ids.RECEIVED_KEY)))
 

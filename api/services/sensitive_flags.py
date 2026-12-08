@@ -44,7 +44,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (authorship, bank_index, episode_ids, episode_scrub, evidence, markdown_parser, sensitive_purge,
-                          sensitive_text)
+                          sensitive_text, sensitive_titles)
 from api.services.sensitive_text import HELD_MARK, REMOVED_MARK, Hit
 
 #: The episode frontmatter key: ``{read: [{engine, at, kinds, held?}], kept: {kind: n}, removed: {kinds, at, pending?}}``.
@@ -58,7 +58,7 @@ TRIGGER_REMOVED = "inbox/sensitive/removed"
 TRIGGER_KEPT = "inbox/sensitive/kept"
 TRIGGER_OLDER = "inbox/sensitive/older-version"
 #: Bump when the detector changes what it finds, so the already-read conversations are looked through once more.
-DETECTOR_VERSION = 1
+DETECTOR_VERSION = 2   # 2: recovery phrases (`seed`)
 #: On a retired locked note's empty record: its row was waiting when the words moved out, so the review and Remove still
 #: read them there (`_as_stored`). Nothing else does, and a note emptied with no row waiting never gets one.
 ROW_KEPT = "row_kept"
@@ -222,6 +222,10 @@ def title_for_others(title: str) -> str:
     return sensitive_text.replace_hits(title, sensitive_text.find(title), HELD_MARK)
 
 
+#: Where a value was, in a row's title. The row already says what kind. The same dots every list shows (`sensitive_titles`).
+_TITLE_DOTS = sensitive_titles.DOTS
+
+
 def sweep_written(memory_path: Path, episodes: list[dict], dirty) -> int:
     """Before the batch's commit, one engine-free pass over what it wrote: any value of the batch's conversations left
     in a page by any stage comes out. Stage 1's answer is cleaned already; this holds for every later writer. Returns
@@ -358,7 +362,7 @@ def _strip_fm_strings(value, marks: dict[str, str], *, key=None):
     if isinstance(value, str):
         if episode_scrub._is_key_field(key):
             return value
-        value, _n = sensitive_text.take_out(value, marks)
+        value, _n = sensitive_text.take_out(value, marks, speaks=sensitive_text.key_names_a_secret(key))
         if str(key or "") in _SAID_FIELDS:
             # A title is cut to a length, so it can hold a value cut in two that no exact match finds.
             value = sensitive_text.replace_hits(value, sensitive_text.find(value), REMOVED_MARK)
@@ -507,8 +511,6 @@ def engine_name(label: str | None) -> str | None:
     return engine_select.PLAN_NAMES.get(label) or None
 
 
-#: Where a value was, in a row's title. The row already says what kind.
-_TITLE_DOTS = "•••"
 
 
 def safe_title(fm: dict, body: str, hits: list[Hit]) -> str:
@@ -619,7 +621,8 @@ def _review_words(rows: list[dict]) -> tuple[str, list[dict]]:
 
 
 KIND_WORDS = {sensitive_text.PASSWORD: "a password", sensitive_text.KEY: "a key", sensitive_text.CARD: "a card number",
-              sensitive_text.BANK: "a bank account", sensitive_text.ID: "an ID number"}
+              sensitive_text.BANK: "a bank account", sensitive_text.ID: "an ID number",
+              sensitive_text.SEED: "a recovery phrase"}
 
 
 def _body(rows: list[dict]) -> str:
