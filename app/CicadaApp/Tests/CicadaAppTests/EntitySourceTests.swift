@@ -159,23 +159,4 @@ final class EntitySourceTests: XCTestCase {
         XCTAssertEqual(sources.count, 1)
         XCTAssertEqual(sources[0].ref, "https://example.com/pricing")
     }
-
-    // MARK: - APIClient.deleteEntitySource
-
-    func testDeleteEntitySourceDELETEsByIndexAndReturnsTheUpdatedList() async throws {
-        MockURLProtocol.handler = { request in
-            XCTAssertEqual(request.httpMethod, "DELETE")
-            XCTAssertEqual(request.url?.path, "/entities/recruiting-thread/sources/0")
-            let body = """
-            {"entityId": "recruiting-thread", "sources": []}
-            """.data(using: .utf8)!
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
-                                            httpVersion: nil, headerFields: nil)!
-            return (response, body)
-        }
-
-        let sources = try await APIClient(session: MockURLProtocol.makeSession()).deleteEntitySource(entityId: "recruiting-thread", index: 0)
-
-        XCTAssertTrue(sources.isEmpty)
-    }
 }

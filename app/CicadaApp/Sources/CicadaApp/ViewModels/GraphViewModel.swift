@@ -127,6 +127,9 @@ final class GraphViewModel {
     /// Base64 data URLs for the highest-degree nodes that have a logo, ready
     /// for `graph.js::setNodeLogos`. Consumed by `GraphView.updateNSView`.
     var pendingLogoPushJSON: String?
+    @ObservationIgnored private let logos: LogoStore
+    /// The nodes the last snapshot said have a mark: one that gains it since (Sleep cached it) is sent on its own.
+    @ObservationIgnored private var markedNodes: Set<String> = []
 
     func clearPendingLogoPush() { pendingLogoPushJSON = nil }
 
@@ -159,7 +162,7 @@ final class GraphViewModel {
 
         var payload: [String: String] = [:]
         for node in candidates {
-            if let url = await LogoStore.shared.dataURL(entityId: node.id, bank: bank) {
+            if let url = await logos.dataURL(entityId: node.id, bank: bank) {
                 payload[node.id] = url
             }
         }
@@ -202,8 +205,9 @@ final class GraphViewModel {
         entities.filter { filter.matches($0) }
     }
 
-    init(store: Store) {
+    init(store: Store, logos: LogoStore = .shared) {
         self.store = store
+        self.logos = logos
         syncFromStore()
         observeStore()
     }
@@ -243,6 +247,7 @@ final class GraphViewModel {
             bubbleOf = [:]
             openBubbleId = nil
             resetGraphMemos()
+            markedNodes = []
             entities = []
             observerRoster = []
             contextRoster = []
@@ -312,6 +317,21 @@ final class GraphViewModel {
         markURLs = GraphMarks.dataURLs(for: response.bubbles.compactMap(\.mark))
         resetGraphMemos()
         schedulePush(response)
+        sendNewLogos(response)
+    }
+
+    /// A mark that appears while the graph is open reaches the canvas without the switch being touched. A "no logo"
+    /// answer remembered from before it existed is dropped first, or the store would never ask again.
+    private func sendNewLogos(_ response: GraphResponse) {
+        let marked = Set(response.nodes.filter(\.hasLogo).map(\.id))
+        let gained = marked.subtracting(markedNodes)
+        markedNodes = marked
+        guard !gained.isEmpty else { return }
+        let bank = store.bank
+        Task { @MainActor [weak self, logos] in
+            await logos.forgetMisses(gained, bank: bank)
+            await self?.pushVisibleLogos()
+        }
     }
 
     private func resetGraphMemos() {
