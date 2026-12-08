@@ -57,11 +57,11 @@ struct WalkthroughPanel: View {
                     Label("Open \(vendor.title) export settings", systemImage: "arrow.up.forward.app")
                         .font(CicadaTheme.font(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentPillStyle()
                 .accessibilityLabel("Open \(vendor.title) export settings in your browser")
 
                 Button("Choose file…", action: onChooseFile)
-                    .buttonStyle(.bordered)
+                    .borderedButton(standalone: true)
                     .accessibilityLabel("Choose the exported file to import")
             }
         }

@@ -125,6 +125,7 @@ struct GroupSuggestionSheet: View {
                 }
                 .disabled(!model.canMake)
             }
+            .pillButtons()   // DR-85: a primary's action row
         }
         .padding(CicadaTheme.spacingXL)
         .frame(width: CicadaTheme.scaled(600), height: CicadaTheme.scaled(580))

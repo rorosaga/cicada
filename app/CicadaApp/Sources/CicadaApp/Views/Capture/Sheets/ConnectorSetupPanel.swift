@@ -240,7 +240,7 @@ struct ConnectorSetupPanel: View {
         }
         HStack(spacing: CicadaTheme.spacingSM) {
             Button("Disconnect", role: .destructive) { Task { await disconnect() } }
-                .buttonStyle(.bordered)
+                .borderedButton(standalone: true)
                 .controlSize(.large)
                 .disabled(busy)
             Spacer(minLength: CicadaTheme.spacingSM)

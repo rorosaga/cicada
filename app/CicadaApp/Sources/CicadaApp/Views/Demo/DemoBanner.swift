@@ -39,6 +39,7 @@ struct DemoBanner: View {
                 TextButton(title: Copy.Demo.restartTour, help: Copy.Demo.restartTourHelp) { tour.requestStart() }
                 NeutralButton(title: Copy.Demo.finishSetup, size: .compact, isDisabled: leaving,
                               help: Copy.Demo.finishSetupHelp) { finish() }
+                    .pillButtons()   // DR-85: the banner's one action
             }
             .padding(.horizontal, CicadaTheme.spacingLG)
             .padding(.vertical, CicadaTheme.spacingMD)

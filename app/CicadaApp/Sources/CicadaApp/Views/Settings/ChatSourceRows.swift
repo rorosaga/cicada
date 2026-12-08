@@ -495,7 +495,7 @@ struct ChatSheetFooter: View {
         HStack {
             Spacer()
             Button(Copy.Chats.done, action: onDone)
-                .buttonStyle(.borderedProminent)
+                .prominentPillStyle()
                 .keyboardShortcut(.defaultAction)
         }
     }

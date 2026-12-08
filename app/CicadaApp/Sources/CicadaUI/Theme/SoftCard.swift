@@ -32,7 +32,8 @@ public struct SoftCardChrome: ViewModifier {
     /// `roomy` holds two lines of words and a meta line; `snug` holds one line of a title with its quiet line.
     /// An item is a `card` (`radiusLarge`); a container that groups rows or facts is a `block` (`cornerRadius`, §3.6: "grouped
     /// blocks"), the same fill, ring and hover.
-    public enum Shape { case card, block }
+    /// `composer` is the chat composer's pill (DR-85), the same fill and ring.
+    public enum Shape { case card, block, composer }
     /// `none` for a card that sets its own padding (Home's lead question, which holds a picture and two buttons).
     public enum Inset { case roomy, snug, none }
 
@@ -52,7 +53,12 @@ public struct SoftCardChrome: ViewModifier {
     public static var pastOpacity: Double { 0.55 }
 
     public func body(content: Content) -> some View {
-        let shape = CicadaTheme.shape(self.shape == .card ? CicadaTheme.radiusLarge : CicadaTheme.cornerRadius)
+        let radius: CGFloat = switch self.shape {
+        case .card: CicadaTheme.radiusLarge
+        case .block: CicadaTheme.cornerRadius
+        case .composer: CicadaTheme.radiusComposer
+        }
+        let shape = CicadaTheme.shape(radius)
         let padded = content
             .padding(.horizontal, inset == .none ? 0 : CicadaTheme.spacingMD + (inset == .roomy ? CicadaTheme.scaled(2) : 0))
             .padding(.vertical, inset == .none ? 0 : (inset == .roomy ? CicadaTheme.spacingMD : CicadaTheme.spacingSM))
@@ -93,6 +99,9 @@ extension View {
 /// The gap between two cards of a list (owner reference: about 12 pt, no divider between them).
 extension CicadaTheme {
     public static var cardGap: CGFloat { spacingMD }
+    /// DR-85 — the composer's radius: more than half of its one-line height, so one line is a full pill and a longer
+    /// message keeps round ends instead of becoming an oval. It scales with the height it rounds (DR-70).
+    public static var radiusComposer: CGFloat { scaled(22) }
 }
 
 /// A list item as a card that tracks its own pointer hover (the hover fill eases on `CicadaMotion.hover`, only the

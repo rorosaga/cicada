@@ -157,6 +157,7 @@ struct MemoryImportFlow: View {
             PrimaryActionButton(title: title, systemImage: systemImage, action: action)
         } else {
             NeutralButton(title: title, systemImage: systemImage, size: .compact, action: action)
+                .pillButtons()   // DR-85: the same step's button is the primary in its turn
         }
     }
 
@@ -204,6 +205,7 @@ struct MemoryImportFlow: View {
                 }
                 .disabled(toAdd == 0 || adding)
             }
+            .pillButtons()   // DR-85: a primary's action row
         }
     }
 

@@ -128,6 +128,7 @@ struct DeviceEditSheet: View {
                 .disabled(cleanName.isEmpty || !changed)
                 .accessibilityIdentifier("devices.edit.save")
         }
+        .pillButtons()   // DR-85: a primary's action row
         .padding(CicadaTheme.spacingLG)
     }
 }

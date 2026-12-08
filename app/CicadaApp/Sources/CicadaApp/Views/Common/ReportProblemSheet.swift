@@ -51,6 +51,7 @@ struct ReportProblemSheet: View {
                         .help(Copy.ReportProblem.sendHelp)
                 }
             }
+            .pillButtons()   // DR-85: a primary's action row
         }
         .padding(CicadaTheme.spacingXL)
         .frame(width: CicadaTheme.scaled(640), height: CicadaTheme.scaled(560))

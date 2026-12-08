@@ -300,7 +300,7 @@ private struct ConnectionCard: View {
                 }
                 Button(connection.login?.mode == "device-code" ? Copy.signInWithChatGPT : "Connect",
                        action: onConnect)
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
             }
         }
     }
