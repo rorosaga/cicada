@@ -167,6 +167,17 @@ To rotate it (only if it leaks): generate a new pair, `gh secret set CICADA_UPDA
 new-key.pem`, commit the new public key, and cut a release **signed with the old key** that carries the new public key
 — an installed app only trusts the key it was built with. Then the next release can be signed with the new key.
 
+## How often releases are checked and downloaded (G182, G92)
+
+```sh
+python3 scripts/release/update_counts.py
+```
+
+It reads GitHub's own download counts: for each release, the update checks made while it was the newest (reads of its
+`latest.json`) and the app downloads (its zips). Nothing new is sent by any app, and no id, address or machine is
+learned. It does not say which version a checking Mac runs, and it counts every fetch, so it is a ceiling, not a head
+count. One running app checks at launch and every six hours.
+
 ## Where Report a problem sends (owner 2026-10-26)
 
 Help → Report a Problem… shows the person a redacted report and, in a release that carries a report address, one

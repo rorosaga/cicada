@@ -168,6 +168,8 @@ person chooses Cicada → Check for Updates…. The requests carry no cookies, t
 `Cicada/<version>` user agent; the download is verified by sha256 and an Ed25519 signature against the key built into
 the app before anything is unzipped, and nothing reaches the backend. The tester's install line
 (`scripts/install-release.sh`) is the person's own command and fetches the same two files with `curl`.
+How often releases are checked is read from GitHub's own download count of each `latest.json`
+(`scripts/release/update_counts.py`, `docs/RELEASING.md`): the app sends nothing more for it.
 
 **Anthropic's `ant` tool, on the person's Sign in click only (2026-12-05, G237).** When the Anthropic sign-in row's
 Sign in finds no `ant` on this Mac, the app downloads one pinned release zip from
