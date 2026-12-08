@@ -91,16 +91,22 @@ def _bump(key: tuple[str, str]) -> None:
     _GEN[key] = next(_GEN_COUNTER)
 
 
-def invalidate(memory_path: Path | None = None) -> None:
+def invalidate(memory_path: Path | None = None, subdirs: tuple[str, ...] | None = None) -> None:
+    """Forget the cached headers of a bank (every bank with ``None``). ``subdirs`` forgets only those folders: a writer
+    that touched only ``inbox/`` (a Sleep settle that retires a question) leaves the ~20,000 page and conversation headers
+    cached, so the next reader does not parse them all again (G113, 2026-12-07: one full re-parse per settled question)."""
     with _lock:
         if memory_path is None:
             _cache.clear()
             for key in list(_GEN):
                 _bump(key)
         else:
-            for key in [k for k in _cache if k[0] == str(memory_path)]:
+            def mine(k: tuple[str, str]) -> bool:
+                return k[0] == str(memory_path) and (subdirs is None or k[1] in subdirs)
+
+            for key in [k for k in _cache if mine(k)]:
                 _cache.pop(key, None)
-            for key in [k for k in _GEN if k[0] == str(memory_path)]:
+            for key in [k for k in _GEN if mine(k)]:
                 _bump(key)
 
 

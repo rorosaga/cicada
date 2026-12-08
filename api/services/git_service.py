@@ -2523,6 +2523,11 @@ def commit_resolution_sync(
     if actor is not None:
         touched += list(actor.extra_paths)
         inbox_actor.write_record(actor)
+        if actor.defer is not None:
+            # A Sleep pass's settle rides in the pass's one commit (`inbox_tend.batch`, G113 2026-12-07).
+            actor.defer(body_lines, touched, authors)
+            actor.committed = True
+            return
     commit_touched_sync(memory_path, message, touched, before=before,
                         kept_subject=f"Uncommitted edit kept apart {date_str}", kept_trigger="inbox/kept-apart")
     if actor is not None:
