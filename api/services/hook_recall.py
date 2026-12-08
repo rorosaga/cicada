@@ -167,6 +167,32 @@ class Injection:
         return cls(None, (), reason)
 
 
+class Ready:
+    """What a prompt's note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
+    of nothing. The note is built leg by leg (the pages it names, then the saved hits, then a conversation Sleep has not
+    read); each finished leg is offered here, so a leg that overruns (a long message, pages read back in after a pause)
+    costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
+    their pages took ~50 ms of a 4,000-character message's note and the unread leg ~150."""
+
+    __slots__ = ("note", "bank")
+
+    def __init__(self) -> None:
+        self.note: Injection | None = None
+        self.bank: str | None = None
+
+
+#: The request's :class:`Ready`, set by :func:`respond` for the note's own thread.
+_READY: contextvars.ContextVar[Ready | None] = contextvars.ContextVar("hook_recall_ready", default=None)
+
+
+def _offer(note: Injection) -> Injection:
+    """Keep ``note`` as the request's best finished note when it says something; returns it unchanged."""
+    ready = _READY.get()
+    if ready is not None and note.text:
+        ready.note = note   # one reference swap: the route reads whichever note was last whole
+    return note
+
+
 @dataclass(frozen=True)
 class PageNote:
     """One page as a note shows it."""
@@ -912,10 +938,11 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
 def prompt_context(memory_path: Path, prompt: str, *, recent: frozenset[str] = frozenset(),
                    deadline: float | None = None, clock=time.monotonic, session_id: str | None = None) -> Injection:
     """The note for one message: :func:`_named_or_topic_note`, plus any conversation still waiting for Sleep."""
-    note = _named_or_topic_note(memory_path, prompt, recent=recent, deadline=deadline, clock=clock)
+    note = _offer(_named_or_topic_note(memory_path, prompt, recent=recent, deadline=deadline, clock=clock))
     if note.reason in ("no_terms", "index_not_ready"):
         return note
-    return _with_unread(memory_path, prompt, note, recent=recent, session_id=session_id, deadline=deadline, clock=clock)
+    return _offer(_with_unread(memory_path, prompt, note, recent=recent, session_id=session_id, deadline=deadline,
+                               clock=clock))
 
 
 def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[str] = frozenset(),
@@ -951,8 +978,8 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
                 ranked.append((_rank_key(doc.meta, strength, bm25, lately.get(doc.ref, 0.0)), strength, doc))
         if not ranked:
             # Nothing named: the topic leg — a few current claims the message's words find (2026-10-29).
-            return _with_saved(reader, memory_path, prompt, _topic_injection(
-                reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock),
+            return _with_saved(reader, memory_path, prompt, _offer(_topic_injection(
+                reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock)),
                 recent=recent, deadline=deadline, clock=clock)
         ranked.sort(key=lambda r: r[0])
         fresh = [(strength, doc) for _key, strength, doc in ranked if doc.ref not in recent]
@@ -991,7 +1018,7 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
         return _with_saved(reader, memory_path, prompt,
-                           Injection(text, tuple(p.id for p in shown), "injected", inbox_id if kept else None),
+                           _offer(Injection(text, tuple(p.id for p in shown), "injected", inbox_id if kept else None)),
                            recent=recent, deadline=deadline, clock=clock)
 
 
@@ -1307,7 +1334,7 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
 
 def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str,
             deadline: float, cwd: str | None = None, source: str | None = None,
-            start: str | None = None, workspace=None) -> tuple[Injection, str | None]:
+            start: str | None = None, workspace=None, ready: Ready | None = None) -> tuple[Injection, str | None]:
     """The route's one worker call: the bank a capture would write into
     (``bank_registry.capture_bank``, R-H16) — resolved ONCE and pinned for the
     whole request — then the primer or the note. SessionStart resets the
@@ -1317,11 +1344,16 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     G110 slice 1a: before any assembly, one bounded registry transaction records
     the session start (``started_at``, the cwd's hash) or the prompt's arrival
     (``last_prompt_at``) — ``start`` is the request's arrival time — inside a
-    slice of the deadline; a busy or slow registry never costs the answer."""
+    slice of the deadline; a busy or slow registry never costs the answer.
+
+    ``ready`` (a prompt's only): each finished part of the note is kept there as it is built (:class:`Ready`), for
+    the route to send if the whole note misses its budget."""
     root = Path(root)
     target = bank_registry.capture_bank(root)
     if target is None:
         return Injection.none("no_bank"), None
+    if ready is not None:
+        ready.bank = target.name
     bank_paths = continuity_sessions.bank_paths_for(root)
     start = start or episode_ids.utc_now_iso()
     from api.services import workspace_identity
@@ -1345,11 +1377,13 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
                                          deadline=_slice(deadline, REGISTRY_SLICE_S))
     # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
     token = _ASKED_SKIP.set(ASKED.state(session_id))
+    ready_token = _READY.set(ready)
     try:
         with search_index.serving_as_is():
             note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
                                   session_id=session_id)
     finally:
+        _READY.reset(ready_token)
         _ASKED_SKIP.reset(token)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name

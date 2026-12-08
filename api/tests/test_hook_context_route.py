@@ -79,6 +79,26 @@ def test_past_the_budget_nothing_is_injected_and_the_window_is_untouched(client,
     assert client.post(URL, json=_body()).json()["reason"] == "injected"
 
 
+def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
+    """G149 (2026-12-08): a leg after the pages that overruns (the unread conversations on a long message) costs only
+    itself; the pages already built are the note, and the session's window counts them as shown."""
+    real = hook_recall._with_unread
+
+    def slow(*a, **k):
+        time.sleep(0.4)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.2)
+    monkeypatch.setattr(hook_recall, "_with_unread", slow)
+    data = client.post(URL, json=_body()).json()
+    assert data["reason"] == "injected" and data["injected"] == ["alpha-project"]
+    assert data["additionalContext"].startswith(recall_text.RECALL_HEADER)
+    assert data["latencyMs"] < 400
+    time.sleep(0.45)
+    monkeypatch.setattr(hook_recall, "_with_unread", real)
+    assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
+
+
 def test_a_failure_is_an_empty_answer_never_a_500(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("anything")
