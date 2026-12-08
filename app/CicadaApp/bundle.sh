@@ -152,6 +152,23 @@ BUILD_NUMBER="${CICADA_BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || 
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
 
+# G268 (unreleased): offline licence keys. Only a build made with CICADA_LICENSING=1 and a public key file gets
+# the key, the build day, the Buy page and the trial length, and only such a build shows the licence card in Settings. Every other
+# build, releases included, has none of the three. CICADA_LICENCE_PUBLIC_KEY_FILE lets a test build use a
+# throwaway key; the real one is scripts/release/licence-public-key.txt, from `licence.py public-key`.
+LICENCE_KEY_FILE="${CICADA_LICENCE_PUBLIC_KEY_FILE:-$(cd ../.. && pwd)/scripts/release/licence-public-key.txt}"
+if [ "${CICADA_LICENSING:-0}" = "1" ]; then
+  [ -s "$LICENCE_KEY_FILE" ] || { echo "✗ CICADA_LICENSING=1 but no licence public key at $LICENCE_KEY_FILE" >&2; exit 1; }
+  plutil -replace CicadaLicencePublicKey -string "$(tr -d '[:space:]' < "$LICENCE_KEY_FILE")" "$APP/Contents/Info.plist"
+  plutil -replace CicadaBuildDate -string "$(date -u +%Y-%m-%d)" "$APP/Contents/Info.plist"
+  if [ -n "${CICADA_BUY_URL:-}" ]; then
+    plutil -replace CicadaBuyURL -string "$CICADA_BUY_URL" "$APP/Contents/Info.plist"
+  fi
+  if [ -n "${CICADA_TRIAL_DAYS:-}" ]; then
+    plutil -replace CicadaTrialDays -string "$CICADA_TRIAL_DAYS" "$APP/Contents/Info.plist"
+  fi
+fi
+
 if [ "$WITH_BACKEND" = "1" ]; then
   # G182 — the installable app. No checkout path is stamped: the app finds its backend inside itself
   # (CicadaRuntime), and its memory lives in ~/cicada/memory, never in the bundle.

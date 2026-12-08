@@ -184,6 +184,8 @@ struct SettingsGeneralView: View {
                 SettingsDivider()
                 SettingsDemoTourGroup()
             }
+            // G268 — the trial or the licence; renders nothing in a build without licensing (every build today).
+            LicenceCard()
             // G182 — the version a tester reports; the backend's only when it differs (an updated app beside a
             // background service still running the old one). Plain text, monospaced digits (DR-21). An update that
             // couldn't be installed while Cicada was closed is said here, once, for this session (phase 5). Round 1:
