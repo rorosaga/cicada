@@ -37,7 +37,10 @@ of a conversation the record already holds:
   this conversation said, as a same-revision new value does (:func:`redated`, ``superseded_by``, no question).
 * **Spans are re-anchored, never fuzzily** (:func:`reanchor`): each span minted on the read version is located again
   in the matching lines of this one — exact, then whitespace, then case-insensitive (`evidence.locate`) — with the new
-  hash. One that cannot be is the source's removal.
+  hash. One that cannot be is the source's removal. A span minted on ANOTHER version (2026-12-08: a session that grew
+  while Sleep read it is committed unread, so the version its spans name is never "the one Sleep read"; an agent's
+  claim on a session mid-way) is placed the same way from the version git holds under its hash (:func:`place_older`);
+  its words gone, it stays as it was and reads ``stale``, and it never closes a claim.
 * **A claim only the removed text said is closed, never deleted** (:func:`settle`). In Stage 3 a new value from the
   same revision closes it (``superseded_by`` the new claim, no conflict question: the source corrected itself); with
   none, it is withdrawn by a born-closed ``retracts`` record whose evidence names the revision (its body hash). A claim
@@ -77,6 +80,8 @@ CONTEXT_CHARS = 4000
 FULL_READ_SHARE = 0.6
 #: How far back an episode's own history is walked for the version Sleep read, when HEAD holds a newer capture.
 HISTORY_MAX = 20
+#: How far back an episode's history is walked for the version a span was minted on (:func:`minted_versions`).
+MINTED_HISTORY = 200
 #: The direct lookup reads git's matching commits this many at a time (newest first; the first page almost always holds
 #: the read version).
 LOOKUP_PAGE = 8
@@ -123,6 +128,9 @@ class Revision:
     gaps: tuple = ()
     #: A book's record (ruling 64): a highlight taken out of it is no removed fact and never goes to a page's writer.
     book: bool = False
+    #: Spans minted on a version other than ``prior`` (2026-12-08, :func:`place_older`): span hash -> a revision from
+    #: that version onto ``body``, so their words are located again by the same rule.
+    older: dict = field(default_factory=dict, repr=False)
     _hashes: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -330,7 +338,9 @@ def _split(blob: bytes | None) -> tuple[dict, str] | None:
     if blob is None:
         return None
     try:
-        text = blob.decode("utf-8")
+        # Newlines as a file read gives them (`Path.read_text`'s universal newlines, which `markdown_parser.parse`
+        # reads through): a version with CRLF lines must hash as the live body did, or none of its spans is ever on it.
+        text = blob.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         fm, _ = markdown_parser.header_of(text)
         split = markdown_parser.split_frontmatter(text)
     except Exception:  # noqa: BLE001 - an unreadable old version is no version
@@ -458,6 +468,76 @@ def attach(memory_path: Path, episodes: list[dict]) -> dict[str, Revision]:
     except Exception as exc:  # noqa: BLE001 - a revision is an optimisation of a full read, never a failure
         logger.warning(f"Revisions skipped: {type(exc).__name__}")
         return {}
+
+
+def minted_versions(memory_path: Path, episode_id: str, wanted: dict[str, int], *,
+                    history: int = MINTED_HISTORY) -> dict[str, str]:
+    """``{span hash: body}`` for each hash in ``wanted`` (hash -> the furthest ``end`` of its spans): the newest committed
+    version of the episode that hash names, as a whole body or a turn-boundary prefix of one (`evidence.span_status`,
+    exact). Walks the file's own history newest first, :data:`LOOKUP_PAGE` versions at a time, at most ``history``
+    commits; a hash none of them names is left out. A read; never raises."""
+    left = {h: e for h, e in wanted.items() if h}
+    found: dict[str, str] = {}
+    memory_path = Path(memory_path)
+    if not left or not (memory_path / ".git").exists():
+        return found
+    rel = f"episodes/{episode_id}.md"
+    try:
+        proc = subprocess.run(["git", "log", f"-n{history}", "--format=%H", "--end-of-options", "HEAD", "--", rel],
+                              cwd=str(memory_path), capture_output=True, text=True, timeout=60)
+        commits = proc.stdout.split() if proc.returncode == 0 else []
+        for i in range(0, len(commits), LOOKUP_PAGE):
+            for blob in _blobs(memory_path, [f"{c}:{rel}" for c in commits[i:i + LOOKUP_PAGE]]):
+                got = _split(blob)
+                if got is None:
+                    continue
+                body = got[1]
+                for h in [h for h, end in left.items()
+                          if evidence.span_status(body, end=end, hash=h) != evidence.SPAN_STALE]:
+                    found[h] = body
+                    del left[h]
+                if not left:
+                    return found
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        logger.warning(f"Revisions: older versions not read ({type(exc).__name__})")
+    return found
+
+
+def older_revision(rev: Revision, body: str) -> Revision:
+    """``rev`` re-based on ``body``, an older version than the one Sleep read: the same new body, the blocks of the diff
+    from ``body``. Only its spans' placement is used; it closes nothing."""
+    changed, removed, blocks = diff(body, rev.body)
+    return Revision(episode_id=rev.episode_id, prior=body, body=rev.body, noop=False, changed=changed, removed=removed,
+                    windows=(), blocks=blocks, closes=False, override=rev.override, gaps=rev.gaps, book=rev.book)
+
+
+def place_older(memory_path: Path, claims, revisions: dict[str, Revision]) -> int:
+    """Give each revision the older versions its claims' spans were minted on (:attr:`Revision.older`), so
+    :func:`reanchor` and :func:`provenance_row` place them too. Only spans that are neither on the read version nor on
+    the new body are looked up. Returns how many versions were found. Never raises."""
+    if not revisions:
+        return 0
+    wanted: dict[str, dict[str, int]] = {}
+    try:
+        for c in claims:
+            for ev in getattr(c, "evidence", None) or ():
+                rev = revisions.get(ev.episode)
+                if rev is None or not ev.is_span() or ev.hash in rev.older or ev.hash == rev.hash or _on_prior(rev, ev):
+                    continue
+                per = wanted.setdefault(ev.episode, {})
+                per[ev.hash] = max(per.get(ev.hash, 0), ev.end)
+        found = 0
+        for episode_id, hashes in wanted.items():
+            rev = revisions[episode_id]
+            for h, body in minted_versions(memory_path, episode_id, hashes).items():
+                rev.older[h] = older_revision(rev, body)
+                found += 1
+        if found:
+            logger.info(f"Revisions: {found} older version(s) found for spans minted on a version Sleep did not read")
+        return found
+    except Exception as exc:  # noqa: BLE001 - placing more spans is a repair of the record, never a failure
+        logger.warning(f"Revisions: older versions skipped ({type(exc).__name__})")
+        return 0
 
 
 # --------------------------------------------------------------------------- #
@@ -689,6 +769,14 @@ def _relocate(rev: Revision, ev: Evidence) -> Evidence | None:
     return Evidence(episode=rev.episode_id, start=start, end=end, kind=kind, hash=rev.hash)
 
 
+def _relocate_older(rev: Revision, ev: Evidence) -> Evidence | None:
+    """A span minted on a version other than the one Sleep read, placed from that version (:func:`place_older`)."""
+    older = rev.older.get(ev.hash) if ev.is_span() else None
+    if older is None or ev.end > len(older.prior):
+        return None
+    return _relocate(older, ev)
+
+
 def provenance_row(rev: Revision, ev: Evidence) -> Evidence | None:
     """A `section_provenance` row into ``rev``'s conversation on the version Sleep read, moved onto the new body: a
     span located again as a claim's is (:func:`_relocate`, never fuzzily), a whole-conversation row (``reasoning``)
@@ -701,7 +789,7 @@ def provenance_row(rev: Revision, ev: Evidence) -> Evidence | None:
             return None
         return Evidence(episode=rev.episode_id, start=-1, end=-1, kind="reasoning", hash=rev.hash)
     if not _on_prior(rev, ev):
-        return None
+        return _relocate_older(rev, ev)
     return _relocate(rev, ev)
 
 
@@ -745,7 +833,14 @@ def reanchor(claims_by_subject: dict[str, list[Claim]], revisions: dict[str, Rev
                     new_evidence.append(ev)
                     continue
                 if not _on_prior(rev, ev):
-                    unplaced = True               # a reasoning entry, or a span on some older body: cannot be placed
+                    moved = _relocate_older(rev, ev)
+                    if moved is not None:         # minted on another version git holds, its words still here
+                        kept.add(ev.episode)
+                        plan.reanchored += 1
+                        if moved not in new_evidence:
+                            new_evidence.append(moved)
+                        continue
+                    unplaced = True               # a reasoning entry, or a span on a body git does not give: not placed
                     new_evidence.append(ev)
                     continue
                 moved = _relocate(rev, ev)

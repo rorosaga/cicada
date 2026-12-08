@@ -1335,6 +1335,14 @@
       "disposition": "uninstrumented_guarded"
     }
   ],
+  "services/span_repair.py": [
+    {
+      "function": "_apply_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/telegram_capture.py": [
     {
       "function": "_tag_episode_origin",

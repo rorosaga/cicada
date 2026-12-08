@@ -1112,7 +1112,14 @@ itself), or else withdrawn by a born-closed `retracts` record written by Sleep (
 another conversation also says (before the read, or in the same batch), one the revision says again even in words that
 do not locate, the person's own, an agent's write (`recorded_ts`), an event, or anything a capped transcript's slid-out
 turn said is never closed this way. A withdrawn claim restated later is a fresh assertion, as
-for any withdrawal.
+for any withdrawal. **A span minted on a version Sleep never marked read (2026-12-08)** is placed the same way, from
+the version git holds under its own hash (`episode_revision.place_older`, `minted_versions`): a session that grew while
+Sleep read it is committed unread, so the version its spans name was never "the one Sleep read", and those spans,
+skipped by the re-anchor, read `stale` for good (measured on the live bank: 3,302 of 26,815 spans stale, 836 of them
+minted on an unread version). Its words gone, such a span stays as it was and never closes a claim. Spans stale from
+before re-anchoring existed were moved once by `scripts/stale_spans_repair.py` (`span_repair`: a per-span plan of ids
+and offsets, `moved` / `no_match` / `no_version`, then only the `moved` rows written in one `cicada` commit under write
+admission, refused while Sleep runs); one that does not move is left `stale`, never guessed.
 
 **The prose follows (G104 slice 2, owner 2026-11-03; `revision_prose`, `capture-and-sleep.md`).** On a page where the
 revision closed a claim, or whose passage was written from the version Sleep read and says a word the revision took

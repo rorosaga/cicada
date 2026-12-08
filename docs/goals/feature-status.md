@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G104](memory-evolution.md#g104) | A span minted on a version Sleep never marked read (a session that grew while it was read) is re-anchored from the version git holds under its hash, never fuzzily; a one-time `scripts/stale_spans_repair.py` (per-span plan, then one `cicada` commit) moved the stale spans already on pages | merged | #1270 | 2026-12-08 |
 | [G257](memory-evolution.md#g257) | A conversation's day is the person's own in `cicada_sources`' header, recall's unread label and the removed or deleted line, as its turns are dated (ruling 34) | merged | #1267 | 2026-12-08 |
 | [G104](memory-evolution.md#g104) | Stage 1 makes no chunk that only repeats the tail of the one before; every other boundary unchanged | merged | #1267 | 2026-12-08 |
 | [G113](memory-evolution.md#g113) | Sleep's inbox pass settles in one commit: retires, archives and dismissals written as decided and committed together, each file's manifest line naming its question so an undo takes back only its own; a retire forgets only the inbox's cached headers; a rule decided a moment ago is not derived again. Real-memory copy, same model replies: 612 s → 279 s, 505 → 7 commits, same verdicts | merged | #1265 | 2026-12-08 |

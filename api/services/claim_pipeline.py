@@ -605,6 +605,8 @@ def run_claim_pipeline(
             def _move_held(held: list[Claim]) -> int:
                 # G104 (2026-12-06): the words a reading located for a claim first (`revision_support.apply`).
                 supported = revision_support_mod.apply(held, revision_support or {})
+                # 2026-12-08: a span minted on a version Sleep never marked read is placed from that version.
+                episode_revision.place_older(memory_path, held, revisions)
                 held_plan = episode_revision.reanchor({"": held}, revisions)
                 # G104 slice 3 (T3): a held claim only the removed text said is withdrawn BEFORE its release — it never
                 # reaches a page carrying a value the conversation no longer states, and the revision's own value
@@ -667,6 +669,10 @@ def run_claim_pipeline(
         [c for claims in existing_by_subject.values() for c in claims] + released, revision_support or {})
     if supported:
         logger.info(f"Claim pipeline: {supported} claim(s) of edited conversations given located words")
+    # 2026-12-08: spans minted on a version other than the one Sleep read (a session that grew while it was read is
+    # committed unread) are placed from the version git holds under their hash, by the same rule.
+    episode_revision.place_older(
+        memory_path, [c for claims in existing_by_subject.values() for c in claims] + released, revisions or {})
     revision_plan = episode_revision.reanchor(existing_by_subject, revisions or {})
     # A date the revision's changed lines moved, on a claim whose span they did not touch (page claims and the ones just
     # released from the hold, against the revision's own new claims; `episode_revision.redated`).
