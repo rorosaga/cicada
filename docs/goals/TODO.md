@@ -20,6 +20,12 @@
 
 ## Current state and evidence
 
+- **2026-12-08 — ruling 51h recorded: one opt-in hosted service is allowed, an encrypted off-site backup plus a relay
+  mailbox for the phone; its own price may show on its own screen (amends 51f and ruling 12; G92).** Owner: "yeah change
+  the rulings". Off by default, end-to-end encrypted, never Sleep. Nothing is built. Waiting on the owner before
+  anything is sold: written word from Anthropic, OpenAI and Tailscale, and advice on the EU Cyber Resilience Act
+  (51h6).
+
 - **2026-12-06 — A person written with a word in front of their name is read as the name, on two model reads (G148; `titled_names`; #1224).** Stage 1 writes a relative, a title or a role as "<Title> <Name>" ("Aunt Sara", "Tía Rosa", "Dr. Kim", "Coach Teo") instead of #846's "<Name> (what tells them apart)": in every one of the 130 such mentions of the stored benchmark extractions, and in 6 of the 8 titled cases on today's Stage 1 (the French one now writes "Hugo (oncle)"). A two-word name is never a mention of the bare name, so the relative was cut from every later "<Name>". The two dropped code-only rules (#871) are replaced by what that write-up said a fix needs: **the code only finds the shape** (a person written as exactly two words, the second a bare name, both found together in one of the person's own turns by `authorship`; never a name already on record, never one whose first word is a known name, which is a full name and ruling 74b's), **the model reads it** (the small model, then the main model on what it called a title, told to answer "name" whenever the word could be one; both must say "title" and copy words the code finds in that turn holding both words), and the rewrite is "<Name> (<Title>)", placed by the same-name step like any qualified mention. **A rewritten mention no reading places goes back as written** (a judge that fails or answers unreadably, a name over the cap, a cancelled run, a name the step skips): never sent to the bare name's person by default. No word list; a failed or unsure read leaves the name as Stage 1 wrote it. *Measured on the Claude plan:* the read alone (`titled_names_battery.py`, 16 titled and 16 real two-word names of the same shape, five languages, lower-case first names, names that are also words or titles: "earl", "will", "grace", "dean", "Major", "Jean Pierre", "María José", surname first): titled 79 of 80, **real names damaged 0 of 80** (with the small model for both reads, 3 of 80: "my mechanic earl Johnson", hence the main model's second read); Stage 2's same-name step on fresh Stage 1 answers (`both_named_stories.py --title-read`, 12 answers × 5 record states): ok 15 of 60 → 55 of 60, 0 blends (the 5 left are a four-word name, not this shape); the key real-path check (`same_name_e2e.py`, the aunt and the climbing partner called Sara): 2 of 4 real Sleeps right before, 6 of 6 after (in 2 of the 6 Stage 1 wrote the titled form and the read rewrote it; the others it wrote the qualified form itself). Fixed on the way: a qualified mention placed on the plain name's held line, once that line was promoted, made a page under the name as written (`Sara.md`), not an id; a new real-path story (`same_name_e2e_titled.json`, an aunt written both ways and a colleague typed "grace Kelly" beside a sister called Kelly) passes before and after, the read rewriting the aunt and leaving the colleague's full name. **Trigger to revisit:** a real two-word name found rewritten (a page titled by a surname with the first name as its qualifier), counted.
 - **2026-12-05 (evening) — A phone picture he tags becomes a Look: an amendment to the Looks ruling (G191, G196; `feat/phone-looks`).** Asked whether a picture saved from the phone with *The design* or a taste chip may become a look (it had been "never a phone picture": its pixels stay outside every bank), the owner: yes. **Rule:** only the picture he tagged; at Sleep, by code with no model, after the words the phone read on the device pass `picture_check` (the detector Sleep already uses, plus the shapes of a chat, an email and a number); a copy, shrunk to 1,280 px or less on its long side and re-encoded as a JPEG with no EXIF, is what the bank keeps, the original stays outside it; the look reads like any look (Sleep's image engine, ruling 68 (e) amended for Looks). A picture that shows a chat, an email, a number, or what may be a password stays out, once, and its own card says so in a plain sentence ("This looks like a chat, so it stays out of your Looks."; `look` on the post card and on `GET /capture/mine/{episode}`). The check errs toward staying out: a look he wanted can be dropped in by hand on the Looks page; a chat copied into the bank cannot be taken back from git. **Not changed:** an untagged picture, a PDF or a file is never a look, and `capture_files`' rail (the original's bytes outside every bank, no thumbnail in the bank) stands for every other use. Backend only; the phone already sends the picture, its words and its tag. Copy the owner sees: DESIGN_RULES unchanged (the sentence is the card's own line, no provider named). `storage.md` "Looks from saves", `capture-and-sleep.md`.
 - **2026-12-05 — Settings in six again: Intelligence folds into Sleep, and the API is set apart from the plan (amends ruling 36
@@ -1918,6 +1924,8 @@ A whole row moves to DONE only after its remaining implementation and required a
       on `sleep_run`; never text.
 
     Revisit (widen it beyond the Sleep page) only when the owner asks for a second surface.
+    **Amended 2026-12-08 (ruling 51h):** one second surface, for one figure: the opt-in hosted service's own price on
+    its own sign-up and settings screen. Plan usage and model prices do not move.
 
 13. **Consolidate reads everything — a person-started run drains the whole queue, in batches (owner,
     2026-09-29); a scheduled one reads one batch — amended 2026-09-30 by ruling 16: it reads everything too.** The owner: "i dont want to cap the max episodes per
@@ -3439,6 +3447,20 @@ A whole row moves to DONE only after its remaining implementation and required a
     (`tailnet/`, `tailnet_node`, `/devices/tailnet`, the QR's url); the Mac app's row, the phone's node and the copies
     follow in their own PRs. **Revisit** g3 if a device of another user, a tagged device or a shared-in device is ever
     found answered by the backend through the node; g1 if Tailscale's terms for the Personal plan stop covering this.
+    **h — One opt-in hosted service is allowed (owner, 2026-12-08, on the monetization research: *"yeah change the
+    rulings"*; G92, G132; amends f2's "no rented infrastructure, no cloud mailbox" and ruling 12's surfaces; nothing
+    is built).** **h1 — What it is:** one service, an encrypted off-site backup of the bank plus a relay mailbox for the
+    phone. **h2 — Its bounds:** off by default, turned on only by the person; end-to-end encrypted; it never runs Sleep,
+    which stays on the home on the person's own engine. **h3 — Its price** may show on the service's own sign-up and
+    settings screen; every other price and plan figure stays where ruling 12 put it. **h4 — The rest of f and g
+    stands:** sync keeps working with nothing rented, the person's own tailnet stays the first route, and a second
+    hosted thing needs a new ruling. *My reading, from the research he answered:* the service is never on the default
+    route, and running the relay yourself (`relay/`) stays free. **h5 — Build nothing yet.** **h6 — Before anything is
+    sold, the owner's own steps (none done):** written OK from Anthropic that a paid app may start the person's own
+    `claude` on a schedule; written word from OpenAI on the same for `codex` (its Sign in with ChatGPT programme);
+    written word from Tailscale on a paid app that embeds `tsnet`; advice on the EU Cyber Resilience Act (selling
+    likely makes the seller a "manufacturer" under it; the research suggests asking about self-employment
+    registration in the same hour). **Revisit** h2 if the service is ever found able to read what it holds.
 52. **Meetings are consolidated in memory (owner, 2026-11-03: "Meetings ofc should also be consolidated in memory";
     G95, G134; branch `feat/meeting-recorders`).** A meeting transcript a recorder writes — Hex's Markdown folder, any
     folder of transcripts — is an episode Sleep reads and consolidates like any conversation: one per meeting, its own

@@ -419,7 +419,8 @@ work, update both.
   panel closes only on the person's act; the star on a saved page never prompts for Automation (2026-10-19).
 - **Copy is provider-neutral** (2026-09-30): never name a provider or model as the one doing a job — describe the
   step; a name appears only where it shows the person's own current choice.
-- **Prices and plan usage show only on the Sleep page's Past sleeps run detail and engine menu** (ruling 12), each figure with its basis.
+- **Prices and plan usage show only on the Sleep page's Past sleeps run detail and engine menu** (ruling 12), each figure with its basis. **One
+  exception (ruling 51h, 2026-12-08):** the opt-in hosted service's own price, on that service's sign-up and settings screen.
 - **Sync:** one Store, hydrated from disk, SSE deltas, **never blank**; writes are optimistic with rollback. **Ship an
   ETag and its client mapping together.** A read that is not a Store domain says so and caches in memory.
 - **d3-force stays (G109)**; every custom force multiplies by alpha; the release path never bumps alpha.
@@ -459,7 +460,10 @@ work, update both.
   started only on their Connect, admitting only their own untagged devices, never funnelling, no log upload; WireGuard's
   UDP socket its one wildcard), the rest of 51f its
   fallback (`headless.md`, "Cicada's own tailnet node"); each device
-  tries an ordered route list (the relay only under Advanced) and else queues, an unsent outbox item never expiring (`headless.md`, "The route list and the home-network door"). **The door** is the one listener besides
+  tries an ordered route list (the relay only under Advanced) and else queues, an unsent outbox item never expiring (`headless.md`, "The route list and the home-network door"). **51h
+  (2026-12-08, amends 51f):** one opt-in hosted service is allowed, an encrypted off-site backup plus a relay mailbox
+  for the phone: off by default, end-to-end encrypted, never Sleep, never required to sync; nothing of it is built.
+  **The door** is the one listener besides
   loopback: sealed frames only, never the HTTP API or a token, open only while a memory is shared; **it binds loopback
   and each of this computer's own private and Tailscale addresses, one socket each — never a wildcard, a public or global address, nor a carrier's 100.64/10**
   (`network.md`); a first packet that proves no pairing key is dropped without a byte.

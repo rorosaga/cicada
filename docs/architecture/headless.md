@@ -865,7 +865,9 @@ HTTPS is off for the tailnet).
 ## The route list and the home-network door (G132 ruling 51f — built; on while a memory is shared)
 
 **Amended by ruling 51g (2026-12-04): the tailnet comes first, by Cicada's own node (above); everything below stays
-as the fallback.** A copy's list, in order (g2): **`node`** — the home's door through the tailnet, dialled by the copy's
+as the fallback.** **Amended by ruling 51h (2026-12-08):** one opt-in hosted service (an encrypted off-site backup
+plus a relay mailbox for the phone; off by default, end-to-end encrypted, never Sleep) is allowed; none is built, and
+the list below is what runs. A copy's list, in order (g2): **`node`** — the home's door through the tailnet, dialled by the copy's
 own node to the name the home's node has there (listed only while the copy's node runs and the home's door named its
 node); `lan`; `tailnet` (the Tailscale app's address, when it runs on both); `configured`; `relay`; then the queue. Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
 on server, so only phone and their mac, and i want that to work perfectly"*. A copy (and the phone, for now a capture
