@@ -14,6 +14,7 @@ data/
 !/api/data/predicates-seed.yaml
 !/api/data/extras-requirements.lock
 !/api/data/embeddinggemma-2.lock.json
+!/api/data/bip39/
 
 # Raw chat-export corpus used to consolidate the memory graph (claude/gemini/openai).
 # ~200MB of personal conversations; kept local for source-grounded re-consolidation
