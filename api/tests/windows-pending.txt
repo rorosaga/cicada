@@ -2,6 +2,7 @@
 # the crucial tier without these and must pass; it runs these apart and fails when a file here has no failing test
 # left (`api/tests/_windows_pending.py`), so a line leaves as soon as its file is green on Windows and none comes back
 # unnoticed. `test_oslock.py` holds every line to a real crucial file. The goal is an empty list (slice W6).
+# A line starting with `~` names a file that fails on Windows only on some runs: not held to pass, never asked back.
 #
 # Each line says why, and the slice that clears it.
 
@@ -16,6 +17,12 @@ test_backend_never_reads_folders.py            # a declared folder's path compar
 # W3, processes: engine commands the tests fake as shell scripts; tzset; a module import at startup
 test_cli_engines.py
 test_clock_pin.py                              # time.tzset, and a source file read as cp1252
+test_trace_routes.py                           # time.tzset in a fixture
+test_trace_store.py                            # time.tzset in a fixture
 test_sync_relay_isolation.py                   # api.main does not import on Windows yet
 test_fetch_embedding_model.py                  # runs scripts/fetch-embedding-model.sh
 test_reading_never_spawns_browser.py           # the allowed file is named with a forward slash
+
+# Passed on one Windows run and failed on the next; the cause is not known yet (W2 looks at them first)
+~test_engine_parity.py
+~test_question_steps_under_limit.py

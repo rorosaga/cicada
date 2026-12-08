@@ -5,6 +5,7 @@
 * `-m "crucial and not windows_pending"`: must pass.
 * `-m "crucial and windows_pending" --junitxml=<report>`, then this script on the report. It fails when a listed file
   ran and none of its tests failed: that file is green on Windows and its line must go. So the list only shrinks.
+  A line starting with `~` names a file that fails only on some runs; it is left out of that check.
 
     python api/tests/_windows_pending.py <junit.xml>     exit 1 naming the files to take off the list
     python api/tests/_windows_pending.py --failing <junit.xml>   print the files with a failure, one per line
@@ -18,13 +19,27 @@ from pathlib import Path
 LIST = Path(__file__).resolve().parent / "windows-pending.txt"
 
 
-def files(path: Path = LIST) -> frozenset[str]:
-    """The listed file names, without comments or blanks. Empty when the list is missing."""
+#: A line that starts with this names a file that fails on Windows only on some runs: it is not held to pass, and a
+#: run where it passes does not ask for its line back.
+SOMETIMES = "~"
+
+
+def _lines(path: Path) -> list[str]:
     try:
         raw = path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return frozenset()
-    return frozenset(line.split("#", 1)[0].strip() for line in raw if line.split("#", 1)[0].strip())
+        return []
+    return [line.split("#", 1)[0].strip() for line in raw if line.split("#", 1)[0].strip()]
+
+
+def files(path: Path = LIST) -> frozenset[str]:
+    """The listed file names, without comments or blanks. Empty when the list is missing."""
+    return frozenset(line.lstrip(SOMETIMES).strip() for line in _lines(path))
+
+
+def sometimes(path: Path = LIST) -> frozenset[str]:
+    """The listed files that fail only on some runs (a ``~`` line)."""
+    return frozenset(line.lstrip(SOMETIMES).strip() for line in _lines(path) if line.startswith(SOMETIMES))
 
 
 def outcomes(report: Path) -> dict[str, list[int]]:
@@ -44,8 +59,8 @@ def outcomes(report: Path) -> dict[str, list[int]]:
 
 
 def passing(report: Path, listed: frozenset[str] | None = None) -> list[str]:
-    """The listed files that ran with no failure: their lines must leave the list."""
-    listed = files() if listed is None else listed
+    """The listed files that ran with no failure: their lines must leave the list. Never a ``~`` file."""
+    listed = files() - sometimes() if listed is None else listed
     seen = outcomes(report)
     return sorted(f for f in listed if f in seen and seen[f][0] > 0 and seen[f][1] == 0)
 

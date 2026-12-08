@@ -184,3 +184,10 @@ def test_a_pending_file_with_no_failure_left_must_leave_the_list(tmp_path):
     listed = frozenset({"test_green.py", "test_red.py", "test_broken.py", "test_skipped.py", "test_not_run.py"})
     assert _windows_pending.passing(report, listed) == ["test_green.py"]
     assert _windows_pending.outcomes(report)["test_red.py"] == [2, 1]
+
+
+def test_a_file_that_fails_only_sometimes_is_pending_but_never_asked_back(tmp_path):
+    listing = tmp_path / "pending.txt"
+    listing.write_text("# why\ntest_red.py   # cause\n~test_flaky.py\n", encoding="utf-8")
+    assert _windows_pending.files(listing) == {"test_red.py", "test_flaky.py"}
+    assert _windows_pending.sometimes(listing) == {"test_flaky.py"}
