@@ -169,14 +169,18 @@ def main() -> int:
         changed = backfill_structural(memory_path)
         print(f"restructured {changed} pages (no LLM calls)")
 
-    import subprocess
+    from api.services import git_service
 
-    subprocess.run(["git", "add", "entities"], cwd=memory_path, check=False)
-    subprocess.run(
-        ["git", "commit", "-m",
-         f"Backfill entity pages to v2 layout (trigger: user/manual_edit)", "--", "entities"],
-        cwd=memory_path, check=False,
-    )
+    # The bank's git writer lock, which every process's writer meets (G266): never a raw `git commit` beside a
+    # running backend.
+    try:
+        with git_service.write_lock(memory_path):
+            git_service.run_git_write_sync(memory_path, "add", "entities")
+            git_service.run_git_write_sync(
+                memory_path, "commit", "-m",
+                "Backfill entity pages to v2 layout (trigger: user/manual_edit)", "--", "entities")
+    except git_service.GitError as exc:
+        print(f"not committed: {exc}")
     return 0
 
 

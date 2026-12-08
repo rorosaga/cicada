@@ -138,6 +138,10 @@ def _acquire(key: str) -> list[int]:
     """One shared hold, taken in the calling thread (it may wait for the instant Sleep holds ``LOCK_EX``, so never
     on the event loop — :func:`run_admitted` calls it off the loop). Returns the held descriptors."""
     bank = _bank(key)
+    if bank.holders == 0:   # a hold already in this process means Sleep cannot hold LOCK_EX: no wait, no cycle
+        from api.services import git_service
+
+        git_service.lock_order_violation(key, "write admission")
     with bank.cond:
         bank.holders += 1
     try:

@@ -534,9 +534,25 @@ def _user_avatar_url(handle: str | None) -> str | None:
 # worker thread for the whole add → status → commit sequence: a thread lock, so
 # loop tasks, the threadpool, `asyncio.run` bridges on other threads and sync
 # startup migrations all queue on the same object (R-B4); the whole sequence, so
-# a `status` check and its commit never straddle another writer. The backend is
-# one process (R-B1); across processes git's own index.lock is the guard, and
+# a `status` check and its commit never straddle another writer.
+#
+# Across processes (G266, 2026-12-08): a one-off script committed to the live
+# bank beside the running backend, and only git's index.lock stood between
+# them. The stdio MCP server, the CLI, repair and backfill scripts and bench
+# runs all open banks too. So the outermost hold also takes an `flock` on
+# `<gitdir>/cicada-writer.lock` (WRITER_LOCK): every process that commits
+# through `git_service` meets there, whatever its CICADA_HOME. The kernel drops
+# an flock when its holder dies, so a killed writer never blocks the bank. A
+# bank with no `.git` yet has nothing to commit; its file lock is taken by the
+# first hold after `git init` creates one. Git's own index.lock stays the last
+# guard against a writer outside `git_service` (a terminal's `git commit`), and
 # only its "File exists" refusal is retried (R-B2).
+#
+# **Lock order** (one list, `write_admission` and `page_lock` say the same):
+# write admission, then `page_lock`, then this lock (the thread lock, then the
+# file lock), then `episode_lock`. A thread holding this lock never asks for
+# admission or the page lock for the first time: `held_by_me` is what they
+# check (`lock_order_violation`).
 
 #: Subcommands that write the index, the working tree or a ref. `_run_git`
 #: routes these through the lock; `test_git_write_lock.py`'s lint refuses a
@@ -560,17 +576,188 @@ INDEX_LOCK_BACKOFF_S: tuple[float, ...] = (0.1, 0.25, 0.5, 1.0)
 #: The retry's clock — a seam, so the suite never sleeps.
 _sleep = time.sleep
 
-_WRITE_LOCKS: dict[str, threading.RLock] = {}
+#: The file every process's writer of a bank flocks, inside the bank's git directory: never tracked, never in the
+#: tree, and gone with the history it guards. Not a name git itself uses for a lockfile.
+WRITER_LOCK = "cicada-writer.lock"
+#: A writer that has waited this long for another process says so once, naming the holder's pid.
+WRITER_WAIT_LOG_S = 10.0
+
+
+def _git_dir(key: str) -> str | None:
+    """The bank's git directory: ``.git`` itself, or the one a worktree's ``.git`` file names; ``None`` for a bank
+    with no git yet (or one whose ``.git`` cannot be read)."""
+    dot = os.path.join(key, ".git")
+    if os.path.isdir(dot):
+        return dot
+    try:
+        with open(dot, encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    target = os.path.join(key, line[len("gitdir:"):].strip())
+    return target if os.path.isdir(target) else None
+
+
+def _flock(fd: int, deadline: float | None, key: str) -> bool:
+    """``LOCK_EX`` on ``fd`` by ``deadline`` (monotonic; ``None`` waits for ever). Polls rather than blocks so a long
+    wait can say who holds it, and a timed acquire keeps its timeout."""
+    import fcntl
+
+    delay, began, said = 0.002, time.monotonic(), False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            pass
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            return False
+        if not said and now - began >= WRITER_WAIT_LOG_S:
+            said = True
+            try:
+                holder = os.pread(fd, 32, 0).decode("ascii", "replace").strip() or "unknown"
+            except OSError:
+                holder = "unknown"
+            logger.warning(f"git writer lock: waiting {now - began:.0f}s for another process (pid {holder}) "
+                           f"to finish its commit to {os.path.basename(key)}")
+        wait = delay if deadline is None else min(delay, max(0.0, deadline - now))
+        time.sleep(wait)
+        delay = min(delay * 2, 0.05)
+
+
+_HELD_BY_THREAD = threading.local()
+
+
+class BankWriteLock:
+    """One bank's git writer lock: re-entrant within a thread, exclusive across threads (an ``RLock``) and across
+    processes (an ``flock`` on :data:`WRITER_LOCK`, taken by the outermost hold). Used like an ``RLock``: ``with``,
+    ``acquire(blocking, timeout)``, ``release()``."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self._rlock = threading.RLock()
+        self._depth = 0          # touched only by the thread holding _rlock
+        self._fd: int | None = None
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if not blocking:
+            deadline: float | None = time.monotonic()
+            got = self._rlock.acquire(False)
+        else:
+            timeout = -1 if timeout is None or timeout < 0 else timeout
+            deadline = None if timeout < 0 else time.monotonic() + timeout
+            got = self._rlock.acquire(True, timeout)
+        if not got:
+            return False
+        try:
+            if self._fd is None and not self._take_file(deadline):
+                self._rlock.release()
+                return False
+        except BaseException:
+            self._rlock.release()
+            raise
+        self._depth += 1
+        _held_keys().add(self.key)
+        return True
+
+    def _take_file(self, deadline: float | None) -> bool:
+        """The cross-process half, once per outermost hold — or on a later re-entrant hold once ``git init`` made the
+        git directory. True when held, or when there is no git directory to hold one in."""
+        gitdir = _git_dir(self.key)
+        if gitdir is None:
+            return True
+        fd = os.open(os.path.join(gitdir, WRITER_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if not _flock(fd, deadline, self.key):
+                os.close(fd)
+                return False
+            try:   # who holds it, for a waiter's log line only
+                os.ftruncate(fd, 0)
+                os.pwrite(fd, str(os.getpid()).encode(), 0)
+            except OSError:
+                pass
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
+        return True
+
+    def release(self) -> None:
+        if not self._rlock._is_owned():   # noqa: SLF001 — the RLock's own refusal, before any count moves
+            raise RuntimeError("cannot release un-acquired lock")
+        self._depth -= 1
+        if self._depth == 0:
+            _held_keys().discard(self.key)
+            fd, self._fd = self._fd, None
+            if fd is not None:
+                import fcntl
+
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)   # explicit: a forked child sharing the descriptor must not keep it
+                finally:
+                    os.close(fd)
+        self._rlock.release()
+
+    def _is_owned(self) -> bool:
+        return self._rlock._is_owned()   # noqa: SLF001
+
+    def __enter__(self) -> "BankWriteLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+def _held_keys() -> set[str]:
+    keys = getattr(_HELD_BY_THREAD, "keys", None)
+    if keys is None:
+        keys = _HELD_BY_THREAD.keys = set()
+    return keys
+
+
+_WRITE_LOCKS: dict[str, BankWriteLock] = {}
 _WRITE_LOCKS_GUARD = threading.Lock()
 
 
-def write_lock(memory_path) -> threading.RLock:
-    """The one lock every git writer of this bank holds (R-B1). Keyed by the
-    resolved path, so `bank`, `bank/` and a symlink to it are one bank.
-    Re-entrant: a caller already holding it may call `commit_paths_sync`."""
+def write_lock(memory_path) -> BankWriteLock:
+    """The one lock every git writer of this bank holds, in every process (R-B1, G266). Keyed by the resolved path, so
+    `bank`, `bank/` and a symlink to it are one bank. Re-entrant: a caller already holding it may call
+    `commit_paths_sync`."""
     key = os.path.realpath(os.fspath(memory_path))
     with _WRITE_LOCKS_GUARD:
-        return _WRITE_LOCKS.setdefault(key, threading.RLock())
+        lock = _WRITE_LOCKS.get(key)
+        if lock is None:
+            lock = _WRITE_LOCKS[key] = BankWriteLock(key)
+        return lock
+
+
+def held_by_me(memory_path) -> bool:
+    """Does THIS thread hold the bank's git writer lock?"""
+    return os.path.realpath(os.fspath(memory_path)) in _held_keys()
+
+
+#: Raise on a lock-order violation instead of logging it (the suite sets it; production logs once and carries on, as
+#: it did before the lock reached across processes).
+STRICT_LOCK_ORDER = False
+_ORDER_SAID: set[str] = set()
+
+
+def lock_order_violation(memory_path, wanted: str) -> None:
+    """Called by write admission and the page lock before a FIRST hold: this thread holding the bank's git writer
+    lock while it asks for one of them is the order reversed, a deadlock once another process holds that lock and
+    waits for this one."""
+    if not held_by_me(memory_path):
+        return
+    text = f"lock order: {wanted} asked for while holding the bank's git writer lock"
+    if STRICT_LOCK_ORDER:
+        raise RuntimeError(text)
+    if wanted not in _ORDER_SAID:
+        _ORDER_SAID.add(wanted)
+        logger.warning(text)
 
 
 def _index_lock_busy(stderr: str) -> bool:

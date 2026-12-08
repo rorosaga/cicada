@@ -325,7 +325,8 @@ work, update both.
   auto-applied.
 - **Git:** every Sleep commit is machine-parseable, with three trailer families (`Cicada-Author`, `Cicada-Engine` — omitted
   rather than guessed — `Cicada-Session`). Decay gets its own `cicada` commit (G85). **One git writer per bank**: every
-  mutating git command runs under one per-bank lock; git's lock is never deleted. A write that commits commits alone,
+  mutating git command runs under one per-bank lock, held across processes (an `flock` in the bank's git dir, G266);
+  git's lock is never deleted. A write that commits commits alone,
   under its true author.
 
 ### MCP and agents
