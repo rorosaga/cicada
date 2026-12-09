@@ -2611,6 +2611,22 @@ it rides the batch's commit). Losing it costs dates, never a claim: the page's o
 capped as live silence always is. Measured on a copy of the live bank: the decay batch wrote 3,037 pages, now 1,381 and
 the file (~130 KB, 4,200 entries).
 
+**A page's exact decay state may live in `_decay_held.json`; a claim's confidence too (G171, 2026-12-08).** A decay
+change that moves a page's `confidence` by less than the percent it shows, and changes nothing else but
+`decayed_through`, does not write the page: `conflict_resolver.apply_changes` (the one writer) records
+`{page id: [base confidence, base watermark, confidence, watermark]}` in this bank-root file, one line per page. The rule
+every reader gets: while the page holds both base values, it reads as the newer ones. `markdown_parser.parse` applies it
+to every entity page it returns (as it folds a claims ledger), so a reader needs no change; `parse(..., held=False)` is
+the file as it stands, for the writer alone. A writer that writes the page writes the folded values, which retires the
+entry; the next decay pass drops entries that no longer hold. "Same percent" is `decay_held.holdable`: equal under both
+roundings the app uses (half up, half to even), and no line a reader compares with between the two values (0.2, 0.39,
+0.4, 0.6 and the bank's own archive and question lines), so a reader that sees the file's value answers as the exact one
+would. A claim line is held the same way: its `_claim_watermarks.json` entry carries `[id, base confidence, confidence]`
+in its group, and applies only while the line holds the base date and the base confidence. A claim id on more than one line
+is never held (one entry per id cannot carry two lines' values). Both files are committed in
+the decay commit under `cicada`; a held page gets no manifest line, the file gets one. Losing either costs a little
+decay, never a page or a claim: the older, higher values are charged again from their older watermark.
+
 ### Live state + handshake (G53 / G75)
 
 **`<bank>/_state.md` is a *cursor* into the graph, never a copy of it** — YAML frontmatter plus a

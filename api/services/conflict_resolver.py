@@ -13,7 +13,7 @@ from tqdm import tqdm
 from api.config import Settings
 from api.models.schemas import DecayClass
 from api.services import (
-    alias_policy, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
+    alias_policy, decay_held, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
     lazy_articles, prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
@@ -899,6 +899,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
     untimed_ids: frozenset[str] | None = None   # the bank's memory-export ids, read on the first settle
     linkedin = None   # the kept LinkedIn connections, read on the first person born (`linkedin_people.Attacher`)
     follows = None    # the kept followed accounts, read on the first page of a type they attach to (`follows_people.Attacher`)
+    held = None       # the decay state held off pages this call leaves unwritten (`decay_held`), on the first decay change
     for change in changes:
         write_progress.update(1)
         entity_id = change["id"]
@@ -1273,7 +1274,8 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             markdown_parser.write(filepath, fm, final_body)
 
         elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
-            parsed = markdown_parser.parse(filepath)
+            parsed = markdown_parser.parse(filepath, held=False)
+            on_page = dict(parsed.frontmatter)
             parsed.frontmatter["confidence"] = change.get("new_confidence", 0.0)
             if "new_status" in change:
                 if change["new_status"] == "archived" and parsed.frontmatter.get("status") != "archived":
@@ -1289,9 +1291,31 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 parsed.frontmatter[decay_policy.FADED_BY_AGE_KEY] = change[decay_policy.FADED_BY_AGE_KEY]
             for key in change.get("clear") or ():
                 parsed.frontmatter.pop(key, None)
+            if held is None:
+                held = decay_held.Pending(memory_path)
+            if action == "decay" and _only_held(on_page, parsed.frontmatter):
+                # Nothing a reader is shown moved (G171, 2026-12-08): the page is not written; its exact state is held
+                # in `decay_held`, which every parse folds back in.
+                held.held(entity_id, on_page, parsed.frontmatter)
+                change["held"] = True
+                continue
             markdown_parser.write(filepath, parsed.frontmatter, parsed.body)
+            held.written(entity_id)
 
+    if held is not None:
+        held.save()
     write_progress.close()
+
+
+def _only_held(on_page: dict, frontmatter: dict) -> bool:
+    """A decay change a page need not be written for: only its confidence and watermark differ from the file, and the
+    confidence still shows the percent the file's does, on the same side of every line (``decay_held.holdable``)."""
+    rest = ("confidence", "decayed_through")
+    if decay_held.number(on_page.get("confidence")) is None:
+        return False
+    if {k: v for k, v in on_page.items() if k not in rest} != {k: v for k, v in frontmatter.items() if k not in rest}:
+        return False
+    return decay_held.holdable(on_page.get("confidence"), frontmatter.get("confidence"))
 
 
 # ---------- Helpers ----------

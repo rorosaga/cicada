@@ -52,7 +52,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import (claim_reads, claim_watermarks, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
+from api.services import (claim_reads, claim_watermarks, decay_held, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
                           revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
 from api.services.claim_reconciler import reconcile_stage3
 from api.services.claims import Claim, is_event, parse_claims, route_values_to_their_thing, write_claims
@@ -403,32 +403,63 @@ def _ask_shared_numbers(memory_path: Path, reconciled: dict[str, list[Claim]], i
         logger.warning(f"Shared-number question skipped: {type(e).__name__}")
 
 
-def _only_watermarks(now: list[dict], on_page: list[dict] | None) -> bool:
+_HELD_FIELDS = ("decayed_through", "confidence")
+
+
+def _only_held(a: dict, b: dict, lines: tuple[float, ...] | None = None, shared: frozenset = frozenset()) -> bool:
+    """``a`` differs from the line ``b`` (both ``Claim.to_dict`` rows) in nothing but ``decayed_through`` and a confidence
+    the line may keep (``claim_watermarks.holdable``). A claim id on more than one line (``shared``) is never held:
+    `claim_watermarks` keeps one entry per id, which cannot carry two lines' values."""
+    if a == b:
+        return True
+    if a.get("id") in shared:
+        return False
+    if a.get("confidence") != b.get("confidence") and not claim_watermarks.holdable(b.get("confidence"),
+                                                                                    a.get("confidence"), lines):
+        return False
+    return {k: v for k, v in a.items() if k not in _HELD_FIELDS} == {k: v for k, v in b.items() if k not in _HELD_FIELDS}
+
+
+def _only_watermarks(now: list[dict], on_page: list[dict] | None, lines: tuple[float, ...] | None = None,
+                     shared: frozenset = frozenset()) -> bool:
     """True when ``now`` differs from the page's claims (``on_page``, both as ``Claim.to_dict`` rows) in nothing but
-    ``decayed_through``: the same claims, in the same order, every other field equal."""
+    what ``claim_watermarks`` holds (:func:`_only_held`): the same claims, in the same order, every other field equal."""
     if on_page is None or len(now) != len(on_page):
         return False
-    for a, b in zip(now, on_page):
-        if a != b and {k: v for k, v in a.items() if k != "decayed_through"} != {
-                k: v for k, v in b.items() if k != "decayed_through"}:
-            return False
-    return True
+    return all(_only_held(a, b, lines, shared) for a, b in zip(now, on_page))
 
 
-def _hold_watermarks(claims: list[Claim], on_page: list[Claim], watermarks: "claim_watermarks.Pending") -> list[Claim]:
+def _shared_ids(*by_subject: dict) -> frozenset:
+    """Claim ids on more than one line, in any of the ``{subject: [Claim]}`` maps."""
+    shared: set = set()
+    for claims_by in by_subject:
+        seen: set = set()
+        for claims in (claims_by or {}).values():
+            for c in claims or ():
+                (shared if c.id in seen else seen).add(c.id)
+    return frozenset(shared)
+
+
+def _hold_watermarks(claims: list[Claim], on_page: list[Claim], watermarks: "claim_watermarks.Pending",
+                     crossing: tuple[float, ...] | None = None, shared: frozenset = frozenset()) -> list[Claim]:
     """The claims to write onto a page that is written anyway: a claim that differs from its line on the page
-    (``on_page``, as parsed now) in nothing but ``decayed_through`` is written as the page holds it, a copy with the
-    page's date, and the newer date goes to ``claim_watermarks`` (G171, 2026-12-07). A real change to one fact on the
-    owner's page rewrote all ~8,900 of its ledger lines the night's decay had moved only the date of."""
+    (``on_page``, as parsed now) in nothing but ``decayed_through`` (and a confidence the line may keep,
+    ``claim_watermarks.holdable``) is written as the page holds it, a copy with the page's date and confidence,
+    and the newer ones go to ``claim_watermarks`` (G171, 2026-12-07/08). A real change to one fact on the owner's page
+    rewrote all ~8,900 of its ledger lines the night's decay had moved only the date of."""
     lines = {c.id: c for c in on_page}
     out: list[Claim] = []
     for c in claims:
         line = lines.get(c.id)
-        if line is not None and c.decayed_through != line.decayed_through:
+        if line is not None and c.id not in shared and (c.decayed_through != line.decayed_through
+                                                        or c.confidence != line.confidence):
             held = copy.copy(c)
             held.decayed_through = line.decayed_through
-            if held.to_dict() == line.to_dict():
-                watermarks.moved([c], {c.id: line.decayed_through})
+            if claim_watermarks.holdable(line.confidence, c.confidence, crossing):
+                held.confidence = line.confidence
+            row = line.to_dict()
+            if held.to_dict() == row:
+                watermarks.moved([c], {c.id: row})
                 out.append(held)
                 continue
         out.append(c)
@@ -747,6 +778,10 @@ def run_claim_pipeline(
     page_less_offers: dict[str, list[Claim]] = {}
     edges_by_entity: dict | None = None
     watermarks = claim_watermarks.Pending(memory_path)
+    held_lines = decay_held.lines(settings)   # the lines a held confidence never crosses (`decay_held.LINES`)
+    # A claim id on two lines (a page and its twin both carry it; measured: 21 of the owner's ~27,000) is written, never
+    # held: one `claim_watermarks` entry per id cannot carry two lines' values (2026-12-08).
+    shared = _shared_ids(existing_by_subject, reconciled)
     related_reads: dict = {}   # each linked page read once per version of it, this pass (`refresh_related`'s memo)
 
     def _fresh_related(subject: str, frontmatter: dict, body: str, claims: list[Claim]) -> str:
@@ -789,10 +824,11 @@ def run_claim_pipeline(
             continue
         if not credit.get(subject) and version is not None:
             on_page = claim_reads.as_read(version)
-            if _only_watermarks(rows if rows is not None else [c.to_dict() for c in claims], on_page):
+            if _only_watermarks(rows if rows is not None else [c.to_dict() for c in claims], on_page, held_lines,
+                                shared):
                 # Only decay watermarks moved (a fact already at 0 charged another day): nothing a reader sees changed,
                 # so the page is not written or re-related; the dates go to `claim_watermarks`. Counted as before.
-                watermarks.moved(claims, {row.get("id"): row.get("decayed_through") for row in on_page})
+                watermarks.moved(claims, {row.get("id"): row for row in on_page})
                 subjects_written += 1
                 written_subjects.append(subject)
                 claims_written += len(claims)
@@ -802,7 +838,7 @@ def run_claim_pipeline(
             # strict guard: if the existing block is unparseable, raise (caught
             # below) instead of overwriting claims we could not read.
             before = parse_claims(parsed.body, strict=True)
-            new_body = write_claims(parsed.body, _hold_watermarks(claims, before, watermarks))
+            new_body = write_claims(parsed.body, _hold_watermarks(claims, before, watermarks, held_lines, shared))
             if new_body != parsed.body:
                 new_body = _retire_replaced(parsed.frontmatter, new_body, before, claims)
                 # Related names each link by the claims as now written, not as Stage 5 read them before this pass.

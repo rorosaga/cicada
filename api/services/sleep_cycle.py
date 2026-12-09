@@ -5465,20 +5465,30 @@ async def _finalize(
             (stageable if (memory_path / path).exists() else unfolded).append(change)
 
         committed = False
-        if stageable:
+        # A page the pass held its decay off (`decay_held`) has no change to commit: the held file carries it.
+        held_pages = [c for c in stageable if c.get("held")]
+        stageable = [c for c in stageable if not c.get("held")]
+        if stageable or held_pages:
             decay_paths = [f"entities/{c.get('id', 'unknown')}.md" for c in stageable]
             decay_lines = [
                 f"{p}: {c.get('action', 'updated')} (source: n/a, trigger: sleep/decay)"
                 for c, p in zip(stageable, decay_paths)
             ]
+            from api.services import claim_watermarks, decay_held
+
+            if held_pages:
+                decay_lines.append(f"{decay_held.FILENAME}: held (source: n/a, trigger: sleep/decay)")
+                logger.info(f"Decay: {len(held_pages)} page(s) not written, their shown percent unchanged (decay_held)")
             decay_message = git_service.build_commit_message(
                 f"Sleep cycle {date_str} (decay)", decay_lines, authors=["cicada"]
             )
             # The claim watermarks the pass moved without writing their pages are decay arithmetic too (`claim_watermarks`).
-            from api.services import claim_watermarks
-
             if (memory_path / claim_watermarks.FILENAME).exists():
                 decay_paths = [*decay_paths, claim_watermarks.FILENAME]
+            # So is the decay state held off pages (`decay_held`), present or just removed.
+            if ((memory_path / decay_held.FILENAME).exists()
+                    or await git_service.is_tracked(memory_path, decay_held.FILENAME)):
+                decay_paths = [*decay_paths, decay_held.FILENAME]
             try:
                 async with _lock:
                     await git_service.commit_paths(memory_path, decay_message, decay_paths)

@@ -3560,6 +3560,40 @@ revival arithmetic by up to a point, so it is left for its own measured change. 
 (~8 of its ~10 minutes) is the inbox policy pass (`inbox_tend.policy`): its model calls, a commit per settled item and a
 bank rescan per item, not page writes.
 
+**The decay night writes only the pages whose shown percent moved (2026-12-08, G171).** A decay pass lowers every quiet
+page's `confidence` and its facts' a little each night. On the owner's 5 Dec night 761 of the 1,680 pages it wrote
+changed nothing a person is shown: their confidence moved by less than the percent the app rounds it to, and nothing else
+on them changed. Deferring the charge until the percent moves would have changed the arithmetic (revival, read on time,
+the per-pass cap). The exact value now lives beside the page instead:
+- **A page** (`decay_held`, see storage.md): a decay change (never a `decay_nudge` or `archive`) whose page would differ
+  from the file only in `confidence` and `decayed_through`, with the same percent shown and no line crossed
+  (`decay_held.holdable`), is not written, re-related or committed. Its exact state goes to `<bank>/_decay_held.json`.
+  `markdown_parser.parse` folds it back into every parse of the page, so every reader (the next decay pass, a revival,
+  a merge, the person's keep, the page the app is served) gets what the old code would have written.
+- **A fact** (`claim_watermarks`): a claim line that would change only its date and such a confidence keeps its line;
+  `_claim_watermarks.json` carries both confidences, read by the same readers as the dates.
+- **Unchanged:** the arithmetic. Every charge is computed from the exact value, as before; only where it is stored
+  moved. Equivalence: `test_decay_held.py::test_the_same_pages_as_writing_every_page` (seven nights, a revival, a gap
+  past the cap), and a replay on a copy of the live bank (below).
+- **Not held:** a claim id on two lines (a page and its twin both carry it: 21 on the owner's bank). One
+  `_claim_watermarks.json` entry per id cannot carry two lines' values, so those lines are written as before.
+- **Measured (2026-12-08, `cp -c` copy of the owner's bank, five nights 9-13 Dec replayed with the same model answers,
+  old code and new):** every page's and claim's decay state as a reader gets it (10,904 pages, ~27,200 claims) and
+  every decay pick the same, night by night. Nights 10-13 (one day of silence each): decay pages written 1,487-1,520
+  → 661-730 a night (52% fewer; ~800 held); entity files written ~2,100 → ~1,130-1,230; the decay commit's new blobs
+  17-20 MB → 8-11 MB; Stage 5 to 5.7 30-122 s → 21-102 s; Stage 5.56 12-15 s → 9-11 s; the decay commit and its
+  finalize 95-125 s → 26-39 s. The one behaviour that moves is not arithmetic: the inbox judge's "read already,
+  nothing it reads changed" mark (`inbox_tend._judge_mark`, G113) hashes the page files, and an invisible decay
+  write used to change them, so a capped drain spent judge calls re-reading questions with byte-identical prompts.
+  Held pages keep their bytes, the cap reaches other questions, and 1-2 inbox items a night settle differently.
+  With the mark also hashing the held state (a harness patch, to prove the point), nights 9-12 match item for item,
+  inbox included. 13 Dec still differs by one claim's end and two inbox items, from a reader that was already
+  partial: `conflict_resolver._linked_page` reads a neighbour's claims fence without its ledger
+  (`claims_ledger`), and a ledger line rewritten with new bytes moves back into the fence, which then spills
+  its oldest lines again. Old's nightly writes churned that split; held pages leave it alone. So one Related label
+  on one page changed, that page's In short was rewritten and the cap of 10 moved two pages a night later, and the
+  judge prompts that read those pages were answered live (sampled), not replayed.
+
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
 contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new
