@@ -3126,6 +3126,13 @@ capture").
 *Why FTS5 beside sqlite-vec (moved from CLAUDE.md's decisions table, 2026-12-03).* Type-as-you-go needs words, not
 meanings: a derived lexical index answers a prefix without an embedding call, and finds aliases, claims and
 conversation text by what they say.
+**Merged after Sleep once it grew (G273, 2026-12-09).** FTS5 adds a segment on every write and merges only now and
+then, so an index kept up to date document by document carries many partly dead segments: a copy of the owner's
+304 MB index was 213 MB after `'optimize'` and a `VACUUM`, with the same rows. After Sleep's `refresh`, once the file
+is 25% past its size after the last optimize (`meta.optimized_size`; never optimized counts) and at least 32 MB, every
+FTS table is merged into one segment and the file vacuumed (`optimize_if_grown`, about 8 s there; readers never wait,
+a writer waits on `busy_timeout`; a busy file or a running build is left for the next refresh). The prefix indexes
+stay: without them the file was 145 MB but type-as-you-go is a range scan.
 `api/services/search_index.py`. One `search_index.db` per bank, **beside `vector_index.db` and never
 inside it**: entity names + aliases + prose, every claim (superseded ones kept as history), episode
 titles + 600-character passages that tile the evidence text exactly, media/paper metadata, inbox

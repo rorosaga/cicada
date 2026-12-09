@@ -1020,13 +1020,67 @@ def refresh(memory_path: Path) -> str:
     """
     memory_path = Path(memory_path)
     try:
-        return ensure_fresh(memory_path, wait=True, max_age_s=0, _raise=True)
+        state = ensure_fresh(memory_path, wait=True, max_age_s=0, _raise=True)
     except sqlite3.OperationalError:
         raise
     except sqlite3.DatabaseError as exc:
         logger.warning(f"search_index: refresh hit a damaged file ({exc}); rebuilding")
         rebuild(memory_path)
         return "ready"
+    if state == "ready":
+        optimize_if_grown(memory_path)
+    return state
+
+
+#: G273: FTS5 adds a segment on every write and merges them only now and then, so an index kept up to date document by
+#: document carries many partly dead segments (measured 2026-12-09 on a copy of the owner's bank: 304 MB, 213 MB after
+#: ``'optimize'`` and a VACUUM, the same rows and answers). After Sleep's refresh, once the file has grown a quarter past
+#: its size after the last optimize (or was never optimized), every table is merged into one segment and the file
+#: vacuumed. About 8 s on that file; readers are never blocked (WAL), a writer waits on ``busy_timeout``.
+OPTIMIZE_GROWTH = 1.25
+OPTIMIZE_MIN_BYTES = 32 * 1024 * 1024
+
+
+def optimize_if_grown(memory_path: Path, *, force: bool = False) -> bool:
+    """Merge the index's segments and VACUUM when it grew past :data:`OPTIMIZE_GROWTH`; returns whether it did. Never
+    raises: a busy or damaged file is left for the next refresh."""
+    memory_path = Path(memory_path)
+    db = db_path(memory_path)
+    try:
+        size = db.stat().st_size
+    except OSError:
+        return False
+    if size < OPTIMIZE_MIN_BYTES and not force:
+        return False
+    state = _state(memory_path)
+    if not state.lock.acquire(blocking=False):   # a build is running: next time
+        return False
+    try:
+        conn = _open(db)
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'optimized_size'").fetchone()
+            if not force and row is not None and size < int(row[0]) * OPTIMIZE_GROWTH:
+                return False
+
+            def merge(c):
+                for table in _FTS_COLUMNS:
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone():
+                        c.execute(f"INSERT INTO {table}({table}) VALUES ('optimize')")
+
+            _write(db, merge)
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            after = db.stat().st_size
+            conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('optimized_size', ?)", (str(after),))
+            logger.info(f"search_index: optimized ({size // 1048576} MB -> {after // 1048576} MB)")
+            return True
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.debug(f"search_index: optimize deferred ({type(exc).__name__})")
+        return False
+    finally:
+        state.lock.release()
 
 
 def _background(memory_path: Path) -> None:
