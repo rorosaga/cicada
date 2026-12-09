@@ -240,6 +240,12 @@ async def lifespan(app: FastAPI):
     from api.services import gc_tuning
 
     gc_tuning.spread_full_collections()
+    # G273: this backend's own log file (launchd's or the app's) keeps its last 2 MB once past 20 MB.
+    from api.services import log_trim
+
+    trimmed = log_trim.trim_own_logs()
+    if trimmed:
+        logger.info(f"Log trimmed at start: {', '.join(trimmed)} (last 2 MB kept beside it as .1)")
     settings = get_settings()
     settings_file.log_summary()
     if auth_enabled():
