@@ -192,6 +192,7 @@ test_hook_recall_privacy.py::test_the_prompt_never_reaches_a_log_the_ledger_or_t
 test_session_trailer.py::test_sessions_emit_one_trailer_line_each_after_the_authors
 test_git_write_lock.py::test_no_module_spawns_a_git_write_outside_git_service
 test_git_write_lock.py::test_an_external_index_lock_is_waited_out_and_never_deleted
+test_bring_in_plan.py::test_plan_writes_nothing_to_either_bank
 
 ## The network: net_guard on every server-side fetch; the ToS rail (4 s / 512 KB / no auth / a block never retried)
 test_net_guard.py::test_private_and_odd_urls_are_refused

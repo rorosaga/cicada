@@ -1882,6 +1882,26 @@ def cmd_home_status(boot, args) -> Result:
     return Result(text="\n".join(lines), data=body, warnings=_warn(boot))
 
 
+def cmd_home_bring_in(boot, args) -> Result:
+    """G132 slice "bring-in": the plan only (`bring_in.plan`), read-only on both banks."""
+    from api.services import bring_in
+
+    if not args.plan:
+        raise UsageError("Only --plan is ready: it shows what bringing that memory in would do, and writes nothing.")
+    try:
+        plan = bring_in.plan(Path(boot.pin.path), Path(args.source).expanduser(), bank_id=args.bank_id,
+                             expected_sha=args.sha)
+    except bring_in.BringInRefused as exc:
+        code = exc.code if exc.code in ("not_found", "demo_bank") else "refused"
+        raise Refusal(code, str(exc), _warn(boot)) from None
+    text = bring_in.summary_text(plan) + f"\nThe plan, item by item: {plan['folder']}/{bring_in.PLAN_FILE}"
+    data = {k: v for k, v in plan.items() if k not in ("episodes", "pages", "claims")}
+    data.update({"episodes": {k: v for k, v in plan["episodes"].items() if k != "rows"},
+                 "pages": {k: v for k, v in plan["pages"].items() if k != "rows"},
+                 "claims": {k: v for k, v in plan["claims"].items() if k not in ("ledger", "reminted")}})
+    return Result(text=text, data=data, warnings=_warn(boot))
+
+
 def cmd_home_move(boot, args) -> Result:
     require_person("Moving your memory to another device")
     body = call(boot, "GET", "/sync/home")
@@ -2094,6 +2114,7 @@ COMMANDS = {
     "device add": cmd_device_add, "device list": cmd_device_list, "device revoke": cmd_device_revoke,
     "device pair": cmd_device_pair,
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
+    "home bring-in": cmd_home_bring_in,
     "setup": cmd_setup,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,
 }
