@@ -970,7 +970,7 @@ No push wakes the phone (that needs a server holding Cicada's push key): it lear
 
 Native Windows, not WSL. The backend, the CLI, the MCP server and the hooks are being made to run there in slices;
 the Mac app does not run there and a web UI served by the backend replaces it (decided 2026-12-08; chat, search and
-pages built 2026-12-09, below; a Tauri shell around it is next). Windows is tested on a GitHub `windows-latest` runner
+pages built 2026-12-09, and a Tauri shell around it, both below). Windows is tested on a GitHub `windows-latest` runner
 only.
 
 **Built: the web UI (`/ui`, `api/web/`, `routers/web_ui`).** Chat, search and pages in a browser, for any machine
@@ -1000,8 +1000,31 @@ and `/entities/{id}/context` for the names of the pages it links.
   saving light and dark shots. CI's `web-ui-windows` job runs all three on `windows-latest` in Edge and keeps the shots
   as an artifact.
 - **Not yet:** the graph (it will reuse the Mac app's `graph.js`, the d3-force rail, served from the same folder), the
-  inbox, Sources and Settings, and the Tauri shell (tray, start at logon, Credential Manager, the readers only an app
-  may run).
+  inbox, Sources and Settings.
+**Built: the desktop shell, Cicada for Windows (`desktop/`, Tauri 2).** The web UI above in a window of its own, with
+a tray and starting at sign-in: the Windows app (the 2026-12-08 plan; not WinUI, not GPUI for now). About 170 lines of
+Rust and a waiting page; every screen is the web UI's, so the shell adds no fourth design.
+
+- **No pairing: the shell is the app.** It reads Cicada's own token (`<CICADA_HOME>/api_token`, `CICADA_HOME` else
+  `%USERPROFILE%\.cicada`) at launch and hands it to the page through an initialization script that writes it to
+  `sessionStorage` only when the page's origin is the backend's (`http://127.0.0.1:<CICADA_PORT or 8000>`). Nothing
+  of it is written anywhere else; `api.js` reads `sessionStorage` before `localStorage`, and inside the shell the rail
+  has no "Disconnect this browser".
+- **The window shows two things only:** the bundled waiting page (`desktop/launcher/`: it waits for `/healthz`, then
+  moves to `/ui/`; past a few tries it says Cicada starts at sign-in) and the backend's own pages. Any other address,
+  a navigation or a new window, opens in the person's own browser (the opener plugin) and never in the window. No IPC
+  is exposed to any page: the shell declares no capabilities.
+- **Tray:** Open Cicada, Start at sign-in (the autostart plugin; it starts the window hidden in the tray, off until the
+  person ticks it), Quit Cicada. Closing the window keeps Cicada in the tray; a second launch shows the open window
+  (single instance). The backend itself still starts from `install.ps1`'s sign-in task; the shell starts nothing.
+- **Built only on CI** (`.github/workflows/desktop.yml`, on a change to `desktop/` or `api/web/`): the shell's Rust
+  tests, then `tauri build --bundles nsis --locked` on `windows-latest`. An unsigned `cicada-desktop.exe` and an
+  unsigned per-user installer are kept as artifacts for 14 days; nothing is signed and no release is published.
+  Icons are made on the runner from the Mac app's own art (`tauri icon`). The job then starts the built window against
+  a scratch backend on a synthetic bank (`smoke.py --hold`), captures the screen, and fails if the window exits or
+  never loads `/ui/`.
+- **Not yet in the shell:** Credential Manager for its own needs (it holds no secret today), the readers only an app
+  may run (they post bytes to the backend, as the Mac app's do), signing, and an update channel.
 
 **Built: one file lock for every system (`api/services/oslock.py`).** Every cross-process lock in Cicada is an
 `flock`, and Windows has no `fcntl` module, so nothing that imported it could load. `oslock` is the only module that
