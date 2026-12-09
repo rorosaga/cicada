@@ -32,8 +32,8 @@ def checkout(monkeypatch):
 
 def test_a_checkout_keeps_install_sh_commands(checkout):
     assert not runtime_layout.is_release()
-    assert runtime_layout.mcp_argv(PY, REPO) == [PY, f"{REPO}/mcp/server.py"]
-    assert runtime_layout.registry_argv(PY, REPO) == [PY, f"{REPO}/api/hooks/registry.py"]
+    assert runtime_layout.mcp_argv(PY, REPO) == [PY, str(REPO / "mcp/server.py")]
+    assert runtime_layout.registry_argv(PY, REPO) == [PY, str(REPO / "api/hooks/registry.py")]
     assert agent_wiring.hook_command(PY, REPO, "claude-code") == \
         f'"{PY}" "{REPO}/api/hooks/capture.py" --harness claude-code'
     assert agent_wiring.recall_hook_command(PY, REPO, "codex") == \
@@ -41,28 +41,28 @@ def test_a_checkout_keeps_install_sh_commands(checkout):
 
 
 def test_a_release_runs_every_command_through_the_launchers(release):
-    hook = f"{release}/cicada-hook"
+    hook = str(release / "cicada-hook")
     assert runtime_layout.is_release()
-    assert runtime_layout.mcp_argv(PY, REPO) == [f"{release}/cicada-mcp"]
+    assert runtime_layout.mcp_argv(PY, REPO) == [str(release / "cicada-mcp")]
     assert runtime_layout.registry_argv(PY, REPO) == [hook, "registry"]
     assert agent_wiring.hook_command(PY, REPO, "claude-code") == f'"{hook}" capture --harness claude-code'
     assert agent_wiring.recall_hook_command(PY, REPO, "codex") == f'"{hook}" recall --harness codex'
-    assert agent_wiring.venv_python(REPO) == f"{release}/cicada-python"
+    assert agent_wiring.venv_python(REPO) == str(release / "cicada-python")
 
 
 def test_release_steps_have_the_shapes_the_app_allows(release, tmp_path):
     h = agent_wiring.HARNESSES[0]
     mcp = agent_wiring.mcp_step(h, "/usr/local/bin/claude", memory_root=tmp_path / "m", repo=REPO, python=PY)
-    assert mcp["argv"][-2:] == ["--", f"{release}/cicada-mcp"]
+    assert mcp["argv"][-2:] == ["--", str(release / "cicada-mcp")]
     hook = agent_wiring.hook_step(h, home=tmp_path, repo=REPO, python=PY)
-    assert hook["argv"][:3] == [f"{release}/cicada-hook", "registry", "install"]
-    assert len(hook["argv"]) == 9 and hook["argv"][8] == f'"{release}/cicada-hook" capture --harness claude-code'
+    assert hook["argv"][:3] == [str(release / "cicada-hook"), "registry", "install"]
+    assert len(hook["argv"]) == 9 and hook["argv"][8] == f'"{release / "cicada-hook"}" capture --harness claude-code'
     recall = agent_wiring.autorecall_argv(h, home=tmp_path, repo=REPO, python=PY)
     assert [s["argv"][6] for s in recall["on"]] == ["SessionStart", "UserPromptSubmit"]
-    assert recall["off"][0]["argv"] == [f"{release}/cicada-hook", "registry", "uninstall", "--settings",
+    assert recall["off"][0]["argv"] == [str(release / "cicada-hook"), "registry", "uninstall", "--settings",
                                         str(tmp_path / h.settings), "--hook", "recall"]
     spec = agent_wiring.server_spec(memory_root=tmp_path / "m", repo=REPO, python=PY)
-    assert spec["command"] == f"{release}/cicada-mcp" and spec["args"] == []
+    assert spec["command"] == str(release / "cicada-mcp") and spec["args"] == []
 
 
 def test_a_release_hook_replaces_a_checkout_hook_and_back(tmp_path):

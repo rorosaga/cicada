@@ -17,6 +17,14 @@ from api.services import svg_raster as r
 #: Windows draws no SVG (G187): the renderer's lock-down is POSIX resource limits, and `rasterise` answers None there.
 draws = pytest.mark.skipif(sys.platform == "win32", reason="no SVG is drawn on Windows: the renderer's lock-down is POSIX-only")
 
+
+def _short_id(data: bytes) -> str:
+    """A test id for a whole SVG: pytest puts the id in an environment variable, which Windows caps at 32,767 characters."""
+    import hashlib
+
+    return hashlib.sha1(data).hexdigest()[:10]
+
+
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 
 
@@ -187,7 +195,7 @@ def _nested(tag: str, attr: str, levels: int, fan: int) -> bytes:
         '</clipPath><clipPath id="c2">' + DOT + '</clipPath><rect width="24" height="24" clip-path="url(#c1)"/>'),
     # A <style> that sets a mask or clip path, beside any mask or clip path: its selectors reach inside.
     svg('<style>rect{mask:url(#m)}</style><mask id="m"><rect width="9" height="9" fill="#fff"/></mask>' + DOT),
-])
+], ids=_short_id)
 def test_a_mask_or_clip_path_that_applies_another_is_refused(data):
     started = time.monotonic()
     assert r.sanitize(data) is None

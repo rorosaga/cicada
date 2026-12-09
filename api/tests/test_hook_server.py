@@ -185,7 +185,8 @@ def test_inside_an_answer_only_the_vector_fetched_at_its_start_is_used(bank, mon
         hook_server.ANSWER_BY.reset(a)
         hook_server._PREFETCH.reset(b)
     assert len(posted) == 1 and posted[0][2] == held["texts"] and posted[0][3] is True
-    assert posted[0][4] <= 0.3 - hook_server.EMBED_RESERVE_S
+    # a hair over on Windows, whose clock can read the same instant twice (0.18000000000001 against 0.18)
+    assert posted[0][4] <= 0.3 - hook_server.EMBED_RESERVE_S + 1e-9
     assert hook_server.prefetch(bank.parent, "ok go", by, pool) is None   # no word to find: no vector asked
 
 
@@ -226,8 +227,13 @@ def test_keep_warm_reads_without_a_vector_or_a_walk(bank, monkeypatch):  # noqa:
 # ── the hook: the recall process first, the backend's route when it is not there ─────────────────────────────────
 
 
-class _UnixHTTP(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    daemon_threads = True
+#: The recall process listens on a unix socket, which Python lacks on Windows: there it stays off and the hook asks the
+#: backend's own route (G187).
+unix_only = pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="no unix socket in Python on Windows: no recall process")
+
+if hasattr(socketserver, "UnixStreamServer"):
+    class _UnixHTTP(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
 
 
 def _serve(path: Path, answer: dict, seen: list):
@@ -269,6 +275,7 @@ def _hook(home: Path, monkeypatch, tcp: list):
     return out.getvalue()
 
 
+@unix_only
 def test_the_hook_asks_the_recall_process_first(monkeypatch):
     home = _short_dir()
     sock = home.joinpath(*recall.SOCKET_PATH)
@@ -284,6 +291,7 @@ def test_the_hook_asks_the_recall_process_first(monkeypatch):
     assert seen == [("/capture/hook-context", "Bearer tok-own", "user_prompt_submit")] and tcp == []
 
 
+@unix_only
 def test_no_socket_or_a_dead_one_falls_back_to_the_backend(monkeypatch):
     home = _short_dir()
     tcp: list = []
@@ -315,12 +323,14 @@ def test_a_hook_on_another_machine_never_looks_for_the_socket(monkeypatch, tmp_p
 # ── its life ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+@unix_only
 def test_a_path_too_long_for_a_socket_runs_no_recall_process(tmp_path):
     assert hook_worker.usable(Path("/tmp/ch/sockets/hook-recall.sock"))
     assert not hook_worker.usable(Path("/" + "d" * 120) / "hook-recall.sock")
     assert not hook_worker.enabled({"CICADA_HOOK_SERVER": "off"}) and hook_worker.enabled({})
 
 
+@unix_only
 @pytest.mark.slow
 def test_the_real_process_answers_on_its_socket_and_leaves_with_its_parent(bank):  # noqa: F811
     """The process the backend starts, for real: its socket answers a note, and it exits by itself when the process that

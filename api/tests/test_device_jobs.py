@@ -20,6 +20,7 @@ from api.services import auth, device_jobs, github_access, github_clones, mcp_to
 from api.services.connectors import github, tier2
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import sandbox, test_kind
+from api.tests._modes import has_mode
 
 #: A real run needs this computer's own sandbox: sandbox-exec on a Mac, bwrap on Linux (skipped where there is none).
 REAL_SANDBOX = sandbox.system() in ("Darwin", "Linux") and sandbox.available()[0]
@@ -66,7 +67,7 @@ def test_off_by_default_and_refused_in_words(home):
     device_jobs.set_allowed("test", True)
     device_jobs.admit("test")
     settings = device_jobs.home() / "sync" / device_jobs.SETTINGS_FILE
-    assert oct(settings.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(settings, 0o600)
 
 
 def test_the_switch_is_this_computers_own_token_only():
@@ -93,12 +94,13 @@ def test_the_trace_has_no_content_and_is_private(home):
     assert "SECRET OUTPUT" not in raw
     ops = [json.loads(line)["op"] for line in raw.splitlines()]
     assert ops == ["switch", "start", "end"]
-    assert oct(device_jobs.trace_path().stat().st_mode & 0o777) == "0o600"
+    assert has_mode(device_jobs.trace_path(), 0o600)
 
 
 # --- the sandbox's shape ------------------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a Mac sandbox-exec profile: its paths are a Mac's, never built on Windows")
 def test_the_mac_profile_denies_the_never_list_after_every_allow(home):
     layout = sandbox.Layout.make(device_jobs.jobs_root() / "j1", device_jobs.jobs_root() / "cache" / "x")
     text = sandbox.mac_profile(layout, denied_ports=(8000, 8765))

@@ -18,6 +18,7 @@ from api.services import (
     markdown_parser, name_sweep as ns, pending_store, same_name_people as snp, value_sweep as vs,
 )
 from api.services.claims import Claim, parse_claims, write_claims
+from api.tests import _modes
 
 PAGE = "alpha-print-shop"
 
@@ -313,8 +314,7 @@ def test_a_failed_commit_puts_the_page_back_and_leaves_nothing_staged(tmp_path, 
 
 def test_a_bank_with_no_git_is_refused_never_written(tmp_path):
     bank, row = _planned(tmp_path)
-    import shutil
-    shutil.rmtree(bank / ".git")
+    _modes.rmtree(bank / ".git")
     before = (bank / "entities" / f"{PAGE}.md").read_bytes()
     with pytest.raises(vs.NoGit):
         _apply(bank, [row])
@@ -604,10 +604,9 @@ def test_apply_refuses_a_bank_where_the_pending_store_or_the_doubts_file_is_dirt
 
 
 def test_apply_refuses_a_bank_with_no_git(tmp_path):
-    import shutil
     bank = _name_bank(tmp_path, [_fin()])
     rows = _rows(bank)
-    shutil.rmtree(bank / ".git")
+    _modes.rmtree(bank / ".git")
     before = (bank / "pending_entities.jsonl").read_bytes()
     rc, out = _tool_apply(bank, tmp_path, rows)
     assert rc == 3 and "not a git repository" in out["refused"] and (bank / "pending_entities.jsonl").read_bytes() == before
