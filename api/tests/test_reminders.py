@@ -292,7 +292,9 @@ def hooked(bank, monkeypatch):
     return bank
 
 
-def test_the_hook_files_the_persons_ask_with_no_model_and_says_it_back(hooked):
+def test_the_hook_files_the_persons_ask_with_no_model_and_says_it_back(hooked, monkeypatch):
+    # The agent's call below reads the wall clock; the fill window is 6 h from the item's made time (NOW), so pin it.
+    monkeypatch.setattr(reminders, "_now", lambda now=None: (now or NOW).astimezone(UTC))
     filed = reminder_hook.file_from_prompt(hooked.parent, "Thanks. Remind me in an hour to call the bank.",
                                            harness="claude-code", session_id="ses_h", now=NOW)
     assert filed is not None and "R1: call the bank, Wed 9 Dec, 18:00 (Europe/Madrid)" in filed.note
