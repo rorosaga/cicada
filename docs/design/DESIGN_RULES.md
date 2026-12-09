@@ -191,6 +191,7 @@ It is never used for selection, nav, badges, tabs or chips. `[lint]` An allowlis
 - **Where it is allowed:** the rail, the command bar, floating controls, and the one `PrimaryActionButton` per page.
 - **How it is applied:** only through `liquidGlass(_:in:)` in `Theme/LiquidGlass.swift`. It is gated on macOS 26 and becomes opaque under Reduce Transparency.
 - **Never glass:** the focus card and the Reader.
+- **On the phone (owner, 2026-12-09 about 01:25: "id like for the iphone cicada app to use liquid glass components everywhere, for the menu and tabs below also").** On iOS 26 the tab bar is the system's own, and every control on a page is glass: the primary button tinted with the accent (DR-5), the quiet buttons, hold to talk, the chat composer and a page's list switch, through `Glass` in cicada-app's `src/components/glass.tsx` only (cicada-app #49). Cards, rows and a page's text stay solid. Below iOS 26, and under Reduce Transparency, the same controls draw their solid fills. Shapes stay DR-85's.
 
 ### 3.8 Progress fill: the Projects band
 
