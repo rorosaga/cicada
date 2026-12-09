@@ -1956,6 +1956,30 @@ def cmd_device_pair(boot, args) -> Result:
     return Result(text=text, data=answer, warnings=_warn(boot))
 
 
+def cmd_ui(boot, args) -> Result:
+    """G187: the web UI's address and a one-time code for the browser to type (ruling 32: the code is never in the
+    address). The code mints a full device marked as a browser; `cicada device list` shows it, revoke ends it."""
+    require_person("Opening the web UI")
+    answer = call(boot, "POST", "/devices/pairing", body={"kind": "full"}, bank_header=False)
+    code, pairing = answer.get("code") or "", answer.get("pairing") or {}
+    address = boot.backend_url.rstrip("/") + "/ui/"
+    opened = False
+    if not getattr(args, "no_open", None):
+        import webbrowser
+
+        try:
+            opened = bool(webbrowser.open(address))
+        except Exception:  # noqa: BLE001 — no browser here (a server): the address is printed either way
+            opened = False
+    pretty = f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
+    text = "\n".join([
+        f"{'Opened' if opened else 'Open'} {address}",
+        f"Type this code there: {pretty}   (works once, until {pairing.get('expiresAt')})",
+        "Already paired in this browser? Then the code is not needed; it expires by itself."])
+    return Result(text=text, data={"url": address, "code": code, "pairing": pairing, "opened": opened},
+                  warnings=_warn(boot))
+
+
 def _agent_line(t: dict) -> str:
     used = f", last used {t['lastUsedAt']}" if t.get("lastUsedAt") else ""
     return (f"{t.get('id')}  {t.get('name')}  [{','.join(t.get('scopes') or [])}]  "
@@ -2093,6 +2117,7 @@ COMMANDS = {
     "skills publish": cmd_skills_publish,
     "device add": cmd_device_add, "device list": cmd_device_list, "device revoke": cmd_device_revoke,
     "device pair": cmd_device_pair,
+    "ui": cmd_ui,
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
     "setup": cmd_setup,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,

@@ -207,6 +207,11 @@ test_sync_relay_crypto.py::test_neither_the_relay_nor_another_device_can_forge_a
 test_sync_relay_crypto.py::test_revoke_rotates_the_epoch_and_the_revoked_device_opens_nothing_after
 test_sync_relay_e2e.py::test_offline_delivery_both_ways_and_the_relay_stores_no_plaintext
 test_sync_relay_isolation.py
+# G187: the web UI's page reaches this origin only and its files hold no memory; a browser pairs by a typed code
+# (ruling 32) and shares nothing through the home-network door
+test_web_ui.py::test_the_page_may_reach_this_origin_only
+test_web_ui.py::test_nothing_outside_the_folder_or_off_the_list_is_served
+test_web_ui.py::test_a_browser_shares_nothing_through_the_door
 
 ## Search model download: every file sha256-checked; credentials live in secrets.env at 0600
 test_fetch_embedding_model.py::test_a_checksum_mismatch_installs_nothing

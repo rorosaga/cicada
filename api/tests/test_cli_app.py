@@ -352,6 +352,7 @@ PERSON_ARGV = {
     "device add": ["device", "add", "laptop"],
     "device revoke": ["device", "revoke", "ab12cd34"],
     "device pair": ["device", "pair"],
+    "ui": ["ui", "--no-open"],
     # G132 phase 2: moving the home and taking it over act as the person.
     "home move": ["home", "move", "bravo-laptop"],
     "home take-over": ["home", "take-over", "--yes", "--behind", "0"],
@@ -394,6 +395,19 @@ def test_a_person_command_refuses_from_an_agents_shell(env, monkeypatch, capsys,
         code, out = _run(argv, capsys)
     assert code == 1 and out["code"] == "person_only", out
     assert all(r["method"] == "GET" for r in server.seen), server.seen   # nothing was changed
+
+
+def test_ui_prints_the_address_and_a_code_never_the_code_in_the_address(env, monkeypatch, capsys):
+    """G187 (ruling 32): `cicada ui` asks for a full device's code and keeps it out of the address it opens."""
+    for key in ("CLAUDE_CODE_SESSION_ID", "CICADA_SESSION_HARNESS", "CODEX_THREAD_ID", "CODEX_SANDBOX"):
+        monkeypatch.delenv(key, raising=False)
+    answer = {"code": "ABCD2345", "kind": "full", "pairing": {"id": "p1", "expiresAt": "2026-12-09T20:10:00+00:00"}}
+    with _backend(env, monkeypatch, {("POST", "/devices/pairing"): (201, answer)}) as server:
+        code, out = _run(["ui", "--no-open"], capsys)
+    assert code == 0, out
+    assert out["data"]["url"].endswith("/ui/") and "ABCD" not in out["data"]["url"]
+    assert out["data"]["opened"] is False and "ABCD-2345" in out["text"]
+    assert _json([r for r in server.seen if r["method"] == "POST"][0]) == {"kind": "full"}
 
 
 def test_reading_a_person_row_without_changing_it_is_allowed_from_an_agents_shell(env, monkeypatch, capsys):

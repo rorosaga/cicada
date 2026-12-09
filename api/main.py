@@ -77,6 +77,7 @@ from api.routers import (
     tools,
     traces,
     ways_in as ways_in_router,
+    web_ui,
 )
 from api.services import bank_binding, bank_registry, response_compression, search_index, sleep_refusal, sleep_scheduler
 from api.services import off_loop
@@ -619,3 +620,5 @@ app.include_router(devices.router, tags=["devices"])
 app.include_router(diagnostics.router, tags=["diagnostics"])
 app.include_router(tools.router, tags=["tools"])
 app.include_router(agent_api.router, tags=["agent-api"])
+# G187: the web UI (chat, search, pages) for a machine with no Mac app; static files, open paths (`routers/web_ui`).
+app.include_router(web_ui.router, tags=["web-ui"])

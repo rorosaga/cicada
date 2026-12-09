@@ -1,0 +1,67 @@
+// Small DOM helpers. Text is always set as text; only `html` (the Markdown renderer's escaped output) is markup.
+
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") el.className = value;
+    else if (key === "html") el.innerHTML = value;
+    else if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value);
+    else if (key === "dataset") Object.assign(el.dataset, value);
+    else el.setAttribute(key, value === true ? "" : String(value));
+  }
+  append(el, children);
+  return el;
+}
+
+export function append(el, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === undefined || child === null || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+const PATHS = {
+  chat: "M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z",
+  search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm0 0M15.3 15.3 20 20",
+  send: "M12 19V5m0 0-6 6m6-6 6 6",
+  back: "M15 5l-7 7 7 7",
+  leave: "M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M15 8l4 4-4 4M19 12H9",
+  page: "M7 3h7l5 5v11.5a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 5.5 19.5v-15A1.5 1.5 0 0 1 7 3zM14 3v5h5",
+  quote: "M8 7H5v5h3c0 2-1 3-3 3m14-8h-3v5h3c0 2-1 3-3 3",
+  new: "M12 5v14M5 12h14",
+};
+
+export function icon(name, size = 20) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "icon");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", PATHS[name] || "");
+  svg.append(path);
+  return svg;
+}
+
+// A date as a person reads it, computed when read (DR-58): "Oct 5", or "Oct 5, 2025" in another year.
+export function shortDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+// Where a conversation came from, named as a person would (DR-54). Never a provider doing a job: only the app's name.
+const HARNESS = {
+  "claude-code": "Claude Code", "claude": "Claude", "claude-desktop": "Claude", "codex": "Codex", "chatgpt": "ChatGPT",
+  "gemini": "Gemini", "gemini-cli": "Gemini CLI", "cursor": "Cursor", "antigravity": "Antigravity",
+};
+export function originName(origin) {
+  if (!origin) return "";
+  return HARNESS[origin] || origin.replace(/[-_]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}

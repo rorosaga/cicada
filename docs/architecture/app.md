@@ -25,7 +25,7 @@ SwiftUI→d3 via `evaluateJavaScript()`, d3→SwiftUI via `postMessage()`.
 
 **The app is one client of the backend's API (G180 parity, 2026-10-09).** Everything it shows or changes about a bank
 goes through a route; the `cicada` command's app commands are a second client of the same routes (`mcp.md`, "The
-app's commands"), and a browser front end would be a third. What the app still holds alone — the Mac readers that
+app's commands"), and the web UI (`/ui`, G187, `headless.md`: chat, search and pages in a browser, the Windows app's first slice) is a third. What the app still holds alone — the Mac readers that
 post bytes, per-viewer UserDefaults, and the Swift-only presentation logic listed in the G180 parity map — is the
 web door's remaining work; the entity card's bands are the first piece moved (`entity_bands`, `features.md`).
 

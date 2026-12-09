@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS devices (
     copy_bank_id TEXT,
     copy_seq INTEGER,
     copy_at TEXT,
-    is_self INTEGER NOT NULL DEFAULT 0
+    is_self INTEGER NOT NULL DEFAULT 0,
+    browser INTEGER NOT NULL DEFAULT 0
 )"""
 #: G132 phase 2 (ruling 51a, "moving the home"): what a device of the group says about itself to its home, so any
 #: of them can become the home and the others can follow it — never a secret, all outside every bank:
@@ -77,7 +78,11 @@ CREATE TABLE IF NOT EXISTS devices (
 #: routes of a device that may become the home; addresses only, outside every bank, never in the telemetry ledger.
 _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TEXT"), ("copy_seq", "INTEGER"),
                  ("copy_at", "TEXT"), ("is_self", "INTEGER NOT NULL DEFAULT 0"), ("relay_ed", "TEXT"),
-                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"), ("icon", "TEXT"))
+                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"), ("icon", "TEXT"),
+                 ("browser", "INTEGER NOT NULL DEFAULT 0"))
+#: G187: ``browser`` marks a web browser paired with the web UI (`routers/web_ui`, `POST /pair` with ``browser``). A
+#: browser reaches this API and nothing else: it sends no capture through the home-network door and keeps no copy, so
+#: pairing one shares nothing (``sync_net._door_wanted`` passes over it) and it wears the globe in Devices.
 #: G212 (owner 2026-10-29): a **key-bound** device's token works only with a proof signed by the device's own key
 #: (``device_proof``, RFC 9449's shape). ``key_thumbprint`` is that public key's RFC 7638 thumbprint — a hash of a
 #: public key, never a secret — set at pairing (the redeem carried a proof) or once by the device itself
@@ -131,6 +136,8 @@ class Device:
     #: The picture the person chose for this device in Settings > Devices (one of :data:`ICONS`); None = the default
     #: :func:`default_icon` picks. Carried in the registry, so every device of the group shows the same one.
     icon: str | None = None
+    #: G187: a browser paired with the web UI (see ``browser`` above).
+    browser: bool = False
 
     @property
     def active(self) -> bool:
@@ -145,7 +152,8 @@ class Device:
         return {"id": self.id, "name": self.name, "createdAt": self.created_at, "revokedAt": self.revoked_at,
                 "lastUsedAt": self.last_used_at, "useCount": self.use_count, "active": self.active,
                 "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at,
-                "icon": resolved_icon(self.icon, kind=self.kind, name=self.name)}
+                "icon": resolved_icon(self.icon or ("globe" if self.browser else None), kind=self.kind, name=self.name),
+                "browser": self.browser}
 
 
 #: The pictures a device can carry (owner 2026-12-04: "use the icons that rex uses for computer, machines"): Rex's
@@ -223,7 +231,8 @@ def _row(row: sqlite3.Row) -> Device:
                   relay_x=row["relay_x"] if "relay_x" in keys else None,
                   copy_head=row["copy_head"] if "copy_head" in keys else None,
                   door=row["door"] if "door" in keys else None,
-                  icon=row["icon"] if "icon" in keys and row["icon"] in ICONS else None)
+                  icon=row["icon"] if "icon" in keys and row["icon"] in ICONS else None,
+                  browser=bool(row["browser"]) if "browser" in keys else False)
 
 
 #: Stores whose schema this process already made or migrated, by path — so the auth gate, which opens the store on
@@ -389,7 +398,7 @@ class DeviceStore:
         undone; ``is_self`` is this computer's own row only (``me``). Returns how many rows it took."""
         cols = ("id", "name", "token_hash", "created_at", "revoked_at", "last_used_at", "use_count", "kind",
                 "key_thumbprint", "key_bound_at", "sign_jwk", "address", "copy_bank_id", "copy_seq", "copy_at",
-                "relay_ed", "relay_x", "copy_head", "door", "icon")
+                "relay_ed", "relay_x", "copy_head", "door", "icon", "browser")
         taken = 0
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -402,6 +411,7 @@ class DeviceStore:
                 kind_at = cols.index("kind")
                 values[kind_at] = values[kind_at] if values[kind_at] in KINDS else "full"
                 values[cols.index("use_count")] = int(r.get("use_count") or 0)
+                values[cols.index("browser")] = 1 if r.get("browser") else 0     # a registry from before G187 has none
                 if not values[cols.index("created_at")]:
                     values[cols.index("created_at")] = _now()
                 if not values[cols.index("name")]:
@@ -531,14 +541,15 @@ class DeviceStore:
         return self.pairing(pairing_id)
 
     def redeem(self, code: str, name: str, *, now: datetime | None = None, key_thumbprint: str | None = None,
-               kind: str | None = None, pairing_id: str | None = None) -> tuple[Device, str]:
+               kind: str | None = None, pairing_id: str | None = None, browser: bool = False) -> tuple[Device, str]:
         """Spend a code: the device the new machine named is issued its own token. ``KeyError`` for a code that
         matches nothing waiting — unknown, used, cancelled and expired all look the same to the asker. The code is
         spent in the same statement that checks it, so two redeems of one code make one device.
 
         ``key_thumbprint`` (2026-10-29): the redeem carried a proof of the device's own key, so the token is born
         key-bound. ``kind``: what the device asks to be — it may only **narrow** the code (a phone asking for
-        ``capture`` on a computer's code gets a capture token), never widen it."""
+        ``capture`` on a computer's code gets a capture token), never widen it. ``browser`` (G187): the web UI's own
+        redeem; the device row says it is a browser."""
         clean = clean_name(name)
         if kind is not None and kind not in KINDS:
             raise ValueError("kind must be 'capture' or 'full'")
@@ -569,9 +580,10 @@ class DeviceStore:
                 if db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is None:
                     break
             bound_at = _now() if key_thumbprint else None
-            db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at))
+            db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at, "
+                       "browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at,
+                        1 if browser else 0))
             db.execute("UPDATE pairings SET device_id=? WHERE id=?", (device_id, row["id"]))
         return self.get(device_id), f"{PREFIX}{device_id}_{secret}"
 
