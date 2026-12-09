@@ -1627,11 +1627,14 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   tick 31 → 3.3 ms; an outside in-place edit reaches the stream in ~640 ms either way. FSEvents also reports writes
   made just *before* a watcher started, late (0.4–1.9 s measured on a loaded machine), and under contention any report
   can take seconds (up to ~2.9 s with five watchers, ~10 s with five suites at once; 2026-10-18): harmless here (an
-  extra walk, or the fallback walk), but `test_sync_watch.py` failed 1–2 of 12 on every run on a loaded machine. Its
-  tests no longer sleep or wait a fixed time for the OS: `_settle` writes a marker the watcher never counts and waits
-  for it to be reported (events arrive in order, so nothing older is in flight), and whether a change was *reported*
-  is read from the watcher's count; the fallback test drives the ticker's clock. The watcher now looks at every path
-  of a batch (no short-circuit) so a marker is always seen.
+  extra walk, or the fallback walk), but `test_sync_watch.py` failed 1–2 of 12 on every run on a loaded machine.
+  2026-12-09: with fseventsd backlogged (21 GB, 140% CPU) a new stream reported nothing for 20 s and more, not even
+  to a bare native FSEvents client, and what it did report came out of order across directories, so a test waiting
+  on the OS cannot be made reliable. Its tests now play the OS with a fake notifier and wait on the watcher's own
+  batch count (`BankWatch.wait_batches`), never a sleep; one test watches the real OS end to end, strict on Linux,
+  and on macOS a skip naming the backlog when no write is reported in 30 s; the fallback test drives the ticker's
+  clock. The notifier is made in `BankWatch.__init__`, not on its thread: a start slower than the old 5 s wait left a
+  watcher marked failed whose thread then opened a stream nothing would stop.
 - **Compressed only for another machine (2026-10-16, owner decision 3).** `response_compression.RemoteGZipMiddleware`
   gzips (level 1) a response for a client that asked for it and is on another machine: a non-loopback peer, a request
   a proxy forwarded (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Tailscale-User-Login` — `tailscale serve` in front

@@ -62,14 +62,28 @@ class BankWatch:
         self.seq = 0
         self.generation = next(_GENERATIONS)
         self.last_used = time.monotonic()
+        #: Batches of events the notifier has finished counting (``bump`` included), for :meth:`wait_batches`.
+        self.batches = 0
         self._lock = threading.Lock()
+        self._batch = threading.Condition()
         self._stop = threading.Event()
         self._started = threading.Event()
         self._failed = False
         self._git = os.path.join(str(self.bank), ".git")
+        # The notifier is made here, not on the thread: a start that took longer than a fixed wait used to leave a
+        # watcher marked failed whose thread went on to open a stream nobody would ever stop (fseventsd at 20 GB,
+        # 2026-12-09).
+        self._notify = None
+        try:
+            from watchfiles._rust_notify import RustNotify
+
+            self._notify = RustNotify([str(p) for p in self.roots], False, False, 300, True, True)
+        except Exception as exc:  # noqa: BLE001 — no notifier: the tick walks every second, as before
+            logger.info(f"file-change events unavailable for the bank ({type(exc).__name__}); polling each second")
+            self._failed = True
         self._thread = threading.Thread(target=self._run, name="cicada-bank-watch", daemon=True)
         self._thread.start()
-        self._started.wait(5.0)
+        self._started.set()
 
     @property
     def healthy(self) -> bool:
@@ -104,26 +118,28 @@ class BankWatch:
         finally:
             os.close(self._root_fd)
 
-    def _watch(self) -> None:
-        try:
-            from watchfiles._rust_notify import RustNotify
+    def wait_batches(self, n: int, timeout: float) -> bool:
+        """Wait until the notifier has finished counting its ``n``-th batch; whether it did within ``timeout``."""
+        with self._batch:
+            return self._batch.wait_for(lambda: self.batches >= n, timeout)
 
-            notify = RustNotify([str(p) for p in self.roots], False, False, 300, True, True)
-        except Exception as exc:  # noqa: BLE001 — no notifier: the tick walks every second, as before
-            logger.info(f"file-change events unavailable for the bank ({type(exc).__name__}); polling each second")
-            self._failed = True
-            self._started.set()
+    def _watch(self) -> None:
+        notify = self._notify
+        if notify is None:
             return
-        self._started.set()
         try:
             while not self._stop.is_set():
                 raw = notify.watch(DEBOUNCE_MS, STEP_MS, TIMEOUT_MS, self._stop)
                 if raw == "stop":
                     break
-                # Every path is looked at (no short-circuit): a batch is a handful of paths, and a test waiting for
-                # a marker it wrote sees it whatever else the batch holds (`test_sync_watch._settle`).
-                if isinstance(raw, set) and [path for _, path in raw if self._counts(path)]:
-                    self.bump()
+                if isinstance(raw, set):
+                    # Every path is looked at (no short-circuit): a batch is a handful of paths, and a test waiting
+                    # for a marker it wrote sees it whatever else the batch holds (`test_sync_watch._settle`).
+                    if [path for _, path in raw if self._counts(path)]:
+                        self.bump()
+                    with self._batch:
+                        self.batches += 1
+                        self._batch.notify_all()
         except Exception as exc:  # noqa: BLE001
             logger.info(f"file-change events stopped for the bank ({type(exc).__name__}); polling each second")
             self._failed = True
@@ -199,6 +215,7 @@ def for_bank(memory_path: Path) -> BankWatch | None:
             except OSError:
                 return None
             if not watch.healthy:
+                watch.stop()
                 _failed_at[key] = now
                 return None
             _watches[key] = watch
