@@ -642,6 +642,9 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   ids and hyphenated slugs not on the keep list (channel and agent ids); a line where a name, URL or email still
   survives keeps only its structure (time, level, logger, exception class, file:line) and reads `[message withheld]`.
   It sends nothing; the app shows it before the person copies, saves or sends it.
+  The logs it reads stay bounded (G273, `log_trim`): at start, a backend whose own stdout or stderr is one of those
+  `backend*.log` files past 20 MB keeps its last 2 MB (from a line start) in `<name>.1` and starts the file again from
+  empty, its descriptor moved to offset 0 so the app's non-append handle leaves no hole. Only its own descriptors.
 - `PUT /sources/catch-up` (G229, 2026-11-03) — the app's word on the sync its readers do after it was closed:
   `{session, openedAt, awaySince?, readers: [{channel, label, state: reading|done|failed, fix?}], done}`, the whole word
   each time (idempotent). Held in memory per (reporter, bank) by `reader_catch_up` — the reporter is the device whose
