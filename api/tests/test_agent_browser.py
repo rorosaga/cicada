@@ -15,6 +15,7 @@ from api.harness_tools import read_browser
 from api.hooks import agent_browser as launcher
 from api.hooks import recall as hook
 from api.services import agent_browser, harness_questions, reading_settings
+from api.tests._modes import has_mode
 
 API = Path(__file__).resolve().parents[1]
 SID = "11111111-2222-4333-8444-555555555555"
@@ -58,7 +59,7 @@ def test_the_switch_is_on_by_default_and_off_is_remembered(home):
     assert agent_browser.for_agents()
     agent_browser.set_for_agents(False)
     assert json.loads((home / launcher.SWITCH_NAME).read_text()) == {"for_agents": False}
-    assert (home / launcher.SWITCH_NAME).stat().st_mode & 0o777 == 0o600
+    assert has_mode(home / launcher.SWITCH_NAME, 0o600)
     assert not agent_browser.for_agents() and not agent_browser.in_use()
     agent_browser.set_for_agents(True)
     assert not (home / launcher.SWITCH_NAME).exists() and agent_browser.in_use()
@@ -120,7 +121,7 @@ def test_the_launcher_starts_its_own_profile_on_its_port(home, monkeypatch):
     argv = spawned[0]
     assert f"--user-data-dir={home / launcher.FOLDER_NAME}" in argv and f"--remote-debugging-port={launcher.PORT}" in argv
     assert "--remote-debugging-address=127.0.0.1" in argv and argv[-1] == "https://example.com/"
-    assert (home / launcher.FOLDER_NAME).stat().st_mode & 0o777 == 0o700
+    assert has_mode(home / launcher.FOLDER_NAME, 0o700)
 
 
 def _fake_devtools(monkeypatch, pages):

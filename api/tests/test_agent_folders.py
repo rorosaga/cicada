@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from api.services import agent_folders as af, auth, harness_files as hf
+from api.tests._modes import has_mode
 
 FAKE_KEY = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC\n-----END PRIVATE KEY-----\n"
 
@@ -139,7 +140,7 @@ def test_what_the_person_turned_off_stays_off_and_what_they_turned_on_stays_on(h
     assert _by_id(g)["vault"].state == "off" and ("vault", "off") in g.skipped
     stored = json.loads((auth.cicada_home() / af.FILENAME).read_text())["folders"]
     assert set(stored) == {"vault", "secrets"} and stored["vault"]["state"] == "off" and "day" in stored["secrets"]
-    assert oct((auth.cicada_home() / af.FILENAME).stat().st_mode & 0o777) == "0o600"
+    assert has_mode(auth.cicada_home() / af.FILENAME, 0o600)
     # putting a proposal back to what the rule says leaves no decision behind
     af.set_state(bank, "vault", True)
     af.set_state(bank, "secrets", False)
@@ -162,7 +163,8 @@ def test_a_folder_turned_on_keeps_the_file_rules(home, bank):
 
     rules = ha.settings_for(ha.Policy(ha.PRIVATE, roots=g.roots, refused=g.refused, deny=g.deny))["permissions"]["deny"]
     assert {"Read(//**/*.key)", "Read(//**/*.json)"} <= set(rules)
-    assert {f"Read(/{root}/**/id_*)", f"Read(/{root}/**/.env*)", f"Read(/{root}/**/secret*)"} <= set(rules)
+    r = hf.rule_path(root)
+    assert {f"Read(/{r}/**/id_*)", f"Read(/{r}/**/.env*)", f"Read(/{r}/**/secret*)"} <= set(rules)
     # a name rule is scoped to the folder: never root independent, or a folder called `secrets` could not be read at all
     assert not {"Read(//**/secret*)", "Read(//**/id_*)", "Read(//**/.env*)", "Read(//**/credential*)"} & set(rules)
     assert hf.looks_like_key(FAKE_KEY) and not hf.looks_like_key("plain words")
@@ -492,6 +494,7 @@ def _glob(rule: str, path: str) -> bool:
             c = inner[i]
             out += "[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)
             i += 1
+    path = hf.rule_path(path)          # the path as the harness sees it (on Windows `/c/Users/...`)
     return re.fullmatch(out, path.lstrip("/")) is not None or re.fullmatch(out, path) is not None
 
 
