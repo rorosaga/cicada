@@ -542,13 +542,13 @@ async def verdict(memory_path: Path, page: Page, facts: web_settle.BankFacts, me
     return w
 
 
-_PUBLIC_ITEMS: dict[str, tuple[int, dict[str, str], date]] = {}
+_PUBLIC_ITEMS: dict[str, tuple[tuple[int, int, int], dict[str, str], date]] = {}
 _QID = re.compile(r"Q[1-9][0-9]{0,11}")
 
 
 def public_items(memory_path: Path) -> dict[str, str]:
     """``{page id: Wikidata item}`` for every page the full public test (ruling 44) last called public by an
-    encyclopedia match — read from the memo outside every bank, no network, memoized on the memo's mtime. The
+    encyclopedia match — read from the memo outside every bank, no network, memoized on the memo file's stamp. The
     public-figure portrait's one input (`person_photo`, owner 2026-10-28, C): such a person passed the local test AND
     matched exactly one human with an encyclopedia article; one that later fails the local test leaves it
     (:func:`verdict`). The caller still checks the page is a person."""
@@ -559,9 +559,12 @@ def public_items(memory_path: Path) -> dict[str, str]:
     home = Path(os.environ.get("CICADA_HOME") or str(Path.home() / ".cicada")).expanduser()
     path = home / "web_context" / f"{Path(memory_path).name}.json"
     try:
-        mtime = path.stat().st_mtime_ns
+        st = path.stat()
     except OSError:
         return {}
+    # The file's identity too, not its mtime alone: Windows' file times move in ~15 ms steps, so two saves in one step
+    # share an mtime (G187); each save replaces the file, so its inode is new.
+    mtime = (st.st_ino, st.st_mtime_ns, st.st_size)
     hit = _PUBLIC_ITEMS.get(str(path))
     if hit is not None and hit[0] == mtime and hit[2] == date.today():
         return hit[1]

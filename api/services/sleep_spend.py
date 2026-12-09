@@ -158,12 +158,15 @@ class SpendGuard:
         """Ask if it is time and wait for the answer, at most ``ASK_CAP_S``. Blocking: for a caller off the event loop that
         needs ``is_reached`` to be the final word (the drain, before a batch and when reading ends)."""
         self._start_ask()
-        with self._lock:
-            asking, left = self._asking, ASK_CAP_S - (time.monotonic() - self._ask_started)
-        if asking:
-            self._answered.wait(max(0.0, left))
+        while True:
             with self._lock:
                 self._expire_ask()
+                if not self._asking:
+                    return
+                left = ASK_CAP_S - (time.monotonic() - self._ask_started)
+            # A timed wait may wake a tick before the monotonic clock reaches the cap (Windows' clock moves in ~15 ms
+            # steps, G187): ask the clock again rather than take the wake-up as the cap.
+            self._answered.wait(max(0.001, left))
 
     def release_reserve(self) -> None:
         """The question steps have nothing to read: reading may use the whole figure."""

@@ -1,11 +1,20 @@
-# Crucial test files not yet held to pass on Windows (G187). One file name per line. The `crucial-windows` CI job runs
-# the crucial tier without these and must pass; it runs these apart and fails when a file here has no failing test
-# left (`api/tests/_windows_pending.py`), so a line leaves as soon as its file is green on Windows and none comes back
-# unnoticed. `test_oslock.py` holds every line to a real crucial file. The goal is an empty list (slice W6).
+# Test files not yet held to pass on Windows (G187). One file name per line. The `crucial-windows` CI job (the crucial
+# tier, every PR) and `backend-windows` (the whole suite, a push to dev) run their tests without these and must pass;
+# they run these apart and fail when a file here has no failing test left (`api/tests/_windows_pending.py`), so a line
+# leaves as soon as its file is green on Windows and none comes back unnoticed. `test_oslock.py` holds every line to a
+# real test file. The goal is an empty list.
 # A line starting with `~` names a file that fails on Windows only on some runs: not held to pass, never asked back.
 #
-# Each line says why, and the slice that clears it.
+# Each line says why.
 
-# Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet (W6)
+# Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet
 ~test_engine_parity.py
 ~test_question_steps_under_limit.py
+
+# Fails its second run too, alone, on some Windows runs (1 of 6 whole-suite runs, 9 Dec): a remembered picture miss
+# is written, and the next plan still lists the save; cause not found yet
+~test_preview_warm.py
+
+# Every run (7 of 7 alone, 6 of 6 in the whole suite, 9 Dec): a copy's enrolment in the relay group hears no answer
+# (status None) though the home logs 200 for it, so the copy follows directly and its relay link never starts (G187)
+test_sync_relay_three_machines.py

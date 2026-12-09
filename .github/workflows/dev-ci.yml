@@ -1,6 +1,6 @@
-# The backend's crucial tier (docs/goals/working-method.md, "Test tiers") on every PR into dev and every push to it; the
-# whole suite in six shards on a push to dev only, `slow` tests included. The crucial job is the same
-# command as `make test-crucial-backend`: `api/tests/crucial.txt` names the tests that guard CLAUDE.md's rails, and it
+# The backend's crucial tier (docs/goals/working-method.md, "Test tiers") on every PR into dev and every push to it, on
+# Linux and Windows; the whole suite in six shards on a push to dev only, `slow` tests included, on both too. The
+# crucial job is the same command as `make test-crucial-backend`: `api/tests/crucial.txt` names the tests that guard CLAUDE.md's rails, and it
 # answers first. On a PR, the app's Swift lint tests run too, on a hosted macOS runner (`swift-lint`); the rest of the Swift tier needs the owner's Mac.
 # Cost: the repo is public, so standard GitHub-hosted runners, macOS included, are free.
 name: Dev CI
@@ -39,9 +39,9 @@ jobs:
       - name: The crucial tier
         run: make test-crucial-backend
 
-  # The same tier on Windows (G187). `api/tests/windows-pending.txt` names the crucial files not yet held to pass
-  # there: the first step runs the tier without them and must pass; the second runs them apart and fails when one has
-  # no failing test left, so its line leaves the list and the list only shrinks.
+  # The same tier on Windows (G187). `api/tests/windows-pending.txt` names the test files not yet held to pass
+  # there: the first step runs the tier without them and must pass; the second runs them apart and fails when one the
+  # tier runs whole has no failing test left, so its line leaves the list and the list only shrinks.
   crucial-windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -78,7 +78,7 @@ jobs:
         run: |
           PY=api/.venv/Scripts/python
           "$PY" -m pytest -m "crucial and windows_pending" -q -p no:cacheprovider -n 4 --timeout=180 --tb=no --junitxml=pending.xml $("$PY" api/tests/_crucial.py --files) || true
-          "$PY" api/tests/_windows_pending.py pending.xml
+          "$PY" api/tests/_windows_pending.py --crucial pending.xml
 
   # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
   # tailnet. Built without cgo, as the release builds it.
@@ -133,6 +133,61 @@ jobs:
       - name: The shard's tests
         # `-m 'not bench'` replaces the default run's addopts, so the `slow` tests the default run leaves out run here.
         run: api/.venv/bin/python -m pytest -m 'not bench' -q -p no:cacheprovider --tb=short $(python3 api/tests/_ci_shard.py ${{ matrix.shard }}/6)
+
+  # The whole suite on Windows (G187), in the same six shards, on a push to dev only, as `backend-shard`. Each shard
+  # runs its files without the ones `windows-pending.txt` names and must pass (a file that failed passes when run again
+  # alone), then those apart: a pending file with no failing test left fails the shard, so its line leaves the list.
+  # A shard takes 11 to 19 minutes at -n 4.
+  backend-windows:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
+        with:
+          python-version: "3.12.11"
+
+      - name: The backend's venv, from the lock
+        run: cd api && uv sync --frozen
+
+      # As `backend-shard`'s: some tests commit in their own repository under the machine's identity.
+      - name: A git identity
+        run: |
+          git config --system user.name "Cicada CI"
+          git config --system user.email "ci@cicada.invalid"
+
+      - name: The shard's tests, without the files still pending on Windows
+        run: |
+          PY=api/.venv/Scripts/python
+          if ! "$PY" -m pytest -m "not bench and not windows_pending" -q -p no:cacheprovider -n 4 --timeout=300 --tb=short --junitxml=shard.xml $("$PY" api/tests/_ci_shard.py ${{ matrix.shard }}/6 | tr -d '\r'); then
+            # Four workers on the runner's four cores make a timed test miss its budget now and then (a different file
+            # on each of three whole runs, 9 Dec). A failing file runs again alone, one test at a time: it must pass
+            # there, and the warning names it.
+            FAILING=$("$PY" api/tests/_windows_pending.py --failing shard.xml | tr -d '\r')
+            [ -n "$FAILING" ] || exit 1
+            echo "::warning title=Windows::failed under load, run again alone: $(echo $FAILING)"
+            { echo "### Shard ${{ matrix.shard }}: failed under load, run again alone"; printf -- '- `%s`\n' $FAILING; } >> "$GITHUB_STEP_SUMMARY"
+            "$PY" -m pytest -m "not bench and not windows_pending" -q -p no:cacheprovider --timeout=300 --tb=short $(printf 'api/tests/%s ' $FAILING)
+          fi
+
+      - name: The shard's pending files, each still failing (a file that passes must leave the list)
+        run: |
+          PY=api/.venv/Scripts/python
+          "$PY" -m pytest -m "not bench and windows_pending" -q -p no:cacheprovider -n 4 --timeout=300 --tb=no --junitxml=pending.xml $("$PY" api/tests/_ci_shard.py ${{ matrix.shard }}/6 | tr -d '\r') || true
+          if [ -f pending.xml ]; then "$PY" api/tests/_windows_pending.py pending.xml; fi
 
   # The app's lint tier: static checks over the Swift sources (design rules, motion, copy, provenance ids), which #517
   # merged past when only the backend ran here. `swift test --filter Lint` builds the package and runs only the
