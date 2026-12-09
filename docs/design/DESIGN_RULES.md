@@ -173,7 +173,7 @@ It is never used for selection, nav, badges, tabs or chips. `[lint]` An allowlis
    - **Standalone:** `NeutralButton` at its regular size, `PageAddButton`, a page header's or a banner's own action, the buttons in a primary's own action row (`pillButtons()`), and a button that is the primary in another state of the same place.
 2. **Unchanged:** cards, panels, list rows and small inline controls (compact buttons in a row, card or form, `TextButton`, `IconButton`, tabs, fields, option rows) keep D's 8 and 16 radii.
 3. **No layered floating shadows.** D's flat surfaces and hairlines stay (DR-9, DR-10): a pill takes no new shadow or ring.
-- **On the Mac** the shape is written once, `PillButtonStyle`: the system's bordered button, clipped to a capsule, with the resting ring back in light. `buttonBorderShape(.capsule)` alone draws nothing, because the app's binary records SDK 14 and macOS then keeps its older bezel (rendered both ways, 2026-12-08).
+- **On the Mac** the shape is written once, `PillButtonStyle`: the system's bordered button with `buttonBorderShape(.capsule)`. From macOS 26 the system draws the capsule itself, since the binary records the SDK it is built with (2026-12-09; it recorded the macOS 14 floor until then, and macOS kept its older bezel). Before 26 the older bezel ignores the shape, so there the button is clipped to a capsule and light draws the resting ring back.
 - The phone follows the same three points (`Radius.pill` in `cicada-app`).
 
 ### 3.7 D and Meadow (G137)

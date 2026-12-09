@@ -43,11 +43,29 @@ final class PillShapeLintTests: XCTestCase {
         XCTAssertFalse(try source("CicadaUI/Theme/LiquidGlass.swift").contains("buttonBorderShape(.roundedRectangle"))
     }
 
-    /// The border shape alone draws nothing in this app (SDK 14 in the binary), so the pill must clip.
-    func testThePillClipsTheSystemButton() throws {
+    /// From macOS 26 the system draws the capsule itself (the binary records its build SDK); before 26 its older
+    /// bezel ignores the shape, so the pill clips there and only there.
+    func testThePillClipsOnlyBeforeMacOS26() throws {
         let glass = try source("CicadaUI/Theme/LiquidGlass.swift")
         XCTAssertTrue(glass.contains("public struct PillButtonStyle: PrimitiveButtonStyle"))
-        XCTAssertTrue(glass.contains(".clipShape(Capsule())"), "DR-85: without the clip the button stays a rounded rectangle")
+        let body = try XCTUnwrap(glass.range(of: "public struct PillButtonStyle").map { String(glass[$0.lowerBound...]) })
+        let modern = try XCTUnwrap(body.range(of: "if #available(macOS 26, *) {"), "DR-85: the system's capsule from 26")
+        let legacy = try XCTUnwrap(body.range(of: "} else {", range: modern.upperBound..<body.endIndex))
+        XCTAssertFalse(body[modern.upperBound..<legacy.lowerBound].contains("clip"),
+                       "DR-85: on 26 the system draws the capsule; a clip would cut its edge")
+        XCTAssertTrue(body.contains(".clipShape(Capsule())"),
+                      "DR-85: before 26 the button stays a rounded rectangle without the clip")
+    }
+
+    /// The app links against its build SDK, so macOS runs it without the macOS 14 compatibility look.
+    func testTheAppLinksAgainstItsBuildSDK() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let manifest = try String(contentsOf: root.appendingPathComponent("Package.swift"), encoding: .utf8)
+        XCTAssertTrue(manifest.contains(#"Context.environment["SDKROOT"]"#) && manifest.contains(#""-isysroot""#))
+        XCTAssertEqual(manifest.components(separatedBy: "linkerSettings: currentSDK").count - 1, 3,
+                       "the app and both test targets link against the build SDK")
+        let bundle = try String(contentsOf: root.appendingPathComponent("bundle.sh"), encoding: .utf8)
+        XCTAssertTrue(bundle.contains("LC_BUILD_VERSION"), "bundle.sh refuses a binary stamped with the floor")
     }
 
     func testTheStandaloneButtonsArePillsAndTheInlineOneIsNot() throws {

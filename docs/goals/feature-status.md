@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G137](memory-evolution.md#g137) | The Mac app records the macOS SDK it is built with, not the macOS 14 floor: macOS 26+ draws its current controls and DR-85's capsules itself; `bundle.sh` refuses a floor-stamped binary | verified-in-app | #1301 | 2026-12-09 |
 | [G149](memory-evolution.md#g149) | No memory note on a prompt the harness wrote: a background task's report reaches the prompt hook like a typed message, and its words named pages nobody asked about (four of five notes in one worker session); `hook_recall.typed`, reason `not_typed` | merged | #1291 | 2026-12-09 |
 | [G76](memory-evolution.md#g76) | The skill says a quoted number or boolean is refused (true since 0.7.1; it said "still read in this release") and states the grounding rule once | merged | #1292 | 2026-12-09 |
 | [G268](memory-evolution.md#g268) | Offline licence keys (Ed25519, checked on the Mac, no account), the trial and licensed states in Settings > General, `scripts/release/licence.py`; off unless a build is made with `CICADA_LICENSING=1` | merged, off by default | #1287 | 2026-12-08 |
