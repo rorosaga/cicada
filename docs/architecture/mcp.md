@@ -2438,6 +2438,30 @@ memory, reading this shell's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`).
   backend's start runs `agent_skill.refresh_at_start`: every copy carrying Cicada's marker whose text differs from
   this version's is rewritten; nothing is added and nothing else touched.
 
+**This computer's backend runs a session's calls (G181, Neon's R1, 2026-12-09).** Every agent session spawns its own
+stdio server, and one that loaded the bank's indexes held 300 to 550 MB (29 sessions held 11.4 GB on 9 Dec). The stdio
+server now starts small (the tool bodies' modules are lazy modules, run only if a call runs here) and sends each call to
+this computer's own backend through the tool door (`POST /tools/call`, the same bodies, the session's state riding
+along), **only when that backend is proven to serve the same memory**: its `/healthz`, asked with this computer's token,
+names this process's memory root and active bank by path (`realpath`), and the bank's id. A copy of the root (a bench, a
+verify run, a clone: the same `banks.yaml` ids) is another path, so it stays in its own process even when the person's
+backend answers on the same port; an id overlap is never enough (the split-brain class). Each call also names its bank
+and the bank's id (`X-Cicada-Bank`, `X-Cicada-Bank-Id`, `bank_binding`), so a bank switch after the probe is refused
+before anything runs, and the call is asked again. The probe holds 30 s (`PROXY_TRUST_S`).
+- **Anything short of proof runs here, as before**: no backend, no token, another root or bank, a refusal, or
+  `CICADA_MCP_IN_PROCESS=1`. A relayed turn (`cicada_capture_turns`) follows the same proof; unproven, its words are
+  written here and Sleep's own sync covers them.
+- **A backend that does not answer** (the 100% CPU hang): a read waits `PROXY_READ_TIMEOUT_S` (15 s), then runs here at
+  once; a call that never went out runs here; a write that went out and was not answered may have run there, so it is
+  never run twice: the agent is told it may have been saved (`tool_client.TIMED_OUT_WRITE_TEXT`). After any of these,
+  calls run here for `PROXY_PAUSE_S` (60 s) before the backend is asked again. A slow read (`tool_client.SLOW_TOOLS`:
+  Ask's model, a git job) keeps its own timeout and is never run twice either.
+- **What the stdio process did itself is the door's now**: the handshake record and the primer (built there, cut for
+  `initialize` there: `options.for_initialize`), the sighting (`agent_seen`: the door stamps a call `tool`, and the
+  primer asked at `initialize` `mcp`, a connect, never a call), the write's harness, session and G118 call id (the
+  caller block), and `agent_commits.setting_apart`. The schema check stays here, before anything is sent
+  (`tool_contract.check`), so both doors check once.
+
 **A client of a server on another machine (G181 phase 2, owner rulings 1–3, 2026-10-16).** With `CICADA_API_BASE`
 set (the address the person's own overlay gives the server: `https` for any host, plain `http` only to a loopback
 tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every door behaves exactly as before.

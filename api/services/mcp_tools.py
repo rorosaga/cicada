@@ -47,7 +47,13 @@ from api.services import history_index, media_pages, page_use, saved_lookup, sav
 from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, same_name, search_index,
                           write_admission)
 # One header and pair of markers for text the caller did not write (R-R29, G200 A9), re-exported for the bodies here.
-from api.services.tool_contract import FENCE_CLOSE, FENCE_OPEN, REFERENCE_HEADER  # noqa: F401
+from api.services.tool_contract import (  # noqa: F401
+    FENCE_CLOSE,
+    FENCE_OPEN,
+    OBSERVER_PATTERN,
+    REFERENCE_HEADER,
+    Reply,
+)
 from api.services import sensitive_titles
 
 
@@ -253,33 +259,7 @@ class ToolContext:
 
 
 
-class Reply(str):
-    """A tool's reply text, plus what a structured caller needs beside it (G180).
-
-    It IS the text — a ``str`` — so the stdio and remote servers, which only ever send
-    the text, see exactly the bytes they always did. The ``cicada`` command line reads the
-    two extras: ``code``, a refusal it maps to an exit code (``empty_graph``), and
-    ``data``, the generated payload (recall's hints) carried apart from the rendered
-    text, so nothing in memory's own words can stand in for it."""
-
-    code: str | None
-    data: dict | None
-    segments: list[tuple[str, str]] | None
-
-    def __new__(cls, text: str, *, code: str | None = None, data: dict | None = None,
-                segments: list[tuple[str, str]] | None = None):
-        reply = super().__new__(cls, text)
-        reply.code = code
-        reply.data = data
-        reply.segments = segments
-        return reply
-
-    @classmethod
-    def framed(cls, segments: list[tuple[str, str]], *, code: str | None = None, data: dict | None = None) -> "Reply":
-        """A reply whose text is its ``segments`` joined as written: ``("own", …)`` is Cicada's own direction and
-        ``("data", …)`` the stored or third-party words, kept apart so a door fences only the data
-        (`tool_contract.reference`); the command line prints the text unchanged."""
-        return cls("".join(part for _, part in segments), code=code, data=data, segments=list(segments))
+# Reply is defined in api.services.tool_contract (stdlib-only) and re-exported above.
 
 
 def _log_failure(tool: str, exc: BaseException) -> None:
@@ -346,7 +326,6 @@ def _holding_pages(fn):
 #: Schema ANDs an ``enum`` with a ``pattern``, and the librarian skill's ``external:<name>`` must be a value the schema
 #: accepts). The legacy observer value is NOT in it (the 2026-10-22 Hyrum audit A11): it is a person's name, and a
 #: schema reaches every client; :func:`observer_accepted` keeps taking it from old callers.
-OBSERVER_PATTERN = r"^(owner|agent|external|external:[a-z0-9][a-z0-9-]{0,63})$"
 _OBSERVER_RE = re.compile(OBSERVER_PATTERN)
 
 

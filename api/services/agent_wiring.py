@@ -102,7 +102,7 @@ class Agent:
 #: The owner: "Gemini isn't a relevant provider for us right now. More relevant are Hermes and other personal agents."
 #: G217: the labels and folders come from the one table (``agent_catalog``); this tuple only fixes the Skills page's
 #: order, which predates the table.
-_SKILL_AGENT_ORDER = ("claude-code", "codex", "cursor", "opencode", "hermes", "openclaw", "gemini-cli")
+_SKILL_AGENT_ORDER = agent_catalog.SKILL_AGENT_ORDER
 _SKILL_LABELS = {"gemini-cli": "Gemini CLI"}   # the Skills page's name
 AGENTS: tuple[Agent, ...] = tuple(
     Agent(w.id, _SKILL_LABELS.get(w.id, w.label), w.home, w.skills, w.reads)

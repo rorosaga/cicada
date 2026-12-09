@@ -558,16 +558,7 @@ def _remote_reading_item(tools: frozenset[str]) -> str | None:
 
 #: The ``clientInfo.name`` each variant is for, exactly (G200 A7: a substring match told a desktop app named with
 #: "claude" to run ``claude --resume``). Names are compared lowercased, with spaces and underscores as hyphens.
-CLIENT_VARIANTS = {"claude-code": "claude-code",
-                   "codex": "codex", "codex-cli": "codex", "codex-mcp-client": "codex",
-                   "claude-ai": "desktop", "claude-desktop": "desktop"}
-
-
-def variant_for(client_name: str | None) -> str:
-    """The primer variant for the captured ``clientInfo.name`` (R11), by exact name (``CLIENT_VARIANTS``); any other
-    name (Cursor, a raw client, none at all) → ``generic``."""
-    name = re.sub(r"[\s_]+", "-", (client_name or "").strip().lower())
-    return CLIENT_VARIANTS.get(name, "generic")
+from api.services.tool_contract import CLIENT_VARIANTS, variant_for  # noqa: F401
 
 
 def local_timezone() -> str | None:

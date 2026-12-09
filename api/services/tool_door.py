@@ -354,6 +354,8 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
                                              server=_server(options), relay=options.get("relay") is True)
         handshake.record(delivery, meta, bank=memory_path.name, harness=ctx.harness,
                          client_name=ctx.client_name or None)
+        if options.get("for_initialize") is True:
+            text = handshake.for_initialize(text, handshake.variant_for(ctx.client_name))
         return text
     if tool == "cicada_continue":
         from api.services import local_tools
