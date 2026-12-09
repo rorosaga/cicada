@@ -810,7 +810,10 @@ def _save_state(state: dict) -> None:
 
 def _harness(grant: dict) -> str:
     chosen = str(grant.get("harness") or "")
-    return chosen if os.path.isabs(chosen) and os.path.basename(chosen) == "browser-harness" else HARNESS
+    # On Windows a console script is `browser-harness.exe` (G187); the name is checked all the same.
+    name = os.path.basename(chosen)
+    ok = name == "browser-harness" or (os.name == "nt" and name.lower() == "browser-harness.exe")
+    return chosen if os.path.isabs(chosen) and ok else HARNESS
 
 
 def _found(stdout: str):

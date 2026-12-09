@@ -21,7 +21,7 @@ def test_resolve_binary_falls_back_to_local_bin_when_path_is_bare(tmp_path, monk
     monkeypatch.delenv("CICADA_CLAUDE_CLI", raising=False)
     assert base.resolve_binary("claude") is None
     p = _fake_cli(tmp_path / ".local" / "bin")
-    assert base.resolve_binary("claude") == str(p)
+    assert _stubs.same(base.resolve_binary("claude"), p)   # Windows may spell `~/.local/bin` with either slash
 
 
 def test_env_override_wins(tmp_path, monkeypatch):
@@ -38,7 +38,8 @@ def test_argv_head_is_replaced_by_the_resolved_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.delenv("CICADA_CLAUDE_CLI", raising=False)
     p = _fake_cli(tmp_path / ".local" / "bin")
-    assert base._resolve_argv(["claude", "auth", "status", "--json"]) == [str(p), "auth", "status", "--json"]
+    head, *rest = base._resolve_argv(["claude", "auth", "status", "--json"])
+    assert _stubs.same(head, p) and rest == ["auth", "status", "--json"]
 
 
 def test_missing_binary_resolves_to_none(tmp_path, monkeypatch):
