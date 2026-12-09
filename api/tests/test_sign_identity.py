@@ -12,6 +12,7 @@ import sys
 
 import pytest
 from pathlib import Path
+from api.tests import _stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "app" / "CicadaApp" / "sign_identity.sh"
@@ -50,6 +51,7 @@ cat "{bin_dir}/all.txt"
 
 
 def _pick(tmp_path: Path, *, override: str | None = None, **fake) -> tuple[str, str]:
+    _stubs.posix_tooling()
     bin_dir = tmp_path / "bin"
     _fake_security(bin_dir, **fake)
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
@@ -125,6 +127,7 @@ def test_an_empty_override_is_treated_as_unset(tmp_path):
 
 
 def test_no_security_tool_signs_ad_hoc(tmp_path):
+    _stubs.posix_tooling()
     empty = tmp_path / "empty"
     empty.mkdir()
     done = subprocess.run(
@@ -205,6 +208,7 @@ echo "codesign $@" >> "{log}"
 
 
 def _run_make_identity(tmp_path: Path, **fakes):
+    _stubs.posix_tooling()
     bin_dir = tmp_path / "bin"
     log = _fakes(bin_dir, **fakes)
     keychain = tmp_path / "scratch.keychain-db"
@@ -219,6 +223,7 @@ def _run_make_identity(tmp_path: Path, **fakes):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="reads the PKCS#12 with the Mac's own /usr/bin/openssl")
 def test_make_signing_identity_creates_authorises_and_proves_the_key(tmp_path):
+    _stubs.posix_tooling()
     done, calls, bin_dir, keychain = _run_make_identity(tmp_path, has_identity=False)
     assert done.returncode == 0, done.stderr
     imports = [c for c in calls if c.startswith("security import ")]
@@ -270,6 +275,7 @@ def test_make_signing_identity_fails_clearly_when_codesign_would_wait_on_a_promp
 
 
 def _bounded(tmp_path: Path, body: str, limit: str = "1") -> subprocess.CompletedProcess:
+    _stubs.posix_tooling()
     fake = tmp_path / "codesign"
     fake.write_text(f"#!/bin/bash\n{body}\n")
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)

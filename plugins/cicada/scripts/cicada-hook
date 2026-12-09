@@ -38,6 +38,8 @@ esac
 
 if [ -n "$repo" ]; then
   py="$repo/api/.venv/bin/python"
+  # A Windows checkout's venv (install.ps1): Claude Code runs this script in Git Bash there (G187).
+  [ -x "$py" ] || [ ! -f "$repo/api/.venv/Scripts/python.exe" ] || py="$repo/api/.venv/Scripts/python.exe"
   script="$repo/api/hooks/$file.py"
   if [ -x "$py" ] && [ -f "$script" ]; then
     exec "$py" "$script" "$@"
@@ -47,7 +49,8 @@ if [ -n "$repo" ]; then
 fi
 
 launcher="${CICADA_HOME:-$HOME/.cicada}/bin/cicada-hook"
-if [ -x "$launcher" ]; then
+[ -x "$launcher" ] || [ ! -f "$launcher.cmd" ] || launcher="$launcher.cmd"   # install.ps1's, on Windows (G187)
+if [ -x "$launcher" ] || [ "${launcher%.cmd}" != "$launcher" ]; then
   exec "$launcher" "$name" "$@"
 fi
 echo "cicada plugin: Cicada isn't installed here (no $launcher). Open the Cicada app once, or set cicada_repo to a checkout." >&2

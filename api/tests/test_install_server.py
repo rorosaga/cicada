@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from api.tests import _stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "install-server.sh"
@@ -80,6 +81,7 @@ def world(tmp_path):
 
 
 def _run(env: dict, *args: str, **extra) -> subprocess.CompletedProcess:
+    _stubs.posix_tooling()
     return subprocess.run(["/bin/bash", str(SCRIPT), *args], env={**env, **extra}, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL)
 
@@ -295,6 +297,7 @@ def test_cicada_setup_names_the_stable_path_and_restarts_only_its_own_service(tm
            "SYSTEMD_USER_DIR": str(units), "CICADA_LOG_DIR": str(tmp_path / "var-log")}
 
     def run(*args):
+        _stubs.posix_tooling()
         log.write_text("")
         done = subprocess.run(["/bin/bash", str(SETUP), *args], env=env, capture_output=True, text=True, timeout=30)
         assert done.returncode == 0, done.stderr
@@ -395,6 +398,7 @@ def test_uninstall_leaves_another_installs_service_alone(world):
 
 
 def test_cicada_setup_uninstall_leaves_another_installs_service_alone(tmp_path):
+    _stubs.posix_tooling()
     repo = tmp_path / "opt" / "cicada" / "libexec"
     log = tmp_path / "calls.log"
     _exe(repo / "install.sh", f'echo "install.sh $*" >> "{log}"\n')

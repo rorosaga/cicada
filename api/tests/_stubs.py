@@ -65,3 +65,22 @@ def same(found, expected) -> bool:
     import os
 
     return found is not None and os.path.normcase(os.path.normpath(str(found))) == os.path.normcase(os.path.normpath(str(expected)))
+
+
+#: Why a test of the Mac and Linux shell tooling (install.sh, install-server.sh, the release and signing scripts, the
+#: launchd agent) does not run on Windows: those scripts are not Windows' way in; install.ps1 is (G187).
+POSIX_TOOLING = "runs a POSIX shell script of the Mac and Linux install or release; Windows installs with install.ps1"
+
+
+def posix_tooling() -> None:
+    """Skip the calling test on Windows (:data:`POSIX_TOOLING`). Called by a test file's helper that runs such a script,
+    so the file's other tests still run there."""
+    if WINDOWS:
+        import pytest
+        pytest.skip(POSIX_TOOLING)
+
+
+def sh(script) -> list[str]:
+    """The argv that runs a ``#!/bin/sh`` script: the script itself, or on Windows Git's ``sh`` with it (the shell
+    Claude Code runs a hook's command in there)."""
+    return [shutil.which("sh") or "sh", str(script)] if WINDOWS else [str(script)]

@@ -51,7 +51,7 @@ def _executable(environ) -> str | None:
     # /usr/bin/git can pop the developer-tools install dialog on macOS.
     if sys.platform == "darwin":
         bundled = environ.get("CICADA_BACKEND_DIR")
-        candidates = MAC_GIT + ((os.path.join(bundled, "git/bin/git"),) if bundled and bundled.startswith("/") else ())
+        candidates = MAC_GIT + ((bundled.rstrip("/") + "/git/bin/git",) if bundled and bundled.startswith("/") else ())
         return next((p for p in candidates if os.access(p, os.X_OK)), None)
     return shutil.which("git", path=environ.get("PATH", os.defpath))
 

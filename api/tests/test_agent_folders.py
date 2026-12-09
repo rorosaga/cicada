@@ -35,6 +35,7 @@ def home(tmp_path, monkeypatch):
     cicada = tmp_path / "cicada-home"
     cicada.mkdir()
     monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))   # Windows' home (G187)
     monkeypatch.setenv("CICADA_HOME", str(cicada))
     return h
 
@@ -300,6 +301,7 @@ def test_an_added_folder_on_another_disk_or_too_large_to_walk_is_refused(home, b
 def test_a_tilde_path_is_the_homes_and_a_vanished_added_folder_drops_off_the_list(home, bank, monkeypatch):
     _put(home, {"Work/notes/a.md": "x"})
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))   # Windows' home (G187)
     rows, row = af.add(bank, "~/Work/notes", home=home)
     assert row["id"] == "Work/notes"
     import shutil
@@ -693,6 +695,7 @@ def test_a_path_spelled_as_the_disk_resolves_a_home_that_sits_behind_a_link_is_b
     cicada = tmp_path / "cicada-home"
     cicada.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))   # Windows' home (G187)
     monkeypatch.setenv("CICADA_HOME", str(cicada))
     resolved = real / "home"                                # the spelling a panel answers with
     assert hf.resolve_location(home, str(resolved / "Notes" / "Project docs"))[0] == ""

@@ -13,6 +13,7 @@ matching by them; every comparison reads either key.
 from __future__ import annotations
 
 import hashlib
+import ntpath
 import posixpath
 import re
 from datetime import datetime, timezone
@@ -21,6 +22,8 @@ HASH = re.compile(r"^[0-9a-f]{16}$")
 HINT_AGE_S = 86400
 KEYS = ("family_hash", "checkout_hash", "cwd_hash", "observed_at", "remote_hash", "remote_checkout_hash")
 REMOTE_KEYS = ("remote_hash", "remote_checkout_hash")
+#: A hook on Windows sends its paths as Windows spells them: a drive, then either slash (G187).
+WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 def digest(value: str) -> str:
@@ -57,11 +60,26 @@ def clean(raw) -> dict | None:
     return out
 
 
+def _flavour(value: str):
+    return ntpath if WINDOWS_PATH.match(value) else posixpath
+
+
 def _path(value) -> str | None:
-    if not isinstance(value, str) or not value.startswith("/") or len(value) > 4096 \
+    if not isinstance(value, str) or not (value.startswith("/") or WINDOWS_PATH.match(value)) or len(value) > 4096 \
             or any(ord(c) < 32 or ord(c) == 127 for c in value):
         return None
-    return posixpath.normpath(value)
+    return _flavour(value).normpath(value)
+
+
+def _inside(cwd: str, root: str) -> bool:
+    """Is ``cwd`` the checkout ``root`` or below it, by the paths alone? Windows paths compare in any casing."""
+    p = _flavour(root)
+    if _flavour(cwd) is not p:
+        return False
+    try:
+        return p.normcase(p.commonpath([p.normpath(cwd), root])) == p.normcase(root)
+    except ValueError:   # two drives
+        return False
 
 
 def parse(cwd, raw, *, now=None) -> dict | None:
@@ -78,12 +96,16 @@ def parse(cwd, raw, *, now=None) -> dict | None:
     root, common, scope = _path(raw.get("repo_root")), _path(raw.get("common_dir")), raw.get("scope_hash")
     if not root or not common or not isinstance(scope, str) or not HASH.fullmatch(scope):
         return base
-    if posixpath.commonpath([posixpath.normpath(cwd), root]) != root:
+    if not _inside(cwd, root):
         return base
     out = {**base, "family_hash": digest(scope + "\0" + common), "checkout_hash": digest(scope + "\0" + root)}
     remote = raw.get("remote_hash")
     if isinstance(remote, str) and HASH.fullmatch(remote):
-        place = posixpath.relpath(root, posixpath.dirname(common))
+        p = _flavour(root)
+        try:
+            place = p.relpath(root, p.dirname(common)).replace("\\", "/")
+        except ValueError:   # the common directory on another drive
+            return out
         out.update(remote_hash=remote, remote_checkout_hash=digest(remote + "\0" + place))
     return out
 

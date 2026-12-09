@@ -62,7 +62,6 @@ import asyncio
 import base64
 import json
 import re
-import shlex
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -73,7 +72,7 @@ from urllib.parse import quote
 import yaml
 
 from api.hooks import registry as hook_registry
-from api.services import agent_catalog, harness_integrations, runtime_layout
+from api.services import agent_catalog, harness_integrations, osproc, runtime_layout
 from api.services.connections import base
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -138,8 +137,11 @@ def venv_python(repo: Path = REPO_ROOT) -> str:
     if runtime_layout.is_release():
         # G182 — a release app has no venv; its interpreter is reached through the launcher.
         return runtime_layout.launcher("cicada-python")
-    candidate = repo / "api" / ".venv" / "bin" / "python"
-    return str(candidate) if candidate.exists() else sys.executable
+    # A Windows venv keeps its interpreter in Scripts/python.exe (install.ps1's $Py, G187).
+    for candidate in (repo / "api" / ".venv" / "bin" / "python", repo / "api" / ".venv" / "Scripts" / "python.exe"):
+        if candidate.exists():
+            return str(candidate)
+    return sys.executable
 
 
 def hook_command(python: str, repo: Path, harness: str) -> str:
@@ -149,7 +151,7 @@ def hook_command(python: str, repo: Path, harness: str) -> str:
 
 
 def _step(step: str, argv: list[str], touches: list[str]) -> dict:
-    return {"step": step, "display": shlex.join(argv), "argv": argv, "touches": touches}
+    return {"step": step, "display": osproc.join(argv), "argv": argv, "touches": touches}
 
 
 def mcp_step(h: Harness, binary: str, *, memory_root: Path, repo: Path, python: str) -> dict:

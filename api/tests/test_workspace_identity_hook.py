@@ -8,6 +8,7 @@ import time
 import pytest
 
 from test_workspace_continuity import repos  # noqa: F401
+from api.services import osproc
 
 
 def observer():
@@ -42,7 +43,7 @@ def test_clones_nested_repos_submodules_and_separate_git_dir(tmp_path, repos):
     checkout, metadata = tmp_path / "separate", tmp_path / "metadata"
     repos["git"]("init", "--separate-git-dir", metadata, checkout)
     submodule = repos["root"] / "module"
-    repos["git"]("-C", repos["root"], "-c", "protocol.file.allow=always", "submodule", "add", clone, submodule)
+    repos["git"]("-C", repos["root"], "-c", "protocol.file.allow=always", "submodule", "add", clone.as_posix(), submodule)
     env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
     paths = [repos["root"], clone, nested, checkout, submodule]
     values = [mod.observe(str(path), home=tmp_path, environ=env) for path in paths]
@@ -53,6 +54,7 @@ def test_clones_nested_repos_submodules_and_separate_git_dir(tmp_path, repos):
 
 def test_fixed_argv_environment_and_shared_pair_deadline(tmp_path, monkeypatch):
     mod = observer()
+    mod.TIMEOUT_S = 0.1   # the deadline's arithmetic, at the Mac's bound (Windows has 0.4 s, G187)
     monkeypatch.setattr(mod, "_executable", lambda env: "/synthetic/git")
     calls, now = [], [10.0]
 
@@ -66,7 +68,7 @@ def test_fixed_argv_environment_and_shared_pair_deadline(tmp_path, monkeypatch):
            "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/wrong", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x",
            "GIT_CONFIG_VALUE_0": "x", "GIT_CONFIG_PARAMETERS": "x", "SECRET_EXAMPLE": "not inherited"}
     value = mod.observe("/synthetic/root/child;$(example)", home=tmp_path, environ=env, run=run, clock=lambda: now[0])
-    assert value["repo_root"] == "/synthetic/root"
+    assert value["repo_root"] == os.path.normpath("/synthetic/root")   # the system's own slashes (G187)
     # D2 amended 2026-10-29: a third fixed read (the origin, hashed) shares the pair's one deadline.
     assert len(calls) == 3 and calls[0][3] == calls[1][3] == calls[2][3] == pytest.approx(10.1)
     assert calls[2][0][1:] == ["-c", "core.fsmonitor=false", "config", "--get", "remote.origin.url"]
@@ -101,10 +103,11 @@ def test_timeout_kills_and_reaps_real_child(tmp_path):
     pid_file = tmp_path / "child.pid"
     argv = [sys.executable, "-c", "import os,time,pathlib; pathlib.Path(__import__('sys').argv[1]).write_text(str(os.getpid())); time.sleep(5)", str(pid_file)]
     started = time.monotonic()
-    assert mod._run(argv, str(tmp_path), {}, started + 0.1) is None
+    # Windows starts no program with an empty environment: the hook always passes SYSTEMROOT there (G187).
+    env = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if osproc.WINDOWS else {}
+    assert mod._run(argv, str(tmp_path), env, started + 0.1) is None
     assert time.monotonic() - started < 0.2
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pid_file.read_text()), 0)
+    assert not pid_file.exists() or not osproc.alive(int(pid_file.read_text()))
 
 
 def test_output_overflow_is_bounded_and_child_reaped(tmp_path):
