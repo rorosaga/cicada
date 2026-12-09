@@ -141,6 +141,17 @@ def _pattern(text: str) -> str:
     return "".join(c if c.isalnum() or c in "._-+@=,()~" else "?" for c in text)
 
 
+def rule_path(path: str) -> str:
+    """``path`` as a harness permission rule spells it after its leading ``/`` (``Read(/<this>/**)``): a POSIX path as it is;
+    on Windows the harness turns ``C:\\Users\\a`` into ``/c/Users/a`` before it matches, so a rule must too (G187)."""
+    path = str(path)
+    if os.name != "nt":
+        return path.rstrip("/")
+    drive, rest = os.path.splitdrive(path)
+    rest = rest.replace("\\", "/").rstrip("/")
+    return f"/{drive[:1].lower()}{rest}" if len(drive) == 2 and drive[1] == ":" else rest
+
+
 def root_deny(roots: tuple[str, ...]) -> tuple[str, ...]:
     """Rules written per granted folder, for what is only meant inside it: any dot-file or dot-folder (config, keys, tokens, ``.git``),
     the secret-shaped file names (``.env*``, ``secret*``, ``*.pem``, ``id_*``...) and the secret-shaped folder names with everything under
@@ -150,7 +161,7 @@ def root_deny(roots: tuple[str, ...]) -> tuple[str, ...]:
     secrets read nothing). Scoped to the root, the rule judges only what is below it."""
     out: list[str] = []
     for root in roots:
-        r = root.rstrip("/")
+        r = rule_path(root)
         out.append(f"Read(/{r}/**/.*)")
         out += [f"Read(/{r}/**/{pat})" for pat in SECRET_FILES]
         for name in SECRET_FOLDERS:
@@ -247,7 +258,9 @@ def census(root: str, *, max_entries: int | None = None, max_depth: int | None =
 
 
 def _within(path: str, parent: str) -> bool:
-    return path == parent or path.startswith(parent.rstrip("/") + "/")
+    """``path`` is ``parent`` or below it, by the system's own separator (``\\`` on Windows, where case is not a name; G187)."""
+    path, parent = os.path.normcase(path), os.path.normcase(parent)
+    return path == parent or path.startswith(parent.rstrip(os.sep) + os.sep)
 
 
 def vault_named(name: str) -> bool:
@@ -387,7 +400,7 @@ def _choices_by_id(choices: dict, ids: list[str]) -> dict:
 def _root_rules(root: str, names: set[tuple[str, bool]]) -> list[str]:
     """Deny rules for the names the walk found that the file rules refuse, spelled as found, written for one granted folder (a deny
     pattern is anchored: ``secret*`` does not match ``My-Secrets.md`` nor ``my-passwords``. Live, the harness also matched case-insensitively on a Mac, so ``secrets`` refused ``Secrets``; a case-sensitive harness is not assumed)."""
-    r = root.rstrip("/")
+    r = rule_path(root)
     out: list[str] = []
     for name, is_dir in sorted(names):
         out.append(f"Read(/{r}/**/{_pattern(name)})")

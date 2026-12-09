@@ -139,7 +139,7 @@ class Policy:
 
 
 def _rule(tool: str, path: str, pattern: str = "**") -> str:
-    return f"{tool}(/{path.rstrip('/')}/{pattern})"      # a leading `//` is the harness's spelling of an absolute path
+    return f"{tool}(/{hf.rule_path(path)}/{pattern})"      # a leading `//` is the harness's spelling of an absolute path
 
 
 def spellings(paths: tuple[str, ...]) -> tuple[str, ...]:

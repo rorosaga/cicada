@@ -99,14 +99,13 @@ def sites() -> list[dict]:
 def launcher_command() -> str:
     """The command an agent runs to start it: the release launcher in a release, else this checkout's script under the
     interpreter running Cicada."""
-    import shlex
     import sys
 
-    from api.services import runtime_layout
+    from api.services import osproc, runtime_layout
 
     if runtime_layout.is_release():
         return runtime_layout.launcher("cicada-agent-browser")
-    return f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(launcher.__file__).resolve()))}"
+    return f"{osproc.quote(sys.executable)} {osproc.quote(str(Path(launcher.__file__).resolve()))}"
 
 
 def for_agents() -> bool:

@@ -1008,6 +1008,13 @@ Four things are narrower on Windows, each on purpose:
 its hint files by path where a folder cannot be opened as a descriptor, reads git's answer without a selector, and has
 0.4 s instead of 0.1 s, since starting a program takes several times longer there.
 
+**Built: a harness permission rule names a path the way the harness reads it.** Claude Code turns a Windows path into
+POSIX form before it matches a `Read(...)` rule (its permissions guide: "On Windows, paths are normalized to POSIX form
+before matching. `C:\Users\alice` becomes `/c/Users/alice`"), so a rule written with `C:\...` matched nothing and a
+granted folder's denials did not hold. `harness_files.rule_path` writes every rule's path in that form
+(`Read(//c/Users/alice/Notes/**/.env*)`); on a Mac and Linux it is the path as it was. Whether a link stays inside a
+granted folder is judged by the system's own separator.
+
 **The Windows CI job (`crucial-windows` in `dev-ci.yml`).** It runs the crucial tier on `windows-latest` without the
 files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
 `api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
