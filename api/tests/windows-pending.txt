@@ -22,3 +22,4 @@ test_reading_never_spawns_browser.py           # the allowed file is named with 
 # Passed on one Windows run and failed on the next; the cause is not known yet (W2 looks at them first)
 ~test_engine_parity.py
 ~test_question_steps_under_limit.py
+~test_lean_pass.py                              # a lookup right after an index refresh found nothing, once (dev, 8 Dec 23:45 UTC); 4 tests failed in the first probe
