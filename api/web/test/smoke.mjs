@@ -64,6 +64,29 @@ try {
     await page.locator(".article a.wikilink", { hasText: /Bob/ }).first().click();
     await page.locator(".page-head h1", { hasText: "Bob Example" }).waitFor();
 
+    // The graph: the Mac app's graph.js in its frame, fed /graph. A click on a node opens its page beside the canvas.
+    await page.goto(`${base}/ui/#/graph`);
+    await page.locator(".graph-status").waitFor({ state: "hidden", timeout: 30000 });
+    const graph = page.frameLocator(".graph-frame");
+    await graph.locator("canvas#graph").waitFor();
+    await page.waitForTimeout(4000); // let the layout settle before the shot
+    await shot("6-graph");
+    const frame = page.frames().find((f) => f.url().endsWith("/ui/graph.html"));
+    assert.ok(frame, "the graph's frame loaded");
+    const spot = await frame.evaluate(() => {
+      const n = nodes.find((m) => m.id === "alpha-project") || nodes[0];
+      return n ? { id: n.id, x: n.x * transform.k + transform.x, y: n.y * transform.k + transform.y } : null;
+    });
+    assert.ok(spot, `the graph drew nodes`);
+    const box = await page.locator(".graph-frame").boundingBox();
+    await page.mouse.click(box.x + spot.x, box.y + spot.y);
+    await page.locator(".graph-panel .page-head h1").waitFor({ timeout: 15000 });
+    assert.ok(page.url().endsWith(`#/graph/${encodeURIComponent(spot.id)}`), `the page opens beside the graph (${page.url()})`);
+    await page.waitForTimeout(600);
+    await shot("7-graph-page");
+    await page.keyboard.press("Escape");
+    await page.locator(".graph-panel").waitFor({ state: "hidden" });
+
     await page.goto(`${base}/ui/#/chat`);
     await page.getByLabel("Ask your memory").fill("Who works on Alpha Project with me?");
     await page.keyboard.press("Enter");

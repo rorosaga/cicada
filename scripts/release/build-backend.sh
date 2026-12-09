@@ -117,6 +117,10 @@ step "Cicada's code…"
 for shipped in predicates-seed.yaml extras-requirements.lock embeddinggemma-2.lock.json; do
   [ -f "$OUT/app/api/data/$shipped" ] || die "api/data/$shipped missing from the bundle"
 done
+# The web UI's graph is the Mac app's own graph.js and its d3 (G187), served from api/web/graph.
+mkdir -p "$OUT/app/api/web/graph"
+cp "$REPO"/app/CicadaApp/Sources/CicadaApp/Resources/graph/*.js "$OUT/app/api/web/graph/"
+[ -f "$OUT/app/api/web/graph/graph.js" ] || die "the graph missing from the bundle"
 [ -f "$OUT/app/VERSION" ] || die "VERSION missing from the bundle"
 ok "version $(cat "$OUT/app/VERSION")"
 

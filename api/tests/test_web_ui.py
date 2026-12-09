@@ -77,6 +77,48 @@ def test_resolve_refuses_what_it_must():
         assert web_ui.resolve(name) is None, name
 
 
+APP_GRAPH = web_ui.GRAPH_DIRS[1]
+
+
+def test_the_graph_is_the_mac_apps_own_file(server):
+    """Slice 3: never a second graph. The served graph.js and d3 are the app's files, byte for byte."""
+    client, _, _ = server
+    for name in ("graph.js", "d3.v7.min.js"):
+        got = client.get(f"/ui/graph/{name}")
+        assert got.status_code == 200, name
+        assert got.headers["content-type"].startswith("text/javascript"), name
+        assert got.content == (APP_GRAPH / name).read_bytes(), name
+    for name in ("graph/index.html", "graph/", "graph/graph.js/x", "graph/missing.js"):
+        assert client.get(f"/ui/{name}").status_code == 404, name
+    for name in ("graph/../../app/x.js", "graph/..", "graph/index.html", "graph"):
+        assert web_ui.resolve(name) is None, name
+
+
+def test_an_installs_packaged_graph_wins_and_a_partial_one_is_passed_over(tmp_path, monkeypatch):
+    packaged = tmp_path / "web" / "graph"
+    packaged.mkdir(parents=True)
+    (packaged / "graph.js").write_text("// packaged")
+    monkeypatch.setattr(web_ui, "GRAPH_DIRS", (packaged, APP_GRAPH))
+    assert web_ui.graph_dir() == APP_GRAPH, "a folder missing d3 is not the graph"
+    (packaged / "d3.v7.min.js").write_text("// d3")
+    assert web_ui.graph_dir() == packaged
+    assert web_ui.resolve("graph/graph.js") == packaged / "graph.js"
+    monkeypatch.setattr(web_ui, "GRAPH_DIRS", (tmp_path / "none",))
+    assert web_ui.resolve("graph/graph.js") is None
+
+
+def test_only_the_graphs_frame_may_be_framed_and_only_here(server):
+    client, _, _ = server
+    frame = client.get("/ui/graph.html")
+    assert frame.status_code == 200
+    assert "frame-ancestors 'self'" in frame.headers["content-security-policy"]
+    assert frame.headers["x-frame-options"] == "SAMEORIGIN"
+    assert '<script src="/ui/graph-bridge.js">' in frame.text and '<script src="/ui/graph/graph.js">' in frame.text
+    page = client.get("/ui/").headers
+    assert "frame-ancestors 'none'" in page["content-security-policy"] and page["x-frame-options"] == "DENY"
+    assert "frame-src 'self'" in page["content-security-policy"]
+
+
 def test_the_memory_still_needs_a_token(server):
     client, _, _ = server
     assert client.get("/search", params={"q": "alpha"}).status_code == 401

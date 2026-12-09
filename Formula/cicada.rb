@@ -24,6 +24,8 @@ class Cicada < Formula
     # Tracked runtime files only: no app sources, docs or tests.
     libexec.install %w[api mcp scripts skills SKILL.md VERSION LICENSE README.md install.sh]
     rm_r libexec/"api/tests"
+    # The web UI's graph is the Mac app's own graph.js and its d3 (G187), served from api/web/graph.
+    (libexec/"api/web/graph").install Dir["app/CicadaApp/Sources/CicadaApp/Resources/graph/*.js"]
 
     # One Python environment, from the developer lock without the optional larger model's runtime
     # (scripts/sync-server-env.sh), on Homebrew's own Python so nothing points into a temporary HOME.

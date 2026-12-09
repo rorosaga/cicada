@@ -192,10 +192,24 @@ a.row:hover { background: var(--bg-hover); }
 }
 .chip:hover { background: var(--bg-button-hover); color: var(--text-primary); }
 
+/* The graph (G187): the Mac app's canvas fills the surface; a page opens beside it as the Reader does (DR-27, at
+   least 360 px), on the column edge (DR-11), and closes with Esc (DR-28). */
+.graph { position: relative; height: 100vh; overflow: hidden; display: flex; }
+.graph-frame { flex: 1; min-width: 0; height: 100%; border: 0; display: block; background: transparent; }
+.graph-status { position: absolute; left: 0; right: 0; top: 45%; margin: 0; text-align: center; padding: 0 24px;
+  pointer-events: none; }
+.graph-panel {
+  flex: none; width: min(440px, 45%); min-width: 360px; height: 100%; overflow-y: auto;
+  background: var(--bg-pane); box-shadow: inset 1px 0 0 var(--ring);
+}
+.graph-panel .toolbar { background: var(--bg-pane); box-shadow: inset 1px 0 0 var(--ring); }
+.graph-panel .page-body { padding: 0 20px 48px; }
+
 @media (max-width: 640px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .rail { order: 2; flex-direction: row; padding: 6px 12px; box-shadow: inset 0 1px 0 var(--ring); }
   .rail-top, .rail-bottom { flex-direction: row; }
   .mark.small { display: none; }
-  .chat, .pair { height: calc(100vh - 48px); }
+  .chat, .pair, .graph { height: calc(100vh - 48px); }
+  .graph-panel { position: absolute; inset: 0; width: auto; min-width: 0; }
 }
