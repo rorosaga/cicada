@@ -2725,6 +2725,15 @@ in the developer set at the release lock's versions. Without that step a checkou
 pages of 150–260 words: e5-small ONNX 39 s, 785 MB peak RSS, 2 ms a query; EmbeddingGemma-300M on torch 98 s on the CPU
 (2.0 GB peak) and 53–116 s on the GPU (≈4.4 GB of GPU memory), 25–30 ms a query. The ONNX embedder runs one text at a
 time (`_BATCH = 1`): as fast as 32 per run at half the peak memory.
+**A table that only grew is compacted (G273, 2026-12-09).** sqlite-vec appends every insert to its last 1,024-slot
+chunk and leaves a deleted or re-embedded row's slot empty; a chunk goes only once wholly empty. A page that changes
+every night therefore takes a new slot each night: on the owner's bank the pages table was 37% full (123 MB holding
+45 MB of vectors) and the conversations table 77%. After a sync that removed or re-embedded rows (and after
+`forget_passages`), a table under 60% full with at least 2,048 empty slots is rewritten from its own stored vectors
+through a temp table, in one transaction: nothing is re-embedded, every rowid and its `meta_*` row stay, a query
+answers exactly as before (renaming a vec0 table would leave its shadow tables behind, hence the copy). Then, once free
+pages are a quarter of the file and at least 32 MB, one `VACUUM` gives the disk back; a busy file waits for the next
+time. Neither step ever fails the sync it follows (`compact_sparse`, `vacuum_if_worth_it`).
 **A full build holds a bounded footprint (index-oom-1207, G171, 2026-12-07).** A bank with no index, a model switch or
 a fresh install with a big import builds every table in full. It used to send the whole bank to the embedder in one
 call. On sentence-transformers with Apple's GPU (MPS), that call ran 32 texts at a time at the model's whole

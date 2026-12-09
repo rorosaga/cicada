@@ -565,6 +565,8 @@ class SqliteVecIndexer:
                 conn.rollback()
                 raise
             stats.update(embedded=len(todo), removed=len(gone))
+            if gone or any(unique_keys[i] in rows_by_key for i in todo):
+                _tidy(conn, (kind,))   # a removed or re-embedded row left an empty slot
             return stats
         finally:
             conn.close()
@@ -1275,10 +1277,97 @@ def forget_passages(memory_path: Path, values: tuple[str, ...], episodes: tuple[
                     conn.execute(f"DELETE FROM {meta} WHERE rowid = ?", (rowid,))
                 removed += len(rowids)
             conn.commit()
+            if removed:
+                _tidy(conn, [m[len("meta_"):] for m in tables])
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # the deleted text does not linger in the log either
         finally:
             conn.close()
     return removed
+
+
+#: A vector table only grows by itself: sqlite-vec appends every insert to its last chunk (1,024 slots) and a deleted or
+#: re-embedded row leaves an empty slot behind (a chunk is dropped only once it is wholly empty), so a page that changes
+#: every night takes a new slot each time (G273, measured 2026-12-09 on the owner's bank: the pages table 37% full, 123 MB
+#: holding 45 MB of vectors). Past both bars a table is rewritten from its own stored vectors: nothing is re-embedded,
+#: every rowid (and so its ``meta_*`` row) is kept, and a query answers exactly as before.
+COMPACT_BELOW_FILL = 0.6
+COMPACT_MIN_EMPTY_SLOTS = 2048
+#: Then, once free pages are a quarter of the file and at least 32 MB, one VACUUM gives the disk back.
+VACUUM_FREE_SHARE = 0.25
+VACUUM_MIN_FREE_BYTES = 32 * 1024 * 1024
+
+
+def _slot_fill(conn: sqlite3.Connection, kind: str) -> tuple[int, int] | None:
+    """``(rows, slots)`` of ``vec_<kind>``, or None when it has no table."""
+    try:
+        rows = conn.execute(f"SELECT count(*) FROM vec_{kind}_rowids").fetchone()[0]
+        slots = conn.execute(f"SELECT coalesce(sum(size), 0) FROM vec_{kind}_chunks").fetchone()[0]
+    except sqlite3.OperationalError:
+        return None
+    return int(rows), int(slots)
+
+
+def compact_sparse(conn: sqlite3.Connection, kinds) -> dict[str, int]:
+    """Rewrite each of ``kinds``' vector tables that passed both bars; returns the empty slots given back per kind. The
+    caller holds ``_write_lock``. Each table is one transaction: a reader sees it whole, before or after."""
+    done: dict[str, int] = {}
+    for kind in kinds:
+        fill = _slot_fill(conn, kind)
+        if fill is None:
+            continue
+        rows, slots = fill
+        if slots - rows < COMPACT_MIN_EMPTY_SLOTS or rows >= slots * COMPACT_BELOW_FILL:
+            continue
+        found = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+                             (f"vec_{kind}",)).fetchone()
+        if not found or not found[0]:
+            continue
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            # A plain copy first: renaming a vec0 table leaves its shadow tables under the old name.
+            conn.execute("CREATE TEMP TABLE _vec_compact(r INTEGER PRIMARY KEY, e BLOB)")
+            conn.execute(f"INSERT INTO _vec_compact SELECT rowid, embedding FROM vec_{kind}")
+            conn.execute(f"DROP TABLE vec_{kind}")
+            conn.execute(found[0])
+            conn.execute(f"INSERT INTO vec_{kind}(rowid, embedding) SELECT r, e FROM _vec_compact ORDER BY r")
+            conn.execute("DROP TABLE _vec_compact")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        done[kind] = slots - rows
+    return done
+
+
+def vacuum_if_worth_it(conn: sqlite3.Connection) -> bool:
+    """VACUUM when the free pages pass both bars; a busy file is left for the next time."""
+    page = conn.execute("PRAGMA page_size").fetchone()[0]
+    pages = conn.execute("PRAGMA page_count").fetchone()[0]
+    free = conn.execute("PRAGMA freelist_count").fetchone()[0]
+    if free * page < VACUUM_MIN_FREE_BYTES or free < pages * VACUUM_FREE_SHARE:
+        return False
+    if conn.in_transaction:
+        conn.commit()
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.OperationalError as exc:   # another connection is writing: next time
+        logger.debug(f"vector_index: vacuum deferred ({type(exc).__name__})")
+        return False
+    return True
+
+
+def _tidy(conn: sqlite3.Connection, kinds) -> None:
+    """Compaction and VACUUM after a write that removed or replaced rows. Never fails the write it follows."""
+    try:
+        done = compact_sparse(conn, kinds)
+        vacuumed = vacuum_if_worth_it(conn) if done else False
+        if done:
+            logger.info(f"vector_index: compacted {sorted(done)} ({sum(done.values())} empty slots), vacuum={vacuumed}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"vector_index: compaction skipped ({type(exc).__name__})")
 
 
 def runs_on_device(model_id: str | None) -> bool:
