@@ -323,3 +323,14 @@ def test_retirement_waits_for_another_holder_of_the_episode_lock(bank):
     worker.join(5)
     assert done.is_set()
     assert markdown_parser.parse(path).frontmatter["processed"] is False
+
+
+def test_an_agent_named_title_is_scrubbed_like_the_body(bank):
+    """Rail: every writer scrubs. ``cicada_save_episode`` scrubbed the body but stored the agent's title raw; a title is
+    scrubbed where every episode is created, with staging's title rule (a year stays). Neon's review, 2026-12-08."""
+    secret = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0" * 4
+    ctx = mcp_tools.ToolContext(memory_path=lambda: bank, session_id="s", harness="codex")
+    mcp_tools.save_episode(ctx, "A synthetic agent note.", f"Advent of Code 2024 key {secret}")
+    ep = max((bank / "episodes").glob("ep_*.md"))
+    title = markdown_parser.parse(ep).frontmatter["title"]
+    assert secret not in title and "Advent of Code 2024" in title
