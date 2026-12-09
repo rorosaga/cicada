@@ -378,6 +378,18 @@ async def run_unit(job: dict) -> int:
         state["bank"] = bank_stats(bank)
         save_state()
 
+    if job.get("articles") == "written" and not state.get("articles"):
+        # The written arm of a prose pair (G256): every page the writer takes gets its article from the record Sleep
+        # left, on the same banks the unwritten arm reads, so the two differ only in the prose.
+        calls.phase = "articles"
+        started = time.perf_counter()
+        with Runtime(_clock(unit["clock"]), settings).frozen():
+            state["articles"] = await write_articles(bank, settings.model_copy(update={
+                "page_articles_enabled": True, "agent_model": job.get("writer_model") or job["sleep_model"]}))
+        state["articles"]["seconds"] = round(time.perf_counter() - started, 2)
+        state["bank"] = bank_stats(bank)
+        save_state()
+
     # ---- answer -----------------------------------------------------------------------------------------------
     answers = Checkpoint(out / "answers.jsonl")
     judged = Checkpoint(out / "judgments.jsonl")
@@ -783,6 +795,22 @@ def make_ask_loop(bank: Path, settings, job: dict):
                                      "answer": response.get("answer")}, ensure_ascii=False) + "\n")
         return {**response, "_bench": {"door": door, "loop_model": model, "trace": trace.counts()}}
     return answer
+
+
+async def write_articles(bank: Path, settings) -> dict:
+    """Write the article of every page the writer takes (``page_article_rebuild``: the same writer, inputs and rails as
+    Sleep's), then rebuild the derived indexes so search and recall read the new prose. Counts only."""
+    from api.services import page_article_rebuild as rebuild
+    from api.services import vector_index
+
+    result = rebuild.survey(bank, settings)
+    if result._jobs:
+        await rebuild.write(result, settings)
+        rebuild.apply(bank, result, sleep_running=lambda: False, settings=settings)
+    vector_index.SqliteVecIndexer(bank).index_entities()
+    build_indexes(bank)
+    return {"selected": len(result._jobs), "written": result.written, "stopped": result.stopped or "",
+            "page_failures": sum(result.page_failures.values())}
 
 
 def build_indexes(bank: Path) -> None:

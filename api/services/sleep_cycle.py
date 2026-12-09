@@ -4382,7 +4382,8 @@ async def _run_stages(
                       progress_callback=_decide_progress(live)) if live is not None else {}),
         **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}))
     from api.services import prose_owed
-    _state.prose_deferred = sum(1 for c in changes if c.get(prose_owed.KEY))
+    # A page whose article waits for a read (`lazy_articles`, ruling 70 amended 2026-12-09) is not owed to this run's finishing pass.
+    _state.prose_deferred = sum(1 for c in changes if c.get(prose_owed.KEY) and not c[prose_owed.KEY].get("waits"))
     logger.info(f"Stage 3 complete: {len(changes)} total changes")
     _state.stage = 3
 
