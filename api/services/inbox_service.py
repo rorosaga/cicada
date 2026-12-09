@@ -1930,13 +1930,10 @@ async def _resolve_decay(path, parsed, request, settings) -> tuple[str, bool]:
             )
 
             try:
-                claims = parse_claims(body)
+                claims = parse_claims(body, strict=True)
             except MalformedClaimsBlockError:
-                # A corrupt claims block degrades this to a no-op claim
-                # refresh rather than blocking the "still relevant" answer
-                # from clearing the decay nudge (default strict=False below
-                # never actually raises this; kept defensive for a future
-                # switch to strict=True).
+                # A corrupt claims block (or one unreadable line) degrades this to a no-op claim refresh rather
+                # than blocking the "still relevant" answer from clearing the decay nudge; the page is left as is.
                 claims = None
             if claims:
                 for c in claims:
@@ -3078,7 +3075,7 @@ def _answer_normalization(path: Path, request, settings, label: str) -> str:
                     continue
                 entity = markdown_parser.parse(entity_path)
                 try:
-                    claims = parse_claims(entity.body)
+                    claims = parse_claims(entity.body, strict=True)
                 except MalformedClaimsBlockError:
                     claims = []
                 hit = False
@@ -3628,7 +3625,7 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
             )
 
             try:
-                claims = parse_claims(entity.body)
+                claims = parse_claims(entity.body, strict=True)
             except MalformedClaimsBlockError:
                 claims = None
             if claims is not None:
