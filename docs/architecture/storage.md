@@ -2559,7 +2559,8 @@ traces/shots/<YYYY-MM-DD>/<id>.enc   the screenshot itself (downscaled JPEG), se
 **Key custody — interim, an owner ruling pending (G218).** `trace_keys.KeyProvider` is the one seam; `provider()`
 returns **`FileKeyProvider`: `$CICADA_HOME/traces.key`, 0600 in the 0700 home, outside `traces/`**, created with
 `O_EXCL` (never replaced silently), refused when another account could read it or another user owns it, overwritten
-then unlinked on Wipe. It protects a copy of the store, a backup or a sync folder; it does not protect against a process
+then unlinked on Wipe. On Windows (G187 W5) `provider()` returns `CredentialKeyProvider`, the key in Credential
+Manager under the home's hash (a file there keeps no mode bits to refuse). It protects a copy of the store, a backup or a sync folder; it does not protect against a process
 running as the person (nor does anything else that process can ask for — the sheet says so). Why not the stronger
 options yet, researched 2026-10-23:
 - *A Keychain item* binds its access to the reader's code signature. Every developer build re-signs the app, and the

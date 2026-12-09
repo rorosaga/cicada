@@ -168,9 +168,12 @@ class _Worker:
         argv = [sys.executable, "-m", "api.services.embed_worker", self.model_id, self.factory, "--nice", str(NICE)]
         if self.factory == VISION_FACTORY:
             argv += ["--ceiling-mb", str(VISION_MEMORY_MB)]
+        # Windows has no `nice`: the child starts in the below-normal priority class instead (the child's `--nice` is
+        # then a no-op there).
+        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
         proc = subprocess.Popen(
             argv,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, close_fds=True)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, close_fds=True, creationflags=flags)
         logger.debug(f"embed_worker: started a child for {self.model_id} (pid {proc.pid})")
         return proc
 
@@ -261,11 +264,37 @@ def picture_rows(embed_one):
 
 
 def peak_mb() -> float:
-    """This process's peak resident size in MB (``ru_maxrss`` is bytes on macOS, KB on Linux)."""
+    """This process's peak resident size in MB (``ru_maxrss`` is bytes on macOS, KB on Linux; Windows: the peak
+    working set)."""
+    if os.name == "nt":
+        return _peak_working_set() / (1024 * 1024)
     import resource
 
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024
+
+
+def _peak_working_set() -> int:
+    """Windows: this process's peak working set in bytes (``GetProcessMemoryInfo``), 0 when it cannot be read."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+    counters = _Counters()
+    counters.cb = ctypes.sizeof(counters)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_Counters), wintypes.DWORD]
+    if not psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return 0
+    return int(counters.PeakWorkingSetSize)
 
 
 def _load(factory: str):
@@ -284,16 +313,48 @@ def _portable(exc: BaseException) -> BaseException:
         return RuntimeError(f"the embedder failed: {type(exc).__name__}")
 
 
+def _requests(inp, idle_s: float):
+    """Each request from the parent; ends when ``inp`` stays quiet ``idle_s`` seconds or closes.
+
+    POSIX waits on the pipe with ``select``. Windows' ``select`` takes sockets only, so there a daemon thread reads
+    the pipe and hands each request over through a queue: the same idle wait, the same end on a closed pipe."""
+    if os.name != "nt":
+        while True:
+            ready, _, _ = select.select([inp], [], [], idle_s)
+            if not ready:
+                return        # idle
+            try:
+                yield pickle.load(inp)
+            except EOFError:
+                return        # the backend went away
+    import queue
+    import threading
+
+    box: queue.Queue = queue.Queue(maxsize=1)
+    done = object()
+
+    def read() -> None:
+        while True:
+            try:
+                box.put(pickle.load(inp))
+            except (EOFError, OSError, pickle.UnpicklingError):
+                box.put(done)
+                return
+
+    threading.Thread(target=read, name="embed-worker-stdin", daemon=True).start()
+    while True:
+        try:
+            item = box.get(timeout=idle_s)
+        except queue.Empty:
+            return
+        if item is done:
+            return
+        yield item
+
+
 def serve(model_id: str, factory: str, inp, out, idle_s: float = IDLE_S, ceiling_mb: float | None = None) -> int:
     embed_fn = None
-    while True:
-        ready, _, _ = select.select([inp], [], [], idle_s)
-        if not ready:
-            return 0          # idle: the parent starts another when it needs one
-        try:
-            kind, items = pickle.load(inp)
-        except EOFError:
-            return 0          # the backend went away
+    for kind, items in _requests(inp, idle_s):
         try:
             if embed_fn is None:
                 embed_fn = _load(factory)(model_id)
@@ -306,6 +367,7 @@ def serve(model_id: str, factory: str, inp, out, idle_s: float = IDLE_S, ceiling
         if ceiling_mb is not None and peak_mb() > ceiling_mb:
             logger.info(f"embed_worker: a picture child passed its {ceiling_mb:.0f} MB ceiling and exits")
             return 0          # the memory ceiling: the next request starts a fresh child
+    return 0                  # idle, or the backend went away: the parent starts another when it needs one
 
 
 def warm_in_child(folder: Path, timeout_s: float = 30 * 60) -> None:
@@ -344,8 +406,8 @@ def main(argv: list[str]) -> int:
     if "--nice" in rest:
         try:
             os.nice(int(rest[rest.index("--nice") + 1]))
-        except (OSError, ValueError, IndexError):
-            pass
+        except (AttributeError, OSError, ValueError, IndexError):
+            pass              # Windows has no `nice`: the parent started this child below normal priority
     if "--ceiling-mb" in rest:
         try:
             ceiling = float(rest[rest.index("--ceiling-mb") + 1])

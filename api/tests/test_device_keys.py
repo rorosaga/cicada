@@ -8,6 +8,9 @@ import json
 from pathlib import Path
 
 import pytest
+
+from api.services.connections import secrets as connection_secrets
+from api.tests._modes import has_mode
 from fastapi.testclient import TestClient
 
 from _synthetic_bank import _bank
@@ -159,15 +162,14 @@ def test_the_computer_checks_a_key_before_it_saves_it(tmp_path, monkeypatch):
         {"provider": "nosuch", "action": "set", "key": "x"},
     ], get_settings()))
     assert done == {"set": 1, "removed": 0, "refused": 1, "skipped": 1}
-    secrets_file = Path(tmp_path) / "secrets.env"
-    text = secrets_file.read_text()
-    assert "OPENAI_API_KEY=sk-example-good" in text and "GEMINI" not in text
-    assert oct(secrets_file.stat().st_mode & 0o777) == "0o600"
+    kept = connection_secrets.stored()
+    assert kept.get("OPENAI_API_KEY", "").startswith("sk-example-good") and not any("GEMINI" in name for name in kept)
+    assert has_mode(Path(tmp_path) / "secrets.env", 0o600)
     part = device_keys.announce_part()
     assert part["refused"] == ["gemini"] and part["items"][0]["hint"] == "…aaaa"
     assert "sk-example-good" not in json.dumps(part)
     done = asyncio.run(device_keys.apply([{"provider": "openai", "action": "remove"}], get_settings()))
-    assert done["removed"] == 1 and "OPENAI_API_KEY" not in secrets_file.read_text()
+    assert done["removed"] == 1 and "OPENAI_API_KEY" not in connection_secrets.stored()
     get_settings.cache_clear()
 
 

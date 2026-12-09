@@ -202,6 +202,50 @@ def _scrub_assignments(text: str) -> tuple[str, int]:
     return _ASSIGN_RE.sub(sub, text), count
 
 
+# Windows' own ways to set a credential (G187 W5), where the value does not follow a ``=`` or ``:``: ``setx NAME value``
+# (cmd), ``[Environment]::SetEnvironmentVariable("NAME", "value", …)`` (PowerShell), and ``cmdkey … /pass:value``.
+# ``$env:NAME = "value"`` and ``set NAME=value`` are already ``NAME=value``. The NAME rules are the assignment's.
+_NAME = rf"(?:[A-Za-z0-9]+[_-])*(?:{_ANY_KEYWORD})"
+_WINDOWS_SET_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(rf"(?P<head>\bsetx(?:\s+/m)?\s+(?P<name>{_NAME})\s+)(?:(?P<q>\")(?P<qv>[^\s\"]{{8,200}})\"|(?P<v>[^\s\"]{{8,}}))",
+               re.IGNORECASE),
+    re.compile(rf"(?P<head>SetEnvironmentVariable\(\s*[\"'](?P<name>{_NAME})[\"']\s*,\s*)"
+               r"(?P<q>[\"'])(?P<qv>[^\s\"']{8,200})(?P=q)", re.IGNORECASE),
+)
+_CMDKEY_PASS_RE = re.compile(r"(?P<head>\bcmdkey\b[^\n]*?/pass:)(?:\"(?P<qv>[^\"\n]+)\"|(?P<v>\S+))", re.IGNORECASE)
+
+
+def _scrub_windows_forms(text: str) -> tuple[str, int]:
+    count = 0
+
+    def named(m: re.Match[str]) -> str:
+        nonlocal count
+        quoted = m.group("q") is not None
+        value = m.group("qv") if quoted else m.group("v")
+        if _BARE_NAME_RE.fullmatch(m.group("name")):
+            if placeholder_value(value) or (len(value) < 12 and not (quoted and _secret_like(value))):
+                return m.group(0)
+        elif placeholder_value(value) or not _secret_like(value):
+            return m.group(0)
+        count += 1
+        q = m.group("q") or ""
+        return f"{m.group('head')}{q}{REDACTED}{q}"
+
+    def password(m: re.Match[str]) -> str:
+        nonlocal count
+        quoted = m.group("qv") is not None
+        value = m.group("qv") if quoted else m.group("v")
+        if placeholder_value(value):
+            return m.group(0)
+        count += 1
+        q = '"' if quoted else ""
+        return f"{m.group('head')}{q}{REDACTED}{q}"
+
+    for rx in _WINDOWS_SET_RES:
+        text = rx.sub(named, text)
+    return _CMDKEY_PASS_RE.sub(password, text), count
+
+
 def _scrub_url_credentials(text: str) -> tuple[str, int]:
     count = 0
 
@@ -248,7 +292,7 @@ def _named(text: str) -> tuple[str, int]:
     for rx in _PASS_RES:
         text, n = rx.subn(REDACTED, text)
         count += n
-    for step in (_scrub_keys, _scrub_url_credentials, _scrub_assignments):
+    for step in (_scrub_keys, _scrub_url_credentials, _scrub_assignments, _scrub_windows_forms):
         text, n = step(text)
         count += n
     return text, count

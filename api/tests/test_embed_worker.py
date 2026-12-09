@@ -73,6 +73,8 @@ def test_a_batch_longer_than_one_request_is_split_in_order(worker_on, monkeypatc
     assert [int(line.split()[1]) for line in worker_on.read_text().splitlines()] == [7, 7, 7, 7, 2]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="its gate is a pair of named FIFOs, which Windows lacks; the child and "
+                    "its pipe protocol are the same there and the other tests here run them")
 def test_while_the_child_embeds_this_process_keeps_its_gil(worker_on, tmp_path, monkeypatch):
     """The bug itself: a predict holds the GIL of whatever process runs it, so run here it stops every thread. The
     child's predict is held until a thread of THIS process lets it go: that happens only if this GIL stayed free.
@@ -122,7 +124,7 @@ def test_a_child_that_died_is_replaced(worker_on):
     embed = embed_worker.documents(GEMMA, None)
     embed(_texts(16))
     first = embed_worker._worker(GEMMA).pid
-    os.kill(first, signal.SIGKILL)
+    os.kill(first, getattr(signal, "SIGKILL", signal.SIGTERM))   # Windows: SIGTERM is TerminateProcess
     _wait(lambda: embed_worker._worker(GEMMA)._proc.poll() is not None)
     assert np.allclose(embed(_texts(16, "beta")), vectors(_texts(16, "beta"), 768, "g"))
     assert embed_worker._worker(GEMMA).pid != first
@@ -257,6 +259,11 @@ def test_every_child_runs_niced_and_held_to_the_core_cap(monkeypatch, factory):
     assert seen["argv"][seen["argv"].index("--nice") + 1] == str(embed_worker.NICE)
     assert all(seen["env"][name] == "4" for name in embed_worker.THREAD_ENV)
     assert ("--ceiling-mb" in seen["argv"]) == (factory == embed_worker.VISION_FACTORY)
+
+
+def test_the_peak_memory_reading_works_on_this_system():
+    """The picture child's ceiling reads it after every request: ``resource`` on POSIX, the working set on Windows."""
+    assert 1 < embed_worker.peak_mb() < 1024 * 1024
 
 
 def test_the_onnx_session_sizes_its_own_pool_to_the_core_cap(tmp_path, monkeypatch):

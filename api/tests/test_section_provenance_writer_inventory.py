@@ -33,7 +33,7 @@ def test_writer_calls_have_an_explicit_preserve_refresh_or_uninstrumented_dispos
             visitor = Calls()
             visitor.visit(ast.parse(path.read_text()))
             if visitor.rows:
-                actual[str(path.relative_to(root))] = visitor.rows
+                actual[path.relative_to(root).as_posix()] = visitor.rows
     assert actual == {path: [(row['function'], row['method'], row['frontmatter']) for row in rows]
                       for path, rows in expected.items()}
     modes = {'refresh_or_preserve', 'preserve_frontmatter_guarded', 'fresh_frontmatter_untracked', 'uninstrumented_guarded'}

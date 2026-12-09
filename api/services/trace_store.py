@@ -1038,8 +1038,7 @@ def store() -> TraceStore:
     with _STORE_LOCK:
         root = runtime_layout.cicada_home() / DIR_NAME
         if _STORE is None or _STORE.root != root:
-            _STORE = TraceStore(root=root, keys=trace_keys.FileKeyProvider(runtime_layout.cicada_home()
-                                                                           / trace_keys.KEY_FILE_NAME))
+            _STORE = TraceStore(root=root, keys=trace_keys.provider())
         return _STORE
 
 

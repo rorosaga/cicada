@@ -19,6 +19,10 @@ from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import tailnet_node
 
+#: G187: the node is asked over a unix socket, which Python has no form of on Windows, so there it is ``missing`` and
+#: the person's own Tailscale (ruling 51f's fallbacks) is the way in: the last test here holds that.
+posix_only = pytest.mark.skipif(os.name == "nt", reason="the node's control socket is a unix socket; Windows: missing")
+
 # The stand-in: serves GET /status and POST /login|/logout on --socket from a JSON file beside it, records its argv
 # and environment, and exits when its stdin closes (as the real one does).
 FAKE = textwrap.dedent('''\
@@ -108,6 +112,7 @@ def _state(d, **values):
     (d / "state.json").write_text(json.dumps(values))
 
 
+@posix_only
 def test_nothing_starts_until_the_person_turns_it_on(fake):
     assert tailnet_node.start(8000) == "off"
     assert not tailnet_node.running()
@@ -115,6 +120,7 @@ def test_nothing_starts_until_the_person_turns_it_on(fake):
     assert tailnet_node.url() is None
 
 
+@posix_only
 def test_turning_it_on_starts_the_node_and_asks_for_the_sign_in_link(fake):
     got = tailnet_node.turn_on(8000)
     assert tailnet_node.running()
@@ -131,6 +137,7 @@ def test_turning_it_on_starts_the_node_and_asks_for_the_sign_in_link(fake):
     assert switch_mode == 0o600
 
 
+@posix_only
 def test_a_signed_in_node_serving_https_is_the_address_and_survives_a_restart(fake):
     tailnet_node.turn_on(8000)
     _state(fake, state="running", https="pending", dnsName="cicada-mac.example.ts.net")
@@ -147,6 +154,7 @@ def test_a_signed_in_node_serving_https_is_the_address_and_survives_a_restart(fa
     assert tailnet_node.url() == "https://cicada-mac.example.ts.net"
 
 
+@posix_only
 def test_off_keeps_the_sign_in_and_log_out_signs_out(fake):
     tailnet_node.turn_on(8000)
     assert tailnet_node.turn_off()["state"] == "off" and not tailnet_node.running()
@@ -157,6 +165,7 @@ def test_off_keeps_the_sign_in_and_log_out_signs_out(fake):
     assert tailnet_node.start(8000) == "off"
 
 
+@posix_only
 def test_a_control_server_must_be_https_or_this_computer():
     assert tailnet_node.control_url_ok("https://headscale.example.com")
     assert tailnet_node.control_url_ok("http://127.0.0.1:5555")          # a scratch tailnet
@@ -165,6 +174,7 @@ def test_a_control_server_must_be_https_or_this_computer():
         assert not tailnet_node.control_url_ok(bad)
 
 
+@posix_only
 def test_a_self_signed_certificate_only_for_a_scratch_tailnet_here(monkeypatch):
     monkeypatch.setenv(tailnet_node.SCRATCH_TLS_ENV, "1")
     assert tailnet_node.scratch_tls("http://127.0.0.1:5555")
@@ -174,6 +184,7 @@ def test_a_self_signed_certificate_only_for_a_scratch_tailnet_here(monkeypatch):
     assert not tailnet_node.scratch_tls("http://127.0.0.1:5555")
 
 
+@posix_only
 def test_disabled_and_missing_are_said(fake, monkeypatch):
     monkeypatch.setenv("CICADA_TAILNET", "off")
     assert tailnet_node.turn_on(8000)["state"] == "disabled" and not tailnet_node.running()
@@ -182,6 +193,7 @@ def test_disabled_and_missing_are_said(fake, monkeypatch):
     assert tailnet_node.status()["state"] == "missing"
 
 
+@posix_only
 def test_the_node_name_is_never_the_computers_own(monkeypatch):
     monkeypatch.delenv(tailnet_node.HOSTNAME_ENV, raising=False)
     assert tailnet_node.hostname().startswith("cicada")
@@ -211,6 +223,7 @@ def server(tmp_path, monkeypatch, fake):
     config.get_settings.cache_clear()
 
 
+@posix_only
 def test_the_pairing_qr_carries_the_nodes_address_in_the_same_shape(server, fake):
     client, auth = server
     assert client.get("/devices/tailnet", headers=auth).json()["state"] == "off"
@@ -231,6 +244,7 @@ def test_the_pairing_qr_carries_the_nodes_address_in_the_same_shape(server, fake
     assert client.post("/devices/tailnet/off", headers=auth).json()["state"] == "off"
 
 
+@posix_only
 def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monkeypatch):
     client, auth = server
     monkeypatch.setattr(reach, "tailnet_backend",
@@ -239,11 +253,13 @@ def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monk
     assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["via"] == "serve"
 
 
+@posix_only
 def test_a_plain_http_control_server_elsewhere_is_refused(server):
     client, auth = server
     assert client.post("/devices/tailnet/on", json={"controlUrl": "http://h.example"}, headers=auth).status_code == 400
 
 
+@posix_only
 def test_a_long_home_keeps_its_socket_short_and_private(tmp_path, monkeypatch):
     home = tmp_path / ("x" * 120)
     monkeypatch.setenv("CICADA_HOME", str(home))
@@ -257,6 +273,7 @@ def test_a_long_home_keeps_its_socket_short_and_private(tmp_path, monkeypatch):
 # --- Owner 2026-12-05: the Tailscale card after Rex's (who signed in, the preferred hostname) ------------------------
 
 
+@posix_only
 def test_the_account_is_still_said_while_serving_is_off_and_forgotten_on_sign_out(fake):
     tailnet_node.turn_on(8000)
     _state(fake, state="running", https="available", dnsName="cicada-mac.example.ts.net",
@@ -268,6 +285,7 @@ def test_the_account_is_still_said_while_serving_is_off_and_forgotten_on_sign_ou
     assert tailnet_node.log_out()["login"] is None
 
 
+@posix_only
 def test_signing_out_while_serving_is_off_really_signs_the_node_out(fake):
     tailnet_node.turn_on(8000)
     (tailnet_node.home_dir() / "node").mkdir(exist_ok=True)      # the fake keeps no state; the real one does
@@ -278,6 +296,7 @@ def test_signing_out_while_serving_is_off_really_signs_the_node_out(fake):
     assert got["state"] == "off" and not tailnet_node.running() and tailnet_node.start(8000) == "off"
 
 
+@posix_only
 def test_a_preferred_hostname_restarts_the_node_under_it(fake):
     tailnet_node.turn_on(8000)
     got = tailnet_node.set_hostname("  Studio-Mac ", 8000)
@@ -290,6 +309,7 @@ def test_a_preferred_hostname_restarts_the_node_under_it(fake):
             tailnet_node.clean_hostname(bad)
 
 
+@posix_only
 def test_the_hostname_route_is_the_master_tokens_and_refuses_a_bad_name(server):
     client, auth = server
     assert client.put("/devices/tailnet/hostname", json={"hostname": "desk"}, headers=auth).json()["hostname"] == "desk"
@@ -300,6 +320,7 @@ def test_the_hostname_route_is_the_master_tokens_and_refuses_a_bad_name(server):
     assert client.put("/devices/tailnet/hostname", json={"hostname": "x"}, headers=device).status_code == 403
 
 
+@posix_only
 def test_two_hostname_saves_at_once_both_answer_and_the_switch_survives(fake):
     """2026-12-05: Return and then leaving the field sent the same save twice; both wrote ``on.tmp`` and one lost
     (``FileNotFoundError``, a 500, "That did not work")."""
@@ -323,6 +344,7 @@ def _running(fake):
     assert tailnet_node._wait_for_socket()
 
 
+@posix_only
 def test_dial_opens_a_stream_through_the_node_and_takes_its_refusal_as_unreachable(fake):
     import socket
 
@@ -349,6 +371,7 @@ def test_dial_opens_a_stream_through_the_node_and_takes_its_refusal_as_unreachab
         tailnet_node.dial("192.168.1.20", port, 3.0)
 
 
+@posix_only
 def test_the_door_name_is_given_only_while_the_node_forwards_that_door(fake):
     assert tailnet_node.door_name(50001) is None                        # not running
     _state(fake, state="running", https="available", dnsName="cicada-mac.tail-scale.ts.net", doorPort=50001)
@@ -362,6 +385,7 @@ def test_the_door_name_is_given_only_while_the_node_forwards_that_door(fake):
     assert tailnet_node.door_name(50001) is None
 
 
+@posix_only
 def test_a_copy_runs_its_own_node_and_may_switch_it(fake, monkeypatch):
     """The replica lifespan starts the node when the person turned it on here, and stops it; its switch is this
     computer's own (`replica_routes`: local), never forwarded to the home nor refused."""
@@ -397,3 +421,10 @@ def test_a_copy_runs_its_own_node_and_may_switch_it(fake, monkeypatch):
     for route in ("POST /devices/tailnet/on", "POST /devices/tailnet/off", "POST /devices/tailnet/logout",
                   "PUT /devices/tailnet/hostname"):
         assert replica_routes.ROUTES[route] == replica_routes.LOCAL
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows'")
+def test_on_windows_the_node_is_missing_and_says_so(monkeypatch):
+    monkeypatch.setenv("CICADA_TAILNET", "on")
+    assert tailnet_node.binary() is None
+    assert tailnet_node.status()["state"] == "missing"

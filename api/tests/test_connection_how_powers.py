@@ -76,7 +76,7 @@ def test_byok_how_names_the_secrets_file_and_the_provider(monkeypatch):
     status = run(adapter.status())
     assert status.connected
     assert status.how == (
-        f"Key stored in {byok.secrets.secrets_path()} (0600); billed per token by OpenAI."
+        f"Key stored in {byok.secrets.location()}; billed per token by OpenAI."
     )
 
 

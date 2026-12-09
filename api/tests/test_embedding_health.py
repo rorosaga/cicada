@@ -181,12 +181,14 @@ def _doctor(tmp_path, health: dict) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="scripts/doctor.sh is the Mac and Linux doctor, run by bash")
 def test_doctor_names_a_failing_embedder(tmp_path):
     out = _doctor(tmp_path, {"status": "ok", "embeddingMode": "openrouter", "embeddingModel": MODEL,
                              "embeddingProblem": "credits"})
     assert "✗ Search embeddings" in out and "out of credits" in out
 
 
+@pytest.mark.skipif(os.name == "nt", reason="scripts/doctor.sh is the Mac and Linux doctor, run by bash")
 def test_doctor_passes_a_healthy_embedder(tmp_path):
     out = _doctor(tmp_path, {"status": "ok", "embeddingMode": "local", "embeddingModel": "intfloat/x",
                              "embeddingProblem": None})

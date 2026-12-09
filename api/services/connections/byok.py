@@ -126,9 +126,9 @@ class ByokAdapter:
         brand = provider(self.provider).brand
         store = secrets.where(self.env_var) if connected else None
         where = ("Key set in the backend's environment" if store == "environment"
-                 else f"Key stored in {secrets.secrets_path()} (0600)")
+                 else f"Key stored in {secrets.location()}")
         terms = TERMS_NOTE.get(self.provider)
-        detail = None if connected else f"Paste a key; it is stored in {secrets.secrets_path()} (0600) and exported as {self.env_var}."
+        detail = None if connected else f"Paste a key; it is stored in {secrets.location()} and exported as {self.env_var}."
         if terms and not connected:
             detail = f"{detail} {terms}"
         return ConnectionStatus(

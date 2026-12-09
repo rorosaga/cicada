@@ -7,6 +7,7 @@ the only timed waits are the bound's own (a small `give_up_after`).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import textwrap
@@ -230,7 +231,15 @@ def test_a_writer_in_another_process_delays_the_flip_on_a_bank_without_git(tmp_p
 
 
 def test_a_lock_that_cannot_be_opened_fails_closed(bank, window):
-    (bank / ".git").chmod(0)
+    from api.services import sleep_local
+
+    sidecar = sleep_local.bank_dir(bank) / write_admission.SIDECAR
+    if os.name == "nt":
+        # A mode cannot make a file unopenable on Windows (G187): a folder where the lock file goes is the same refusal.
+        sidecar.unlink(missing_ok=True)
+        sidecar.mkdir(parents=True)
+    else:
+        (bank / ".git").chmod(0)
     try:
         with pytest.raises(write_admission.AdmissionUnavailable):
             with write_admission.admitted(bank):
@@ -239,6 +248,8 @@ def test_a_lock_that_cannot_be_opened_fails_closed(bank, window):
         assert write_admission.wait_for_writers(bank, give_up_after=0.2) is False, "Sleep cannot confirm: no window"
     finally:
         (bank / ".git").chmod(0o755)
+        if sidecar.is_dir():
+            sidecar.rmdir()
 
 
 def test_creating_git_under_a_live_holder_does_not_change_who_sleep_waits_for(tmp_path, window):

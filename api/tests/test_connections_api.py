@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services.connections import base, registry
+from api.services.connections import secrets as connection_secrets
 from api.services.connections.base import CliResult
 
 
@@ -77,7 +78,7 @@ def test_reject_bad_tier(client):
 def test_byok_key_roundtrip(client, tmp_path):
     resp = client.put("/connections/byok-openai/key", json={"key": "sk-abc"})
     assert resp.status_code == 200 and resp.json()["connected"] is True
-    assert "OPENAI_API_KEY=sk-abc" in (tmp_path / "home" / "secrets.env").read_text()
+    assert connection_secrets.stored()["OPENAI_API_KEY"] == "sk-abc"
     resp = client.delete("/connections/byok-openai/key")
     assert resp.status_code == 200 and resp.json()["connected"] is False
 
