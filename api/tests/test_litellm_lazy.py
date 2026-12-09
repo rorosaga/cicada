@@ -89,6 +89,9 @@ def test_table_cost_agrees_with_litellm_for_every_claude_row():
             for i, o, cr, cw in itertools.product(tokens, [2_000], [0, 120_000], [0, 90_000]):
                 ours = price_supplement.table_cost(mid, i, o, cr, cw)
                 assert ours is not None, mid
+                long_prompt = price_supplement.CLAUDE_LONG_PROMPT.get(price_supplement.claude_row_id(mid))
+                if long_prompt and i > long_prompt[0]:
+                    continue  # LiteLLM has no 100k tier: ``test_the_long_prompt_rate_agrees_in_both_paths`` covers it
                 assert ours == _litellm_figure(litellm, mid, i, o, cr, cw), (mid, i, o, cr, cw)
                 assert pricing.estimate_cost(mid, i, o, cr, cw) == ours
                 checked += 1
@@ -103,5 +106,18 @@ def test_other_ids_are_left_to_litellm(model):
 
 def test_the_review_cases_past_200k_input_tokens():
     """300k in / 1k out, the figures dev gave before LiteLLM went lazy (neon_review, 9 Dec)."""
-    assert pricing.estimate_cost("claude-haiku-5-5", 300_000, 1_000) == 0.0305
+    assert pricing.estimate_cost("claude-haiku-5-5", 300_000, 1_000) == 0.1525  # over 100k: the long-prompt rates
     assert pricing.estimate_cost("anthropic/claude-sonnet-4-5", 300_000, 1_000) == 1.8225
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "anthropic/claude-haiku-5-5"])
+def test_the_long_prompt_rate_agrees_in_both_paths(model):
+    """G50: a Haiku 5.5 call over 100k prompt tokens pays the long-prompt rate on all of it. ``claude_cost`` (the
+    engine's figure) and ``estimate_cost`` (every other reader) must give the same dollars; ``input_tokens`` is the
+    uncached rest for the first and gross for the second."""
+    cost = price_supplement.claude_cost(model, input_tokens=20_000, output_tokens=2_000, cache_read=70_000,
+                                        cache_write=40_000)
+    assert cost == pricing.estimate_cost(model, 130_000, 2_000, 70_000, 40_000)
+    short = price_supplement.claude_cost(model, input_tokens=20_000, output_tokens=2_000, cache_read=30_000,
+                                         cache_write=40_000)
+    assert short == pricing.estimate_cost(model, 90_000, 2_000, 30_000, 40_000) and short < cost
