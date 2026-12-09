@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from api.services import (
     transcript_capture as tc,
 )
 from api.services.transcript_extract import FIRST_USER_CAP_CHARS, SESSION_CAP_CHARS, TURN_CAP_CHARS
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 
@@ -100,8 +100,8 @@ def test_a_device_token_is_hashed_named_and_revocable(tmp_path, monkeypatch):
     # The secret is url-safe base64 and may itself contain "_": strip the known prefix, never split on "_" (a split
     # could leave a one-character tail that any sqlite file contains).
     assert token.encode() not in raw and token.removeprefix(f"cic_dev_{device.id}_").encode() not in raw
-    assert stat.S_IMODE((tmp_path / "server-home" / "devices").stat().st_mode) == 0o700
-    assert stat.S_IMODE((tmp_path / "server-home" / "devices" / "devices.db").stat().st_mode) == 0o600
+    assert has_mode((tmp_path / "server-home" / "devices"), 0o700)
+    assert has_mode((tmp_path / "server-home" / "devices" / "devices.db"), 0o600)
     assert store.verify(token).id == device.id
     assert store.verify(token[:-1] + ("A" if token[-1] != "A" else "B")) is None
     assert store.verify("cic_rc_abcdefgh_" + "x" * 43) is None
@@ -420,7 +420,7 @@ def test_a_server_that_is_away_loses_nothing_and_a_later_firing_flushes(client_m
     assert hook_spool.pending(home) == 1                               # one entry per session: the newest
     entry = json.loads(next((home / "spool" / "capture").glob("s-*.json")).read_text())
     assert len(entry["body"]["conversation"]["kept"]) == 3
-    assert stat.S_IMODE(next((home / "spool" / "capture").glob("s-*.json")).stat().st_mode) == 0o600
+    assert has_mode(next((home / "spool" / "capture").glob("s-*.json")), 0o600)
     sent = []
     _fire(env, transcript, lambda url, body, token, timeout: sent.append(json.loads(body)) or (200, "{}"))
     assert hook_spool.pending(home) == 0 and len(sent) == 1           # the live post superseded the waiting one

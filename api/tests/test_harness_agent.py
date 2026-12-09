@@ -20,6 +20,7 @@ import pytest
 from api.harness_tools import read_browser
 from api.services import harness_agent as ha, harness_files as hf, harness_questions as hq, inbox_tend, markdown_parser, web_settle, write_admission
 from benchmarks.consolidation import harness_battery as hb
+from api.tests._modes import has_mode
 
 
 def run(coro):
@@ -175,7 +176,7 @@ def test_the_scratch_folder_is_private_and_never_inside_a_denied_path_on_a_reali
     avoid = (*grant.refused, *grant.roots)
     base = hf.make_scratch(avoid)
     try:
-        assert base is not None and oct(base.stat().st_mode & 0o777) == "0o700"
+        assert base is not None and has_mode(base, 0o700)
         files = base / "files"
         files.mkdir()
         for denied in ha.spellings(grant.refused):
@@ -924,12 +925,12 @@ def test_a_session_runs_in_a_private_temp_folder_outside_cicadas_home_removed_af
 
     def private(cwd):
         seen["cwd"] = cwd
-        seen["mode"] = oct(Path(cwd).parent.stat().st_mode & 0o777)
+        seen["mode"] = has_mode(Path(cwd).parent, 0o700)
         seen["registered"] = len(list((scratch_home / "harness_sessions").glob("scratch-*.json")))
         return ha.Session()
     out = _work(bank, path, _runner(private=private), roots=(str(notes),), public=False)
     assert out.what.startswith("left")
-    assert seen["mode"] == "0o700" and seen["registered"] == 1
+    assert seen["mode"] is True and seen["registered"] == 1
     assert not Path(seen["cwd"]).parent.exists() and not list((scratch_home / "harness_sessions").glob("scratch-*.json"))
     assert not hf.under(seen["cwd"], str(scratch_home)) and not hf.under(seen["cwd"], str(bank)) and not hf.under(seen["cwd"], str(notes))
 

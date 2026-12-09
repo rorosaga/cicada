@@ -8,10 +8,13 @@ import re
 import subprocess
 from pathlib import Path
 
+from api.tests import _stubs
+
 SCRIPT = Path(__file__).resolve().parents[2] / "app" / "CicadaApp" / "install_app.sh"
 
 
 def _stub(folder: Path, name: str, body: str) -> None:
+    _stubs.posix_tooling()   # install_app.sh installs the Mac app with bash; Windows has no Cicada.app (G187)
     path = folder / name
     path.write_text("#!/bin/bash\n" + body)
     path.chmod(0o755)

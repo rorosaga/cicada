@@ -5,7 +5,6 @@ The record is a sidecar outside the bank; ids, counts and enums only."""
 from __future__ import annotations
 
 import asyncio
-import stat
 import time
 
 import pytest
@@ -19,6 +18,7 @@ from api.services import (
     agent_engine, engine_errors, git_service, sleep_cycle, sleep_drain, sleep_local, sleep_paused, sleep_parked,
     sleep_scheduler, sync_service, telemetry,
 )
+from api.tests._modes import has_mode
 
 SENTENCE = "Your Claude plan hit its 5-hour limit — Sleep paused. Try again after 14:00."
 RESET = 1790000000
@@ -381,7 +381,7 @@ def test_the_sidecar_is_outside_the_bank_0600_and_holds_ids_only(tmp_path, monke
     _run(memory)
     path = sleep_local.bank_dir(memory, create=False) / "run.json"
     assert path.is_file() and memory not in path.parents
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert has_mode(path, 0o600) and has_mode(path.parent, 0o700)
     text = path.read_text()
     assert "Episode" not in text and "project X" not in text, "no text from a conversation"
     from drain_harness import git

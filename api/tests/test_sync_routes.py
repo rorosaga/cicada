@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 
 import pytest
 
 from api.services import sync_routes
 from api.services.sync_routes import Book, NoAnswer, Route, drive
+from api.tests._modes import has_mode
 
 LAN = Route("lan", "door", "192.168.1.20", 50001)
 TAIL = Route("tailnet", "door", "100.70.1.2", 50001)
@@ -194,4 +194,4 @@ def test_learned_routes_keep_only_private_addresses_in_a_private_file(ledger, tm
     data = json.loads(path.read_text())
     assert data["learned"]["dev1"]["lan"] == ["192.168.1.20"] and data["learned"]["dev1"]["tailnet"] == ["100.70.1.2"]
     assert "extra" not in data["learned"]["dev1"] and "dev2" not in data["learned"]
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert has_mode(path, 0o600)

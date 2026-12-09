@@ -20,6 +20,7 @@ import pytest
 from api.harness_tools import read_browser as rb
 from api.services import harness_agent as ha, harness_browse as hbr, harness_questions as hq, markdown_parser, reading_settings
 from benchmarks.consolidation import harness_battery as hb
+from api.tests._modes import has_mode
 
 
 def run(coro):
@@ -361,7 +362,7 @@ def test_the_launcher_runs_the_helper_with_its_own_grant_and_state_and_the_daemo
                             {"BU_NAME": "scratchname", "NOT_ALLOWED": "x"})
     text = Path(setup.launcher).read_text()
     assert "BU_NAME=scratchname" in text and "NOT_ALLOWED" not in text                    # only the harness's own location variables
-    assert oct(os.stat(setup.launcher).st_mode & 0o777) == "0o700" and oct(os.stat(setup.grant).st_mode & 0o777) == "0o600"
+    assert has_mode(setup.launcher, 0o700) and has_mode(setup.grant, 0o600)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CICADA_BROWSE")}
     out = subprocess.run([setup.launcher, "open", "https://alpha.example/people/dana-example"], capture_output=True, text=True, env=env).stdout
     assert "Dana Example is a platform engineer." in out and "OPENED AS: source" in out

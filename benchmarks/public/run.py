@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pwd
 import shutil
 import subprocess
 import sys
@@ -45,6 +44,15 @@ PINNED = ("dataset", "sleep_model", "disambiguation_model", "answer_model", "jud
           "sleep_schedule", "batch_size", "embedding_model", "units", "only", "per_category", "limit",
           "include_adversarial", "questions", "questions_lang", "turns", "loop_model", "loop_cap", "loop_effort", "picker_model",
           "arena_ingest_model", "arena_embedder")
+
+
+def _account_home() -> str:
+    """The account's own home, whatever ``HOME`` says: the user database on POSIX, the profile on Windows (no ``pwd``)."""
+    if os.name == "nt":
+        return os.environ.get("USERPROFILE", "")
+    import pwd
+
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
 def _mark(path: Path, marker: str) -> None:
@@ -70,7 +78,7 @@ def cache_layout(cache: Path) -> dict[str, Path]:
 
 def _guard_cache(cache: Path) -> None:
     """The cache holds banks with their own git: never the person's home itself, their Cicada folders or this repo."""
-    real_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    real_home = Path(_account_home()).resolve()
     resolved = cache.resolve()
     if resolved == real_home:
         raise SystemExit("--cache must be a folder of its own, not your home folder")
@@ -192,7 +200,7 @@ def run(args) -> int:
         cfg["revision"] = _git_rev()
         cfg["dataset_sha256"] = "unpinned" if cfg["dataset_file"] else datasets.SOURCES[cfg["dataset"]]["sha256"]
         (run_dir / "config.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-    claude_home = str(Path(args.claude_home).expanduser()) if args.claude_home else pwd.getpwuid(os.getuid()).pw_dir
+    claude_home = str(Path(args.claude_home).expanduser()) if args.claude_home else _account_home()
 
     if cfg.get("dataset_file"):   # the harness's own offline test: an unpinned synthetic file, never a score
         path = Path(cfg["dataset_file"])

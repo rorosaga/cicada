@@ -169,10 +169,17 @@ def _main_worktree_path(outputs: dict) -> str | None:
     dir not named ``.git``) are out of scope: ``None``, and every worktree then
     reads ``is_main: False``.
     """
-    raw = (_out(outputs, "common_dir") or "").strip().rstrip("/")
-    if not raw.startswith("/") or not raw.endswith("/.git"):
+    raw = _git_path((_out(outputs, "common_dir") or "").strip()).rstrip("/")
+    if not os.path.isabs(raw) or os.path.basename(raw) != ".git":
         return None
-    return raw[: -len("/.git")] or "/"
+    return os.path.dirname(raw)
+
+
+def _git_path(path: str) -> str:
+    """A path as git printed it, in this platform's spelling. Git for Windows prints ``C:/x/y``; Windows' own form is
+    ``C:\\x\\y``, which is what a declared path and the person's eyes hold. A string change only, never ``resolve()``:
+    on a Mac and Linux the path is kept exactly as git gave it."""
+    return os.path.normpath(path) if os.name == "nt" and path else path
 
 
 def _parse_worktree_porcelain(output: str) -> list[dict[str, Any]]:
@@ -187,7 +194,7 @@ def _parse_worktree_porcelain(output: str) -> list[dict[str, Any]]:
         if line.startswith("worktree "):
             if current:
                 entries.append(current)
-            current = {"path": line[len("worktree ") :]}
+            current = {"path": _git_path(line[len("worktree ") :])}
         elif line.startswith("branch "):
             ref = line[len("branch ") :]
             current["branch"] = ref.rsplit("/", 1)[-1] if ref else None

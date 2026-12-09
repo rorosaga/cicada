@@ -25,7 +25,9 @@ Stdlib only: the hooks load this file by path (``hook_os``).
 from __future__ import annotations
 
 import os
+import shutil
 import signal
+import stat
 import subprocess
 import sys
 
@@ -208,3 +210,19 @@ def quote(arg: str, *, windows: bool | None = None) -> str:
 def join(argv, *, windows: bool | None = None) -> str:
     """A command line to show, each argument :func:`quote`-d."""
     return " ".join(quote(a, windows=windows) for a in argv)
+
+
+def rmtree(path) -> None:
+    """Remove the folder ``path`` and everything in it, as ``shutil.rmtree(path, ignore_errors=True)`` does, read-only
+    files included: Windows refuses to delete a read-only file (git's objects and packs are read-only), so a file that
+    will not go is made writable and tried once more. What still will not go is left, as with ``ignore_errors``."""
+    def _writable(func, p, exc) -> None:
+        if os.name != "nt" or not isinstance(exc, PermissionError):
+            return                                  # elsewhere a mode is the person's: never changed to delete
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onexc=_writable)

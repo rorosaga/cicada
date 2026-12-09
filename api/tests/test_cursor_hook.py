@@ -100,7 +100,8 @@ def test_empty_error_or_invalid_response_is_empty_output(tmp_path, monkeypatch, 
     assert out == {"continue": True}
 
 
-@pytest.mark.parametrize("raw", ["not json", "[]", "x" * (64 * 1024 + 1)])
+@pytest.mark.parametrize("raw", ["not json", "[]", "x" * (64 * 1024 + 1)],
+                         ids=["not-json", "list", "oversized"])   # pytest's env var for the id holds 32,767 chars on Windows
 def test_malformed_or_oversized_input_fails_open(tmp_path, raw):
     out = io.StringIO()
     def forbidden(*a, **k):

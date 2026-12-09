@@ -38,7 +38,11 @@ NEON = (57, 255, 20)
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
+    connect = socket.socket.connect
+
     def refuse(self, address):
+        if sys._getframe(1).f_code.co_name == "_fallback_socketpair":   # noqa: SLF001
+            return connect(self, address)   # Windows' event loop wakes itself through a loopback pair (G187)
         if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
             raise AssertionError(f"looks opened a network connection to {address!r}")
         raise OSError("no network in this test")

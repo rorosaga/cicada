@@ -13,6 +13,7 @@ import pytest
 
 from api.services import bank_index, header_snapshot, markdown_parser
 from api.tests._own_parses import own_parses
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -69,8 +70,8 @@ def test_nothing_is_saved_when_nothing_moved_and_the_file_is_private(tmp_path, s
     assert header_snapshot.save(bank)
     assert not header_snapshot.save(bank), "the same headers are not written twice"
     target = header_snapshot.path_for(bank)
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
-    assert oct(target.parent.stat().st_mode & 0o777) == "0o700"
+    assert has_mode(target, 0o600)
+    assert has_mode(target.parent, 0o700)
     assert str(bank) not in target.name, "named by a hash, never the bank's path"
 
 

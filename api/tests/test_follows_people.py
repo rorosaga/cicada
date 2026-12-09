@@ -28,6 +28,7 @@ from api.services import (agentic_write, bank_index, conflict_resolver, demo_gua
                           follows_people, markdown_parser, name_guard, people_directory, reading_settings, replica_routes,
                           same_name_doubts, saved_lists, settling_agent, sleep_cycle, source_streams, web_settle)
 from api.services.claims import parse_claims
+from api.tests._modes import has_mode
 
 DAY1, DAY2, DAY3 = "2026-11-24", "2026-12-01", "2026-12-08"
 KEY = "x-following"
@@ -187,7 +188,7 @@ def test_a_read_keeps_a_name_a_handle_a_link_and_a_day_and_nothing_else_outside_
     blob = (people_directory.path(memory.name, "follows-x.json")).read_text()
     for secret in ("Builds things", "12000", "avatar", "hiring", "follows_back"):
         assert secret not in blob
-    assert oct(people_directory.path(memory.name, "follows-x.json").stat().st_mode & 0o777) == "0o600"
+    assert has_mode(people_directory.path(memory.name, "follows-x.json"), 0o600)
     # nothing in the bank: no page, no episode, no media page, no commit, nothing in git
     assert sorted(p.name for p in (memory / "entities").glob("*")) == pages
     assert sorted(p.name for p in (memory / "episodes").glob("*")) == episodes

@@ -14,6 +14,7 @@ from api.services.connections import install_hints
 from api.services.codex_app_server import CodexSnapshot
 from api.services.connections.base import CliResult
 from api.services.telemetry import UsageEvent
+from api.tests._modes import has_mode
 
 MSGS = [{"role": "user", "content": "hi"}]
 
@@ -105,14 +106,14 @@ def test_complete_writes_private_per_call_files_and_deletes_them(codex_events):
         instr = Path(json.loads(next(a for a in argv if a.startswith("model_instructions_file="))
                                 .split("=", 1)[1]))
         schema = Path(argv[argv.index("--output-schema") + 1])
-        seen.update(instructions=instr.read_text(), mode=oct(instr.stat().st_mode)[-3:], paths=(instr, schema),
+        seen.update(instructions=instr.read_text(), mode=has_mode(instr, 0o600), paths=(instr, schema),
                     schema=json.loads(schema.read_text()), stdin=stdin, cwd=cwd)
         return CliResult(0, codex_events["extraction"], "")
 
     parsed = codex_engine.complete(
         messages=[{"role": "system", "content": "EXTRACT"}, {"role": "user", "content": "transcript"}],
         model="gpt-5.6-luna", stage="extraction", shape="extraction", want_json=True, runner=runner)
-    assert seen["instructions"] == "EXTRACT" and seen["mode"] == "600" and seen["stdin"] == "transcript"
+    assert seen["instructions"] == "EXTRACT" and seen["mode"] is True and seen["stdin"] == "transcript"
     assert seen["schema"] == engine_schemas.extraction_schema(strict=True)
     assert all(not p.exists() for p in seen["paths"])
     assert Path(seen["cwd"]).name == "cwd"

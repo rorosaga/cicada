@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import build_info, device_builds
+from api.tests._modes import has_mode
 
 MAIN = {"version": "0.8.2", "commit": "a" * 40, "committedAt": "2026-11-27T20:43:05Z"}
 
@@ -77,7 +78,7 @@ def test_only_versions_ids_and_times_are_kept(tmp_path, monkeypatch):
     kept = json.loads((tmp_path / "sync" / device_builds.FILE).read_text())["dev1"]
     assert kept["commit"] is None and kept["committedAt"] is None and "hostname" not in kept
     assert kept["updater"] == {"updatedAt": None, "checkedAt": "2026-11-30T14:00:00Z"}
-    assert oct((tmp_path / "sync" / device_builds.FILE).stat().st_mode & 0o777) == "0o600"
+    assert has_mode((tmp_path / "sync" / device_builds.FILE), 0o600)
 
 
 # --- the routes and the row --------------------------------------------------------------------------------------------

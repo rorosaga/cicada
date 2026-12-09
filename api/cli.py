@@ -50,7 +50,9 @@ ROOT_KEYS = ("CICADA_MEMORY_PATH", "CICADA_MEMORY_ROOT")
 #: Keys the bootstrap decides itself: no config file may set them.
 CONTROL_KEYS = ROOT_KEYS + ("LITELLM_MODE", *LITELLM_PINNED)
 DEFAULT_ROOT = "~/cicada/memory"
-HEALTH_TIMEOUT_S = 1.0
+#: Windows refuses a connection to a closed local port only after about 2 s (it retries the connect), so a shorter wait
+#: there reads a stopped backend as one that did not answer (G187).
+HEALTH_TIMEOUT_S = 4.0 if os.name == "nt" else 1.0
 
 
 class BootstrapError(Exception):

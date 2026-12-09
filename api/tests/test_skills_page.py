@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -544,7 +545,7 @@ def test_a_suggestion_installs_its_reviewed_folder_with_scripts_runnable_and_no_
     assert out["agents"] == ["claude-code"] and out["commit"] == SHA_OLD
     folder = home / ".claude/skills/release-notes"
     assert (folder / "SKILL.md").read_text() == _PINNED_MD
-    assert (folder / "scripts/collect.sh").stat().st_mode & 0o111      # the script stays runnable
+    assert os.name == "nt" or (folder / "scripts/collect.sh").stat().st_mode & 0o111   # stays runnable (no x bit on Windows)
     # The skills rail: a skill is text and its own files — no agent settings, no hooks (G138, G220).
     assert not (home / ".claude/settings.json").exists()
     assert not (home / ".claude/hooks").exists()

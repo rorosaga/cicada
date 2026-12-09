@@ -18,6 +18,7 @@ from api import config, main
 from api.services import (bank_index, bank_registry, demo_guard, inbox_service, markdown_parser, mcp_tools, page_reads,
                           page_use, question_order, runtime_layout, telemetry)
 from api.services.claims import Claim, write_claims
+from api.tests._modes import has_mode
 
 pytestmark = pytest.mark.usefixtures("pinned_clock")
 
@@ -246,7 +247,7 @@ def test_a_locked_file_costs_the_count_not_the_read(bank):
 def test_the_file_holds_ids_and_numbers_only_and_is_private(bank):
     page_reads.count(bank, "alpha-project", "app", today=TODAY - timedelta(days=2))
     path = page_reads.path_for(page_reads.bank_key(bank))
-    assert oct(path.stat().st_mode & 0o777) == "0o600" and oct(path.parent.stat().st_mode & 0o777) == "0o700"
+    assert has_mode(path, 0o600) and has_mode(path.parent, 0o700)
     with sqlite3.connect(str(path)) as conn:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(reads)")]
         rows = conn.execute("SELECT * FROM reads").fetchall()

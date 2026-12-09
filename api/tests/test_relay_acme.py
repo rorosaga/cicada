@@ -23,6 +23,7 @@ from cryptography import x509
 from _relay import Config, Relay
 from api.remote import client_hello, relay_acme, relay_tunnel
 from cicada_relay import sni
+from api.tests._modes import has_mode
 
 DOMAIN = "relay.test"
 SECRET = b"lanterns-through-the-relay"
@@ -46,7 +47,7 @@ def test_the_thumbprint_is_rfc7638(tmp_path):
     jwk = relay_acme._jwk(acme.account_key)
     assert list(jwk) == ["crv", "kty", "x", "y"]
     assert len(relay_acme.thumbprint(acme.account_key)) == 43
-    assert oct((tmp_path / "account.key").stat().st_mode & 0o777) == "0o600"
+    assert has_mode((tmp_path / "account.key"), 0o600)
 
 
 def test_renewal_is_due_for_a_missing_wrong_or_ageing_certificate(tmp_path):
@@ -140,7 +141,7 @@ def test_a_real_acme_ca_issues_the_device_its_certificate_through_the_relay(tmp_
                                        timeout_s=60)
                 issued = await asyncio.to_thread(acme.issue, host)
                 assert tunnel.challenge is None                      # the challenge certificate is gone again
-                assert oct(issued.key_file.stat().st_mode & 0o777) == "0o600"
+                assert has_mode(issued.key_file, 0o600)
                 assert not relay_acme.needs_renewal(issued.cert_file, host)
                 tunnel.set_tls(relay_tunnel.server_context(issued.cert_file, issued.key_file))
 

@@ -1,6 +1,8 @@
 """What a click on a queued episode copies, and the day its row shows (owner 2026-10-05)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from api.services import episode_copy, markdown_parser
 
 
@@ -25,7 +27,7 @@ def test_a_tab_group_copies_its_links_once_each_in_order():
 def test_a_folder_file_copies_its_full_path_from_the_registry_or_its_relative_one():
     fm = {"id": "ep_5", "origin": "folder", "folder_id": "notes-abc123", "relpath": "plans/q4.md"}
     assert episode_copy.copy_target(fm, folder_root=lambda fid: "/tmp/notes" if fid == "notes-abc123" else None) == (
-        "path", "/tmp/notes/plans/q4.md")
+        "path", str(Path("/tmp/notes/plans/q4.md")))   # the platform's own separators
     assert episode_copy.copy_target(fm, folder_root=lambda fid: None) == ("path", "plans/q4.md")
 
 
@@ -100,7 +102,8 @@ def test_an_imported_conversation_opens_its_page_at_its_provider():
 
 def test_a_folder_file_opens_only_with_its_full_path_and_a_chat_names_nothing():
     fm = {"origin": "folder", "folder_id": "notes-abc123", "relpath": "plans/q4.md"}
-    assert episode_copy.open_target(fm, folder_root=lambda fid: "/tmp/notes") == ("file", "/tmp/notes/plans/q4.md")
+    assert episode_copy.open_target(fm, folder_root=lambda fid: "/tmp/notes") == (
+        "file", str(Path("/tmp/notes/plans/q4.md")))
     assert episode_copy.open_target(fm, folder_root=lambda fid: None) is None, "a relative path shows nothing in Finder"
     assert episode_copy.open_target({"origin": "chrome-tab-group"}, "one https://example.net/one") == (
         "web", "https://example.net/one")

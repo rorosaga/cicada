@@ -9,6 +9,7 @@ import pytest
 
 from _video_fixtures import bank_with_videos, held, url_of
 from api.services import episode_scrub, video_queue
+from api.tests._modes import has_mode
 
 SECRETS = [
     "sk-" + "a1b2c3d4e5f6a7b8c9d0e1f2",
@@ -48,7 +49,7 @@ def test_the_queue_file_holds_no_url_and_no_title(tmp_path):
     video_queue.handoff(memory, [{"key": keys[0], "want": "watch"}], "auto")
     raw = video_queue.path_for(memory).read_text()
     assert "youtube" not in raw and "http" not in raw and "Video 00" not in raw
-    assert oct(video_queue.path_for(memory).stat().st_mode & 0o777) == "0o600"
+    assert has_mode(video_queue.path_for(memory), 0o600)
 
 
 def test_an_unknown_code_reads_failed_and_a_known_one_survives():

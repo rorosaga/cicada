@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import stat
 from datetime import date
 
 import pytest
 
 from api.services import telemetry as tm
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def test_record_appends_monthly_file_0600(home):
     path = home / "telemetry" / "events-2026-08.jsonl"
     lines = path.read_text().splitlines()
     assert len(lines) == 2 and json.loads(lines[1])["output_tokens"] == 7
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert has_mode(path, 0o600)
 
 
 def test_read_events_by_range_and_skips_bad_lines(home):

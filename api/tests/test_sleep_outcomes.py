@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +18,7 @@ from api.services import (
     agent_engine, engine_errors, json_parse, markdown_parser, sleep_cycle, sleep_drain, sleep_paused, sleep_parked,
 )
 from api.services.connections.base import CliResult
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -145,8 +145,8 @@ def test_the_parked_store_is_machine_local_0600_and_holds_no_titles(tmp_path):
 
     sleep_parked.park(memory, ids[0], "empty_answer", 2)
     store = sleep_local_path(memory)
-    assert store.is_file() and stat.S_IMODE(store.stat().st_mode) == 0o600
-    assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
+    assert store.is_file() and has_mode(store, 0o600)
+    assert has_mode(store.parent, 0o700)
     assert memory not in store.parents, "never inside a bank"
     text = store.read_text()
     assert "private conversation" not in text and "Episode" not in text, "ids and enums only"

@@ -14,6 +14,7 @@ import pytest
 from api.services import github_access, mcp_tools, tool_contract
 from api.services.connections import secrets
 from api.services.connectors import github, tier2
+from api.tests._modes import has_mode
 
 TOKEN = "placeholder-token-0123456789abcdef"
 
@@ -74,7 +75,7 @@ def test_a_file_is_read_with_the_token_and_logged_without_its_words(home, monkey
     assert entry["outcome"] == "read" and entry["harness"] == "claude-code" and entry["session"] == "s-1"
     raw = github_access.log_path().read_text()
     assert "hello" not in raw and TOKEN not in raw
-    assert oct(github_access.log_path().stat().st_mode & 0o777) == "0o600"
+    assert has_mode(github_access.log_path(), 0o600)
 
 
 def test_a_public_repository_reads_with_no_connection_and_no_token(home, monkeypatch):

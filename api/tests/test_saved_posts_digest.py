@@ -16,6 +16,7 @@ Synthetic names and words only.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -295,7 +296,7 @@ def test_the_records_live_outside_the_bank_and_git_and_the_tree_stays_clean(bank
     saved_posts.verdict(bank.root)
     saved_posts.persist_now(bank.root)
     stored = derived_store.path_of(bank.root, "saved_posts")
-    assert stored.is_file() and bank.root not in stored.parents and stored.stat().st_mode & 0o077 == 0
+    assert stored.is_file() and bank.root not in stored.parents and (os.name == "nt" or stored.stat().st_mode & 0o077 == 0)
     assert subprocess.run(["git", "-C", str(bank.root), "status", "--porcelain"], capture_output=True,
                           text=True).stdout.strip() == ""
     document = json.loads(stored.read_text())

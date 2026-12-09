@@ -242,7 +242,7 @@ def test_endpoint_creates_then_refuses_bad_path(client, roots, memory):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "created" and r.json()["episodeId"] == "ep_2026-09-03_001"
     bad = client.post("/capture/transcript", json={"harness": "claude-code", "session_id": SID,
-                                                     "transcript_path": "/etc/passwd"})
+                                                     "transcript_path": __file__})   # a real file on every system
     assert bad.status_code == 400 and bad.json()["detail"] in ("outside_root", "not_jsonl")
     assert client.post("/capture/transcript", json={"harness": "cursor", "session_id": SID,
                                                     "transcript_path": str(path)}).status_code == 422

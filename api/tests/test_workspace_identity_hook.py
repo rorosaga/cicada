@@ -43,7 +43,8 @@ def test_clones_nested_repos_submodules_and_separate_git_dir(tmp_path, repos):
     checkout, metadata = tmp_path / "separate", tmp_path / "metadata"
     repos["git"]("init", "--separate-git-dir", metadata, checkout)
     submodule = repos["root"] / "module"
-    repos["git"]("-C", repos["root"], "-c", "protocol.file.allow=always", "submodule", "add", clone.as_posix(), submodule)
+    repos["git"]("-C", repos["root"], "-c", "protocol.file.allow=always", "submodule", "add", clone.as_posix(),
+                  "module")   # relative to the repo: Git for Windows reads a drive path there as outside it
     env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
     paths = [repos["root"], clone, nested, checkout, submodule]
     values = [mod.observe(str(path), home=tmp_path, environ=env) for path in paths]

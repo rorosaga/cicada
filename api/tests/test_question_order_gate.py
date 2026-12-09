@@ -77,9 +77,9 @@ def scan() -> list[tuple[str, str]]:
         parts = path.relative_to(ROOT).parts
         if "tests" in parts or ".venv" in parts or "vendor" in parts:
             continue
-        out += sites(str(path.relative_to(ROOT)), path.read_text(encoding="utf-8", errors="replace"), "#")
+        out += sites(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8", errors="replace"), "#")
     for path in sorted((ROOT / "app/CicadaApp/Sources").rglob("*.swift")):
-        out += sites(str(path.relative_to(ROOT)), path.read_text(encoding="utf-8", errors="replace"), "//")
+        out += sites(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8", errors="replace"), "//")
     return out
 
 

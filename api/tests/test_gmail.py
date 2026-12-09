@@ -11,7 +11,6 @@ import asyncio
 import base64
 import json as jsonlib
 import os
-import stat
 import time
 from urllib.parse import parse_qs, urlparse
 
@@ -20,6 +19,7 @@ import pytest
 from api.services import auth, markdown_parser, sleep_cycle, sync_state
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, base, gmail, google_auth, tier2
+from api.tests._modes import has_mode
 
 REDIRECT_BASE = "http://127.0.0.1:8000"
 ME = "me@example.test"
@@ -496,7 +496,7 @@ def test_correspondents_are_kept_only_as_salted_hashes_outside_the_bank(bank):
     path = gmail._correspondents_path()
     text = path.read_text()
     assert "bob@example.test" not in text and "example.test" not in text and "ana@" not in text
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and path.parent == tier2._cursor_path("gmail-api", bank).parent
+    assert has_mode(path, 0o600) and path.parent == tier2._cursor_path("gmail-api", bank).parent
     corr = gmail.Correspondents(path, ME)
     assert "bob@example.test" in corr and "stranger@example.test" not in corr and ME not in corr
     # the person's own aliases are never correspondents; Bcc recipients are

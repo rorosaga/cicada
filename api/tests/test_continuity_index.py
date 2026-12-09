@@ -17,6 +17,7 @@ import pytest
 
 from _continuity_fixtures import CWD, at, sid, write_other_episode, write_session
 from api.services import continuity, continuity_sessions, markdown_parser
+from api.tests._modes import has_mode
 
 GIT = shutil.which("git")
 
@@ -208,7 +209,7 @@ def test_the_index_is_written_beside_the_registry_never_in_the_bank(bank):
     assert target.name == f"{continuity_sessions.bank_file_id(bank)}.index.json"
     doc = json.loads(target.read_text())
     assert doc["schema"] == 3 and "ep_2026-09-03_001.md" in doc["entries"]
-    assert (target.stat().st_mode & 0o777) == 0o600
+    assert has_mode(target, 0o600)
     assert not [p for p in bank.rglob("*") if "index" in p.name or p.name.endswith(".tmp")]
 
 
@@ -281,7 +282,7 @@ def test_a_symlinked_index_lock_keeps_the_index_in_memory(bank):
     write_session(bank, 1, A_TURNS_SHORT)
     snap = _refresh(bank)
     assert snap.rows and not _index(bank).exists()
-    assert victim.read_text() == "bank page" and (victim.stat().st_mode & 0o777) == 0o644
+    assert victim.read_text() == "bank page" and has_mode(victim, 0o644)
 
 
 def test_a_symlinked_index_file_is_never_read_or_written_through(bank, tmp_path):

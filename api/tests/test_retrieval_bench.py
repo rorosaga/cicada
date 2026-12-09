@@ -2,11 +2,17 @@
 door and its stdio shim, the loop's answer and stream parsing, the picker's checks and the gate's arithmetic. No plan
 call, no model: what runs on the plan is the benchmark itself."""
 import json
+import socket
 import subprocess
 import sys
 
+import pytest
+
 from benchmarks.public import agent_loop, retrieval_arms, search_gate
 from benchmarks.system.runner import REPO
+
+unix_door = pytest.mark.skipif(not hasattr(socket, "AF_UNIX"),
+                               reason="the benchmark door is a unix socket; Windows' Python has none")
 
 
 class FakeServer:
@@ -28,6 +34,7 @@ def _rpc(proc, request: dict) -> dict:
     return json.loads(proc.stdout.readline())
 
 
+@unix_door
 def test_the_door_offers_only_its_paths_tools_and_stops_at_the_cap():
     server = FakeServer()
     door = agent_loop.Door(REPO, server=server)
@@ -128,6 +135,7 @@ def test_the_gate_reads_its_operating_point_on_the_memory_turns():
     assert search_gate.FIRST_PERSON.search("what did I say") and not search_gate.FIRST_PERSON.search("Write a regex")
 
 
+@unix_door
 def test_an_arena_door_offers_only_the_other_systems_read_tools():
     from benchmarks.public import arena
 

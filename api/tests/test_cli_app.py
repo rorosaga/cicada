@@ -453,6 +453,7 @@ def test_import_never_reads_a_file_under_the_harness_transcript_folder(env, monk
     transcript.parent.mkdir(parents=True)
     transcript.write_text("{}")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))   # where `~` is on Windows (G187)
     with _backend(env, monkeypatch) as server:
         code, out = _run(["import", str(transcript)], capsys)
     assert code == 1 and out["code"] == "refused" and server.seen == []

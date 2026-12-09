@@ -20,6 +20,9 @@ from api.services.sync_relay_crypto import Endpoint, Home, Keys
 
 REPO = Path(__file__).resolve().parents[2]
 MARKER = b"PLAINTEXT-MARKER-process"
+# The relay is a Linux service in a Linux container (relay/Dockerfile): its stop is a POSIX signal handler, and Windows'
+# Docker builds Windows images. The devices that talk to it are tested on Windows elsewhere (test_sync_relay_*).
+linux_service = pytest.mark.skipif(os.name == "nt", reason="the relay runs in a Linux container, never on Windows")
 
 
 def free_port() -> int:
@@ -59,6 +62,7 @@ async def exchange(port: int) -> None:
     await lc.close()
 
 
+@linux_service
 def test_the_relay_runs_as_its_own_process_and_stops_on_sigterm(tmp_path):
     port = free_port()
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "RELAY_PORT": str(port), "RELAY_HOST": "127.0.0.1",
@@ -86,6 +90,7 @@ def _docker_ready() -> bool:
         return False
 
 
+@linux_service
 def test_the_container_runs_non_root_on_localhost_and_is_removed(tmp_path):
     if not _docker_ready():   # probed here, not at collection: a daemon that hangs costs only this test
         pytest.skip("Docker is not installed or its daemon does not answer")

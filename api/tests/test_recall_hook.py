@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from api.hooks import recall as hook
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 PROMPT = "How is the Alpha Project going?"
@@ -137,7 +138,7 @@ def test_log_is_private_and_rotates(tmp_path):
     log.write_text("x" * (hook.LOG_MAX_BYTES + 1))
     _run(tmp_path, UPS)
     assert (tmp_path / "logs" / "recall.log.1").exists()
-    assert oct(log.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(log, 0o600)
 
 
 def test_the_hook_imports_nothing_from_api():

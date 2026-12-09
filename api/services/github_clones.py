@@ -24,13 +24,14 @@ from __future__ import annotations
 import base64
 import json
 import os
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from loguru import logger
+
+from api.services import osproc
 
 CLONE_CAP_MB = 500
 TOTAL_CAP_MB = 3000
@@ -168,13 +169,13 @@ def remove(path: str | Path) -> bool:
     p = Path(path)
     if p.is_symlink() or p.parent != root() or not (p / MARKER).is_file():
         return False
-    shutil.rmtree(p, ignore_errors=True)
+    osproc.rmtree(p)
     # G252 slice 3: a test's downloads are cached per repository; the cache goes with its clone.
     from api.services import device_jobs
 
     cache = device_jobs.jobs_root() / "cache" / p.name
     if not cache.is_symlink():
-        shutil.rmtree(cache, ignore_errors=True)
+        osproc.rmtree(cache)
     return True
 
 
@@ -217,13 +218,13 @@ def clone(full_name: str, *, ref: str | None, token: str, reported_kb: int | Non
                 raise CloneError("A folder Cicada did not make is in the way of this clone.", "failed")
             target.rmdir()
         work = base / f".{target.name}.{os.getpid()}.tmp"
-        shutil.rmtree(work, ignore_errors=True)
+        osproc.rmtree(work)
         args = ["clone", "--depth", "1", "--single-branch", "--no-recurse-submodules", "--no-tags"]
         if ref:
             args += ["--branch", ref]
         proc = _git([*args, "--", url, str(work)], cwd=base, token=token)
         if proc.returncode != 0:
-            shutil.rmtree(work, ignore_errors=True)
+            osproc.rmtree(work)
             raise _refusal(proc)
         os.replace(work, target)
         _write_marker(target, {"repo": full_name, "made": time.time(), "used": time.time()})

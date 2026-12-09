@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from test_headless_two_machines import Backend, Mcp, _base_env, _cli
+from api.tests._modes import has_mode
 
 
 class Machine(Backend):
@@ -202,7 +203,7 @@ def test_the_person_keeps_a_copy_with_a_pairing_code_and_a_restart(tmp_path):
         status, body = other.call("PUT", "/sync/replica", {"home": home.url, "code": pairing["code"]})
         assert status == 200 and body["restart"] is True, body
         token = (other.cicada_home / "device_token").read_text().strip()
-        assert token.startswith("cic_dev_") and oct((other.cicada_home / "replica_of").stat().st_mode & 0o777) == "0o600"
+        assert token.startswith("cic_dev_") and has_mode((other.cicada_home / "replica_of"), 0o600)
         assert other.call("POST", "/sync/replica/restart")[1] == {"restarting": True}
 
         def following():

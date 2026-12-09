@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,15 @@ CODEX_BINARY = "codex"
 # sanitised, because it is about to be interpolated into AppleScript source
 # on the app side.
 CWD_SAFE_RE = re.compile(r"^[A-Za-z0-9/_.~-]+$")
+#: G187: on Windows a recorded folder is a drive path (``C:\\Users\\x\\code``). The same charset plus the drive's
+#: colon and backslash, neither of which cmd or PowerShell reads as anything but a path; only on Windows.
+CWD_SAFE_WINDOWS_RE = re.compile(r"^[A-Za-z]:[\\/][A-Za-z0-9\\/_.~-]*$")
+
+
+def _safe_cwd(project_dir: str) -> bool:
+    if os.name == "nt" and CWD_SAFE_WINDOWS_RE.match(project_dir):
+        return True
+    return (project_dir.startswith("/") or project_dir.startswith("~")) and bool(CWD_SAFE_RE.match(project_dir))
 
 
 @router.post("/conversations/upload", response_model=ConversationUploadResponse)
@@ -185,11 +195,7 @@ async def resume_conversation(
         raise HTTPException(409, {"reason": "transcript_gone"})
 
     cwd = None
-    if (
-        project_dir
-        and (project_dir.startswith("/") or project_dir.startswith("~"))
-        and CWD_SAFE_RE.match(project_dir)
-    ):
+    if project_dir and _safe_cwd(project_dir):
         cwd = project_dir
 
     if str(convo.get("harness") or "") == "codex":
