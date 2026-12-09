@@ -41,7 +41,7 @@ code { white-space: nowrap; font-family: var(--mono); font-size: 0.92em; backgro
 .secondary { color: var(--text-secondary); }
 .tertiary { color: var(--text-tertiary); }
 .label { font-size: 12px; font-weight: 500; color: var(--text-tertiary); margin: 0 0 8px; } /* DR-20 */
-.mark { width: 64px; height: 64px; background: url("/ui/icon.png") center / contain no-repeat; image-rendering: pixelated; }
+.mark { width: 64px; height: 64px; background: url("/ui/icon.png") center / contain no-repeat; }
 .mark.small { width: 28px; height: 28px; margin-bottom: 12px; }
 
 /* The shell: an icon rail (DR-22), then one surface. */
