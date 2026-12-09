@@ -226,3 +226,29 @@ def test_every_writer_that_stages_through_the_stager_takes_them(tmp_path):
     for value in (AWS_SECRET, DB_PW, STRIPE_LIVE, URL_PW):
         assert value not in raw
     assert markdown_parser.parse(path).frontmatter["memo"]["description"] == "postgres://admin:[redacted]@db/app"
+
+
+# G187 W5: Windows' own ways to set a credential (synthetic values). `$env:NAME = "v"` and `set NAME=v` are `NAME=v`.
+@pytest.mark.parametrize("text, kept", [
+    ('$env:OPENAI_API_KEY = "sk-proj-Zx81mQ2vT9pLr4Wk7sYb3NcF6hJd0Ga5"', '$env:OPENAI_API_KEY = "'),
+    ("set ANTHROPIC_API_KEY=Zx81mQ2vT9pLr4Wk7sYb3NcF6hJd0Ga5", "set ANTHROPIC_API_KEY="),
+    ("setx MY_SECRET Zx81mQ2vT9pLr4Wk7sYb3NcF6hJd0Ga5", "setx MY_SECRET "),
+    ('setx /M GITHUB_TOKEN "Qw81mQ2vT9pLr4Wk7sYb"', 'setx /M GITHUB_TOKEN "'),
+    ('[Environment]::SetEnvironmentVariable("MY_API_TOKEN", "Zx81mQ2vT9pLr4Wk7sYb3NcF6hJd0Ga5", "User")',
+     '[Environment]::SetEnvironmentVariable("MY_API_TOKEN", "'),
+    ("cmdkey /generic:alpha-project /user:bob-example /pass:Zx81mQ2vT9pLr4Wk7", "cmdkey /generic:alpha-project"),
+])
+def test_a_secret_set_the_windows_way_is_redacted_and_its_name_kept(text, kept):
+    out, n = episode_scrub.scrub(text)
+    assert n == 1 and episode_scrub.REDACTED in out and out.startswith(kept) and "Wk7" not in out
+
+
+@pytest.mark.parametrize("text", [
+    "setx PATH C:\\Tools\\bin",
+    "setx MY_SECRET your_secret_here",
+    '[Environment]::SetEnvironmentVariable("Path", "C:\\Tools\\bin", "User")',
+    "cmdkey /list",
+    "C:\\Users\\bob-example\\AppData\\Roaming\\alpha-project\\settings.json",
+])
+def test_windows_commands_and_paths_with_no_secret_stay(text):
+    assert episode_scrub.scrub(text) == (text, 0)

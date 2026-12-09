@@ -73,7 +73,7 @@ class FileKeyProvider:
             return None
         if not stat.S_ISREG(st.st_mode):
             raise KeyRefused("the traces key is not a regular file")
-        if st.st_mode & 0o077:
+        if osproc.others_can_read(st):
             raise KeyRefused("the traces key can be read by other accounts on this Mac; Cicada will not use it")
         if not osproc.mine(st):
             raise KeyRefused("the traces key belongs to another account")
@@ -137,8 +137,59 @@ class FileKeyProvider:
         return "a key file only your account can read, kept apart from the traces"
 
 
+class CredentialKeyProvider:
+    """Windows (G187 W5): the key in Credential Manager (:mod:`wincred`), the keychain rail's Windows form, since a
+    file there keeps no mode bits. One credential per Cicada home. ``create`` refuses a key that exists, as the file's
+    ``link()`` does; the read before the write is not atomic, and the store's own lock serialises the callers."""
+
+    def __init__(self, home: Path | None = None):
+        self._home = home
+
+    @property
+    def target(self) -> str:
+        from api.services import wincred
+
+        return wincred.prefix(self._home or runtime_layout.cicada_home(), "key") + "traces"
+
+    def load(self) -> bytes | None:
+        from api.services import wincred
+
+        try:
+            key = wincred.read(self.target)
+        except OSError as exc:
+            raise KeyRefused("Credential Manager could not give the traces key back") from exc
+        if key is None:
+            return None
+        if len(key) != KEY_BYTES:
+            raise KeyRefused("the traces key in Credential Manager is damaged")
+        return key
+
+    def create(self) -> bytes:
+        from api.services import wincred
+
+        if self.load() is not None:
+            raise FileExistsError("a traces key exists")
+        key = secrets.token_bytes(KEY_BYTES)
+        wincred.write(self.target, key)
+        return key
+
+    def destroy(self) -> None:
+        from api.services import wincred
+
+        try:
+            wincred.delete(self.target)
+        except OSError:
+            pass
+
+    def describe(self) -> str:
+        return "a key in Windows Credential Manager, kept apart from the traces"
+
+
 def provider() -> KeyProvider:
-    """The custody in force. INTERIM (G218): the 0600 file until the owner rules on the Keychain or Secure Enclave."""
+    """The custody in force. INTERIM (G218): the 0600 file until the owner rules on the Keychain or Secure Enclave;
+    on Windows, Credential Manager (a file there keeps no mode bits)."""
+    if os.name == "nt":
+        return CredentialKeyProvider()
     return FileKeyProvider()
 
 

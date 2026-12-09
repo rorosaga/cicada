@@ -6,10 +6,7 @@
 #
 # Each line says why, and the slice that clears it.
 
-# W2, files: text written with CRLF line ends, read as cp1252; mode bits; open flags Windows lacks
-test_section_provenance_writer_inventory.py    # a source file read as cp1252
-test_connection_secrets.py                     # 0600 is asserted from mode bits Windows does not keep
-test_write_admission.py                        # a lock made unopenable by chmod still opens
+# W2, files: a declared folder's path compared across path styles (W6)
 test_backend_never_reads_folders.py            # a declared folder's path compared across path styles
 
 # Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet (W6)

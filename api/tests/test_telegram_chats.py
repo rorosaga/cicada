@@ -17,6 +17,8 @@ import os
 import time
 
 import pytest
+
+from api.tests._modes import has_mode
 from fastapi.testclient import TestClient
 
 from api import config, main
@@ -228,7 +230,7 @@ def test_sign_in_keeps_only_the_session_0600_outside_the_bank(home, bank, made):
     run(go())
     path = home / "telegram" / "session"
     assert path.read_text().strip() == "SESSION-STRING-PLACEHOLDER"
-    assert oct(path.stat().st_mode & 0o777) == "0o600" and oct((home / "telegram").stat().st_mode & 0o777) == "0o700"
+    assert has_mode(path, 0o600) and has_mode(home / "telegram", 0o700)
     everything = "".join(p.read_text(errors="ignore") for p in home.rglob("*") if p.is_file())
     assert "555" not in everything and "placeholder-password" not in everything and "12345" not in everything
     assert not any("SESSION-STRING" in p.read_text(errors="ignore") for p in bank.rglob("*") if p.is_file())
@@ -262,7 +264,7 @@ def test_the_qr_connect_signs_in_with_nothing_typed_and_keeps_only_the_session(h
     port = run(go())
     assert port.calls[:2] == ["qr_start", "qr_wait"] and "send_code" not in port.calls
     path = home / "telegram" / "session"
-    assert path.read_text().strip() == "SESSION-STRING-PLACEHOLDER" and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert path.read_text().strip() == "SESSION-STRING-PLACEHOLDER" and has_mode(path, 0o600)
     everything = "".join(p.read_text(errors="ignore") for p in home.rglob("*") if p.is_file())
     assert "PLACEHOLDER-TOKEN" not in everything      # the login link is shown, never kept
 
@@ -424,6 +426,7 @@ def test_the_qr_route_answers_the_link_to_draw(home, bank, made, monkeypatch):
     assert client.post("/sources/telegram/disconnect").json()["state"] == "off"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps no mode bits; a file there is private by its place (osproc.others_can_read)")
 def test_a_session_file_others_can_read_is_refused(home, made):
     telegram_account.save_session("SESSION-STRING-PLACEHOLDER")
     os.chmod(home / "telegram" / "session", 0o644)
@@ -526,7 +529,7 @@ def test_consent_is_kept_dated_outside_the_bank_and_unticking_withdraws_it(home,
     path = home / "telegram" / "consents.json"
     kept = json.loads(path.read_text())
     assert list(kept) == [cid] and kept[cid]["at"].startswith("20")
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(path, 0o600)
     assert not any("consent" in p.name for p in bank.rglob("*"))
     r = client.put("/sources/telegram/settings", json={"conversation": {"id": cid, "ticked": False}})
     assert r.status_code == 200 and json.loads(path.read_text()) == {}
@@ -759,7 +762,7 @@ def test_a_chats_profile_photo_is_asked_once_kept_outside_the_bank_and_gone_on_d
                       headers={"If-None-Match": r.headers["etag"]}).status_code == 304
     assert live_account.port.calls.count("profile_photo") == 1, "asked of Telegram once, then kept"
     kept = home / "telegram" / "photos" / f"{cid}.jpg"
-    assert kept.exists() and oct(kept.stat().st_mode & 0o777) == "0o600"
+    assert kept.exists() and has_mode(kept, 0o600)
     assert not any(p.suffix == ".jpg" for p in bank.rglob("*")), "never in a bank"
     none = telegram_source.conversation_id(OTHER)
     assert client.get(f"/sources/telegram/chats/{none}/photo").status_code == 404
@@ -883,8 +886,8 @@ def test_a_ticked_chats_attachment_is_found_by_its_turn_shown_and_kept_outside_t
     assert client.get(f"{url}/full", params={"at": _turn_at(at + 60), "kind": "audio",
                                              "name": "voice.ogg"}).status_code == 404
     kept = home / "telegram" / "media" / cid
-    assert kept.is_dir() and oct(kept.stat().st_mode & 0o777) == "0o700"
-    assert all(oct(f.stat().st_mode & 0o777) == "0o600" for f in kept.iterdir())
+    assert kept.is_dir() and has_mode(kept, 0o700)
+    assert all(has_mode(f, 0o600) for f in kept.iterdir())
     assert not any(p.suffix == ".jpg" for p in bank.rglob("*")), "never in a bank"
     r = client.put("/sources/telegram/settings", json={"conversation": {"id": cid, "ticked": False}})
     assert r.status_code == 200

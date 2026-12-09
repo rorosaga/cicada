@@ -4,17 +4,29 @@ Keys entered in the companion app land here (0600), never in ``api/.env``,
 never in the memory repo. On backend boot and after every write the file is
 projected into ``os.environ`` (shell exports win unless ``override=True``),
 which is all litellm needs — no settings reload, no restart.
+
+**Windows (G187 W5).** Windows keeps no mode bits, so there the keys live in Credential Manager instead
+(:mod:`api.services.wincred`, the keychain rail's Windows form), one generic credential per name for this home.
+``secrets.env`` stays the store with ``CICADA_SECRETS_STORE=file`` (a server), and when Credential Manager cannot be
+reached. A ``secrets.env`` someone wrote by hand is still read there, and its keys move into Credential Manager at
+the next write.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import tempfile
 from pathlib import Path
 
+from api.services import wincred
 from api.services.auth import cicada_home
 
+logger = logging.getLogger(__name__)
+
 SECRETS_FILE_NAME = "secrets.env"
+#: ``file`` keeps ``secrets.env`` as the store on Windows too.
+STORE_ENV = "CICADA_SECRETS_STORE"
 _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
@@ -22,7 +34,39 @@ def secrets_path() -> Path:
     return cicada_home() / SECRETS_FILE_NAME
 
 
+def _credentials() -> str | None:
+    """Windows: this home's Credential Manager prefix; ``None`` where ``secrets.env`` is the store."""
+    if not wincred.available() or (os.environ.get(STORE_ENV) or "").strip().lower() == "file":
+        return None
+    return wincred.prefix(cicada_home(), "env")
+
+
+def location() -> str:
+    """Where a pasted key is kept, for a card's one line."""
+    return "Windows Credential Manager" if _credentials() is not None else f"{secrets_path()} (0600)"
+
+
+def stored() -> dict[str, str]:
+    """Every key Cicada keeps, by name (what a test or a status check reads; never logged)."""
+    return _read()
+
+
 def _read() -> dict[str, str]:
+    out: dict[str, str] = {}
+    prefix = _credentials()
+    if prefix is not None:
+        try:
+            for name in wincred.names(prefix):
+                value = wincred.read(prefix + name)
+                if value is not None:
+                    out[name] = value.decode("utf-8")
+        except OSError as exc:
+            logger.warning(f"secrets: Credential Manager could not be read ({exc.errno}); secrets.env only")
+    out.update(_read_file())      # a file there is newer: written by hand, or while Credential Manager failed
+    return out
+
+
+def _read_file() -> dict[str, str]:
     path = secrets_path()
     if not path.exists():
         return {}
@@ -36,7 +80,25 @@ def _read() -> dict[str, str]:
 
 
 def _write(values: dict[str, str]) -> None:
+    prefix = _credentials()
+    if prefix is not None:
+        try:
+            held = set(wincred.names(prefix))
+            for name, value in values.items():
+                wincred.write(prefix + name, value.encode("utf-8"))
+            for name in held - set(values):
+                wincred.delete(prefix + name)
+        except OSError as exc:
+            logger.warning(f"secrets: Credential Manager refused a write ({exc.errno}); keeping secrets.env instead")
+        else:
+            secrets_path().unlink(missing_ok=True)      # its keys are in Credential Manager now
+            return
+    _write_file(values)
+
+
+def _write_file(values: dict[str, str]) -> None:
     path = secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".secrets-", text=True)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         for name, value in values.items():

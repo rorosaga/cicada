@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+
+from api.tests._modes import has_mode
 from fastapi.testclient import TestClient
 
 from api import config, main
@@ -170,7 +172,7 @@ def test_a_stamp_is_throttled_and_holds_names_and_times_only(env):
     (row,) = agent_seen.agents()
     assert set(row) == {"agent", "device", "via", "firstSeen", "lastSeen", "calls"}
     assert row["device"] == "abcd1234" and row["calls"] == 1
-    assert oct(agent_seen.path().stat().st_mode & 0o777) == "0o600"
+    assert has_mode(agent_seen.path(), 0o600)
     assert str(agent_seen.path()).startswith(os.environ["CICADA_HOME"])
 
 
@@ -383,7 +385,7 @@ def test_a_refused_key_is_never_saved(env, monkeypatch):
     monkeypatch.setattr(key_check, "check", _check("refused"))
     resp = TestClient(main.app).put("/connections/byok-xai/key", json={"key": "xai-example-0000-wxyz"})
     assert resp.status_code == 422 and "refused by xAI" in resp.json()["detail"]
-    assert not secrets.secrets_path().exists() or "XAI_API_KEY" not in secrets.secrets_path().read_text()
+    assert "XAI_API_KEY" not in secrets.stored()
     assert "xai-example" not in resp.text
 
 

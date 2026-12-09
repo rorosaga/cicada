@@ -107,6 +107,8 @@ def test_a_line_moved_to_another_days_file_fails_its_check(store):
         "day": yesterday.stem, "spans": [], "frames": [], "screens": 1, "unreadable": 1}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="mode bits: Windows keeps none, and its key is in Credential Manager "
+                    "(the test below)")
 def test_the_key_file_is_0600_outside_the_store_and_a_widened_key_is_refused(store, tmp_path):
     key_path = tmp_path / "home" / "traces.key"
     assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
@@ -119,6 +121,21 @@ def test_the_key_file_is_0600_outside_the_store_and_a_widened_key_is_refused(sto
     assert fresh.settings()["enabled"] is False     # a key that may have been read records nothing
     assert fresh.sweep(now=NOW).get("key_refused") is True
     assert any(store.root.rglob("*.enc"))           # …and deletes nothing on its own initiative
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Credential Manager is Windows'")
+def test_on_windows_the_key_is_kept_in_credential_manager_never_replaced_and_destroyed_on_wipe(tmp_path):
+    provider = trace_keys.CredentialKeyProvider(tmp_path)
+    assert isinstance(trace_keys.provider(), trace_keys.CredentialKeyProvider)
+    assert provider.load() is None
+    key = provider.create()
+    assert provider.load() == key and len(key) == trace_keys.KEY_BYTES
+    with pytest.raises(FileExistsError):
+        provider.create()
+    assert trace_keys.CredentialKeyProvider(tmp_path / "another-home").load() is None
+    provider.destroy()
+    provider.destroy()
+    assert provider.load() is None
 
 
 def test_a_key_is_never_replaced_silently(tmp_path):

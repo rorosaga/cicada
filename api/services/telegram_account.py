@@ -45,7 +45,6 @@ import asyncio
 import json
 import math
 import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -137,7 +136,7 @@ def load_session() -> str | None:
         info = path.stat()
     except FileNotFoundError:
         return None
-    if not osproc.mine(info) or info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+    if not osproc.mine(info) or osproc.others_can_read(info):
         raise SessionRefused("the Telegram session file is readable by someone else; it is not used")
     text = path.read_text(encoding="utf-8").strip()
     return text or None

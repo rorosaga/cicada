@@ -146,6 +146,13 @@ def mine(st: os.stat_result) -> bool:
     return getuid is None or st.st_uid == getuid()
 
 
+def others_can_read(st: os.stat_result) -> bool:
+    """Whether the mode bits of the file ``st`` describes let another account in. Windows keeps no mode bits (every
+    file reads 0o666 or 0o444), so there the answer is no: the file is under the person's own profile, whose ACL other
+    accounts cannot open, as :func:`mine` says."""
+    return os.name != "nt" and bool(st.st_mode & 0o077)
+
+
 def uid() -> int:
     """This account's number, for a name that must differ per account; 0 on Windows, where a path under the person's
     own profile already does."""

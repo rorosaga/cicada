@@ -200,5 +200,4 @@ def test_forget_removes_every_secret_name_the_adapter_declares(channel_id):
 
     for name in adapter.SECRET_NAMES:
         assert not secrets.has_secret(name), f"{channel_id}: {name} survived forget()"
-        raw = secrets.secrets_path().read_text(encoding="utf-8") if secrets.secrets_path().exists() else ""
-        assert name not in raw, f"{channel_id}: {name} literally still in secrets.env"
+        assert name not in secrets.stored(), f"{channel_id}: {name} literally still in secrets.env"

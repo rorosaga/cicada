@@ -92,6 +92,9 @@ if sys.platform == "win32":   # Windows resolves `~` from USERPROFILE, and Cicad
 
     _windows_child_environment()
 os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
+# G187 W5: on Windows the keys live in Credential Manager, which no temp folder holds. Each test process keeps its
+# own there and clears it when it ends (`pytest_unconfigure`), so a run leaves nothing in the account's store.
+os.environ["CICADA_CREDENTIAL_NAMESPACE"] = f"Cicada-test-{os.getpid()}"
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"
 os.environ["CICADA_TAILNET"] = "off"      # ruling 51g: no test starts a real tailnet node
@@ -106,8 +109,12 @@ os.environ["GIT_CONFIG_COUNT"] = str(_n + 2)
 if sys.platform == "win32":
     # G187: Git for Windows installs `core.autocrlf=true` system-wide. A fixture that builds a bank with plain git
     # commands would get CRLF pages back from a checkout; the product sets the bank's own config
-    # (`git_service.keep_bank_bytes`), and `test_winmode.py` proves that against a global `autocrlf=true`.
-    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+    # (`git_service.keep_bank_bytes`), and `test_winmode.py` proves that against a global `autocrlf=true`. The suite's
+    # own system file stands in instead, holding only the identity Linux CI's `/etc/gitconfig` gives a test's own
+    # `git init` bank: git cannot guess one on Windows (no host domain).
+    _system = _SUITE_ROOT / "gitconfig-system"
+    _system.write_text("[user]\n\tname = Cicada CI\n\temail = ci@cicada.invalid\n", encoding="utf-8")
+    os.environ["GIT_CONFIG_SYSTEM"] = str(_system)
 
 if sys.platform == "win32":
     import ctypes as _ctypes
@@ -940,6 +947,16 @@ def pytest_configure(config):
         "markers", "shipped_engine_default: a bare Settings() keeps the shipped llm_mode (auto) instead of the suite's key")
     config.addinivalue_line(
         "markers", "windows_pending: in a file `windows-pending.txt` names; not yet held to pass on Windows (G187)")
+
+
+def pytest_unconfigure(config):
+    if sys.platform == "win32":
+        from api.services import wincred
+
+        try:
+            wincred.clear(os.environ["CICADA_CREDENTIAL_NAMESPACE"] + "/")
+        except OSError:
+            pass
 
 
 def pytest_collection_modifyitems(config, items):
