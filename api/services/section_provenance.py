@@ -174,12 +174,21 @@ def unavailable_sections(body: str, stored_sections=()) -> set[str]:
     return ({title} if title else set()) | (set(stored_sections) - fragments.keys())
 
 
+def _refuse_left_out(raw) -> None:
+    """A lean ``bank_index`` header's stand-in (the test suite's ``markdown_parser.LEAN_GUARD``) is never "no record"."""
+    from api.services.markdown_parser import LEFT_OUT
+
+    if raw is LEFT_OUT:
+        LEFT_OUT._refuse()
+
+
 def decode(raw) -> dict | None:
     """Decode schema 1, rejecting malformed coordinates, unsafe IDs and kinds.
 
     Scalars use `guard s0:start:end:kind ...`; source scalars use `id hash`.
     Unknown top-level fields are allowed and preserved by refresh.
     """
+    _refuse_left_out(raw)
     if not isinstance(raw, dict) or type(raw.get('v')) is not int or raw['v'] != 1:
         return None
     try:
@@ -223,6 +232,7 @@ def decode(raw) -> dict | None:
 
 def _previous_keys(previous) -> dict:
     """``{(doc, hash): key}`` of a stored record's source table, for :func:`encode` to keep; empty when unreadable."""
+    _refuse_left_out(previous)
     table = previous.get('sources') if isinstance(previous, dict) else None
     keys = {}
     if isinstance(table, dict):

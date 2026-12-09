@@ -40,21 +40,28 @@ def _parse_guard(key: tuple[str, str]) -> threading.Lock:
         return _PARSE_GUARDS.setdefault(key, threading.Lock())
 
 
-@dataclass
+@dataclass(slots=True)
 class IndexedFile:
     """One file's cached header. ``frontmatter`` never holds an episode's ``turns`` sidecar (2026-10-16 perf: it was
-    ~90 % of the cache and of a cold scan's parse time); ``has_turns`` says the file has one, and :func:`with_turns`
-    reads it for the few readers that place a span in its turn."""
+    ~90 % of the cache and of a cold scan's parse time) nor an entity page's ``section_provenance`` (2026-12-09, Neon:
+    ~35% of a page header); ``has_turns`` says the file has a sidecar, and :func:`with_turns` reads it for the few
+    readers that place a span in its turn, :meth:`frontmatter_with_provenance` the block for a reader of one page's
+    prose. Slotted, with no per-entry ``__dict__``: a bank holds tens of thousands."""
     path: Path
     mtime_ns: int
     size: int
     frontmatter: dict = field(default_factory=dict)
     has_turns: bool = False
+    _stem: str = field(default="", init=False, repr=False, compare=False)
 
-    @cached_property
+    @property
     def stem(self) -> str:
-        # Cached: a read model keys every page and episode by it, per request (`Path.stem` is ~1 µs; 13k a request).
-        return self.path.stem
+        # Kept: a read model keys every page and episode by it, per request (`Path.stem` is ~1 µs; 13k a request).
+        s = self._stem
+        if not s:
+            s = self.path.stem
+            self._stem = s
+        return s
 
     def body(self) -> str:
         """The file's body as ``markdown_parser.parse`` returns it (a page's ledger folded in). The frontmatter this
@@ -69,6 +76,16 @@ class IndexedFile:
         if (st.st_mtime_ns, st.st_size) != (self.mtime_ns, self.size):
             return markdown_parser.parse(self.path).body
         return markdown_parser.body_of(self.path, content, self.frontmatter)
+
+    def frontmatter_with_provenance(self) -> dict:
+        """``frontmatter`` with the page's ``section_provenance``, which the cached header leaves out: read from the
+        file when it has one (a copy; the cached header stays lean), else ``frontmatter`` itself."""
+        try:
+            content = self.path.read_text(encoding="utf-8")
+        except OSError:
+            content = ""
+        split = markdown_parser.split_frontmatter(content)
+        return markdown_parser.with_provenance(self.frontmatter, split[0] if split else "")
 
 
 #: (bank, subdir) -> the cache's generation: a number from one process-wide counter, taken anew whenever the folder's
@@ -329,7 +346,7 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
                 # Speed 2026-12-04: a header the last run parsed at this very stamp is not parsed again
                 # (`header_snapshot`; a restart re-parsed ~21,000 headers, 17 s, on the owner's memory).
                 kept = header_snapshot.take(memory_path, subdir, name, mtime_ns, size) if cold else None
-                fm, has_turns = kept if kept is not None else markdown_parser.header(path)
+                fm, has_turns = kept if kept is not None else markdown_parser.header(path, lean=True)
             except Exception as exc:  # malformed file: skip, never crash a caller
                 logger.warning(f"bank_index: skipping malformed {path}: {exc}")
                 with _lock:
@@ -468,7 +485,7 @@ def file(memory_path: Path, subdir: str, name: str) -> IndexedFile | None:
         if hit is not None and (hit.mtime_ns, hit.size) == stamp:
             return hit
     try:
-        fm, has_turns = markdown_parser.header(path)   # the cache never holds the sidecar (`IndexedFile`)
+        fm, has_turns = markdown_parser.header(path, lean=True)   # the cache never holds the sidecar (`IndexedFile`)
     except Exception as exc:  # malformed file: skip, never crash a caller
         logger.warning(f"bank_index: skipping malformed {path}: {exc}")
         return None

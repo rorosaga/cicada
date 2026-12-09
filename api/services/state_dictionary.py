@@ -288,7 +288,10 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
         if len(kept) >= budget:
             break
         body = page(r[2])
-        closed = skill_staleness.closed_since(r[3].frontmatter, body[1], page, ends, parsed) if body else []
+        closed = (
+            skill_staleness.closed_since(r[3].frontmatter_with_provenance(), body[1], page, ends, parsed)
+            if body else []
+        )
         if closed:
             stale.append((len(closed), len(stale), r[3]))
             continue
