@@ -762,6 +762,9 @@ struct CicadaApp: App {
         if !ServerConnection.current.isServer { backend.start() }
         // The event stream is not open yet at launch: look until it is (it stops looking the moment it opens).
         if !store.isConnected { backendWatch.connectionChanged(false) }
+        // sync_watch (9 Dec): every file watcher also catches up every 5 min and on wake, for the events FSEvents
+        // loses (fseventsd backlogged for hours on 9 Dec). Idempotent; each check is a stat until something moved.
+        CatchUpPulse.shared.start()
         // Arms the per-browser watches and catches up on anything
         // saved while the app was closed.
         browserWatcher.start(store: store)

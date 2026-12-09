@@ -10,7 +10,8 @@ import CicadaUI
 /// turned on, with no signature fallback. Nothing is read before that.
 /// **When it reads (R-SR7).** On turning on, on launch, on a bank switch, on Sync now, and on an FSEvents change in
 /// `Sessions/` (Chrome appends to one file, which a directory `DispatchSource` never sees) — debounced 10 s and
-/// floored at 60 s. A digest of the posted snapshot per bank skips an unchanged one.
+/// floored at 60 s. A digest of the posted snapshot per bank skips an unchanged one. sync_watch (9 Dec): also on each
+/// `CatchUpPulse` beat (5 min, and wake), only when `Sessions/`'s stat signature moved since the last good run.
 /// **What it says.** Its status lights every surface through `BrowserWatcher.publish` (R-LS26), and each run reports
 /// into `SyncActivity`, so the row says "Syncing now" with an × that stops it (R-SR11).
 @MainActor
@@ -46,11 +47,17 @@ final class TabGroupWatcher {
     /// The memory `running` reads for: a run for another memory is stopped and replaced, never joined (G183(d)).
     @ObservationIgnored private var runningBank: String?
     @ObservationIgnored private var lastStarted: ContinuousClock.Instant?
+    /// sync_watch — `Sessions/`' stat signature when the last good run began: a beat that finds it unchanged reads
+    /// nothing. Nil until a run succeeds, so a failed run is retried on the next beat.
+    @ObservationIgnored private var readSignature: [String]?
+    /// sync_watch — passes that began reading, for the tests that prove a quiet catch-up beat reads nothing.
+    @ObservationIgnored private(set) var passesStarted = 0
 
     init(lights: BrowserWatcher? = nil, activity: SyncActivity? = nil, api: any TabGroupsSyncAPI = APIClient.shared,
          defaults: UserDefaults = .standard, directory: URL = TabGroupWatcher.chromeSessions,
          debounce: Duration = .seconds(10), minimumInterval: Duration = .seconds(60),
-         makeWatch: FolderWatchFactory? = nil, bank: @escaping @MainActor () -> String = { "default" }) {
+         makeWatch: FolderWatchFactory? = nil, bank: @escaping @MainActor () -> String = { "default" },
+         pulse: CatchUpPulse? = nil) {
         self.lights = lights
         self.activity = activity
         self.api = api
@@ -61,6 +68,18 @@ final class TabGroupWatcher {
         self.makeWatch = makeWatch ?? { path, onChange in FSEventsWatch(path: path, handler: onChange) }
         self.bank = bank
         self.enabled = defaults.bool(forKey: BrowserWatchPolicy.enabledKey(Self.channel))
+        (pulse ?? .shared).subscribe(self) { [weak self] _ in
+            guard let self else { return }
+            Task { await self.catchUp() }
+        }
+    }
+
+    /// sync_watch (9 Dec, #1318) — a change FSEvents never reported is read on the next beat: only when switched on,
+    /// nothing in flight, and `Sessions/` moved since the last good run (a stat of its few files; nothing is read).
+    func catchUp() async {
+        guard enabled, running == nil else { return }
+        guard FileStatSignature.directory(directory) != readSignature else { return }
+        await run(force: false)
     }
 
     private var enabledKey: String { BrowserWatchPolicy.enabledKey(Self.channel) }
@@ -142,10 +161,14 @@ final class TabGroupWatcher {
             if watch == nil { arm() }   // the folder may have appeared since launch
         case .failure(let error) where SyncCancellation.isCancellation(error):
             status = enabled ? .watching : .off
+            readSignature = nil
         case .failure(let error as BrowserFileError):
             if case .missing = error { status = .missing } else { status = .failed(error.userMessage) }
+            // A missing or refused folder is tried again when it moves, not on every beat.
+            readSignature = FileStatSignature.directory(directory)
         case .failure(let error):
             status = .failed(Self.failureMessage(error))
+            readSignature = nil
         }
         publish()
         return result
@@ -153,6 +176,8 @@ final class TabGroupWatcher {
 
     private func perform(bank: String, force: Bool) async throws -> String {
         let directory = self.directory
+        let signature = FileStatSignature.directory(directory)   // before the read: a write after it runs the next beat
+        passesStarted += 1
         let found = try await Task.detached(priority: .utility) {
             try ChromiumSessionFiles.newestGroups(in: directory)
         }.value
@@ -160,11 +185,15 @@ final class TabGroupWatcher {
         groups = found
         let payload = TabGroupsPayload(browser: Self.browser, profile: Self.profile, groups: found)
         let digest = TabGroupsPayload.digest(payload, bank: bank)
-        if !force, defaults.string(forKey: digestKey(bank)) == digest { return Copy.tabGroupsUpToDate }
+        if !force, defaults.string(forKey: digestKey(bank)) == digest {
+            readSignature = signature
+            return Copy.tabGroupsUpToDate
+        }
         activity?.progressed(Self.channel, detail: Copy.tabGroupsSending(found.count))
         let result = try await api.syncTabGroups(payload)
         try Task.checkCancellation()
         defaults.set(digest, forKey: digestKey(bank))
+        readSignature = signature
         return Copy.tabGroupsSynced(groups: result.groups, tabs: result.tabs)
     }
 
