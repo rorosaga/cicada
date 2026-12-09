@@ -56,7 +56,7 @@ enum ConnectSuggestApps {
         switch provider {
         case .claude, .chatgpt: true
         case .gemini: region == "US"
-        case .custom: false
+        case .muse, .custom: false
         }
     }
 

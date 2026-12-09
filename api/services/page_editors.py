@@ -39,7 +39,7 @@ FILENAME = "editors.json"
 
 #: Harness labels that name a remote app or nobody in particular — never on the list.
 _NEVER = frozenset({"agent", "unknown", "user", "cicada", "claude-web", "chatgpt", "perplexity", "grok", "gemini-web",
-                    "claude-code-remote", "codex-remote", "remote-app"})
+                    "muse", "claude-code-remote", "codex-remote", "remote-app"})
 
 
 #: Trusted when the person never changed the list (owner, 2026-10-14): the two local coding harnesses.

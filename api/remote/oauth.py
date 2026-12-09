@@ -78,7 +78,7 @@ MAX_CLIENT_BUCKETS = 2000
 MAX_REDIRECTS = 8
 #: The apps a person may name an unverified (registered) sign-in as, when they approve its code: never one that publishes
 #: its identity (Claude, ChatGPT), since a registration claiming to be one of those is exactly what to doubt.
-PERSON_NAMES = frozenset({"gemini"})
+PERSON_NAMES = frozenset({"gemini", "muse"})
 MAX_FORM_BYTES = 16 * 1024
 #: ``__Host-``: the browser keeps it only if Secure, Path=/ and no Domain — no sibling host can set or shadow it.
 COOKIE = "__Host-cicada_signin"

@@ -80,7 +80,7 @@ def _who(claim) -> str:
     if is_human(claim):
         return "user"
     author = str(claim.authored_by or "")
-    if author in PRODUCT or author.startswith(("api:", "remote:")) or author in ("claude-web", "chatgpt", "gemini-web", "agent"):
+    if author in PRODUCT or author.startswith(("api:", "remote:")) or author in ("claude-web", "chatgpt", "gemini-web", "muse", "agent"):
         return author
     return "sleep"
 

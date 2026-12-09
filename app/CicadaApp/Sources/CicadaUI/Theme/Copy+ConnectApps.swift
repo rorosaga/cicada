@@ -63,6 +63,7 @@ extension Copy {
             public static let geminiSettings = "Open Settings, then Connected Apps."
             public static let geminiAdd = "Under Custom apps, press Add a custom app."
             public static let geminiPaste = "Paste the address, then Next. A page opens with a code."
+            public static let musePaste = "In a chat with Muse, ask it to add the address as a connector with sign-in. Press Connect when it shows. A page opens with a code."
             public static let customPaste = "In the app's connector settings, add a remote MCP server, paste the address and choose OAuth. Its sign-in opens a page with a code."
             public static let code = "Type the code from that page here."
             public static func step(_ n: Int, of total: Int) -> String { "Step \(n) of \(total)" }

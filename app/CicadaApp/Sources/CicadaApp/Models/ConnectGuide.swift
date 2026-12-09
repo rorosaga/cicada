@@ -57,6 +57,11 @@ enum ConnectGuide {
                 .init(id: 4, kind: .onPage, text: w.geminiPaste, targets: ["Next"]),
                 .init(id: 5, kind: .code, text: w.code),
             ]
+        case .muse:
+            return [
+                .init(id: 1, kind: .onPage, text: w.musePaste),
+                .init(id: 2, kind: .code, text: w.code),
+            ]
         case .custom:
             return [
                 .init(id: 1, kind: .onPage, text: w.customPaste),

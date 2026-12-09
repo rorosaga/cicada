@@ -245,7 +245,7 @@ struct SignInApprovalPanel: View {
             let found = try await APIClient.shared.matchRemoteSignIn(code: code)
             match = found
             matchedCode = code
-            scopes = found.initialScopes
+            scopes = SignInApprovalText.startingScopes(expected: expected, found: found)
             problem = nil
         } catch {
             match = nil
@@ -339,7 +339,14 @@ enum SignInApprovalText {
     /// registered and publishes no identity (`oauth.PERSON_NAMES`). Never a verified app, whose own name stands, and
     /// never Claude or ChatGPT, which publish who they are (a registration claiming them is refused server-side).
     static func personNamed(expected: RemoteApp?, found: RemoteSignInMatch) -> RemoteApp? {
-        expected == .gemini && !found.verified ? .gemini : nil
+        (expected == .gemini || expected == .muse) && !found.verified ? expected : nil
+    }
+
+    /// The grant the sign-in starts with: what the app asked for, else the defaults, except a sign-in the person has
+    /// named Muse, which starts read-only whatever it asked for (an unverified app's ask is only a wish; the person
+    /// adds Record). They change it either way before approving.
+    static func startingScopes(expected: RemoteApp?, found: RemoteSignInMatch) -> Set<RemoteScope> {
+        personNamed(expected: expected, found: found) == .muse ? RemoteScope.museDefaults : found.initialScopes
     }
 
     /// The walkthrough was for one app and the code belongs to another: say whose it is. Nothing for an unverified
