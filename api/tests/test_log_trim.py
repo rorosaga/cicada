@@ -11,7 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CHILD = (
     "import sys; from api.services import log_trim; "
-    "print('trimmed', log_trim.trim_own_logs((1,), cap=1000, keep=300), flush=True); print('after', flush=True)"
+    "print('trimmed', log_trim.trim_own_logs([sys.argv[1]], (1,), cap=1000, keep=300), flush=True); "
+    "print('after', flush=True)"
 )
 
 
@@ -21,12 +22,11 @@ def _run_child(log: Path, *, append: bool) -> None:
     if not append:
         os.lseek(fd, 0, os.SEEK_END)   # the app's handle: opened for writing, then sought to the end
     try:
-        subprocess.run([sys.executable, "-c", CHILD], stdout=fd, stderr=subprocess.DEVNULL, cwd=ROOT, check=True)
+        subprocess.run([sys.executable, "-c", CHILD, str(log.parent)], stdout=fd, stderr=subprocess.DEVNULL, cwd=ROOT, check=True)
     finally:
         os.close(fd)
 
 
-@pytest.mark.skipif(not (sys.platform == "darwin" or sys.platform.startswith("linux")), reason="needs a fd's path")
 @pytest.mark.parametrize("append", [False, True])
 def test_a_log_past_its_cap_keeps_its_tail_and_starts_empty(tmp_path, append):
     log = tmp_path / "backend.log"

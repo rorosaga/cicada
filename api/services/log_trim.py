@@ -13,7 +13,6 @@ write lands past the end and leaves a hole. A log line never leaves this compute
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import stat
 import sys
@@ -21,25 +20,33 @@ from pathlib import Path
 
 CAP_BYTES = 20 * 1024 * 1024
 KEEP_BYTES = 2 * 1024 * 1024
-_F_GETPATH = 50   # macOS fcntl(2)
 
 
-def _path_of(fd: int) -> Path | None:
-    try:
-        if sys.platform == "darwin":
-            raw = fcntl.fcntl(fd, _F_GETPATH, b"\0" * 1024)
-            return Path(raw.split(b"\0", 1)[0].decode())
-        if sys.platform.startswith("linux"):
-            return Path(os.readlink(f"/proc/self/fd/{fd}"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-    return None
-
-
-def trim_own_logs(fds: tuple[int, ...] = (1, 2), *, cap: int = CAP_BYTES, keep: int = KEEP_BYTES) -> list[str]:
-    """Trim each of ``fds`` that is a known backend log past ``cap``; returns the names trimmed. Never raises."""
+def _known_logs(dirs) -> dict[tuple[int, int], Path]:
+    """The backend log files in the fixed log folders, by (device, inode): a descriptor is matched to one of them,
+    never to a path read off the descriptor."""
     from api.services.diagnostics import BACKEND_LOGS
 
+    found: dict[tuple[int, int], Path] = {}
+    for d in dirs:
+        for name in BACKEND_LOGS:
+            p = Path(d) / name
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            found.setdefault((st.st_dev, st.st_ino), p)
+    return found
+
+
+def trim_own_logs(dirs, fds: tuple[int, ...] = (1, 2), *, cap: int = CAP_BYTES,
+                  keep: int = KEEP_BYTES) -> list[str]:
+    """Trim each of ``fds`` that is one of the backend logs in ``dirs`` (``diagnostics.log_dirs``) past ``cap``;
+    returns the names trimmed. Never raises."""
+    try:
+        known = _known_logs(dirs)
+    except Exception:  # noqa: BLE001
+        return []
     done: list[str] = []
     seen: set[tuple[int, int]] = set()
     for fd in fds:
@@ -50,8 +57,8 @@ def trim_own_logs(fds: tuple[int, ...] = (1, 2), *, cap: int = CAP_BYTES, keep: 
             seen.add((st.st_dev, st.st_ino))
             if st.st_size <= cap:
                 continue
-            path = _path_of(fd)
-            if path is None or path.name not in BACKEND_LOGS:
+            path = known.get((st.st_dev, st.st_ino))
+            if path is None:
                 continue
             for stream in (sys.stdout, sys.stderr):
                 try:
