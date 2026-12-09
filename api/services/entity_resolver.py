@@ -15,7 +15,7 @@ from loguru import logger
 from thefuzz import fuzz
 
 from api.config import Settings
-from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
+from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
                           project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
@@ -3358,11 +3358,12 @@ async def _judge_lead(lead: "person_leads.Lead", index: "person_leads.PersonInde
                   existing_body=_alias_page_context(holder) if lead.kind == "alias" else
                   _candidate_description(holder_candidate),
                   settings=settings, recorded_alias=lead.kind == "alias", types_may_differ=True)
-    if gate is None:
-        verdict = await _llm_judge_same_entity(**kwargs)
-    else:
-        async with gate:
+    with judge_log.sides(memory_path, lead.page, [lead.holder]):
+        if gate is None:
             verdict = await _llm_judge_same_entity(**kwargs)
+        else:
+            async with gate:
+                verdict = await _llm_judge_same_entity(**kwargs)
     if key is not None:
         if len(_LEAD_VERDICTS) >= _LEAD_VERDICTS_MAX:
             _LEAD_VERDICTS.clear()
@@ -3521,11 +3522,12 @@ async def _same_title_match(entity: dict, same_title: dict[str, list[dict]], cac
                           existing_name=_candidate_display_name(candidate), existing_type=_candidate_type(candidate),
                           existing_body=_candidate_description(candidate), settings=settings,
                           note=_SAME_TITLE_NOTE, types_may_differ=True)
-            if gate is None:
-                decision = await _llm_judge_same_entity(**kwargs)
-            else:
-                async with gate:
+            with judge_log.sides(getattr(settings, "memory_path", None), sanitize_id(name), [page["id"]]):
+                if gate is None:
                     decision = await _llm_judge_same_entity(**kwargs)
+                else:
+                    async with gate:
+                        decision = await _llm_judge_same_entity(**kwargs)
             cache[(key, page["id"])] = decision
         judged.append((candidate, decision))
         if decision == "same":
@@ -4272,11 +4274,11 @@ async def _llm_judge_same_entity(
         parsed = json_parse.parse_json_object(raw)
         decision = str(parsed.get("decision", "")).strip().lower()
         if decision in {"same", "different", "unsure"}:
-            return _verdict(decision, parsed.get("reason"), _answered_by(response, disambig_model))
-        related = entity_relations.parse(decision, parsed.get("relation"))
-        if related is not None:
-            return _for_type(related, new_type)
-        return "unsure"
+            verdict = _verdict(decision, parsed.get("reason"), _answered_by(response, disambig_model))
+        else:
+            related = entity_relations.parse(decision, parsed.get("relation"))
+            verdict = _for_type(related, new_type) if related is not None else "unsure"
+        heard = verdict
     except engine_errors.EngineError:
         # G74(a): an ENGINE failure is not a model's uncertainty. Flattening it
         # to "unsure" here created a clarification and split the entity page —
@@ -4285,7 +4287,11 @@ async def _llm_judge_same_entity(
         raise
     except Exception as e:
         logger.debug(f"Disambiguation judge failed for {new_name} vs {existing_name}: {e}")
-        return "unsure"
+        verdict, heard = "unsure", "failed"
+    await judge_log.note_pairs(
+        f"{new_name}\n{(new_description or '')[:1500]}",
+        [(0, f"{existing_name}\n{strip_claims_block(existing_body)[:2000]}", heard)])
+    return verdict
 
 
 #: How many of one name's candidates one judge call weighs (2026-10-20). A name that shares a common word ("model",
@@ -4411,11 +4417,16 @@ async def _llm_judge_batch(
         ))
         answered = _batch_decisions(json_parse.parse_json_object(response.choices[0].message.content or "{}"),
                                     len(asked), new_type, _answered_by(response, disambig_model))
+        heard = answered
     except engine_errors.EngineError:
         raise  # G74(a): an engine failure is never a model's uncertainty
     except Exception as e:
         logger.debug(f"Disambiguation judge failed for {new_name} against {len(asked)} pages: {e}")
-        answered = ["unsure"] * len(asked)
+        answered, heard = ["unsure"] * len(asked), ["failed"] * len(asked)
+    await judge_log.note_pairs(
+        f"{new_name}\n{(new_description or '')[:1500]}",
+        [(i, f"{entries[i]['name']}\n{strip_claims_block(entries[i]['body'] or '')[:2000]}", word)
+         for i, word in zip(asked, heard)])
     for i, decision in zip(asked, answered):
         decisions[i] = decision
     return [d if isinstance(d, str) else str(d) for d in decisions]   # a Verdict keeps its why (`str()` would drop it)
@@ -4715,13 +4726,15 @@ async def _judge_candidates(
                 new_name, new_type, new_description, entries, settings,
                 new_connections=connections if any(c.get("alias") for c in chunk) else "")
 
-        if gate is None:
-            decisions = await ask()
-        else:
-            async with gate:
-                if stop is not None and stop():  # stopped while waiting for a slot
-                    break
+        with judge_log.sides(getattr(settings, "memory_path", None), sanitize_id(new_name),
+                             [c["id"] for c in chunk]):
+            if gate is None:
                 decisions = await ask()
+            else:
+                async with gate:
+                    if stop is not None and stop():  # stopped while waiting for a slot
+                        break
+                    decisions = await ask()
         for candidate, decision in zip(chunk, decisions):
             cache[(new_name_lower, candidate["id"])] = decision
             judged.append((candidate, decision))

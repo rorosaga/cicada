@@ -4420,6 +4420,13 @@ A whole row moves to DONE only after its remaining implementation and required a
 106. **A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose (owner, 2026-12-08 22:10 and 22:20, via the orchestrator, while ranking Sleep's cost levers; G237, G136).**
    His words: "i dont want to depend on ollama or stuff rather work with frameworks optimized for mac silicon and stuff", then "cicada can use ollama if the user wants we support it". (1) The `local` engine and its settings stay as they are: a person who chooses Ollama gets it, never as a default or Auto's rung (ruling 36 D1 unchanged). (2) Anything Cicada ships and runs on its own (a classifier, an embedder, any built-in local model) runs on Core ML (as the embedding path does), MLX / mlx-lm or Apple's on-device Foundation Models, in-process or in Cicada's own worker, shipped inside Cicada or fetched on the person's click (the search model's gate). Never Ollama, a llama.cpp server or another runtime the person installs or keeps running. Trials of a new local model convert to MLX, not GGUF on Ollama.
    *Revisit when:* an Apple-silicon framework cannot run a model Cicada needs, or the person asks for a built-in path on another runtime.
+107. **A private log of what Sleep's small judges answered, on the owner's Mac; thresholds may be set from it (owner, 2026-12-09 ~01:20, via the orchestrator; G237).**
+   His answer to the proposal was "yes". (1) The log holds page ids, a score band and a verdict, never text. (2) Thresholds
+   for a cheaper screen may be set from it. (3) Anything trained from it never leaves his Mac and never enters the repo.
+   **Built (`judge_log`; my readings, marked as mine):** it covers the Stage 2 pair judge and value close; it is off until
+   the machine's own switch, turned on only on his Mac (nobody else was asked); a name the bank has no page for is written
+   as a hash; a hard delete takes its pages' rows. Nothing Sleep decides changes.
+   *Revisit when:* the log is read after a week of nights, or a screen is to be set from it for anyone else's Mac.
 86. **A question comes up in conversation when it matters and its subject has gone quiet; open questions are not capped (owner, 2026-11-30; G98, G113; amends the 2026-10-14 "questions come up naturally" rule and lifts "a fading question never comes up").**
    Rodrigo 2026-11-30: questions are "the medium through which we allow agents to be proactive, as humans are"; an agent
    raises one when the person talks about something it bears on, in words like "in february you mentioned you were
