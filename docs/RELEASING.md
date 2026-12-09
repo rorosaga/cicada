@@ -273,7 +273,132 @@ install: Full Disk Access granted at one build read "Needs Full Disk Access" aga
 release keeps every grant on every tester's Mac; Gatekeeper trust; and, with notarization, a browser download that
 opens without **Open Anyway**. Steps below.
 
+## When the Developer ID is active
+
+A plan, written 2026-12-09 while the owner's individual enrolment was still pending. Nothing in it is built: no script
+or workflow changes until step 6 below, so a Mac with no certificate keeps building ad hoc. Sources, all read on
+2026-12-09: Apple, [Create Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/),
+[Create a certificate signing request](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/),
+[Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow),
+[App Store Connect API keys](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/), and
+`xcrun notarytool submit --help` (Xcode 26).
+
+### His steps (the Account Holder's clicks; keys stay in his keychain and GitHub)
+
+1. **Wait for Apple's email, then check.** At developer.apple.com/account the membership must read Active. Only the
+   Account Holder can create a Developer ID certificate (Apple's page says so), and an individual is one.
+2. **Make a certificate request.** Keychain Access, then Certificate Assistant, then *Request a Certificate from a
+   Certificate Authority*: his email, a name such as "Cicada Developer ID", *Saved to disk*. The private key is made in
+   his login keychain and never leaves it.
+3. **Create the certificate.** Certificates, Identifiers & Profiles, then Certificates, then +, then **Developer ID
+   Application** (not Installer: we ship no `.pkg`), upload the request, download the `.cer` and double-click it. Check
+   in Terminal: `security find-identity -v -p codesigning` lists `Developer ID Application: <his legal name> (<TEAMID>)`.
+   An individual's legal name is what Gatekeeper shows as the developer.
+4. **Export it for CI.** Keychain Access, My Certificates, right-click the certificate, *Export* as `.p12` with a long
+   password, then add two repository secrets himself and delete the file:
+   ```sh
+   base64 -i cicada-devid.p12 | gh secret set MACOS_CERT_P12
+   gh secret set MACOS_CERT_PASSWORD        # pastes the .p12 password
+   rm cicada-devid.p12
+   ```
+5. **Make the notary key.** App Store Connect, Users and Access, Integrations. The first time, the Account Holder presses
+   *Request Access* for the API (Apple reviews it case by case, so do it early). Then Team Keys, *Generate API Key*,
+   name "cicada-notary", role **Developer**. Download `AuthKey_<KEYID>.p8` (Apple: a key "can only be downloaded once"), note the
+   Key ID and the Issuer ID shown above the table, then:
+   ```sh
+   gh secret set NOTARY_KEY_P8 < AuthKey_<KEYID>.p8      # the file as is; CI reads it as PEM
+   gh secret set NOTARY_KEY_ID --body "<KEYID>"
+   gh secret set NOTARY_ISSUER_ID --body "<the issuer uuid>"
+   ```
+   Keep the `.p8` outside every repo (`*.p8` is git-ignored in cicada-app; do the same here) and revoke the key from
+   the same page if it ever leaks. If `notarytool` answers "forbidden" with Developer, regenerate with App Manager; we
+   have not run it with his account yet.
+6. **Tell the orchestrator** the secrets are in. Nothing else of his.
+
+Why an API key and not a keychain profile (`notarytool store-credentials`) or his Apple ID: a keychain profile lives in
+one Mac's keychain, so CI cannot use it, and the Apple ID route needs an app-specific password of his personal account.
+`notarytool` takes the key as `--key`, `--key-id`, `--issuer` (checked in its help), the key is revocable on its own, and
+it carries no sign-in or two-factor prompt. For a one-off test on his Mac, `xcrun notarytool store-credentials
+"cicada-notary" --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>` puts the same key in his keychain; that is
+a keychain step, so only he runs it.
+
+### Our steps (after his)
+
+1. **A throwaway proof first (a worker, on a branch):** `ci/release-dry-run` with the changes below, and read
+   `xcrun notarytool log <id>` even when it passes: Apple says to ("it might contain warnings").
+2. **`release.yml` and the app job of `downloads.yml`**, only when `secrets.MACOS_CERT_P12` is set (a fork's pull
+   request has no secrets and keeps building ad hoc):
+   - import: `security create-keychain`, `security import cert.p12 -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign`,
+     `security set-key-partition-list -S apple-tool:,apple: -s`, put it first in the search list; the identity string is
+     read back with `security find-identity` and exported as `CICADA_SIGN_IDENTITY`, so the legal name and Team ID
+     never appear in this public repo;
+   - `bundle.sh --release --with-backend` then signs inside out with the hardened runtime and a timestamp (already
+     what `sign-app.sh` does for a real identity), and `smoke-test.sh` runs the **hardened** app: it is the first test
+     that `Cicada.entitlements` is enough for CPython and ONNX Runtime;
+   - notarize between the smoke test and the zip: `ditto -c -k --keepParent Cicada.app notarize.zip`, then
+     `xcrun notarytool submit notarize.zip --key … --key-id … --issuer … --wait --timeout 60m`, then
+     `xcrun stapler staple Cicada.app`, then `xcrun stapler validate` and `spctl -a -vvv -t exec Cicada.app`;
+   - zip the **stapled** app, then the existing Ed25519 signature and `latest.json` steps run unchanged (they sign
+     the final bytes);
+   - delete the temporary keychain and the key file in an `if: always()` step; never `set -x` near them.
+3. **No quiet fallback.** If a secret is set and notarization fails, the run fails. Falling back to ad hoc would ship a
+   release whose designated requirement differs from the last one and drop every tester's grants without warning.
+4. **The headless macOS bundle** (`build-server-bundle.sh`) holds Mach-O files too (its own Python, extension
+   modules) and is signed by nobody today. Sign each with the same identity, hardened runtime and a headless
+   entitlements file (the app's two Python entitlements, without the camera one), submit a zip of the tree to
+   `notarytool`, and keep shipping the `.tar.gz`. Apple's page: the service issues a ticket for each nested file, and
+   a standalone binary cannot be stapled, so Gatekeeper finds the ticket online. That a quarantined `.tar.gz` then runs
+   is our inference; prove it once on a clean Mac with `xattr -w com.apple.quarantine "0081;00000000;Safari;"` on the
+   unpacked folder before saying so. Linux bundles are untouched.
+5. **Words and tests that say "not notarized":** `scripts/release/release-notes-header.md` and its test
+   (`api/tests/test_release_publish.py::test_the_notes_header_names_the_platform_and_the_unnotarized_first_open`),
+   the README paragraph and the "What testers run" and "Keeping macOS permissions" sections above, the
+   `Notarization` step of `downloads.yml`, `docs/architecture/headless.md` (the cask note: a Homebrew cask becomes
+   possible once the zip is notarized), and the website's download copy (a separate repo).
+6. **The in-app updater needs no change.** It checks the sha256, the Ed25519 signature and
+   `codesign --verify --strict --deep` (`UpdateInstaller.swift`), not who signed; a Developer ID copy passes all three.
+7. Add `Cicada.entitlements` changes only as the first `notarytool` log asks (the file's own comment).
+
+### What changes for a user
+
+- **The browser download opens.** No *System Settings, Privacy & Security, Open Anyway* trip. macOS still shows its
+  ordinary one-line "downloaded from the Internet, open?" prompt on the first launch of any downloaded app; that is not
+  the block the testers hit today.
+- **The curl line is unchanged** and keeps working.
+- **Grants survive updates.** Full Disk Access, Contacts, Calendar and the rest are filed against a requirement
+  anchored on Apple's chain and the Team ID, not the build's hash. **Once**, the first notarized release replaces an ad
+  hoc one, so every tester re-grants one last time; say so in that release's notes.
+- Notarization needs a network at submit time only. A stapled app opens offline.
+
+### What it costs
+
+- Nothing beyond the 99 USD membership that we know of: Apple's notarization page lists no per-submission charge, and
+  the build keeps the `macos-26` runner it uses today. Each release run gets longer by the notary wait (Apple says
+  "typically less than an hour"; we have not measured it for this app, the dry run will).
+- His time: about 20 minutes for steps 1 to 5, spread over Apple's API-access review.
+- The certificate lasts years, not forever. Apple's page: software signed while the certificate was valid keeps
+  running after it expires, but a new one is needed to sign the next release. Put a reminder on the date the
+  certificate shows in Keychain Access.
+
+### What can go wrong
+
+- **A nested file is rejected** (not signed, no hardened runtime, no timestamp, built against a very old SDK). The log
+  names the path. Our signer already signs every Mach-O, deepest first; a wheel's binary that appears after a
+  dependency bump is the usual cause.
+- **The hardened app crashes in the smoke test** ("code signature invalid", a JIT or `ctypes` failure): a missing
+  entitlement. Add the one the log names, nothing more.
+- **Apple's service is slow or down.** The run waits up to the timeout, then fails and can be re-run; the build is
+  deterministic, so a re-run is safe.
+- **`Contents/Resources/backend` is refused** as the old step 6 below warns: move it to `Contents/Frameworks/`.
+- **Secrets leak into a log.** GitHub masks secrets it knows, but a base64 fragment printed by `set -x` is not
+  masked: no tracing in those steps, and the keychain steps read from files, never the command line.
+- **The certificate or key is lost.** Revoke at Apple, make a new one; no installed app is affected.
+- **Legal name.** An individual's legal name is public in the signature and in Gatekeeper's prompt. Say so before
+  enrolling a company later, which would change it.
+
 ## Adding a Developer ID and notarization later
+
+The plan to follow is "When the Developer ID is active" above; this is the first sketch it grew from.
 
 Without a Developer ID, builds are signed ad hoc — inside out, never with `--deep` — so the move is small:
 
