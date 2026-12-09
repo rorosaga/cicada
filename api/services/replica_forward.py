@@ -206,6 +206,10 @@ async def _admitted(app, scope, receive, send) -> None:
     # Changes to the memory only: never the tool door (it keeps its own), a hand-off, Sleep's controls or devices.
     template = None if path == "/tools/call" or path.startswith(_NOT_JOURNALED) else _template(scope)
     journal = template is not None and replica_routes.classify(scope["method"], template) == replica_routes.FORWARD
+    if journal:
+        from api.services import admitted_log
+
+        journal = admitted_log.offered_route(scope["method"], template)   # never buffer a body it won't keep
     if not journal:
         return await app(scope, receive, _with_seq(scope, send))
     from api.config import get_settings

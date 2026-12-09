@@ -754,7 +754,8 @@ outbox, applied by the new home through its own bodies:
 - **every other change as the call that made it** — the mutating tool calls and the app's writes this computer admitted
   as the home after the take-over point, which a publishing home journals (`admitted_log`, `$CICADA_HOME/sync/<bank
   key>/admitted.jsonl`, 0600, outside every bank, 8 days, only answers that landed; never the video or exploring
-  leases, a hand-off, Sleep's controls, devices or banks);
+  leases, a hand-off, Sleep's controls, devices or banks, and never a route that changes no memory: a saved list's tile
+  pictures or the picture search, `NOT_OFFERED_ROUTES`, which once held 123 MB of base64 pictures in 8 days, G273);
 - **every episode the range added or changed, as the episode** (`POST /capture/offered`, `offered_episode`): its file
   through the new home's own writer — scrubbed, its id minted there under the id rule, `processed: false` for Sleep,
   never into a demo bank, `offered_from`/`offered_term` recorded — once: its conversation (same `session_id` and

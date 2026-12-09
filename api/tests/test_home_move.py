@@ -531,6 +531,32 @@ def test_a_write_is_offered_by_what_it_produced_never_by_a_seq(home):
     assert admitted_log.not_in(home, _git(home, "rev-parse", "HEAD").strip()) == []   # both already in it
 
 
+def test_a_route_that_changes_no_memory_is_never_journaled(home):
+    """lean-storage: a saved list's tile pictures (kept outside every bank) and the picture search are never kept in
+    the journal, and an older line for one is dropped at the next prune."""
+    import json
+    import time
+
+    from api.services import admitted_log
+
+    _share()
+    if not admitted_log.recording(home):
+        pytest.skip("this bank does not publish")
+    admitted_log.record_rest(home, method="POST", path="/sources/saved/tiles", query="", body=b"x" * 4096,
+                             content_type="application/json", seq_before=1)
+    admitted_log.record_rest(home, method="POST", path="/saved/find", query="", body=b"{}",
+                             content_type="application/json", seq_before=1)
+    admitted_log.record_rest(home, method="POST", path="/decisions", query="", body=b"{}",
+                             content_type="application/json", seq_before=1)
+    assert [e["path"] for e in admitted_log.entries(home)] == ["/decisions"]
+    old = {"v": 2, "kind": "rest", "method": "POST", "path": "/sources/saved/tiles", "body": "eA==",
+           "at": time.time()}
+    admitted_log._append(home, old)
+    admitted_log.prune(home)
+    kept = admitted_log._path(home, create=False).read_text().splitlines()
+    assert [json.loads(line)["path"] for line in kept] == ["/decisions"]
+
+
 def test_the_outbox_keeps_an_offer_once(home):
     from api.services import tx_outbox
 
