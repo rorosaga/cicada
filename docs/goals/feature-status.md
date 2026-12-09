@@ -11,6 +11,8 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G181](memory-evolution.md#g181) | Release bundle for Linux x86_64/arm64 and macOS arm64: its own Python and the server set, `./install` with no uv or compiler; install, re-run, update and uninstall pass on Debian 12, Ubuntu 22.04/24.04 and Fedora 41 under systemd on both architectures; FreeBSD degraded, OpenBSD not viable | merged | [#1308](https://github.com/rorosaga/cicada/pull/1308) | 2026-12-09 |
+| [G182](memory-evolution.md#g182) | Downloads workflow: the app, three headless bundles and a signed SHA256SUMS, each installed on a clean machine; never publishes (waits on the licence and paid-download decisions); not notarized (needs a Developer ID) | merged | [#1308](https://github.com/rorosaga/cicada/pull/1308) | 2026-12-09 |
 | [G137](memory-evolution.md#g137) | The Mac app records the macOS SDK it is built with, not the macOS 14 floor: macOS 26+ draws its current controls and DR-85's capsules itself; `bundle.sh` refuses a floor-stamped binary | verified-in-app | #1301 | 2026-12-09 |
 | [G149](memory-evolution.md#g149) | No memory note on a prompt the harness wrote: a background task's report reaches the prompt hook like a typed message, and its words named pages nobody asked about (four of five notes in one worker session); `hook_recall.typed`, reason `not_typed` | merged | #1291 | 2026-12-09 |
 | [G76](memory-evolution.md#g76) | The skill says a quoted number or boolean is refused (true since 0.7.1; it said "still read in this release") and states the grounding rule once | merged | #1292 | 2026-12-09 |
