@@ -150,16 +150,29 @@ private struct MeadowPillStyleModifier: ViewModifier {
     }
 }
 
-/// DR-85 — the pill, written once: the system's own bordered button with its ends trimmed. `buttonBorderShape(.capsule)`
-/// alone does nothing here: the app's binary records SDK 14, so macOS draws its older bezel and ignores the shape
-/// (rendered offscreen both ways, 2026-12-08; an SDK 27 build honours it). The system still draws the fill, the press,
-/// the tint, the role and the disabled look. The clip takes the light bezel's own edge with it, so light draws D's
-/// resting ring back (DR-9: a hairline, never a shadow).
+/// DR-85 — the pill, written once: the system's own bordered button with `buttonBorderShape(.capsule)`. The system
+/// draws the capsule, the fill, the press, the tint, the role and the disabled look. On macOS 26 and later it honours
+/// the shape, now that the binary records the SDK it is built with (`Package.swift`, `currentSDK`). Before 26 the
+/// older bezel ignores the shape, so the button is clipped to a capsule; the clip takes the light bezel's own edge with
+/// it, so light draws D's resting ring back (DR-9: a hairline, never a shadow).
 public struct PillButtonStyle: PrimitiveButtonStyle {
     public init(prominent: Bool = false) { self.prominent = prominent }
     public var prominent = false
 
     public func makeBody(configuration: Configuration) -> some View {
+        #if canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26, *) {
+            bezel(configuration).buttonBorderShape(.capsule)
+        } else {
+            clipped(configuration)
+        }
+        #else
+        clipped(configuration)
+        #endif
+    }
+
+    /// Before macOS 26: the older bezel, trimmed to a capsule, with D's resting ring back in light.
+    private func clipped(_ configuration: Configuration) -> some View {
         bezel(configuration)
             .buttonBorderShape(.capsule)
             .clipShape(Capsule())

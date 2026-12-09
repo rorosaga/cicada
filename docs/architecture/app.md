@@ -4703,6 +4703,14 @@ build number — the commit count, or `CICADA_BUILD_NUMBER` when a build passes 
 Settings → General ends with a Version row ("Version 0.3.0 (1523)", `AppVersion`); when `/healthz` answers with a
 different version (an updated app beside a background service still running the old one) the row says so.
 
+**The binary records its build SDK (G137, 2026-12-09).** The floor stays macOS 14 (`.macOS(.v14)`, `LSMinimumSystemVersion`),
+but `LC_BUILD_VERSION` must name the SDK the app was built with: a binary stamped `sdk 14.0` runs in macOS 14 compatibility
+mode on 26 and later, so the system draws its older bezels and ignores shapes such as `buttonBorderShape(.capsule)`. SwiftPM's
+default build system since Swift 6.3 (swiftbuild) links with `--sysroot` only, and clang then stamps the floor; `Package.swift`
+passes `-isysroot` with the `SDKROOT` that `/usr/bin/swift` (xcrun) sets (`currentSDK`, on the app and both test targets), and
+`bundle.sh` stops a build whose binary records another SDK than `xcrun --show-sdk-version`. A newer API still goes behind
+`if #available`.
+
 **The release app (G182 phase 2).** `bundle.sh --release --with-backend` builds the installable app: it runs
 `scripts/release/build-backend.sh` (python-build-standalone CPython 3.12 for arm64; the release dependency set from
 `scripts/release/requirements.lock`, hashed, no torch; Cicada's tracked `api/`, `mcp/`, `skills/`, `SKILL.md`,

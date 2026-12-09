@@ -43,6 +43,18 @@ echo "→ swift build ($CONFIG)…"
 swift build -c "$CONFIG"
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+
+# The binary must record the SDK it was built with, not the macOS 14 floor (Package.swift's `currentSDK`): a binary
+# stamped `sdk 14.0` runs in macOS 14 compatibility mode and draws the old controls.
+major_minor() { awk -F. '{ printf "%d.%d", $1, $2 }'; }   # 26 and 26.0 and 26.0.1 compare alike
+WANT_SDK="$(xcrun --sdk macosx --show-sdk-version | major_minor)"
+GOT_SDK="$(otool -l "$BIN_DIR/CicadaApp" | awk '/LC_BUILD_VERSION/{f=1} f && $1=="sdk"{print $2; exit}' | major_minor)"
+if [ "$GOT_SDK" != "$WANT_SDK" ]; then
+  echo "✗ CicadaApp records SDK ${GOT_SDK:-none}, not the macOS SDK $WANT_SDK it was built with." >&2
+  echo "  Build with /usr/bin/swift (xcrun sets SDKROOT), or export SDKROOT=\"\$(xcrun --sdk macosx --show-sdk-path)\"." >&2
+  exit 1
+fi
+
 APP="$BIN_DIR/Cicada.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
