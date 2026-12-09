@@ -94,7 +94,7 @@ def test_a_private_grant_is_read_rules_only_and_the_kinds_that_are_not_documents
     assert not {"Read(//**/.env*)", "Read(//**/id_*)", "Read(//**/credential*)", "Read(//**/secret*)"} & deny
     assert "Read(//**/*.md)" not in deny and "Read(//**/*.txt)" not in deny          # document kinds are not denied
     assert not any(r.startswith(("Glob(", "Grep(")) for r in cfg["allow"] + cfg["deny"] if r not in ha.NEVER)
-    assert any(str((tmp_path / "bank").resolve()) in r for r in cfg["deny"])             # the refused path
+    assert any(hf.rule_path(str((tmp_path / "bank").resolve())) in r for r in cfg["deny"])             # the refused path
 
 
 def test_the_document_kinds_are_an_allow_list_and_nothing_else_is_one():
