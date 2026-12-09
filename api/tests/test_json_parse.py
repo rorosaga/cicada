@@ -176,14 +176,14 @@ def test_lenient_carving_only_engages_after_the_strict_call_fails(monkeypatch):
     assert calls[1] == '{"decision": "same"}'  # second call: the carved substring
 
 
-def test_strict_parse_wins_on_a_top_level_scalar_carving_cannot_handle():
-    """A bare JSON string or number has no top-level ``{`` at all — only the
-    strict fast-path ``json.loads`` can parse it. Brace-carving alone
-    (``text.find("{")`` -> -1) would raise on both, so a correct result here
-    is only possible because the strict call runs first and its success is
-    respected outright, never overridden by a later carve attempt."""
-    assert json_parse.parse_json_object('"hello world"') == "hello world"
-    assert json_parse.parse_json_object("42") == 42
+def test_strict_parse_is_authoritative_on_a_whole_reply_that_is_not_an_object():
+    """The strict fast-path ``json.loads`` still runs first and its verdict stands, but only an object is an answer:
+    a reply that is wholly a list, string or number was returned as is (``-> dict`` notwithstanding) and reached a
+    caller's ``.get``. Neon's review, 2026-12-08: ``parse_json_object_or`` handed ``[1, 2]`` back as the answer."""
+    for raw in ('"hello world"', "42", "[1, 2]", '[{"decision": "same"}]', "null", "true"):
+        with pytest.raises(ValueError):
+            json_parse.parse_json_object(raw)
+        assert json_parse.parse_json_object_or(raw, {"decision": "unsure"}) == {"decision": "unsure"}
 
 
 def test_a_stray_brace_in_the_preamble_never_hides_the_answer():
