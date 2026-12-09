@@ -3,14 +3,15 @@ Invented values only."""
 from __future__ import annotations
 
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import (bank_index, chat_list, episode_delete, episode_staging, markdown_parser, page_citations,
-                          source_spans, turn_capture)
+from api.services import (bank_index, chat_list, episode_delete, episode_ids, episode_staging, markdown_parser,
+                          page_citations, source_spans, turn_capture)
 
 WORDS = "Plan the alpha-project garden beds"
 SID = "11111111-1111-4111-8111-111111111111"
@@ -64,12 +65,24 @@ def test_an_unread_conversation_loses_its_words_is_never_read_and_git_keeps_the_
     assert episode_delete.delete(bank, ["ep_2026-12-01_001"])["deleted"] == 0   # once is enough
 
 
-def test_a_read_conversation_keeps_what_it_taught_and_says_it_was_deleted(bank):
+@pytest.fixture
+def half_past_midnight_in_madrid(monkeypatch):
+    """23:30 UTC on the 2nd is 00:30 on the 3rd for the person: the two calendars disagree, on every run."""
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    monkeypatch.setattr(episode_ids, "utc_now_iso", lambda: "2026-12-02T23:30:00+00:00")
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_a_read_conversation_keeps_what_it_taught_and_says_it_was_deleted(bank, half_past_midnight_in_madrid):
     _ep(bank, "ep_2026-12-01_001", processed=True, processed_by="sleep")
     episode_delete.delete(bank, ["ep_2026-12-01_001"])
     fm = markdown_parser.parse(bank / "episodes" / "ep_2026-12-01_001.md").frontmatter
     assert fm["processed_by"] == "sleep" and "revised" not in fm   # never a revision that withdraws its facts
-    assert source_spans.deleted(fm) and source_spans.removed_at(fm) == fm["deleted"]["at"][:10]
+    assert fm["deleted"]["at"] == "2026-12-02T23:30:00+00:00"   # stored in UTC
+    assert source_spans.deleted(fm) and source_spans.removed_at(fm) == "2026-12-03"   # said as their day (ruling 34)
     assert "its words are gone" in source_spans.removed_sentence("2026-12-03", deleted=True)
     ref = page_citations._Ref(n=1, key="k", kind="conversation", title="", origin=None, harness=None,
                               correspondent=None, conversation_id=SID, source_kind="conversation")

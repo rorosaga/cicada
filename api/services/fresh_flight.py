@@ -10,12 +10,15 @@ a run saw every change made before the caller asked, including the caller's own 
 than running it alone. A caller that finds an older run in flight waits for it and then joins (or starts) the next, so
 one key never has more than one run going and at most one queued behind it.
 
+"Earlier" is counted, never timed: Windows' monotonic clock moves in 15.6 ms steps (Python 3.12), so a run that began
+before a caller's write read as no older than the caller, and a stager skipped the file it had just changed.
+
 Not a cache: only the last finished run per key is kept, to answer callers that arrived while it ran.
 """
 from __future__ import annotations
 
+import itertools
 import threading
-import time
 from dataclasses import dataclass, field
 from typing import Callable, Generic, Hashable, TypeVar
 
@@ -38,23 +41,25 @@ class FreshFlight(Generic[T]):
         self._lock = threading.Lock()
         self._running: dict[Hashable, _Run] = {}
         self._last: dict[Hashable, _Run] = {}
+        #: Orders every arrival and every run start; no two are ever equal.
+        self._order = itertools.count()
         #: Real runs started, for tests and probes.
         self.runs = 0
 
     def run(self, key: Hashable, fn: Callable[[], T]) -> tuple[T, bool]:
         """``(value, shared)``: ``shared`` is True when another caller's run answered. An exception in a run reaches
         only the caller that ran it; the callers waiting on it try again."""
-        arrived = time.monotonic_ns()
+        arrived = next(self._order)
         me = threading.get_ident()
         while True:
             with self._lock:
                 last = self._last.get(key)
-                if last is not None and last.started >= arrived:
+                if last is not None and last.started > arrived:
                     return last.value, True   # type: ignore[return-value]
                 current = self._running.get(key)
                 if current is None or current.owner == me:
                     # Nothing in flight, or this thread is inside its own run of the key (a re-entrant read): run now.
-                    mine = _Run(started=time.monotonic_ns(), owner=me)
+                    mine = _Run(started=next(self._order), owner=me)
                     if current is None:
                         self._running[key] = mine
                     self.runs += 1
