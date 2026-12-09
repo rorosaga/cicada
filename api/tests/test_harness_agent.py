@@ -82,9 +82,9 @@ def test_a_private_grant_is_read_rules_only_and_the_kinds_that_are_not_documents
     g = hf.grant_for_roots((str(root),), refused=(str(tmp_path / "bank"),))
     assert g.roots == (str(root),)
     cfg = ha.settings_for(ha.Policy(ha.PRIVATE, roots=g.roots, refused=g.refused, deny=g.deny))["permissions"]
-    assert all(r.startswith("Read(") for r in cfg["allow"]) and any(str(root) in r for r in cfg["allow"])
+    r = hf.rule_path(str(root))   # the path as a rule spells it (`//c/Users/...` on Windows, G187)
+    assert all(rule.startswith("Read(") for rule in cfg["allow"]) and any(r in rule for rule in cfg["allow"])
     deny = set(cfg["deny"])
-    r = str(root)
     for rule in ("Read(//**/*.json)", "Read(//**/*.yaml)", "Read(//**/*.py)", "Read(//**/*.pem)", "Read(//**/kubeconfig)",
                  f"Read(/{r}/**/.env*)", f"Read(/{r}/**/id_*)", f"Read(/{r}/**/credential*)", f"Read(/{r}/**/*.key)",
                  f"Read(/{r}/**/.*)", f"Read(/{r}/**/secrets)", f"Read(/{r}/**/secrets/**)", f"Read(/{r}/**/credentials/**)"):
@@ -182,9 +182,9 @@ def test_the_scratch_folder_is_private_and_never_inside_a_denied_path_on_a_reali
             assert not hf.under(str(files), denied), denied
         assert not any(hf.under(str(files), r) for r in grant.roots)
         assert hf.under(str(base), str(base)) and not hf.under(str(base), str(home / ".cicada"))
-        assert not any(part.startswith(".") for part in str(files.resolve()).split("/") if part)    # the dot-file rule does not cover it
+        assert not any(part.startswith(".") for part in files.resolve().parts)    # the dot-file rule does not cover it
         rules = ha.settings_for(ha.Policy(ha.PRIVATE, roots=(*grant.roots, str(files)), refused=grant.refused, deny=grant.deny))
-        assert any(str(files.resolve()) in r for r in rules["permissions"]["allow"])
+        assert any(hf.rule_path(str(files.resolve())) in r for r in rules["permissions"]["allow"])
     finally:
         if base:
             ha.remove_scratch(base, None)
