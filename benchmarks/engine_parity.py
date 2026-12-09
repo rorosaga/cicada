@@ -43,8 +43,9 @@ FIXTURE = Path(__file__).with_name("engine_parity_conversations.json")
 #: than this (2026-11-04, Haiku 5.5 on the plan twice: exact-claim overlap 0.24, pages 0.5), because a model words each
 #: claim its own way; what a person would ask of the memory is whether it holds these.
 GOLD = Path(__file__).with_name("engine_parity_gold.json")
-#: Conversations a batch reads, the app's default.
-BATCH_SIZE = 25
+#: Conversations a batch reads, the app's default. ``CICADA_BENCH_BATCH_SIZE`` sets a smaller one, so a drain over the
+#: fixture runs in several batches as a night does (what once-per-run work, like a page's prose, is measured on).
+BATCH_SIZE = int(os.environ.get("CICADA_BENCH_BATCH_SIZE") or 25)
 
 
 def _refuse_real_paths(out: Path) -> None:
