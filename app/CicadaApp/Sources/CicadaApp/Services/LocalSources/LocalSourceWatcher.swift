@@ -72,6 +72,10 @@ typealias FolderWatchFactory = @MainActor (_ path: String, _ onChange: @escaping
 /// cursors. Lights are published through `BrowserWatcher.publish` (R-LS26), so
 /// the Sources cards, the channel page and Integrations read "Watching" through
 /// the lookups they already make.
+///
+/// sync_watch (9 Dec, #1318): each `CatchUpPulse` beat (5 min, and wake) catches up too, for the events FSEvents
+/// lost. A folder is walked by stat against its manifest and synced only when a readable file moved; Wispr Flow is
+/// read only when its database or WAL moved since the last good pass.
 @MainActor
 @Observable
 final class LocalSourceWatcher {
@@ -122,6 +126,10 @@ final class LocalSourceWatcher {
     private let retryBase: Duration
     private var retryDelay: Duration
     private var reloadRetry: Task<Void, Never>?
+    /// sync_watch — Wispr Flow's database and WAL stat signature when the last good pass began. Nil until one succeeds.
+    private var wisprSignature: [Double]?
+    /// sync_watch — folder and Wispr Flow passes that began, for the tests that prove a quiet beat reads nothing.
+    private(set) var passesStarted = 0
 
     init(lights: BrowserWatcher,
          api: any LocalSourcesAPI = APIClient.shared,
@@ -135,7 +143,8 @@ final class LocalSourceWatcher {
          wisprMinimumInterval: Duration = .seconds(300),
          retryDelay: Duration = .seconds(2),
          resolveRoot: ((String) -> URL?)? = nil,
-         makeWatch: FolderWatchFactory? = nil) {
+         makeWatch: FolderWatchFactory? = nil,
+         pulse: CatchUpPulse? = nil) {
         self.lights = lights
         self.api = api
         self.defaults = defaults
@@ -152,6 +161,46 @@ final class LocalSourceWatcher {
         self.retryDelay = retryDelay
         self.resolveRoot = resolveRoot ?? { bookmarks.resolve($0) }
         self.makeWatch = makeWatch ?? { path, onChange in FSEventsWatch(path: path, handler: onChange) }
+        (pulse ?? .shared).subscribe(self) { [weak self] _ in
+            guard let self else { return }
+            Task { await self.catchUp() }
+        }
+    }
+
+    /// sync_watch (9 Dec, #1318) — what FSEvents never reported is read on the next beat. Each folder of the memory on
+    /// screen is walked by stat against its manifest, off the main actor, and synced only when a file it would read
+    /// moved or one it holds is gone; nothing is opened otherwise. Wispr Flow is read only when its database moved.
+    func catchUp() async {
+        if foldersBank == bank {
+            for folder in folders where !syncing.contains(folder.channelId) {
+                guard let root = resolveRoot(folder.id) else { continue }
+                let manifest = manifests.load("\(bank)-\(folder.id)")
+                let rules = CompiledFolderRules(folder)
+                let moved = await Task.detached(priority: .utility) {
+                    Self.folderMoved(root: root, rules: rules, manifest: manifest)
+                }.value
+                if moved, let latest = folders.first(where: { $0.id == folder.id }) { await syncFolder(latest, resolve: false) }
+            }
+        }
+        if wisprReads, !syncing.contains(Self.wisprChannel),
+           FileStatSignature.sqlite(WisprFlowReader(root: wisprRoot).database) != wisprSignature {
+            await syncWispr()
+        }
+    }
+
+    /// Whether a folder holds a change its manifest has not seen: a readable file new or moved (size or modification
+    /// time), or a file the manifest holds gone. Stat only. A file over the size limit is left out (a sync skips it
+    /// and never records it, so counting it would sync on every beat); so is a root that cannot be listed (the next
+    /// event or Sync now says why).
+    nonisolated static func folderMoved(root: URL, rules: CompiledFolderRules,
+                                        manifest: [String: FolderFileSignature]) -> Bool {
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        let walk = FolderScanner.walk(root: root, rules: rules)
+        if walk.rootError != nil { return false }
+        let plan = FolderScanner.candidates(current: walk.files, manifest: manifest, unlisted: walk.unlisted)
+        if !plan.deleted.isEmpty { return true }
+        return plan.changed.contains { (walk.files[$0]?.size ?? 0) <= FolderScanner.maxFileBytes }
     }
 
     /// The reader runs only while Wispr Flow is on offer and turned on. Off the offer, a turned-on setting and the cursor
@@ -350,6 +399,7 @@ final class LocalSourceWatcher {
         }
         syncing.insert(channel)
         lastStarted[channel] = .now
+        passesStarted += 1
         lights.publish(.syncing, error: nil, for: channel)
         // G183(d): every batch of this scan names the bank whose folders and manifest it read — a scan that outlives
         // a switch is refused by the server, never written into the other bank.
@@ -633,6 +683,7 @@ final class LocalSourceWatcher {
         if tooSoon(channel, floor: wisprMinimumInterval, retry: { [weak self] in await self?.syncWispr() }) { return }
         syncing.insert(channel)
         lastStarted[channel] = .now
+        passesStarted += 1
         lights.publish(.syncing, error: nil, for: channel)
         let origin = bank   // G183(d): the cursor is this bank's
         await BankScope.bound(to: origin) { await runWisprSync() }
@@ -647,20 +698,25 @@ final class LocalSourceWatcher {
         let reader = WisprFlowReader(root: wisprRoot)
         let includeDictation = wisprSettings.includeDictation
         var cursor = loadCursor()
+        let signature = FileStatSignature.sqlite(reader.database)   // before the read: a later write runs the next beat
+        wisprSignature = nil
         do {
             var posted = false
+            var reachedEnd = false
             for _ in 0..<20 {  // bounded catch-up: at most 20 batches per pass
                 let since = cursor
                 let pass = try await Task.detached(priority: .utility) {
                     try reader.read(since: since, includeDictation: includeDictation)
                 }.value
-                if pass.isEmpty { break }
+                if pass.isEmpty { reachedEnd = true; break }
                 _ = try await api.postWisprFlow(pass.json)
                 cursor = pass.cursor
                 saveCursor(cursor)
                 posted = true
-                if !pass.hasMore { break }
+                if !pass.hasMore { reachedEnd = true; break }
             }
+            // A pass stopped at its batch bound leaves rows unread: the next beat reads on.
+            if reachedEnd { wisprSignature = signature }
             wisprError = nil
             wisprFailure = nil
             lights.publish(.watching, error: nil, for: channel)

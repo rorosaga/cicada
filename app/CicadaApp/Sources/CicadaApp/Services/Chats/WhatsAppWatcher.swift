@@ -85,6 +85,8 @@ final class WhatsAppWatcher: ChatFollowSource {
     @ObservationIgnored private var changedAt: ContinuousClock.Instant?
     /// The store's signature when the last pass began: an event that leaves it unchanged is the pass's own clone.
     @ObservationIgnored private var readSignature: [Double]?
+    /// sync_watch — passes that began reading, for the tests that prove a quiet catch-up beat reads nothing.
+    @ObservationIgnored private(set) var passesStarted = 0
 
     init(api: any ChatSourcesAPI = APIClient.shared, reader: WhatsAppReader = WhatsAppReader(store: WhatsAppReader.standardStore),
          lights: BrowserWatcher? = nil, activity: SyncActivity? = nil, defaults: UserDefaults = .standard,
@@ -92,7 +94,7 @@ final class WhatsAppWatcher: ChatFollowSource {
          makeWatch: FolderWatchFactory? = nil, bank: @escaping @MainActor () -> String = { "default" },
          lookUpCards: @escaping @Sendable ([String]) async -> [String: MessagesContactCard] = { await MessagesContacts.cards(for: $0) },
          lookUpContactsAllowed: @escaping @Sendable () -> Bool = { MessagesContacts.allowed },
-         clock: @escaping @Sendable () -> Date = { Date() }) {
+         clock: @escaping @Sendable () -> Date = { Date() }, pulse: CatchUpPulse? = nil) {
         self.api = api
         self.clock = clock
         self.reader = reader
@@ -106,6 +108,14 @@ final class WhatsAppWatcher: ChatFollowSource {
         self.bank = bank
         self.lookUpCards = lookUpCards
         self.lookUpContactsAllowed = lookUpContactsAllowed
+        (pulse ?? .shared).subscribe(self) { [weak self] _ in self?.catchUp() }
+    }
+
+    /// sync_watch (9 Dec, #1318) — each `CatchUpPulse` beat (5 min, and wake) goes the way an FSEvents change does:
+    /// `changed()` reads nothing unless the store's signature moved since the last good pass began.
+    func catchUp() {
+        guard !tickedIds.isEmpty, running == nil else { return }
+        changed(live: false)
     }
 
     /// Look these handles up, and remember them as looked up only when Contacts could really be read.
@@ -296,6 +306,7 @@ final class WhatsAppWatcher: ChatFollowSource {
 
     private func perform(bank: String) async throws -> String {
         let reader = self.reader
+        passesStarted += 1
         readSignature = reader.signature()   // before the clone: a write after this moment still runs the next pass
         let ticked = tickedIds
         let known = lidAccounts
@@ -448,11 +459,12 @@ final class WhatsAppWatcher: ChatFollowSource {
         publish()
     }
 
-    private func changed() {
+    /// `live` is false for a catch-up beat: it has no event to time, so it adds nothing to `liveSeconds`.
+    private func changed(live: Bool = true) {
         guard !tickedIds.isEmpty else { return }
         // Nothing WhatsApp writes moved since the last pass began: the event is that pass's own copy (or a picture).
         if let readSignature, reader.signature() == readSignature { return }
-        if changedAt == nil { changedAt = .now }
+        if live, changedAt == nil { changedAt = .now }
         pending?.cancel()
         pending = Task { [weak self] in
             guard let self else { return }

@@ -150,6 +150,43 @@ final class BrowserWatcherTests: XCTestCase {
 
     private func turnOn() { defaults.set(true, forKey: BrowserWatchPolicy.enabledKey("chrome-bookmarks")) }
 
+    /// sync_watch (9 Dec, #1318) — fseventsd backlogged: a save made with no event is read on the next beat; a rescan
+    /// event on the folder (MustScanSubDirs names the folder, never the file) catches up too; a beat or a rescan with
+    /// the file unmoved syncs nothing. A fake stream and a fake pulse: no real FSEvents, no clock.
+    func testABeatAndARescanCatchUpASaveNoEventReportedAndNothingTwice() async throws {
+        turnOn()
+        try atomicallyReplace(with: "{\"one\": 1}")
+        var synced: [String] = []
+        var handler: (@MainActor (Bool) -> Void)?
+        let pulse = CatchUpPulse()
+        let watcher = BrowserWatcher(
+            defaults: defaults,
+            channels: [("chrome-bookmarks", .chromeBookmarks)],
+            paths: { [dir] _ in [dir!.appendingPathComponent("Bookmarks")] },
+            debounce: .milliseconds(10), minimumInterval: .milliseconds(1),
+            performSync: { channel, _ in synced.append(channel); return "ok" },
+            pulse: pulse,
+            makeEvents: { _, _, onEvent in handler = onEvent; return nil })
+        watcher.start(store: store)
+        try await eventually("the launch catch-up") { synced.count == 1 }
+        XCTAssertNotNil(handler, "the stream was asked for")
+
+        await watcher.catchUp()
+        XCTAssertEqual(synced.count, 1, "a beat with nothing moved syncs nothing")
+
+        try atomicallyReplace(with: "{\"two\": 2}")   // no event: FSEvents said nothing
+        pulse.fire(.wake)
+        try await eventually("the beat reads the save") { synced.count == 2 }
+
+        try atomicallyReplace(with: "{\"three\": 33}")
+        handler?(true)   // a MustScanSubDirs on the folder, as `BrowserFileEvents.match` now passes it
+        try await eventually("the rescan reads the next save") { synced.count == 3 }
+        await watcher.catchUp()
+        XCTAssertEqual(synced.count, 3, "and nothing twice")
+        watcher.stop()
+        XCTAssertEqual(pulse.listenerCount, 0, "stop leaves the pulse")
+    }
+
     /// Waits for a condition rather than sleeping a fixed time, so the test is
     /// neither flaky nor slower than it has to be.
     private func eventually(

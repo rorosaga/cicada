@@ -106,7 +106,8 @@ final class LocalSourceWatcherTests: XCTestCase {
     private func make(_ api: FakeLocalSourcesAPI, lights: BrowserWatcher,
                       retryDelay: Duration = .seconds(2),
                       wisprOffered: Bool = SourceCatalog.wisprOffered,
-                      makeWatch: FolderWatchFactory? = nil) -> LocalSourceWatcher {
+                      makeWatch: FolderWatchFactory? = nil,
+                      pulse: CatchUpPulse? = nil) -> LocalSourceWatcher {
         let root = self.root!
         // Manifests live beside the watched folder, not in it: a mode-000 root
         // must not also hide the manifest the test reads back.
@@ -116,7 +117,44 @@ final class LocalSourceWatcherTests: XCTestCase {
                 .appendingPathComponent(root.lastPathComponent + "-manifests")),
             wisprRoot: root.appendingPathComponent("no-wispr"), wisprOffered: wisprOffered,
             debounce: .seconds(60), minimumInterval: .zero, retryDelay: retryDelay, resolveRoot: { _ in root },
-            makeWatch: makeWatch)
+            makeWatch: makeWatch, pulse: pulse ?? CatchUpPulse())
+    }
+
+    /// sync_watch (9 Dec, #1318) — a note saved while fseventsd delivers nothing: the next beat walks the folder by stat,
+    /// posts that one file, once; a beat with nothing moved reads nothing, and a file over the size limit (which a sync
+    /// skips and never records) does not make every beat sync.
+    func testABeatPostsAFileNoEventReportedAndAQuietBeatReadsNothing() async throws {
+        let folder = FolderRegistration(id: "alpha-1", label: "alpha-project", path: root.path,
+                                        include: ["**/*.md"], exclude: ["**/.git/**"])
+        let api = FakeLocalSourcesAPI(folders: [folder])
+        let lights = BrowserWatcher(defaults: defaults, channels: [])
+        let pulse = CatchUpPulse()
+        var event: (@MainActor () -> Void)?
+        let watcher = make(api, lights: lights, makeWatch: { _, onChange in event = onChange; return nil }, pulse: pulse)
+        await watcher.reload()
+        let first = await api.syncCalls.count
+        XCTAssertEqual(first, 1)
+        let passes = watcher.passesStarted
+
+        let big = String(repeating: "x", count: Int(FolderScanner.maxFileBytes) + 1)
+        try big.write(to: root.appendingPathComponent("huge.md"), atomically: true, encoding: .utf8)
+        await watcher.catchUp()
+        XCTAssertEqual(watcher.passesStarted, passes, "unchanged, or only a file no sync would read: nothing is read")
+
+        try "written while FSEvents was deaf".write(to: root.appendingPathComponent("notes/later.md"), atomically: true,
+                                                    encoding: .utf8)
+        pulse.fire(.timer)
+        for _ in 0..<150 where await api.syncCalls.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        let calls = await api.syncCalls
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(calls.last?.files, ["notes/later.md"])
+
+        for _ in 0..<150 where !watcher.syncing.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await watcher.catchUp()
+        XCTAssertEqual(watcher.passesStarted, passes + 1, "the manifest has it now: the next beat reads nothing")
+        _ = event   // the stream's handler, never called: FSEvents said nothing in this test
+        let after = await api.syncCalls.count
+        XCTAssertEqual(after, 2, "posted once")
     }
 
     /// Owner 2026-11-04 ("remove wisprflow also from sources for now"): off the offer, someone already connected is read

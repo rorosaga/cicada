@@ -99,12 +99,42 @@ final class MessagesWatcherTests: XCTestCase {
 
     override func tearDown() async throws { synthetic.close() }
 
-    private func watcher(_ api: FakeMessagesAPI, cards: [String: MessagesContactCard] = [:]) -> MessagesWatcher {
+    private func watcher(_ api: FakeMessagesAPI, cards: [String: MessagesContactCard] = [:],
+                         pulse: CatchUpPulse? = nil) -> MessagesWatcher {
         MessagesWatcher(api: api, reader: MessagesReader(database: synthetic.url), defaults: defaults,
                         folder: synthetic.dir, debounce: .milliseconds(10), minimumInterval: .zero,
                         makeWatch: { _, _ in nil }, bank: { [unowned self] in self.bank },
                         lookUpCards: { handles in cards.filter { handles.contains($0.key) } },
-                        lookUpContactsAllowed: { false })
+                        lookUpContactsAllowed: { false }, pulse: pulse ?? CatchUpPulse())
+    }
+
+    /// sync_watch (9 Dec, #1318) — a message lands while fseventsd delivers nothing: the next beat reads it, once; a
+    /// beat with the database unmoved opens nothing.
+    func testABeatReadsAMessageNoEventReportedAndAQuietBeatOpensNothing() async throws {
+        let api = FakeMessagesAPI()
+        let pulse = CatchUpPulse()
+        let w = watcher(api, pulse: pulse)
+        await w.loadList()
+        try await w.setTicked(try XCTUnwrap(w.conversations.first { $0.id == instinctId }), true)
+        XCTAssertEqual(api.posts.count, 1)
+        let passes = w.passesStarted
+
+        await w.catchUp()
+        XCTAssertEqual(w.passesStarted, passes, "the database did not move: nothing is opened")
+
+        synthetic.message(instinct, minute: 9, fromMe: true, text: "Said while FSEvents was deaf")
+        pulse.fire(.timer)
+        for _ in 0..<150 where api.posts.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(api.posts.count, 2, "the beat read the new message")
+        XCTAssertEqual((api.posts.last?["messages"] as? [Any])?.count, 1, "only the new one")
+
+        while w.status == .syncing { try await Task.sleep(for: .milliseconds(10)) }
+        await w.catchUp()
+        pulse.fire(.wake)
+        await w.catchUp()
+        XCTAssertEqual(w.passesStarted, passes + 1, "beats after it read nothing again")
+        _ = try await w.syncNow()   // the cursor holds: even a forced pass posts nothing twice
+        XCTAssertEqual(api.posts.count, 2)
     }
 
     /// The guard (#527 review): a watcher built as the app builds it — every default — reaches Contacts only through

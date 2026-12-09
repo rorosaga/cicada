@@ -10,6 +10,8 @@ import CicadaUI
 /// on a tick, on Sync now, and on an FSEvents change in `~/Library/Messages` (Messages appends to `chat.db-wal` on every
 /// message) — debounced 10 s and floored at 60 s, like the tab groups. **Unticking** stops the next read and keeps
 /// every saved sitting. **A refused read** (Full Disk Access revoked) lights the row `blocked` with the browsers' fix.
+/// **sync_watch (9 Dec):** each `CatchUpPulse` beat (5 min, and wake) reads too, only when `chat.db` or its WAL moved
+/// since the last good pass, so a message FSEvents never reported waits minutes, not until the next one.
 @MainActor
 @Observable
 final class MessagesWatcher: ChatFollowSource {
@@ -78,6 +80,10 @@ final class MessagesWatcher: ChatFollowSource {
     /// The memory `running` reads for: a run for another memory is stopped and replaced, never joined (G183(d)).
     @ObservationIgnored private var runningBank: String?
     @ObservationIgnored private var lastStarted: ContinuousClock.Instant?
+    /// sync_watch — `chat.db` and its WAL's stat signature when the last good pass began. Nil until one succeeds.
+    @ObservationIgnored private var readSignature: [Double]?
+    /// sync_watch — passes that began reading, for the tests that prove a quiet catch-up beat reads nothing.
+    @ObservationIgnored private(set) var passesStarted = 0
 
     init(api: any MessagesAPI = APIClient.shared, reader: MessagesReader = MessagesReader(database: MessagesReader.standardDatabase),
          lights: BrowserWatcher? = nil, activity: SyncActivity? = nil, defaults: UserDefaults = .standard,
@@ -87,7 +93,8 @@ final class MessagesWatcher: ChatFollowSource {
          lookUpCards: @escaping @Sendable ([String]) async -> [String: MessagesContactCard] = { await MessagesContacts.cards(for: $0) },
          lookUpContactsAllowed: @escaping @Sendable () -> Bool = { MessagesContacts.allowed },
          lookUpSharedPhotos: (@Sendable ([String]) async -> [String: Data]?)? = nil,
-         sharedRecheck: Duration = .seconds(3600), clock: @escaping @Sendable () -> Date = { Date() }) {
+         sharedRecheck: Duration = .seconds(3600), clock: @escaping @Sendable () -> Date = { Date() },
+         pulse: CatchUpPulse? = nil) {
         self.api = api
         self.clock = clock
         self.reader = reader
@@ -109,6 +116,18 @@ final class MessagesWatcher: ChatFollowSource {
             }.value
         }
         self.sharedRecheck = sharedRecheck
+        (pulse ?? .shared).subscribe(self) { [weak self] _ in
+            guard let self else { return }
+            Task { await self.catchUp() }
+        }
+    }
+
+    /// sync_watch (9 Dec, #1318) — a message FSEvents never reported is read on the next beat: only with a chat ticked,
+    /// nothing in flight, and the database moved since the last good pass (a stat; nothing is opened).
+    func catchUp() async {
+        guard !tickedIds.isEmpty, running == nil else { return }
+        guard FileStatSignature.sqlite(reader.database) != readSignature else { return }
+        await run(force: false)
     }
 
     private func cursorKey(_ bank: String, _ id: String) -> String {
@@ -415,10 +434,14 @@ final class MessagesWatcher: ChatFollowSource {
             if self.bank() == bank { check = ChatCheck(at: clock(), newest: passNewest) }
         case .failure(let error) where SyncCancellation.isCancellation(error):
             status = .watching
+            readSignature = nil
         case .failure(let error as BrowserFileError):
             status = Self.status(for: error)
+            // A refused or missing database is tried again when it moves, not on every beat.
+            readSignature = FileStatSignature.sqlite(reader.database)
         case .failure(let error):
             status = .failed(Self.failureMessage(error))
+            readSignature = nil
         }
         publish()
         return result
@@ -429,6 +452,9 @@ final class MessagesWatcher: ChatFollowSource {
     private func perform(bank: String) async throws -> String {
         let reader = self.reader
         let ticked = tickedIds
+        let signature = FileStatSignature.sqlite(reader.database)   // before the read: a later write runs the next beat
+        var complete = true
+        passesStarted += 1
         let read = try await Task.detached(priority: .utility) { try reader.conversations(ids: ticked) }.value
         passNewest = read.compactMap(\.lastActivity).max()
         for fresh in read {
@@ -450,22 +476,26 @@ final class MessagesWatcher: ChatFollowSource {
             // A one-to-one chat's other side, by their one address-book card (never the handle).
             let contact = conversation.isGroup ? nil
                 : Self.postedCard(cards[conversation.id], looked: lookedUp.contains(conversation.handle))
+            var reachedEnd = false
             for _ in 0..<20 {   // bounded catch-up: at most 20 batches per pass
                 let since = cursor
                 let pass = try await Task.detached(priority: .utility) {
                     try reader.read(conversation, name: name, members: members, contact: contact, since: since)
                 }.value
                 try Task.checkCancellation()
-                if pass.count == 0 { break }
+                if pass.count == 0 { reachedEnd = true; break }
                 activity?.progressed(Self.channel, detail: Copy.Messages.sending(pass.count))
                 _ = try await api.postMessages(pass.json)
                 try Task.checkCancellation()
                 cursor = pass.cursor
                 save(cursor, bank: bank, id: conversation.id)
                 posted += pass.count
-                if !pass.hasMore { break }
+                if !pass.hasMore { reachedEnd = true; break }
             }
+            if !reachedEnd { complete = false }
         }
+        // sync_watch: a pass that stopped at its batch bound left words unread, so the next beat reads on.
+        readSignature = complete ? signature : nil
         if posted > 0 { await refreshWaiting() }
         await refreshSharedPhotos(read)
         return posted > 0 ? Copy.Messages.synced(posted) : Copy.Messages.upToDate

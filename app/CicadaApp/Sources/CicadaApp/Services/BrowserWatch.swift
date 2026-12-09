@@ -266,6 +266,8 @@ final class BrowserWatcher {
     private var owed: [String: Bool] = [:]
     private var recheck: Task<Void, Never>?
     private var pending: [String: Task<Void, Never>] = [:]
+    /// sync_watch — the channels whose settle is counting, and whether a live save's event started it.
+    private var settling: [String: Bool] = [:]
     private var lastSyncStarted: [String: ContinuousClock.Instant] = [:]
     private var syncing: Set<String> = []
     /// R-SR11 — the read-and-post in flight per channel, so × can stop it.
@@ -301,6 +303,10 @@ final class BrowserWatcher {
     /// person switches to catches up on the browsers' bookmarks too. Injected for tests; the app's own reads the
     /// Store's bank, and a demo memory is never caught up (capture never writes into a demo).
     private let bankOverride: (@MainActor () -> String)?
+    /// sync_watch (9 Dec) — the slow timer and wake that catch up when FSEvents says nothing (`CatchUpPulse`).
+    private let pulse: CatchUpPulse
+    /// The stream per browser folder — `BrowserFileEvents` in the app; a test captures the handler and returns nil.
+    private let makeEvents: BrowserEventsFactory
     private let isDemoOverride: (@MainActor () -> Bool)?
 
     /// Everything a real browser supplies — the channel list, where its files
@@ -321,8 +327,15 @@ final class BrowserWatcher {
         peek: @escaping @MainActor (String) async -> Void = { await BrowserImportActions.peek($0) },
         diff: BookmarkFileDiff? = nil,
         bank: (@MainActor () -> String)? = nil,
-        isDemo: (@MainActor () -> Bool)? = nil
+        isDemo: (@MainActor () -> Bool)? = nil,
+        pulse: CatchUpPulse? = nil,
+        makeEvents: BrowserEventsFactory? = nil
     ) {
+        self.pulse = pulse ?? .shared
+        self.makeEvents = makeEvents ?? { directory, names, handler in
+            BrowserFileEvents(directory: directory, names: names, latency: BrowserWatchPolicy.streamLatency,
+                              handler: handler)
+        }
         self.bankOverride = bank
         self.isDemoOverride = isDemo
         self.peek = peek
@@ -352,15 +365,23 @@ final class BrowserWatcher {
             arm(channel: channel, file: file)
             refreshState(channel: channel, file: file)
         }
+        // sync_watch: a save the stream never reported (fseventsd backlogged, a Mac asleep) is read within a pulse.
+        // `catchUp` compares each file's signature first, so a beat with nothing new reads nothing.
+        pulse.subscribe(self) { [weak self] _ in
+            guard let self else { return }
+            Task { await self.catchUp() }
+        }
         Task { await catchUp() }
     }
 
     func stop() {
+        pulse.unsubscribe(self)
         for source in sources.values { source.cancel() }
         sources.removeAll()
         armedReadable.removeAll()
         for task in pending.values { task.cancel() }
         pending.removeAll()
+        settling.removeAll()
         recheck?.cancel()
         recheck = nil
     }
@@ -588,9 +609,10 @@ final class BrowserWatcher {
         guard let directory = urls.first?.deletingLastPathComponent(),
               FileManager.default.fileExists(atPath: directory.path) else { return }
         let names = Set(urls.map(\.lastPathComponent))
-        guard let stream = BrowserFileEvents(directory: directory.path, names: names,
-                                             latency: BrowserWatchPolicy.streamLatency, handler: { [weak self] in
-            self?.fileChanged(channel: channel, file: file)
+        guard let stream = makeEvents(directory.path, names, { [weak self] rescan in
+            // sync_watch: a rescan names no file and no moment, so it is never a live save: no "why" question, only
+            // a catch-up that reads nothing unless the file's signature moved.
+            if rescan { self?.rescan(channel: channel, file: file) } else { self?.fileChanged(channel: channel, file: file) }
         }) else { return }
         sources[channel] = stream
         // Only a turned-on browser is opened (final review, finding 4); one nobody chose is re-checked on Turn on.
@@ -598,17 +620,33 @@ final class BrowserWatcher {
         if armedReadable[channel] != true { scheduleRecheck() } else { primeBaseline(channel: channel, file: file) }
     }
 
+    /// sync_watch — the stream lost events (a rescan flag, or an event on the folder itself): catch this channel up as
+    /// the pulse would, by signature, never as a live save. An ordinary save often names its folder too, in a batch
+    /// beside the file's own, so the rescan waits the same settle and never takes a live save's place: one settling
+    /// already is left be (it reads by signature anyway), and a file event during this one replaces it, live.
+    private func rescan(channel: String, file: BrowserFile) {
+        guard isEnabled(channel), settling[channel] == nil else { return }
+        settle(channel: channel, file: file, live: false)
+    }
+
     /// Coalesce the burst of events one save produces into a single sync — and, before that settle, look at once
     /// (G191 v4, `instantLook`).
     private func fileChanged(channel: String, file: BrowserFile) {
         if isEnabled(channel) { instantLook(channel: channel, file: file) }
+        // G191: a sync the watch itself started, seconds after the browser wrote its file — the only kind that may ask
+        // "what made you save this?".
+        settle(channel: channel, file: file, live: true)
+    }
+
+    /// The settle every event waits before its sync; `settling` says one is counting, and whether it is live.
+    private func settle(channel: String, file: BrowserFile, live: Bool) {
         pending[channel]?.cancel()
+        settling[channel] = live
         pending[channel] = Task { [weak self] in
             try? await Task.sleep(for: self?.debounce ?? BrowserWatchPolicy.debounce)
             guard !Task.isCancelled, let self else { return }
-            // G191: a sync the watch itself started, seconds after the browser wrote its file — the only kind that
-            // may ask "what made you save this?".
-            await self.syncIfChanged(channel: channel, file: file, live: true)
+            let live = self.settling.removeValue(forKey: channel) ?? live
+            await self.syncIfChanged(channel: channel, file: file, live: live)
         }
     }
 
@@ -821,27 +859,45 @@ final class BrowserWatcher {
 
 // MARK: - The stream
 
+/// A browser folder's stream, made by the watcher: the folder, the bookmark file names, and the handler (`rescan` true
+/// for a batch that lost events).
+typealias BrowserEventsFactory = @MainActor (_ directory: String, _ names: Set<String>,
+                                             _ handler: @escaping @MainActor (_ rescan: Bool) -> Void)
+    -> BrowserFileEvents?
+
 /// G191 live — one FSEvents stream on a browser's folder, reporting only events on the bookmark file's own name(s).
 /// Per-file events (`kFSEventStreamCreateFlagFileEvents`) name the path that changed whatever the save did — an
 /// in-place write, a rename from a temp file beside it, a swap from a temp folder elsewhere — and the stream lives on
 /// the folder's path, not a descriptor, so a replaced file never leaves it watching a dead inode. Delivered on the
 /// main queue. `cancel()` is the teardown; it is also run on deinit.
+///
+/// sync_watch (9 Dec, #1318): an event with a rescan flag (`FSEventsRescan`: MustScanSubDirs, a dropped batch, the root
+/// moved) means per-file events were lost. MustScanSubDirs names the folder, often the watched root itself, so the
+/// filter on the bookmark file's name dropped it, and a save made while fseventsd was backlogged waited for the next
+/// save. Such a batch now reaches the handler as a rescan (`rescan: true`), answered by a signature-checked catch-up. A
+/// plain event on the folder (no flag) is still not one: every save that renames a file in also names its folder, and
+/// a catch-up started by that could run before the save's own late file event and take the "why" question from it.
 final class BrowserFileEvents {
+    enum Match: Equatable { case file, rescan }
+
     private var stream: FSEventStreamRef?
     private let names: Set<String>
-    private let handler: @MainActor () -> Void
+    private let handler: @MainActor (_ rescan: Bool) -> Void
 
-    init?(directory: String, names: Set<String>, latency: TimeInterval, handler: @escaping @MainActor () -> Void) {
+    init?(directory: String, names: Set<String>, latency: TimeInterval,
+          handler: @escaping @MainActor (_ rescan: Bool) -> Void) {
         self.names = names
         self.handler = handler
         var context = FSEventStreamContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
         context.info = Unmanaged.passUnretained(self).toOpaque()
-        let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
+        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
             guard let info else { return }
             let events = Unmanaged<BrowserFileEvents>.fromOpaque(info).takeUnretainedValue()
             let changed = (unsafeBitCast(paths, to: NSArray.self) as? [String]) ?? []
-            guard BrowserFileEvents.matches(changed.prefix(count), names: events.names) else { return }
-            MainActor.assumeIsolated { events.handler() }
+            let flagList = Array(UnsafeBufferPointer(start: flags, count: count))
+            guard let match = BrowserFileEvents.match(changed.prefix(count), flags: flagList, names: events.names)
+            else { return }
+            MainActor.assumeIsolated { events.handler(match == .rescan) }
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
                                              | kFSEventStreamCreateFlagNoDefer)
@@ -861,6 +917,21 @@ final class BrowserFileEvents {
     /// `/private/var/…` for `/var/…`, so a full-path compare would miss).
     static func matches<S: Sequence>(_ paths: S, names: Set<String>) -> Bool where S.Element == String {
         paths.contains { names.contains(($0 as NSString).lastPathComponent) }
+    }
+
+    /// Whether a batch is for this watch at all: the bookmark file by name (a live save, even when the batch also
+    /// carries a rescan), else a rescan: a rescan flag on any event, whatever path it names (MustScanSubDirs names the
+    /// watched folder or one above it). Nil for anything else: a temp file beside it, or the folder's own plain event.
+    static func match<S: Sequence>(_ paths: S, flags: [FSEventStreamEventFlags],
+                                   names: Set<String>) -> Match? where S.Element == String {
+        if matches(paths, names: names) { return .file }
+        return FSEventsRescan.anyRescan(flags) ? .rescan : nil
+    }
+
+    /// `matches(_:names:)` that also takes a rescan: MustScanSubDirs on the root path, a dropped batch (sync_watch).
+    static func matches<S: Sequence>(_ paths: S, flags: [FSEventStreamEventFlags],
+                                     names: Set<String>) -> Bool where S.Element == String {
+        match(paths, flags: flags, names: names) != nil
     }
 
     func cancel() {

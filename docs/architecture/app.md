@@ -1499,6 +1499,26 @@ since when, messages read and the newest, **Stop** while following, waiting or u
 Messages each have a switch off by default (`SourceWayIn`, warning glyph), worded as dangerous; turning it on asks first in a
 confirmation; Telegram has none and says why in one line.
 
+**File watchers catch up by themselves (sync_watch, 2026-12-09).** On 9 Dec fseventsd was backlogged for hours and
+delivered no events, and the app's watchers (`FSEventsWatch` behind the folders, Wispr Flow, tab groups, Messages and
+WhatsApp; `BrowserFileEvents` behind the bookmark files) caught up only on launch, a bank switch, Sync now or the next
+event. Each now also catches up on `CatchUpPulse`: a 5 min timer (a minute of tolerance, so macOS folds it into other
+wakeups) and wake from sleep (after 10 s, for the backend and the network). Five minutes bounds a lost event to
+minutes, while the events that do arrive still read at once; Chrome's sessions file and Messages' WAL change most
+minutes of use, so a shorter beat would mostly repeat them. A beat reads nothing unless a stat moved: the bookmark
+file's signature against the one last synced (`BrowserWatcher.catchUp`), `Sessions/`' file list, `chat.db` or the
+WhatsApp store or Wispr Flow's database with its `-wal` (`FileStatSignature`) against the one the last good pass
+began with (a failed pass clears it, a pass stopped at its batch bound too), and each folder walked by stat against its
+manifest (`LocalSourceWatcher.folderMoved`; a file over the size limit is left out, since no sync records it). The
+reads behind a beat are the same idempotent ones (cursors, digests, manifests), so a late event after a beat posts
+nothing twice. FSEvents' rescan flags (`FSEventsRescan`: MustScanSubDirs, user or kernel dropped, root changed,
+history done) reach every `FSEventsWatch` handler, which is already a full catch-up; `BrowserFileEvents.match` takes
+a flagged batch as a rescan (MustScanSubDirs names the watched folder, so the file-name filter dropped it), answered
+after the same settle by a signature-checked catch-up that is never live (no "why" question), and a file event in that
+settle makes it live again. The folder's own plain event stays dropped: every rename into the folder names it, and a
+catch-up it started could run before a late file event and take that save's question. Tests drive a fake pulse and a
+fake stream (`CatchUpPulseTests` and each watcher's `testABeat…`).
+
 **Ask why (G191).** When the bookmark watch's own file event starts a sync (`BookmarkSyncSignal.live`, a task-local
 the watcher sets; a catch-up, Sync now, Turn on or folder import is never live) and the result has exactly one fresh
 bookmark, `SaveWhyPolicy` asks "What made you save this?" — unless the switch is off, the channel's sync was a first

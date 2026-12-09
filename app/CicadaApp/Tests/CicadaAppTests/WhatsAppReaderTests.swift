@@ -439,6 +439,39 @@ final class WhatsAppReaderTests: XCTestCase {
         api.posts.flatMap { ($0["messages"] as? [[String: Any]]) ?? [] }.compactMap { $0["stanza"] as? String }
     }
 
+    /// sync_watch (9 Dec, #1318) — a message lands while fseventsd delivers nothing: the next beat reads it, once; a
+    /// beat with the store unmoved reads nothing.
+    @MainActor
+    func testABeatReadsAMessageNoEventReportedAndAQuietBeatReadsNothing() async throws {
+        let friend = store.session(friendJid, name: "Bob Example")
+        store.message(friend, "B1", at: now.timeIntervalSinceReferenceDate - 60, text: "inside the window")
+        let api = FakeChatSourcesAPI()
+        let defaults = try XCTUnwrap(TestDefaults.suite("whatsapp-test-\(UUID().uuidString)"))
+        let pulse = CatchUpPulse()
+        let watcher = WhatsAppWatcher(api: api, reader: reader(), defaults: defaults, folder: store.dir,
+                                      debounce: .milliseconds(20), minimumInterval: .zero,
+                                      makeWatch: { _, _ in nil }, lookUpCards: { _ in [:] }, pulse: pulse)
+        await watcher.loadList()
+        try await watcher.setTicked(try XCTUnwrap(watcher.chats.first), true)
+        let passes = watcher.passesStarted
+        let posts = api.posts.count
+
+        watcher.catchUp()
+        XCTAssertEqual(watcher.passesStarted, passes, "the store did not move: nothing is read")
+
+        store.message(friend, "B2", at: now.timeIntervalSinceReferenceDate - 1, text: "said while FSEvents was deaf")
+        pulse.fire(.timer)
+        for _ in 0..<150 where !stanzas(api).contains("B2") { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(stanzas(api).contains("B2"), "the beat read the new message")
+        XCTAssertEqual(api.posts.count, posts + 1)
+
+        for _ in 0..<150 where watcher.status == .syncing { try await Task.sleep(for: .milliseconds(10)) }
+        watcher.catchUp()
+        pulse.fire(.wake)
+        XCTAssertEqual(watcher.passesStarted, passes + 1, "beats after it read nothing again")
+        XCTAssertEqual(api.posts.count, posts + 1, "and post nothing twice")
+    }
+
     /// #578 review 1: a write that lands while a pass runs raises its event during the pass, which joins it — so the
     /// message waited for the next write. When a pass ends with the store moved since it began, it runs once more.
     @MainActor

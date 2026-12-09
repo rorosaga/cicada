@@ -50,11 +50,39 @@ final class TabGroupWatcherTests: XCTestCase {
     }
 
     private func watcher(_ api: FakeTabGroupsAPI, activity: SyncActivity? = nil, lights: BrowserWatcher? = nil,
-                         directory: URL? = nil) -> TabGroupWatcher {
+                         directory: URL? = nil, pulse: CatchUpPulse? = nil) -> TabGroupWatcher {
         TabGroupWatcher(lights: lights, activity: activity, api: api, defaults: defaults, directory: directory ?? dir,
                         debounce: .milliseconds(20), minimumInterval: .zero,
                         makeWatch: { [weak self] _, onChange in self?.trigger = onChange; return nil },
-                        bank: { "alpha" })
+                        bank: { "alpha" }, pulse: pulse ?? CatchUpPulse())
+    }
+
+    /// sync_watch (9 Dec, #1318) — fseventsd backlogged: a group changed and no event came. The next beat reads it;
+    /// a beat with nothing moved reads nothing; the event arriving late after the beat posts nothing twice.
+    func testABeatReadsAChangeNoEventReportedAndAQuietBeatReadsNothing() async throws {
+        try write()
+        let api = FakeTabGroupsAPI()
+        let pulse = CatchUpPulse()
+        let w = watcher(api, pulse: pulse)
+        await w.enable()
+        XCTAssertEqual(api.payloads.count, 1)
+        let passes = w.passesStarted
+
+        await w.catchUp()
+        XCTAssertEqual(w.passesStarted, passes, "nothing moved: the beat reads nothing")
+
+        try write(extraTab: true)   // no `trigger`: FSEvents said nothing
+        pulse.fire(.timer)
+        try await eventually("the beat posts the change") { api.payloads.count == 2 }
+        XCTAssertEqual(api.payloads.last?.groups.first?.tabs.count, 2)
+
+        trigger?()   // the lost event, late
+        await w.catchUp()
+        pulse.fire(.wake)
+        // The beats after the change read nothing (the signature is the one the beat's pass began with); the late
+        // event reads once, finds the snapshot it already posted, and posts nothing.
+        try await eventually("the late event's run ends") { w.passesStarted == passes + 2 && w.status == .watching }
+        XCTAssertEqual(api.payloads.count, 2, "the late event and the beats post nothing twice")
     }
 
     private func eventually(_ what: String, _ condition: () -> Bool) async throws {
