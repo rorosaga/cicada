@@ -144,7 +144,7 @@ async def trigger_sleep(
         )
     from api.services import home_move
 
-    if home_move.writes_closed():
+    if home_move.sleep_closed():
         # G132 phase 2: Sleep runs on the home only, and this computer's memory is moving (or moved) away.
         raise HTTPException(status_code=409, detail=home_move.closed_text())
 

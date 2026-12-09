@@ -254,6 +254,9 @@ class Claim:
     # close by the writer that closed it; like ``closed_by_revision`` it names THIS close, so a later write to
     # ``valid_to`` / ``superseded_by`` drops it, and an open claim never carries it. Omitted when unset (R7's reason).
     closed_why: dict | None = None
+    # G132 bring-in (ruling 109): ``<bank id>/<old id>`` on a claim a second home brought in whose id this bank already
+    # used, so it was re-minted ``clm_<day>_m<digest>``; the old id stays findable. Never changes; omitted when unset.
+    merged_from: str | None = None
 
     def __setattr__(self, name: str, value: Any) -> None:
         # The mark describes the close it was written with: a write to the close voids it, whoever writes.
@@ -296,7 +299,7 @@ class Claim:
         if not data["participants"]:
             data.pop("participants", None)
         for key in ("recorded_ts", "call", "recovered_from", "recovered_by", "closed_by_revision", "picked",
-                    "faded_by_age", "decay_class", "class_by", "closed_why"):
+                    "faded_by_age", "decay_class", "class_by", "closed_why", "merged_from"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -356,6 +359,7 @@ class Claim:
             class_by=_class_by_text(data.get("class_by")),
             read_late=_read_late(data.get("read_late")),
             reactions=clean_reactions(data.get("reactions")),
+            merged_from=_opt_str(data.get("merged_from")),
         )
 
 

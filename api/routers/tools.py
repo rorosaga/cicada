@@ -140,7 +140,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
             # 503 and sends it again — to the new home, once it follows it.
             from fastapi.responses import JSONResponse
 
-            return JSONResponse(status_code=503, content={"code": "home_moving", "detail": home_move.closed_text()})
+            return JSONResponse(status_code=503, content={"code": home_move.closed_code(), "detail": home_move.closed_text()})
     # Off (the default), one environment read and one stat: no thread hop, no reply change.
     publishing = mutates and sync_publish.enabled() and await asyncio.to_thread(sync_publish.publishable, memory_path)
     # G132 phase 1 B: a replica's transaction (it names the seq it was based on) — its saved episode commits alone,
@@ -165,7 +165,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
                 # G132 phase 2: the home closed while this write was on its way in — the backstop refused it, so
                 # nothing was written. A 503 (never a 200 with an error, which an outbox reads as landed): a device's
                 # outbox keeps it and sends it again, to the new home once it follows it.
-                raise HTTPException(status_code=503, detail={"code": "home_moving",
+                raise HTTPException(status_code=503, detail={"code": home_move.closed_code(),
                                                              "detail": home_move.closed_text()})
         body = {"text": answer.text, "code": answer.code, "data": answer.data, "error": answer.error,
                 "segments": [list(seg) for seg in answer.segments] if answer.segments else None,

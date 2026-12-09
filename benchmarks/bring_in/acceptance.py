@@ -1,6 +1,6 @@
 """The bring-in's acceptance run on a synthetic owner-scale pair (G132 slice "bring-in"; design tests 1-13).
 
-    bin/capped <name> 4 -- api/.venv/bin/python -m benchmarks.bring_in.acceptance <scratch folder> [--small]
+    bin/capped <name> 4 -- api/.venv/bin/python -m benchmarks.bring_in.acceptance <scratch folder> [--small] [--apply]
 
 Builds the pair once in ``<scratch>/banks`` (8,000 pages and 9,000 episodes each, `bring_in_pair.OWNER_SCALE`) and
 runs what is built so far, printing one JSON line of numbers. Synthetic only: never the person's bank, never the live
@@ -46,8 +46,94 @@ def main(argv: list[str]) -> int:
             "sleep_reads": p["episodes"]["sleepReads"] == facts["unread"] + facts["continues"],
         },
     }
+    if "--apply" in argv:
+        out["apply"] = _apply(scratch, banks, facts, p)
+        out["checks"].update(out["apply"].pop("checks"))
     print(json.dumps(out))
     return 0 if all(out["checks"].values()) else 1
+
+
+def _git_dir_hash(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for f in sorted(x for x in (path / ".git").rglob("*") if x.is_file() and x.name != "index"):
+        h.update(str(f.relative_to(path)).encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def _apply(scratch: Path, banks: Path, facts: dict, p0: dict) -> dict:
+    """Slice 2: apply on a clone of A (the pair stays as built), then the whole undo. Tests 1-6, 10, 11 as numbers."""
+    import shutil
+    import subprocess
+
+    from api.services import bring_in, bring_in_apply, markdown_parser
+    from api.services.claims import parse_claims
+
+    run = scratch / "apply-run"
+    shutil.rmtree(run, ignore_errors=True)
+    run.mkdir(parents=True)
+    a = run / "a"
+    subprocess.run(["cp", "-Rc", str(banks / "a"), str(a)], check=True)
+    b = banks / "b"
+    b_git = _git_dir_hash(b)
+    pre_tree = bring_in_apply.tree_hash(a)
+    eps_before = {f.name: f.read_bytes() for f in (a / "episodes").glob("*.md")}
+    unread_before = sum(1 for f in (a / "episodes").glob("*.md")
+                        if not markdown_parser.parse(f, ledger=False).frontmatter.get("processed"))
+    p = bring_in.plan(a, b, merge_id="acceptance-apply", folder=scratch / "home" / "merge" / "acceptance-apply")
+    t0 = time.monotonic()
+    j = bring_in_apply.apply(a, "acceptance-apply", folder=Path(p["folder"]), name="Second computer")
+    apply_s = round(time.monotonic() - t0, 1)
+    eps_after = {f.name: f.read_bytes() for f in (a / "episodes").glob("*.md")}
+    gained = set(eps_after) - set(eps_before)
+    changed = {k for k in eps_before if eps_after.get(k) != eps_before[k]}
+    cont = {r["a"] + ".md" for r in p["episodes"]["rows"] if r["class"] == "continues" and r.get("update")}
+    sentinel = subprocess.run(["grep", "-rl", "--exclude-dir=.git", "deleted topic ", str(a)], capture_output=True,
+                              text=True).stdout.split()
+    unread_after = sum(1 for f in (a / "episodes").glob("*.md")
+                       if not markdown_parser.parse(f, ledger=False).frontmatter.get("processed"))
+    ids, merged_from = set(), set()
+    for f in (a / "entities").glob("*.md"):
+        for c in parse_claims(markdown_parser.parse(f).body):
+            ids.add(c.id)
+            if c.merged_from:
+                merged_from.add(c.merged_from.split("/", 1)[1])
+    b_ids = {c.id for f in (b / "entities").glob("*.md") for c in parse_claims(markdown_parser.parse(f).body)}
+    pre_head = subprocess.run(["git", "-C", str(a), "rev-parse", j["preHead"]], capture_output=True,
+                              text=True).stdout.strip()
+    authors = subprocess.run(["git", "-C", str(a), "log", "--format=%B%x1e", f"{pre_head}..HEAD"],
+                             capture_output=True, text=True).stdout.split("\x1e")
+    authors = [x for x in authors if x.strip()]
+    spans = j["steps"]["pages"]["spans"]
+    t1 = time.monotonic()
+    bring_in_apply.undo(a, "acceptance-apply", folder=Path(p["folder"]))
+    undo_s = round(time.monotonic() - t1, 1)
+    out = {
+        "apply_s": apply_s, "undo_s": undo_s, "window_s": j["windowSeconds"], "sleep_held_s": j["applySeconds"],
+        "episodes_created": j["steps"]["episodes"]["created"], "episodes_updated": j["steps"]["episodes"]["updated"],
+        "pages_created": j["steps"]["pages"]["created"], "joins": j["steps"]["joins"]["joined"],
+        "joins_refused": j["steps"]["joins"]["refused"], "commits": len(authors), "spans": spans,
+        "b_claims": len(b_ids), "b_claims_missing": len(b_ids - (ids | merged_from)),
+        "sentinel_files": len(sentinel), "unread_gained": unread_after - unread_before,
+        "checks": {
+            "t1_b_git_unchanged": _git_dir_hash(b) == b_git,
+            "t1_every_commit_user_and_merge": all("Cicada-Author: user" in x and "Cicada-Merge: " in x
+                                                  for x in authors),
+            "t2_gained_new_plus_diverged": len(gained) == facts["new"] + facts["diverged"],
+            "t2_only_continues_changed": changed == cont,
+            "t2_deleted_words_nowhere": not sentinel,
+            "t3_every_b_claim_arrives": b_ids <= (ids | merged_from),
+            "t4_spans_hold": spans["broken_in_b"] == 0 and spans["reasoning"] == p0["claims"]["spans"]["deleted_here"],
+            "t5_one_commit_per_join": j["steps"]["joins"]["joined"] == p["pages"]["ticked"],
+            "t6_undo_restores_tree": bring_in_apply.tree_hash(a) == pre_tree,
+            "t10_sleep_reads": unread_after - unread_before == facts["unread"] + facts["continues"],
+            "t11_window_under_120s": j["windowSeconds"] <= 120,
+        },
+    }
+    shutil.rmtree(run, ignore_errors=True)
+    return out
 
 
 if __name__ == "__main__":

@@ -1,4 +1,18 @@
 {
+  "services/bring_in_apply.py": [
+    {
+      "function": "_step_episodes",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_step_pages",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/age_recompute.py": [
     {
       "function": "apply",

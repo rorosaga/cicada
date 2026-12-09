@@ -488,7 +488,7 @@ def plan(a: Path, source: Path, *, bank_id: str | None = None, expected_sha: str
         "version": PLAN_VERSION, "mergeId": merge_id,
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "target": {"bank": a.name, "head": _git(a, "rev-parse", "HEAD") if (a / ".git").exists() else None},
-        "source": {"bankId": bank_id, "head": head},
+        "source": {"bankId": bank_id, "head": head, "path": str(b)},
         "episodes": {"counts": counts, "writes": counts["new"] + counts["diverged"] + counts["deleted_there"]
                      - sum(1 for r in ep_rows if r["class"] == "deleted_there" and r.get("still_here")),
                      "revised": revised, "sleepReads": unread + revised,
