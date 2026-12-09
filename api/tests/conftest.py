@@ -94,6 +94,13 @@ if sys.platform == "win32":
     _time.tzset = _windows_tzset
 _atexit.register(_shutil.rmtree, _SUITE_ROOT, ignore_errors=True)
 
+# A lean `bank_index` header leaves an entity page's `section_provenance` out (2026-12-09): in the suite it holds a
+# stand-in that raises on any use, so a reader or writer that needed the block from a cached header fails here instead
+# of reading "no provenance" or writing a page without it.
+from api.services import markdown_parser as _markdown_parser
+
+_markdown_parser.LEAN_GUARD = True
+
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any
 # module builds `Settings` or imports the backend's entry. A test that wants it turns it back on for itself.
 from api import settings_file as _settings_file

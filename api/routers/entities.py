@@ -169,7 +169,8 @@ def _page_file(memory_path: Path, entity_path: Path) -> tuple[markdown_parser.Pa
     after = entity_path.stat()
     stamp = (before.st_mtime_ns, before.st_size)
     if entry is not None and stamp == (after.st_mtime_ns, after.st_size) == (entry.mtime_ns, entry.size):
-        return markdown_parser.ParsedMarkdown(frontmatter=dict(entry.frontmatter), body=split[1].strip()), raw
+        fm = dict(markdown_parser.with_provenance(entry.frontmatter, split[0]))   # the cache's header is lean
+        return markdown_parser.ParsedMarkdown(frontmatter=fm, body=split[1].strip()), raw
     return markdown_parser.parse(entity_path, ledger=False), raw
 
 

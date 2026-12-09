@@ -17,10 +17,10 @@ def own_parses(folder: Path, monkeypatch) -> list[str]:
     parsed: list[str] = []
     header = markdown_parser.header
 
-    def counted(path):
+    def counted(path, **kwargs):
         if os.path.realpath(path).startswith(root):
             parsed.append(Path(path).name)
-        return header(path)
+        return header(path, **kwargs)
 
     monkeypatch.setattr(markdown_parser, "header", counted)
     return parsed

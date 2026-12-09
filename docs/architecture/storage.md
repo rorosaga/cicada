@@ -1174,7 +1174,12 @@ key its writers keep last, and on 3,850 synthetic episodes it was 99,844 rows �
 does (the cut block runs to the next top-level key, so a hand-edited key after it is kept); an `IndexedFile` says
 `has_turns`, and a reader that places a span in its turn reads the file's sidecar through `bank_index.with_turns` (a
 small memo keyed on the file's stamp) or from a parse it already makes. First `/status` on that bank: 1.4–1.8 s →
-0.5 s.
+0.5 s. **Nor an entity page's `section_provenance` (2026-12-09, Neon):** the cache
+reads headers lean (`header(lean=True)`), leaving out the per-line provenance block, which only a reader of one page's
+prose needs; such a reader gets it from `IndexedFile.frontmatter_with_provenance` or a full parse. In the test suite a
+lean header holds a stand-in that raises on any use (`markdown_parser.LEAN_GUARD`), so a reader or writer that took the
+block from a cached header fails there instead of reading no provenance or writing a page without it. The header
+snapshot's format moved to 3: a process on older code rebuilds its headers from the files once.
 
 **One standard for a part of a source (ROR-16, `source_spans`).** A stored span is coordinates; whether they may be drawn is
 decided on read, against the source as it is now, by one judge (`Source.status`) answering in one shape (`SourceSpan`):

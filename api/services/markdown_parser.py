@@ -5,6 +5,7 @@ import os
 import pickle
 import re
 import secrets
+import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -333,28 +334,46 @@ _LEDGER_STAMP = "claims_ledger"   # `claims_ledger.STAMP`, spelled here so a pla
 #: An episode's per-message ``turns: [{offset, ts, speaker, …}]`` sidecar (R-PB4), a top-level key its writers keep
 #: last. ``header`` parses a frontmatter without it.
 _TURNS_LINE = re.compile(r"^turns:[ \t]*(.*)$", re.M)
+#: An entity page's ``section_provenance`` block: which conversation each line of its prose came from. A lean header
+#: (``header(lean=True)``, ``bank_index``'s cache) leaves it out: ~35% of a page header's memory on a 14.8k-page bank,
+#: and only a reader of one page's prose needs it (Neon, 9 Dec).
+PROVENANCE = "section_provenance"
+_PROVENANCE_LINE = re.compile(r"^section_provenance:[ \t]*(.*)$", re.M)
+
+#: Frontmatter keys whose string values repeat across tens of thousands of files: a header holds one shared copy.
+_INTERN_VALUE_KEYS = frozenset({
+    "type", "status", "decay_class", "origin", "source", "harness",
+    "capture_kind", "evidence_kind", "processed_by", "kind", "provider",
+})
 
 
-def header(filepath: Path) -> tuple[dict, bool]:
-    """A file's frontmatter WITHOUT its ``turns`` sidecar, and whether it had one — for a cache of every episode's
-    header (``bank_index``), which the sidecar would otherwise dominate (2026-10-16 perf: 99,844 rows, 53 MB and
-    3.6 s of a cold parse over 3,850 synthetic episodes; 5.5 MB and 0.5 s without). Every other key is exactly what
-    :func:`parse` returns; a reader that needs the sidecar parses the file (``bank_index.with_turns``)."""
-    return header_of(filepath.read_text(encoding="utf-8"))
+class _LeftOut:
+    """What a lean header holds in place of ``section_provenance`` while ``LEAN_GUARD`` is on (the test suite): every
+    use raises, so a reader or writer handed a lean header where it needed the block fails loudly instead of reading
+    "no provenance" (and a writer dropping it). Production headers simply lack the key."""
+
+    __slots__ = ()
+
+    def _refuse(self, *_args, **_kwargs):
+        raise AssertionError("section_provenance was left out of this bank_index header: read the page itself "
+                             "(IndexedFile.frontmatter_with_provenance or markdown_parser.parse)")
+
+    __bool__ = __len__ = __iter__ = __getitem__ = __contains__ = __eq__ = __getattr__ = __reduce__ = _refuse
+    __hash__ = None
 
 
-def header_of(content: str) -> tuple[dict, bool]:
-    split = split_frontmatter(content)
-    if split is None:
-        return {}, False
-    text = split[0]
-    match = _TURNS_LINE.search(text)
+LEFT_OUT = _LeftOut()
+#: On in the test suite (``conftest``): a lean header holds ``LEFT_OUT`` where it left the block out.
+LEAN_GUARD = False
+
+
+def _cut_block(text: str, pattern: re.Pattern[str]) -> tuple[str, str | None]:
+    """``text`` without the top-level key block ``pattern`` opens, and that block (``None`` when there is none). The
+    block runs to the next line that opens another top-level key: a block sequence's ``- `` items sit at column 0 or
+    deeper, every continuation is indented, and a blank line belongs to it."""
+    match = pattern.search(text)
     if match is None:
-        fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
-        _normalize_dates(fm)
-        return fm, False
-    # The block runs to the next line that opens another top-level key: a block sequence's `- ` items sit at column
-    # 0 or deeper, every continuation is indented, and a blank line belongs to it.
+        return text, None
     end = len(text)
     i = text.find("\n", match.start())
     i = len(text) if i == -1 else i + 1
@@ -366,17 +385,85 @@ def header_of(content: str) -> tuple[dict, bool]:
             end = i
             break
         i = j + 1
-    cut = text[:match.start()] + text[end:]
+    return text[:match.start()] + text[end:], text[match.start():end]
+
+
+def _intern(fm: dict) -> dict:
+    out: dict = {}
+    for key, value in fm.items():
+        key = sys.intern(key) if isinstance(key, str) else key
+        if isinstance(value, str) and key in _INTERN_VALUE_KEYS:
+            value = sys.intern(value)
+        out[key] = value
+    return out
+
+
+def provenance_of(frontmatter_text: str):
+    """The ``section_provenance`` block alone, parsed from a file's raw frontmatter text (``None`` when it has none)."""
+    if "section_provenance:" not in frontmatter_text:
+        return None
+    _, block = _cut_block(frontmatter_text, _PROVENANCE_LINE)
+    if not block:
+        return None
+    try:
+        parsed = yaml.load(block.strip(), Loader=_SAFE_LOADER)
+    except yaml.YAMLError:
+        return None
+    return parsed.get(PROVENANCE) if isinstance(parsed, dict) else None
+
+
+def with_provenance(frontmatter: dict, frontmatter_text: str) -> dict:
+    """A lean header made whole again: ``frontmatter`` itself when it lacks nothing, else a copy with the block parsed
+    from the same file's ``frontmatter_text``."""
+    held = dict.get(frontmatter, PROVENANCE)
+    if held is not None and held is not LEFT_OUT:
+        return frontmatter
+    out = {k: v for k, v in dict.items(frontmatter) if v is not LEFT_OUT}
+    prov = provenance_of(frontmatter_text)
+    if prov is not None:
+        out[PROVENANCE] = prov
+    return out
+
+
+def header(filepath: Path, *, lean: bool = False) -> tuple[dict, bool]:
+    """A file's frontmatter WITHOUT its ``turns`` sidecar, and whether it had one — for a cache of every episode's
+    header (``bank_index``), which the sidecar would otherwise dominate (2026-10-16 perf: 99,844 rows, 53 MB and
+    3.6 s of a cold parse over 3,850 synthetic episodes; 5.5 MB and 0.5 s without). ``lean`` also leaves out an entity
+    page's ``section_provenance`` (:func:`with_provenance` restores it). Every other key is exactly what :func:`parse`
+    returns; a reader that needs the sidecar parses the file (``bank_index.with_turns``)."""
+    return header_of(filepath.read_text(encoding="utf-8"), lean=lean)
+
+
+def header_of(content: str, *, lean: bool = False) -> tuple[dict, bool]:
+    split = split_frontmatter(content)
+    if split is None:
+        return {}, False
+    text = split[0]
+    cut, turns = _cut_block(text, _TURNS_LINE)
+    prov = None
+    if lean:
+        cut, prov = _cut_block(cut, _PROVENANCE_LINE)
+    if turns is None and prov is None:
+        fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
+        if isinstance(fm, dict):
+            _normalize_dates(fm)
+            fm = _intern(fm)
+        return fm, False
     try:
         fm = yaml.load(cut.strip(), Loader=_SAFE_LOADER) or {}
     except yaml.YAMLError:
         fm = None
-    if not isinstance(fm, dict):   # an unusual layout: the whole parse, the sidecar dropped after
+    if not isinstance(fm, dict):   # an unusual layout: the whole parse, the left-out blocks dropped after
         fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
     if isinstance(fm, dict):
         fm.pop("turns", None)
+        if lean:
+            fm.pop(PROVENANCE, None)
         _normalize_dates(fm)
-    return fm, True
+        fm = _intern(fm)
+        if prov is not None and LEAN_GUARD:
+            fm[PROVENANCE] = LEFT_OUT
+    return fm, turns is not None
 
 
 def body_of(filepath: Path, content: str, frontmatter: dict) -> str:

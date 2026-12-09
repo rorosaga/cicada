@@ -30,7 +30,7 @@ from pathlib import Path
 
 from loguru import logger
 
-FORMAT = 2
+FORMAT = 3
 SAVE_EVERY_S = 120.0
 DIRNAME = "headers"
 
