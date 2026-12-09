@@ -676,7 +676,8 @@ def judge_for(settings) -> Callable[[str], dict] | None:
         if str(getattr(small, "llm_mode", "")).lower() in CLI_MODES:
             llm_fn = providers.resolve_llm_fn(small, stage=STAGE, is_async=False)
         else:
-            import litellm
+            from api.services.price_supplement import load_litellm
+            litellm = load_litellm()
 
             llm_fn = providers.resolve_llm_fn(small, model=small.litellm_model, completion=litellm.completion,
                                               stage=STAGE)

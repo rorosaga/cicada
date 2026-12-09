@@ -152,13 +152,16 @@ class _RedactQueryString(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(_RedactQueryString())
 
-# Suppress litellm's print() calls by redirecting verbose mode
-import litellm
-litellm.suppress_debug_info = True
-litellm.set_verbose = False
-from api.services import price_supplement  # noqa: E402 — G50/G215: rows the pinned table lacks, each with its basis
+# LiteLLM is loaded lazily on first metered/non-Claude-SDK call (`price_supplement.load_litellm`), saving ~150 MB
+# and ~3-5 s of start-up footprint on idle backends and plan-only installs.
+def __getattr__(name: str):
+    if name == "litellm":
+        from api.services import price_supplement
 
-price_supplement.apply(litellm)
+        mod = price_supplement.load_litellm()
+        globals()["litellm"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 #: How long shutdown waits for admitted writes still in flight (G183).

@@ -12,7 +12,10 @@ vendor's API gives no price to read, and a guessed one would be worse (ruling 12
 """
 from __future__ import annotations
 
+import importlib.util
+import json
 import re
+from pathlib import Path
 
 #: model id → (LiteLLM row, basis). Prices are USD per token.
 ROWS: dict[str, tuple[dict, str]] = {
@@ -93,6 +96,89 @@ def _claude_row(rates: tuple[float, float, float, float, float]) -> dict:
 
 
 _applied = False
+
+
+def load_litellm():
+    """``litellm``, imported on first use and never at start (a plan-only backend or an MCP server may never need it):
+    its banners silenced and this module's rows registered before any caller reads a price or a capability from it.
+    Every Cicada module gets litellm here, never by ``import litellm`` (``test_litellm_lazy``)."""
+    import litellm
+
+    litellm.suppress_debug_info = True
+    litellm.set_verbose = False
+    apply(litellm)
+    return litellm
+
+
+#: Every key of a Claude row that ``table_cost`` prices exactly as LiteLLM's ``cost_per_token`` does for a call with
+#: no geo or speed routing; a row holding any other cost key is left to LiteLLM.
+_TABLE_KEYS = frozenset({
+    "input_cost_per_token", "output_cost_per_token", "cache_creation_input_token_cost",
+    "cache_creation_input_token_cost_above_1hr", "cache_read_input_token_cost", "search_context_cost_per_query",
+    "provider_specific_entry", "input_cost_per_token_above_200k_tokens", "output_cost_per_token_above_200k_tokens",
+    "cache_creation_input_token_cost_above_200k_tokens", "cache_read_input_token_cost_above_200k_tokens",
+})
+_TIER = "_above_200k_tokens"
+_TIER_TOKENS = 200_000
+_table: dict[str, dict] | None = None
+
+
+def _claude_table() -> dict[str, dict]:
+    """The Claude rows LiteLLM prices from once :func:`apply` ran: its bundled table (``api.pin_litellm`` makes that
+    the table it uses), read from the installed package's JSON rather than by importing LiteLLM (~135 MB and seconds),
+    plus this module's row for a model it lacks. Empty when the file cannot be read: every price then goes to LiteLLM."""
+    global _table
+    if _table is None:
+        rows: dict[str, dict] = {}
+        try:
+            spec = importlib.util.find_spec("litellm")
+            path = Path(spec.origin).parent / "model_prices_and_context_window_backup.json"
+            with path.open("rb") as fh:
+                bundled = json.load(fh)
+            rows = {model: row for model, row in bundled.items()
+                    if isinstance(row, dict) and row.get("litellm_provider") == "anthropic" and "claude" in model}
+            rows.update({model: _claude_row(rates) for model, rates in CLAUDE_PRICES.items() if model not in bundled})
+        except Exception:  # noqa: BLE001 — no table here means LiteLLM prices it, never a wrong figure
+            rows = {}
+        _table = rows
+    return _table
+
+
+def table_cost(model: str | None, input_tokens: int, output_tokens: int, cache_read: int = 0,
+               cache_write: int = 0) -> float | None:
+    """``pricing.estimate_cost``'s figure for a Claude model without importing LiteLLM: the same row, the same
+    200k-token tier and the same arithmetic as LiteLLM's ``cost_per_token``, so the two never disagree
+    (``test_litellm_lazy`` compares them over every row). ``input_tokens`` is gross (the cache buckets are part of it).
+    ``None`` when the model is not a bare or ``anthropic/`` Claude id in the table, or its row holds a key priced
+    here by no rule: the caller then asks LiteLLM."""
+    model = (model or "").strip()
+    bare = model[len("anthropic/"):] if model.startswith("anthropic/") else model
+    if "/" in bare:
+        return None
+    row = _claude_table().get(bare)
+    if row is None or any(key not in _TABLE_KEYS for key in row if "cost" in key or "provider_specific" in key):
+        return None
+
+    def rate(key: str, default: float = 0.0) -> float:
+        value = row.get(key)
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+    prompt_rate, output_rate = rate("input_cost_per_token"), rate("output_cost_per_token")
+    write_rate, read_rate = rate("cache_creation_input_token_cost"), rate("cache_read_input_token_cost")
+    if row.get("input_cost_per_token" + _TIER) is not None and input_tokens > _TIER_TOKENS:
+        prompt_rate = rate("input_cost_per_token" + _TIER, prompt_rate)
+        output_rate = rate("output_cost_per_token" + _TIER, output_rate)
+        if "cache_creation_input_token_cost" + _TIER in row:
+            write_rate = rate("cache_creation_input_token_cost" + _TIER, write_rate)
+        if "cache_read_input_token_cost" + _TIER in row:
+            read_rate = rate("cache_read_input_token_cost" + _TIER, read_rate)
+    text = input_tokens - cache_read - cache_write if cache_read or cache_write else input_tokens
+    prompt_cost = float(text) * prompt_rate
+    prompt_cost += float(cache_read) * read_rate
+    if cache_write:
+        prompt_cost += cache_write * write_rate
+    completion_cost = float(output_tokens) * output_rate
+    return round(prompt_cost + completion_cost, 6)
 
 
 def apply(litellm_module=None) -> None:

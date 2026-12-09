@@ -8,8 +8,22 @@ patterns rather than rubber-stamping the first thing the model guesses.
 
 import json
 
-import litellm
 from loguru import logger
+
+
+def _litellm():
+    """litellm, imported when a model is first called, never at import time."""
+    from api.services import price_supplement
+
+    return price_supplement.load_litellm()
+
+
+def __getattr__(name: str):
+    if name == "litellm":
+        mod = _litellm()
+        globals()["litellm"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
 from api.services import engine_errors, json_parse
@@ -81,9 +95,10 @@ async def detect_patterns(
         # (ollama) and consolidation_model overrides apply here too — the
         # completion callable stays litellm.acompletion, so this is still an
         # async call, byte-identical when neither override is configured.
+        completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(
             settings, model=settings.effective_consolidation_model,
-            completion=litellm.acompletion, stage="skills",
+            completion=completion, stage="skills",
         )
         response = await llm_fn(
             messages=[{"role": "system", "content": SKILL_DETECTION_RULES}, {"role": "user", "content": prompt}],

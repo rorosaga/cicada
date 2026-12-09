@@ -365,7 +365,8 @@ async def engine_for(settings, *, user_triggered: bool) -> tuple[Any, str | None
     if byok.provider_for_model(model) not in SEARCH_REPORTED_PROVIDERS:
         return None, label, "search_unreported"   # decided before any paid call
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         can = bool(litellm.supports_web_search(model=model))
     except Exception:  # noqa: BLE001 — an unknown model has no known search
@@ -390,7 +391,8 @@ def default_llm_fn(resolved, *, sink: Callable[..., None] | None = None) -> Call
 
     if str(getattr(resolved, "llm_mode", "")).lower() == "agent":
         return providers.resolve_llm_fn(resolved, stage=STAGE, is_async=False, sink=sink)
-    import litellm
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     return providers.resolve_llm_fn(resolved, stage=STAGE, completion=litellm.completion, sink=sink)
 

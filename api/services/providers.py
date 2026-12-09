@@ -544,11 +544,8 @@ def resolve_llm_fn(
         # calling. `iscoroutinefunction(None)` below is False, same as
         # `iscoroutinefunction(litellm.completion)` would have been, so
         # leaving `completion` unset here changes no inferred behavior.
-        import litellm
-
-        from api.services import price_supplement
-
-        price_supplement.apply(litellm)
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         completion = litellm.completion
     if sink is None:

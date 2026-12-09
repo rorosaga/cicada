@@ -392,7 +392,8 @@ def _is_transport(exc: BaseException) -> bool:
     except Exception:  # pragma: no cover - httpx missing
         pass
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         if isinstance(exc, litellm.exceptions.APIConnectionError):
             return True
@@ -414,7 +415,8 @@ def _machine_can_explain(exc: BaseException) -> bool:
     except Exception:  # pragma: no cover
         pass
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         return isinstance(exc, (lx.Timeout, lx.APIError, lx.ServiceUnavailableError, lx.InternalServerError))
@@ -502,7 +504,8 @@ def classify_episode(exc: BaseException) -> tuple[str, str | None]:
     if isinstance(exc, engine_errors.EngineRefused):
         return "content", "refused"
     try:   # the metered rung: a key, a model or a quota is the engine's trouble, never the conversation's
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         if isinstance(exc, lx.Timeout):

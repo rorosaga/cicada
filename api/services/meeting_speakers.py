@@ -131,7 +131,8 @@ async def identify(ep_id: str, text: str, placeholders: list[tuple[str, bool]], 
     """One engine call for the placeholders in ``text`` (the masked text Stage 1 reads); ``[]`` on any refusal."""
     if not placeholders or not text.strip():
         return []
-    import litellm
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     from api.services import engine_errors
     from api.services.entity_extractor import _EXTRACT_RETRYABLE, _parse_json_lenient

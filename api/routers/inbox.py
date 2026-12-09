@@ -378,7 +378,8 @@ async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends
                 "move": "stay", "nextId": None}
 
     def llm_fn(system: str, prompt: str) -> str:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         from api.services.providers import resolve_llm_fn
 

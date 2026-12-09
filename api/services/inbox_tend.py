@@ -1572,7 +1572,8 @@ def default_llm_fn(settings, *, sink: Callable[..., None] | None = None) -> Call
 
     if str(getattr(settings, "llm_mode", "")).lower() in CLI_MODES:
         return providers.resolve_llm_fn(settings, stage=STAGE, is_async=False, sink=sink)
-    import litellm
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     return providers.resolve_llm_fn(settings, model=model, stage=STAGE, completion=litellm.completion, sink=sink)
 

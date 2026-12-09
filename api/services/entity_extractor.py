@@ -10,9 +10,25 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-import litellm
 from loguru import logger
 from tqdm import tqdm
+
+
+def _litellm():
+    """litellm, imported when a model is first called, never at import time."""
+    from api.services import price_supplement
+
+    return price_supplement.load_litellm()
+
+
+def __getattr__(name: str):
+    if name == "litellm":
+        mod = _litellm()
+        globals()["litellm"] = mod
+        return mod
+    if name == "_EXTRACT_RETRYABLE":
+        return _extract_retryable()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
 from api.services import (act_object, agent_labels, coined_names, meeting_speakers, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
@@ -428,12 +444,14 @@ EXTRACTION_EXTRA_BODY = {"reasoning": {"enabled": False}}
 # attempt — deliberately NOT ``EngineThrottled`` (the breaker handles it; a
 # retry would just spawn again), ``EngineUnavailable``, ``EngineExhausted`` or
 # ``EngineModelNotFound``, all of which need a human rather than a retry.
-_EXTRACT_RETRYABLE = (
-    litellm.exceptions.RateLimitError,
-    litellm.exceptions.Timeout,
-    ValueError,
-    *engine_errors.RETRYABLE,
-)
+def _extract_retryable() -> tuple:
+    lt = _litellm()
+    return (
+        lt.exceptions.RateLimitError,
+        lt.exceptions.Timeout,
+        ValueError,
+        *engine_errors.RETRYABLE,
+    )
 
 
 # Historical name: the parser now lives in ``json_parse`` (six other call
@@ -981,8 +999,9 @@ async def _extract_chunk(
         from api.services import engine_schemas
         from api.services.providers import resolve_llm_fn
 
+        lt = _litellm()
         llm_fn = resolve_llm_fn(
-            settings, model=settings.litellm_model, completion=litellm.acompletion, stage=stage,
+            settings, model=settings.litellm_model, completion=lt.acompletion, stage=stage,
             # Stage 1's answer is what this call parses: it states it (the engines force it only for a caller that does)
             shape=stage if stage in engine_schemas.SHAPES else None,
         )
@@ -1002,11 +1021,11 @@ async def _extract_chunk(
         return _parse_json_lenient(raw)
     except engine_errors.EngineRefused:
         raise   # the model declined this text: asking again is paying twice for the same answer (G237)
-    except _EXTRACT_RETRYABLE as e:
+    except _extract_retryable() as e:
         if _attempt >= 1:
             raise
         # Rate limits need a real cooldown; timeouts/parse failures retry fast.
-        slow = isinstance(e, (litellm.exceptions.RateLimitError, engine_errors.EngineTimeout))
+        slow = isinstance(e, (_litellm().exceptions.RateLimitError, engine_errors.EngineTimeout))
         backoff = 10 if slow else 2
         logger.warning(
             f"  {ep_id} chunk {chunk_idx + 1}/{total_chunks}, "
@@ -1036,7 +1055,8 @@ async def _extract_group(
     try:
         from api.services.providers import resolve_llm_fn
 
-        llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=litellm.acompletion, stage=stage)
+        lt = _litellm()
+        llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=lt.acompletion, stage=stage)
         response = await llm_fn(
             messages=[
                 {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + grouped_save_read.GROUP_PROMPT + owner_block(owner)},
@@ -1049,12 +1069,12 @@ async def _extract_group(
         aligned = grouped_save_read.align(_parse_json_lenient(response.choices[0].message.content), len(texts))
     except ValueError:   # malformed (``EngineRefused`` is one too: the model declined this text, a read alone may not)
         return None
-    except (litellm.exceptions.RateLimitError, litellm.exceptions.Timeout, *engine_errors.RETRYABLE) as e:
+    except (_litellm().exceptions.RateLimitError, _litellm().exceptions.Timeout, *engine_errors.RETRYABLE) as e:
         if _attempt < 1:
-            slow = isinstance(e, (litellm.exceptions.RateLimitError, engine_errors.EngineTimeout))
+            slow = isinstance(e, (_litellm().exceptions.RateLimitError, engine_errors.EngineTimeout))
             await asyncio.sleep(10 if slow else 2)
             return await _extract_group(texts, settings, owner=owner, stage=stage, _attempt=_attempt + 1)
-        if isinstance(e, (engine_errors.EngineTimeout, engine_errors.EngineProtocolError, litellm.exceptions.Timeout)):
+        if isinstance(e, (engine_errors.EngineTimeout, engine_errors.EngineProtocolError, _litellm().exceptions.Timeout)):
             return None   # too much for one answer: each save may still read alone
         raise
     if aligned is not None:
@@ -1652,11 +1672,11 @@ async def extract(
             # are already retried once INSIDE _extract_chunk; anything reaching
             # here is a final failure. The episode is left out of `results`
             # (results[i] stays None) so the Sleep cycle requeues it.
-            except litellm.exceptions.AuthenticationError as e:
+            except _litellm().exceptions.AuthenticationError as e:
                 failed += 1
                 _note_failed(episode, e)
                 logger.error(f"  [{i+1}/{total}] {ep_id}: auth error (check API key): {e}")
-            except litellm.exceptions.NotFoundError as e:
+            except _litellm().exceptions.NotFoundError as e:
                 failed += 1
                 _note_failed(episode, e)
                 logger.error(f"  [{i+1}/{total}] {ep_id}: model not found: {settings.litellm_model}")

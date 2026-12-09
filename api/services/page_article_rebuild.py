@@ -94,7 +94,8 @@ async def resolve_engine(settings, *, allow_metered: bool = False):
 def _key_present(model: str) -> bool:
     """The model's provider key is in the environment (litellm's own check; never reads or prints the key)."""
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         return bool(litellm.validate_environment(model=model).get("keys_in_environment"))
     except Exception:  # noqa: BLE001 - an unknown provider is no proof of a key
@@ -251,7 +252,8 @@ def _page_failure(exc: BaseException) -> str | None:
                         engine_errors.EngineUnavailable, engine_errors.EngineModelNotFound)):
         return None
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         if isinstance(exc, lx.Timeout):

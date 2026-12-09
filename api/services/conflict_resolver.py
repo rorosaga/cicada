@@ -28,9 +28,9 @@ def _litellm():
     first recall paid for a library no read uses. ``conflict_resolver.litellm`` still names the module
     (:func:`__getattr__`), so patching ``conflict_resolver.litellm.acompletion`` patches what every call
     here reads."""
-    import litellm
+    from api.services import price_supplement
 
-    return litellm
+    return price_supplement.load_litellm()
 
 
 def __getattr__(name: str):

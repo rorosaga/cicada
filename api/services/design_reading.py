@@ -103,7 +103,8 @@ def engine_sees_pictures(resolved) -> bool:
     if direct_engines.for_model(model) is not None:
         return True
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         return bool(litellm.supports_vision(model=model))
     except Exception:  # noqa: BLE001 — an unknown model takes no picture
