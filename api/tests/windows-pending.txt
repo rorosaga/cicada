@@ -15,6 +15,10 @@
 # is written, and the next plan still lists the save; cause not found yet
 ~test_preview_warm.py
 
+# Fails its rerun alone too on some Windows runs (1 of 12 whole-suite runs, 9 Dec): a copy does not catch up with
+# its home within 60 s at setup; likely the relay file's cause below (a copy's request to its home unanswered)
+~test_sync_door_three_machines.py
+
 # Every run (7 of 7 alone, 6 of 6 in the whole suite, 9 Dec): a copy's enrolment in the relay group hears no answer
 # (status None) though the home logs 200 for it, so the copy follows directly and its relay link never starts (G187)
 test_sync_relay_three_machines.py
