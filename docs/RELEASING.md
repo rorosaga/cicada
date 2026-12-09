@@ -428,6 +428,19 @@ Without a Developer ID, builds are signed ad hoc — inside out, never with `--d
    `Contents/Helpers/`) and update `CicadaRuntime.bundledBin` and the launcher target; the layout is otherwise the
    same. Python apps built with Briefcase and py2app notarize with signed code under `Resources`, so try as is first.
 7. Optionally a `.dmg` (`hdiutil create`, signed and notarized too) and a Homebrew cask — both only after signing,
-   since Homebrew quarantines every cask download.
+   since Homebrew quarantines every cask download. The plan, in order (a backlog item; nothing is built until Apple
+   confirms the Developer ID):
+   1. **A cask in our own tap** for the signed, notarized `.dmg`, as `Casks/cicada.rb` beside `Formula/cicada.rb` in
+      this repo, so `brew install --cask rorosaga/cicada/cicada` installs the app (the formula stays the backend, CLI
+      and MCP). The `url` is the release asset, the `sha256` is stamped by the release bump like the formula's tag
+      (`check_version.py` judges it), and `brew audit --cask --online` runs on the cask before it lands.
+   2. **homebrew-core and the official homebrew-cask** only once the notability bar is met. Homebrew's Package
+      Acceptance Policy asks for 30 forks, 30 watchers or 75 stars; a self-submission by the repository owner asks
+      for 90, 90 or 225. A repository under 30 days old is not eligible. Core also wants an immutable stable tag, and
+      an official cask must pass Homebrew's Gatekeeper checks on the latest macOS (signed and notarized).
+      As of 2026-12-09 the repository is public and months old, MIT licensed, with stable releases (v0.8.2), and has
+      6 stars, 0 forks and 0 watchers: the signing and stable-release parts are met or planned, the notability part
+      is not (about 219 stars short of the self-submission bar). Recheck the numbers and the policy page before
+      submitting; our own tap needs no bar.
 
 After that, a browser download opens without *Open Anyway*, and the curl line keeps working unchanged.
