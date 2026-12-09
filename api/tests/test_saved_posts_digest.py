@@ -378,8 +378,10 @@ def test_the_stored_file_is_rewritten_only_when_due(bank, on, monkeypatch):
     assert writes == ["saved_posts", "saved_posts"]   # a larger change is stored at once
 
 
-def test_a_store_that_cannot_be_written_is_no_error(bank, monkeypatch):
-    monkeypatch.setenv("CICADA_HOME", "/dev/null/never")       # nothing can be created there
+def test_a_store_that_cannot_be_written_is_no_error(bank, monkeypatch, tmp_path):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    monkeypatch.setenv("CICADA_HOME", str(blocker / "never"))   # nothing can be created under a file, on any system
     rich_bank(bank)
     assert digest_signs(bank.root) == oracle(bank.root)
     saved_posts.persist_now(bank.root)
