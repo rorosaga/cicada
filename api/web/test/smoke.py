@@ -59,6 +59,11 @@ def seed(memory: Path) -> None:
          "Delta Studio is the shared workspace where the [[alpha-project]] team meets on Thursdays.\n",
          related=["alpha-project"])
     page("concise-summaries", "Concise summaries", "skill", "Prefers concise summaries over long reports.\n")
+    # One of Cicada's questions, for the Questions view (placeholder names only).
+    markdown_parser.write(memory / "inbox" / "inbox-001.md",
+                          {"kind": "decay", "status": "pending", "entity_id": "delta-studio",
+                           "entity_name": "Delta Studio", "title": "Still meeting at Delta Studio?",
+                           "created_date": "2026-10-05"}, "ctx")
     # The graph's edges (its one canonical edge file), so the graph view draws links.
     (memory / "graph_edges.yaml").write_text(
         "edges:\n"

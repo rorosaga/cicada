@@ -1013,7 +1013,20 @@ and `/entities/{id}/context` for the names of the pages it links.
   opens its page beside the canvas (`#/graph/<id>`, at least 360 px, DR-27), swapped in place by the next (DR-29);
   Esc or Close shuts it (DR-28), and the canvas keeps its layout throughout. Not yet: source marks on list bubbles and
   page logos (the app sends them as data URLs it fetched), the filter bar, and live refresh after a Sleep.
-- **Not yet:** the inbox, Sources and Settings.
+- **Questions (`#/inbox`, `views/inbox.js`).** Cicada's questions in a sentence, in the served order, each with the
+  one-tap answers the server works out (`GET /inbox/catchup/queue`, the Mac's and the phone's words), sent through
+  `POST /inbox/{id}/resolve`. A tap is held five seconds with Undo, then sent; leaving the view sends it at once.
+  Other… takes the person's own words where the question allows them. Nothing guesses an answer.
+- **Sources (`#/sources`, `views/sources.js`).** The services read through their own sign-in (`/sources/connectors`):
+  Connected first, with Read now and Disconnect (a second click confirms; what was read stays). A sign-in connector
+  is one click: its consent opens in the person's own browser (in the shell, the opener plugin) and the backend's own
+  callback finishes it, while the row waits for it. A token connector's fields open under its row. One that needs
+  the app (`appSignIn`, `clientNeeded`) says it connects from the Mac app for now. No reader of a private folder is
+  offered here: those are the app's alone.
+- **Settings (`views/settings.js`).** A centred panel over the open view (DR-33), from the rail's gear or Ctrl/⌘ comma,
+  closed by Esc or Done: the devices that hold a key to this Cicada, each revocable with a confirming second click,
+  and in a browser "Disconnect" for this browser (moved here from the rail's foot, which now holds the gear, DR-22).
+- **Not yet:** a questions count on the rail, Sleep, Clusters, Projects, and the settings only the Mac app shows today.
 **Built: the desktop shell, Cicada for Windows (`desktop/`, Tauri 2).** The web UI above in a window of its own, with
 a tray and starting at sign-in: the Windows app (the 2026-12-08 plan; not WinUI, not GPUI for now). About 170 lines of
 Rust and a waiting page; every screen is the web UI's, so the shell adds no fourth design.
