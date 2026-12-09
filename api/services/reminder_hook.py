@@ -61,7 +61,7 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
         if bank is None:
             return None
         tz = handshake.local_timezone() or "UTC"
-        local_now = (now or datetime.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz))
+        local_now = store._now(now).astimezone(ZoneInfo(tz))
         mark = chat_marks.mark(prompt, chat_marks._salt(create=False))
         filed = Filed(note="", memory_path=bank.path, session=session_id, harness=harness)
         lines = [HEADER]
