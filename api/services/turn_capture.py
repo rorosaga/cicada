@@ -58,9 +58,9 @@ from api.services.transcript_extract import (
     _NOTE_LINE_RE, SESSION_CAP_CHARS, Conversation, Gap, Turn, clean_turn, window,
 )
 
-#: Harnesses whose hooks post turns. Each must also be in ``episode_title.PRODUCT``. ``claude-desktop``, ``claude-web`` and ``chatgpt``'s turns are read
+#: Harnesses whose hooks post turns. Each must also be in ``episode_title.PRODUCT``. ``claude-desktop``, ``claude-web``, ``chatgpt`` and ``gemini-web``'s turns are read
 #: from the window by the Mac app (ruling 96, ``window_capture``), refused while the person's switch is off.
-HARNESSES = ("cursor", "gemini-cli", "claude-desktop", "claude-web", "chatgpt")
+HARNESSES = ("cursor", "gemini-cli", "claude-desktop", "claude-web", "chatgpt", "gemini-web")
 STATE_KEY = "hook_turns"
 #: A hook-supplied turn id (Cursor's ``generation_id``): an opaque token, bounded.
 _TURN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")

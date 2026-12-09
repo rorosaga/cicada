@@ -79,7 +79,7 @@ def test_only_the_allowlisted_app_has_a_switch_and_a_damaged_file_is_off(memory,
     (tmp_path / "home").mkdir(exist_ok=True)
     (tmp_path / "home" / window_capture.SWITCH_FILE).write_text("{not json", encoding="utf-8")
     assert window_capture.enabled("claude") is False
-    assert window_capture.state() == {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web")}
+    assert window_capture.state() == {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web", "gemini-web")}
 
 
 def test_another_computers_window_turn_is_that_computers_to_allow(memory):
@@ -92,7 +92,7 @@ def test_the_route_sets_and_reads_the_switch_and_refuses_an_unknown_app_or_a_dev
 
     client = TestClient(main.app)
     assert client.get("/sources/chat-window").json() == {
-        "apps": {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web")}}
+        "apps": {app: {"on": False, "at": None} for app in ("claude", "claude-web", "chatgpt-web", "gemini-web")}}
     got = client.put("/sources/chat-window", json={"app": "claude", "on": True})
     assert got.status_code == 200 and got.json()["on"] is True
     assert window_capture.enabled("claude") is True
@@ -228,7 +228,8 @@ WEB_SID = "6a0f0000-0000-4000-8000-000000000001"
 
 
 @pytest.mark.parametrize(("app", "harness", "product"), [("claude-web", "claude-web", "Claude"),
-                                                         ("chatgpt-web", "chatgpt", "ChatGPT")])
+                                                         ("chatgpt-web", "chatgpt", "ChatGPT"),
+                                                         ("gemini-web", "gemini-web", "Gemini")])
 def test_a_site_has_its_own_switch_and_its_turns_are_kept_under_its_connectors_harness(memory, app, harness, product):
     """claude.ai and chatgpt.com read in the browser: each has its own switch (the Claude app's does not open it), and a
     turn is kept under the harness the site's remote connector already stamps, the person's bubble their own words."""
@@ -262,3 +263,23 @@ def test_a_chatgpt_export_upgrades_a_chatgpt_window_episode_and_never_a_claude_o
     assert result.updated == 1 and result.created == 0
     assert markdown_parser.parse(gpt).frontmatter["window"]["upgraded_by"] == "chatgpt"
     assert "upgraded_at" not in markdown_parser.parse(claude).frontmatter["window"]
+
+
+def test_gemini_is_read_under_its_connectors_harness_and_its_export_never_upgrades_a_window_episode(memory):
+    """gemini.google.com (G255, 2026-12-09): turns kept under ``gemini-web``, the harness the Gemini connector stamps
+    (so a relay from Gemini ties to the window's episode), named Gemini. Gemini's export is My Activity, one prompt per
+    record, never a whole conversation, so it never upgrades a window episode: it is staged on its own."""
+    from api.remote import catalog
+    from api.services import agent_name, window_join
+
+    assert catalog.APPS["gemini"].harness == window_capture.APPS["gemini-web"]
+    assert window_join.family(catalog.APPS["gemini"].id) == ("gemini-web",)
+    assert agent_name.label("gemini-web") == "Gemini"
+    assert "gemini" not in episode_staging.WINDOW_UPGRADES and "gemini_export" not in episode_staging.WINDOW_UPGRADES
+    window_capture.set_enabled("gemini-web", True)
+    _post(memory, [("user", FIRST), ("assistant", REPLY)], "w1", sid="4f1c2a9b8d7e6f50", harness="gemini-web")
+    result = episode_staging.stage([_export(("user", FIRST), ("assistant", REPLY), source="gemini_export")],
+                                   memory / "episodes")
+    assert result.updated == 0
+    [path] = _window_episodes(memory)
+    assert "upgraded_at" not in markdown_parser.parse(path).frontmatter["window"]

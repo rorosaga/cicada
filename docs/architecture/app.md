@@ -1906,9 +1906,25 @@ by the ones that come and by a slow poll while a chat window is visible. A full 
 - **The ChatGPT app** (`com.openai.codex`, a Chromium shell) is **not readable**: launched, shown and in front, its
   window's tree stops at an empty content view (11 nodes, no text), and it refuses both `AXManualAccessibility` and
   `AXEnhancedUserInterface`. It stays allowed and unread; a ChatGPT chat is read on chatgpt.com.
-- **gemini.google.com** is **unproven**: its turns are drawn with `content-visibility: auto`, and a turn that is not
-  on screen is left out of the page's tree entirely (a background tab shows none of them). It joins once a Chrome window
-  that shows a conversation is measured.
+- **gemini.google.com** (`ChatLayout.gemini`, read since 2026-12-09 behind its own switch `gemini-web`, harness
+  `gemini-web`, the Gemini connector's): its turns are drawn with `content-visibility: auto`, and a turn that is not on
+  screen is left out of the page's tree entirely (a background tab shows none of them). **Not yet measured on a live
+  window:** the rule reads the page's own class names, and a page that does not match reads nothing (fail closed). Each
+  exchange is a `conversation-container`; the person's words are its `query-text`, Gemini's answer its
+  `model-response-text`; `cdk-visually-hidden` labels and `model-thoughts` (its thinking) are never words; a query
+  holding an editable box (being edited) is no turn. An answer is finished once a control follows its words in its
+  exchange (the action row) or a later query follows. With no exchange container the two classes are read alone, in
+  order. An exchange drawn empty between two drawn ones splits the read, and only the later stretch is kept. Addresses:
+  `/app/<id>`, `/gem/<gem>/<id>`, either after `/u/<n>`; `/app` or a Gem alone is a new chat; anything with `temp` in
+  its path is private; any other path (a shared page) is no conversation. **Every Gemini read is partial**
+  (`ChatTranscriptRead.partial`), and the ledger treats it so: its first sight is a chat's start only when the window
+  showed a new chat a moment before (never the one-turn shortcut); after history (turns first seen, never sent) or when
+  nothing shown is known, a turn is sent only once the reader has seen its answer change between two reads (it is
+  being answered now; an older turn scrolled into view never changes, and an answer merely coming into view is not a
+  change), chained after what is known; a finished, unchanged one is history; a turn shown after one the ledger holds
+  further on means turns between were off screen, so nothing there is new. Turns never on screen while the reader
+  watched are not captured (Gemini's export is My Activity, one prompt per record, so it never upgrades a window
+  episode).
 
 *Sites in a browser.* Read in Chrome only (the one browser measured). The Chrome process is never read whole: only its
 front (main) window, only when Chrome itself answers, by Apple Events, that the window's mode is `normal` (any other

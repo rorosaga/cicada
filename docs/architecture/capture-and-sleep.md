@@ -1965,11 +1965,16 @@ text from the window": front window only, never a private one, the measurements)
 (`claude-web`, `chatgpt-web` in `window_capture.APPS`) and its turns go under the harness its remote connector already
 stamps (`claude-web`, `chatgpt`), so one app keeps one name; the episode records `window: {app}` as above. A Claude
 export upgrades a Claude app or claude.ai window episode, a ChatGPT export a chatgpt.com one (`WINDOW_UPGRADES`). Not
-read: the ChatGPT app (its window exposes no page), gemini.google.com (unproven: turns off screen are left out of its
-tree).
+read: the ChatGPT app (its window exposes no page). **gemini.google.com (2026-12-09)** has its own switch
+(`gemini-web`) and harness (`gemini-web`, the Gemini connector's, so a Gemini relay ties to the window's episode,
+`window_join.RELAY_WINDOWS`). Its page leaves turns off screen out of its tree, so a read is only what is on screen and
+is never passed off as the whole chat: the Mac app sends a turn there only when the chat was started in the window, or
+it follows a turn already sent, or the reader watched its answer change (`app.md`); each post adds turns under the one
+episode id and never replaces what is there. Gemini's export (My Activity, one prompt per record) never upgrades a
+window episode.
 
 **One chat heard and relayed is one episode (G255, 2026-12-06, `window_join`).** A chat the window reads (the Claude app,
-claude.ai, chatgpt.com) can also be relayed by the app's model, through the remote connector or the local connection
+claude.ai, chatgpt.com, gemini.google.com) can also be relayed by the app's model, through the remote connector or the local connection
 (rulings 32, 57). The relay is not withheld, because the same connector is the only door on the person's phone. The two
 doors share no conversation id (the window names the conversation it shows, the relay a handle its handshake minted), so
 they are tied on the person's words: a message long enough to tell two chats apart (the match key's 24 characters) in the

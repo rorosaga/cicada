@@ -38,7 +38,9 @@ PRODUCT = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "
            # Ruling 96: the Claude app's chats read from its window (`window_capture`); a relayed one names no agent.
            "claude-desktop": "Claude",
            # G255: claude.ai and chatgpt.com read from Chrome's window, under their connectors' harness names.
-           "claude-web": "Claude", "chatgpt": "ChatGPT"}
+           "claude-web": "Claude", "chatgpt": "ChatGPT",
+           # G255 (2026-12-09): gemini.google.com, under the Gemini connector's harness.
+           "gemini-web": "Gemini"}
 #: A chat export's origin -> the app whose assistant lines it holds (`entity_extractor.assistant_observer`).
 CHAT_EXPORTS = {"chatgpt-export": "chatgpt", "claude-export": "claude", "gemini-export": "gemini",
                 # ROR-115: a Linear thread's `assistant:` lines are text written under an account, never the person's own.
