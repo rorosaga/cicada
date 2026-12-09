@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import resource
 import subprocess
 import sys
 import time
@@ -381,11 +380,21 @@ def main():
         manifest['failures'].append({'fatal': type(exc).__name__, 'message': str(exc)})
         exit_code = 1
     finally:
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        try:
+            import resource   # macOS and Linux; Windows has none: its peak working set, and no child CPU time (G187)
+        except ImportError:
+            resource = None
+        if resource:
+            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            rss = rss if sys.platform == 'darwin' else rss * 1024
+        else:
+            from api.services.embed_worker import _peak_working_set
+            rss = _peak_working_set() or None
+        children = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
         manifest['resources'] = {'wall_seconds': time.perf_counter() - started,
                                  'cpu_seconds': time.process_time() - cpu_start,
-                                 'child_cpu_seconds': resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime + resource.getrusage(resource.RUSAGE_CHILDREN).ru_stime,
-                                 'peak_rss_bytes': rss if sys.platform == 'darwin' else rss * 1024,
+                                 'child_cpu_seconds': children.ru_utime + children.ru_stime if children else None,
+                                 'peak_rss_bytes': rss,
                                  'disk_growth_bytes': disk_bytes(bank) + disk_bytes(home) - disk_start}
         if 'throughput' in manifest:
             manifest['throughput']['unique_episodes_per_wall_second'] = manifest['throughput']['unique_episodes'] / manifest['resources']['wall_seconds']

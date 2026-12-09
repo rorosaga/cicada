@@ -66,6 +66,7 @@ def test_stage_two_drops_the_scratch_directory_entity(tmp_path, monkeypatch):
 def test_stage_two_drops_a_tilde_form_and_a_path_under_home(tmp_path, monkeypatch):
     fake_home = tmp_path / "h"
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))   # where Windows reads `~`
     monkeypatch.setenv("CICADA_HOME", str(fake_home / ".cicada"))
     result = _resolve(tmp_path, ["~/.cicada/engine-scratch", str(fake_home / ".cicada" / "codex"), "bob-example"])
     assert not any(".cicada" in n for n in _names(result))

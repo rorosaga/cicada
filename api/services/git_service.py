@@ -800,11 +800,13 @@ def _spawn(memory_path: Path, args: tuple[str, ...]) -> subprocess.CompletedProc
 # — `execve` answers E2BIG for ONE string longer than that) and one that touches ~10,000 pages passes macOS's whole
 # argv + environment limit (1 MiB; Linux's is about 2 MiB). The bounds below are what `_spawn` is ever handed; they sit
 # under both limits with room for the environment, and a command inside them is spawned exactly as it always was.
+# Windows starts a program with ONE command line of at most 32,767 characters (WinError 206 past it), the environment
+# apart; a UTF-8 byte count is never below its UTF-16 length, so the bounds there are byte counts under it (G187).
 #: The longest one argument `_spawn` may be handed (Linux: 131,072; this leaves a quarter of it free).
-ARG_BYTES_MAX = 96 * 1024
+ARG_BYTES_MAX = 28_000 if os.name == "nt" else 96 * 1024
 #: The longest whole argv (each string's bytes + its NUL + its pointer): a quarter of macOS's 1 MiB, which the
 #: environment shares.
-ARGV_BYTES_MAX = 256 * 1024
+ARGV_BYTES_MAX = 30_000 if os.name == "nt" else 256 * 1024
 #: Subcommands whose trailing ``-- <paths>`` git can read from a file instead (``--pathspec-from-file``, git 2.25):
 #: the same single command, so the same atomicity — a refusal half-way leaves the index as the argv form would.
 _PATHSPEC_FILE_COMMANDS = frozenset({"add", "commit", "reset", "restore", "rm", "checkout"})

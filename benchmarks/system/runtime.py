@@ -143,9 +143,16 @@ class Runtime:
             self.stack.enter_context(patch.object(providers, 'resolve_embed_fn_for_model', lambda *a, **k: (self.measured_embed(embed), 'fake-hash-v1')))
             # Tests fail closed on accidental network, including downloads.
             import socket
+            import sys
             def no_network(*args, **kwargs):
                 raise RuntimeError('offline benchmark forbids network access')
-            self.stack.enter_context(patch.object(socket.socket, 'connect', no_network))
+            real_connect = socket.socket.connect
+            def no_network_connect(sock, address):
+                # Windows builds socket.socketpair (asyncio's own wake-up pair) from a loopback connect (G187).
+                if sys._getframe(1).f_code.co_name in ('socketpair', '_fallback_socketpair'):
+                    return real_connect(sock, address)
+                no_network()
+            self.stack.enter_context(patch.object(socket.socket, 'connect', no_network_connect))
             self.stack.enter_context(patch.object(socket, 'create_connection', no_network))
         observers = (
             ('entity_extractor', 'extract', 'extraction'),

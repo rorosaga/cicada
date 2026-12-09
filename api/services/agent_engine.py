@@ -531,11 +531,11 @@ def is_runtime_path(name: str) -> bool:
     file and never creates the scratch dir.
     """
     text = (name or "").strip()
-    if not text.startswith(("/", "~")):
+    if not (text.startswith(("/", "~")) or os.path.isabs(text)):   # `C:\\...` on Windows (G187)
         return False
     try:
-        path = os.path.realpath(os.path.expanduser(text))
-        home = os.path.realpath(cicada_home())
+        path = os.path.normcase(os.path.realpath(os.path.expanduser(text)))
+        home = os.path.normcase(os.path.realpath(cicada_home()))
     except (OSError, RuntimeError, ValueError):
         return False
     return path == home or path.startswith(home.rstrip(os.sep) + os.sep)

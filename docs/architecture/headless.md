@@ -1002,6 +1002,17 @@ Four things are narrower on Windows, each on purpose:
 - **No SVG is drawn** (`svg_raster`): the renderer's lock-down is POSIX resource limits, and a file from a site is
   never drawn without them. A site with only an SVG icon shows no icon.
 
+**Built: git, the bank watcher, the port check and `cicada setup` (W6).**
+- One git command line stays under Windows' 32,767 characters: `git_service.ARG_BYTES_MAX` and `ARGV_BYTES_MAX` are
+  28,000 and 30,000 bytes there, so a long path list goes in a file (`--pathspec-from-file`) or a listing is read in
+  pieces, as on a Mac past its own limit. A UTF-8 byte count is never below the UTF-16 length Windows counts.
+- The bank watcher holds no folder handle there: Windows cannot open a folder that way, and an NTFS file id carries a
+  sequence number that changes when the id is reused, so a bank made again is still told apart.
+- `reach.port_accepts`: Windows refuses a connect to a closed loopback port only after about 2 s of retries, so a
+  timeout there is settled by an exclusive bind on the port (it fails while any program holds it).
+- `cicada setup` runs a connect step only when its argv, joined by `osproc.join`, is what the backend showed: the
+  same quoting on both sides, Windows' own there.
+
 **Built: a bank path is written with forward slashes.** `settle_guard.Mark.rel` and eight importers stored
 `str(path.relative_to(bank))`, which carries a backslash on Windows and then matches nothing git reports;
 `test_osproc.py` lints that form out. The continuity hook's workspace check (`api/hooks/workspace_identity.py`) names

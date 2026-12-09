@@ -812,6 +812,7 @@ def test_only_a_refusal_means_the_port_is_free(monkeypatch, error, expected):
         raise error
 
     monkeypatch.setattr(reach.socket, "create_connection", connect)
+    monkeypatch.setattr(reach, "_bound_elsewhere", lambda host, port: True)   # Windows asks a timeout of the port again
     assert reach.port_accepts(8765) is expected
 
 
