@@ -13,10 +13,10 @@ answers, not counts):
 
 * **Episodes**, classed by the id rule (`offered_episode`'s two tests): ``already`` (the same conversation with the same
   or fewer words, or the same words anywhere), ``continues`` (one text a prefix of the other; ``update`` when B heard
-  more), ``diverged`` (same session, neither a prefix: its own episode), ``new``, ``deleted_here`` (A's own Delete of that
-  conversation: refused, never shown in words) and ``deleted_there`` (B's Delete: the emptied record comes over, so B's
-  citations still say deleted; when A still has the conversation it is listed for the person's own Delete). New ids are
-  minted by A at apply time, so the map holds B's id and the day the new one will take.
+  more), ``diverged`` (same session, neither a prefix: its own episode), ``new``, ``deleted_here`` (A's own Delete of
+  that conversation: refused, never shown in words) and ``deleted_there`` (B's Delete: the emptied record comes over,
+  so B's citations still say deleted; when A still has the conversation it is listed for the person's own Delete). New
+  ids are minted by A at apply time, so the map holds B's id and the day the new one will take.
 * **Pages**: every B page enters first as a page of its own (``import_id``: its own id when free in A, else
   ``<slug>-<n>``, never a retired one), then a ticked pair is one `page_join.merge` of its own (undoable alone).
   ``same`` is pre-ticked (same id after A's redirects, same type, a shared title or alias; and the person's own page);
@@ -97,7 +97,8 @@ def _write_private(path: Path, data) -> None:
 # --------------------------------------------------------------------------------------------------- the source (B)
 
 def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=600)
+    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8",
+                          timeout=600)
     if proc.returncode != 0:
         raise BringInRefused("git_failed", "The other memory could not be read; nothing was changed.")
     return proc.stdout.strip()
@@ -105,7 +106,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 def _root_commit(path: Path) -> str | None:
     proc = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=str(path), capture_output=True,
-                          text=True, timeout=120)
+                          text=True, encoding="utf-8", timeout=120)
     lines = proc.stdout.split() if proc.returncode == 0 else []
     return sorted(lines)[0] if lines else None
 
@@ -122,7 +123,7 @@ def open_source(source: Path, folder: Path, *, expected_sha: str | None = None) 
         path = source
     elif source.is_file():
         heads = subprocess.run(["git", "bundle", "list-heads", str(source)], capture_output=True, text=True,
-                               timeout=120)
+                               encoding="utf-8", timeout=120)
         sha = next((ln.split()[0] for ln in heads.stdout.splitlines() if ln.endswith(" HEAD")), None)
         if heads.returncode != 0 or not sha:
             raise BringInRefused("bundle_unreadable", "The other memory arrived incomplete; nothing was changed.")
@@ -132,7 +133,7 @@ def open_source(source: Path, folder: Path, *, expected_sha: str | None = None) 
         if path.exists():
             shutil.rmtree(path)
         proc = subprocess.run(["git", "clone", "-q", str(source), str(path)], capture_output=True, text=True,
-                              timeout=1800)
+                              encoding="utf-8", timeout=1800)
         if proc.returncode != 0:
             raise BringInRefused("bundle_unreadable", "The other memory arrived incomplete; nothing was changed.")
         head = _git(path, "rev-parse", "HEAD")
@@ -484,7 +485,8 @@ def plan(a: Path, source: Path, *, bank_id: str | None = None, expected_sha: str
     unread = sum(1 for r in ep_rows if r["class"] in ("new", "diverged") and not r["processed"])
     revised = sum(1 for r in ep_rows if r["class"] == "continues" and r.get("update"))
     result = {
-        "version": PLAN_VERSION, "mergeId": merge_id, "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "version": PLAN_VERSION, "mergeId": merge_id,
+        "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "target": {"bank": a.name, "head": _git(a, "rev-parse", "HEAD") if (a / ".git").exists() else None},
         "source": {"bankId": bank_id, "head": head},
         "episodes": {"counts": counts, "writes": counts["new"] + counts["diverged"] + counts["deleted_there"]

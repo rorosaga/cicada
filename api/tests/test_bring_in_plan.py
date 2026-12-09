@@ -3,6 +3,7 @@ is read-only on both banks, model-free, and answers item by item. Synthetic pair
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,8 @@ def test_plan_writes_nothing_to_either_bank(pair, tmp_path):
     p = _plan(a, b, tmp_path)
     assert (_tree(a), _tree(b)) == before
     folder = Path(p["folder"])
+    if sys.platform == "win32":
+        return   # POSIX mode bits only; Windows keeps the folder under the user's own profile ACL
     assert oct(folder.stat().st_mode & 0o777) == "0o700"
     assert oct((folder / bring_in.PLAN_FILE).stat().st_mode & 0o777) == "0o600"
 
