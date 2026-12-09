@@ -297,3 +297,14 @@ def test_the_door_stamps_a_primer_at_initialize_as_a_connect_and_a_call_as_a_cal
     r = client.post("/tools/call", json={"tool": "cicada_timeline", "caller": caller},
                     headers={**auth(master), "X-Cicada-Bank-Id": "ff" * 16})
     assert r.status_code == 409
+
+
+def test_what_moved_for_a_small_start_still_has_one_value():
+    """Neon's R1 moved these where the stdio server can read them without the heavy modules; each stays one value."""
+    from api.services import handshake, relay_capture, tool_contract, turn_capture
+
+    assert relay_capture.TEXT_MAX_CHARS == turn_capture.TEXT_MAX_CHARS
+    assert handshake.variant_for is tool_contract.variant_for
+    assert handshake.CLIENT_VARIANTS is tool_contract.CLIENT_VARIANTS
+    srv = _load_server_module()
+    assert srv.Reply is tool_contract.Reply
