@@ -58,6 +58,36 @@ release on (`main` is 0.3.1 and has no `install-server.sh`); testers before it: 
 End to end, on real systemd: `scripts/dev/test-install-linux.sh [ubuntu|fedora]` (Docker; this checkout's HEAD served
 from a local bare repo). `api/tests/test_install_server.py` holds the orchestration rules with fakes.
 
+### A release bundle (Linux x86_64 and arm64, macOS arm64)
+
+`cicada-headless-<version>-<os>-<arch>.tar.gz`, built by `scripts/release/build-server-bundle.sh` on a machine of
+that platform (CI: `.github/workflows/downloads.yml`). It carries its own relocatable CPython 3.12
+(python-build-standalone, pinned in `scripts/release/inputs.env`) with the server set already installed — the
+`sync-server-env.sh` set, exported from `api/uv.lock` with its hashes, wheels only, no torch — the code (the formula's
+files, no tests), and a prebuilt tailnet node in `app/tailnet/bin`. So the person's machine needs no uv, no compiler,
+no Go and no PyPI: only git, curl and (on Linux) glibc 2.28+ and a systemd user manager. The search model still
+downloads at install (sha256-checked, as everywhere).
+
+```sh
+curl -fsSL <release>/cicada-headless-linux-x86_64.tar.gz | tar -xz
+./cicada-headless-*/install          # again with a newer bundle to update; --uninstall to remove
+```
+
+| Step | What happens |
+|---|---|
+| Checks | not root; the bundle's platform is this machine's (else it names the right one, exit 2); git and curl; on Linux glibc ≥ 2.28 and a reachable systemd user manager (unless `CICADA_API_BASE` makes this a client). Nothing is written before they pass |
+| The code | `CICADA_DIR` (default `~/.local/share/cicada-headless`, apart from `install-server.sh`'s checkout), marked by `.cicada-headless` holding the version. A folder without the mark is refused. An update stages beside it, carries `app/api/.env` across and swaps `python/` and `app/` |
+| Python | `python -m venv --system-site-packages --without-pip app/api/.venv` on the bundle's Python, then an import check |
+| The rest | a new version: `scripts/cicada-setup.sh --cli` (install.sh against `CICADA_DIR/app`, the Homebrew path, which also restarts a running service of this install); the same version: `install.sh --cli` alone, so a running backend keeps its PID. `install.sh` skips uv when `api/.venv` is already there and takes the prebuilt tailnet node when there is no `tailnet/go.mod` |
+| `--uninstall` | `cicada-setup.sh --uninstall`, the `cicada` link when it points here, then `CICADA_DIR`. The memory folder and `~/.cicada` stay |
+
+Tested end to end in CI on clean Debian 12, Ubuntu 22.04 and 24.04 and Fedora 41 containers under systemd, on both
+architectures (`scripts/dev/test-headless-bundle.sh`: install, a no-op re-run, an update that restarts and keeps
+`api/.env`, uninstall), and on a macOS runner. Not offered: musl systems (Alpine), 32-bit ARM, Intel Macs, and
+FreeBSD/OpenBSD (see `docs/RELEASING.md`, "Downloads"). No `.deb` or `.rpm`: the install is per user (a user unit,
+`~/.cicada`, settings in `api/.env`), which a root-owned system package would fight; Homebrew on Linux (below) is the
+package-manager route.
+
 ### Homebrew (macOS and Linux)
 
 This repository is its own tap; the formula is `Formula/cicada.rb`:

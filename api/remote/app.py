@@ -150,8 +150,9 @@ def _meta(params) -> dict | None:
 
 
 def _bearer(value: str | None) -> str:
-    value = (value or "").strip()
-    return value[7:].strip() if value.lower().startswith("bearer ") else ""
+    from api.services import auth
+
+    return auth.bearer_token(value)
 
 
 def unauthorized(reason: str, base: str | None = None) -> Response:

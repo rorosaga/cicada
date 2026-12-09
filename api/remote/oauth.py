@@ -166,7 +166,9 @@ def _at(value: str | None) -> datetime | None:
 
 
 def _hash(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    from api.services import auth
+
+    return auth.hash_token(value)
 
 
 def _same(stored: str | None, presented: str) -> bool:

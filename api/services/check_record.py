@@ -18,7 +18,6 @@ word: the label everywhere is "as <harness> read it". Everything is scrubbed (R-
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime
 from pathlib import Path
 
@@ -81,7 +80,9 @@ def record(
     quote_lines = [f"> {q}" for q in quotes]
     head = f"{MARKER} [{host}]: as {label} read it"
     body = "\n".join([f"assistant: {summary}", *(["", head, *quote_lines] if quote_lines else [])])
-    content_hash = hashlib.sha256(f"{item_id}\x00{ref}\x00{outcome}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{item_id}\x00{ref}\x00{outcome}\x00{body}")
     episode_id = next((f.stem for f in bank_index.files(memory_path, "episodes")
                        if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE),
                       None)

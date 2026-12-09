@@ -25,7 +25,8 @@ def _offenders() -> list[str]:
     out = []
     for path in API.rglob("*.py"):
         rel = path.relative_to(API).as_posix()
-        if rel.startswith("tests/"):
+        # Cicada's own code only: CI keeps its virtualenv inside api/ (`api/.venv`), third-party files included.
+        if rel.startswith("tests/") or any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(API).parts):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for fn in ast.walk(tree):

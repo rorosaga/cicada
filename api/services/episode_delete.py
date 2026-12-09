@@ -18,7 +18,6 @@ source that sends it again is skipped (``episode_staging.stage``) and a session 
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from datetime import date
 from pathlib import Path
@@ -62,7 +61,9 @@ def emptied(fm: dict, *, at: str, by: str) -> dict:
     if not read:
         kept["processed"] = True
         kept["processed_by"] = PROCESSED_BY
-    kept["content_hash"] = hashlib.sha256(b"").hexdigest()[:12]
+    from api.services import episode_staging
+
+    kept["content_hash"] = episode_staging.content_hash("")
     kept[KEY] = {"at": at, "by": by, "read": read}
     return kept
 

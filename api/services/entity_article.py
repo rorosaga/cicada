@@ -243,6 +243,7 @@ class Source:
     retain: bool = False  # orientation text that is not yet record: kept as a Key Fact unless the article carries it
     group: tuple[str, str] | None = None   # a claim's (predicate, object): what :func:`fit` folds by
     heard: int = 1        # conversations a folded claim input stands for (:func:`fit`)
+    owed: bool = False    # a Key Fact an earlier batch's merge made of what an update said (`prose_owed`)
 
 
 @dataclass
@@ -280,9 +281,12 @@ def _records(entity: dict, fields=("summary", "description", "key_facts")) -> di
 
 def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str, record: dict,
           incoming: dict, today: str, update_days: list[str], owner: str | None = None,
-          linkable=(), same_page=None) -> Inputs:
+          linkable=(), same_page=None, owed_said=frozenset()) -> Inputs:
     """The writer's numbered inputs and the prompt's data. ``original_body`` is the page as read (claims included),
-    ``record`` its record half after this update (:func:`record_sections`), ``incoming`` the extraction's fields."""
+    ``record`` its record half after this update (:func:`record_sections`), ``incoming`` the extraction's fields.
+    ``owed_said`` (`prose_owed.said_hashes`): the Key Facts an earlier batch's merge made of what its update said, while
+    the page waited for this write. They are inputs of that kind, what was said, kept as Key Facts only when the
+    article does not carry them, exactly as if this write had come in their batch."""
     prose = claims.strip_claims_block(original_body or "")
     page = entity_body.parse_sections(prose)
     matched = section_provenance.matched(frontmatter or {}, original_body or "")
@@ -298,14 +302,15 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
 
     counts: dict[str, int] = {}
 
-    def add(prefix: str, kind: str, text: str, rows: list[dict], said_on=None, retain=False, group=None) -> None:
-        text = " ".join(str(text or "").split()) if kind != "fact" else str(text or "").strip()
+    def add(prefix: str, kind: str, text: str, rows: list[dict], said_on=None, retain=False, group=None,
+            owed=False) -> None:
+        text = " ".join(str(text or "").split()) if kind != "fact" and not owed else str(text or "").strip()
         if not text:
             return
         count = counts.get(prefix, 0)
         counts[prefix] = count + 1
         sources.append(Source(f"{prefix}{count}", kind, text, said_on if said_on is not None else _days(rows),
-                              rows, retain, group))
+                              rows, retain, group, owed=owed))
 
     first_article = not str(page.get(SECTION) or "").strip()
     # A legacy page's opening text (before any `## `) is its lead: `upgrade_legacy_to_v2` reads it the way
@@ -323,8 +328,14 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
     for sentence in entity_body._summary_sentences(said):
         add("s", "said", sentence, said_rows, said_on=list(update_days), retain=True)
 
+    if owed_said:
+        from api.services import prose_owed
+
     for fact in entity_body._bullet_lines(record.get("Key Facts", "")):
         rows = page_rows("key_facts", fact) or list(incoming_rows.get(fact.strip(), []))
+        if owed_said and prose_owed.said_hash(fact) in owed_said:
+            add("s", "said", fact, rows, said_on=_days(rows) or list(update_days), retain=True, owed=True)
+            continue
         add("f", "fact", fact, rows, said_on=_days(rows) or (list(update_days) if fact.strip() in incoming_rows
                                                                 else []))
     for line in free_text(prose):
@@ -726,15 +737,30 @@ def records(written: Written) -> list[dict]:
 
 def payload(inputs: Inputs, written: Written, *, name: str = "", aliases=()) -> dict:
     """What Stage 3 hands Stage 5 on the change (``change["article"]``): plain data, decided once."""
-    return {"lead": written.lead.text, "markdown": written.markdown(), "records": records(written),
-            "retain": retained(inputs, written, name=name, aliases=aliases), "dropped": dict(written.dropped),
-            "prompt_version": PROMPT_VERSION}
+    keep = retained(inputs, written, name=name, aliases=aliases)
+    out = {"lead": written.lead.text, "markdown": written.markdown(), "records": records(written),
+           "retain": keep, "dropped": dict(written.dropped), "prompt_version": PROMPT_VERSION}
+    # What an earlier batch's merge kept as Key Facts and this article now carries leaves Key Facts (`prose_owed`):
+    # the page reads as if the article had been written in that batch.
+    carried = [s.text for s in inputs.sources if s.owed and s.text not in set(keep)]
+    if carried:
+        out["carried"] = carried
+    return out
 
 
 def compose(prose_body: str, entity_type: str, new_fields: dict, article: dict) -> dict:
     """Stage 5's page: the record half merged as Stage 3 saw it, then the written lead and Article, then the
     orientation sentences the article did not carry as Key Facts."""
     sections = record_sections(prose_body, entity_type, new_fields)
+    if article.get("carried"):
+        gone = {entity_body._normalize_fact(t) for t in article["carried"]}
+        lines = entity_body._bullet_lines(sections.get("Key Facts", ""))
+        if not _has_free_text(sections.get("Key Facts", "")) and any(entity_body._normalize_fact(l) in gone for l in lines):
+            kept = [l for l in lines if entity_body._normalize_fact(l) not in gone]
+            if kept:
+                sections["Key Facts"] = entity_body._bullets_block(kept)
+            else:
+                sections.pop("Key Facts", None)
     sections["Summary"] = article["lead"]
     if article.get("markdown"):
         sections[SECTION] = article["markdown"]

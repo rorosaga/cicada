@@ -371,7 +371,9 @@ def _write_calendar_episode(episodes_dir: Path, event: ICSEvent, calendar_url: s
     timestamp = begun.isoformat() if begun else episode_ids.utc_now_iso()
 
     body = episode_scrub.scrub_body(_episode_body(event, calendar_url), writer="calendar", bank=episodes_dir.parent.name)
-    content_hash = hashlib.sha256(_event_key(event).encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(_event_key(event))
 
     frontmatter = {
         "id": episode_id,

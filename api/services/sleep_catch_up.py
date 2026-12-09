@@ -449,7 +449,7 @@ async def probe(settings) -> None:
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # never stack; whatever is reading may cover it, else the next probe
     _noticed.pop(key, None)
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     if retry:
         _touch_refused(memory_path, now)  # the next try is spaced from this one, whatever this one turns out to be
     if sleep_scheduler._paused_for_the_person(memory_path):

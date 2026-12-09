@@ -32,7 +32,6 @@ fit and is never asked for (R5 D3).
 """
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -148,7 +147,9 @@ def _write_episode(memory_path: Path, target: Target, body: str, session_fm: dic
     episode's frontmatter **in place** (G162 A2): the union of the bases, the
     newest stated engine; ``content_hash`` and ``processed`` are untouched, so
     Sleep does not re-read it and no second episode is minted."""
-    content_hash = hashlib.sha256(f"{target.entity_id}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{target.entity_id}\x00{body}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash:
             _merge_how(f.path, basis, engine)

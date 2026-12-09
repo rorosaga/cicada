@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -16,7 +15,7 @@ from api.models.schemas import DecayClass
 from api.services import (
     alias_policy, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
-    role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
+    prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
 
@@ -71,8 +70,15 @@ async def resolve_and_prune(
     cancel_check=None,
     progress_callback=None,
     fact_judge=None,
+    prose: str = "all",
 ) -> list[dict]:
     """Apply conflict resolution and temporal decay to all entities.
+
+    ``prose`` (cost lever 1, `prose_owed`): when the article writer is called. ``"all"`` (a plain cycle, a drain's
+    finishing pass) writes this batch's pages and every page still owed its prose from earlier batches or an earlier
+    run; ``"defer"`` (a drain's batch on the person's model) gives a page the writer would be called for the
+    deterministic merge instead and stamps it owed, unless the Writer's light tier writes it now; ``"own"`` (a batch
+    on the lighter model) writes this batch's pages and leaves the owed ones to a pass on the person's model.
 
     ``fact_judge`` (G148, `fact_fold`): Sleep's small judge as ``prompt -> dict`` (`fact_fold.judge_for`). A page whose
     update brings a fact no bullet equals or extends gets one call (and one check) asking which bullet already says it
@@ -145,19 +151,56 @@ async def resolve_and_prune(
         leave=True,
         disable=len(update_changes) == 0,
     )
+    owed_changes: list[dict] = []
+    if prose == prose_owed.ALL:
+        # Every page an earlier batch (or run) left owed its prose gets its one write now: with this batch's own
+        # update when it has one, else a change of its own that carries nothing new (`action: prose`).
+        updating = {c["id"]: c for c in update_changes}
+        for page in existing:
+            if not prose_owed.owed(page.get("frontmatter")):
+                continue
+            if page["id"] in updating:
+                updating[page["id"]]["prose_owed_write"] = True
+            elif page["id"] not in referenced_ids:
+                owed_changes.append({"id": page["id"], "action": "prose", "entity": {}, "source_episode": "",
+                                     "trigger": "sleep/prose", "prose_owed_write": True,
+                                     "learned_on": cycle_day})
     rereads = 0
-    total_pages = len(update_changes) + len(create_jobs)
+    total_pages = len(update_changes) + len(create_jobs) + len(owed_changes)
     if progress_callback is not None:
         progress_callback(0, total_pages)
     # The per-page decisions that need no model call run first, in order: whether the page is asked about at
     # all and with what. Only the calls overlap (`_overlap_pages`); every result is applied below in this order.
     jobs: list[dict] = list(create_jobs)
-    for change in update_changes:
+    for change in [*update_changes, *owed_changes]:
         job = await asyncio.to_thread(_page_job, change, existing_by_id, settings, context)
         if job == "reread":
             rereads += 1
         elif job is not None:
             jobs.append(job)
+    # An owed page that gets no write after all (edited by hand since, its articles switched off): owed no more.
+    asked = {id(job["change"]) for job in jobs}
+    changes.extend(c for c in owed_changes if id(c) not in asked)
+
+    # Ruling 85a: the Writer's light tier writes a page only saves touched on the light model, checked by code and
+    # redone on the main model when it fails (`writer_tier.Live`). With it off, a night the person armed measures it in
+    # shadow instead: the main model's write is the page's, the light one is checked and thrown away.
+    live = writer_tier.Live.start(settings, existing_by_id, existing)
+    shadow = None if live is not None else writer_tier.Shadow.start(settings, existing_by_id, existing)
+    for tiering in (live, shadow):
+        if tiering is not None:
+            tiering.note(resolved, _change_source_episodes)
+    deferred = 0
+    if prose == prose_owed.DEFER and jobs:
+        kept = []
+        for job in jobs:
+            if job.get("article") and not _light_now(live, job):
+                # Written once, in the drain's finishing pass: the merge keeps all it says until then.
+                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or [])}
+                deferred += 1
+            else:
+                kept.append(job)
+        jobs = kept
     # The Writer shadow (`lazy_articles`, measurement only): the pages this batch calls the Writer for, and which a
     # "write only when read" rule would have skipped. Ids only, outside the bank; changes nothing here.
     if jobs:
@@ -178,15 +221,6 @@ async def resolve_and_prune(
             progress_callback(finished, total_pages)
 
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
-
-    # Ruling 85a: the Writer's light tier writes a page only saves touched on the light model, checked by code and
-    # redone on the main model when it fails (`writer_tier.Live`). With it off, a night the person armed measures it in
-    # shadow instead: the main model's write is the page's, the light one is checked and thrown away.
-    live = writer_tier.Live.start(settings, existing_by_id, existing)
-    shadow = None if live is not None else writer_tier.Shadow.start(settings, existing_by_id, existing)
-    for tiering in (live, shadow):
-        if tiering is not None:
-            tiering.note(resolved, _change_source_episodes)
 
     async def write(job: dict):
         if live is not None:
@@ -219,6 +253,9 @@ async def resolve_and_prune(
         if index not in decided:
             continue  # a cancel stopped before this page; the caller discards the partial result
         change, synthesized = job["change"], decided[index]
+        change["prose_attempted"] = True   # owed no more, whatever the answer: a write that failed is not retried
+        if change.get("action") == "prose":
+            changes.append(change)
         if isinstance(synthesized, dict):
             change["article"] = synthesized   # the article writer's lead and sections (`entity_article.payload`)
         elif synthesized:
@@ -227,6 +264,10 @@ async def resolve_and_prune(
                 change['section_aware_synthesis'] = True
 
     progress.close()
+    if deferred:
+        logger.info(f"Stage 3: {deferred} page(s) merged now and written once when the run finishes")
+    if owed_changes:
+        logger.info(f"Stage 3: {len(owed_changes)} page(s) owed their prose from earlier batches")
     if rereads:
         logger.info(f"Stage 3: {rereads} page(s) re-read from conversations they already credit, saying nothing new "
                     "about what they are, merged without a call")
@@ -407,6 +448,17 @@ async def resolve_and_prune(
     return changes
 
 
+def _light_now(live, job: dict) -> bool:
+    """The Writer's light tier would write this page (`writer_tier.Live`): written in its own batch, at the light
+    model's price, rather than owed to the person's model."""
+    if live is None:
+        return False
+    try:
+        return live.tier_of(job, _change_source_episodes(job["change"]))[0] == writer_tier.LIGHT
+    except Exception:  # noqa: BLE001 - a page that cannot be tiered is owed, like any other
+        return False
+
+
 async def _fold_facts(updates: list[dict], existing_by_id: dict[str, dict], judge, settings: Settings,
                       names: "link_names.Names", *, cancel_check=None) -> None:
     """The fact fold's step (`fact_fold`): one ask and one check per page that gains a fact no bullet equals, at most
@@ -496,9 +548,10 @@ def _article_job(change: dict, existing_entity: dict, new_entity: dict, context:
     scope = spellings.scope(str(change.get("id") or "") or None) if spellings is not None else None
     inputs = entity_article.build(
         name=name, entity_type=str(entity_type), frontmatter=fm, original_body=original, record=record,
-        incoming=new_entity, today=context["today"], update_days=_change_dates(change), owner=context["owner"],
+        incoming=new_entity, today=context["today"],
+        update_days=sorted({*prose_owed.days(fm), *_change_dates(change)}), owner=context["owner"],
         linkable=_linkable(original, record, context["names"], context["known"], scope),
-        same_page=scope)
+        same_page=scope, owed_said=prose_owed.said_hashes(fm))
     # A hub page's record (the owner's: thousands of activity claims) is more than one prompt holds: the writer gets
     # its strongest inputs (`entity_article.fit`); the record below the article keeps every one.
     inputs = entity_article.fit(inputs, max_chars=context["max_chars"], people=context.get("people") or ())
@@ -535,20 +588,25 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
     if article_context is not None or has_article:
         # What the update says about the thing: Stage 1 fills `summary` (an older payload, `description`).
         new_desc = _entity_summary(new_entity)
+    owed_write = bool(change.get("prose_owed_write"))
+    if owed_write and (article_context is None or str(fm0.get("status") or "active") == "dropped"):
+        return None   # articles switched off since, or the person dropped the page: it keeps its merge
     if article_context is not None:
         if _is_human_edited(fm0, page_sections):
             return None
-        if not (_entity_summary(new_entity) or new_history or any(
+        if not owed_write and not (_entity_summary(new_entity) or new_history or any(
                 new_entity.get(k) for k in ("key_facts", "links", "open_questions"))):
             return None
         sources = set(_change_source_episodes(change))
-        if (sources and not sources - set(fm0.get("source_episodes") or [])
+        if (not owed_write and sources and not sources - set(fm0.get("source_episodes") or [])
                 and not entity_body.adds_anything(existing_entity.get("body", ""), _entity_summary(new_entity),
                                                   new_entity.get("key_facts") or [])):
             return "reread"
         writer = _article_job(change, existing_entity, new_entity, article_context)
         over_budget = writer is None
-        if writer is not None and not entity_article.worth_writing(
+        if owed_write and writer is None:
+            return None   # over the writer's budget now: the page keeps its merge
+        if writer is not None and not owed_write and not entity_article.worth_writing(
                 fm0, sources, writer["inputs"], min_material=article_context.get("min_material")):
             writer = None
         if writer is None and not has_article and not (over_budget and entity_article.eligible(fm0, sources)):
@@ -920,6 +978,13 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 )
                 section_provenance.refresh(frontmatter, "", body,
                     _selected_page_inputs(entity, entity_body.parse_sections(body)))
+                if change.get(prose_owed.KEY):
+                    # Its article is written once, when the run finishes (`prose_owed`).
+                    held = prose_owed.held_sentences(
+                        _entity_summary(entity), entity_body.parse_sections(body).get("Key Facts", ""),
+                        [frontmatter["name"]], before=entity_body._bullets_block(list(entity.get("key_facts") or [])))
+                    prose_owed.mark(frontmatter, since=learned, update_days=change[prose_owed.KEY].get("days"),
+                                    said_texts=held)
             if change.get("settle"):
                 untimed_ids = _untimed_once(untimed_ids, memory_path)
                 _settle(frontmatter, change["settle"], untimed_ids)
@@ -1102,6 +1167,17 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             # wrote, so Sleep never puts the old words back (Related is rebuilt below and left alone).
             sections = page_edits.apply_corrections_to_sections(parsed.frontmatter, sections)
             parsed.frontmatter["layout_version"] = 2
+            if change.get(prose_owed.KEY) and not article and not human_edited:
+                # Merged now, its prose written once when the run finishes (`prose_owed`): the summary's sentences
+                # this merge put in Key Facts are what the writer will be given as said.
+                held = prose_owed.held_sentences(
+                    new_fields["summary"], sections.get("Key Facts", ""), [new_fields["name"]],
+                    before=entity_body.upgrade_legacy_to_v2(
+                        prose_body, str(parsed.frontmatter.get("type", "concept"))).get("Key Facts", ""))
+                prose_owed.mark(parsed.frontmatter, since=learned, update_days=change[prose_owed.KEY].get("days"),
+                                said_texts=held)
+            elif change.get("prose_attempted") or change.get("prose_owed_write"):
+                prose_owed.clear(parsed.frontmatter)
 
             # Related reconciler — rebuild the ## Related block from the
             # related slug list + graph_edges.yaml so wikilinks stay in sync.
@@ -1138,6 +1214,42 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 untimed_ids = _untimed_once(untimed_ids, memory_path)
                 _settle(parsed.frontmatter, change["settle"], untimed_ids)
             markdown_parser.write(filepath, parsed.frontmatter, final_body)
+
+        elif action == "prose" and filepath.exists():
+            # A page owed its prose from an earlier batch or run (`prose_owed`), written once: its record as it
+            # stands, the written lead and Article over it. Nothing was said today, so no mention, source or clock
+            # moves; the page is owed no more whatever the answer was.
+            from api.services.claims import preserve_claims_blocks, strip_claims_block
+
+            parsed = markdown_parser.parse(filepath)
+            fm = parsed.frontmatter
+            original_body = parsed.body
+            prose_body = strip_claims_block(original_body)
+            article = page_edits.correct_article(fm, change.get("article"))
+            if article and not _is_human_edited(fm, entity_body.parse_sections(prose_body)):
+                sections = entity_article.compose(prose_body, str(fm.get("type", "concept")),
+                                                  _new_fields(fm, entity_id, {}), article)
+                sections = page_edits.apply_corrections_to_sections(fm, sections)
+                fm["layout_version"] = 2
+                if edges_by_entity is None:
+                    edges_by_entity = _edges_by_entity(memory_path)
+                related_block = _reconcile_related(entity_id, fm, memory_path, edges_by_entity)
+                if related_block:
+                    sections["Related"] = related_block
+                else:
+                    sections.pop("Related", None)
+                final_body = preserve_claims_blocks(original_body, entity_body.render_sections(sections))
+                selected = _selected_page_inputs({}, sections, fm, original_body)
+                selected[section_provenance.INPUTS] = list(selected.get(section_provenance.INPUTS) or []) + list(
+                    article.get("records") or [])
+                entity_article.stamp(fm, entity_body.parse_sections(strip_claims_block(final_body)),
+                                     written=change.get("learned_on") or str(date.today()))
+                section_provenance.refresh(fm, original_body, final_body, selected)
+                fm["version"] = fm.get("version", 1) + 1
+            else:
+                final_body = original_body
+            prose_owed.clear(fm)
+            markdown_parser.write(filepath, fm, final_body)
 
         elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
             parsed = markdown_parser.parse(filepath)
@@ -1486,16 +1598,15 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
     return entity_body.render_related(related_slugs, edges, id_to_name, id_to_type, normalize)
 
 
-_RELATED_SECTION = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
-
-
 def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, edges_by_entity: dict[str, list[dict]],
                     claims: list, *, reads: dict | None = None) -> str:
     """``body`` with its ``## Related`` block named by ``claims`` — the claim pipeline's write, after Stage 3 closed or
     opened a belief (2026-10-23): the page's Related is rebuilt at Stage 5, before this batch's claims exist, so a job
     left or a tool dropped would read as current until the page's next write. Every other byte is kept; a page with no
     Related section, or a block that would come out empty, is left as it is."""
-    match = _RELATED_SECTION.search(body)
+    from api.services.hub_pages import RELATED_SECTION_RE
+
+    match = RELATED_SECTION_RE.search(body)
     if match is None:
         return body
     block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims, reads=reads)

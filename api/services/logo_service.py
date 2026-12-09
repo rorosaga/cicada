@@ -41,11 +41,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import ipaddress
 import json
 import os
 import re
-import socket
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -215,14 +213,9 @@ def bank_name(memory_path: Path) -> str:
 
 
 def _resolve_host(host: str) -> list[str]:
-    """Default resolver: every address ``host`` resolves to, via the system
-    resolver. An unresolvable host yields ``[]`` (treated as unsafe — a
-    fetcher must never proceed on a host it cannot verify)."""
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except OSError:
-        return []
-    return sorted({info[4][0] for info in infos})
+    """Default resolver: ``net_guard``'s, read at call time. An unresolvable host yields ``[]`` (unsafe: a fetcher
+    never proceeds on a host it cannot verify)."""
+    return net_guard._resolve_host(host)
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -236,24 +229,9 @@ def _is_safe_url(url: str, *, resolver: Resolver) -> bool:
     public. Checked before the first request for a rung *and* before every
     redirect hop, so neither a crafted ladder value nor a legitimate public
     host's own redirect can steer a fetch at loopback/private/link-local/ULA/
-    unspecified/multicast/metadata addresses."""
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return False
-    if parsed.scheme not in ("http", "https"):
-        return False
-    host = parsed.hostname
-    if not host:
-        return False
-    try:
-        literal = ipaddress.ip_address(host)
-    except ValueError:
-        literal = None
-    if literal is not None:
-        return _is_public_ip(str(literal))
-    addresses = resolver(host)
-    return bool(addresses) and all(_is_public_ip(addr) for addr in addresses)
+    unspecified/multicast/metadata addresses. One rule for the backend:
+    ``net_guard.is_fetchable_url`` (which also refuses control characters)."""
+    return net_guard.is_fetchable_url(url, resolver=resolver)
 
 
 # --- domain resolution ------------------------------------------------------

@@ -38,8 +38,9 @@ def _json(status: int, body: dict, headers: dict | None = None) -> JSONResponse:
 
 
 def _bearer(request: Request) -> str:
-    value = (request.headers.get("authorization") or "").strip()
-    return value[7:].strip() if value.lower().startswith("bearer ") else ""
+    from api.services import auth
+
+    return auth.bearer_token(request.headers.get("authorization"))
 
 
 def _connector_or_refusal(request: Request):

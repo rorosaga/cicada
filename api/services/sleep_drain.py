@@ -122,6 +122,9 @@ class DrainState:
     #: Whether the once-per-drain work (decay, page reads) has run.
     decay_ran: bool = False
     links_ran: bool = False
+    #: Cost lever 1 (`prose_owed`): pages committed batches left owed their prose since the last batch that wrote them
+    #: all; the finishing pass writes them once when the drain ends with any left.
+    prose_owed: int = 0
     #: Ruling 80 (G246): the frozen ids that are background saves (``saved_order``) — read after everything else, and the
     #: only ones whose being left over a line the person set finishes the run instead of pausing it. Private.
     background_ids: frozenset = frozenset()

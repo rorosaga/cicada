@@ -937,7 +937,7 @@ async def saved_picture(episode_id: str, full: bool = Query(False), settings: Se
 
     from api.services import bank_index, saved_images
 
-    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
         raise HTTPException(status_code=404, detail="No such picture")
     memory_path = Path(settings.memory_path)
     entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
@@ -1018,7 +1018,7 @@ async def delete_my_capture(episode_id: str, request: Request, settings: Setting
     device = getattr(request.state, "device", None)
     if device is None:
         raise HTTPException(status_code=400, detail="Only a device's own token has captures to delete.")
-    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
         raise HTTPException(status_code=404, detail="No such capture")
     memory_path = Path(settings.memory_path)
     entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
@@ -1049,7 +1049,7 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
     device = getattr(request.state, "device", None)
     if device is None:
         raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
-    if not re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", episode_id or ""):
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
         raise HTTPException(status_code=404, detail="No such capture")
     memory_path = Path(settings.memory_path)
 
@@ -1299,8 +1299,7 @@ async def capture_sleep(settings: Settings = Depends(get_settings)):
     running = state.status == "running"
     debt = await sleep_debt.compute(settings.memory_path, settings)
     ds = sleep_queue.active_drain(state, settings.memory_path)
-    pause = (sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path))
-             if (not running or getattr(state, "tail_only", False)) else None)
+    pause = sleep_paused.to_wire(sleep_queue.paused_run(state, settings.memory_path))
     paused = bool(pause)
     cancelled = cancelled_is_visible(state)
     failed = bool(state.error)

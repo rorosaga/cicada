@@ -434,8 +434,10 @@ def run_keeps_engine(settings: Settings, previews: SleepEnginePreviews) -> bool:
     state = get_sleep_state()
     if state.status != "running":
         return False
-    ds = state.drain
-    if ds is None or getattr(ds, "memory_path", None) not in (None, settings.memory_path):
+    from api.services import sleep_queue
+
+    ds = sleep_queue.active_drain(state, settings.memory_path)
+    if ds is None:
         return False
     if not getattr(ds, "engine_label", None):
         return False   # reserved, not yet resolved
@@ -461,9 +463,11 @@ def _reserve_status(settings: Settings, reg, manual_engine: str) -> SleepReserve
     opts = sleep_run_prefs.load(reg)
     applies = manual_engine in engine_select.RESERVE_ENGINES
     windows: list[SleepReserveWindow] = []
-    ds = getattr(sleep_cycle.get_sleep_state(), "drain", None)
+    from api.services import sleep_queue
+
+    ds = sleep_queue.active_drain(sleep_cycle.get_sleep_state(), settings.memory_path)
     guard = getattr(ds, "guard", None) if ds is not None else None
-    if guard is not None and getattr(ds, "memory_path", None) in (None, settings.memory_path):
+    if guard is not None:
         windows = [SleepReserveWindow(**w) for w in guard.wire()["windows"]]
     elif applies and manual_engine == "claude-cli":
         windows = [SleepReserveWindow(window="five_hour"), SleepReserveWindow(window="seven_day")]

@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -62,6 +61,7 @@ from api.services import (
     saved_words,
     sleep_autocontinue,
     sleep_consolidated,
+    sleep_cycle,
     sleep_page_change,
     sleep_debt,
     sleep_drain,
@@ -111,19 +111,13 @@ def sleep_phone_stamp(request: Request, what: str) -> None:
 
 
 def active_drain(state, settings):
-    """The run's state for the active bank. ``_state.drain`` lingers after a run ends, and
-    a bank switch must not show one bank's run beside another's paused record."""
-    ds = state.drain
-    if ds is not None and getattr(ds, "memory_path", None) not in (None, settings.memory_path):
-        return None
-    return ds
+    """The run's state for the active bank (``sleep_queue.active_drain``)."""
+    return sleep_queue_service.active_drain(state, settings.memory_path)
 
 
 def paused_block(state, settings):
     """The paused run of the active bank from its sidecar (a ``stat``-keyed cache), or ``None``."""
-    if state.status == "running" and not getattr(state, "tail_only", False):
-        return None
-    wire = sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path))
+    wire = sleep_paused.to_wire(sleep_queue_service.paused_run(state, settings.memory_path))
     return SleepPaused(**wire) if wire else None
 
 
@@ -154,7 +148,7 @@ async def trigger_sleep(
         # G132 phase 2: Sleep runs on the home only, and this computer's memory is moving (or moved) away.
         raise HTTPException(status_code=409, detail=home_move.closed_text())
 
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     record = sleep_paused.get_paused(settings.memory_path) if (body and body.continue_run) else None
     # Devin PR #27 round 1, finding 2: reserve the slot SYNCHRONOUSLY,
     # before scheduling the background task — a FastAPI background task
@@ -217,7 +211,7 @@ async def retry_parked(
     if not want:
         return SleepTriggerResponse(status="nothing_parked", message="No conversation is parked.", cycle_id=None)
     sleep_parked.unpark(settings.memory_path, want)
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     reserve_cycle(cycle_id, drain=True)
     background_tasks.add_task(run, settings, cycle_id, user_triggered=True, drain=True, only_ids=want)
     return SleepTriggerResponse(status="started", message="Retrying parked conversations", cycle_id=cycle_id)

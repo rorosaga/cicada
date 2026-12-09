@@ -21,7 +21,6 @@ claim a device; the token is the only evidence.
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 import os
 import re
@@ -187,7 +186,9 @@ def _now() -> str:
 
 
 def _hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode("ascii")).hexdigest()
+    from api.services import auth
+
+    return auth.hash_token(secret)
 
 
 def clean_name(raw: str | None) -> str:

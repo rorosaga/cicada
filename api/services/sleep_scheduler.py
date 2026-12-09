@@ -368,7 +368,7 @@ async def _run_after_intake_if_settled(settings, *, registered: ScheduleConfig |
             return
         _paused_upkeep_at[key] = datetime.now()
         logger.info("After-import probe: a paused run waits for the person, upkeep only")
-        cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+        cycle_id = sleep_cycle.new_cycle_id()
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True)
         return
     debt = await sleep_debt.compute(settings.memory_path, settings)
@@ -380,7 +380,7 @@ async def _run_after_intake_if_settled(settings, *, registered: ScheduleConfig |
         return
     if datetime.now() - newest < timedelta(minutes=AFTER_IMPORT_SETTLE_MINUTES):
         return
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     # A scheduled run reads everything waiting too (owner, 2026-09-30; TODO ruling 16 amends
     # ruling 13). Ruling 4 is untouched: `user_triggered=False` keeps every plan engine out, so
     # it reads on the scheduled engine — on an API key that spends without a ceiling, which the
@@ -410,7 +410,7 @@ async def _run_if_idle(settings: Settings, *, registered: ScheduleConfig | None 
     if state.status == "running":
         logger.info("Skipping scheduled sleep cycle: another cycle is running")
         return
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     if _paused_for_the_person(settings.memory_path):
         # The paused run is the person's to continue or end, so nothing is read — but the
         # engine-free upkeep (claim expiry, follow-ups, the state refresh, the polls, the link
