@@ -125,6 +125,15 @@ EPISODE_TOOLS = frozenset({"cicada_save_episode", "cicada_save_url", "cicada_cap
 #: Mutating tools whose effect is a lease or a job on THIS computer's own stores outside every bank (the video and
 #: exploring queues): never a change to the memory, so never offered to another home.
 NOT_OFFERED = frozenset({"cicada_video_claim", "cicada_explore_claim", "cicada_explore_start"})
+#: The app's forwarded routes that never change the memory: a saved list's tile pictures (kept outside every bank, in
+#: the home's previews, which a new home rebuilds from its own saves) and the picture search (a read). Their bodies
+#: were most of the journal (G273, lean-storage, 9 Dec: 30 tile posts held 123 MB of base64 pictures in 8 days), and a call
+#: that changes no commit is never offered anyway. Never journaled; ``prune`` drops older lines for them.
+NOT_OFFERED_ROUTES = frozenset({"POST /sources/saved/tiles", "POST /saved/find"})
+
+
+def offered_route(method: str, path: str) -> bool:
+    return f"{(method or '').upper()} {path or ''}" not in NOT_OFFERED_ROUTES
 
 
 def record_tool(memory_path, *, tool: str, arguments: dict, caller: dict | None = None, surface: str = "mcp",
@@ -150,7 +159,7 @@ def record_tool(memory_path, *, tool: str, arguments: dict, caller: dict | None 
 def record_rest(memory_path, *, method: str, path: str, query: str, body: bytes, content_type: str | None,
                 seq_before: int | None, track: Track | None = None, key: str | None = None) -> None:
     """One of the app's writes this home admitted (a ``forward`` route of the table, answered 2xx)."""
-    if not recording(memory_path) or len(body or b"") > MAX_BODY:
+    if not offered_route(method, path) or not recording(memory_path) or len(body or b"") > MAX_BODY:
         return
     try:
         _append(memory_path, {"v": 2, "kind": "rest", "method": method, "path": path, "query": query or "",
@@ -162,7 +171,7 @@ def record_rest(memory_path, *, method: str, path: str, query: str, body: bytes,
 
 
 def entries(memory_path) -> list[dict]:
-    """The journal's calls (8 days at most), oldest first."""
+    """The journal's calls (8 days at most, never a route in ``NOT_OFFERED_ROUTES``), oldest first."""
     path = _path(memory_path, create=False)
     try:
         raw = path.read_bytes()
@@ -175,7 +184,8 @@ def entries(memory_path) -> list[dict]:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict) and float(entry.get("at") or 0) >= cutoff:
+        if (isinstance(entry, dict) and float(entry.get("at") or 0) >= cutoff
+                and (entry.get("kind") != "rest" or offered_route(entry.get("method"), entry.get("path")))):
             out.append(entry)
     return out
 
@@ -208,7 +218,7 @@ def _is_ancestor(memory_path, a: str, b: str) -> bool:
 
 
 def prune(memory_path) -> None:
-    """Drop lines past their 8 days (the next start of a publishing home)."""
+    """Drop lines past their 8 days, and any for a route never offered (the next start of a publishing home)."""
     keep = entries(memory_path)
     path = _path(memory_path, create=False)
     if not path.exists():
