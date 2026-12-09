@@ -386,14 +386,12 @@ def wanted(include, *, remote: bool) -> tuple[str, ...]:
 def for_page(memory_path: Path, entity_id: str, kinds: tuple[str, ...]) -> dict:
     """``build`` for one page outside the card's route: one parse, and the page's git history only when ``history`` is
     asked (it is the one block that runs git). Never raises: an unreadable page is an empty set of blocks."""
-    from api.services import markdown_parser, page_relevance
-    from api.services.claims import parse_claims
+    from api.services import claim_reads, markdown_parser, page_relevance
 
     path = Path(memory_path) / "entities" / f"{entity_id}.md"
     try:
-        # A book's marks are the first claims to spill into a ledger; every other block reads the fence alone.
-        parsed = markdown_parser.parse(path, ledger="marks" in kinds)
-        claims = parse_claims(parsed.body or "")
+        parsed = markdown_parser.parse(path, ledger=False)   # the prose; the claims are the page's whole set
+        claims = claim_reads.page_claims(path) or []
     except Exception:  # noqa: BLE001
         return {"shape": SHAPE, "order": []}
     with bank_index.shared_scans():   # the relevance line's two listings of `entities/` become one

@@ -226,8 +226,9 @@ work, update both.
 - **The filesystem is the single source of truth**: wikilinked markdown with YAML frontmatter, git-versioned; the API
   and Sleep read and write the same files. No changelog in frontmatter — git holds history.
 - **A page's claims are its fence plus, past 64k characters, its ledger** `entities/<id>.claims.jsonl` (owner page,
-  2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; git commits
-  and restores a page with its ledger (`storage.md`).
+  2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
+  read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and
+  restores a page with its ledger (`storage.md`).
 - **Entity types are a closed set of 10**; Stage 1 never produces `deadline` or `media`; a model's word is mapped into the
   set at extraction and again where a page is born (`entity_types`). Status: active → decaying → archived → dropped.
 - **Decay classes (G66):** one resolver; Stage 1 proposes `durable|active|volatile` for a page, **never `evergreen`**,

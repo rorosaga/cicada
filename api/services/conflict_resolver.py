@@ -1627,7 +1627,7 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
     own = entities_dir / f"{entity_id}.md"
     try:
         claims_by_page[entity_id] = (list(own_claims) if own_claims is not None
-                                     else _page_claims(markdown_parser.parse(own).body) if own.exists() else [])
+                                     else _claims_of(own) if own.exists() else [])
     except Exception:  # noqa: BLE001 - an unreadable page labels its links as the edges say
         claims_by_page[entity_id] = []
 
@@ -1661,7 +1661,9 @@ def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, e
 
 
 def _linked_page(filepath: Path, ref: str, with_claims: bool, reads: dict | None) -> tuple[str, str, list | None]:
-    """A linked page's display name, type and (when asked) the claims of its own fence, as on disk now."""
+    """A linked page's display name, type and (when asked) its claims, as on disk now: every claim, its ledger's too
+    (``claim_reads.page_claims``). The fence alone moved with every write that spilled a page's oldest lines into its
+    ledger, so a label changed night to night with no fact changed (#1327's replay, 13 Dec)."""
     key = stamp = None
     if reads is not None:
         try:
@@ -1672,13 +1674,22 @@ def _linked_page(filepath: Path, ref: str, with_claims: bool, reads: dict | None
         hit = reads.get(key) if key is not None else None
         if hit is not None and hit[0] == stamp and (hit[3] is not None or not with_claims):
             return hit[1], hit[2], hit[3]
-    parsed_ref = markdown_parser.parse(filepath, ledger=False)
-    fm = parsed_ref.frontmatter or {}
+    fm = markdown_parser.parse(filepath, ledger=False).frontmatter or {}   # the name and type: the header alone
     name, kind = str(fm.get("name", ref.replace("-", " ").title())), str(fm.get("type") or "")
-    found = _page_claims(parsed_ref.body) if with_claims else None
+    found = _claims_of(filepath) if with_claims else None
     if key is not None:
         reads[key] = (stamp, name, kind, found)
     return name, kind, found
+
+
+def _claims_of(filepath: Path) -> list:
+    """Every claim of the page at ``filepath``, its ledger's included; ``[]`` for a page that cannot be read."""
+    from api.services import claim_reads
+
+    try:
+        return claim_reads.page_claims(filepath) or []
+    except Exception:  # noqa: BLE001 - a page that cannot be read says nothing about a link
+        return []
 
 
 def _page_claims(body: str) -> list:

@@ -178,7 +178,7 @@ def _page_file(memory_path: Path, entity_path: Path) -> tuple[markdown_parser.Pa
 def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_match: str | None) -> dict:
     """Everything the card reads but its history, in one worker thread under one shared directory scan (the ETag's
     fingerprints and the relevance line's name index list ``entities/`` and ``episodes/`` once between them)."""
-    from api.services.claims import parse_claims
+    from api.services import claim_reads
 
     memory_path = settings.memory_path
     alpha, floor = decay_policy.spacing_params(settings)
@@ -192,8 +192,7 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
                                      if saved_posts.HIDE_POSTS else f"{alpha}|{floor}|{same_name.SHAPE}")
         if if_none_match == etag:
             return {"etag": etag, "not_modified": True}
-        # The page file alone: the card shows prose and reads claims from `/claims`, so an owner-sized page's ledger
-        # (`claims_ledger`) is never opened here.
+        # The page file alone for the prose and Source; the claims below are the page's whole set (`claim_reads`).
         parsed, raw = _page_file(memory_path, entity_path)
         fm = parsed.frontmatter
         decay_class, decay_rate = decay_policy.resolve(fm)
@@ -222,8 +221,8 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             # Review r1 #4: withhold only the fence. The frontmatter and prose stay verbatim, so every frontmatter
             # reader (a location's declared lat/lon, a media block) keeps its input; Source and Copy read `/raw`.
             raw, raw_omitted = raw[:fence], True
-        try:
-            claims = parse_claims(parsed.body or "")
+        try:   # every claim, its ledger's too, parsed once per version (the fence alone was 38 of 6,000 on a hub)
+            claims = claim_reads.page_claims(entity_path) or []
         except Exception:  # noqa: BLE001 — an unreadable fence reads as a page with no claims
             claims = []
         relevance = page_relevance.for_page(memory_path, entity_id, fm=fm, body=parsed.body, claims=claims).to_dict()
@@ -712,17 +711,16 @@ async def get_entity_citation(entity_id: str, n: int, at: int | None = None, cla
     open: reference ``n`` as cited by the article line ending at ``at`` (or by belief ``claim``), with who, when and the
     located words. The numbering is the card's own (``page_citations``, cached per page), so a marker and its popover
     can never disagree."""
-    from api.services import page_citations
-    from api.services.claims import parse_claims
+    from api.services import claim_reads, page_citations
 
     entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
     if not entity_path.is_file():
         raise HTTPException(404, f"Entity {entity_id} not found")
 
     def read() -> dict | None:
-        parsed = markdown_parser.parse(entity_path, ledger=False)
-        try:
-            claims = parse_claims(parsed.body or "")
+        parsed = markdown_parser.parse(entity_path, ledger=False)   # the prose its markers are in
+        try:   # every claim, its ledger's too: the card numbers its sources from the same set
+            claims = claim_reads.page_claims(entity_path) or []
         except Exception:  # noqa: BLE001
             claims = []
         return page_citations.detail(settings.memory_path, entity_id, n, at=at, claim_id=claim,
