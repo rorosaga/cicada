@@ -197,25 +197,26 @@ any provider LiteLLM supports. A local model runs only if you choose one. Schedu
 
 ## Measured
 
-Cicada's retrieval is measured on two public benchmarks with the harness in [`benchmarks/public`](benchmarks/public).
-All figures below use one small model for both answers and grading, one run each, so a gap of a few questions is
-noise (163 against 156 before the latest change is 12 gained, 5 lost, p = .14). Full tables, methods and the failures: [`docs/research/2026-11-09-why-full-context-wins-on-locomo.md`](docs/research/2026-11-09-why-full-context-wins-on-locomo.md), [`2026-11-06-memory-before-sleep.md`](docs/research/2026-11-06-memory-before-sleep.md).
+Early results from our own runs of two public benchmarks, set against other memory systems. Every memory sat behind the
+same agent loop, with the same models and the same judge, on the same day (9 December 2026); only the memory differed.
+The harness is in [`benchmarks/public`](benchmarks/public), and the home page of the site draws the same numbers.
 
-**LoCoMo**, 5 long conversations, 200 questions. Answered by `cicada_ask`.
+| | Cicada (`cicada_ask`, as shipped) | Other memory systems |
+|---|---|---|
+| **LoCoMo**: 200 questions about 5 long conversations, banks slept | 188 right | 177, 171 and 169 |
+| **LongMemEval_S**: 100 questions, nothing slept | 87 right | 86 and 83 |
 
-| | Right |
-|---|---|
-| Nothing read by Sleep yet | 138 of 200 |
-| After Sleep | 163 of 200 |
-| Whole conversation in the prompt (control) | 168 of 200, at three times the tokens |
-| No memory | 7 of 200 |
+LoCoMo is a lead of 11 questions. LongMemEval_S is a tie: one question apart is noise. Inside the shared wrapper Cicada
+scores 189 and 86. One run each, so a gap of a few questions is noise.
 
-**LongMemEval_S**, 100 questions across every category, nothing slept: 79 right. With no memory 16 were right, and
-15 with another person's memory, almost all of them questions where the right answer is "I don't know".
+Older runs of the same benchmarks, which README versions before this one quoted (163 of 200 and 79 of 100), used a
+smaller model to answer and a different, earlier harness. They are not comparable with the table. Their notes:
+[`2026-11-09-why-full-context-wins-on-locomo.md`](docs/research/2026-11-09-why-full-context-wins-on-locomo.md),
+[`2026-11-06-memory-before-sleep.md`](docs/research/2026-11-06-memory-before-sleep.md).
 
 What this does not cover. LoCoMo banks hold 3 to 11 pages. The one larger test, 3,128 conversations, had only 33 pages.
-These are retrieval benchmarks, not a test of a real bank at its full size, and no figure compares Cicada with another
-product. The tool list's token cost, the languages tried (German, Arabic, Japanese, Chinese) and what was dropped are in the note.
+These are retrieval benchmarks, not a test of a real bank at its full size. The tool list's token cost, the languages
+tried (German, Arabic, Japanese, Chinese) and what was dropped are in the notes above.
 
 ## Privacy and where your data lives
 
