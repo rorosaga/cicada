@@ -899,7 +899,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
     untimed_ids: frozenset[str] | None = None   # the bank's memory-export ids, read on the first settle
     linkedin = None   # the kept LinkedIn connections, read on the first person born (`linkedin_people.Attacher`)
     follows = None    # the kept followed accounts, read on the first page of a type they attach to (`follows_people.Attacher`)
-    held = None       # the decay state held off pages this call leaves unwritten (`decay_held`), on the first decay change
+    decay_hold = None  # the decay state held off pages left unwritten (`decay_held`), on the first decay change
     for change in changes:
         write_progress.update(1)
         entity_id = change["id"]
@@ -1291,19 +1291,19 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 parsed.frontmatter[decay_policy.FADED_BY_AGE_KEY] = change[decay_policy.FADED_BY_AGE_KEY]
             for key in change.get("clear") or ():
                 parsed.frontmatter.pop(key, None)
-            if held is None:
-                held = decay_held.Pending(memory_path)
+            if decay_hold is None:
+                decay_hold = decay_held.Pending(memory_path)
             if action == "decay" and _only_held(on_page, parsed.frontmatter):
                 # Nothing a reader is shown moved (G171, 2026-12-08): the page is not written; its exact state is held
                 # in `decay_held`, which every parse folds back in.
-                held.held(entity_id, on_page, parsed.frontmatter)
+                decay_hold.held(entity_id, on_page, parsed.frontmatter)
                 change["held"] = True
                 continue
             markdown_parser.write(filepath, parsed.frontmatter, parsed.body)
-            held.written(entity_id)
+            decay_hold.written(entity_id)
 
-    if held is not None:
-        held.save()
+    if decay_hold is not None:
+        decay_hold.save()
     write_progress.close()
 
 
