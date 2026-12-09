@@ -337,7 +337,8 @@ class CicadaMemory:
                              ensure_ascii=False, indent=1)
         handle, temp = tempfile.mkstemp(dir=self._state_path.parent, prefix=".cicada-memory-")
         try:
-            os.fchmod(handle, 0o600)
+            if hasattr(os, "fchmod"):   # mkstemp makes it 0600 already; Windows has no fchmod and no mode bits
+                os.fchmod(handle, 0o600)
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(payload)
             os.replace(temp, self._state_path)

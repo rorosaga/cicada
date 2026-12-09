@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import stat
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -13,6 +12,7 @@ from fastapi.testclient import TestClient
 from api import config, main
 from api.services import auth
 from api.services.connections import openrouter, registry as reg_mod, secrets
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +57,7 @@ def test_complete_exchanges_once_and_keeps_the_key_only_in_secrets(tmp_path):
     assert calls == [(openrouter.KEYS_URL, {"code": "code-1", "code_verifier": verifier,
                                             "code_challenge_method": "S256"})]
     assert secrets._read()["OPENROUTER_API_KEY"] == "sk-or-v1-EXAMPLE"
-    assert stat.S_IMODE(secrets.secrets_path().stat().st_mode) == 0o600
+    assert has_mode(secrets.secrets_path(), 0o600)
     with pytest.raises(openrouter.InvalidState):
         asyncio.run(openrouter.complete(nonce, "code-1", post=fake_post))   # single use
     assert len(calls) == 1

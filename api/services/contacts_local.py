@@ -448,7 +448,10 @@ def forgotten_since(read_at) -> bool:
     if read_at is None:
         return False
     try:
-        return forgotten_at() > int(read_at)
+        # A tie is a forget: Windows' clock moves in steps of up to ~15 ms, so a read and the forget after it can
+        # carry one time there, and the forget must still win (G187). A nanosecond clock never ties.
+        at = forgotten_at()
+        return at > 0 and at >= int(read_at)
     except (TypeError, ValueError):
         return True
 

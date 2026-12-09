@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 
 from loguru import logger
 
 from api.services import codex_app_server
 from api.services.connections import base
+from api.tests import _stubs
 
 ROSTER = {"id": 4, "result": {"data": [
     {"id": "gpt-6-astra", "model": "gpt-6-astra", "hidden": False, "isDefault": True},
@@ -106,9 +106,7 @@ for line in sys.stdin:
 
 
 def test_the_stdio_transport_speaks_the_verified_protocol(tmp_path, monkeypatch, real_app_server_transport):
-    script = tmp_path / "codex"
-    script.write_text(_FAKE_APP_SERVER.replace("@PYTHON@", sys.executable), encoding="utf-8")
-    script.chmod(0o755)
+    script = _stubs.program(tmp_path / "codex", _FAKE_APP_SERVER.removeprefix("#!@PYTHON@\n"))   # an .exe on Windows
     replies = tmp_path / "replies.json"
     replies.write_text(json.dumps(SIGNED_IN), encoding="utf-8")
     seen = tmp_path / "seen.jsonl"

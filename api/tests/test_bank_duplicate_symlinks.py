@@ -30,7 +30,7 @@ def _copy(root: Path) -> Path:
 
 
 def _all_names(path: Path) -> set[str]:
-    return {str(p.relative_to(path)) for p in path.rglob("*") if ".git" not in p.relative_to(path).parts}
+    return {p.relative_to(path).as_posix() for p in path.rglob("*") if ".git" not in p.relative_to(path).parts}
 
 
 def test_a_top_level_directory_link_outside_the_bank_is_not_copied(tmp_path):

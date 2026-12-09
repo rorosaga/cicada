@@ -13,16 +13,17 @@ from __future__ import annotations
 
 import base64
 import json
-import socket
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from api.tests import _net
+
 from _explore_fixtures import DARK, LIGHT, add_site, bank_with_sites, enable_reading
 from api.services import (claims, demo_guard, demo_pictures, design_refs, explore_candidates, explore_plan,
-                          explore_queue, image_decode, markdown_parser, mcp_tools, media_ingestor, site_captures,
+                          explore_queue, image_decode, markdown_parser, mcp_tools, site_captures,
                           site_map)
 
 needs_sips = pytest.mark.skipif(not image_decode.available(), reason="macOS's sips decodes images here")
@@ -34,12 +35,7 @@ ROBOTS = {"status": 200, "text": "User-agent: *\nDisallow: /docs\n"}
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    def refuse(self, address):
-        if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
-            raise AssertionError(f"exploring opened a network connection to {address!r}")
-        raise OSError("no network in this test")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    _net.refuse_connect(monkeypatch, "exploring")
 
 
 def _kinds(plan: dict) -> list[str]:

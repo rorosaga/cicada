@@ -22,6 +22,7 @@ from _synthetic_bank import _bank
 from api import config
 from api.services import (bank_registry, device_key, device_tokens, home_move, home_record, markdown_parser,
                           replica_guard, sync_publish)
+from api.tests._modes import has_mode
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -64,7 +65,7 @@ def test_a_record_holds_only_under_the_key_the_registry_knows_for_its_signer(hom
     assert home_record.verify(home_record.Record({k: v for k, v in rec.data.items() if k != "sig"}), mine) \
         == "unsigned"
     # The key file is 0600 and never in a bank; the record carries only the public half.
-    assert oct((Path(home_move._sync_root()) / device_key.FILE).stat().st_mode)[-3:] == "600"   # noqa: SLF001
+    assert has_mode((Path(home_move._sync_root()) / device_key.FILE), 0o600)   # noqa: SLF001
     assert set(rec.data["key"]) == {"kty", "crv", "x", "y"}
 
 

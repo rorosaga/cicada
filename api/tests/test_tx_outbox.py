@@ -4,11 +4,11 @@ before the home's 8-day key does. Synthetic only."""
 from __future__ import annotations
 
 import os
-import stat
 
 import pytest
 
 from api.services import idempotency, tx_outbox
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -29,8 +29,8 @@ def test_order_holds_and_entries_survive_a_restart(home):
         verdict, _s, _b = tx_outbox.submit(_tool(key=f"k{i}"), away, home=home)
         assert verdict in ("queued", "wait")
     folder = tx_outbox.folder(home)
-    assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
-    assert all(stat.S_IMODE(os.stat(p).st_mode) == 0o600 for p in tx_outbox.entries(home))
+    assert has_mode(folder, 0o700)
+    assert all(has_mode(p, 0o600) for p in tx_outbox.entries(home))
     # "A restart": nothing in memory, only the folder; the home is back.
     decided = tx_outbox.flush(lambda e: (sent.append(e["id"]) or 200, {"text": "ok"}), home=home)
     assert sent == ["k0", "k1", "k2"] and all(v[0] == "landed" for v in decided.values())

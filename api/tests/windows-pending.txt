@@ -6,9 +6,6 @@
 #
 # Each line says why, and the slice that clears it.
 
-# W2, files: a declared folder's path compared across path styles (W6)
-test_backend_never_reads_folders.py            # a declared folder's path compared across path styles
-
 # Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet (W6)
 ~test_engine_parity.py
 ~test_question_steps_under_limit.py

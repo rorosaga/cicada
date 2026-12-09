@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from api.services import agent_harness, skill_catalog, skill_folders, skill_store
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -50,7 +51,7 @@ def test_the_click_is_recorded_and_wins_over_what_is_placed(home, monkeypatch):
     assert removed == ["browser-harness"]
     assert json.loads((home / agent_harness.FILE_NAME).read_text()) == {"browser": False}
     assert agent_harness.is_on("browser") is False and agent_harness.browser_allowed() is False
-    assert oct((home / agent_harness.FILE_NAME).stat().st_mode & 0o777) == "0o600"
+    assert has_mode((home / agent_harness.FILE_NAME), 0o600)
 
 
 def test_turning_on_a_harness_already_placed_starts_no_install(home):

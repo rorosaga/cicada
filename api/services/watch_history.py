@@ -398,7 +398,8 @@ def rows_signature(memory_path: Path) -> tuple:
                 for e in it:
                     if e.name.endswith(".json"):
                         st = e.stat()
-                        out.append((platform, e.name, st.st_ino, st.st_mtime_ns, st.st_size))
+                        # inode(), not st_ino: a DirEntry's stat on Windows leaves st_ino 0 (G187)
+                        out.append((platform, e.name, e.inode(), st.st_mtime_ns, st.st_size))
         except OSError:
             continue
     out.sort()

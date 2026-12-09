@@ -5,14 +5,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from api.remote import reach
+from api.tests import _stubs
 
 
 def _tool(folder, name, *, executable=True):
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / name
-    path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     if executable:
-        path.chmod(0o755)
+        return _stubs.program(folder / name, "")   # on Windows `<name>.exe`, the file it runs
+    path = folder / name                          # no x bit here; on Windows no runnable ending
+    path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     return path
 
 
@@ -57,6 +58,7 @@ def test_a_home_bin_is_searched_with_the_tilde_expanded(tmp_path, monkeypatch):
     _tool(tmp_path / "bin", "ngrok")
     _bare(monkeypatch, tmp_path, ["~/bin"])
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))   # where `~` is on Windows (G187)
     assert reach.detect(8765, run=_stopped).ngrok is True
 
 

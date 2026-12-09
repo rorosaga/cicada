@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -190,7 +191,11 @@ def test_two_spellings_of_one_connection_in_one_batch_are_one_page(stage2):
 
 
 def test_the_link_is_only_proposed_and_no_photo_or_other_service_request_follows(stage2, monkeypatch):
-    def refuse(*_a, **_k):
+    connect = socket.socket.connect
+
+    def refuse(*a, **_k):
+        if sys._getframe(1).f_code.co_name == "_fallback_socketpair":   # noqa: SLF001
+            return connect(*a)   # Windows' event loop wakes itself through a loopback pair (G187)
         raise AssertionError("a service request left the Mac")
 
     monkeypatch.setattr(socket.socket, "connect", refuse)

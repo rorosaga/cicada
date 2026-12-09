@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import subprocess
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 
 from api.scripts import lazy_articles_readout
 from api.services import bank_registry, lazy_articles, markdown_parser, page_reads
+from api.tests._modes import has_mode
 
 NIGHT = date(2026, 12, 1)
 
@@ -48,7 +50,7 @@ def rows(bank, table: str) -> list[tuple]:
     path = lazy_articles.path_for(page_reads.bank_key(bank))
     if not path.is_file():
         return []
-    with sqlite3.connect(str(path)) as conn:
+    with closing(sqlite3.connect(str(path))) as conn:   # closed, not only committed: Windows cannot delete an open file
         return conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2, 3").fetchall()
 
 
@@ -139,7 +141,7 @@ def test_store_is_outside_the_bank_and_holds_no_words(bank):
     lazy_articles.log_night(bank, [job("alpha")], night=NIGHT, run_id="r")
     path = lazy_articles.path_for(page_reads.bank_key(bank))
     assert Path(bank) not in path.parents
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(path, 0o600)
 
 
 def test_the_writer_stage_logs_its_calls_and_writes_the_same(tmp_path, monkeypatch):

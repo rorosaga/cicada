@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -925,9 +926,11 @@ async def delete_entity_coordinates(entity_id: str, settings: Settings = Depends
 
 # Detect an absolute filesystem path inside a location entity's body when no
 # ``path:`` frontmatter key is present (TODO: Sleep should extract this into
-# frontmatter — see ``get_entity_location``). POSIX-only, anchored at a slash
-# or ``~/``; intentionally conservative.
+# frontmatter — see ``get_entity_location``). Anchored at a slash or ``~/``;
+# intentionally conservative. On Windows (G187) a drive path (``C:\x`` or
+# ``C:/x``) is one too.
 _BODY_PATH_RE = re.compile(r"(?<!\S)(~?/[^\s`'\"()]+)")
+_BODY_PATH_WINDOWS_RE = re.compile(r"(?<!\S)(~?/[^\s`'\"()]+|[A-Za-z]:[\\/][^\s`'\"()]*)")
 
 
 def _detect_location_path(frontmatter: dict, body: str) -> str | None:
@@ -942,7 +945,7 @@ def _detect_location_path(frontmatter: dict, body: str) -> str | None:
         text = str(declared).strip()
         if text:
             return text
-    match = _BODY_PATH_RE.search(body or "")
+    match = (_BODY_PATH_WINDOWS_RE if os.name == "nt" else _BODY_PATH_RE).search(body or "")
     return match.group(1) if match else None
 
 

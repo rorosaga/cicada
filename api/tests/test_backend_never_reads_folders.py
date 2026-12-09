@@ -77,6 +77,7 @@ def rigged(tmp_path, monkeypatch):
     _checkout(fake_home / "src" / "alpha-project")
     _checkout(declared_abs)
     monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))   # where `~` is on Windows (G187)
 
     memory = tmp_path / "memory"
     for sub in ("entities", "episodes", "inbox"):

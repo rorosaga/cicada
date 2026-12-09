@@ -133,7 +133,8 @@ def test_ids_count_up_on_one_day_and_newest_lists_first(bank):
 @pytest.mark.parametrize("image, words", [
     (b"", "empty"), (b"GIF89a" + b"\0" * 40, "PNG or JPEG"), (b"\x89PNG\r\n\x1a\n" + b"\0" * 8, "size"),
     (demo_pictures.mark((0, 0, 0), (9, 9, 9), (50, 50, 50), size=16), "too small"),
-    (b"\x89PNG\r\n\x1a\n" + b"\0" * (design_refs.MAX_IMAGE_BYTES), "4 MB")])
+    (b"\x89PNG\r\n\x1a\n" + b"\0" * (design_refs.MAX_IMAGE_BYTES), "4 MB")],
+    ids=["empty", "gif", "png-no-size", "too-small", "over-4-mb"])   # pytest's env var for the id: 32,767 chars on Windows
 def test_what_is_not_a_screenshot_is_refused_and_writes_nothing(bank, image, words):
     result = _add(bank, image=image)
     assert result["action"] == "error" and words in result["error"]

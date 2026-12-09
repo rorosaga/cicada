@@ -23,6 +23,7 @@ from api.routers import connectors as connectors_router
 from api.services import sync_service
 from api.services.connections import secrets
 from api.services.connectors import pinterest, reddit, x
+from api.tests._modes import has_mode
 
 _ALL_CONNECTOR_ENVS = (
     pinterest.APP_ID_ENV, pinterest.APP_SECRET_ENV, pinterest.TOKEN_ENV,
@@ -120,9 +121,9 @@ def test_credentials_land_in_secrets_env_with_0600(client):
     c, _ = client
     c.put("/sources/connectors/pinterest/credentials",
           json={"fields": {pinterest.APP_ID_ENV: "client-id-placeholder"}})
-    path = secrets.secrets_path()
-    assert path.exists()
-    assert oct(path.stat().st_mode)[-3:] == "600"
+    assert secrets.stored()[pinterest.APP_ID_ENV] == "client-id-placeholder"
+    if os.name != "nt":   # Windows keeps the keys in Credential Manager, never a file (G187)
+        assert has_mode(secrets.secrets_path(), 0o600)
 
 
 @pytest.mark.parametrize("connector, field", [

@@ -17,7 +17,6 @@ issued). Shown, synthetic data and placeholder names only, nothing leaves loopba
 from __future__ import annotations
 
 import json
-import signal
 import subprocess
 import time
 from pathlib import Path
@@ -138,7 +137,7 @@ def trio(tmp_path):
 
 def _kill(m: Machine) -> None:
     if m.proc is not None:
-        m.proc.send_signal(signal.SIGKILL)
+        m.proc.kill()   # SIGKILL on POSIX, TerminateProcess on Windows
         m.proc.wait(timeout=10)
         m.proc = None
 

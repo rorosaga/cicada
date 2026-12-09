@@ -92,6 +92,7 @@ def test_a_symlink_into_a_refused_folder_is_refused(ctx, tmp_path):
     assert mcp_tools._design_image(c, bank, str(link), None).startswith("Not saved: Cicada doesn't read")
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no named pipe in the file system")
 def test_a_fifo_is_refused_without_blocking(ctx, tmp_path):
     c, bank = ctx
     fifo = tmp_path / "pipe.png"

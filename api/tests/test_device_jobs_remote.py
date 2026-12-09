@@ -19,6 +19,7 @@ from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import device_jobs, github_access
 from api.services.device_jobs import remote, sandbox
+from api.tests._modes import has_mode
 
 #: A real run needs this computer's own sandbox: sandbox-exec on a Mac, bwrap on Linux (skipped where there is none).
 REAL_SANDBOX = sandbox.system() in ("Darwin", "Linux") and sandbox.available()[0]
@@ -105,7 +106,7 @@ def test_the_home_keeps_the_job_and_the_computer_takes_it_once(server):
     assert client.get(f"/sync/devices/me/jobs/{req.id}/archive", headers=_auth(other_token)).status_code == 404
     assert client.get(f"/sync/devices/me/jobs/{req.id}/archive", headers=_auth(master)).status_code in (400, 403)
     assert client.get(f"/sync/devices/me/jobs/{req.id}/archive", headers=_auth(token)).status_code == 200
-    assert oct(req.archive.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(req.archive, 0o600)
 
 
 def test_the_computers_own_switch_decides(server):

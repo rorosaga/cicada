@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from api import config, main
 from api.services.connections import base, registry as reg_mod
 from api.services.connections.base import CliResult
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -176,7 +177,7 @@ def test_prefs_file_is_0600(client, tmp_path):
     resp = client.put("/sleep/engine", json={"mode": "local", "model": "llama3.1"})
     assert resp.status_code == 200, resp.text
     path = tmp_path / "home" / "connections.json"
-    assert oct(path.stat().st_mode)[-3:] == "600"
+    assert has_mode(path, 0o600)
 
 
 def test_get_carries_prices_only_in_usage_fields_and_never_a_token_count(client):

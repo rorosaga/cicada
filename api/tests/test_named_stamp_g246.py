@@ -291,7 +291,7 @@ def test_nothing_but_the_mention_reader_ever_writes_the_mark():
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             if re.search(r"\bmark_named\(", text):
-                callers.add(str(path.relative_to(root)))
+                callers.add(path.relative_to(root).as_posix())
     assert callers == {"api/services/saved_mentions.py"}
     sleep = Path(saved_mentions.__file__).resolve().parent / "sleep_cycle.py"
     assert "saved_mentions.wake_mentioned" in sleep.read_text(encoding="utf-8")

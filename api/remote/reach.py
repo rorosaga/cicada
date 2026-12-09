@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from urllib.parse import parse_qs, urlparse
 
 from api.remote import catalog
+from api.services import osproc
 
 TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -91,7 +92,8 @@ TUNNEL_BIN_DIRS: tuple[str, ...] = ("/opt/homebrew/bin", "/usr/local/bin", "~/bi
 
 
 def _is_executable(path: str) -> bool:
-    return os.path.isfile(path) and os.access(path, os.X_OK)
+    """A file this account may run; on Windows also ``path`` plus a ``PATHEXT`` ending (``ngrok.exe``)."""
+    return osproc.program(path) is not None
 
 
 def find_tool(name: str, *, which=shutil.which, exists=_is_executable) -> str | None:
@@ -102,7 +104,7 @@ def find_tool(name: str, *, which=shutil.which, exists=_is_executable) -> str | 
     for folder in TUNNEL_BIN_DIRS:
         candidate = os.path.join(os.path.expanduser(folder), name)
         if exists(candidate):
-            return candidate
+            return osproc.program(candidate) or candidate   # the file Windows runs: `ngrok.exe` for `ngrok` (G187)
     return None
 
 

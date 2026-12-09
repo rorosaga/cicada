@@ -18,6 +18,7 @@ from nacl.signing import SigningKey
 from _relay import Config, Relay
 from cicada_relay import passthrough, sni
 from api.remote import relay_tunnel
+from api.tests._modes import has_mode
 
 DOMAIN = "relay.test"
 SECRET = b"the-memory-says-lanterns"
@@ -248,7 +249,7 @@ def test_without_a_domain_the_relay_serves_no_tunnel(tmp_path):
 def test_the_tunnel_key_is_the_devices_own_and_private(tmp_path):
     path = tmp_path / "remote" / "tunnel.key"
     first = relay_tunnel.load_key(path)
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(path, 0o600)
     assert bytes(relay_tunnel.load_key(path)) == bytes(first)
 
 

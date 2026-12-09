@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import stat
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +14,7 @@ from fastapi.testclient import TestClient
 from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import auth, capture_files, demo_guard, markdown_parser, request_limits, video_queue
+from api.tests._modes import has_mode
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01" + bytes(range(256)) * 8
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 600
@@ -85,7 +85,7 @@ def test_a_photo_lands_outside_the_bank_and_the_bank_holds_only_its_episode(serv
     # The bytes: outside every bank, content-addressed, kept exactly as sent, 0600 in a 0700 folder.
     kept = home / "files" / video_queue.bank_slug(memory) / f"{sha}.jpg"
     assert kept.read_bytes() == JPEG
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o600 and stat.S_IMODE(kept.parent.stat().st_mode) == 0o700
+    assert has_mode(kept, 0o600) and has_mode(kept.parent, 0o700)
     # The bank: one new episode, and not a byte of the photo (no thumbnail either).
     added = _bank_files(memory) - before
     assert added == {f"episodes/{answer['episodeId']}.md"}

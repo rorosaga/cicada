@@ -6,7 +6,6 @@ are serialized, and a holder that dies leaves the bank writable."""
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import textwrap
@@ -89,7 +88,7 @@ def test_a_holder_killed_mid_commit_leaves_the_bank_writable(bank, tmp_path):
     child = _child(_HOLD, str(bank), str(ready), "600")
     _wait_for(ready, child)
     assert git_service.write_lock(bank).acquire(timeout=0.2) is False
-    os.kill(child.pid, signal.SIGKILL)
+    child.kill()   # SIGKILL on POSIX, TerminateProcess on Windows
     child.wait()
     (bank / "entities" / "after.md").write_text("after\n", encoding="utf-8")
     began = time.monotonic()

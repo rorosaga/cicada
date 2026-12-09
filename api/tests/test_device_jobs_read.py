@@ -21,6 +21,11 @@ from api.services import harness_agent as ha
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import read_kind, remote, sandbox
 
+# A device job runs only inside the Mac's or Linux's own sandbox (`sandbox.available` says no on Windows), so its read
+# rules and the Mac profile are spelled for those systems alone (G187).
+posix_sandbox = pytest.mark.skipif(os.name == "nt", reason="device jobs run in the Mac or Linux sandbox; Windows has none")
+
+
 #: The real sandbox: sandbox-exec on a Mac, bubblewrap on Linux (saga-01, CI). The read sandbox masks /tmp, so on Linux
 #: these tests keep their files under the home (:func:`_root`), never pytest's temp folder.
 REAL_SANDBOX = sandbox.available()[0]
@@ -135,6 +140,7 @@ def test_on_a_paired_computer_read_is_on_by_default_and_its_person_turns_it_off_
     assert device_jobs.allowed("read") is True
 
 
+@posix_sandbox
 def test_the_session_holds_read_tools_only_and_the_never_list_is_refused(home):
     settings = ha.settings_for(read_kind.policy())["permissions"]
     assert settings["allow"] == ["Read(//**)"]
@@ -156,6 +162,7 @@ def test_a_finding_under_the_never_list_never_leaves(home, path, refused):
     assert read_kind.never(path.format(person=sandbox.person_home())) is refused
 
 
+@posix_sandbox
 def test_the_mac_read_profile_has_no_local_ip_rule_and_denies_the_never_list_after_every_allow(home):
     layout = sandbox.Layout.make(device_jobs.jobs_root() / "j1", device_jobs.jobs_root() / "j1" / "cache")
     profile = sandbox.mac_read_profile(layout, denied_ports=(8000,))

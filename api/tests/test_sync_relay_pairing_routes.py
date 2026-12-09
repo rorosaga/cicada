@@ -17,6 +17,7 @@ import pytest
 from _synthetic_bank import _entity
 from test_replica_two_machines import Machine, _git, _wait
 from test_sync_relay_three_machines import RelayThread
+from api.tests._modes import has_mode
 
 
 def _publish(m: Machine) -> None:
@@ -81,7 +82,7 @@ def test_a_computer_scans_the_qr_and_keeps_a_copy_over_the_relay(two):
         [n for n in kept if not (new.cicada_home / n).exists()]
     assert (new.cicada_home / "replica_of").read_text().strip() == "https://home.relay.invalid"
     for name in kept:
-        assert (new.cicada_home / name).stat().st_mode & 0o777 == 0o600, name
+        assert has_mode((new.cicada_home / name), 0o600), name
 
     def copied():
         try:

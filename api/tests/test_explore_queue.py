@@ -9,6 +9,7 @@ import pytest
 
 from api.services import explore_queue as eq
 from api.services import media_ingestor
+from api.tests._modes import has_mode
 
 T0 = datetime(2026, 10, 14, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -45,7 +46,7 @@ def test_start_stores_keys_only_and_stamps_who_started(bank):
     assert batch["total"] == 4 and batch["queued"] == 4 and batch["startedBy"]["kind"] == "agent"
     raw = eq.path_for(bank).read_text()
     assert "example.com/" not in raw and "pricing" not in raw, "no URL is ever stored in the queue"
-    assert eq.path_for(bank).stat().st_mode & 0o777 == 0o600
+    assert has_mode(eq.path_for(bank), 0o600)
     view = eq.batch_view(eq.view(bank, T0), T0)
     assert view["startedBy"] == {"kind": "agent", "harness": "claude-code", "session": "s1"}
     assert not (bank / "explore_queue").exists(), "the queue lives outside the bank"

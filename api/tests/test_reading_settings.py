@@ -4,12 +4,12 @@ permissions that start empty and are granted only for a site Cicada's reader cou
 from __future__ import annotations
 
 import json
-import stat
 from datetime import date
 
 import pytest
 
 from api.services import reading_settings
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +43,7 @@ def test_the_acknowledgement_can_ride_the_same_call_and_is_dated():
     assert snap["agentEnabled"] is True and snap["ackedAt"] == "2026-09-29" and snap["ackCurrent"] is True
     data = json.loads(reading_settings.path().read_text())
     assert data["agent_ack"] == {"date": "2026-09-29", "v": reading_settings.ACK_VERSION}
-    assert stat.S_IMODE(reading_settings.path().stat().st_mode) == 0o600
+    assert has_mode(reading_settings.path(), 0o600)
 
 
 def test_a_new_wording_asks_again(monkeypatch):

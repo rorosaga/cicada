@@ -272,5 +272,5 @@ def test_main_dry_run_examples_capped_at_five(tmp_path, capsys):
 
     out = capsys.readouterr().out
     # 8 entities + 8 episodes = 16 candidates, but only 5 examples are printed.
-    example_lines = [line for line in out.splitlines() if line.strip().startswith("/")]
+    example_lines = [line for line in out.splitlines() if line.strip().startswith(str(memory))]   # absolute paths
     assert len(example_lines) == 5

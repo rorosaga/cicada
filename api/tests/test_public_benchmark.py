@@ -11,6 +11,11 @@ from benchmarks.public import datasets, judges, report
 from benchmarks.public.run import RUN_MARKER, unit_env
 from benchmarks.system.runner import REPO
 
+# A unit runs the public benchmark end to end: its bank comes from the system benchmark's workload, which measures
+# itself with `resource`, and its tool doors are unix sockets. Neither exists on Windows; the benchmark runs on the Mac
+# and Linux. Its pieces (datasets, judges, the report, the child's environment) are tested on Windows too (G187).
+posix_benchmark = pytest.mark.skipif(sys.platform == "win32", reason="the benchmark's unit needs `resource` and unix sockets")
+
 
 def _locomo_sample(sample_id="conv-x"):
     """A LoCoMo-shaped conversation in the deterministic engine's grammar (placeholder names)."""
@@ -143,6 +148,7 @@ def test_report_scores_paths_and_categories_apart(tmp_path):
     assert s["calls_total"] == 1 and "J 50.0%" in report.render(s)
 
 
+@posix_benchmark
 def test_offline_unit_runs_intake_sleep_ask_and_judge(tmp_path):
     """The whole harness, offline: marked bank, production stager, drain, Ask, judge, resume is a no-op."""
     cache = tmp_path / "cache"
@@ -324,6 +330,7 @@ def test_evidence_turns_reach_the_prompt_check(tmp_path):
     assert evidence_shown(lme, lq, "… word word word word word word word word the answer is ten")["evidence_shown"] == 1
 
 
+@posix_benchmark
 def test_offline_unit_without_sleep_indexes_and_answers(tmp_path):
     """--sleep-schedule none: staged and indexed, no Sleep call, Ask answers from the conversations' search leg."""
     cache = tmp_path / "cache"
@@ -347,6 +354,7 @@ def test_offline_unit_without_sleep_indexes_and_answers(tmp_path):
     assert "sleep" not in summary["calls_by_phase"] and summary["paths"]["ask"]["n"] == 2
 
 
+@posix_benchmark
 def test_controls_doors_and_a_reused_prompt_run_offline(tmp_path):
     """The controls answer without Ask, the doors spend no call, and a second run over the same banks re-reads nothing."""
     cache = tmp_path / "cache"

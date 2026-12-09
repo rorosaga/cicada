@@ -16,6 +16,7 @@ Synthetic names and words only.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -295,7 +296,7 @@ def test_the_records_live_outside_the_bank_and_git_and_the_tree_stays_clean(bank
     saved_posts.verdict(bank.root)
     saved_posts.persist_now(bank.root)
     stored = derived_store.path_of(bank.root, "saved_posts")
-    assert stored.is_file() and bank.root not in stored.parents and stored.stat().st_mode & 0o077 == 0
+    assert stored.is_file() and bank.root not in stored.parents and (os.name == "nt" or stored.stat().st_mode & 0o077 == 0)
     assert subprocess.run(["git", "-C", str(bank.root), "status", "--porcelain"], capture_output=True,
                           text=True).stdout.strip() == ""
     document = json.loads(stored.read_text())
@@ -377,8 +378,10 @@ def test_the_stored_file_is_rewritten_only_when_due(bank, on, monkeypatch):
     assert writes == ["saved_posts", "saved_posts"]   # a larger change is stored at once
 
 
-def test_a_store_that_cannot_be_written_is_no_error(bank, monkeypatch):
-    monkeypatch.setenv("CICADA_HOME", "/dev/null/never")       # nothing can be created there
+def test_a_store_that_cannot_be_written_is_no_error(bank, monkeypatch, tmp_path):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    monkeypatch.setenv("CICADA_HOME", str(blocker / "never"))   # nothing can be created under a file, on any system
     rich_bank(bank)
     assert digest_signs(bank.root) == oracle(bank.root)
     saved_posts.persist_now(bank.root)

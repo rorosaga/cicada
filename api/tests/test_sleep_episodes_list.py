@@ -7,6 +7,7 @@ the bare call keeps the original shape; every variant carries an ETag over the `
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -116,14 +117,15 @@ def test_a_folder_rename_moves_the_tag(bank):
     path.write_text('{"folders": [{"id": "fold1", "path": "/tmp/one"}]}', encoding="utf-8")
     r = client.get("/sleep/episodes?processed=false")
     row = next(row for row in r.json() if row["id"] == "ep_wait_file")
-    assert row["copyValue"] == "/tmp/one/notes/a.md"
+    assert row["copyValue"] == str(Path("/tmp/one/notes/a.md"))   # in the platform's own spelling
     import os
     path.write_text('{"folders": [{"id": "fold1", "path": "/tmp/two"}]}', encoding="utf-8")
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
     moved = client.get("/sleep/episodes?processed=false", headers={"If-None-Match": r.headers["ETag"]})
     assert moved.status_code == 200
-    assert next(row for row in moved.json() if row["id"] == "ep_wait_file")["copyValue"] == "/tmp/two/notes/a.md"
+    moved_row = next(row for row in moved.json() if row["id"] == "ep_wait_file")
+    assert moved_row["copyValue"] == str(Path("/tmp/two/notes/a.md"))
 
 
 def test_an_episode_deleted_between_the_listing_and_its_body_read_is_skipped(bank, monkeypatch):

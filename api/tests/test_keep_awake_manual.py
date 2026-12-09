@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from api import main
 from api.services import keep_awake, machine_power
 from api.services.machine_power import AC, BATTERY, NOMINAL, Power
+from api.tests._modes import has_mode
 
 needs_caffeinate = pytest.mark.skipif(not keep_awake.available(), reason="needs macOS caffeinate")
 
@@ -48,7 +49,7 @@ def test_the_choice_is_kept_outside_every_bank_and_a_spent_one_reads_as_off(monk
     state = keep_awake.manual_start("4h", screen_on=False)
     assert keep_awake.manual_state() == state and state["screen_on"] is False and state["until"]
     path = keep_awake._manual_path()
-    assert path.exists() and oct(path.stat().st_mode)[-3:] == "600"
+    assert path.exists() and has_mode(path, 0o600)
     later = datetime.now().astimezone() + timedelta(hours=5)
     assert keep_awake.manual_state(now=later) is None
     keep_awake.manual_stop()

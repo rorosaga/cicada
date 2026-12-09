@@ -6,7 +6,6 @@ and placeholder names only; nothing reaches the network.
 """
 from __future__ import annotations
 
-import stat
 import sys
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from api.tests.test_agent_api import _agent, _auth, server  # noqa: F401 — the
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "clients" / "memory-tool" / "python"))
 from cicada_memory_tool import CicadaMemory, MemoryCommandError  # noqa: E402
+from api.tests._modes import has_mode
 
 
 def _memory(client, token, calls=None, **kw):
@@ -133,7 +133,7 @@ def test_a_note_is_saved_as_the_agents_own_words_and_an_edit_saves_the_revised_n
     assert len(set(_episodes(memory_path)) - set(before)) == 3  # every save is a record; none is overwritten
 
     # The agent's own notes outlive the process on its machine, owner-only.
-    assert stat.S_IMODE(state.stat().st_mode) == 0o600
+    assert has_mode(state, 0o600)
     again = _memory(client, token, state_path=state)
     assert "ship the beta on Friday" in again.execute({"command": "view", "path": "/memories/notes/alpha-plan.md"})
 

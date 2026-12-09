@@ -7,7 +7,6 @@ are not a catalog agent get no skill clause. Every string is neutral (test_provi
 from __future__ import annotations
 
 import json
-import stat
 
 import pytest
 
@@ -18,6 +17,7 @@ from api.remote import catalog
 from api.remote.runtime import RemoteRuntime
 from api.services import agent_methods, handshake, reading_prompt, reading_settings, skill_catalog, state_dictionary
 from test_handshake_r12 import _check
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +58,7 @@ def test_set_choice_validates_job_and_choice_and_a_removed_id_reads_as_auto():
 
 def test_file_is_0600_atomic_and_read_on_every_call():
     agent_methods.set_choice("reading", "own")
-    assert stat.S_IMODE(agent_methods.path().stat().st_mode) == 0o600
+    assert has_mode(agent_methods.path(), 0o600)
     assert not list(agent_methods.path().parent.glob(".methods-*.tmp"))
     # another process (the stdio MCP server) changes the file: this one sees it at once, nothing is cached
     data = json.loads(agent_methods.path().read_text())

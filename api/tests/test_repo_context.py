@@ -359,6 +359,19 @@ def test_the_main_worktree_is_a_string_compare_of_the_common_dir():
         assert not any(w["is_main"] for w in bare["worktrees"])
 
 
+
+def test_git_for_windows_paths_read_in_windows_spelling_on_any_machine():
+    """G187: Git for Windows prints ``C:/x``; the worktrees read ``C:\\x`` and the main one is known. Decided by the
+    text, so a snapshot recorded on a Windows device parses the same on a Mac, and a POSIX one is left as it was."""
+    recorded = {**_RECORDED,
+                "worktrees": {"rc": 0, "stdout": (
+                    "worktree C:/Users/example/src/alpha-project\nHEAD " + _HEAD + "\nbranch refs/heads/feat/x\n\n"
+                    "worktree C:/Users/example/src/alpha-wt\nHEAD " + _HEAD + "\ndetached\n\n")},
+                "common_dir": {"rc": 0, "stdout": "C:/Users/example/src/alpha-project/.git\n"}}
+    ctx = repo_context.parse_snapshot(recorded, {"path": "C:\\Users\\example\\src\\alpha-project"}, this_device="pc-a")
+    assert {w["path"]: w["is_main"] for w in ctx["worktrees"]} == {
+        "C:\\Users\\example\\src\\alpha-project": True, "C:\\Users\\example\\src\\alpha-wt": False}
+
 def test_parse_snapshot_never_touches_the_filesystem(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("the parser must not touch the filesystem")

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
-import stat
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ import pytest
 from api.services import bank_index, episode_ids, markdown_parser, mcp_tools, sleep_cycle
 from api.services import episode_staging as st
 from api.services import transcript_capture as tc
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 
@@ -83,7 +83,7 @@ def test_a_rewrite_keeps_the_permission_bits(tmp_path):
     markdown_parser.write(page, {"id": "alpha-project"}, "One.")
     os.chmod(page, 0o640)
     markdown_parser.write(page, {"id": "alpha-project"}, "Two.")
-    assert stat.S_IMODE(page.stat().st_mode) == 0o640
+    assert has_mode(page, 0o640)
     assert markdown_parser.parse(page).body == "Two."
 
 
@@ -94,8 +94,8 @@ def test_a_new_file_gets_the_umask_mode(tmp_path):
         markdown_parser.write_new(tmp_path / "carol-example.md", {"id": "carol-example"}, "Body.")
     finally:
         os.umask(old)
-    assert stat.S_IMODE((tmp_path / "bob-example.md").stat().st_mode) == 0o644
-    assert stat.S_IMODE((tmp_path / "carol-example.md").stat().st_mode) == 0o644
+    assert has_mode((tmp_path / "bob-example.md"), 0o644)
+    assert has_mode((tmp_path / "carol-example.md"), 0o644)
 
 
 def test_a_symlinked_page_stays_a_symlink(tmp_path):

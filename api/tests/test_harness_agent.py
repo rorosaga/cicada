@@ -8,9 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 import subprocess
-import sys
 import time
 from datetime import date
 from pathlib import Path
@@ -20,6 +18,8 @@ import pytest
 from api.harness_tools import read_browser
 from api.services import harness_agent as ha, harness_files as hf, harness_questions as hq, inbox_tend, markdown_parser, web_settle, write_admission
 from benchmarks.consolidation import harness_battery as hb
+from api.tests import _stubs
+from api.tests._modes import has_mode
 
 
 def run(coro):
@@ -82,9 +82,9 @@ def test_a_private_grant_is_read_rules_only_and_the_kinds_that_are_not_documents
     g = hf.grant_for_roots((str(root),), refused=(str(tmp_path / "bank"),))
     assert g.roots == (str(root),)
     cfg = ha.settings_for(ha.Policy(ha.PRIVATE, roots=g.roots, refused=g.refused, deny=g.deny))["permissions"]
-    assert all(r.startswith("Read(") for r in cfg["allow"]) and any(str(root) in r for r in cfg["allow"])
+    r = hf.rule_path(str(root))   # the path as a rule spells it (`//c/Users/...` on Windows, G187)
+    assert all(rule.startswith("Read(") for rule in cfg["allow"]) and any(r in rule for rule in cfg["allow"])
     deny = set(cfg["deny"])
-    r = str(root)
     for rule in ("Read(//**/*.json)", "Read(//**/*.yaml)", "Read(//**/*.py)", "Read(//**/*.pem)", "Read(//**/kubeconfig)",
                  f"Read(/{r}/**/.env*)", f"Read(/{r}/**/id_*)", f"Read(/{r}/**/credential*)", f"Read(/{r}/**/*.key)",
                  f"Read(/{r}/**/.*)", f"Read(/{r}/**/secrets)", f"Read(/{r}/**/secrets/**)", f"Read(/{r}/**/credentials/**)"):
@@ -94,7 +94,7 @@ def test_a_private_grant_is_read_rules_only_and_the_kinds_that_are_not_documents
     assert not {"Read(//**/.env*)", "Read(//**/id_*)", "Read(//**/credential*)", "Read(//**/secret*)"} & deny
     assert "Read(//**/*.md)" not in deny and "Read(//**/*.txt)" not in deny          # document kinds are not denied
     assert not any(r.startswith(("Glob(", "Grep(")) for r in cfg["allow"] + cfg["deny"] if r not in ha.NEVER)
-    assert any(str((tmp_path / "bank").resolve()) in r for r in cfg["deny"])             # the refused path
+    assert any(hf.rule_path(str((tmp_path / "bank").resolve())) in r for r in cfg["deny"])             # the refused path
 
 
 def test_the_document_kinds_are_an_allow_list_and_nothing_else_is_one():
@@ -175,16 +175,16 @@ def test_the_scratch_folder_is_private_and_never_inside_a_denied_path_on_a_reali
     avoid = (*grant.refused, *grant.roots)
     base = hf.make_scratch(avoid)
     try:
-        assert base is not None and oct(base.stat().st_mode & 0o777) == "0o700"
+        assert base is not None and has_mode(base, 0o700)
         files = base / "files"
         files.mkdir()
         for denied in ha.spellings(grant.refused):
             assert not hf.under(str(files), denied), denied
         assert not any(hf.under(str(files), r) for r in grant.roots)
         assert hf.under(str(base), str(base)) and not hf.under(str(base), str(home / ".cicada"))
-        assert not any(part.startswith(".") for part in str(files.resolve()).split("/") if part)    # the dot-file rule does not cover it
+        assert not any(part.startswith(".") for part in files.resolve().parts)    # the dot-file rule does not cover it
         rules = ha.settings_for(ha.Policy(ha.PRIVATE, roots=(*grant.roots, str(files)), refused=grant.refused, deny=grant.deny))
-        assert any(str(files.resolve()) in r for r in rules["permissions"]["allow"])
+        assert any(hf.rule_path(str(files.resolve())) in r for r in rules["permissions"]["allow"])
     finally:
         if base:
             ha.remove_scratch(base, None)
@@ -260,11 +260,9 @@ def test_every_call_is_one_audit_line():
 
 
 def _fake_claude(tmp_path: Path, events: list[dict], sleep: float = 0.0) -> str:
-    script = tmp_path / "claude"
-    script.write_text(f"#!{sys.executable}\nimport sys, time, json\nsys.stdin.read()\ntime.sleep({sleep})\n"
-                      f"for e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n")
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
+    source = (f"import sys, time, json\nsys.stdin.read()\ntime.sleep({sleep})\n"
+              f"for e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n")
+    return str(_stubs.program(tmp_path / "claude", source))   # an .exe on Windows (G187)
 
 
 def _use(i: str, name: str, inp: dict) -> dict:
@@ -924,12 +922,12 @@ def test_a_session_runs_in_a_private_temp_folder_outside_cicadas_home_removed_af
 
     def private(cwd):
         seen["cwd"] = cwd
-        seen["mode"] = oct(Path(cwd).parent.stat().st_mode & 0o777)
+        seen["mode"] = has_mode(Path(cwd).parent, 0o700)
         seen["registered"] = len(list((scratch_home / "harness_sessions").glob("scratch-*.json")))
         return ha.Session()
     out = _work(bank, path, _runner(private=private), roots=(str(notes),), public=False)
     assert out.what.startswith("left")
-    assert seen["mode"] == "0o700" and seen["registered"] == 1
+    assert seen["mode"] is True and seen["registered"] == 1
     assert not Path(seen["cwd"]).parent.exists() and not list((scratch_home / "harness_sessions").glob("scratch-*.json"))
     assert not hf.under(seen["cwd"], str(scratch_home)) and not hf.under(seen["cwd"], str(bank)) and not hf.under(seen["cwd"], str(notes))
 

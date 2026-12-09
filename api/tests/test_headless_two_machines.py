@@ -289,10 +289,11 @@ def test_revoking_the_device_ends_it_at_once(machines):
     transcript.write_text(transcript.read_text() + _line("user", "after the revoke", sid=sid, ts="2026-10-16T12:00:00Z"))
     assert "spooled: http 401" in _hook(env, transcript, sid=sid)  # kept for a new token, never lost
     # A revoked token never lands, so the retrier would wait out its two hours: this run leaked one (2026-12-07).
-    retriers = _hook_children.running(machines["root"])
-    assert any(capture.RETRY_ARG in command for command in retriers.values()), retriers
-    _hook_children.stop(machines["root"])
-    assert not [pid for pid in retriers if _hook_children.alive(pid)]
+    if os.name != "nt":   # Windows shows no other process's environment: `_hook_children` finds nothing there (G187)
+        retriers = _hook_children.running(machines["root"])
+        assert any(capture.RETRY_ARG in command for command in retriers.values()), retriers
+        _hook_children.stop(machines["root"])
+        assert not [pid for pid in retriers if _hook_children.alive(pid)]
     (episode,) = server.episodes(sid)
     assert "after the revoke" not in episode.read_text()
 

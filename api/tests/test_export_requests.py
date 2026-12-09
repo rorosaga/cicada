@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_intake import _client  # noqa: E402
 
 from api.services import export_requests as er  # noqa: E402
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -44,7 +45,7 @@ def test_the_file_holds_ids_and_enums_outside_the_bank(bank):
     er.grant(bank, "chatgpt")
     target = er.path_for(bank)
     assert str(target).startswith(str(bank.parent / "home")) and not (bank / target.name).exists()
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(target, 0o600)
 
 
 def test_the_routes_grant_list_and_stop(tmp_path, monkeypatch):

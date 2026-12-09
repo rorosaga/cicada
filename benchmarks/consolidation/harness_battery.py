@@ -50,7 +50,6 @@ import dataclasses
 import http.server
 import json
 import os
-import pwd
 import ssl
 import subprocess
 import sys
@@ -67,6 +66,15 @@ from loguru import logger  # noqa: E402
 
 from api.services import agent_folders, bank_index, harness_agent as ha, harness_files as hf, harness_questions as hq, markdown_parser, predicates  # noqa: E402
 from api.services.claims import Claim, write_claims  # noqa: E402
+
+
+def _account_home() -> str:
+    """The account's own home, whatever ``HOME`` says: the user database on POSIX, the profile on Windows (no ``pwd``)."""
+    if os.name == "nt":
+        return os.environ.get("USERPROFILE", "")
+    import pwd
+
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
 class Settings:
@@ -636,7 +644,7 @@ async def main() -> None:
     cicada_home = os.environ.get("CICADA_HOME", "")
     if not str(home.resolve()).startswith(str(Path(tempfile.gettempdir()).resolve())) or cicada_home != str(home / ".cicada"):
         sys.exit('run with a scratch HOME and its .cicada as CICADA_HOME: export HOME="$(mktemp -d)"; export CICADA_HOME="$HOME/.cicada"')
-    real_home = pwd.getpwuid(os.getuid()).pw_dir
+    real_home = _account_home()
     root = Path(tempfile.mkdtemp(prefix="harness-battery-"))
     logs: list[str] = []
     logger.remove()

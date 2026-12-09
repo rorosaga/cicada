@@ -14,8 +14,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import os
-import stat
 import subprocess
 from types import SimpleNamespace
 
@@ -28,6 +26,7 @@ from api.services import (bank_index, conflict_resolver, contacts_local, demo_gu
                           fact_sources, graph_builder, inbox_service, markdown_parser, mcp_tools, people_directory,
                           quiet_pages, role_people)
 from api.services.claims import Claim, Evidence, write_claims
+from api.tests._modes import has_mode
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 60
@@ -70,10 +69,6 @@ def _waiting_file(memory):
     return people_directory.path(memory.name, contacts_local.WAITING_FILE)
 
 
-def _mode(path):
-    return stat.S_IMODE(os.stat(path).st_mode)
-
-
 # --------------------------------------------------------------------------- 1. cards wait outside the bank
 
 
@@ -90,8 +85,8 @@ def test_an_unmatched_card_waits_outside_the_bank_with_only_what_the_app_posted(
     assert (card["given_name"], card["family_name"]) == ("Erin", "Example")
     thumb = _waiting_file(memory).parent / contacts_local.WAITING_PHOTOS / card["photo"]
     assert thumb.read_bytes() == JPEG and "C1" not in card["photo"], "the file is named by a hash, never the id"
-    assert _mode(_waiting_file(memory)) == 0o600 and _mode(thumb) == 0o600
-    assert _mode(_waiting_file(memory).parent) == 0o700
+    assert has_mode(_waiting_file(memory), 0o600) and has_mode(thumb, 0o600)
+    assert has_mode(_waiting_file(memory).parent, 0o700)
     after = subprocess.run(["git", "-C", str(memory), "status", "--porcelain"], capture_output=True, text=True).stdout
     assert before == "" and after.strip() in ("", "?? sync_state.json"), "the match commits its own page"
     in_bank = subprocess.run(["grep", "-rl", "-e", "Erin", "-e", "C1", str(memory), "--exclude-dir=.git"],
