@@ -30,6 +30,12 @@
   <img src="docs/screenshots/home.png" alt="Cicada's Home page, on a synthetic demo bank" width="920" />
 </p>
 
+**Cicada is open-source memory for you and your AI agents.** It captures what you read, save, decide and talk about,
+consolidates it overnight into a git-versioned graph of plain markdown files on your Mac, and shares that graph with
+Claude Code, Codex, Cursor, ChatGPT, claude.ai and other agents over [MCP](https://modelcontextprotocol.io). Every fact
+points at the words it came from. There is no Cicada cloud and no account. It is MIT licensed and in beta. Site and
+longer answers: [cicada.rorosaga.com](https://cicada.rorosaga.com).
+
 ## Install
 
 On an Apple silicon Mac with macOS 14 or later:
@@ -244,6 +250,28 @@ third, and it is on the backlog.
 So memory has to be legible to an agent without ceremony. Markdown, git, typed claims and MCP all exist for that. Cicada
 started as a BSc capstone thesis at IE University and is now an open project with a larger goal: a port between a person's
 experience and the agents that will act on it.
+
+## Questions
+
+**Can ChatGPT and Claude Code share one memory?** Yes. Claude Code connects through a plugin and hooks. claude.ai and
+ChatGPT connect through the remote connector, which is off by default.
+
+**Where is the memory stored?** In a folder on your own disk, as markdown in a git repository. Search indexes are
+derived from the files and can be deleted.
+
+**Do I need an API key?** No. Sleep reads your conversations with an engine you choose: a signed-in Claude Code or Codex
+plan, or an API key you add.
+
+**What does Cicada run on?** The app needs an Apple silicon Mac with macOS 14 or later. A headless server runs on Linux
+with systemd, on x86_64 and arm64.
+
+**Is it a local-first MCP memory server?** Yes. The backend binds to `127.0.0.1`, the MCP server is local, and nothing
+syncs unless you set it up.
+
+More answers: [claude-code-memory](https://cicada.rorosaga.com/claude-code-memory),
+[local-memory-mcp-server](https://cicada.rorosaga.com/local-memory-mcp-server),
+[shared-agent-memory](https://cicada.rorosaga.com/shared-agent-memory),
+[faq](https://cicada.rorosaga.com/faq).
 
 ## Docs
 
