@@ -549,7 +549,7 @@ def resolve_location(home: Path, path: str) -> tuple[str, str]:
             lexical = os.path.join(base, *_parts(lexical)[len(_parts(alt)):])
             break
     mine, root = _parts(lexical), _parts(base)
-    if len(mine) <= len(root) or any(a != b and fold(a) != fold(b) for a, b in zip(mine, root)) or not lexical.startswith(os.sep):
+    if len(mine) <= len(root) or any(a != b and fold(a) != fold(b) for a, b in zip(mine, root)) or not os.path.isabs(lexical):
         return "outside", lexical
     rel = mine[len(root):]
     if any(p.startswith(".") for p in rel):

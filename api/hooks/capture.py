@@ -113,7 +113,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from workspace_identity import observe_if_needed, remember  # stdlib sibling, run by path
 import hook_client as remote_client  # stdlib sibling: a client of a server elsewhere (G181 phase 2)
 import hook_spool as spool  # stdlib sibling: what a client could not deliver yet
-from hook_os import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
+from hook_os import oslock, osproc  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 import memory_notes  # stdlib sibling: the agent's own memory notes (ruling 43)
 import host_identity  # stdlib sibling: the app that launched this harness, if any (G228)
 
@@ -191,7 +191,7 @@ def _detach(payload: dict, *, harness: str, environ, host: str | None = None) ->
         child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--harness", harness],
                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  env={**environ, DETACHED_ENV: "1", **({host_identity.ENV: host} if host else {})},
-                                 start_new_session=True, close_fds=True)
+                                 close_fds=True, **osproc.group())
         child.stdin.write(json.dumps(payload).encode("utf-8"))
         child.stdin.close()
         return True
@@ -401,7 +401,7 @@ def _retry_later(post, environ, home: Path, harness: str) -> bool:
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), RETRY_ARG, "--harness", harness],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env={**{k: v for k, v in environ.items() if k != DETACHED_ENV}, RETRIER_ENV: "1"},
-                         start_new_session=True, close_fds=True)
+                         close_fds=True, **osproc.group())
         return True
     except (OSError, ValueError):
         return False

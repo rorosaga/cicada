@@ -88,7 +88,7 @@ def _rewrite(episodes_dir: Path) -> list[Path]:
 
 
 def _commit(memory_path: Path, written: list[Path]) -> None:
-    rel = [str(p.relative_to(memory_path)) for p in written]
+    rel = [p.relative_to(memory_path).as_posix() for p in written]
     message = git_service.build_commit_message(
         f"Backfill export origins {date.today().isoformat()}",
         [f"episodes/: {len(rel)} chat-export episode(s) stamped with their origin (trigger: {TRIGGER})"],

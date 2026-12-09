@@ -426,7 +426,7 @@ class Undo:
                 logger.error(f"sweep: could not restore {path.name} ({type(exc).__name__})")
         if bank is not None and self.saved:
             try:   # a commit that failed after `git add` leaves the paths staged
-                rels = [str(p.relative_to(bank)) for p in self.saved if bank in p.parents]
+                rels = [p.relative_to(bank).as_posix() for p in self.saved if bank in p.parents]
                 with git_service.write_lock(Path(bank)):
                     git_service._git_sync(Path(bank), "reset", "-q", "--", *rels)
             except Exception as exc:  # noqa: BLE001

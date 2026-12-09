@@ -35,6 +35,8 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import osproc
+
 # --- the never-list (machine_sync's design §4, one constant for every kind) ---------------------------------------
 
 #: Paths under the person's home that no job ever sees.
@@ -385,9 +387,9 @@ def cancel(job_id: str, reason: str) -> bool:
 
 def kill_group(job: Job) -> None:
     if job.pgid:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+        for sig in (signal.SIGTERM, None):
             try:
-                os.killpg(job.pgid, sig)
+                osproc.kill_tree(job.pgid, sig)
             except (ProcessLookupError, PermissionError):
                 return
             time.sleep(0.5)

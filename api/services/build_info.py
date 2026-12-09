@@ -103,11 +103,11 @@ def run_updater(*, root: Path = CODE_ROOT) -> bool:
     nothing from the request. ``-k`` / ``restart`` end a run that hung (a fetch that never returned) before starting
     a fresh one; the updater moves its stamp only after a finished update, so a cut run is retried, never half-kept.
     False when there is no such updater or it could not be started."""
-    import os
+    from api.services import osproc
 
     kind = _dev_updater_installed(root)
     if kind == "launchd":
-        argv = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{DEV_UPDATER_LABEL}"]
+        argv = ["launchctl", "kickstart", "-k", f"gui/{osproc.uid()}/{DEV_UPDATER_LABEL}"]
     elif kind == "systemd":
         argv = ["systemctl", "--user", "restart", "--no-block", DEV_UPDATER_UNIT]
     else:

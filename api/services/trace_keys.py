@@ -28,7 +28,7 @@ import stat
 from pathlib import Path
 from typing import Protocol
 
-from api.services import runtime_layout
+from api.services import osproc, runtime_layout
 
 KEY_FILE_NAME = "traces.key"
 KEY_BYTES = 32
@@ -75,7 +75,7 @@ class FileKeyProvider:
             raise KeyRefused("the traces key is not a regular file")
         if st.st_mode & 0o077:
             raise KeyRefused("the traces key can be read by other accounts on this Mac; Cicada will not use it")
-        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        if not osproc.mine(st):
             raise KeyRefused("the traces key belongs to another account")
         text = path.read_text(encoding="ascii", errors="replace")
         if not text.startswith(_HEADER):

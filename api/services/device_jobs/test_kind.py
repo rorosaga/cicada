@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from api.services import device_jobs
+from api.services import device_jobs, osproc
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import sandbox
 
@@ -220,7 +220,7 @@ def run(job: device_jobs.Job, *, repo: str, source: Path, script: str | None = N
 def _execute(job: device_jobs.Job, argv: list[str], env: dict, cwd: Path, limit: int, pick: Candidate) -> dict:
     started = time.time()
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
+                            stdin=subprocess.DEVNULL, **osproc.group())
     job.pgid = proc.pid
     if job.cancel_reason:                      # turned off (or cancelled) while the job was being set up
         device_jobs.kill_group(job)

@@ -36,6 +36,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+from hook_os import osproc  # noqa: E402 — stdlib sibling: process groups and pid checks, loaded by path (G187)
+
 #: The one loopback port. Not 9222–9229 (the ports other tools pick first), and `read_browser.DEBUG_PORTS` holds it.
 PORT = 9230
 #: The one daemon name browser-harness uses against this browser, shared by every agent (PR #978: one connection) and by
@@ -108,10 +112,7 @@ def _profile_pid(environ=None) -> int | None:
     process is alive; else None. (Chrome writes ``DevToolsActivePort`` only for a port it picked itself, never for a fixed one.)"""
     try:
         pid = int(os.readlink(folder(environ) / "SingletonLock").rsplit("-", 1)[1])
-        os.kill(pid, 0)
-        return pid
-    except PermissionError:
-        return pid
+        return pid if osproc.alive(pid) else None
     except (OSError, ValueError, IndexError):
         return None
 
@@ -172,7 +173,7 @@ def flags(environ=None) -> list[str]:
 
 def _spawn(argv: list[str]) -> None:
     subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, close_fds=True)
+                     close_fds=True, **osproc.group())
 
 
 def _warm_daemon() -> None:
@@ -188,7 +189,7 @@ def _warm_daemon() -> None:
     env.update({"BH_TELEMETRY": "0", "BH_UPDATE_CHECK": "0"})
     try:
         proc = subprocess.Popen([harness], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                env=env, start_new_session=True, close_fds=True, text=True, encoding="utf-8")
+                                env=env, close_fds=True, text=True, encoding="utf-8", **osproc.group())
         proc.stdin.write("print('ok')\n")
         proc.stdin.close()
     except OSError:

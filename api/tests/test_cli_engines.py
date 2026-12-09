@@ -11,7 +11,6 @@ import asyncio
 import io
 import json
 import os
-import stat
 import sys
 import time
 from pathlib import Path
@@ -20,14 +19,15 @@ from types import SimpleNamespace
 import pytest
 
 from api.services import cli_engines, engine_errors, engine_select
+from api.tests import _stubs
 from api.services.cli_engines import ANTIGRAVITY, CURSOR, GROK, OPENCODE
 from api.services.connections import base
 from api.services.connections.base import run_cli_sync as REAL_RUN   # bound before conftest's guard patches it
 
-STUB = r'''#!{python}
+STUB = r'''
 import json, os, sys
 mode = os.environ.get("STUB_MODE", "ok")
-name = os.path.basename(sys.argv[0]).removesuffix("-cli")
+name = NAME.removesuffix("-cli")
 args = sys.argv[1:]
 record = {{"argv": args, "cwd": os.getcwd(), "env": dict(os.environ), "files": sorted(
     os.path.relpath(os.path.join(d, f), os.getcwd()) for d, _, fs in os.walk(os.getcwd()) for f in fs)}}
@@ -119,6 +119,7 @@ else:
         body["total_cost_usd_ticks"] = 21000000
     out(body)
 '''
+STUB_SOURCE = _stubs.NAME + STUB.replace('{{', '{').replace('}}', '}')
 
 
 @pytest.fixture(autouse=True)
@@ -137,13 +138,10 @@ def stubs(tmp_path, monkeypatch):
     """A scratch PATH holding only the stubs, a scratch CICADA_HOME, and a record of every spawn."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    script = STUB.format(python=sys.executable)
     for name in ("agent", "opencode", "grok", "agy"):
-        path = bindir / name
-        path.write_text(script, encoding="utf-8")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        _stubs.program(bindir / name, STUB_SOURCE)
     record = tmp_path / "record.jsonl"
-    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", _stubs.search_path(bindir))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("STUB_RECORD", str(record))
     monkeypatch.setenv("STUB_MODE", "ok")
@@ -321,7 +319,7 @@ def test_a_tripped_breaker_never_spawns(stubs):
 
 
 def test_a_missing_tool_says_how_to_install_it(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", _stubs.search_path(tmp_path))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     cli_engines.invalidate()
     st = cli_engines.probe_now(GROK)
@@ -344,15 +342,13 @@ def apps(tmp_path, monkeypatch, stubs):
     monkeypatch.setattr(base, "APP_DIRS", (str(folder),))
     monkeypatch.setenv("HOME", str(tmp_path / "scratch-home"))
     for name in ("agent", "opencode", "grok"):
-        (stubs.bindir / name).unlink()
+        _stubs.remove(stubs.bindir / name)
     cli_engines.invalidate()
 
     def bundled_opencode() -> Path:
         tool = folder / "OpenCode.app" / "Contents" / "MacOS" / "opencode-cli"
         tool.parent.mkdir(parents=True)
-        tool.write_text(STUB.format(python=sys.executable), encoding="utf-8")
-        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
-        return tool
+        return _stubs.program(tool, STUB_SOURCE)
 
     return SimpleNamespace(folder=folder, bundled_opencode=bundled_opencode, spawns=stubs.spawns, bindir=stubs.bindir)
 
@@ -383,9 +379,7 @@ def test_a_metered_model_is_refused_before_the_tool_in_the_app_is_called(apps):
 
 def test_a_tool_on_path_outranks_the_one_inside_the_app(apps):
     apps.bundled_opencode()
-    on_path = apps.bindir / "opencode"
-    on_path.write_text(STUB.format(python=sys.executable), encoding="utf-8")
-    on_path.chmod(on_path.stat().st_mode | stat.S_IXUSR)
+    on_path = _stubs.program(apps.bindir / "opencode", STUB_SOURCE)
     assert base.resolve_binary("opencode") == str(on_path)
     assert cli_engines.sign_in_command(OPENCODE) == "opencode auth login"
 
@@ -393,9 +387,7 @@ def test_a_tool_on_path_outranks_the_one_inside_the_app(apps):
 def test_opencode_is_found_where_its_own_installer_puts_it(apps, tmp_path):
     home_bin = tmp_path / "scratch-home" / ".opencode" / "bin"
     home_bin.mkdir(parents=True)
-    tool = home_bin / "opencode"
-    tool.write_text("#!/bin/sh\n", encoding="utf-8")
-    tool.chmod(0o755)
+    tool = _stubs.program(home_bin / "opencode", "")
     assert base.resolve_binary("opencode") == str(tool)
 
 
@@ -712,7 +704,7 @@ def ladder(stubs, monkeypatch):
 
     def only(*names):
         for path in stubs.bindir.iterdir():
-            if path.name not in names:
+            if _stubs.named(path) not in names:
                 path.unlink()
         cli_engines.invalidate()
 
@@ -1133,10 +1125,8 @@ def test_opencodes_tool_is_found_where_either_desktop_build_carries_it(tmp_path,
     """ROR-41: the Electron desktop carries it in ``process.resourcesPath``, an older build beside the app's binary."""
     from api.services.connections import base
 
-    tool = tmp_path / "OpenCode.app" / inside
-    tool.parent.mkdir(parents=True)
-    tool.write_text("#!/bin/sh\n")
-    tool.chmod(0o755)
+    (tmp_path / "OpenCode.app" / inside).parent.mkdir(parents=True)
+    tool = _stubs.program(tmp_path / "OpenCode.app" / inside, "")
     monkeypatch.setattr(base, "APP_DIRS", (str(tmp_path),))
     assert base.bundled_tool("opencode") == str(tool)
 

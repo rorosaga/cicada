@@ -155,8 +155,9 @@ DEFAULT_INSTRUCTIONS = "Answer the request directly and completely, from the tex
 NO_TOOLS_LINE = "Do not run commands, read or write files, browse, or use any tool. Reply with the answer only."
 
 #: The longest prompt one argv string may carry: Linux caps a single argument at 128 KiB (MAX_ARG_STRLEN); macOS
-#: caps the whole argv near 1 MiB. Grok and OpenCode take a file instead and are not bound by this.
-_ARG_LIMIT = 120_000 if sys.platform.startswith("linux") else 900_000
+#: caps the whole argv near 1 MiB; Windows caps the whole command line at 32,767 characters. Grok and OpenCode take a
+#: file instead and are not bound by this.
+_ARG_LIMIT = 120_000 if sys.platform.startswith("linux") else 30_000 if sys.platform == "win32" else 900_000
 
 _SIGNED_OUT = ("not logged in", "not authenticated", "authentication required", "login required", "please log in",
                "please login", "log in first", "sign in", "unauthorized", "no credentials",

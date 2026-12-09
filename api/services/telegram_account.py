@@ -51,7 +51,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import chat_live, runtime_layout, telegram_source
+from api.services import chat_live, osproc, runtime_layout, telegram_source
 from api.services.telegram_port import (CodeInvalid, NotAuthorized, PasswordInvalid, PasswordNeeded, PortFactory,
                                         TelegramError, TelegramPort, TgDialog, TgEvent, TgMessage, TgQr, TgSentCode)
 
@@ -137,7 +137,7 @@ def load_session() -> str | None:
         info = path.stat()
     except FileNotFoundError:
         return None
-    if info.st_uid != os.getuid() or info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+    if not osproc.mine(info) or info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise SessionRefused("the Telegram session file is readable by someone else; it is not used")
     text = path.read_text(encoding="utf-8").strip()
     return text or None

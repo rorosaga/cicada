@@ -26,7 +26,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-TIMEOUT_S = 0.1
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+from hook_os import osfiles  # noqa: E402 — stdlib sibling: an open that follows no link, on every system (G187)
+
+#: The whole observation's clock. Starting a program takes several times longer on Windows, so it gets more (G187).
+TIMEOUT_S = 0.4 if sys.platform == "win32" else 0.1
 OUTPUT_MAX = 4096
 REAP_RESERVE_S = 0.02
 COMMANDS = (("common_dir", "--git-common-dir"), ("repo_root", "--show-toplevel"))
@@ -73,6 +78,10 @@ def _run(argv, cwd, env, deadline) -> bytes | None:
             return None
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if sys.platform == "win32":
+            # A pipe cannot be waited on with a selector there (G187): the whole answer, or nothing, by the same clock.
+            out, _ = proc.communicate(timeout=max(0.001, deadline - REAP_RESERVE_S - time.monotonic()))
+            return out if proc.returncode == 0 and len(out) <= OUTPUT_MAX else None
         chunks, size = [], 0
         with selectors.DefaultSelector() as selector:
             selector.register(proc.stdout, selectors.EVENT_READ)
@@ -111,7 +120,7 @@ def _path(raw: bytes | None) -> str | None:
         value = raw.decode("utf-8").removesuffix("\n")
     except UnicodeDecodeError:
         return None
-    if not value.startswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in value):
+    if not os.path.isabs(value) or any(ord(c) < 32 or ord(c) == 127 for c in value):
         return None
     return value
 
@@ -153,7 +162,7 @@ def _salt(home: Path) -> str | None:
     path = home / SALT_FILE
     for _ in range(2):
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = osfiles.open_nofollow(path, os.O_RDONLY)
             try:
                 raw = os.read(fd, 65)
             finally:
@@ -163,7 +172,7 @@ def _salt(home: Path) -> str | None:
         except FileNotFoundError:
             try:
                 home.mkdir(mode=0o700, parents=True, exist_ok=True)
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                fd = osfiles.open_nofollow(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "w") as fh:
                     fh.write(secrets.token_hex(16))
             except FileExistsError:
@@ -211,8 +220,25 @@ def _hint_path(home: Path, harness: str, session_id: str) -> Path:
     return home / "continuity-hook-hints" / (_hash(harness + ":" + session_id) + ".json")
 
 
-def _hint_dir(home, environ, *, create=False) -> int | None:
-    """No symlinked cache directory; refuse homes inside configured memory roots."""
+#: Whether a file can be named by its folder's open descriptor, so a folder swapped for a link mid-way changes nothing.
+#: Windows cannot (G187): there the folder is checked not to be a link and its files are named by path.
+_BY_DESCRIPTOR = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+
+
+def _open_in(directory, name: str, flags: int, mode: int = 0o600) -> int:
+    if isinstance(directory, int):
+        return os.open(name, flags | osfiles.NOFOLLOW | osfiles.NONBLOCK, mode, dir_fd=directory)
+    return osfiles.open_nofollow(os.path.join(directory, name), flags, mode)
+
+
+def _close_dir(directory) -> None:
+    if isinstance(directory, int):
+        os.close(directory)
+
+
+def _hint_dir(home, environ, *, create=False) -> int | str | None:
+    """No symlinked cache directory; refuse homes inside configured memory roots. The folder's descriptor, or on
+    Windows its path."""
     directory = home / "continuity-hook-hints"
     real = os.path.realpath(directory)
     for key in ("CICADA_MEMORY_PATH", "CICADA_MEMORY_ROOT"):
@@ -223,7 +249,9 @@ def _hint_dir(home, environ, *, create=False) -> int | None:
     try:
         if create:
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if _BY_DESCRIPTOR:
+            return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        return str(directory) if directory.is_dir() and not osfiles.is_link(directory) else None
     except OSError:
         return None
 
@@ -233,8 +261,7 @@ def _hint(home, harness, session_id, environ) -> dict:
     if directory is None:
         return {}
     try:
-        fd = os.open(_hint_path(home, harness, session_id).name,
-                     os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        fd = _open_in(directory, _hint_path(home, harness, session_id).name, os.O_RDONLY)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return {}
@@ -246,11 +273,11 @@ def _hint(home, harness, session_id, environ) -> dict:
     except (OSError, ValueError):
         return {}
     finally:
-        os.close(directory)
+        _close_dir(directory)
 
 
 def observe_if_needed(cwd, *, home, environ, harness, session_id, startup=False) -> dict | None:
-    if not isinstance(cwd, str) or not cwd.startswith("/") or len(cwd) > OUTPUT_MAX:
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or len(cwd) > OUTPUT_MAX:
         return None
     if not startup and _hint(home, harness, session_id, environ).get("cwd_hash") == _hash(cwd):
         return None
@@ -266,15 +293,21 @@ def remember(home, harness, session_id, observation, *, environ=None) -> None:
     target = _hint_path(home, harness, session_id).name
     tmp = "." + target + "." + secrets.token_hex(4)
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        fd = _open_in(directory, tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         with os.fdopen(fd, "w") as fh:
             json.dump({k: observation[k] for k in ("cwd_hash", "observed_at")}, fh)
-        os.replace(tmp, target, src_dir_fd=directory, dst_dir_fd=directory)
+        if isinstance(directory, int):
+            os.replace(tmp, target, src_dir_fd=directory, dst_dir_fd=directory)
+        else:
+            os.replace(os.path.join(directory, tmp), os.path.join(directory, target))
     except (OSError, KeyError):
         pass
     finally:
         try:
-            os.unlink(tmp, dir_fd=directory)
+            if isinstance(directory, int):
+                os.unlink(tmp, dir_fd=directory)
+            else:
+                os.unlink(os.path.join(directory, tmp))
         except OSError:
             pass
-        os.close(directory)
+        _close_dir(directory)
