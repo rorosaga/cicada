@@ -30,7 +30,7 @@ mode = os.environ.get("STUB_MODE", "ok")
 name = NAME.removesuffix("-cli")
 args = sys.argv[1:]
 record = {{"argv": args, "cwd": os.getcwd(), "env": dict(os.environ), "files": sorted(
-    os.path.relpath(os.path.join(d, f), os.getcwd()) for d, _, fs in os.walk(os.getcwd()) for f in fs)}}
+    os.path.relpath(os.path.join(d, f), os.getcwd()).replace(os.sep, "/") for d, _, fs in os.walk(os.getcwd()) for f in fs)}}
 for i, a in enumerate(args):
     if a in ("--prompt-file", "--file"):
         record["prompt"] = open(args[i + 1]).read()
@@ -130,6 +130,7 @@ def _machine_has_no_cli_tools(tmp_path_factory, monkeypatch):
     a tool back only where it builds one. CI, with none installed, sees no difference."""
     home = tmp_path_factory.mktemp("home-no-tools")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))     # where `~` is on Windows
     monkeypatch.setattr(base, "_CLI_FALLBACK_DIRS", tuple(d for d in base._CLI_FALLBACK_DIRS if d.startswith("~")))
 
 
@@ -341,6 +342,7 @@ def apps(tmp_path, monkeypatch, stubs):
     folder.mkdir()
     monkeypatch.setattr(base, "APP_DIRS", (str(folder),))
     monkeypatch.setenv("HOME", str(tmp_path / "scratch-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "scratch-home"))     # where `~` is on Windows
     for name in ("agent", "opencode", "grok"):
         _stubs.remove(stubs.bindir / name)
     cli_engines.invalidate()
@@ -355,7 +357,7 @@ def apps(tmp_path, monkeypatch, stubs):
 
 def test_opencode_is_found_inside_its_app_and_runs_like_the_tool_on_path(apps):
     tool = apps.bundled_opencode()
-    assert base.resolve_binary("opencode") == str(tool)
+    assert _stubs.same(base.resolve_binary("opencode"), tool)
     st = cli_engines.probe_now(OPENCODE)
     assert st.available and st.connected and st.models == ["github-copilot/gpt-5.5", "opencode-go/kimi-k3"]
     assert not st.not_ready
@@ -380,7 +382,7 @@ def test_a_metered_model_is_refused_before_the_tool_in_the_app_is_called(apps):
 def test_a_tool_on_path_outranks_the_one_inside_the_app(apps):
     apps.bundled_opencode()
     on_path = _stubs.program(apps.bindir / "opencode", STUB_SOURCE)
-    assert base.resolve_binary("opencode") == str(on_path)
+    assert _stubs.same(base.resolve_binary("opencode"), on_path)
     assert cli_engines.sign_in_command(OPENCODE) == "opencode auth login"
 
 
@@ -388,7 +390,7 @@ def test_opencode_is_found_where_its_own_installer_puts_it(apps, tmp_path):
     home_bin = tmp_path / "scratch-home" / ".opencode" / "bin"
     home_bin.mkdir(parents=True)
     tool = _stubs.program(home_bin / "opencode", "")
-    assert base.resolve_binary("opencode") == str(tool)
+    assert _stubs.same(base.resolve_binary("opencode"), tool)
 
 
 def test_the_sign_in_line_for_a_tool_in_its_app_is_one_the_person_can_paste(apps, monkeypatch):
@@ -1128,7 +1130,7 @@ def test_opencodes_tool_is_found_where_either_desktop_build_carries_it(tmp_path,
     (tmp_path / "OpenCode.app" / inside).parent.mkdir(parents=True)
     tool = _stubs.program(tmp_path / "OpenCode.app" / inside, "")
     monkeypatch.setattr(base, "APP_DIRS", (str(tmp_path),))
-    assert base.bundled_tool("opencode") == str(tool)
+    assert _stubs.same(base.bundled_tool("opencode"), tool)
 
 
 def test_every_install_line_names_a_command_never_a_docs_page():

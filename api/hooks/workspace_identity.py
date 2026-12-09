@@ -122,7 +122,8 @@ def _path(raw: bytes | None) -> str | None:
         return None
     if not os.path.isabs(value) or any(ord(c) < 32 or ord(c) == 127 for c in value):
         return None
-    return value
+    # Git for Windows answers `C:/Users/...`; every other path Cicada holds there has the system's own slashes (G187).
+    return os.path.normpath(value) if sys.platform == "win32" else value
 
 
 def normalise_remote(raw: bytes | None) -> str | None:

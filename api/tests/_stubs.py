@@ -57,3 +57,11 @@ def search_path(*folders) -> str:
 def named(path: Path) -> str:
     """The name a fake was written under, from any of its files (``agent``, ``agent.exe``, ``agent-script.py``)."""
     return Path(path).name.removesuffix("-script.py").removesuffix(".exe")
+
+
+def same(found, expected) -> bool:
+    """Whether two paths name one file, as the system compares them: Windows folds case (tool.EXE) and reads
+    either slash."""
+    import os
+
+    return found is not None and os.path.normcase(os.path.normpath(str(found))) == os.path.normcase(os.path.normpath(str(expected)))

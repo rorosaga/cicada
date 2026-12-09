@@ -945,14 +945,46 @@ which is weaker than the kernel's and bounded by Windows needing an administrato
 `make_private` (`fchmod 0600`; Windows keeps no mode bits and a file under the person's profile is already theirs
 alone) and `disk_bytes` (`st_blocks`; Windows reports none, so the file's length).
 
+**Built: child processes (`api/services/osproc.py`).** Cicada starts children it must stop whole (an agent session,
+a device job) and children that must outlive the hook that started them (the capture hook's sender). `osproc` is the
+only module that signals a process or asks for a session (`test_osproc.py` lints the rest); the hooks load it by path
+through `hook_os`.
+
+| | macOS and Linux | Windows |
+|---|---|---|
+| `osproc.group()`, the `Popen` arguments | a new session: the child leads a process group | a new process group with no console window. Either way the child outlives its parent |
+| `osproc.kill_tree(pid)` | `killpg` | `taskkill /T /F`, which follows parent links: a grandchild whose parent already exited is missed |
+| `osproc.alive(pid)` | signal 0 | the process is opened and its exit code read. `os.kill(pid, 0)` is never called there: on Windows it ENDS the process |
+| `osproc.identity(pid)`, to tell a process from a later one with its pid | its command line (`ps`) | its start time and program path |
+| `osproc.mine(stat)`, a key or session file's owner | `st_uid` is this account | always yes: Windows keeps no owner there, and the file is under the person's profile |
+| `osproc.program(path)` | a file with the execute bit | the path, or the path plus the first `PATHEXT` ending that names a file (`claude` finds `claude.cmd`) |
+
+Four things are narrower on Windows, each on purpose:
+
+- **An engine installed as a command script.** A `.cmd` or `.bat` is run by `cmd.exe`, which rereads its arguments as
+  its own language: a line break ends the command, `%NAME%` is replaced, and past a quote an `&` starts another
+  program. `osproc.batch_refusal` refuses such a command line before it starts (exit 126, with the reason); it is
+  never rewritten. A tool that takes the request on standard input or from a file is not affected. One command line
+  is also capped at 30,000 characters there (`cli_engines._ARG_LIMIT`; Windows allows 32,767).
+- **The recall process is not started** (`hook_worker.usable`): it listens on a unix socket, which Python does not
+  have on Windows. The recall hook asks the backend's own route, as it does wherever the socket is missing.
+- **The tailnet node is not started** (`tailnet_node.binary` is None), for the same reason.
+- **No SVG is drawn** (`svg_raster`): the renderer's lock-down is POSIX resource limits, and a file from a site is
+  never drawn without them. A site with only an SVG icon shows no icon.
+
+**Built: a bank path is written with forward slashes.** `settle_guard.Mark.rel` and eight importers stored
+`str(path.relative_to(bank))`, which carries a backslash on Windows and then matches nothing git reports;
+`test_osproc.py` lints that form out. The continuity hook's workspace check (`api/hooks/workspace_identity.py`) names
+its hint files by path where a folder cannot be opened as a descriptor, reads git's answer without a selector, and has
+0.4 s instead of 0.1 s, since starting a program takes several times longer there.
+
 **The Windows CI job (`crucial-windows` in `dev-ci.yml`).** It runs the crucial tier on `windows-latest` without the
 files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
 `api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
 as soon as its file is green and the list only shrinks. A new crucial test file is held to pass on Windows from its
 first day.
 
-**Not built yet:** processes (process groups, engine commands, the hook socket, a backend started by a test), the
-hook, MCP and CLI launchers and `install.ps1` (with the continuity hook's folder-relative opens), Windows Credential
+**Not built yet:** the hook, MCP and CLI launchers and `install.ps1`, Windows Credential
 Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path (ONNX Runtime on the CPU, as on
 Linux). Python's own 260-character path limit still applies unless Windows' long-path setting is on. Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
 notch, Caffeinate) stay the Mac's.

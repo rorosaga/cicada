@@ -402,7 +402,7 @@ def test_no_test_can_reach_a_tailscale_it_did_not_make(tmp_path, monkeypatch):
         binary = _stubs.program(Path(outside) / "tailscale", "import sys\nfrom pathlib import Path\n"
                                 "Path(__file__).with_name('argv.log').open('a').write(' '.join(sys.argv[1:]) + '\\n')\n")
         monkeypatch.setenv("PATH", f"{outside}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
-        assert reach.find_tool("tailscale") == str(binary)
+        assert _stubs.same(reach.find_tool("tailscale"), binary)
         client = TestClient(main.app)
         assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
         got = client.put("/remote/settings", json={"enabled": False}).json()
