@@ -121,6 +121,12 @@ def create_episode(episodes_dir: Path, frontmatter: dict, body: str) -> str:
     when Cicada received it (:func:`stamp_received`), beside ``timestamp``, the item's own date."""
     episode_id = str(frontmatter["id"])
     parsed = parse_episode_id(episode_id)
+    # Rail: every writer scrubs. The title is stored beside the body, and an agent names it (`cicada_save_episode`
+    # passed one through raw): named secret shapes leave it here for every writer, as staging's ``stored_title`` does.
+    if isinstance(frontmatter.get("title"), str):
+        from api.services import episode_scrub
+
+        frontmatter["title"] = episode_scrub.scrub_value(frontmatter["title"], key="title")[0]
     # G181 phase 3: a new episode written while serving a device's request says which device it came from.
     from api.services import device_context
 
