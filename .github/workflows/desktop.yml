@@ -34,10 +34,10 @@ jobs:
           persist-credentials: false
 
       - name: The shell's own tests
-        run: cd desktop/src-tauri && npx --yes @tauri-apps/cli@2 icon ../../app/CicadaApp/Art/AppIcon/Cicada-1024.png -o icons && cargo test
+        run: cd desktop/src-tauri && npx --yes @tauri-apps/cli@2 icon ../../app/CicadaApp/Art/AppIcon/Cicada-1024.png -o icons && cargo test --locked
 
       - name: Build (unsigned, not published)
-        run: cd desktop && npx --yes @tauri-apps/cli@2 build --bundles nsis --ci
+        run: cd desktop && npx --yes @tauri-apps/cli@2 build --bundles nsis --ci -- --locked
 
       - uses: actions/upload-artifact@v4
         with:

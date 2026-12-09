@@ -90,6 +90,7 @@ fn main() {
                 .title("Cicada")
                 .inner_size(1100.0, 760.0)
                 .min_inner_size(480.0, 520.0)
+                .center()
                 .visible(!hidden)
                 .initialization_script(init_script(&base, &token()))
                 .on_navigation(move |url| {
