@@ -46,6 +46,16 @@ PINNED = ("dataset", "sleep_model", "disambiguation_model", "answer_model", "jud
           "arena_ingest_model", "arena_embedder")
 
 
+#: What a child on Windows cannot start without (asyncio's sockets need ``SYSTEMROOT``) and its temp folder (G187).
+#: None of them is set on a Mac or Linux, so the allowlists below are unchanged there.
+_WINDOWS_KEEP = ("SYSTEMROOT", "TEMP", "TMP")
+
+
+def _windows_home(home: Path) -> dict[str, str]:
+    """Windows reads ``~`` from ``USERPROFILE``, not ``HOME``: the benchmark home there too, never the person's."""
+    return {"USERPROFILE": str(home)} if os.name == "nt" else {}
+
+
 def _account_home() -> str:
     """The account's own home, whatever ``HOME`` says: the user database on POSIX, the profile on Windows (no ``pwd``)."""
     if os.name == "nt":
@@ -101,9 +111,9 @@ def prepare(args) -> int:
         _mark(home, HOME_MARKER)
     _check_marked(home, HOME_MARKER)
     models = home / "models"
-    env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", *_WINDOWS_KEEP) if k in os.environ}
     env.update({"HOME": str(home), "CICADA_HOME": str(home), "CICADA_RELEASE_CACHE": str(lay["release_cache"]),
-                "PYTHONPATH": str(REPO)})
+                "PYTHONPATH": str(REPO), **_windows_home(home)})
     if args.embedding in ("small", "both"):
         subprocess.run(["bash", str(REPO / "scripts" / "fetch-embedding-model.sh"), str(models)], env=env, check=True)
     if args.embedding in ("gemma2", "both"):
@@ -125,7 +135,7 @@ def unit_env(home: Path, bank: Path, cfg: dict, claude_home: str) -> dict[str, s
     # Thread caps pass through so an eval can keep to a few cores on a shared machine.
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "LC_ALL", "USER", "LOGNAME", "OMP_NUM_THREADS",
                                       "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS", "TOKENIZERS_PARALLELISM",
-                                      "CICADA_BENCH_LOOP_TRANSCRIPTS")
+                                      "CICADA_BENCH_LOOP_TRANSCRIPTS", *_WINDOWS_KEEP)
            if k in os.environ}
     env.update({
         "HOME": str(home), "CICADA_HOME": str(home), "CICADA_MEMORY_PATH": str(bank),
@@ -138,7 +148,7 @@ def unit_env(home: Path, bank: Path, cfg: dict, claude_home: str) -> dict[str, s
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
         "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
         "PYTHONPATH": str(REPO), "PYTHONHASHSEED": "0",
-        "CICADA_BENCH_CLAUDE_HOME": claude_home,
+        "CICADA_BENCH_CLAUDE_HOME": claude_home, **_windows_home(home),
     })
     if cfg.get("embedding_model"):
         env["CICADA_EMBEDDING_MODEL_LOCAL"] = cfg["embedding_model"]

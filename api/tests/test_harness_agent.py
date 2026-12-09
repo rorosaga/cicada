@@ -8,9 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 import subprocess
-import sys
 import time
 from datetime import date
 from pathlib import Path
@@ -20,6 +18,7 @@ import pytest
 from api.harness_tools import read_browser
 from api.services import harness_agent as ha, harness_files as hf, harness_questions as hq, inbox_tend, markdown_parser, web_settle, write_admission
 from benchmarks.consolidation import harness_battery as hb
+from api.tests import _stubs
 from api.tests._modes import has_mode
 
 
@@ -261,11 +260,9 @@ def test_every_call_is_one_audit_line():
 
 
 def _fake_claude(tmp_path: Path, events: list[dict], sleep: float = 0.0) -> str:
-    script = tmp_path / "claude"
-    script.write_text(f"#!{sys.executable}\nimport sys, time, json\nsys.stdin.read()\ntime.sleep({sleep})\n"
-                      f"for e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n")
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
+    source = (f"import sys, time, json\nsys.stdin.read()\ntime.sleep({sleep})\n"
+              f"for e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n")
+    return str(_stubs.program(tmp_path / "claude", source))   # an .exe on Windows (G187)
 
 
 def _use(i: str, name: str, inp: dict) -> dict:

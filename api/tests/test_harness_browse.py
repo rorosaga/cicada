@@ -10,7 +10,6 @@ import asyncio
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +19,7 @@ import pytest
 from api.harness_tools import read_browser as rb
 from api.services import harness_agent as ha, harness_browse as hbr, harness_questions as hq, markdown_parser, reading_settings
 from benchmarks.consolidation import harness_battery as hb
+from api.tests import _stubs
 from api.tests._modes import has_mode
 
 
@@ -330,7 +330,7 @@ def test_the_loopback_flag_lifts_the_host_rules_for_a_test_and_never_the_debug_p
 def _fake_harness(tmp_path: Path, pages: dict) -> str:
     script = tmp_path / "bin" / "browser-harness"
     script.parent.mkdir(exist_ok=True)
-    script.write_text(f"#!{sys.executable}\nimport json, re, sys, os\ncode = sys.stdin.read()\nlog = open({str(tmp_path / 'harness.log')!r}, 'a')\n"
+    source = (f"import json, re, sys, os\ncode = sys.stdin.read()\nlog = open({str(tmp_path / 'harness.log')!r}, 'a')\n"
                       f"log.write(os.environ.get('BH_REQUIRE_EXISTING_DAEMON', '') + ' ' + code.split(chr(10))[1][:60] + chr(10))\n"
                       f"pages = json.loads({json.dumps(json.dumps(pages))})\n"
                       "if 'Fetch.enable' in code:\n"
@@ -346,8 +346,7 @@ def _fake_harness(tmp_path: Path, pages: dict) -> str:
                       "elif 'createTarget' in code:\n"
                       "    print('@@' + json.dumps({'stage': 'created', 'target': 'TAB1'}))\n"
                       "else:\n    print('@@' + json.dumps({'ok': True, 'closed': True}))\n")
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
+    return str(_stubs.program(script, source))   # an .exe on Windows (G187)
 
 
 def test_the_launcher_runs_the_helper_with_its_own_grant_and_state_and_the_daemon_must_already_exist(tmp_path, monkeypatch):
@@ -364,10 +363,10 @@ def test_the_launcher_runs_the_helper_with_its_own_grant_and_state_and_the_daemo
     assert "BU_NAME=scratchname" in text and "NOT_ALLOWED" not in text                    # only the harness's own location variables
     assert has_mode(setup.launcher, 0o700) and has_mode(setup.grant, 0o600)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CICADA_BROWSE")}
-    out = subprocess.run([setup.launcher, "open", "https://alpha.example/people/dana-example"], capture_output=True, text=True, env=env).stdout
+    out = subprocess.run([*_stubs.sh(setup.launcher), "open", "https://alpha.example/people/dana-example"], capture_output=True, text=True, env=env).stdout
     assert "Dana Example is a platform engineer." in out and "OPENED AS: source" in out
     assert (tmp_path / "harness.log").read_text().startswith("1 ")                          # BH_REQUIRE_EXISTING_DAEMON=1: it never starts a browser
-    refused = subprocess.run([setup.launcher, "open", "https://alpha.example/people/other"], capture_output=True, text=True, env=env)
+    refused = subprocess.run([*_stubs.sh(setup.launcher), "open", "https://alpha.example/people/other"], capture_output=True, text=True, env=env)
     assert refused.returncode == 2 and refused.stdout.startswith("refused:")
     assert hbr.opened_addresses(setup.state) == [{"url": "https://alpha.example/people/dana-example", "host": "alpha.example", "how": "source"}]
     assert json.loads(Path(setup.state).read_text())["targets"] == []                     # the tab was closed by the load itself
@@ -382,15 +381,14 @@ def test_a_variable_set_in_front_of_the_launcher_cannot_change_which_grant_it_re
     other = tmp_path / "other-grant.json"
     other.write_text(json.dumps(_grant(given=[{"url": "https://alpha.example/zzz", "origin": "source"}])))
     env = {**os.environ, rb.GRANT_ENV: str(other)}
-    out = subprocess.run([setup.launcher, "open", "https://alpha.example/zzz"], capture_output=True, text=True, env=env).stdout
+    out = subprocess.run([*_stubs.sh(setup.launcher), "open", "https://alpha.example/zzz"], capture_output=True, text=True, env=env).stdout
     assert out.startswith("refused:")                      # the launcher sets the paths itself, after whatever the caller's environment said
 
 
 def test_the_daemon_probe_says_unavailable_in_words_and_never_starts_one(tmp_path):
     harness = tmp_path / "bin" / "browser-harness"
     harness.parent.mkdir()
-    harness.write_text(f"#!{sys.executable}\nimport os, sys\nsys.stderr.write('required daemon default is not running' if os.environ.get('BH_REQUIRE_EXISTING_DAEMON') == '1' else 'STARTED A BROWSER')\nsys.exit(1)\n")
-    harness.chmod(harness.stat().st_mode | stat.S_IEXEC)
+    harness = _stubs.program(harness, "import os, sys\nsys.stderr.write('required daemon default is not running' if os.environ.get('BH_REQUIRE_EXISTING_DAEMON') == '1' else 'STARTED A BROWSER')\nsys.exit(1)\n")
     ready, why = hbr.daemon_ready({}, str(harness))
     assert not ready and "not running" in why and "STARTED" not in why
     assert hbr.daemon_probe({}, str(harness)) == (False, why, "")
@@ -505,9 +503,7 @@ def test_a_bash_call_is_a_page_read_only_when_it_is_the_launcher_with_one_of_its
 
 def _fake_claude(tmp_path: Path, events: list[dict]) -> str:
     script = tmp_path / "claude"
-    script.write_text(f"#!{sys.executable}\nimport sys, json\nsys.stdin.read()\nfor e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n")
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    return str(script)
+    return str(_stubs.program(script, f"import sys, json\nsys.stdin.read()\nfor e in json.loads({json.dumps(json.dumps(events))}):\n    print(json.dumps(e), flush=True)\n"))
 
 
 def _use(i, name, inp):
