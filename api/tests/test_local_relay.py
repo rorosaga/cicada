@@ -276,7 +276,7 @@ def _queued_like_a_home_away(server, monkeypatch):
     outbox does. The app's model then has only what the reply told it."""
     sent, options_seen = [], []
 
-    def call(name, args, options=None, *, local=False):
+    def call(name, args, options=None, *, local=False, **_):
         sent.append(dict(args))
         options_seen.append(dict(options or {}))
         return {"text": tx_outbox.QUEUED_TEXT, "code": "queued_for_home", "data": {"queued": True, "id": f"tx{len(sent)}"},
@@ -358,7 +358,7 @@ def test_a_backend_that_answered_late_and_the_local_write_are_one_episode(server
     """The call ran at the backend and timed out here, so the stdio door writes it again: the same handle, unchanged."""
     from api.services import tool_client
 
-    def call(name, args, options=None, *, local=False):
+    def call(name, args, options=None, *, local=False, **_):
         relay_capture.capture_local(_ctx(memory), args["message"], args.get("previous_reply"), args["conversation"],
                                     queue_index=False)
         raise tool_client.ToolClientError(tool_client.TIMED_OUT_WRITE_TEXT)
@@ -372,7 +372,7 @@ def test_a_backend_that_answered_late_and_the_local_write_are_one_episode(server
 def test_a_client_machine_mints_too_and_keeps_no_copy(server, memory, monkeypatch):
     sent = []
 
-    def call(name, args, options=None, *, local=False):
+    def call(name, args, options=None, *, local=False, **_):
         assert local is False
         sent.append(dict(args))
         return {"text": "Captured.", "code": None, "data": {"status": "created"}, "error": None, "segments": None,

@@ -37,7 +37,17 @@ SLOW_TOOLS = {"cicada_ask": 120.0, "cicada_save_url": 30.0, "cicada_record_watch
 
 
 class ToolClientError(RuntimeError):
-    """The server did not run the call. The message is a sentence for the agent; never a token or a body."""
+    """The server did not run the call. The message is a sentence for the agent; never a token or a body.
+
+    ``kind`` says what happened, for a caller that can do something else (the stdio server's local proxy): ``not_sent``
+    (no connection, or one that failed before the request went out whole: nothing ran), ``unanswered`` (sent, then no
+    answer in time or the connection dropped: a write may have run), ``http`` (the server answered ``status`` before
+    running the body: nothing ran), ``answer`` (the body ran there and failed, or the answer was unreadable)."""
+
+    def __init__(self, message: str, *, kind: str = "answer", status: int | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.status = status
 
 
 def _read_picture(raw_path, cap: int) -> bytes | str:
@@ -119,7 +129,7 @@ def inline_files(tool: str, arguments: dict) -> dict | str:
     return args
 
 
-def _local_token(environ) -> str:
+def local_token(environ=os.environ) -> str:
     """This computer's own backend's token (``CICADA_API_TOKEN``, else ``$CICADA_HOME/api_token``)."""
     token = (environ.get("CICADA_API_TOKEN") or "").strip()
     if token:
@@ -130,50 +140,64 @@ def _local_token(environ) -> str:
         return ""
 
 
+def timeout_for(tool: str) -> float:
+    """How long a call to ``tool`` waits for its answer."""
+    return SLOW_TOOLS.get(tool, DEFAULT_TIMEOUT_S)
+
+
 def call(tool: str, arguments: dict, *, caller: dict, state: dict, surface: str = "mcp", options: dict | None = None,
-         environ=os.environ, timeout: float | None = None, local: bool = False) -> dict:
+         environ=os.environ, timeout: float | None = None, local: bool = False, headers: dict | None = None) -> dict:
     """POST one call to the server's tool door; the decoded answer ``{text, code, data, state, error}``. ``local``
-    (G132 phase 1 B): this computer's own backend instead, which keeps a copy and sends the write to its home."""
+    (G132 phase 1 B): this computer's own backend instead, which keeps a copy and sends the write to its home.
+    ``headers``: extra request headers (the bank a local call is for, ``bank_binding``)."""
     import urllib.error
     import urllib.request
 
     if local:
-        base, token = runtime_layout.local_backend_url(environ), _local_token(environ)
+        base, token = runtime_layout.local_backend_url(environ), local_token(environ)
     else:
         try:
             base = runtime_layout.api_base(environ)
         except ValueError as exc:
             raise ToolClientError(f"Cicada's server address is not usable: {exc}.") from None
         token = runtime_layout.client_token(environ)
-    if not token and local:
+    local_auth_off = local and (environ.get("CICADA_API_AUTH") or "").strip().lower() in ("off", "0", "false", "no")
+    if not token and local and not local_auth_off:
         raise ToolClientError("This computer's Cicada backend has no token yet; open the Cicada app once.")
-    if not token:
+    if not token and not local:
         raise ToolClientError("This device has no Cicada token (CICADA_API_TOKEN or ~/.cicada/device_token). "
                               "The person issues one on the server with `cicada device add`.")
     body = json.dumps({"tool": tool, "arguments": arguments or {}, "caller": caller, "state": state,
                        "surface": surface, "options": options or {}}).encode("utf-8")
-    req = urllib.request.Request(f"{base}/tools/call", data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    sent = {**(headers or {}), "Content-Type": "application/json"}
+    if token:
+        sent["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(f"{base}/tools/call", data=body, method="POST", headers=sent)
     opener = runtime_layout.opener()   # no proxy, and no redirect followed with this device's token
     try:
-        with opener.open(req, timeout=timeout or SLOW_TOOLS.get(tool, DEFAULT_TIMEOUT_S)) as resp:
+        with opener.open(req, timeout=timeout or timeout_for(tool)) as resp:
             answer = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         redirected = runtime_layout.redirect_text(exc)
         if redirected:
-            raise ToolClientError(redirected) from None
+            raise ToolClientError(redirected, kind="http", status=exc.code) from None
         if exc.code in (401, 403):
             raise ToolClientError("Cicada's server did not accept this device's token; the person may have "
-                                  "revoked it (`cicada device list` on the server).") from None
+                                  "revoked it (`cicada device list` on the server).", kind="http",
+                                  status=exc.code) from None
         detail = ""
         try:
             parsed = json.loads(exc.read().decode("utf-8"))
             detail = parsed.get("detail") if isinstance(parsed.get("detail"), str) else ""
         except Exception:  # noqa: BLE001
             pass
-        raise ToolClientError(detail or f"Cicada's server could not run this (HTTP {exc.code}).") from None
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
-        raise ToolClientError(_no_answer_text(tool, exc)) from None
+        raise ToolClientError(detail or f"Cicada's server could not run this (HTTP {exc.code}).", kind="http",
+                              status=exc.code) from None
+    except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        # urllib wraps what fails while connecting and sending (`URLError`): the request never went out whole, so
+        # nothing ran. A failure after it went out (no answer in time, the connection dropped) may have run there.
+        kind = "not_sent" if isinstance(exc, urllib.error.URLError) else "unanswered"
+        raise ToolClientError(_no_answer_text(tool, exc), kind=kind) from None
     except ValueError:
         raise ToolClientError("Cicada's server answered something that is not JSON.") from None
     if not isinstance(answer, dict):

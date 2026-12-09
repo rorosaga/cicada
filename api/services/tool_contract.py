@@ -29,6 +29,48 @@ from dataclasses import dataclass, field
 
 from api.cli_types import REFUSAL_CODES
 
+OBSERVER_PATTERN = r"^(owner|agent|external|external:[a-z0-9][a-z0-9-]{0,63})$"
+
+CLIENT_VARIANTS = {"claude-code": "claude-code",
+                   "codex": "codex", "codex-cli": "codex", "codex-mcp-client": "codex",
+                   "claude-ai": "desktop", "claude-desktop": "desktop"}
+
+
+def variant_for(client_name: str | None) -> str:
+    """The primer variant for the captured ``clientInfo.name`` (R11), by exact name (``CLIENT_VARIANTS``); any other
+    name (Cursor, a raw client, none at all) → ``generic``."""
+    name = re.sub(r"[\s_]+", "-", (client_name or "").strip().lower())
+    return CLIENT_VARIANTS.get(name, "generic")
+
+
+class Reply(str):
+    """A tool's reply text, plus what a structured caller needs beside it (G180).
+
+    It IS the text — a ``str`` — so the stdio and remote servers, which only ever send
+    the text, see exactly the bytes they always did. The ``cicada`` command line reads the
+    two extras: ``code``, a refusal it maps to an exit code (``empty_graph``), and
+    ``data``, the generated payload (recall's hints) carried apart from the rendered
+    text, so nothing in memory's own words can stand in for it."""
+
+    code: str | None
+    data: dict | None
+    segments: list[tuple[str, str]] | None
+
+    def __new__(cls, text: str, *, code: str | None = None, data: dict | None = None,
+                segments: list[tuple[str, str]] | None = None):
+        reply = super().__new__(cls, text)
+        reply.code = code
+        reply.data = data
+        reply.segments = segments
+        return reply
+
+    @classmethod
+    def framed(cls, segments: list[tuple[str, str]], *, code: str | None = None, data: dict | None = None) -> "Reply":
+        """A reply whose text is its ``segments`` joined as written: ``("own", …)`` is Cicada's own direction and
+        ``("data", …)`` the stored or third-party words, kept apart so a door fences only the data
+        (`tool_contract.reference`); the command line prints the text unchanged."""
+        return cls("".join(part for _, part in segments), code=code, data=data, segments=list(segments))
+
 #: Unlisted spellings a door also takes, per tool, mapped to the advertised argument (Hyrum audit A4: one inbox id is
 #: ``id`` in ``cicada_resolve_inbox`` and ``item_id`` in its sibling ``cicada_record_check``).
 ALIASES: dict[str, dict[str, str]] = {"cicada_resolve_inbox": {"item_id": "id"}}

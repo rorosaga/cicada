@@ -7,11 +7,15 @@ Cursor) can connect to. Provides tools for:
 3. Checking pending nudges/clarifications
 """
 
+from __future__ import annotations
+
 import contextlib
+import gc
 import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 # Allow importing sibling packages (api.services.vector_index) when run as a script
@@ -19,39 +23,49 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-# Hoisted to module level (not lazy-local like most api.services imports below)
-# so tests can monkeypatch `server.agentic_write.write_claim`. Since G135 R-R2
-# the body that calls it is `mcp_tools.write_claim`, but `server.agentic_write`
-# IS the module object `mcp_tools` calls through, so a patch of its attribute
-# still lands. The same holds for the two below.
-from api.services import agentic_write  # noqa: E402,F401
-# G135 R-R11: a claim write commits its own page under the harness that wrote
-# it. Hoisted beside `agentic_write` for the same reason (patchable here).
-from api.services import agent_commits  # noqa: E402,F401
-from api.services import skill_folders  # noqa: E402  (the agent list is one place: agent_wiring.AGENTS)
-# Pure filesystem + datetime, no bank/config state — safe to hoist alongside.
-from api.services import episode_ids  # noqa: E402,F401
-# G182 — the one VERSION file, the same string /healthz and the app report.
+# A small start (Neon's R1, 9 Dec): a session whose calls this computer's backend runs never loads a tool body, an
+# index or a model here. The bodies' modules are bound below as lazy modules (`importlib.util.LazyLoader`): the same
+# module object everywhere (`sys.modules`), run on the first attribute anyone reads, so a call that does run here, a
+# test that patches `server.agentic_write.write_claim` (G135 R-R2: the module `mcp_tools` calls through) and a body's
+# own `from api.services import mcp_tools` all see one module.
 from api.version import __version__  # noqa: E402
-# G182 — CICADA_PORT (the launchers export it), else 8000.
-from api.services import runtime_layout  # noqa: E402
+from api.services import agent_catalog, design_tokens, runtime_layout, tool_contract, write_trace  # noqa: E402
+from api.services.tool_contract import OBSERVER_PATTERN, Reply  # noqa: E402
 
-# G135 R-R2: every remote-capable tool body lives in `api/services/mcp_tools.py`.
-from api.services import design_tokens, mcp_tools, tool_contract  # noqa: E402
-from api.services import write_trace  # noqa: E402
 
-# G140 Q-R11: one pattern, not an enum (JSON Schema ANDs an `enum` with a `pattern`, and the librarian skill's
-# `external:<name>` must be a value the schema accepts). Hyrum audit A11 (2026-10-22): the legacy observer value is a
-# person's name and is no longer advertised here; the tool body still accepts it (`mcp_tools.observer_accepted`).
-OBSERVER_PATTERN = mcp_tools.OBSERVER_PATTERN
-# Re-exported for callers that CALL them (tests, back-compat). Tests that PATCH
-# a moved helper patch it on `mcp_tools`, where the bodies look it up.
-from api.services.mcp_tools import (  # noqa: E402,F401
-    _entity_id_for_name,
-    _relevant_inbox,
-    _rrf_fuse,
-    render_question,
-)
+def _lazy(name: str):
+    """``api.services.<name>``, imported when an attribute of it is first read."""
+    import importlib.util
+
+    full = f"api.services.{name}"
+    if full in sys.modules:
+        return sys.modules[full]
+    spec = importlib.util.find_spec(full)
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[full] = module
+    spec.loader.exec_module(module)
+    setattr(sys.modules["api.services"], name, module)
+    return module
+
+
+# G135 R-R2: every remote-capable tool body lives in `api/services/mcp_tools.py`; R-R11: a claim write commits its own
+# page under the harness that wrote it (`agent_commits`).
+mcp_tools = _lazy("mcp_tools")
+agentic_write = _lazy("agentic_write")
+agent_commits = _lazy("agent_commits")
+skill_folders = _lazy("skill_folders")
+episode_ids = _lazy("episode_ids")
+
+#: Re-exported for callers that CALL them (tests, back-compat); a test that PATCHES one patches it on `mcp_tools`.
+_FROM_MCP_TOOLS = frozenset({"_entity_id_for_name", "_relevant_inbox", "_rrf_fuse", "render_question"})
+
+
+def __getattr__(name: str):
+    if name in _FROM_MCP_TOOLS:
+        return getattr(mcp_tools, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # MCP protocol uses JSON-RPC 2.0 over stdin/stdout
 
@@ -1279,7 +1293,7 @@ TOOLS = [
             "action": {"type": "string", "enum": ["install", "update", "on", "off", "refresh"]},
             "source": {"type": "string", "description": "install: GitHub link, owner/repo[@skill] or an `npx skills add …` line."},
             "skill": {"type": "string", "description": "update/on/off/refresh: the installed skill's folder name."},
-            "agents": {"type": "array", "items": {"type": "string", "enum": [a.id for a in skill_folders.AGENTS]},
+            "agents": {"type": "array", "items": {"type": "string", "enum": list(agent_catalog.SKILL_AGENT_IDS)},
                        "description": "on/off: exactly one; install: optional."},
             "reason": {"type": "string"}}},
     },
@@ -1364,6 +1378,135 @@ def _offer_what_was_named(result: dict) -> None:
         print(f"cicada-mcp: tool offer failed: {type(exc).__name__}", file=sys.stderr)
 
 
+# --- This computer's backend runs a session's calls (G181, Neon's R1, 9 Dec) ------------------------------------------
+# Every agent session spawns its own stdio server, and each one that loaded the bank's indexes held 300-550 MB (29 of
+# them held 11.4 GB on 9 Dec). When this computer's backend serves the SAME memory, a call runs there, through the
+# tool door every other machine already uses (`tool_door`, the same bodies), and this process stays small.
+#
+# The same memory is proven, never assumed: the backend's own `/healthz`, asked with this computer's token, must name
+# this process's memory root and active bank by path, and the bank's id. A copy of the root (a bench, a verify run, a
+# clone: the same ids) is another path, so its calls stay in its own process even when the person's backend is up
+# on the same port (the split-brain class). Each call also names its bank and that bank's id (`bank_binding`), so a
+# bank switch between the probe and the call is refused before anything runs, and the call is asked again.
+#
+# Anything else runs here, as before: no backend, no token, a refusal, or a backend that does not answer in time. A
+# read that waited `PROXY_READ_TIMEOUT_S` runs here at once; a write that went out and was not answered may have run
+# there, so it is never run twice: the agent is told, and the next calls run here for `PROXY_PAUSE_S`.
+# `CICADA_MCP_IN_PROCESS=1` keeps every call here. A test that imports this module never reaches a backend: only
+# main() turns the proxy on.
+_LOCAL_PROXY_ENABLED: bool = False
+PROXY_PROBE_TIMEOUT_S = 1.0
+PROXY_TRUST_S = 30.0
+PROXY_PAUSE_S = 60.0
+PROXY_READ_TIMEOUT_S = 15.0
+#: `bank_binding.HEADER` / `ID_HEADER` (that module imports FastAPI; a test holds the two equal).
+BANK_HEADER = "X-Cicada-Bank"
+BANK_ID_HEADER = "X-Cicada-Bank-Id"
+#: The proven backend's request headers and until when they hold (None: run here until then).
+_PROXY: dict = {"headers": None, "until": 0.0}
+
+
+def _in_process_forced() -> bool:
+    return (os.environ.get("CICADA_MCP_IN_PROCESS") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _memory_root() -> Path:
+    """The memory root this process serves (`CICADA_MEMORY_PATH`, else ``~/cicada/memory``): `get_memory_path`'s."""
+    env_path = os.environ.get("CICADA_MEMORY_PATH")
+    return Path(env_path) if env_path else Path.home() / "cicada" / "memory"
+
+
+def _same_dir(reported, mine: Path) -> bool:
+    if not isinstance(reported, str) or not reported.strip():
+        return False
+    try:
+        return os.path.realpath(os.path.expanduser(reported)) == os.path.realpath(mine)
+    except (OSError, ValueError):
+        return False
+
+
+def _probe_local_backend() -> dict | None:
+    """The headers a call to this computer's backend carries, or None unless that backend is proven to serve this
+    process's memory: its root and active bank by path, and the bank's id. Never raises."""
+    import urllib.request
+    from urllib.parse import quote
+
+    from api.services import bank_registry, tool_client
+
+    try:
+        root = _memory_root()
+        name, bank_path = bank_registry.current_active(root)
+        ident = bank_registry.bank_id(root, name)
+        headers = {"Accept": "application/json"}
+        token = tool_client.local_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"     # owner decision 3: the paths are told to a token holder
+        request = urllib.request.Request(f"{runtime_layout.local_backend_url()}/healthz", headers=headers)
+        with runtime_layout.opener().open(request, timeout=PROXY_PROBE_TIMEOUT_S) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 — no backend, no answer in time, an unreadable registry: run here
+        return None
+    if not isinstance(body, dict) or body.get("status") != "ok":
+        return None
+    if not (_same_dir(body.get("memoryRoot"), root) and _same_dir(body.get("memoryPath"), bank_path)):
+        return None
+    if (body.get("bankId") or None) != (ident or None):
+        return None
+    out = {BANK_HEADER: quote(name, safe="")}
+    if ident:
+        out[BANK_ID_HEADER] = ident
+    return out
+
+
+def _local_backend() -> dict | None:
+    """The proven backend's headers for this call, or None to run it here (asked again after a while)."""
+    if not _LOCAL_PROXY_ENABLED or _in_process_forced() or runtime_layout.is_client():
+        return None
+    now = time.monotonic()
+    if now >= _PROXY["until"]:
+        headers = _probe_local_backend()
+        _PROXY.update(headers=headers, until=now + (PROXY_TRUST_S if headers else PROXY_PAUSE_S))
+    return _PROXY["headers"]
+
+
+def _pause_local_backend(why: str) -> None:
+    """Run here for a while: the backend refused, went away or did not answer. Its log line names no argument."""
+    _PROXY.update(headers=None, until=time.monotonic() + PROXY_PAUSE_S)
+    print(f"cicada-mcp: this computer's backend {why}; calls run in this process for now", file=sys.stderr)
+
+
+def _proxied(name: str, arguments: dict, *, writes: bool, options: dict | None = None):
+    """``name`` run by this computer's backend when it is proven to serve this memory, else None (run it here)."""
+    from api.services import tool_client
+
+    for attempt in range(2):
+        headers = _local_backend()
+        if headers is None:
+            return None
+        quick = not writes and name not in tool_client.SLOW_TOOLS     # a model's answer or a git job waits
+        try:
+            return _client_tool(name, arguments, local=True, options=options, headers=headers,
+                                timeout=PROXY_READ_TIMEOUT_S if quick else None)
+        except tool_client.ToolClientError as exc:
+            if exc.kind == "answer":
+                raise                                   # the body ran there and failed, as it would have here
+            if exc.kind == "http" and exc.status == 409 and attempt == 0:
+                _PROXY["until"] = 0.0                   # the bank switched since the probe: nothing ran; ask again
+                continue
+            if exc.kind == "unanswered":
+                _pause_local_backend("did not answer in time")
+                if writes or not quick:
+                    raise                               # it may have run there: never run twice; the text says so
+                return None
+            if exc.kind == "http" and exc.status is not None and exc.status >= 500 and exc.status != 503 and writes:
+                _pause_local_backend(f"failed (HTTP {exc.status})")
+                raise                                   # a failure inside the server: the write may have run
+            _pause_local_backend("is not running this memory's calls"
+                                 if exc.kind == "not_sent" else f"refused the call (HTTP {exc.status})")
+            return None
+    return None
+
+
 def initialize_result(params: dict) -> dict:
     """The MCP `initialize` result — G48's inbound capture plus G75's outbound primer.
 
@@ -1391,6 +1534,18 @@ def initialize_result(params: dict) -> dict:
         "serverInfo": {"name": "cicada-bookworm", "version": __version__},
     }
     if in_engine_spawn():
+        return result
+    try:
+        # The backend that serves this memory builds the primer, records the handshake and the sighting; the cut for a
+        # client that keeps 4,096 characters (`for_initialize`) is made there too, so nothing heavy loads here.
+        text = _proxied("cicada_handshake", {}, writes=False,
+                        options={"delivery": "initialize", "relay": _relay_offered(), "for_initialize": True})
+    except Exception as exc:  # noqa: BLE001 — never fail a connect over a primer; the class, never the message
+        print(f"cicada-mcp: handshake unavailable: {type(exc).__name__}", file=sys.stderr)
+        return result
+    if text is not None:
+        if str(text):
+            result["instructions"] = str(text)
         return result
     try:
         from api.services import handshake
@@ -1467,12 +1622,14 @@ def handle_handshake() -> str:
 
 def main():
     """Main loop: read JSON-RPC requests from stdin, write responses to stdout."""
+    global _LOCAL_PROXY_ENABLED
+    _LOCAL_PROXY_ENABLED = True
     _warn_if_transcript_missing()
     # Speed 2026-10-29: the server's start-up heap lives as long as the conversation; frozen out of the cyclic
-    # collector once, so a full collection inside a recall never walks it (`gc_tuning`, as the backend does).
-    from api.services import gc_tuning
-
-    gc_tuning.freeze_after_start()
+    # collector once, so a full collection inside a recall never walks it (stdlib gc only — no loguru import).
+    if os.environ.get("CICADA_GC_FREEZE", "on").strip().lower() not in ("off", "0", "false", "no"):
+        gc.collect()
+        gc.freeze()
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -1585,29 +1742,31 @@ def call_tool(name: str, arguments) -> dict:
     ``structuredContent``, an exception names its class and never its message, and a read reply is fenced as
     reference data (G200 A9), the same rules the remote connector keeps."""
     from api.remote.catalog import READ_TOOLS
-    from api.services import tool_client, tool_contract
+    from api.services import tool_client
 
     from_body = False
-    _stamp_seen()
-    _stamp_seen(via="call")
+    if _local_backend() is None:
+        # G217: run by this computer's backend, the call's sighting is the tool door's (`via="tool"`, a call).
+        _stamp_seen()
+        _stamp_seen(via="call")
     if name not in _SCHEMAS or (name == "cicada_capture_turns" and not _relay_offered()):
-        reply = mcp_tools.Reply(f"Error: Unknown tool: {name[:80]}", code="invalid_arguments")
+        reply = Reply(f"Error: Unknown tool: {name[:80]}", code="invalid_arguments")
         checked = tool_contract.Checked()
     else:
         checked = tool_contract.check(name, _SCHEMAS[name], arguments)
         if checked.error:
-            reply = mcp_tools.Reply(checked.error, code="invalid_arguments")
+            reply = Reply(checked.error, code="invalid_arguments")
         else:
             try:
                 reply = handle_tool(name, checked.arguments)
                 from_body = True
             except tool_client.ToolClientError as exc:   # Cicada's own words about reaching the server
-                reply = mcp_tools.Reply(f"Error: {exc}", code="error")
+                reply = Reply(f"Error: {exc}", code="error")
             except Exception as exc:  # noqa: BLE001 — the class, never the message (it can carry a path or a quote)
                 # The person debugs from the harness's MCP log: the class and the innermost file:line, never the
                 # message or an argument (the query is never logged).
                 print(f"cicada-mcp: {name} failed: {tool_contract.where(exc)}", file=sys.stderr)
-                reply = mcp_tools.Reply(tool_contract.failure_text(exc, log="the MCP server's log"), code="error")
+                reply = Reply(tool_contract.failure_text(exc, log="the MCP server's log"), code="error")
     code, data = getattr(reply, "code", None), getattr(reply, "data", None)
     text = str(reply)
     if from_body and (name in READ_TOOLS or name in _STDIO_READS):
@@ -1653,9 +1812,7 @@ def get_memory_path() -> Path:
     and fall back to the raw root only if it is unavailable, so a bank switch
     (which rewrites ``banks.yaml``, not the env var) takes effect live.
     """
-    import os
-    env_path = os.environ.get("CICADA_MEMORY_PATH")
-    root = Path(env_path) if env_path else Path.home() / "cicada" / "memory"
+    root = _memory_root()
     try:
         from api.services.bank_registry import resolve_active_bank_path
 
@@ -1675,7 +1832,8 @@ def _caller() -> dict:
     return caller
 
 
-def _remote_call(name: str, arguments: dict, options: dict | None = None, *, local: bool = False) -> dict:
+def _remote_call(name: str, arguments: dict, options: dict | None = None, *, local: bool = False,
+                 headers: dict | None = None, timeout: float | None = None) -> dict:
     """One tool call run on the server this machine is a client of (``CICADA_API_BASE``, G181 phase 2). The stdio
     process's per-session state rides along and comes back updated, so a skip, the once-per-conversation now-view and
     the revisions ``cicada_pending`` listed behave as they do on one machine."""
@@ -1683,7 +1841,7 @@ def _remote_call(name: str, arguments: dict, options: dict | None = None, *, loc
     from api.services import tool_client
 
     answer = tool_client.call(name, arguments, caller=_caller(), surface="mcp", options=options, local=local,
-                              state={"skipped_inbox_ids": sorted(_SKIPPED_INBOX_IDS),
+                              headers=headers, timeout=timeout, state={"skipped_inbox_ids": sorted(_SKIPPED_INBOX_IDS),
                                      "state_hint_sent": _STATE_HINT_SENT, "listed_revisions": dict(_LISTED_REVISIONS)})
     state = answer.get("state") if isinstance(answer.get("state"), dict) else {}
     if isinstance(state.get("skipped_inbox_ids"), list):
@@ -1698,7 +1856,8 @@ def _remote_call(name: str, arguments: dict, options: dict | None = None, *, loc
     return answer
 
 
-def _client_tool(name: str, arguments: dict, *, local: bool = False, options: dict | None = None) -> str:
+def _client_tool(name: str, arguments: dict, *, local: bool = False, options: dict | None = None,
+                 headers: dict | None = None, timeout: float | None = None) -> str:
     """G181 phase 2: this machine is a client — the bank is on the server, so the call is run there. Files the agent
     named are read here first; the repo context's git probe stays here. ``local`` (G132 phase 1 B, a replica): the
     call goes to this computer's own backend, which sends it on to the home through its outbox."""
@@ -1711,7 +1870,9 @@ def _client_tool(name: str, arguments: dict, *, local: bool = False, options: di
         return args
     if name == "cicada_continue":
         options = {"cwd": SESSION.project_dir or os.getcwd()}
-    answer = _remote_call(name, args, options, local=local)
+    elif name == "cicada_handshake" and options is None:
+        options = {"delivery": "tool", "relay": _relay_offered()}     # as `_handshake_text` asks it
+    answer = _remote_call(name, args, options, local=local, headers=headers, timeout=timeout)
     data = answer.get("data") if isinstance(answer.get("data"), dict) else None
     text = str(answer.get("text") or "")
     raw = answer.get("segments")
@@ -1719,7 +1880,7 @@ def _client_tool(name: str, arguments: dict, *, local: bool = False, options: di
         isinstance(seg, list) and len(seg) == 2 for seg in raw) else None
     if segments is not None and "".join(t for _, t in segments) != text:
         segments = None          # never trust a split that does not rebuild the text
-    return mcp_tools.Reply(text, code=answer.get("code"), data=data, segments=segments)
+    return Reply(text, code=answer.get("code"), data=data, segments=segments)
 
 
 def _relay_turn(arguments: dict) -> str:
@@ -1740,13 +1901,17 @@ def _relay_turn(arguments: dict) -> str:
     said = datetime.now().astimezone()
     options = {"said_at": said.isoformat(), "utc_offset_minutes": int(said.utcoffset().total_seconds() // 60)}
     try:
+        headers = None if client else _local_backend()
+        if headers is None and _LOCAL_PROXY_ENABLED and not client and not runtime_layout.is_replica():
+            # A backend not proven to serve this memory (a copy's, or none at all) never takes its words.
+            raise tool_client.ToolClientError("not this memory's backend", kind="not_sent")
         reply = _client_tool("cicada_capture_turns", {**arguments, "conversation": handle}, local=not client,
-                             options=options)
+                             options=options, headers=headers)
     except tool_client.ToolClientError as exc:
         if client or runtime_layout.is_replica():      # never a local copy; the words stay the app's to send again
-            reply = mcp_tools.Reply(f"Error: {exc}", code="error")
+            reply = Reply(f"Error: {exc}", code="error")
         elif home_move.writes_closed():
-            reply = mcp_tools.Reply(home_move.closed_text(), code="refused")
+            reply = Reply(home_move.closed_text(), code="refused")
         else:
             reply = relay_capture.capture_local(_ctx(), arguments.get("message"), arguments.get("previous_reply"), handle,
                                                 arguments.get("project"), queue_index=False, **options)
@@ -1759,9 +1924,9 @@ def handle_tool(name: str, arguments: dict) -> str:
     if name == "cicada_github" and arguments.get("op") in ("clone", "test") and (runtime_layout.is_client()
                                                                      or runtime_layout.is_replica()):
         # G252: a clone is made where the token is, the memory's home; its path would mean nothing here.
-        return mcp_tools.Reply("Clones and test runs happen on the memory's home computer, where the GitHub connection "
-                               "is, so nothing was run here. Use the other reads, or ask on that computer.",
-                               code="refused")
+        return Reply("Clones and test runs happen on the memory's home computer, where the GitHub connection "
+                     "is, so nothing was run here. Use the other reads, or ask on that computer.",
+                     code="refused")
     if runtime_layout.is_client():
         # G181 phase 2: a server elsewhere holds the bank; nothing below may touch a local one.
         return _client_tool(name, arguments)
@@ -1778,12 +1943,17 @@ def handle_tool(name: str, arguments: dict) -> str:
         return _client_tool(name, arguments, local=True)
     # D7 (G202): this session was a server's client a call ago (the app moved `api_base`): say so, once.
     notice = tool_client.where_changed((tool_client.THIS_MACHINE, "", ""))
-    if row is not None and row.mutates:
+    # This computer's backend, when it is proven to serve this memory, runs the call (the same body, its door), so
+    # this process never loads the bank's indexes; anything short of that runs here.
+    text = _proxied(name, arguments, writes=bool(row is not None and row.mutates))
+    if text is not None:
+        pass
+    elif row is not None and row.mutates:
         from api.services import admitted_log, home_move
 
         if home_move.writes_closed():
             # G132 phase 2: this computer's home is moving (or moved) away: the write is not made here.
-            return mcp_tools.Reply(home_move.closed_text(), code="refused")
+            return Reply(home_move.closed_text(), code="refused")
         before = admitted_log.seq_before(get_memory_path())
         # Owner, 2026-10-16 (backend hunt): an edit already uncommitted on a page this write takes is committed
         # apart, first, never under this agent's name (`agent_commits.setting_apart`, as the inbox routes do).
@@ -1802,9 +1972,9 @@ def handle_tool(name: str, arguments: dict) -> str:
         text = _handle_local_tool(name, arguments)
     if notice and isinstance(text, str):
         # Keep the body's Reply (its code and segments): a refusal just after a server move still answers isError.
-        return mcp_tools.Reply(f"{notice}\n\n{text}", code=getattr(text, "code", None), data=getattr(text, "data", None),
-                               segments=[("own", f"{notice}\n\n"), *(getattr(text, "segments", None) or
-                                                                       [("data", str(text))])])
+        return Reply(f"{notice}\n\n{text}", code=getattr(text, "code", None), data=getattr(text, "data", None),
+                     segments=[("own", f"{notice}\n\n"), *(getattr(text, "segments", None) or
+                                                             [("data", str(text))])])
     return text
 
 

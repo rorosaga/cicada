@@ -118,9 +118,12 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
                                    listed_revisions=dict(req.state.listed_revisions))
     from api.services import agent_live, agent_seen
 
-    # G217: last seen without telemetry — the agent by its catalog id, the device by its token's id.
+    # G217: last seen without telemetry — the agent by its catalog id, the device by its token's id. The primer a
+    # stdio server asks for at `initialize` is a connect, never a call (onboarding v3: a harness's wiring check
+    # initializes and calls nothing), so it is stamped as the stdio server stamps its own connect.
+    connect = req.tool == "cicada_handshake" and req.surface == "mcp" and req.options.get("delivery") == "initialize"
     await asyncio.to_thread(agent_seen.stamp_agent, agent_live.agent_for(caller.harness, caller.client_name),
-                            via="tool", device=device.id if device is not None else None)
+                            via="mcp" if connect else "tool", device=device.id if device is not None else None)
     ctx = tool_door.context(memory_path=memory_path, bank_name=bank_name, caller=caller, state=state,
                             surface=req.surface, device_id=device.id if device is not None else None,
                             backend_url=runtime_layout.local_backend_url({"CICADA_PORT": str(settings.port)}),

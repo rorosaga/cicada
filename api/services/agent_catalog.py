@@ -327,3 +327,10 @@ def way_for_client(client_name: str | None) -> str | None:
 def snapshot() -> dict:
     """``GET /providers``: the whole table. Static per release — no probe, no file read."""
     return {"providers": [u.wire() for u in UMBRELLAS], "pills": list(LIVE_PILLS), "featured": list(FEATURED)}
+
+
+#: Ordered agent ids that carry a skills folder (shared by ``agent_wiring`` and ``mcp/server.py`` so the stdio MCP
+#: server can build its tool schema without importing ``agent_wiring`` / FastAPI / Pydantic).
+SKILL_AGENT_ORDER: tuple[str, ...] = ("claude-code", "codex", "cursor", "opencode", "hermes", "openclaw", "gemini-cli")
+SKILL_AGENT_IDS: tuple[str, ...] = tuple(
+    w.id for w in (way(i) for i in SKILL_AGENT_ORDER) if w is not None and w.skills)
