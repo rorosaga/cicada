@@ -13,12 +13,19 @@ export class ApiError extends Error {
   }
 }
 
+// The desktop shell (G187 slice 2) hands the page Cicada's own token for this session only; a browser keeps the
+// token it paired for.
 export function token() {
-  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+  try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+}
+
+// Inside the desktop shell, which is the app itself, there is no browser to disconnect.
+export function inShell() {
+  return Boolean(window.__CICADA__ && window.__CICADA__.shell);
 }
 
 export function forget() {
-  try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage off: nothing kept */ }
+  try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* storage off */ }
 }
 
 function detailOf(body, status) {

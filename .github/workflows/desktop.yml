@@ -1,0 +1,92 @@
+# G187 slice 2: Cicada for Windows, the Tauri shell around the web UI (`desktop/`). Built on windows-latest when the
+# shell or the web UI changes, kept as an artifact: unsigned, never published, no release. Then the built window is
+# started against a scratch backend on a synthetic bank and the screen is captured, so a PR shows what it draws.
+name: Desktop (Windows)
+
+on:
+  push:
+    branches: ["dev"]
+    paths: ["desktop/**", "api/web/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    branches: ["dev"]
+    paths: ["desktop/**", "api/web/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: The shell's own tests
+        run: cd desktop/src-tauri && npx --yes @tauri-apps/cli@2 icon ../../app/CicadaApp/Art/AppIcon/Cicada-1024.png -o icons && cargo test --locked
+
+      - name: Build (unsigned, not published)
+        run: cd desktop && npx --yes @tauri-apps/cli@2 build --bundles nsis --ci -- --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cicada-windows-unsigned
+          path: |
+            desktop/src-tauri/target/release/cicada-desktop.exe
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/Cargo.lock
+          retention-days: 14
+
+      - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
+        with:
+          python-version: "3.12.11"
+
+      - name: The backend's venv, from the lock
+        run: cd api && uv sync --frozen
+
+      - name: The window against a scratch backend, captured
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'desktop-shots'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $backend = Start-Process -PassThru -NoNewWindow api/.venv/Scripts/python.exe -ArgumentList 'api/web/test/smoke.py','--out',$out,'--hold','240'
+          $ready = Join-Path $out 'ready.json'
+          for ($i = 0; $i -lt 120 -and -not (Test-Path $ready); $i++) { Start-Sleep 1 }
+          if (-not (Test-Path $ready)) { throw 'the scratch backend did not start' }
+          $info = Get-Content $ready | ConvertFrom-Json
+          $env:CICADA_HOME = $info.home
+          $env:CICADA_PORT = "$($info.port)"
+          $app = Start-Process -PassThru 'desktop/src-tauri/target/release/cicada-desktop.exe'
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save((Join-Path $out 'window.png'))
+          $running = -not $app.HasExited
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType File (Join-Path $out 'done') | Out-Null
+          $backend.WaitForExit(30000) | Out-Null
+          $log = Get-Content (Join-Path $out 'backend.log') -Raw
+          Write-Output ($log -split "`n" | Select-String '/ui/' | Select-Object -Last 8)
+          if (-not $running) { throw 'the window exited by itself' }
+          if ($log -notmatch 'GET /ui/app.js') { throw 'the window never loaded the web UI' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cicada-windows-window
+          path: desktop-shots/
+          retention-days: 14

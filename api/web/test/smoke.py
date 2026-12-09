@@ -88,6 +88,9 @@ def http(url: str, token: str | None = None, body: dict | None = None):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--hold", type=int, default=0, help="keep the scratch backend up this many seconds and write "
+                    "ready.json (its base, port and home) to --out, instead of driving a browser: the desktop shell's "
+                    "check on the runner")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cicada-webui-") as tmp:
@@ -121,6 +124,12 @@ def main() -> int:
                         print("the backend did not answer in 120 s", file=sys.stderr)
                         return 1
                     time.sleep(0.5)
+            if args.hold:
+                (args.out / "ready.json").write_text(json.dumps({"base": base, "port": port, "home": str(home)}))
+                deadline = time.time() + args.hold
+                while time.time() < deadline and backend.poll() is None and not (args.out / "done").exists():
+                    time.sleep(1)
+                return 0
             master = (home / "api_token").read_text().strip()
             code = http(f"{base}/devices/pairing", master, {"kind": "full"})["code"]
             node = subprocess.run(["node", str(Path(__file__).with_name("smoke.mjs")), base, code, str(args.out)],

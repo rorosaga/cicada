@@ -1,6 +1,6 @@
 // Cicada's web UI (G187): chat, search and pages, for a machine with no Mac app. Hash routes:
 //   #/chat   #/search?q=…   #/page/<id>
-import { forget, token, Unpaired } from "./api.js";
+import { forget, inShell, token, Unpaired } from "./api.js";
 import { h, icon } from "./dom.js";
 import { chatView } from "./views/chat.js";
 import { pageView } from "./views/page.js";
@@ -27,7 +27,7 @@ function rail(current) {
       h("div", { class: "mark small", "aria-hidden": "true" }),
       railButton("chat", "Chat", "#/chat", current === "chat"),
       railButton("search", "Search", "#/search", current === "search" || current === "page")),
-    h("div", { class: "rail-bottom" },
+    inShell() ? null : h("div", { class: "rail-bottom" },
       h("button", { class: "rail-item", type: "button", title: "Disconnect this browser", "aria-label": "Disconnect this browser",
         onclick: () => { forget(); draw(); } }, icon("leave", 20))));
 }
