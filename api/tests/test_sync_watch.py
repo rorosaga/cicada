@@ -5,12 +5,20 @@ with the app open, a full stat walk per tick. With the bank's watcher (`bank_wat
 `watchfiles`) a tick between events answers from the last walk's listings. These tests pin what must still hold: an
 outside editor's in-place write is seen, a change the OS never reported is seen by the fallback walk, what lives
 outside the bank is read every tick, and without a working notifier every tick walks as before.
+
+What the OS reports is played by :class:`_FakeNotify`: these tests pin what the watcher and the ticker do with a
+report, and waiting for a report is waiting for its batch to be counted (``BankWatch.wait_batches``). Whether the OS
+reports at all is one test of its own (:func:`test_the_os_reports_a_write_and_it_is_counted`): on 2026-12-09 fseventsd
+sat at 21 GB and 140% CPU and delivered nothing for 20 s, not even to a bare native FSEvents client, and what it did
+deliver came out of order across directories, so every test that waited on the real OS failed under that load.
 """
 from __future__ import annotations
 
 import asyncio
 import os
+import queue
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -42,6 +50,48 @@ def _fresh(monkeypatch):
     sync_ticker.reset()
 
 
+class _FakeNotify:
+    """Stands in for ``watchfiles``' notifier: reports exactly the batches a test hands it, when it hands them."""
+
+    def __init__(self, paths, *args) -> None:
+        self.paths = list(paths)
+        self.batches: queue.Queue = queue.Queue()
+        self.closed = False
+
+    def watch(self, debounce_ms, step_ms, timeout_ms, stop_event):
+        deadline = time.monotonic() + timeout_ms / 1000
+        while not stop_event.is_set():
+            try:
+                return self.batches.get(timeout=0.02)
+            except queue.Empty:
+                if time.monotonic() >= deadline:
+                    return "timeout"
+        return "stop"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture(autouse=True)
+def _fake_os(request, monkeypatch):
+    if "real_os" not in request.fixturenames:
+        import watchfiles._rust_notify as rust
+
+        monkeypatch.setattr(rust, "RustNotify", _FakeNotify)
+
+
+@pytest.fixture
+def real_os():
+    """This test watches through the OS's own notifier."""
+
+
+def _report(watch: bank_watch.BankWatch, *paths: Path) -> None:
+    """The OS reports ``paths`` in one batch; returns once the watcher has counted it."""
+    done = watch.batches + 1
+    watch._notify.batches.put({(2, str(p)) for p in paths})
+    assert watch.wait_batches(done, EVENT_WAIT_S), "the watcher counted the batch"
+
+
 @pytest.fixture
 def walks(monkeypatch):
     """Directory listings actually read from disk, by directory name."""
@@ -64,97 +114,64 @@ def _edit_in_place(page: Path, old: str, new: str) -> None:
         fh.truncate()
 
 
-#: How long a test waits for the OS to deliver a marker — a bound on the OS, not the property under test: FSEvents
-#: took up to ~2.9 s to report a write with five watchers running and up to ~10 s with five suites beside each other
-#: (measured 2026-10-18). Whether a change was *reported* is read from the watcher's count, never from the fallback walk.
+#: A bound on a wait, never the property under test: how long a test waits for a batch to be counted, and for the OS
+#: to report a write in the one test that watches the real OS (FSEvents took up to ~10 s with five suites beside each
+#: other, 2026-10-18, and delivered nothing for 20 s with fseventsd backlogged, 2026-12-09).
 EVENT_WAIT_S = 30.0
-
-
-def _settle(watch: bank_watch.BankWatch, *, within: float = EVENT_WAIT_S) -> bool:
-    """Return once the OS has reported every change made before this call, and the watcher has counted it.
-
-    FSEvents also reports writes made just BEFORE a stream started (a test's own setup), late and in no fixed time —
-    0.4-1.9 s after the watcher started on a loaded machine, more under contention. A fixed sleep before reading
-    ``seq`` is a timing guess that loses under load (the 2026-10-18 flake: the setup's own episode writes bumped
-    ``seq`` after a 0.6 s sleep), and so is a fixed wait for a change to be reported. Events arrive in the order they
-    happened, so once a marker written now is reported, nothing older is still on its way. The marker is an
-    index-database name at the bank's root, which the watcher never counts; every other path meets the real filter.
-    Returns whether the marker was reported."""
-    marker = os.path.join(str(watch.bank), f"vector_index.db.settle-{time.monotonic_ns()}")
-    real = watch._counts
-    seen = threading.Event()
-
-    def look(path: str) -> bool:
-        if path == marker:
-            seen.set()
-        return real(path)
-
-    watch._counts = look
-    try:
-        Path(marker).write_bytes(b"")
-        reported = seen.wait(within)
-        time.sleep(0.1)   # the batch the marker came in is counted just after its last path is looked at
-    finally:
-        del watch._counts
-    return reported
 
 
 def test_between_events_a_tick_reads_no_bank_directory_and_answers_the_same(tmp_path, walks):
     bank = _bank(tmp_path)
 
     async def go():
-        await sync_ticker.current(bank, None, max_age=0.0)
-        assert await asyncio.to_thread(_settle, bank_watch.for_bank(bank))   # the setup's own writes reported
         first = await sync_ticker.current(bank, None, max_age=0.0)
         walks.clear()
         later = [await sync_ticker.current(bank, None, max_age=0.0) for _ in range(5)]
         return first, later
 
     first, later = asyncio.run(go())
-    assert bank_watch.for_bank(bank) is not None, "the notifier runs on this machine"
+    assert bank_watch.for_bank(bank) is not None, "the notifier runs"
     assert not {"entities", "episodes", "hubs", "inbox"} & set(walks)
     assert all(t.info == first.info for t in later)
     assert all(t.debt.unprocessed_count == first.debt.unprocessed_count == 2 for t in later)
     assert all(t.walked_at == first.walked_at for t in later)
 
 
-def test_an_outside_editors_in_place_write_is_seen_once_the_os_reports_it(tmp_path):
+def test_an_outside_editors_in_place_write_is_seen_once_the_os_reports_it(tmp_path, walks):
     bank = _bank(tmp_path)
     page = bank / "entities" / "alpha-project.md"
 
     async def go():
         before = (await sync_ticker.current(bank, None, max_age=0.0)).info.version
         watch = bank_watch.for_bank(bank)
-        assert await asyncio.to_thread(_settle, watch)
-        await sync_ticker.current(bank, None, max_age=0.0)
         seq = watch.seq
         _edit_in_place(page, "Body.", "Edited elsewhere.")
-        assert await asyncio.to_thread(_settle, watch), "the OS reported the edit"
+        unreported = (await sync_ticker.current(bank, None, max_age=0.0)).info.version
+        walks.clear()
+        await asyncio.to_thread(_report, watch, page)
         after = (await sync_ticker.current(bank, None, max_age=0.0)).info.version
-        return seq, watch.seq, before, after
+        return seq, watch.seq, before, unreported, after
 
-    seq_before, seq_after, before, after = asyncio.run(go())
-    assert seq_after > seq_before, "the edit was reported as an event, not found by the fallback walk"
+    seq_before, seq_after, before, unreported, after = asyncio.run(go())
+    assert unreported == before, "not reported yet, and the last walk is young: answered from it"
+    assert seq_after == seq_before + 1
+    assert "entities" in walks, "the report made the tick walk"
     assert after != before
 
 
 def test_a_new_episode_moves_the_debt_once_reported(tmp_path):
     bank = _bank(tmp_path)
+    episode = bank / "episodes" / "ep_2026-10-06_001.md"
 
     async def go():
         first = await sync_ticker.current(bank, None, max_age=0.0)
         watch = bank_watch.for_bank(bank)
-        assert await asyncio.to_thread(_settle, watch)
-        await sync_ticker.current(bank, None, max_age=0.0)
-        seq = watch.seq
-        markdown_parser.write(bank / "episodes" / "ep_2026-10-06_001.md",
-                              {"id": "ep_2026-10-06_001", "processed": False,
-                               "timestamp": "2026-10-06T10:00:00+00:00"}, "Synthetic.")
-        assert await asyncio.to_thread(_settle, watch), "the OS reported the new episode"
-        return first, await sync_ticker.current(bank, None, max_age=0.0), seq, watch.seq
+        markdown_parser.write(episode, {"id": "ep_2026-10-06_001", "processed": False,
+                                        "timestamp": "2026-10-06T10:00:00+00:00"}, "Synthetic.")
+        await asyncio.to_thread(_report, watch, episode.parent / f".{episode.name}.tmp", episode)
+        return first, await sync_ticker.current(bank, None, max_age=0.0)
 
-    first, second, seq_before, seq_after = asyncio.run(go())
-    assert seq_after > seq_before
+    first, second = asyncio.run(go())
     assert (first.debt.unprocessed_count, second.debt.unprocessed_count) == (2, 3)
 
 
@@ -185,39 +202,73 @@ def test_what_lives_outside_the_bank_directories_is_read_every_tick(tmp_path):
     bank = _bank(tmp_path)
     (bank / ".git" / "refs" / "heads").mkdir(parents=True)
     (bank / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-    (bank / ".git" / "refs" / "heads" / "main").write_text("a" * 40 + "\n")
+    ref = bank / ".git" / "refs" / "heads" / "main"
+    ref.write_text("a" * 40 + "\n")
 
     async def go():
         first = await sync_ticker.current(bank, None, max_age=0.0)
         watch = bank_watch.for_bank(bank)
-        assert await asyncio.to_thread(_settle, watch)   # past the notifier's report of the setup above
-        await sync_ticker.current(bank, None, max_age=0.0)
         seq = watch.seq
-        (bank / ".git" / "refs" / "heads" / "main").write_text("b" * 40 + "\n")   # a commit: git's own files
+        ref.write_text("b" * 40 + "\n")   # a commit: git's own files
         second = await sync_ticker.current(bank, None, max_age=0.0)
-        reported = await asyncio.to_thread(_settle, watch)
-        return first, second, seq, watch.seq, reported
+        await asyncio.to_thread(_report, watch, ref, bank / ".git")
+        return first, second, seq, watch.seq
 
-    first, second, seq_before, seq_after, reported = asyncio.run(go())
+    first, second, seq_before, seq_after = asyncio.run(go())
     assert first.info.components["git_head"] == "a" * 40
-    assert second.info.components["git_head"] == "b" * 40
+    assert second.info.components["git_head"] == "b" * 40, "read before the OS reported anything"
     assert seq_after == seq_before, "git's bookkeeping is not a change to walk for"
-    assert reported, "the OS reported the commit before the count was read"
 
 
 def test_the_index_databases_at_the_root_do_not_count(tmp_path):
     bank = _bank(tmp_path)
     watch = bank_watch.for_bank(bank)
-    assert _settle(watch)   # past the notifier's report of the setup above
     seq = watch.seq
-    (bank / "vector_index.db").write_bytes(b"x")
-    (bank / "search_index.db-wal").write_bytes(b"x")
-    reported = _settle(watch)
+    _report(watch, bank / "vector_index.db", bank / "search_index.db-wal")
     assert watch.seq == seq
-    assert reported, "the OS reported the index writes before the count was read"
-    (bank / "inbox" / "inbox-0001.md").write_text("---\nstatus: pending\n---\n")
-    assert _settle(watch), "the OS reported the inbox write"
-    assert watch.seq > seq
+    _report(watch, bank / "entities" / "vector_index.db")   # the name counts anywhere but the root
+    assert watch.seq == seq + 1
+    _report(watch, bank / "inbox" / "inbox-0001.md")
+    assert watch.seq == seq + 2
+
+
+@pytest.mark.skipif(not bank_watch.enabled(), reason="file-change events turned off")
+def test_the_os_reports_a_write_and_it_is_counted(tmp_path, real_os):
+    """The real notifier, end to end: a write the OS reports is counted.
+
+    Waits for the OS's report of each write itself, by path. On macOS a backlogged fseventsd (2026-12-09: 21 GB, 140%
+    CPU) reports nothing for longer than any bound, so there a write never reported within :data:`EVENT_WAIT_S` is a
+    skip that names it; on Linux (inotify, CI) it fails."""
+    bank = _bank(tmp_path)
+    watch = bank_watch.for_bank(bank)
+    assert watch is not None and watch.healthy, "the notifier runs on this machine"
+    real = watch._counts
+    reported: dict[str, tuple[int, int]] = {}   # path -> (count before its batch, its batch number)
+
+    def look(path: str) -> bool:
+        reported.setdefault(path, (watch.seq, watch.batches + 1))
+        return real(path)
+
+    watch._counts = look
+    try:
+        def wait_for(path: Path) -> tuple[int, int]:
+            deadline = time.monotonic() + EVENT_WAIT_S
+            while str(path) not in reported and time.monotonic() < deadline:
+                watch.wait_batches(watch.batches + 1, 0.5)
+            if str(path) not in reported:
+                if sys.platform == "darwin":
+                    pytest.skip(f"the OS reported no write in {EVENT_WAIT_S:.0f} s (fseventsd backlogged)")
+                pytest.fail("the OS reported the write")
+            seq, batch = reported[str(path)]
+            assert watch.wait_batches(batch, EVENT_WAIT_S)
+            return seq, batch
+
+        page = bank / "entities" / "beta.md"
+        page.write_text("Written.")
+        seq, _ = wait_for(page)
+        assert watch.seq > seq, "the batch with the page's write was counted"
+    finally:
+        del watch._counts
 
 
 def test_without_a_notifier_every_tick_walks(tmp_path, monkeypatch, walks):
@@ -287,9 +338,7 @@ def test_a_watcher_nobody_asks_about_is_stopped(tmp_path, monkeypatch):
     monkeypatch.setattr(bank_watch, "IDLE_S", 0.0)
     time.sleep(0.01)
     bank_watch.for_bank(b)
-    deadline = time.monotonic() + 5
-    while wa._thread.is_alive() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    wa._thread.join(EVENT_WAIT_S)
     assert not wa.healthy and not wa._thread.is_alive()
 
 
@@ -297,6 +346,6 @@ def test_stop_all_leaves_no_watcher_thread(tmp_path):
     bank = _bank(tmp_path)
     w = bank_watch.for_bank(bank)
     bank_watch.stop_all()
-    w._thread.join(5)
+    w._thread.join(EVENT_WAIT_S)
     assert not w._thread.is_alive()
     assert os.path.isdir(bank)

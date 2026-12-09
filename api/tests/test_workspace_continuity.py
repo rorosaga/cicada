@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -187,6 +188,10 @@ def test_backend_only_parses_supplied_values(env, repos, monkeypatch):
 
 @pytest.mark.parametrize("source,destination", [("claude-code", "codex"), ("codex", "claude-code")])
 def test_real_hooks_subfolder_read_after_first_stop_keeps_source(env, repos, monkeypatch, source, destination):
+    # The hooks read git for real here, inside their own 100 ms budget; a loaded Mac misses it and the hook records a
+    # failed hint, as designed (2026-12-09: 12 of 12 runs under load). What is under test is what a read hint
+    # carries, not that budget, so it is lifted.
+    monkeypatch.setattr(sys.modules[a1.RECALL.observe_if_needed.__module__], "TIMEOUT_S", 30.0)
     monkeypatch.setattr(a1, "CWD", str(repos["root"]))
     root = a1._stop(env, source, a1.A, [("user", "root role sentinel"), ("assistant", "State: next alpha checks")])
     monkeypatch.setattr(a1, "CWD", str(repos["sub"]))
