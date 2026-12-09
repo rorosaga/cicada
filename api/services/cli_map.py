@@ -509,6 +509,11 @@ ROWS: tuple[Row, ...] = (
     _app(("home", "take-over"), "Make this computer the home when the last one is lost: says how far behind this "
          "copy is first, then asks (--yes --behind N confirms the N it showed).",
          (_f("yes", "bool"), _f("behind", "int")), via="backend", mutates=True, person=True),
+    # G132 slice "bring-in" (ruling 51a's added sentence): the plan of bringing a second home's memory into this one.
+    # Read-only on both banks, no model: per-item answers in a folder outside every bank (`bring_in.plan`).
+    _app(("home", "bring-in"), "Plan bringing another memory (a bundle or a bank folder) into this one: what is new, "
+         "already here, the same page, kept apart. --plan only for now; nothing is written.",
+         (_p("source"), _f("plan", "bool"), _f("bank_id"), _f("sha")), via="bank"),
     # G212 (2026-10-22): a one-time code a new device trades once for its own token (`POST /pair`).
     _app(("device", "pair"), "Show a one-time code (and its QR payload) a new device trades for its own token "
          "(--kind capture for a phone, the default; full for a computer).",

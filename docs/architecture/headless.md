@@ -819,6 +819,47 @@ point is offered back by the old home only if it returns. The remote connector's
 their episodes are offered like any other). Commits a lost home made that no device received are gone with it — the
 lag the person was shown.
 
+## Bringing in a second home (G132, ruling 109 — slice 1 built: the plan)
+
+Two homes are two banks of **different bank ids** that hold one person: two computers set up on their own (pairing one
+to the other leaves its own bank inactive in `banks.yaml`), or a fresh server beside a Mac that already had a memory. A
+copy of the same bank (same root commit) is not this case and is refused with a sentence; a demo bank is never a source
+or a target. Ruling 108: the second (B) is brought into the home (A) once, reviewed and undoable, and **A is the only
+writer before, during and after**. B is sealed with the move's own states, carries its uncommitted work into its own
+history, freezes its head and sends one git bundle over the paired transport; A puts it in through its own writers,
+under its flock and `write_admission`, with **zero model calls**; git never merges content. B's history is kept on
+`refs/cicada/merged/<bank id>` (never a parent of A's line); packs, backups and moves carry it. B then follows A as a
+device, its bank renamed `<name>-brought-in-<date>`, read-only, kept for the 30-day undo.
+
+**The plan** (`bring_in.plan`; `cicada home bring-in <bundle|bank folder> --plan [--sha S] [--bank-id ID]`) is
+read-only on both banks and writes only `$CICADA_HOME/merge/<merge id>/plan.json` and `episode_map.json` (0700/0600,
+outside every bank). Per item:
+
+| B's episode | Test | In A |
+|---|---|---|
+| `already` | same `session_id` + `source`, same or fewer words; or the same words anywhere | nothing; mapped to A's id |
+| `continues` | same session, one a prefix of the other | `update` when B heard more: A's episode revised in place |
+| `diverged` | same session, neither a prefix | its own episode, a new id |
+| `new` | none of these | a new id (A mints it at apply: its own day, max + 1) |
+| `deleted_here` | A's person deleted that conversation | refused, mapped to nothing, never named |
+| `deleted_there` | B's person deleted it | its emptied record; listed when A still has it, for the person's own Delete |
+
+A turn naming something A tombstoned is masked as at any capture. Every B page enters first under its own id, or
+`<slug>-<n>` when A holds or retired it; then each **ticked** pair is one `page_join.merge`, its own commit, undoable
+alone. Pre-ticked: the person's own page, and the same id after A's redirects with the same type and a shared title or
+alias. Never pre-ticked: a shared name only, or a person by name only (same-name people hold doubt). A pair either
+bank keeps apart is never offered. Every B claim comes over: sources and evidence through the episode map, a span
+re-checked on the text A will hold (same offsets, else located exact, whitespace, case-insensitive, else `reasoning`;
+never fuzzy), an id A already uses re-minted `clm_<day>_m<digest>` with `merged_from`. Ledger: per page, after = A's
+lines + B's, never fewer. Every other tracked file of B is listed with the writer that carries it, or as regenerated
+(`_state.md`, hubs, `_index.md`), or as staying on B.
+
+**Next, one PR each:** apply with a journal and abort; seal and demote over the paired transport, the numbers vault and
+tombstone key sets, `refs/cicada/merged/*` in packs; the review sheet and the History row with Undo; whole-merge undo.
+**The 13 acceptance tests** (synthetic owner-scale pair, `benchmarks/bring_in/acceptance.py`): one writer; episodes;
+ledger; spans; joins; whole undo; crash at every journal step; vault; deletes hold; no model; downtime p95 ≤ 120 s;
+replicas fast-forward and moves carry the ref; privacy (ids and enums only).
+
 ## Direct first, the relay as fallback (G132 phase 3b — built, off unless a relay is set)
 
 Everything a copy says to its home, and every home-move peer call, goes through one transport (`sync_transport`):

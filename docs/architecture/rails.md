@@ -472,7 +472,7 @@ work, update both.
   Another machine is a client (`CICADA_API_BASE`, ruling 28) with its own revocable device
   token and no bank of its own; what it posts records `device` (`headless.md`).
   **Ruling 51 (2026-10-29, G132; decided, amends this rail as each phase ships):** one movable home writes, mints, commits and runs Sleep; other devices hold replicas and send writes as
-  transactions; all dial out to an E2E relay that never sees plaintext; nothing merged by git. **Ruling 51f (2026-11-03, amends c):** nothing rented, no cloud mailbox, no Tailscale requirement; **51g
+  transactions; all dial out to an E2E relay that never sees plaintext; nothing merged by git. A second bank enters a home only by a reviewed bring-in that the home writes through its own tool bodies; git never merges it (ruling 109; its history on `refs/cicada/merged/<bank id>`). **Ruling 51f (2026-11-03, amends c):** nothing rented, no cloud mailbox, no Tailscale requirement; **51g
   (2026-12-04, amends 51f):** the person's own tailnet is the first route, joined by a node Cicada embeds (`tailnet_node`,
   started only on their Connect, admitting only their own untagged devices, never funnelling, no log upload; WireGuard's
   UDP socket its one wildcard), the rest of 51f its
