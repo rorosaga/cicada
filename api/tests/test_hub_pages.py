@@ -329,7 +329,9 @@ def _client(memory: Path, monkeypatch) -> TestClient:
     return TestClient(main.app)
 
 
-def test_the_owner_card_opens_fast_and_never_reads_the_ledger(tmp_path, monkeypatch):
+def test_the_owner_card_opens_fast_and_reads_the_ledger_once_per_version(tmp_path, monkeypatch):
+    """The card's blocks read every claim (the fence alone was a sliver of a hub's), parsed once per version of the
+    page (`claim_reads`): a second open reads no ledger."""
     memory = _owner_bank(tmp_path, n_claims=3000)
     hub_pages.apply(memory, sleep_running=lambda: False)
     opened = []
@@ -343,7 +345,8 @@ def test_the_owner_card_opens_fast_and_never_reads_the_ledger(tmp_path, monkeypa
     _bench.within(cpu, elapsed, 1.5, "owner card")
     data = response.json()
     assert data["rawOmitted"] and len(response.content) < 200_000   # a hub page: its frontmatter, Source reads /raw
-    assert "## Summary" in data["markdownContent"] and opened == []
+    assert "## Summary" in data["markdownContent"] and len(opened) == 1
+    assert client.get(f"/entities/{OWNER}").status_code == 200 and len(opened) == 1
 
 
 def test_the_card_does_not_wait_on_a_slow_blame(tmp_path, monkeypatch):

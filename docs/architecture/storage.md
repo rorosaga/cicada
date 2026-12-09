@@ -450,7 +450,7 @@ owner's page carried ~5,900 claims, mostly a per-conversation activity log ("<ow
 4.7 MB file every reader and writer moved. The split is invisible above `markdown_parser`: `parse` of a page whose
 frontmatter carries the `claims_ledger: {claims, hash}` stamp folds the ledger's lines back in at the head of the
 fence (a line in both files byte for byte — a crash between the two writes — is read once), so all ~70 claim readers
-and writers see one set; `parse(..., ledger=False)` (a frontmatter scan, the card) never opens it. `parse` also marks the frontmatter dict it
+and writers see one set; `parse(..., ledger=False)` (a frontmatter or prose read) never opens it. **A claim read never takes the fence alone** (2026-12-09): it reads `claim_reads.page_claims` (the fold, parsed once per version of the page and its ledger) or a folded `parse`. A fence-alone read moved with every spill: a neighbour's Related label changed with no fact changed, and the card's blocks read 38 of a hub's 6,000 claims. `test_claims_one_read.py` finds a claim parse fed by a read without the ledger; four history and format readers are listed there with their reason. `parse` also marks the frontmatter dict it
 returns with the hash of the ledger it folded (`claims_ledger.READ`, never written to disk). `write` leaves in the
 ledger every line the body carries back byte for byte. A ledger line the body does not carry leaves the ledger only
 when the writer handed back that mark for the ledger as it still is — it read the whole set and wrote its change

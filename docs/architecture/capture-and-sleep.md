@@ -3592,7 +3592,15 @@ the per-pass cap). The exact value now lives beside the page instead:
   (`claims_ledger`), and a ledger line rewritten with new bytes moves back into the fence, which then spills
   its oldest lines again. Old's nightly writes churned that split; held pages leave it alone. So one Related label
   on one page changed, that page's In short was rewritten and the cap of 10 moved two pages a night later, and the
-  judge prompts that read those pages were answered live (sampled), not replayed.
+  judge prompts that read those pages were answered live (sampled), not replayed. Fixed 2026-12-09: every claim
+  reader reads the fence and its ledger together (`claim_reads.page_claims`; `storage.md`, the claims ledger).
+  Replayed on a copy of the owner's bank over five nights (10-14 Dec, the same recorded answers): 937 of 14,785
+  pages' Related read differently once a neighbour's ledger counts (20 pages have one), and the first night rewrote
+  478 blocks against old code's 72. After that, a block whose own answer moved with no fact changed: old code 2
+  (one flip-flopping between two labels as its neighbour's fence moved), new code 0. A slower effect remains in
+  both: Stage 5 builds Related before Stage 5.56 writes the night's claims, and 5.56 refreshes Related only on
+  pages whose own claims changed, so a label read from a neighbour's new claim lands when the page is next written
+  (old 10 pages, new 6 after the first night).
 
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
 contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
