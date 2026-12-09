@@ -70,7 +70,11 @@ def passing(report: Path, listed: frozenset[str] | None = None) -> list[str]:
 
 def whole_crucial() -> frozenset[str]:
     """The test files the crucial tier runs whole (a bare `test_x.py` line in `crucial.txt`)."""
-    from api.tests import _crucial
+    try:
+        from api.tests import _crucial
+    except ImportError:   # run as a script from the repository root (the CI step): its folder is not a package there
+        sys.path.insert(0, str(LIST.parent))
+        import _crucial
 
     return frozenset(name for name, inner in _crucial.backend_entries() if not inner)
 
