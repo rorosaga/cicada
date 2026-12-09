@@ -365,8 +365,8 @@ enum RemoteApp: String, CaseIterable, Identifiable {
 
     var delivery: String {
         switch self {
-        case .claude, .chatgpt, .perplexity, .grok, .gemini, .muse: "link"
-        case .other: "both"
+        case .claude, .chatgpt, .perplexity, .grok, .gemini: "link"
+        case .other, .muse: "both"
         default: "header"
         }
     }
@@ -451,8 +451,8 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .muse:
             return [
                 .init(text: "Open a chat with Muse and send this message, with the address inside:",
-                      snippet: "Please add this MCP server as a connector with OAuth sign-in, so you can read my memory in Cicada: \(mcpURL)"),
-                .init(text: "Muse shows a Connect button. Press it, then type the code from the page that opens into Cicada."),
+                      snippet: "Please add this MCP server as a connector, so you can read my memory in Cicada: \(mcpURL)"),
+                .init(text: "When Muse asks for a key, paste this in its secure prompt, as the Authorization: Bearer value:", snippet: token),
             ]
         case .geminiCLI:
             return [

@@ -10,7 +10,7 @@
     {"id": "vscode", "harness": "vscode", "delivery": "header"},
     {"id": "gemini-cli", "harness": "gemini-cli", "delivery": "header"},
     {"id": "gemini", "harness": "gemini-web", "delivery": "link"},
-    {"id": "muse", "harness": "muse", "delivery": "link"},
+    {"id": "muse", "harness": "muse", "delivery": "both"},
     {"id": "other", "harness": "remote-app", "delivery": "both"}
   ],
   "scopes": [
