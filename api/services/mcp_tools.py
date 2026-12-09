@@ -7483,8 +7483,6 @@ def _inbox_header(filepath: Path):
 
 def save_episode(ctx: ToolContext, content: str, title: str | None) -> str:
     """Save content as a new episode for the next Sleep cycle."""
-    import hashlib
-
     memory_path = ctx.memory_path()
     if (refusal := _demo_refusal(memory_path)) is not None:
         return Reply(refusal, code="demo_bank")
@@ -7503,7 +7501,9 @@ def save_episode(ctx: ToolContext, content: str, title: str | None) -> str:
     from api.services import delete_tombstone
 
     content = delete_tombstone.mask_text(content, delete_tombstone.index(memory_path))[0]
-    content_hash = hashlib.sha256(content.encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(content)
 
     # G183(c): read the bank's episode text without blocking capture. Under
     # the lock, validate the snapshot and read only new/changed files before

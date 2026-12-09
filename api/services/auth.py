@@ -142,6 +142,21 @@ def credential(authorization: str | None) -> str:
     return rest.strip() if scheme.lower() in ("bearer", "dpop") else ""
 
 
+def bearer_token(authorization: str | None) -> str:
+    """The token of an ``Authorization: Bearer <token>`` header, "" for any other scheme. The remote connector and
+    the agent API take only Bearer; :func:`credential` also takes DPoP for a device's key-bound token."""
+    value = (authorization or "").strip()
+    return value[7:].strip() if value.lower().startswith("bearer ") else ""
+
+
+def hash_token(secret: str) -> str:
+    """The sha256 a stored token, link secret, pairing code or OAuth value is kept as (never the value itself). Every
+    secret reaching it is ASCII (each store's pattern checks first), so UTF-8 gives the digests already stored."""
+    import hashlib
+
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
 #: 2026-10-29: the words a refused proof answers (the reason itself rides ``WWW-Authenticate``, an enum).
 PROOF_REFUSED = ("This device's token works only with its own key, and this request's proof did not pass. "
                  "Check the device's clock, or pair it again.")

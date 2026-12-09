@@ -55,7 +55,6 @@ the title, when the agent gives one, at most 200. Everything is scrubbed
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import date, datetime
 from pathlib import Path
 
@@ -137,7 +136,9 @@ def _write_episode(memory_path: Path, target: Target, body: str, session_fm: dic
     """One episode per (page, body): a repeated call returns the same id.
     Returns ``(id, created)`` — ``created`` is False for an episode that was
     already there, which a failed record must never delete."""
-    content_hash = hashlib.sha256(f"{target.entity_id}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{target.entity_id}\x00{body}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE:
             return f.stem, False

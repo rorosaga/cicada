@@ -2447,7 +2447,10 @@ tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every doo
   stdio process's per-session state (skipped inbox ids, the once-per-conversation now-view, the revisions
   `cicada_pending` listed), which comes back updated. The primer on `initialize` is built on the server. The server runs
   the **same body** a stdio process on the server would (`tool_door.DISPATCH` mirrors `handle_tool` argument for
-  argument; tool names come from `cli_map`, and a test pins the two sets equal). Two things stay on the client: a
+  argument; tool names come from `cli_map`, and a test pins the two sets equal). The door runs no `tool_contract.check` of its own and
+  advertises no schema: the stdio server checks a call against its `tools/list` before it sends it, the command line
+  types every argument through `cli_map`, and a replica forwards a call checked where it was made, so G199's "checked
+  once" holds (`test_tool_door_arguments.py`, crucial). Two things stay on the client: a
   picture, screenshot or specimen the agent names by path is read there (`mcp_tools._design_read_file`'s identity rule)
   and sent as base64 — a door call never opens a path a client names (`ToolContext.local_files=False`); and
   `cicada_repo_context`'s git probe runs where the repository is (the door answers only the page's declared repos).

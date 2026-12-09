@@ -832,7 +832,9 @@ def _write_episode(memory_path: Path, *, entity_id: str, name: str, ref: str, pr
         f"Re-checked {host} for {_words(predicate)} on {captured}."
     head = f"attachment [{host}]: as {label} read it on {captured}"
     body = "\n".join([f"assistant: {summary}", "", head, *[f"> {q}" for q in quotes]])
-    content_hash = hashlib.sha256(f"{entity_id}\x00{ref}\x00{captured}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{entity_id}\x00{ref}\x00{captured}\x00{body}")
     existing = next((f.stem for f in bank_index.files(memory_path, "episodes")
                      if (f.frontmatter or {}).get("content_hash") == content_hash
                      and (f.frontmatter or {}).get("source") == ORIGIN), None)

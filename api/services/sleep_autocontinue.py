@@ -226,9 +226,7 @@ async def _fire(memory_path: str, run_id: str) -> None:
         return
     rec = dict(live)
     rec["auto_used"] = used + 1
-    from datetime import datetime as _dt
-
-    cycle_id = f"sleep_{_dt.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     sleep_cycle.reserve_cycle(cycle_id, drain=True)
     logger.info(f"auto-continue: resuming run {run_id} after its plan window reset")
     await sleep_cycle.run(settings, cycle_id, user_triggered=True, drain=True, continue_from=rec)

@@ -47,6 +47,9 @@ from api.services import markdown_parser
 # and a bank that has minted its thousandth same-day episode (`_1000`) must
 # keep counting rather than restart at `_001` and overwrite.
 EPISODE_ID_RE: re.Pattern[str] = re.compile(r"^ep_(\d{4}-\d{2}-\d{2})_(\d+)$")
+#: Any episode file name an agent or a route may name (minted ids, imports' and revisions' suffixes): one name in
+#: ``episodes/``, never a path. Use ``fullmatch``.
+EPISODE_STEM_RE: re.Pattern[str] = re.compile(r"ep_[A-Za-z0-9._-]{1,200}")
 
 
 def parse_episode_id(stem: str) -> tuple[str, int] | None:

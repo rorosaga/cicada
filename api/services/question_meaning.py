@@ -55,7 +55,10 @@ def question_text(memory_path: Path, fm: dict) -> str:
         about = str(pfm.get("summary") or pfm.get("one_liner") or pfm.get("description") or "")
         if not about and page is not None:
             try:
-                body = page.path.read_text(encoding="utf-8", errors="replace").split("---", 2)[-1]
+                from api.services import markdown_parser
+
+                text = page.path.read_text(encoding="utf-8", errors="replace")
+                body = (markdown_parser.split_frontmatter(text) or ("", text))[1]
             except OSError:
                 body = ""
             body = re.sub(r"(?ms)^```.*?^```[ \t]*$", "", body)   # the claims fence is not what the page says it is

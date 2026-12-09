@@ -207,6 +207,13 @@ def configured_batch_size(settings) -> int:
 CANCELLED_DISPLAY_WINDOW_SECONDS = 300.0
 
 
+def new_cycle_id(now: datetime | None = None) -> str:
+    """The one way a Sleep run's id is minted (``sleep_YYYY-MM-DD_HHMMSS``, local time): the trigger route, the
+    scheduler, catch-up and auto-continue all start runs, and the Sleep page, run records and trailers read this
+    shape. ``test_one_owner_lint`` keeps a second spelling out."""
+    return f"sleep_{(now or datetime.now()).strftime('%Y-%m-%d_%H%M%S')}"
+
+
 def get_sleep_state() -> SleepState:
     return _state
 

@@ -39,3 +39,19 @@ def test_recall_detail_include_reaches_the_body(monkeypatch):
     monkeypatch.setattr(mcp_tools, "recall_detail", lambda ctx, entity_id, **kw: seen.update(kw) or "ok")
     tool_door.DISPATCH["cicada_recall_detail"](object(), {"entity_id": "x", "include": ["sources", "history"]})
     assert seen["include"] == ["sources", "history"]
+
+
+def test_a_client_checks_a_call_before_it_reaches_the_door(monkeypatch):
+    """``POST /tools/call`` advertises no schema and runs no ``tool_contract.check`` of its own: it is the transport
+    behind the stdio server (which checks against the schema its ``tools/list`` gives, then forwards), the command
+    line (``cli_map`` types every argument) and a replica's outbox (a call checked where it was made). So the check
+    happens once, on the door that advertises, before anything is sent (G199; Neon's review, 2026-12-09)."""
+    server = stdio_server()
+    sent = []
+    monkeypatch.setattr(server.runtime_layout, "is_client", lambda *a, **k: True)
+    monkeypatch.setattr(server, "_remote_call", lambda name, args, options, local=False: sent.append((name, args))
+                        or {"text": "ok", "code": None})
+    bad = server.call_tool("cicada_recall_detail", {"entity_id": "x", "start": "lots"})
+    assert bad.get("isError") is True and sent == []
+    good = server.call_tool("cicada_recall_detail", {"entity_id": "x", "start": 3, "bogus": 1})
+    assert not good.get("isError") and sent == [("cicada_recall_detail", {"entity_id": "x", "start": 3})]

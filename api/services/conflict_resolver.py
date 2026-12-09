@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -1599,16 +1598,15 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
     return entity_body.render_related(related_slugs, edges, id_to_name, id_to_type, normalize)
 
 
-_RELATED_SECTION = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
-
-
 def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, edges_by_entity: dict[str, list[dict]],
                     claims: list, *, reads: dict | None = None) -> str:
     """``body`` with its ``## Related`` block named by ``claims`` — the claim pipeline's write, after Stage 3 closed or
     opened a belief (2026-10-23): the page's Related is rebuilt at Stage 5, before this batch's claims exist, so a job
     left or a tool dropped would read as current until the page's next write. Every other byte is kept; a page with no
     Related section, or a block that would come out empty, is left as it is."""
-    match = _RELATED_SECTION.search(body)
+    from api.services.hub_pages import RELATED_SECTION_RE
+
+    match = RELATED_SECTION_RE.search(body)
     if match is None:
         return body
     block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims, reads=reads)

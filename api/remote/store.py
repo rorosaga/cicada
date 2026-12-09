@@ -14,7 +14,6 @@ bank is a later slice.
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import os
@@ -60,7 +59,9 @@ def _iso(value: datetime) -> str:
 
 
 def _hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode("ascii")).hexdigest()
+    from api.services import auth
+
+    return auth.hash_token(secret)
 
 
 def remote_dir() -> Path:

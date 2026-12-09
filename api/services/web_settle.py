@@ -990,7 +990,9 @@ def _write_episode(memory_path: Path, *, c: Candidate, ref: str, host: str, quot
             else f"Looked up {c.name} on the web.")
     body = "\n".join([f"assistant: {verb}", "", f"attachment [{host}]: as {checker_label} read it at {ref}",
                       f"> {quote}"])
-    content_hash = hashlib.sha256(f"{c.item_id}\x00{ref}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{c.item_id}\x00{ref}\x00{body}")
     episodes_dir = memory_path / "episodes"
     episodes_dir.mkdir(parents=True, exist_ok=True)
     fm = {

@@ -2332,7 +2332,9 @@ def write_media_episode(
         # G140 Q-R10 — a save carrying a session id came from an agent.
         note_by_agent=bool((item.session_id or "").strip()),
     ), writer="media", bank=episodes_dir.parent.name)
-    content_hash = hashlib.sha256(normalize_url(item.url).encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(normalize_url(item.url))
 
     frontmatter = {
         "id": episode_id,
@@ -2645,7 +2647,9 @@ def write_note_episode(memory_path: Path, item: RawItem, existing: IngestResult)
     # R-N3 / R-LS6: scrubbed before hashing (the Telegram writer's order), so a
     # repeat of the same note still finds its episode and no secret is stored.
     note, scrubbed = episode_scrub.scrub(note)
-    content_hash = hashlib.sha256(f"{existing.media_entity_id}\x00{note}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{existing.media_entity_id}\x00{note}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash:
             return f.stem, False

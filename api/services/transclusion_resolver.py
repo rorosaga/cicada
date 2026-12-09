@@ -160,9 +160,9 @@ def _entity_summary(memory_path: Path, page: Path) -> tuple[str, str]:
 
 
 def _strip_claims_fence(body: str) -> str:
-    from api.services.claims import _CLAIMS_BLOCK_RE
+    from api.services.claims import strip_claims_block
 
-    return _CLAIMS_BLOCK_RE.sub("", body or "").strip()
+    return strip_claims_block(body)
 
 
 def resolve_transclusion(
