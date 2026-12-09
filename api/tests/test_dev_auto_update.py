@@ -20,6 +20,9 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "dev" / "auto-update.
 INSTALLER = SCRIPT.parent / "install-auto-update.sh"
 UNAME_STUB = '[ "$1" = "-s" ] && { echo "$UNAME_S"; exit 0; }\nexec /usr/bin/uname "$@"\n'
 
+#: The developer checkout's updater is a bash script that launchd or systemd runs: macOS and Linux only (G187).
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="scripts/dev/auto-update.sh runs under launchd or systemd only")
+
 
 def _git(cwd: Path, *args: str) -> str:
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -1505,7 +1508,7 @@ def _frozen_with_unreadable_records(rig: Rig, backends) -> Listener:
     return backend
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root reads any folder")
 def test_a_run_record_that_cannot_be_opened_defers_and_never_restarts(rig, backends):
     """A failed read is not "no record protects": a consolidation making progress must not be cut on a guess."""
     backend = _frozen_with_unreadable_records(rig, backends)
@@ -1525,7 +1528,7 @@ def test_a_run_record_that_cannot_be_opened_defers_and_never_restarts(rig, backe
     assert _restarts(rig) == 1 and backend.signalled()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root reads any folder")
 def test_an_unreadable_sleep_folder_defers_too(rig, backends):
     backend = _frozen_with_unreadable_records(rig, backends)
     _run_record(rig, "running", 1, at=rig.now + 5 * MIN)

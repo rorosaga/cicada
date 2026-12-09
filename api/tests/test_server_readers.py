@@ -7,7 +7,6 @@ import asyncio
 import json
 import os
 import socket
-import stat
 import subprocess
 import time
 from pathlib import Path
@@ -21,6 +20,7 @@ from api.config import Settings
 from api.models.schemas import ConnectionKind, ConnectionStatus
 from api.services import engine_readiness, engine_select, sleep_paused, sleep_run_prefs
 from test_cli_app import TOKEN, _backend, _template, env  # noqa: F401 — the CLI's fake backend and its fixture
+from api.tests import _stubs
 
 
 #: The shipped engine default (auto since 2026-10-19), not the suite's chosen key (conftest).
@@ -397,17 +397,22 @@ def _fake_claude(tmp_path: Path, *, signed_in: bool) -> Path:
     state = tmp_path / "claude-state"
     state.write_text("in" if signed_in else "out")
     log = tmp_path / "claude-calls"
-    script = bindir / "claude"
-    script.write_text(f"""#!/bin/sh
-echo "$*" >> '{log}'
-if [ "$1 $2 $3" = "auth status --json" ]; then
-  if [ "$(cat '{state}')" = in ]; then echo '{{"loggedIn": true, "authMethod": "claude.ai"}}'; exit 0; fi
-  echo '{{"loggedIn": false, "authMethod": "none"}}'; exit 1
-fi
-if [ "$1 $2 $3" = "auth login --claudeai" ]; then echo in > '{state}'; exit 0; fi
-exit 2
+    _stubs.program(bindir / "claude", f"""import sys
+from pathlib import Path
+args, state = sys.argv[1:], Path({str(state)!r})
+with open({str(log)!r}, "a") as f:
+    f.write(" ".join(args) + "\\n")
+if args[:3] == ["auth", "status", "--json"]:
+    if state.read_text().strip() == "in":
+        print('{{"loggedIn": true, "authMethod": "claude.ai"}}')
+        sys.exit(0)
+    print('{{"loggedIn": false, "authMethod": "none"}}')
+    sys.exit(1)
+if args[:3] == ["auth", "login", "--claudeai"]:
+    state.write_text("in")
+    sys.exit(0)
+sys.exit(2)
 """)
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return bindir
 
 
@@ -706,17 +711,22 @@ def _fake_codex(tmp_path: Path) -> Path:
     bindir.mkdir()
     state, log = tmp_path / "codex-state", tmp_path / "codex-calls"
     state.write_text("out")
-    script = bindir / "codex"
-    script.write_text(f"""#!/bin/sh
-echo "$* | $CODEX_HOME" >> '{log}'
-if [ "$1 $2" = "login status" ]; then
-  if [ "$(cat '{state}')" = in ]; then echo "Logged in using ChatGPT"; exit 0; fi
-  echo "Not logged in"; exit 1
-fi
-if [ "$1 $2" = "login --device-auth" ]; then echo in > '{state}'; exit 0; fi
-exit 2
+    _stubs.program(bindir / "codex", f"""import os, sys
+from pathlib import Path
+args, state = sys.argv[1:], Path({str(state)!r})
+with open({str(log)!r}, "a") as f:
+    f.write(" ".join(args) + " | " + os.environ.get("CODEX_HOME", "") + "\\n")
+if args[:2] == ["login", "status"]:
+    if state.read_text().strip() == "in":
+        print("Logged in using ChatGPT")
+        sys.exit(0)
+    print("Not logged in")
+    sys.exit(1)
+if args[:2] == ["login", "--device-auth"]:
+    state.write_text("in")
+    sys.exit(0)
+sys.exit(2)
 """)
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return bindir
 
 
@@ -747,9 +757,7 @@ def test_an_api_key_codex_login_is_not_a_plan(monkeypatch, tmp_path):
 
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    script = bindir / "codex"
-    script.write_text("#!/bin/sh\necho 'Logged in using an API key - sk-***'\nexit 0\n")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    script = _stubs.program(bindir / "codex", "print('Logged in using an API key - sk-***')\n")
     assert cli_app._signed_in(cli_app.PLAN_SIGN_INS["chatgpt-plan"], str(script)) is False
 
 

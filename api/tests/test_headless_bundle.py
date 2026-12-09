@@ -11,9 +11,13 @@ import platform
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "scripts" / "release" / "headless-install.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "downloads.yml"
+#: The headless bundle is for macOS and Linux (launchd, systemd); its installer is a POSIX shell script (G187).
+runs_the_installer = pytest.mark.skipif(os.name == "nt", reason="the headless bundle installs on macOS and Linux only")
 
 
 def _bundle(tmp_path: Path, suffix: str) -> Path:
@@ -42,6 +46,7 @@ def _other_platform() -> str:
     return "linux-arm64" if platform.system() == "Darwin" else "macos-arm64"
 
 
+@runs_the_installer
 def test_a_bundle_for_another_machine_is_refused_and_nothing_is_written(tmp_path):
     b = _bundle(tmp_path, _other_platform())
     r = _run(b, tmp_path)
@@ -50,6 +55,7 @@ def test_a_bundle_for_another_machine_is_refused_and_nothing_is_written(tmp_path
     assert not (tmp_path / "home" / ".local").exists()
 
 
+@runs_the_installer
 def test_a_folder_that_is_not_a_headless_install_is_left_alone(tmp_path):
     here = "macos-arm64" if platform.system() == "Darwin" else f"linux-{'arm64' if platform.machine() in ('aarch64', 'arm64') else 'x86_64'}"
     b = _bundle(tmp_path, here)
@@ -64,6 +70,7 @@ def test_a_folder_that_is_not_a_headless_install_is_left_alone(tmp_path):
     assert sorted(p.name for p in dest.iterdir()) == ["keep.txt"]
 
 
+@runs_the_installer
 def test_uninstall_needs_an_install(tmp_path):
     b = _bundle(tmp_path, _other_platform())
     r = _run(b, tmp_path, "--uninstall")

@@ -59,6 +59,7 @@ def test_a_user_input_from_a_hook_or_without_a_request_is_never_the_persons():
 @pytest.fixture
 def gemini(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))   # where Windows reads `~`
     logs = tmp_path / ".gemini" / "antigravity-cli" / "brain" / SID / ".system_generated" / "logs"
     logs.mkdir(parents=True)
     (logs / "transcript_full.jsonl").write_text(LOG)
@@ -242,9 +243,9 @@ def test_the_row_offers_the_one_install_and_reads_the_installed_plugin(tmp_path,
     assert (row["installed"], row["autosave"], row["autorecall"], row["recall"]) == (True, "off", "off", "off")
     [step] = row["connect"]
     argv = step["argv"]
-    assert argv[:3] == [py, "/synthetic/repo/api/hooks/antigravity_plugin.py", "install"]
-    assert argv[argv.index("--capture") + 1] == '"/synthetic/py" "/synthetic/repo/api/hooks/capture.py" --harness antigravity'
-    assert argv[argv.index("--recall") + 1] == '"/synthetic/py" "/synthetic/repo/api/hooks/recall.py" --harness antigravity'
+    assert argv[:3] == [py, str(repo / "api" / "hooks" / "antigravity_plugin.py"), "install"]
+    assert argv[argv.index("--capture") + 1] == f'"{py}" "{repo}/api/hooks/capture.py" --harness antigravity'
+    assert argv[argv.index("--recall") + 1] == f'"{py}" "{repo}/api/hooks/recall.py" --harness antigravity'
     assert json.loads(argv[argv.index("--server") + 1])["env"] == {"CICADA_MEMORY_PATH": str(tmp_path / "m")}
     setup = antigravity_integration.setup(home=tmp_path, repo=repo, python=py,
                                           spec={"command": py, "env": {"CICADA_MEMORY_PATH": str(tmp_path / "m")}})

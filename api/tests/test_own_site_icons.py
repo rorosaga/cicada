@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
+import sys
 from urllib.parse import urlparse
 
 import pytest
@@ -19,6 +20,9 @@ from api import config, main
 from api.services import bank_index, channel_items, logo_service
 
 SERVICE_HOST = urlparse(logo_service.SERVICE_URL.format(domain="x.example")).hostname
+
+#: Windows draws no SVG (G187): `svg_raster`'s lock-down is POSIX resource limits, and it answers None there.
+draws = pytest.mark.skipif(sys.platform == "win32", reason="no SVG is drawn on Windows: the renderer's lock-down is POSIX-only")
 
 
 def png(w=64, h=64) -> bytes:
@@ -499,7 +503,7 @@ def test_a_hit_and_a_miss_are_cached_outside_the_bank(tmp_path):
     hit = Recorder({"https://a.example/apple-touch-icon.png": (200, png(), "image/png")})
     path = run(logo_service.ensure_own_site_icon(bank, "a.example", fetcher=hit))
     assert path is not None and path.exists() and bank not in path.parents
-    assert "/logos/" in str(path) and "/sites/own/" in str(path)
+    assert "/logos/" in path.as_posix() and "/sites/own/" in path.as_posix()
     again = Recorder()
     assert run(logo_service.ensure_own_site_icon(bank, "a.example", fetcher=again)) == path
     assert again.urls == [], "a fresh hit is served from the cache"
@@ -812,6 +816,7 @@ ICON_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><scrip
             b'<circle cx="12" cy="12" r="10" fill="#c33" onload="x()"/></svg>')
 
 
+@draws
 def test_an_svg_only_site_gets_a_png_drawn_from_its_svg_and_never_stores_svg(tmp_path):
     bank = tmp_path / "memory"
     bank.mkdir()
@@ -827,6 +832,7 @@ def test_an_svg_only_site_gets_a_png_drawn_from_its_svg_and_never_stores_svg(tmp
     assert "evil.example" not in fetcher.hosts
 
 
+@draws
 def test_a_data_svg_icon_is_drawn_and_a_raster_still_wins():
     import base64
     from urllib.parse import quote
@@ -843,6 +849,7 @@ def test_a_data_svg_icon_is_drawn_and_a_raster_still_wins():
         "a site with any raster keeps it; its SVG is never asked"
 
 
+@draws
 def test_a_declared_svg_is_held_to_the_declared_icon_rules():
     links = page('<link rel="icon" href="https://cdn.example/i.svg">')
     for answer in ((200, ICON_SVG, "text/html"), (200, ICON_SVG, "application/octet-stream"),

@@ -13,6 +13,7 @@ import pytest
 
 from api.tests import _hard_questions_bank
 from benchmarks import answer_eval, hard_questions as hq
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -93,7 +94,7 @@ def test_a_draft_run_writes_eval_ready_yaml_and_a_review_sheet_and_leaves_the_ba
                      llm=engine)
     assert _snapshot(bank) == before                           # never writes the bank
     assert summary["plan_calls"] == engine.calls == summary["samples"]   # one call a question, no more
-    assert oct(out.stat().st_mode & 0o777) == "0o600" and oct(review.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(out, 0o600) and has_mode(review, 0o600)
 
     questions = answer_eval.load_questions(out)                # the eval reads it as is
     assert len(questions) == summary["drafted"] == summary["samples"]
@@ -184,7 +185,7 @@ def test_accept_keeps_only_ticked_questions(bank, tmp_path):
     assert hq.main(["--accept", "--out", str(out), "--review", str(review), "--accepted", str(accepted)]) == 0
     kept = answer_eval.load_questions(accepted)
     assert [q["id"] for q in kept] == [first_id]
-    assert oct(accepted.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(accepted, 0o600)
 
 
 def test_outputs_inside_the_bank_are_refused(bank, tmp_path):
@@ -200,7 +201,7 @@ def test_the_cli_dry_run_prints_counts_only(bank, tmp_path, capsys):
                     "--review", str(review)]) == 0
     printed = capsys.readouterr().out
     assert "0 plan calls" in printed and "carol-example" not in printed and "sqlite" not in printed
-    assert review.is_file() and os.stat(review).st_mode & 0o077 == 0
+    assert review.is_file() and (os.name == "nt" or os.stat(review).st_mode & 0o077 == 0)
 
 
 # ---------------------------------------------------------------------------------- 2026-10-20 review: the rejections
