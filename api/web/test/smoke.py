@@ -99,6 +99,7 @@ def main() -> int:
                "HOME": str(root), "USERPROFILE": str(root), "PYTHONPATH": str(REPO), "CICADA_SYNC_DOOR": "off",
                "CICADA_ALLOW_CONNECTOR_FETCH": "off", "CICADA_ALLOW_LOGO_FETCH": "off",
                "CICADA_ALLOW_FEED_FETCH": "off", "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"}
+        browser_env = dict(os.environ)   # the browser keeps the real profile folders: Chromium on Windows needs them
         os.environ.update({"CICADA_HOME": str(home), "CICADA_MEMORY_PATH": str(memory)})
         seed(memory)
         log = open(args.out / "backend.log", "wb")
@@ -123,7 +124,7 @@ def main() -> int:
             master = (home / "api_token").read_text().strip()
             code = http(f"{base}/devices/pairing", master, {"kind": "full"})["code"]
             node = subprocess.run(["node", str(Path(__file__).with_name("smoke.mjs")), base, code, str(args.out)],
-                                  env=env, timeout=300)
+                                  env=browser_env, timeout=300)
             return node.returncode
         finally:
             backend.terminate()
