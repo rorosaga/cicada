@@ -12,8 +12,7 @@ test_connection_secrets.py                     # 0600 is asserted from mode bits
 test_write_admission.py                        # a lock made unopenable by chmod still opens
 test_backend_never_reads_folders.py            # a declared folder's path compared across path styles
 
-# W4: the sign-in line a person pastes is quoted for a POSIX shell; a script the tests run with sh
-test_cli_engines.py                            # 2 tests left of 52: the pasted sign-in line's quoting
+# W4: a script the tests run with sh
 test_fetch_embedding_model.py                  # runs scripts/fetch-embedding-model.sh
 
 # Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet (W6)
