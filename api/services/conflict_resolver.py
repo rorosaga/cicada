@@ -15,7 +15,7 @@ from api.models.schemas import DecayClass
 from api.services import (
     alias_policy, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
-    prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
+    lazy_articles, prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
 
@@ -152,12 +152,23 @@ async def resolve_and_prune(
         disable=len(update_changes) == 0,
     )
     owed_changes: list[dict] = []
+    # G256 step 3 (ruling 70 amended 2026-12-09): an article waits for a read. ``None``: nothing waits (lazy off, articles off, or the
+    # read counter off for this bank).
+    night = date.fromisoformat(cycle_day)
+    reads = (await asyncio.to_thread(lazy_articles.live_reads, getattr(settings, "memory_path", None), night)
+             if context is not None and getattr(settings, "page_articles_lazy", False) else None)
+    owed_waiting: list[str] = []
     if prose == prose_owed.ALL:
         # Every page an earlier batch (or run) left owed its prose gets its one write now: with this batch's own
         # update when it has one, else a change of its own that carries nothing new (`action: prose`).
         updating = {c["id"]: c for c in update_changes}
         for page in existing:
             if not prose_owed.owed(page.get("frontmatter")):
+                continue
+            if lazy_articles.waits(page["id"], reads, night):
+                # Still unread: it stays owed, stamp and all, with no call (an update this batch merges and extends it).
+                if page["id"] not in referenced_ids:
+                    owed_waiting.append(page["id"])
                 continue
             if page["id"] in updating:
                 updating[page["id"]]["prose_owed_write"] = True
@@ -201,13 +212,23 @@ async def resolve_and_prune(
             else:
                 kept.append(job)
         jobs = kept
-    # The Writer shadow (`lazy_articles`, measurement only): the pages this batch calls the Writer for, and which a
-    # "write only when read" rule would have skipped. Ids only, outside the bank; changes nothing here.
-    if jobs:
-        from api.services import lazy_articles
-
-        await asyncio.to_thread(lazy_articles.log_night, getattr(settings, "memory_path", None), jobs,
-                                night=date.fromisoformat(cycle_day))
+    # The Writer shadow (`lazy_articles`): the pages the Writer would be called for, and which a "write only when read"
+    # rule skips. Ids only, outside the bank. Logged before the live rule drops any, so its seven nights keep
+    # measuring how often a page that waited is read soon after.
+    shadowed = jobs + [{"change": {"id": pid, "action": "update"}, "article": True} for pid in owed_waiting]
+    if shadowed:
+        await asyncio.to_thread(lazy_articles.log_night, getattr(settings, "memory_path", None), shadowed,
+                                night=night)
+    if reads is not None and jobs:
+        kept = []
+        for job in jobs:
+            if job.get("article") and lazy_articles.waits(str(job["change"]["id"]), reads, night):
+                # The merge keeps all it says now; the lead and Article are written once someone reads the page.
+                job["change"].pop("prose_owed_write", None)
+                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or []), "waits": True}
+            else:
+                kept.append(job)
+        jobs = kept
     finished = total_pages - len(jobs)
     progress.update(finished)
     if progress_callback is not None and finished:

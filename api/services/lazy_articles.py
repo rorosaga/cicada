@@ -120,6 +120,33 @@ def rules_for(page: str, last: dict[str, tuple[str, float]], night: date) -> lis
     return out
 
 
+#: The live rule (G256 step 3, ruling 70 amended 2026-12-09): the shadow's ``faint``, which skipped the most Writer calls at the same miss
+#: rate. A page someone opened in about the last month, or that recall or Ask showed more than once, gets its article
+#: at Sleep as before; any other page keeps the deterministic merge and the ``prose_owed`` stamp (`prose_owed`) until
+#: a read brings it back. Nothing the record holds waits: only the lead and the Article are written later.
+LIVE_RULE = "faint"
+
+
+def live_reads(memory_path, night: date) -> dict[str, tuple[str, float]] | None:
+    """What the live rule reads: ``page_reads.last_read`` up to and INCLUDING ``night`` (a page opened today is
+    written tonight), or ``None`` when nothing waits here: the counter is off for this bank (recording off, a demo
+    bank, a replica), so every page would look unread. Never raises."""
+    try:
+        from api.services import page_reads
+
+        if memory_path is None:
+            return None
+        return page_reads.last_read(Path(memory_path), today=night + timedelta(days=1))
+    except Exception as exc:  # noqa: BLE001 - a failure writes every page, as before
+        logger.warning(f"lazy articles: reads skipped ({type(exc).__name__})")
+        return None
+
+
+def waits(page: str, reads: dict[str, tuple[str, float]] | None, night: date) -> bool:
+    """Whether ``page``'s article waits for a read tonight (``reads`` from :func:`live_reads`; ``None`` never waits)."""
+    return reads is not None and LIVE_RULE in rules_for(page, reads, night + timedelta(days=1))
+
+
 def _run_id() -> str | None:
     from api.services import agent_engine, sleep_drain
 

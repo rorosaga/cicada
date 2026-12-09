@@ -5954,6 +5954,15 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   clears it, whatever the answer, so a failed write is never retried in a loop. A page edited by hand since, or one
   with articles switched off, is owed no more with no call. The Writer's light tier still writes its pages in their own
   batch (cheaper there than owed to the person's model). A plain cycle writes as before. *Measured:* see the G237 row.
+- **An article waits for a read (G256 step 3, ruling 70 amended 2026-12-09; `lazy_articles.LIVE_RULE`).** On top of lever 1,
+  in every mode: a page the writer would be called for whose reads (`page_reads.last_read`, up to and including the
+  night, so a page opened today is written tonight) are under `lazy_articles.FAINT` (the shadow's `faint` rule: not
+  opened in about a month, shown by recall or Ask at most once) gets the merge and the `prose_owed` stamp, marked
+  `waits` on its change so the run's finishing pass does not count it; the `"all"` sweep passes over an owed page still
+  unread, stamp kept. A read brings it back: the next `"all"` batch or finishing pass writes it once, as lever 1 writes
+  any owed page. Nothing on the record side waits (facts, History, claims, questions, decay, links). The Writer shadow
+  logs before the rule drops a page, so its seven nights keep measuring the miss rate. With the read counter off for the
+  bank, nothing waits; `page_articles_lazy` (`CICADA_PAGE_ARTICLES_LAZY`, default on) off writes every page as before.
 - **A hub's Related rolls up** (`entity_body.RELATED_MAX`, 60 linked pages; owner page 2026-10-14): `## Related` is a
   view of `graph_edges.yaml` rebuilt on every write, so on a page linking more pages than that, the block is **never
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker

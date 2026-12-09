@@ -3253,8 +3253,9 @@ days of the last night: `opened`, `shown`, or `hook` (its own column: the counte
 note carries the page's summary, which is cut from the article). `$CICADA_HOME/lazy-articles/<bank id>.db`, ids, days
 and enums only, the counter's gates and privacy line (outside every bank and git, never served; deleted with its bank,
 its pages' rows gone on a hard delete). It changes nothing Sleep writes and stops by itself; deleting the file starts a
-new measurement. `api/scripts/lazy_articles_readout.py --bank <path>` prints the miss rate per rule. Acting on it would
-amend ruling 70 and is the owner's call.
+new measurement. `api/scripts/lazy_articles_readout.py --bank <path>` prints the miss rate per rule. **Acted on (ruling 70 amended 2026-12-09):** the counter now also decides which articles wait (`lazy_articles.LIVE_RULE`, `capture-and-sleep.md`);
+the shadow logs before that rule drops a page, so it keeps measuring how often a waiting page is read soon after. The
+only thing a waiting page keeps in its file is lever 1's `prose_owed` stamp (days and sentence hashes, never a word).
 
 **Feedback events (G113):** every inbox resolution emits a `resolution` event (`stage: feedback`,
 `refs` = item id, kind, predicate, entity id, action label, `verdict: agreed|overruled|neutral`,

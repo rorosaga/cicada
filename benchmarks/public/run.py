@@ -44,7 +44,7 @@ PATHS = ("ask", "full-context", "closed-book", "wrong-bank", "recall", "hook", "
 PINNED = ("dataset", "sleep_model", "disambiguation_model", "answer_model", "judge_model", "paths",
           "sleep_schedule", "batch_size", "embedding_model", "units", "only", "per_category", "limit",
           "include_adversarial", "questions", "questions_lang", "turns", "loop_model", "loop_cap", "loop_effort", "picker_model",
-          "arena_ingest_model", "arena_embedder")
+          "arena_ingest_model", "arena_embedder", "articles", "writer_model")
 
 
 def _mark(path: Path, marker: str) -> None:
@@ -160,6 +160,7 @@ def _config(args) -> dict:
         "arena_hf_home": str(Path(args.arena_hf_home).expanduser().absolute()) if args.arena_hf_home else "",
         "arena_ingest_model": args.arena_ingest_model or "", "arena_embedder": args.arena_embedder,
         "arena_from": str(Path(args.arena_from).absolute()) if args.arena_from else "",
+        "articles": args.articles, "writer_model": args.writer_model or args.sleep_model,
     }
 
 
@@ -237,7 +238,8 @@ def run(args) -> int:
                                       "sleep_schedule", "batch_size", "concurrency")},
                **{k: cfg.get(k) for k in ("loop_model", "loop_cap", "loop_effort", "picker_model", "picker_url",
                                           "arena_bettermemory", "arena_mem0_python", "arena_hf_home",
-                                          "arena_ingest_model", "arena_embedder", "arena_from")},
+                                          "arena_ingest_model", "arena_embedder", "arena_from", "articles",
+                                          "writer_model")},
                "fake_engine": bool(cfg.get("fake_engine")),
                "reuse_from": str(Path(cfg["reuse_from"]) / "units" / uid) if cfg.get("reuse_from") else "",
                "wrong_bank": cfg.get("wrong_bank") or _other_bank(run_dir, cfg, uid)}
@@ -390,6 +392,12 @@ def parser() -> argparse.ArgumentParser:
                         "once: one drain after everything is staged; per-session: a drain after each session, "
                         "on that session's day (the nightly rhythm; more Sleep calls)")
     r.add_argument("--batch-size", type=int, default=25)
+    r.add_argument("--articles", choices=("off", "written"), default="off",
+                   help="off: Sleep as a default install does (no article writer: every page is its record, as a page "
+                        "whose article is not written yet reads, G256); written: after Sleep, every page the writer "
+                        "takes gets its article from the same record (`page_article_rebuild`, on --writer-model), so "
+                        "a pair of runs on the same banks differs only in the prose")
+    r.add_argument("--writer-model", help="--articles written: the writer's model on the plan (default: --sleep-model)")
     r.add_argument("--banks-from", help="an earlier run folder whose banks to clone instead of building them")
     r.add_argument("--reuse-from", help="an earlier run folder: a question whose Ask prompt is byte-identical keeps "
                    "that run's answer and verdict (no call); only the changed prompts are read again")
