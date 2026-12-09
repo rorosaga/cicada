@@ -17,6 +17,9 @@ file; one snapshot per group is posted here.
 macOS Contacts (round 4, G154): the app reads the address book after one prompt and posts names plus which facts each
 card holds; the backend enriches person pages it already has, never creates one.
 
+Spotify on this Mac (G32, owner 2026-12-09): the app reads Spotify's own playback notification after the person turns
+it on and posts each finished play; the backend keeps it in the download's listening days, never a save.
+
 YouTube watch history (G71, 2026-10-16): the app reads Chrome's own History on this Mac — a copy, YouTube watch pages
 only — and posts the visits; the backend keeps one episode per day of what was watched, never a save.
 
@@ -70,6 +73,8 @@ from api.models.schemas import (
     RemindersLocalSyncResponse,
     TabGroupsSyncRequest,
     TabGroupsSyncResponse,
+    SpotifyListeningSyncRequest,
+    SpotifyListeningSyncResponse,
     WatchHistorySyncRequest,
     WatchHistorySyncResponse,
     WisprFlowCaptureResponse,
@@ -85,6 +90,7 @@ from api.services import (
     folder_source,
     follows_people,
     linkedin_people,
+    listening_history,
     local_refs,
     messages_photos,
     mail_source,
@@ -463,6 +469,28 @@ async def sync_watch_history(req: WatchHistorySyncRequest, settings: Settings = 
     await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Watch history sync",
                                          trigger="capture/watch-history", channel=channel)
     return WatchHistorySyncResponse(**out, bank=memory_path.name)
+
+
+@router.post("/sources/spotify/listening/sync", response_model=SpotifyListeningSyncResponse, dependencies=_DEMO_GATE)
+async def sync_spotify_listening(req: SpotifyListeningSyncRequest, settings: Settings = Depends(get_settings)):
+    """G32 (owner 2026-12-09): what the person listened to in Spotify's Mac app, read by the app from Spotify's own
+    playback notification after the person turned it on. The plays join the download's listening days (one
+    index-only episode per day, ruling 30; never a save), so a play the download brings later is the same play.
+    Capture, ungated like every Awake writer. 413 above ``listening_history.MAC_MAX_PLAYS``. One ``user`` commit per
+    sync (trigger ``capture/spotify-listening``), scoped to the days it wrote."""
+    memory_path = settings.memory_path
+    if len(req.plays) > listening_history.MAC_MAX_PLAYS:
+        raise HTTPException(413, f"at most {listening_history.MAC_MAX_PLAYS} plays per sync. Send them in batches")
+    out = await run_in_threadpool(listening_history.sync_mac, memory_path,
+                                  [p.model_dump(by_alias=False) for p in req.plays], bank=memory_path.name)
+    sync_state.record_sync(memory_path, SPOTIFY_LISTENING_CHANNEL, count=out["days"])
+    await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Spotify listening sync",
+                                         trigger="capture/spotify-listening", channel=SPOTIFY_LISTENING_CHANNEL)
+    return SpotifyListeningSyncResponse(**out, bank=memory_path.name)
+
+
+#: The Sources row the listening days show under (``source_overview``'s ``spotify-listening``).
+SPOTIFY_LISTENING_CHANNEL = "spotify-listening"
 
 
 class _RevealNumbers(CamelModel):

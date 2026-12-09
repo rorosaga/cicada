@@ -491,7 +491,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/saved-why/suggest": (NONE, None),
     "POST /saved/find": (NONE, None),                      # G260 S8: a read (a POST so the find never lands in a URL)
     "POST /sources/saved/tiles": (OUTSIDE, None),          # G260 S1: tiles kept in $CICADA_HOME/previews, no bank      # G191 v7: scores the reason bank, writes nothing
-    "POST /sources/watch-history/sync": (CAPTURE, None),  # G71: Chrome's YouTube history as day episodes
+    "POST /sources/watch-history/sync": (CAPTURE, None),
+    "POST /sources/spotify/listening/sync": (CAPTURE, None),  # G32: Spotify's Mac app's plays as listening days  # G71: Chrome's YouTube history as day episodes
     "POST /sources/sync-safari-tabs": (INTAKE, None),
     "POST /sources/feeds": (REGISTRY, None),
     "DELETE /sources/feeds": (REGISTRY, None),

@@ -148,6 +148,7 @@ struct CicadaApp: App {
     /// G71 (2026-10-16): the YouTube videos watched in Chrome, read by the app from Chrome's History (a copy, YouTube
     /// video pages only) only after the person turns on its own switch, and posted per memory as one entry per day.
     @State private var watchHistory: WatchHistoryWatcher
+    @State private var spotifyListening: SpotifyListeningWatcher
     /// Round 4 (G154): the Mac's address book, read by the app only after Connect on the Sources page and
     /// posted per memory, where it enriches the people Cicada already knows (R-SR8, R-SR10).
     @State private var contactsReader: ContactsReader
@@ -297,6 +298,7 @@ struct CicadaApp: App {
         _tabGroups = State(initialValue: TabGroupWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
         _watchHistory = State(initialValue: WatchHistoryWatcher(lights: lights, activity: activity,
                                                                 bank: { [store] in store.bank }))
+        _spotifyListening = State(initialValue: SpotifyListeningWatcher(bank: { [store] in store.bank }))
         _contactsReader = State(initialValue: ContactsReader(activity: activity, bank: { [store] in store.bank }))
         _messages = State(initialValue: MessagesWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
         _whatsApp = State(initialValue: WhatsAppWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
@@ -512,6 +514,7 @@ struct CicadaApp: App {
             .environment(voiceMemosReader)
             .environment(tabGroups)
             .environment(watchHistory)
+            .environment(spotifyListening)
             .environment(contactsReader)
             .environment(messages)
             .environment(whatsApp)
@@ -896,6 +899,8 @@ struct CicadaApp: App {
         tabGroups.start()
         // G71 — reads only if the person turned the YouTube history switch on.
         watchHistory.start()
+        // G32 — listens to Spotify's Mac app only if the person turned its switch on.
+        spotifyListening.start()
         // G154 (R-SR10) — reads only after Connect, and on launch only when the book moved or a day passed.
         contactsReader.onForget = { [channelItemsCache] in channelItemsCache.forgetContactsBook() }
         contactsReader.onBookPosted = { [channelItemsCache] in await channelItemsCache.refreshContactsBookIfAsked() }

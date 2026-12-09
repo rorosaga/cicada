@@ -65,6 +65,8 @@ GATED = {
     ("POST", "/sources/tab-groups/sync"): "/sources/tab-groups/sync",
     # G71 (2026-10-16): the YouTube videos watched in Chrome — day episodes.
     ("POST", "/sources/watch-history/sync"): "/sources/watch-history/sync",
+    # G32 (2026-12-09): what played in Spotify's Mac app — listening day episodes.
+    ("POST", "/sources/spotify/listening/sync"): "/sources/spotify/listening/sync",
     ("POST", "/sources/contacts-local/sync"): "/sources/contacts-local/sync",
     # G154: the Contacts page's faces, outside the bank, but a demo bank takes in no address book.
     ("PUT", "/sources/contacts-local/book"): "/sources/contacts-local/book",

@@ -6584,6 +6584,36 @@ class WatchHistorySyncResponse(CamelModel):
     bank: str = ""
 
 
+class SpotifyPlayIn(CamelModel):
+    """One finished play the app saw Spotify's Mac app report (its ``PlaybackStateChanged`` notification)."""
+
+    ended_at: str
+    title: str = ""
+    by: str = ""
+    album: str = ""
+    kind: str = "music"
+    ms: int = 0
+    uri: str = ""
+
+
+class SpotifyListeningSyncRequest(CamelModel):
+    """``POST /sources/spotify/listening/sync`` — what the person listened to in Spotify on this Mac."""
+
+    plays: list[SpotifyPlayIn] = []
+
+
+class SpotifyListeningSyncResponse(CamelModel):
+    received: int = 0
+    kept: int = 0
+    ignored: int = 0
+    added: int = 0
+    days: int = 0
+    days_created: int = 0
+    days_updated: int = 0
+    days_unchanged: int = 0
+    bank: str = ""
+
+
 class MessagesConversationIn(CamelModel):
     """One conversation the app lists or posts (G179). ``id`` is the app's hash of ``chat.guid`` — the phone number or
     address inside it never crosses. ``name`` is what the person sees (the contact's name, else the chat's own);

@@ -1331,6 +1331,15 @@ API gives no one Watch later or watch history, so there are three doors, and the
   committed with the day, never in the episode's frontmatter, which every cold start caches (a decade of plays there
   cost a cold scan 9.5 s and +300 MB; 0.34 s against 0.29 s without, after). Plays are always read (the
   person asked Spotify for exactly this; no door ever saves a play) and never count against the saves' import cap.
+  **Spotify's Mac app, as it plays (2026-12-10, owner's ask of 2026-12-09).** The app listens to Spotify's own
+  `com.spotify.client.PlaybackStateChanged` notification behind its own switch (`SpotifyListeningWatcher`, off until
+  turned on; no permission, no network, no API) and `SpotifyPlayTracker` turns it into finished plays: from a track's
+  start to the next track, a stop or a repeat, pauses left out, never longer than the track, an ad never and a play
+  under 5 s not kept. Each is posted to `POST /sources/spotify/listening/sync` (≤ 500 a call;
+  `listening_history.sync_mac`), which checks each row on its own (a time with an offset, within 30 days back and 10
+  minutes ahead; a kind it keeps; a URI only for a track or an episode; at most 6 h) and records it through the same
+  `record`, so a play the download brings later meets it by the same key. A play the backend did not take waits on the
+  Mac, bound to the memory on screen when it ended (G183(d)), and is sent again.
   The library becomes saved items (origin `spotify-saved`, a saved list's index-only save, folders *Liked Songs*,
   *Saved albums*, *Saved podcasts*, *Saved episodes*) at `open.spotify.com/<type>/<id>` with `defer_enrich`: no
   Spotify page or API is ever asked. Every door that brings saved files (`/sources/upload`, `cicada import`) takes
