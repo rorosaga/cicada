@@ -135,3 +135,11 @@ def test_the_backfill_fetch_stops_at_a_redirect_into_the_lan(monkeypatch):
     result = asyncio.run(link_enrichment.default_fetch("https://example.com/a", settings=None))
     assert result.status == "failed:private_host"
     assert requested == ["https://example.com/a"]
+
+
+@pytest.mark.parametrize("url", ["http://example.com\r\nX: y/", "http://exa\tmple.com/", "http://example.com/\x00",
+                                 "http://127.0.0.1\x0b.example.com/", "http://example.com/\x7f"])
+def test_a_control_character_anywhere_is_refused(url):
+    """``urlparse`` drops tab, CR and LF before it reads the host, so the guard checked a URL other than the one given.
+    httpx refuses these too; the guard does not rely on it. Neon's review, 2026-12-08."""
+    assert not net_guard.is_fetchable_url(url, resolver=lambda host: ["93.184.216.34"])

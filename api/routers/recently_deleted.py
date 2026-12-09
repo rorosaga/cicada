@@ -7,18 +7,16 @@ ids only, plus each conversation's title.
 """
 from __future__ import annotations
 
-import re
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
-from api.services import write_admission
+from api.services import recently_deleted as recently_deleted_service, write_admission
 
 router = APIRouter()
-_EPISODE = re.compile(r"ep_[A-Za-z0-9._-]{1,200}")
+_EPISODE = recently_deleted_service.EPISODE_STEM
 
 
 class DeleteBody(BaseModel):

@@ -143,3 +143,13 @@ def test_the_entry_file_lives_outside_the_bank(bank, home):  # noqa: F811
     files = list((home / "recently_deleted").glob("*.json"))
     assert len(files) == 1 and json.loads(files[0].read_text())["entries"][0]["kind"] == "delete"
     assert not any(p.name.endswith(".json") and "recently" in p.name for p in bank.rglob("*"))
+
+
+def test_an_agent_request_names_a_file_in_episodes_never_a_path(bank, home):  # noqa: F811
+    """An agent names the conversations; ``ep_<x>/../..`` reached a page outside ``episodes/`` once a folder named
+    ``ep_<x>`` existed there (none does today). Neon's review, 2026-12-08."""
+    (bank / "episodes" / "ep_x").mkdir()
+    assert (bank / "episodes" / "ep_x" / ".." / ".." / "entities" / "zorblex.md").is_file()
+    assert recently_deleted.request(bank, ["ep_x/../../entities/zorblex"], forget=True, by="claude-code") == {
+        "requested": 0}
+    assert recently_deleted.rows(bank) == []

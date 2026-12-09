@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -216,6 +217,9 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
 
 # --------------------------------------------------------------------------- an agent's request (ruling 98 (D))
 
+#: A conversation's file name in ``episodes/`` as a request or the route names it: no separator, so never a path.
+EPISODE_STEM = re.compile(r"ep_[A-Za-z0-9._-]{1,200}")
+
 
 def request(memory_path: Path, episodes: list[str], *, forget: bool, by: str) -> dict:
     """An agent asks the person to delete these conversations. Nothing is deleted; the conversations still waiting
@@ -225,6 +229,8 @@ def request(memory_path: Path, episodes: list[str], *, forget: bool, by: str) ->
     memory_path = Path(memory_path)
     eps = []
     for e in dict.fromkeys(episodes):
+        if not EPISODE_STEM.fullmatch(str(e or "")):  # an agent names them: one file name in episodes/, never a path
+            continue
         path = memory_path / "episodes" / f"{e}.md"
         if path.is_file() and not episode_delete.is_deleted(markdown_parser.header(path)[0]):
             eps.append(e)
