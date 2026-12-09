@@ -7,11 +7,15 @@ oversize) and benign ones, and check the child really cannot open a file. Nothin
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
 
 import pytest
 
 from api.services import svg_raster as r
+
+#: Windows draws no SVG (G187): the renderer's lock-down is POSIX resource limits, and `rasterise` answers None there.
+draws = pytest.mark.skipif(sys.platform == "win32", reason="no SVG is drawn on Windows: the renderer's lock-down is POSIX-only")
 
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 
@@ -40,11 +44,13 @@ DOT = '<circle cx="12" cy="12" r="10" fill="#c33"/>'
     f'<svg {NS} width="32" height="16"><rect width="32" height="16" fill="#123"/></svg>'.encode(),  # no viewBox
     svg('<switch><foreignObject><p xmlns="http://www.w3.org/1999/xhtml">x</p></foreignObject>' + DOT + '</switch>'),
 ])
+@draws
 def test_a_benign_icon_becomes_a_64px_png(data):
     png = draw(data)
     assert png is not None and png.startswith(b"\x89PNG") and r.png_is_icon(png)
 
 
+@draws
 def test_a_wide_icon_is_letterboxed_into_the_square():
     png = draw(svg('<rect width="200" height="100" fill="#00f"/>', box="0 0 200 100"))
     assert png is not None and r.png_is_icon(png), "drawn 64×64, aspect kept"
@@ -58,6 +64,7 @@ def test_nothing_visible_is_a_miss_not_a_blank_icon():
 # --- hostile: the sanitiser ---------------------------------------------------------------------------------------
 
 
+@draws
 def test_script_handlers_and_foreign_object_are_dropped():
     clean = r.sanitize(svg('<script>fetch("https://evil.example/")</script>'
                            '<circle cx="12" cy="12" r="10" onload="x()" onclick="y()"/>'
@@ -71,6 +78,7 @@ def test_script_handlers_and_foreign_object_are_dropped():
     assert draw(svg('<script>x()</script>' + DOT)) is not None, "the drawing survives without its script"
 
 
+@draws
 def test_external_images_and_file_hrefs_never_survive():
     hostile = svg('<image href="https://evil.example/track.png" width="24" height="24"/>'
                   '<image xlink:href="file:///etc/passwd" width="24" height="24"/>'
@@ -186,6 +194,7 @@ def test_a_mask_or_clip_path_that_applies_another_is_refused(data):
     assert time.monotonic() - started < 1
 
 
+@draws
 def test_one_level_of_mask_and_clip_path_still_draws():
     data = svg('<mask id="m"><rect width="24" height="24" fill="#fff"/></mask><clipPath id="c"><circle cx="12" '
                'cy="12" r="9"/></clipPath><g clip-path="url(#c)"><rect width="24" height="24" fill="#c33" '
@@ -231,6 +240,7 @@ _ESCAPES = (
 )
 
 
+@draws
 @pytest.mark.parametrize("attempt", _ESCAPES)
 def test_the_child_cannot_open_a_file_or_a_socket(attempt):
     # The worker tries to escape, THEN renders for real: a PNG back means the escape worked, so None can only mean

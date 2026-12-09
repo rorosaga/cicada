@@ -37,7 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import hook_client as remote_client  # stdlib sibling
-from hook_os import oslock  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
+from hook_os import oslock, osproc  # stdlib sibling: Cicada's one file lock, loaded by path (G187)
 
 HARNESS = "claude-code"
 ROUTE = "/capture/agent-memory"
@@ -273,7 +273,7 @@ def _spawn(environ) -> None:
     try:
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--sweep"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env={**environ, DETACHED_ENV: "1"}, start_new_session=True, close_fds=True)
+                         env={**environ, DETACHED_ENV: "1"}, close_fds=True, **osproc.group())
     except (OSError, ValueError):
         pass
 

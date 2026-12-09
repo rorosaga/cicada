@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
 from api.models.schemas import ConnectionKind, ConnectionStatus, LoginSession
+from api.services import osproc
 from api.services.auth import cicada_home
 
 #: Provider keys Cicada itself manages (hot-loaded from ``secrets.env`` for
@@ -173,8 +174,9 @@ def bundled_tool(name: str) -> str | None:
         return None
     for inside in entry[1]:
         candidate = os.path.join(where, inside)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        found = osproc.program(candidate)
+        if found:
+            return found
     return None
 
 
@@ -192,15 +194,15 @@ def resolve_binary(name: str) -> str | None:
     override = os.environ.get(f"CICADA_{name.upper().replace('-', '_')}_CLI")
     if override and os.path.isfile(os.path.expanduser(override)):
         return os.path.expanduser(override)
-    if os.sep in name:
+    if os.sep in name or (os.altsep and os.altsep in name):
         return name if os.path.exists(name) else None
     found = shutil.which(name)
     if found:
         return found
     for d in _CLI_FALLBACK_DIRS:
-        candidate = os.path.join(os.path.expanduser(d), name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        found = osproc.program(os.path.join(os.path.expanduser(d), name))
+        if found:
+            return found
     return bundled_tool(name)
 
 
@@ -302,6 +304,9 @@ async def run_cli(
     if resolved is None:
         return CliResult(127, "", f"{argv[0]}: not found")
     argv = resolved
+    refused = osproc.batch_refusal(argv)
+    if refused:
+        return CliResult(126, "", refused)
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -351,6 +356,9 @@ def run_cli_sync(
     if resolved is None:
         return CliResult(127, "", f"{argv[0]}: not found")
     argv = resolved
+    refused = osproc.batch_refusal(argv)
+    if refused:
+        return CliResult(126, "", refused)
     kwargs: dict = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,

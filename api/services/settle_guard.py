@@ -167,7 +167,7 @@ class Mark:
             return None
         if not real.startswith(self.root + os.sep):
             return None
-        rel = real[len(self.root) + 1:]
+        rel = real[len(self.root) + 1:].replace(os.sep, "/")   # git's form, on Windows too (G187)
         return rel if in_scope(rel) else None
 
 

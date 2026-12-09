@@ -10,16 +10,11 @@
 test_section_provenance_writer_inventory.py    # a source file read as cp1252
 test_connection_secrets.py                     # 0600 is asserted from mode bits Windows does not keep
 test_write_admission.py                        # a lock made unopenable by chmod still opens
-test_capture_answer.py                         # O_DIRECTORY in the capture hook's hint
 test_backend_never_reads_folders.py            # a declared folder's path compared across path styles
 
-# W3, processes: engine commands the tests fake as shell scripts; tzset; a module import at startup
-test_cli_engines.py
-test_sync_relay_isolation.py                   # api.main does not import on Windows yet
+# W4: a script the tests run with sh
 test_fetch_embedding_model.py                  # runs scripts/fetch-embedding-model.sh
-test_reading_never_spawns_browser.py           # the allowed file is named with a forward slash
 
-# Passed on one Windows run and failed on the next; the cause is not known yet (W2 looks at them first)
+# Fail on some Windows runs only (each failed once in three whole-suite runs on 9 Dec): timing, cause not found yet (W6)
 ~test_engine_parity.py
 ~test_question_steps_under_limit.py
-~test_lean_pass.py                              # a lookup right after an index refresh found nothing, once (dev, 8 Dec 23:45 UTC); 4 tests failed in the first probe

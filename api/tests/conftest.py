@@ -60,6 +60,37 @@ os.environ["HOME"] = str(_SUITE_ROOT / "home")
 if sys.platform == "win32":   # Windows resolves `~` from USERPROFILE, and Cicada's folder locks live in LOCALAPPDATA
     os.environ["USERPROFILE"] = os.environ["HOME"]
     os.environ["LOCALAPPDATA"] = str(_SUITE_ROOT / "home" / "AppData" / "Local")
+
+
+    def _windows_child_environment() -> None:
+        """A test that starts a child with an environment of its own names ``HOME`` and little else, as a POSIX child
+        needs. A Windows child needs more: without ``SYSTEMROOT`` Python cannot open a socket, and ``~`` is
+        ``USERPROFILE``, never ``HOME``. Every child the suite starts with such an environment gets those, with the
+        profile (and the folder locks under it) at the ``HOME`` the test named. What the product itself hands a child
+        is not changed: this fills only what the test's own dictionary left out."""
+        import subprocess
+
+        start = subprocess.Popen.__init__
+
+        def init(self, *args, **kwargs):
+            env = kwargs.get("env")
+            if env is not None:
+                env = {str(k): str(v) for k, v in dict(env).items()}
+                upper = {k.upper() for k in env}
+                for name in ("SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP"):
+                    if name not in upper and os.environ.get(name):
+                        env[name] = os.environ[name]
+                home = next((v for k, v in env.items() if k.upper() == "HOME"), "")
+                if home and "USERPROFILE" not in upper:
+                    env["USERPROFILE"] = home
+                    if "LOCALAPPDATA" not in upper:
+                        env["LOCALAPPDATA"] = os.path.join(home, "AppData", "Local")
+                kwargs["env"] = env
+            start(self, *args, **kwargs)
+
+        subprocess.Popen.__init__ = init
+
+    _windows_child_environment()
 os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"

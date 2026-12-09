@@ -116,7 +116,7 @@ def _move(memory_path: Path, episodes_dir: Path) -> list[Path]:
 
 
 def _commit(memory_path: Path, written: list[Path]) -> None:
-    rel = sorted({str(p.relative_to(memory_path)) for p in written})
+    rel = sorted({p.relative_to(memory_path).as_posix() for p in written})
     days = sum(1 for r in rel if r.startswith("episodes/"))
     message = git_service.build_commit_message(
         f"Move watched rows {date.today().isoformat()}",

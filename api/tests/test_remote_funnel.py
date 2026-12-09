@@ -11,7 +11,6 @@ import json
 import re
 import shlex
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -26,9 +25,10 @@ from api.remote import app as remote_app
 from api.remote import reach, store
 from api.remote.runtime import RemoteRuntime
 from api.routers import remote as remote_router
+from api.tests import _stubs
 
 HOST = "mac.example.ts.net"
-FAKE = r'''#!{python}
+FAKE = r'''
 import json, sys, time
 from pathlib import Path
 here = Path(__file__).parent
@@ -116,9 +116,7 @@ def merged(*configs):
 class Stub:
     def __init__(self, folder: Path):
         self.folder = folder
-        self.binary = folder / "tailscale"
-        self.binary.write_text(FAKE.format(python=sys.executable))
-        self.binary.chmod(self.binary.stat().st_mode | stat.S_IXUSR)
+        self.binary = _stubs.program(folder / "tailscale", FAKE.replace("{{", "{").replace("}}", "}"))
         self.set()
         self.kw = dict(which=lambda name: str(self.binary) if name == "tailscale" else None,
                        exists=lambda path: False)
@@ -400,12 +398,11 @@ def test_no_test_can_reach_a_tailscale_it_did_not_make(tmp_path, monkeypatch):
     config.get_settings.cache_clear()
     monkeypatch.setattr(remote_router, "LISTENER", _FakeListener())
     with tempfile.TemporaryDirectory() as outside:
-        binary = Path(outside) / "tailscale"
         log = Path(outside) / "argv.log"
-        binary.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
-        binary.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{outside}:{__import__('os').environ['PATH']}")
-        assert reach.find_tool("tailscale") == str(binary)
+        binary = _stubs.program(Path(outside) / "tailscale", "import sys\nfrom pathlib import Path\n"
+                                "Path(__file__).with_name('argv.log').open('a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+        monkeypatch.setenv("PATH", f"{outside}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
+        assert _stubs.same(reach.find_tool("tailscale"), binary)
         client = TestClient(main.app)
         assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
         got = client.put("/remote/settings", json={"enabled": False}).json()
@@ -683,7 +680,7 @@ def route(tmp_path, monkeypatch, stub, port):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_REMOTE_PORT", str(port))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     listener = _FakeListener()
     monkeypatch.setattr(remote_router, "LISTENER", listener)
@@ -696,7 +693,7 @@ def route(tmp_path, monkeypatch, stub, port):
 def test_starting_the_backend_and_every_read_change_nothing(tmp_path, monkeypatch, stub):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     with TestClient(main.app) as client:
         assert client.get("/remote/status").json()["enabled"] is False
@@ -940,7 +937,7 @@ def test_the_api_port_this_request_arrived_on_is_closed_whatever_the_settings_sa
     """`uvicorn --port` leaves `get_settings().port` at 8000. The request's own socket knows better."""
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", "8123")
     config.get_settings.cache_clear()
     assert config.get_settings().port != 8123
@@ -957,7 +954,7 @@ def test_a_forged_host_never_moves_the_api_port(stub, tmp_path, monkeypatch):
     make the API's own port look free nor make the connector's look like the API's."""
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", "8123")
     config.get_settings.cache_clear()
     on_the_api = TestClient(main.app, base_url="http://127.0.0.1:8123")
@@ -979,7 +976,7 @@ def test_a_start_warns_only_about_a_real_exposure_and_changes_nothing(stub, held
 
     seen = []
     sink = logger.add(lambda m: seen.append(str(m)), level="WARNING")
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", str(held_port))
     try:
         asyncio.run(remote_listener.warn_if_exposed())
@@ -1001,7 +998,7 @@ def test_a_normal_start_never_runs_tailscale(stub, monkeypatch):
     sock.bind(("127.0.0.1", 0))
     free = sock.getsockname()[1]
     sock.close()
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", str(free))
     asyncio.run(remote_listener.warn_if_exposed())
     assert stub.log() == []
@@ -1027,7 +1024,7 @@ def test_the_click_takes_the_master_token(tmp_path, monkeypatch, stub):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_API_AUTH", "on")
     monkeypatch.delenv("CICADA_API_TOKEN", raising=False)
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     _device, token = device_tokens.store().create("Other computer")
     with TestClient(main.app) as client:

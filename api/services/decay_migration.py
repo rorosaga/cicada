@@ -136,7 +136,7 @@ def _commit_backfill(memory_path: Path, counts: dict, written: list[Path]) -> No
     # pages (~30 KB of pathspec), two orders of magnitude under ARG_MAX, and a
     # partial `git commit -- <paths>` has to name all of them in one call
     # anyway, so there is nothing to gain from chunking the staging call.
-    rel = [str(p.relative_to(memory_path)) for p in written]
+    rel = [p.relative_to(memory_path).as_posix() for p in written]
     if not rel:
         return
     message = git_service.build_commit_message(

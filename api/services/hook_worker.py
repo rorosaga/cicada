@@ -10,7 +10,8 @@ time stayed near 60 ms. In a process of its own the note keeps its budget whatev
 
 * **Where:** a unix socket, ``$CICADA_HOME/sockets/hook-recall.sock``, in a folder only the person can open (0700),
   and the backend's own token on every request. Never a TCP port. A path too long for a socket (a deep test home) runs
-  no recall process: the hook uses the backend's route, as before.
+  no recall process: the hook uses the backend's route, as before. So does Windows, where Python has no unix socket
+  (G187): the note is still made, by the backend itself.
 * **Who asks it:** only the recall hook on this machine (``api/hooks/recall.py``), which falls back to
   ``POST /capture/hook-context`` on the backend when the socket is not there or refuses. A hook on another machine
   (``CICADA_API_BASE``) never sees it.
@@ -57,7 +58,9 @@ def enabled(environ=os.environ) -> bool:
 
 
 def usable(path: Path) -> bool:
-    return len(os.fsencode(str(path))) <= MAX_SOCKET_PATH
+    import socket
+
+    return hasattr(socket, "AF_UNIX") and len(os.fsencode(str(path))) <= MAX_SOCKET_PATH
 
 
 def _repo_root() -> Path:

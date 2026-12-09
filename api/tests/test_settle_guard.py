@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -477,6 +478,7 @@ def test_a_staged_removal_before_the_settle_is_still_a_staged_removal_after_it(m
 # --------------------------------------------------------------------------- 4. modes
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no mode bits on a file")
 def test_a_restored_file_has_the_mode_it_had(memory):
     page = memory / "entities" / "owner-example.md"
     page.write_bytes(page.read_bytes() + b"\nmine\n")

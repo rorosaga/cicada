@@ -35,7 +35,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import osfiles
+from api.services import osfiles, osproc
 
 BIN_ENV = "CICADA_TAILNET_BIN"
 SWITCH_ENV = "CICADA_TAILNET"          # "off": never start (the suite, a server that refuses it)
@@ -74,11 +74,11 @@ def socket_path() -> Path:
         return preferred
     import hashlib
 
-    short = Path("/tmp") / f"cicada-{os.getuid()}"
+    short = Path("/tmp") / f"cicada-{osproc.uid()}"
     try:
         short.mkdir(mode=0o700, exist_ok=True)
         st = os.lstat(short)
-        if not (os.path.isdir(short) and not os.path.islink(short) and st.st_uid == os.getuid()):
+        if not (os.path.isdir(short) and not os.path.islink(short) and osproc.mine(st)):
             return preferred                       # someone else's folder: never ours to use
         os.chmod(short, 0o700)
     except OSError:
@@ -88,7 +88,10 @@ def socket_path() -> Path:
 
 def binary(environ=os.environ) -> str | None:
     """The program: ``CICADA_TAILNET_BIN``; else the release app's backend ``bin/``; else ``~/.cicada/bin``; else
-    this checkout's build (``make tailnet``). None when none is there: the Devices page says how to get it."""
+    this checkout's build (``make tailnet``). None when none is there: the Devices page says how to get it. None on
+    Windows too (G187): the node is asked over a unix socket, which Python does not have there yet."""
+    if osproc.WINDOWS:
+        return None
     named = (environ.get(BIN_ENV) or "").strip()
     if named:
         return named if os.access(named, os.X_OK) else None
@@ -258,7 +261,7 @@ def start(port: int, *, environ=os.environ) -> str | None:
         log = open(d / "node.log", "ab")                                       # noqa: SIM115 — the child keeps it
         try:
             _PROC[0] = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log, env=env,
-                                        start_new_session=True)
+                                        **osproc.group())
         finally:
             log.close()
     logger.info("tailnet: Cicada's node started")

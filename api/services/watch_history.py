@@ -529,7 +529,7 @@ def record(memory_path: Path, watches: Iterable[Watch], *, bank: str | None = No
             # (`seen`): its rows file moves, its episode does not (never re-queued).
             for (platform, day), rows in rows_by_day.items():
                 if write_rows(memory_path, platform, day, rows):
-                    result.paths.append(str(rows_path(memory_path, platform, day).relative_to(Path(memory_path))))
+                    result.paths.append(rows_path(memory_path, platform, day).relative_to(Path(memory_path)).as_posix())
             staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
         for verdict, draft in zip(staged.verdicts, drafts):
             if verdict == "created":

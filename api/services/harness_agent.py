@@ -68,6 +68,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import harness_files as hf
+from api.services import osproc
 
 RULE = "found_by_agent"
 #: One question's bounds: tool calls and wall clock. A session over either is killed and the question left as it was.
@@ -358,11 +359,7 @@ def _registry(*, create: bool = True) -> Path:
 
 
 def _command_of(pid: int) -> str:
-    try:
-        return subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, encoding="utf-8",
-                              timeout=5).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return ""
+    return osproc.identity(pid)
 
 
 def _register(pid: int) -> Path | None:
@@ -449,7 +446,7 @@ def reap_orphans() -> int:
             continue
         if not owner_live and pgid > 1 and _command_of(pgid)[:200] == str(rec.get("cmd") or "") and rec.get("cmd"):
             try:
-                os.killpg(pgid, 9)
+                osproc.kill_tree(pgid)
                 killed += 1
             except OSError:
                 pass
@@ -487,7 +484,7 @@ def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout:
     started = time.monotonic()
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                cwd=cwd, env=env, start_new_session=True)
+                                cwd=cwd, env=env, **osproc.group())
     except OSError:
         session.stopped = "no_binary"
         return session
@@ -509,7 +506,7 @@ def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout:
         session.stopped = session.stopped or why
         killed.set()
         try:
-            os.killpg(proc.pid, 9)
+            osproc.kill_tree(proc.pid)
         except OSError:
             pass
 

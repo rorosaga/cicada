@@ -24,6 +24,8 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from loguru import logger
 
+from api.services import osproc
+
 #: When the answer being built must be out (a ``time.monotonic()`` value). Inside an answer no vector is asked anew: only
 #: the one fetched at its start (:func:`prefetch`) is waited for, and only while the rest of the note still fits.
 ANSWER_BY: contextvars.ContextVar[float | None] = contextvars.ContextVar("hook_server_answer_by", default=None)
@@ -199,13 +201,7 @@ async def _watch_parent(parent: int) -> None:
     adopted = os.getppid() == parent
     while True:
         await asyncio.sleep(PARENT_CHECK_S)
-        try:
-            os.kill(parent, 0)
-            gone = adopted and os.getppid() != parent
-        except ProcessLookupError:
-            gone = True
-        except PermissionError:
-            gone = False
+        gone = not osproc.alive(parent) or (adopted and os.getppid() != parent)
         if gone:
             logger.warning("hook server: the backend that started it is gone; exiting")
             os._exit(0)

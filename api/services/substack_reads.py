@@ -200,7 +200,7 @@ def record(memory_path: Path, reads: Iterable[Read], *, bank: str | None = None)
         staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
         for day, rows in rows_by_day.items():
             if _write_rows(memory_path, day, rows):
-                result.paths.append(str(rows_path(memory_path, day).relative_to(memory_path)))
+                result.paths.append(rows_path(memory_path, day).relative_to(memory_path).as_posix())
     for verdict in staged.verdicts:
         if verdict == "created":
             result.days_created += 1
