@@ -12,6 +12,10 @@ as a one-line drop-in would inject it.
 - ``arena-mem0``: mem0 (open source), its own extraction prompt on every session (on the plan, ``--arena-ingest-model``,
   default the run's Sleep model), its hybrid search (vectors, BM25, entity links) on a local Qdrant folder, with an
   open sentence-transformers embedder (``--arena-embedder``).
+- ``arena-optmem``: OptMem (one Python file, ``memo``, and a prompt): the agent writes one-line notes and compresses
+  them into a binary tree itself; intake is that agent as a model on the plan (``--arena-ingest-model``), and the loop
+  starts from what ``memo wake`` prints, with ``memo recall`` (regex over every note) and ``memo zoom`` (open a tree
+  node). See ``arena/optmem_backend.py``.
 
 The systems live outside this repo, each in a folder or venv of its own (``arena/README.md``); their intake is kept per
 unit under ``<unit>/arena/<system>/`` and never redone on ``--resume``. Nothing reaches the network but the plan calls.
@@ -29,7 +33,7 @@ from pathlib import Path
 
 from . import agent_loop
 
-ARENA_PATHS = ("arena-openclaw", "arena-hermes", "arena-mem0")
+ARENA_PATHS = ("arena-openclaw", "arena-hermes", "arena-mem0", "arena-optmem")
 HERE = Path(__file__).resolve().parent / "arena"
 
 #: The tools each arm's loop is offered: the system's read tools (its write tools would let one question's loop change
@@ -38,11 +42,13 @@ READ_TOOLS = {
     "arena-openclaw": ("memory_search", "memory_get", "sessions_search"),
     "arena-hermes": ("session_search",),
     "arena-mem0": ("search_memories",),
+    "arena-optmem": ("memo_recall", "memo_zoom"),
 }
 TOOL_HINT = {
     "arena-openclaw": "Your tools are OpenClaw's memory: search and read the memory files, and search past sessions.",
     "arena-hermes": "Your tool is Hermes Agent's session search over past conversations.",
     "arena-mem0": "Your tool searches the memories mem0 extracted from past conversations.",
+    "arena-optmem": "Your tools are OptMem's: regex search over every memory, and opening a node of the memory tree.",
 }
 
 
@@ -111,6 +117,14 @@ def start(path: str, unit: dict, job: dict, out: Path, claude_env: dict) -> tupl
         if not Path(pkg, "dist", "index.mjs").is_file():
             raise RuntimeError("--arena-bettermemory must name a built bettermemory package (arena/README.md)")
         argv = ["node", str(HERE / "bettermemory_backend.mjs"), pkg, path.split("-", 1)[1], str(store / "store.sqlite")]
+        sessions, people = sessions_for(unit, prefix_names=True)
+    elif path == "arena-optmem":
+        memo = job.get("arena_optmem") or ""
+        if not Path(memo).is_file():
+            raise RuntimeError("--arena-optmem must name OptMem's pinned memo file (arena/README.md)")
+        model = job.get("arena_ingest_model") or job["sleep_model"]
+        argv = [sys.executable, "-I", str(HERE / "optmem_backend.py"), str(store), memo, model,
+                str(job.get("arena_optmem_parallel") or 1)]
         sessions, people = sessions_for(unit, prefix_names=True)
     else:
         py = job.get("arena_mem0_python") or ""

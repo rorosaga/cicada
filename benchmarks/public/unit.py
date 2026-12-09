@@ -326,6 +326,12 @@ async def run_unit(job: dict) -> int:
     # ---- ingest + Sleep, on the dataset's own clock -------------------------------------------------------------
     from api.services import sleep_cycle, sleep_paused
 
+    from .arena import ARENA_PATHS
+
+    if not state.get("slept") and all(p in ARENA_PATHS for p in job["paths"] if p):
+        # Only other memory systems: each reads its own store, never this bank, so nothing is staged, indexed or slept.
+        state.update({"slept": True, "sleep": {"skipped": "arena only", "drains": [], "seconds": 0.0}})
+        save_state()
     if not state.get("slept"):
         calls.phase = "sleep"
         with Runtime(_clock(unit["clock"]), settings).frozen():

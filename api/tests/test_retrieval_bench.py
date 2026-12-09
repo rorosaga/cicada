@@ -5,6 +5,8 @@ import json
 import socket
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -182,3 +184,21 @@ def test_arena_sessions_keep_roles_speakers_and_dates():
     assert people == [] and sessions[0]["turns"] == [{"role": "assistant", "speaker": None, "text": "sure"}]
     assert "Today is" not in arena.system_prompt("arena-mem0", 10, "") and arena.system_prompt(
         "arena-hermes", 10, "CTX").endswith("\n\nCTX")
+
+
+def test_optmem_arm_reads_only_and_keeps_notes_one_line_within_its_byte_cap():
+    import importlib.util
+
+    from benchmarks.public import arena
+
+    assert arena.READ_TOOLS["arena-optmem"] == ("memo_recall", "memo_zoom")   # no note or nap from an answer loop
+    spec = importlib.util.spec_from_file_location("optmem_backend", arena.HERE / "optmem_backend.py")
+    backend = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backend)   # importing starts nothing: the store and memo load in main()
+    assert backend.parse_notes('- one\n2. ~/.optmem/memo note "two"\n\n```\nthree') == ["one", "two", "three"]
+    long = backend._fit("é" * 300)
+    assert len(long.encode()) <= 280 and long == long.encode().decode()
+    assert {t["name"] for t in backend.TOOLS} == set(arena.READ_TOOLS["arena-optmem"])
+    with pytest.raises(RuntimeError, match="--arena-optmem"):
+        arena.start("arena-optmem", {"sessions": [], "questions": []}, {"sleep_model": "haiku"},
+                    Path(tempfile.mkdtemp()), {})

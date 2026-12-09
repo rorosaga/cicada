@@ -34,13 +34,29 @@ HF_HOME=<arena>/hf <arena>/mem0-venv/bin/python -c "from sentence_transformers i
 Pass `--arena-mem0-python <arena>/mem0-venv/bin/python --arena-hf-home <arena>/hf` (the BM25 model is read from
 `<arena>/fastembed`, beside it). The run itself is offline: every fetch happens above.
 
+## OptMem (`arena-optmem`)
+
+No licence file upstream, so nothing of it is copied here: the backend runs the pinned file where it was cloned.
+Pinned at commit `1fb164c` (2026-07-30). One stdlib Python file, `memo`; no install step, no network.
+
+```sh
+git clone https://github.com/VictorTaelin/OptMem.git <arena>/optmem
+git -C <arena>/optmem checkout 1fb164cf39028047781f72ac3bb1e5a691c1dcb0
+```
+
+Pass `--arena-optmem <arena>/optmem/memo`. OptMem's memory is written by the agent itself, so its intake is a model
+(`--arena-ingest-model`, default the run's `--sleep-model`): after each session it is given OptMem's own prompt, what
+`memo wake` printed and the session, and replies with the lines it would `memo note`; then it answers the
+compressions `memo` asks for. `--arena-optmem-parallel N` notes N sessions at once from one wake (OptMem allows
+parallel sessions); 1 is strict order. Every call is in `<unit>/arena/optmem/llm_calls.jsonl`.
+
 ## A run
 
 ```sh
 api/.venv/bin/python -m benchmarks.public.run run --cache <cache> --dataset locomo --units 5 --limit 40 \
   --banks-from <an earlier run> --sleep-model haiku --answer-model haiku --judge-model haiku --loop-model sonnet \
-  --paths ask-loop,loop-both,arena-openclaw,arena-hermes,arena-mem0 \
-  --arena-bettermemory ... --arena-mem0-python ... --arena-hf-home ...
+  --paths ask-loop,loop-both,arena-openclaw,arena-hermes,arena-mem0,arena-optmem \
+  --arena-bettermemory ... --arena-mem0-python ... --arena-hf-home ... --arena-optmem ...
 ```
 
 `--arena-from <run>` copies an earlier run's intake of the same units, so a new slice of questions costs no intake.
