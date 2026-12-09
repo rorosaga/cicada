@@ -7,10 +7,10 @@ name: Desktop (Windows)
 on:
   push:
     branches: ["dev"]
-    paths: ["desktop/**", "api/web/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "api/web/**", "app/CicadaApp/Sources/CicadaApp/Resources/graph/**", ".github/workflows/desktop.yml"]
   pull_request:
     branches: ["dev"]
-    paths: ["desktop/**", "api/web/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "api/web/**", "app/CicadaApp/Sources/CicadaApp/Resources/graph/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
 permissions:

@@ -10,6 +10,12 @@ Headers: a content security policy that allows this origin and nothing else (no 
 the network rails' three gates stay the only way out, and the page fetches nothing to draw a card), never framed, no
 referrer, and `no-cache` so an update is seen on the next load. Only files that exist under `api/web/`, by an
 allowlisted suffix, are served; anything else is a 404, never a listing.
+
+The graph (slice 3) is the Mac app's own `graph.js` and its d3, never a second graph: `GET /ui/graph/<file>` serves
+those two files from `api/web/graph/` where an install packaged them there (the Homebrew formula and the release
+backend copy them in), else from the app's folder in this checkout (a git install, as on Windows). They run in a frame
+of this origin (`graph.html`, the one page that may be framed, and only by this origin); `graph-bridge.js` stands in for
+WebKit's message handler there.
 """
 from __future__ import annotations
 
@@ -33,10 +39,22 @@ MEDIA_TYPES = {
     ".ico": "image/x-icon",
 }
 
+#: The Mac app's graph files, in the order looked for: an install's packaged copy, then this checkout's app folder.
+GRAPH_DIRS = (
+    WEB_DIR / "graph",
+    WEB_DIR.parent.parent / "app" / "CicadaApp" / "Sources" / "CicadaApp" / "Resources" / "graph",
+)
+#: The only files served from the graph folder.
+GRAPH_FILES = frozenset({"graph.js", "d3.v7.min.js"})
+#: The one page that may be framed, and only by this origin: the graph's frame.
+FRAMED = frozenset({"graph.html"})
+
 #: This origin only. `img-src blob:` is for pictures the page fetches with its token and shows as object URLs;
 #: `data:` for the inline icons. `connect-src 'self'`: the page talks to this backend and nowhere else.
+#: `frame-src 'self'`: the graph's frame, of this origin.
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; "
-       "font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+       "font-src 'self'; manifest-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; "
+       "frame-ancestors 'none'")
 
 HEADERS = {
     "Content-Security-Policy": CSP,
@@ -47,12 +65,26 @@ HEADERS = {
 }
 
 
+def graph_dir() -> Path | None:
+    """The folder the graph files are served from: the first of :data:`GRAPH_DIRS` that holds every one of them."""
+    for folder in GRAPH_DIRS:
+        if all((folder / f).is_file() for f in GRAPH_FILES):
+            return folder
+    return None
+
+
 def resolve(name: str) -> Path | None:
     """The file `name` names under `api/web/`, or None: a hidden part, a path that leaves the folder, a folder, a
-    missing file or a suffix not in :data:`MEDIA_TYPES`."""
+    missing file or a suffix not in :data:`MEDIA_TYPES`. `graph/<file>` is one of :data:`GRAPH_FILES` from
+    :func:`graph_dir`, and nothing else in that folder."""
     parts = [p for p in name.replace("\\", "/").split("/") if p]
     if not parts or any(p.startswith(".") or p in ("..",) for p in parts) or parts[0] == "test":
         return None
+    if parts[0] == "graph":
+        folder = graph_dir()
+        if len(parts) != 2 or parts[1] not in GRAPH_FILES or folder is None:
+            return None
+        return folder / parts[1]
     root = WEB_DIR.resolve()
     path = (root / Path(*parts)).resolve()
     if root not in path.parents or not path.is_file() or path.suffix.lower() not in MEDIA_TYPES:
@@ -61,7 +93,11 @@ def resolve(name: str) -> Path | None:
 
 
 def _file(path: Path) -> FileResponse:
-    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix.lower()], headers=dict(HEADERS))
+    headers = dict(HEADERS)
+    if path.parent == WEB_DIR and path.name in FRAMED:
+        headers["Content-Security-Policy"] = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+        headers["X-Frame-Options"] = "SAMEORIGIN"
+    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix.lower()], headers=headers)
 
 
 @router.get("/ui", include_in_schema=False)

@@ -996,12 +996,24 @@ and `/entities/{id}/context` for the names of the pages it links.
   opens no home-network door (`sync_net._door_wanted` passes over it; ruling 51f's door is for devices that send
   captures or keep a copy).
 - **Tests.** `test_web_ui.py` (routes, policy, pairing, the door), `api/web/test/markdown.test.mjs` (`node --test`:
-  the renderer escapes every tag, links only web and mail, wikilinks as names), and `api/web/test/smoke.py`: a scratch
-  backend on a synthetic bank, then a headless browser pairs by code, searches, opens a page, follows a link and asks,
+  the renderer escapes every tag, links only web and mail, wikilinks as names; `graphdata.test.mjs`, the graph's
+  payload), and `api/web/test/smoke.py`: a scratch backend on a synthetic bank, then a headless browser pairs by code,
+  searches, opens a page, follows a link, opens the graph and clicks a node, and asks,
   saving light and dark shots. CI's `web-ui-windows` job runs all three on `windows-latest` in Edge and keeps the shots
   as an artifact.
-- **Not yet:** the graph (it will reuse the Mac app's `graph.js`, the d3-force rail, served from the same folder), the
-  inbox, Sources and Settings.
+- **The graph (`#/graph`, `views/graph.js`).** The Mac app's own `graph.js` and d3, never a second graph, so d3-force
+  and every custom force (each scaled by alpha) are the app's. `GET /ui/graph/<graph.js|d3.v7.min.js>` serves them
+  from `api/web/graph/` where an install packaged them (the Homebrew formula and the release backend copy them in; the
+  folder is ignored in git) and otherwise from `app/CicadaApp/Sources/CicadaApp/Resources/graph/` in the checkout (a
+  git install, as on Windows). They run in `graph.html`, the one page that may be framed, and only by this origin
+  (`frame-ancestors 'self'`; the page allows `frame-src 'self'`). `graph-bridge.js` stands in for WebKit's message
+  handler there, so graph.js posts what it posts in the app, and the view answers through the same functions the app
+  calls: `updateGraph` with the payload `GraphViewModel.encode` builds (`graphdata.js`, from `GET /graph`),
+  `applyFilters` with the app's default filter, `setTheme`, `setSelectedNode`, `revealNode`, `setFocus`. A node's click
+  opens its page beside the canvas (`#/graph/<id>`, at least 360 px, DR-27), swapped in place by the next (DR-29);
+  Esc or Close shuts it (DR-28), and the canvas keeps its layout throughout. Not yet: source marks on list bubbles and
+  page logos (the app sends them as data URLs it fetched), the filter bar, and live refresh after a Sleep.
+- **Not yet:** the inbox, Sources and Settings.
 **Built: the desktop shell, Cicada for Windows (`desktop/`, Tauri 2).** The web UI above in a window of its own, with
 a tray and starting at sign-in: the Windows app (the 2026-12-08 plan; not WinUI, not GPUI for now). About 170 lines of
 Rust and a waiting page; every screen is the web UI's, so the shell adds no fourth design.

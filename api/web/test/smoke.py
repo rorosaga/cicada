@@ -59,6 +59,11 @@ def seed(memory: Path) -> None:
          "Delta Studio is the shared workspace where the [[alpha-project]] team meets on Thursdays.\n",
          related=["alpha-project"])
     page("concise-summaries", "Concise summaries", "skill", "Prefers concise summaries over long reports.\n")
+    # The graph's edges (its one canonical edge file), so the graph view draws links.
+    (memory / "graph_edges.yaml").write_text(
+        "edges:\n"
+        "  - {source: bob-example, target: alpha-project, label: works on}\n"
+        "  - {source: alpha-project, target: delta-studio, label: based at}\n", encoding="utf-8")
     markdown_parser.write(memory / "episodes" / "ep_2026-10-05_001.md",
                           {"id": "ep_2026-10-05_001", "timestamp": "2026-10-05T09:00:00+00:00", "processed": True,
                            "session_id": "11111111-2222-4333-8444-555555555555", "harness": "claude-code",
