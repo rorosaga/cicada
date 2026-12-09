@@ -493,5 +493,8 @@ def test_the_note_aims_before_the_route_stops_waiting(monkeypatch, tmp_path):
     monkeypatch.setattr(hook_recall, "respond", respond)
     req = capture.HookContextRequest(event="user_prompt_submit", harness="claude-code", session_id="s1", prompt="hi")
     asyncio.run(capture.hook_context_answer(req, tmp_path))
+    # The upper bound carries a float epsilon: on Windows time.monotonic() ticks every ~15 ms, so no time may have
+    # passed between the deadline and this read, and the sum's rounding then lands a few 1e-13 s above the aim.
+    # A real regression (aiming at the whole budget, no hand-back) is 15 ms over, far past 1 ms.
     assert hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S - 0.05 < seen["left"] <= (
-        hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S)
+        hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S + 0.001)
