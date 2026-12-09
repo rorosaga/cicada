@@ -14,6 +14,7 @@ import stat
 from api.services import agent_engine
 from api.services.connections import base, claude_cli, codex_cli
 from api.services.connections.base import CliResult
+from api.tests._modes import has_mode
 
 _EVERY_STRIPPED = (*base.MANAGED_KEY_ENV, *base.CLAUDE_PLAN_OVERRIDE_ENV,
                    *base.CODEX_PLAN_OVERRIDE_ENV, "CLAUDE_CODE_RETRY_WATCHDOG", "CODEX_HOME")
@@ -44,7 +45,7 @@ def test_a_codex_child_gets_cicadas_own_home_and_nothing_else_does(monkeypatch, 
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "the-persons-own-codex"))
     home = base.codex_home()
     assert home == tmp_path / "home" / "codex"
-    assert stat.S_IMODE(home.stat().st_mode) == 0o700
+    assert has_mode(home, 0o700)
     assert base.scrubbed_env("codex")["CODEX_HOME"] == str(home)
     assert base.scrubbed_env("/opt/elsewhere/bin/codex")["CODEX_HOME"] == str(home)
     assert "CODEX_HOME" not in base.scrubbed_env("claude")

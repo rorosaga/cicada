@@ -666,9 +666,9 @@ def fake_cli(tmp_path, monkeypatch):
     bindir.mkdir(exist_ok=True)
 
     def install(name, stdout, *, rc=0, sleep=0.0, watch=()):
-        script = bindir / name
-        script.write_text(_FAKE_CLI.replace("@PYTHON@", sys.executable), encoding="utf-8")
-        script.chmod(0o755)
+        from api.tests import _stubs
+
+        script = _stubs.program(bindir / name, _FAKE_CLI.split("\n", 1)[1])   # on Windows a real program (G187)
         out = tmp_path / f"{name}.stdout"
         out.write_text(stdout, encoding="utf-8")
         seen = tmp_path / f"{name}.seen.jsonl"
