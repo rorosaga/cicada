@@ -1,6 +1,7 @@
 # G187 slice 2: Cicada for Windows, the Tauri shell around the web UI (`desktop/`). Built on windows-latest when the
 # shell or the web UI changes, kept as an artifact: unsigned, never published, no release. Then the built window is
-# started against a scratch backend on a synthetic bank and the screen is captured, so a PR shows what it draws.
+# started against a scratch backend on a synthetic bank (`desktop/test/window.ps1`): it must fit the work area and
+# remember a picked size, and the screen is captured, so a PR shows what it draws.
 name: Desktop (Windows)
 
 on:
@@ -60,28 +61,21 @@ jobs:
         run: |
           $out = Join-Path $PWD 'desktop-shots'
           New-Item -ItemType Directory -Force $out | Out-Null
-          $backend = Start-Process -PassThru -NoNewWindow api/.venv/Scripts/python.exe -ArgumentList 'api/web/test/smoke.py','--out',$out,'--hold','240'
+          $backend = Start-Process -PassThru -NoNewWindow api/.venv/Scripts/python.exe -ArgumentList 'api/web/test/smoke.py','--out',$out,'--hold','300'
           $ready = Join-Path $out 'ready.json'
           for ($i = 0; $i -lt 120 -and -not (Test-Path $ready); $i++) { Start-Sleep 1 }
           if (-not (Test-Path $ready)) { throw 'the scratch backend did not start' }
           $info = Get-Content $ready | ConvertFrom-Json
           $env:CICADA_HOME = $info.home
           $env:CICADA_PORT = "$($info.port)"
-          $app = Start-Process -PassThru 'desktop/src-tauri/target/release/cicada-desktop.exe'
-          Start-Sleep 25
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save((Join-Path $out 'window.png'))
-          $running = -not $app.HasExited
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType File (Join-Path $out 'done') | Out-Null
-          $backend.WaitForExit(30000) | Out-Null
+          try {
+            ./desktop/test/window.ps1 -Exe 'desktop/src-tauri/target/release/cicada-desktop.exe' -Out $out
+          } finally {
+            New-Item -ItemType File -Force (Join-Path $out 'done') | Out-Null
+            $backend.WaitForExit(30000) | Out-Null
+          }
           $log = Get-Content (Join-Path $out 'backend.log') -Raw
           Write-Output ($log -split "`n" | Select-String '/ui/' | Select-Object -Last 8)
-          if (-not $running) { throw 'the window exited by itself' }
           if ($log -notmatch 'GET /ui/app.js') { throw 'the window never loaded the web UI' }
 
       - uses: actions/upload-artifact@v4

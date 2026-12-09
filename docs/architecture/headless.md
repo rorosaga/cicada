@@ -1018,12 +1018,18 @@ Rust and a waiting page; every screen is the web UI's, so the shell adds no four
 - **Tray:** Open Cicada, Start at sign-in (the autostart plugin; it starts the window hidden in the tray, off until the
   person ticks it), Quit Cicada. Closing the window keeps Cicada in the tray; a second launch shows the open window
   (single instance). The backend itself still starts from `install.ps1`'s sign-in task; the shell starts nothing.
+- **The window fits the screen.** It is built hidden, then sized and placed inside its monitor's work area (the
+  screen less the taskbar) before it shows: never wider or taller than that area, so the chat composer is never behind
+  the taskbar on a 1024x768 screen. A first launch is centred; after that the size and place the person last gave it
+  come back (`window.json` in the shell's config folder: the size in logical pixels, the place in physical ones, and
+  whether it was maximized), only pulled as far as it takes to be fully on a screen that is there now. It is written
+  when the window closes to the tray or Cicada quits; a window never shown writes nothing.
 - **Built only on CI** (`.github/workflows/desktop.yml`, on a change to `desktop/` or `api/web/`): the shell's Rust
   tests, then `tauri build --bundles nsis --locked` on `windows-latest`. An unsigned `cicada-desktop.exe` and an
   unsigned per-user installer are kept as artifacts for 14 days; nothing is signed and no release is published.
   Icons are made on the runner from the Mac app's own art (`tauri icon`). The job then starts the built window against
-  a scratch backend on a synthetic bank (`smoke.py --hold`), captures the screen, and fails if the window exits or
-  never loads `/ui/`.
+  a scratch backend on a synthetic bank (`smoke.py --hold`), captures the screen, and fails if the window exits, never loads `/ui/`, falls outside the work area, or
+  does not come back at a size picked before a relaunch (`desktop/test/window.ps1`).
 - **Not yet in the shell:** Credential Manager for its own needs (it holds no secret today), the readers only an app
   may run (they post bytes to the backend, as the Mac app's do), signing, and an update channel.
 
