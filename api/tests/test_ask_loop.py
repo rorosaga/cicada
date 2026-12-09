@@ -373,3 +373,32 @@ def test_the_newest_dated_statement_wins_by_the_day_said_never_by_confidence():
     assert "even when the later line is shorter, vaguer or names less" in prompt
     assert "closer to the event" in prompt
     assert "since" in prompt and "confidence" not in prompt.split("NEWEST WINS")[1].split("TOOLS")[0]
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("How many times did I bake something in the past two weeks?", True),
+    ("What is the total amount I spent on luxury items in the past few months?", True),
+    ("How much did I spend on the trip?", True),
+    ("What is the number of books I read this year?", True),
+    ("¿Cuántos libros leí este año?", True),
+    ("How much does Rachel like jazz?", False),
+    ("Where did Rachel move to?", False),
+    ("How often do I go running?", False),
+])
+def test_which_messages_ask_for_a_count(message, expected):
+    assert ask_loop.counts(message) is expected
+
+
+def test_a_count_is_told_to_list_each_mention_from_the_conversations(bank):
+    """G257 (memory arena P1): a count or total is counted over the conversations, each mention listed first; any
+    other message, and a caller without the person's words, sees no such note."""
+    def first_user(query, source_words=True):
+        llm = _script({"answer": "Kestrel", "confidence": 0.9, "used_entities": [], "gaps": []})
+        ask_loop.answer(bank, query, llm_call=llm, single_llm_fn=_no_single, source_words=source_words)
+        return llm.seen[0][1]
+
+    shown = first_user("How many boats did I name?")
+    assert ask_loop._COUNT_NOTE in shown
+    assert "list each distinct item with its conversation id and day" in shown
+    assert ask_loop._COUNT_NOTE not in first_user("What is my sailboat called?")
+    assert ask_loop._COUNT_NOTE not in first_user("How many boats did I name?", source_words=False)

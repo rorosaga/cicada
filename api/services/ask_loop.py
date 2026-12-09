@@ -138,6 +138,30 @@ the answer rests on>"], "used_conversations": ["<ep_ ids the answer rests on>"],
 hold>"]}}. List only ids that appeared in the tool results.
 You can make at most {cap} tool calls in all."""
 
+#: A message that asks for a count or a total (G257, memory arena P1): "how many", "how much ... in all", "total",
+#: "number of", and the Spanish "cuántos/cuántas/cuánto ... en total". Only these get :data:`_COUNT_NOTE`.
+_COUNT_RE = re.compile(
+    r"\bhow\s+many\b|\bhow\s+much\b.*\b(in\s+all|in\s+total|total|altogether|combined|spen[dt]|cost|paid|pay|"
+    r"raised|saved|earn(ed)?)\b|\btotal\b|\bnumber\s+of\b|\bhow\s+much\s+(money|time)\b|\bcu[aá]nt[oa]s\b|"
+    r"\ben\s+total\b", re.IGNORECASE | re.DOTALL)
+
+#: What a count or total needs, added under the message when :data:`_COUNT_RE` matches. On LongMemEval the loop counted
+#: one short or one over on 4 multi-session counts that a raw-session reader got right: it stopped at the first search,
+#: left a price in a hit's unread context, or counted one thing twice.
+_COUNT_NOTE = ("This message asks for a count or a total. Count from the conversations themselves "
+               "(cicada_search_conversations, cicada_sources), not from a page or a summary: search with the thing and "
+               "with its kinds or other words (for baking: bread, cake, cookies, pie), until a new search finds nothing "
+               "new. When a hit's excerpt lacks what the count needs (a price, an amount, whether it happened, who did "
+               "it), read around it with cicada_sources. Then list each distinct item with its conversation id and day: "
+               "the same item mentioned in two conversations counts once; an item only planned, only considered, or "
+               "done by someone else does not count unless the message asks for it. Answer with the number and the list.")
+
+
+def counts(query: str) -> bool:
+    """Whether a message asks for a count or a total (:data:`_COUNT_RE`)."""
+    return bool(_COUNT_RE.search(query or ""))
+
+
 _NOW_ANSWER = ("No more tool calls: {why}. Answer now from what the results above hold, as the answer object "
                "(reply 2).")
 _AGAIN = "Your last reply was not one JSON object of the two kinds. Reply again with one JSON object only."
@@ -371,6 +395,9 @@ def answer(
                                                source_words=source_words, no_engine=False)
     today = claims.current_day()
     head = f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\nMessage: {query}\n"
+    if source_words and counts(query):
+        # The note names the raw tools, so a caller without the person's words (page tools alone) never gets it.
+        head += f"\n{_COUNT_NOTE}\n"
     blocks: list[str] = []
     shown: set[tuple[str, int]] = set()
     chars = 0
