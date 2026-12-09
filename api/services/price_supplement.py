@@ -155,6 +155,12 @@ def table_cost(model: str | None, input_tokens: int, output_tokens: int, cache_r
     bare = model[len("anthropic/"):] if model.startswith("anthropic/") else model
     if "/" in bare:
         return None
+    long_prompt = CLAUDE_LONG_PROMPT.get(claude_row_id(bare))
+    if long_prompt and bare in CLAUDE_PRICES and input_tokens > long_prompt[0]:
+        # The vendor's long-prompt rate (``claude_cost``'s): one rule, not a second copy of the arithmetic.
+        text = input_tokens - cache_read - cache_write
+        return claude_cost(bare, input_tokens=text, output_tokens=output_tokens, cache_read=cache_read,
+                           cache_write=cache_write)
     row = _claude_table().get(bare)
     if row is None or any(key not in _TABLE_KEYS for key in row if "cost" in key or "provider_specific" in key):
         return None
