@@ -274,9 +274,15 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + f"\n[... {len(text) - limit:,} more characters]"
 
 
+#: A closing tag inside a result's text, in any case. Bank text holds saved pages and other people's words, so a
+#: page carrying ``</result>`` could end its block early and speak to the engine as if from outside the results.
+_RESULT_CLOSE = re.compile(r"</(result)", re.IGNORECASE)
+
+
 def _result_block(n: int, call: Call) -> str:
     args = json.dumps(call.args, ensure_ascii=False, sort_keys=True)
-    return f'<result n="{n}" tool="{call.tool}" args={json.dumps(args)}>\n{_clip(call.text, RESULT_CHARS)}\n</result>'
+    body = _RESULT_CLOSE.sub(r"<\\/\1", _clip(call.text, RESULT_CHARS))
+    return f'<result n="{n}" tool="{call.tool}" args={json.dumps(args)}>\n{body}\n</result>'
 
 
 def answer(
