@@ -208,7 +208,7 @@ def _crash_point(step: str, when: str) -> None:
 # --------------------------------------------------------------------------------------------------- git
 
 def _head(a: Path) -> str:
-    out = subprocess.run(["git", "-C", str(a), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=60)
+    out = subprocess.run(["git", "-C", str(a), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=60)
     return out.stdout.strip()
 
 
@@ -530,7 +530,7 @@ def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: 
         if page_redirects.add(a, old, to):
             redirects += 1
     if redirects:
-        paths.append(str(page_redirects.path(a).relative_to(a)))
+        paths.append(page_redirects.path(a).relative_to(a).as_posix())
     _invalidate(a)
     sha = _commit(a, "choices", merge_id, paths)
     return {"commits": [sha] if sha else [], "rejected": rejected, "split": split, "redirects": redirects}
@@ -569,22 +569,32 @@ def _step_joins(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: di
         else:
             state[loser] = {"winner": winner, "commit": done.get("commit")}
         _save(Path(j["folder"]), j)
+        if len(state) == 1:
+            _crash_point("joins", "one")
     commits = [v["commit"] for v in state.values() if v.get("commit")]
     return {"commits": [], "joins": commits, "joined": len(commits), "refused": refused}
 
 
 def _step_history(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict) -> dict:
+    from api.services import write_admission
+
+    # The doors are open again: the history is one admitted writer, like each join.
+    with write_admission.admitted(a):
+        return _history(a, b, plan, merge_id, bank_id, j)
+
+
+def _history(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict) -> dict:
     from api.services import git_service
 
     head = plan["source"]["head"]
     ref = f"{MERGED_REF}{bank_id}"
     if (a / ".git").exists():
         have = subprocess.run(["git", "-C", str(a), "rev-parse", "--verify", "--quiet", ref], capture_output=True,
-                              text=True).stdout.strip()
+                              text=True, encoding="utf-8").stdout.strip()
         if have != head:
             git_service.run_git_write_sync(a, "fetch", "--no-tags", "--quiet", str(b), f"+HEAD:{ref}")
             have = subprocess.run(["git", "-C", str(a), "rev-parse", "--verify", "--quiet", ref],
-                                  capture_output=True, text=True).stdout.strip()
+                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
             if have != head:
                 raise ApplyRefused("sha_mismatch", "The other memory changed after it was sealed; it was taken back.")
         name = j.get("name") or "the other computer"
@@ -613,7 +623,7 @@ def _source(plan: dict, f: Path) -> Path:
     b = Path(path) if path else f / "b"
     if not (b / ".git").exists():
         raise ApplyRefused("source_gone", "The other memory is no longer here to read; nothing was brought in.")
-    head = subprocess.run(["git", "-C", str(b), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(["git", "-C", str(b), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8").stdout.strip()
     if head != plan["source"]["head"]:
         raise ApplyRefused("sha_mismatch", "The other memory changed after it was planned; plan again.")
     return b
@@ -716,7 +726,7 @@ def _merge_commits_since(a: Path, j: dict) -> list[str]:
     if not pre or not (a / ".git").exists():
         return []
     out = subprocess.run(["git", "-C", str(a), "log", "--format=%H", "-F",
-                          f"--grep={MERGE_TRAILER}: {j['mergeId']}", f"{pre}..HEAD"], capture_output=True, text=True)
+                          f"--grep={MERGE_TRAILER}: {j['mergeId']}", f"{pre}..HEAD"], capture_output=True, text=True, encoding="utf-8")
     return [s for s in out.stdout.split() if s]
 
 
@@ -790,7 +800,7 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
             kind = "join" if page_join.kind_of(page_join._subject(a, sha)) == "merge" else "step"   # noqa: SLF001
             named.append((sha, kind))
     order = {sha: i for i, sha in enumerate(subprocess.run(
-        ["git", "-C", str(a), "rev-list", "--reverse", "HEAD"], capture_output=True, text=True).stdout.split())}
+        ["git", "-C", str(a), "rev-list", "--reverse", "HEAD"], capture_output=True, text=True, encoding="utf-8").stdout.split())}
     named.sort(key=lambda x: order.get(x[0], -1))
     undone: list[str] = list(j.get("undone") or [])
     for sha, kind in reversed(named):
@@ -904,6 +914,6 @@ def resume_at_start() -> str | None:
 
 def tree_hash(path: Path) -> str:
     """A hash of every tracked file's bytes at HEAD plus the working tree's state (the acceptance tests' measure)."""
-    out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True)
-    dirty = subprocess.run(["git", "-C", str(path), "status", "--porcelain"], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True, encoding="utf-8")
+    dirty = subprocess.run(["git", "-C", str(path), "status", "--porcelain"], capture_output=True, text=True, encoding="utf-8")
     return hashlib.sha256((out.stdout.strip() + "\n" + dirty.stdout).encode()).hexdigest()

@@ -178,6 +178,11 @@ def test_whole_undo_restores_the_tree_and_refuses_when_changed(pair):
     _git(a, "checkout", "HEAD", "--", "entities/b-page-0.md")
     out = bring_in_apply.undo(a, "bi_test")
     assert out["state"] == "undone"
+    # The joins are taken back too, each by page_join.undo's own reverse commit.
+    from api.services import page_join
+
+    joins = j["steps"]["joins"]["joins"]
+    assert joins and all(page_join.undone(a, sha) for sha in joins)
     assert bring_in_apply.tree_hash(a) == pre_tree
     assert _git(a, "merge-base", "--is-ancestor", pre_head, "HEAD") == ""   # history only grew
     assert _git(a, "rev-parse", "--verify", "--quiet", "refs/cicada/merged/" + j["bankId"]) == ""
@@ -257,7 +262,7 @@ def test_a_stale_plan_or_a_changed_source_is_refused_with_nothing_written(pair):
 
 
 _CRASH_POINTS = [f"{s}:{w}" for s in bring_in_apply.STEPS for w in ("before", "after")] + ["episodes:written",
-                                                                                           "pages:written"]
+                                                                                           "pages:written", "joins:one"]
 
 
 @pytest.mark.parametrize("point", _CRASH_POINTS)
@@ -284,3 +289,56 @@ def test_a_crash_at_any_step_ends_pre_or_post_merge(pair, tmp_path, point):
         assert _git(a, "log", "-1", "--format=%s").startswith("Brought in ")
     else:
         assert bring_in_apply.tree_hash(a) == pre_tree
+
+
+def test_every_join_and_the_history_write_under_admission(pair, monkeypatch):
+    """Orchestrator condition 1: with the doors open again, each join and the history's fetch and commit run inside
+    ``write_admission`` (a shared hold), like any writer of the home; none runs inside the merge's own closed window."""
+    from api.services import git_service, page_join
+
+    a, _, _, p = pair
+    seen = {"join": [], "history": []}
+    real_merge, real_git = page_join.merge, git_service.run_git_write_sync
+
+    def merge(*args, **kw):
+        seen["join"].append((write_admission.holders(a), bring_in_apply.mine()))
+        return real_merge(*args, **kw)
+
+    def git(path, *args):
+        if args and args[0] in ("fetch", "commit"):
+            seen["history"].append((args[0], write_admission.holders(a), bring_in_apply.mine()))
+        return real_git(path, *args)
+
+    monkeypatch.setattr(page_join, "merge", merge)
+    monkeypatch.setattr(git_service, "run_git_write_sync", git)
+    bring_in_apply.apply(a, "bi_test")
+    assert len(seen["join"]) == p["pages"]["ticked"]
+    assert all(h >= 1 and not mine for h, mine in seen["join"])
+    assert [x[0] for x in seen["history"]] == ["fetch", "commit"]
+    assert all(h >= 1 and not mine for _, h, mine in seen["history"])
+
+
+def test_sleep_cannot_start_until_the_last_join_even_across_a_restart(pair):
+    """Orchestrator condition 2: killed after the first join, the next start finds Sleep held (both start paths ask
+    ``home_move.sleep_closed``) while the doors are open; finishing the joins at start is what lets Sleep run."""
+    import inspect
+
+    from api.routers import sleep as sleep_router
+    from api.services import sleep_cycle
+
+    assert "home_move.sleep_closed()" in inspect.getsource(sleep_cycle.run)
+    assert "home_move.sleep_closed()" in inspect.getsource(sleep_router)
+    a, _, _, p = pair
+    env = {**os.environ, "CICADA_BRING_IN_CRASH": "joins:one", "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+    code = f"from pathlib import Path; from api.services import bring_in_apply as m; m.apply(Path({str(a)!r}), 'bi_test')"
+    proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, timeout=300)
+    assert proc.returncode == 137, proc.stderr[-800:]
+    bring_in_apply._WCACHE.clear()
+    j = bring_in_apply.journal("bi_test")
+    assert len(j["joins"]) == 1 < p["pages"]["ticked"]
+    assert home_move.sleep_closed() and not home_move.writes_closed()   # the doors open, Sleep held
+    assert bring_in_apply.window()["phase"] == bring_in_apply.JOINING
+    assert bring_in_apply.resume_at_start() == "finished"
+    j = bring_in_apply.journal("bi_test")
+    assert j["state"] == "done" and j["steps"]["joins"]["joined"] == p["pages"]["ticked"]
+    assert not home_move.sleep_closed()
