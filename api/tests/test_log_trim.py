@@ -9,6 +9,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+# A descriptor shared with a parent and moved to offset 0 is the POSIX case this guards (launchd, the Mac app's spawn,
+# a Linux unit); a Windows backend's own output is G187's, and its console writes CRLF.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX descriptor sharing; Windows logs are G187's")
 CHILD = (
     "import sys; from api.services import log_trim; "
     "print('trimmed', log_trim.trim_own_logs([sys.argv[1]], (1,), cap=1000, keep=300), flush=True); "
