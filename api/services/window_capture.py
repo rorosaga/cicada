@@ -1,8 +1,9 @@
 """Chat text read from an AI app's window (ruling 96, G255; widens G221).
 
-The Mac app reads the conversation shown in the Claude app's window, or on claude.ai or chatgpt.com in Chrome's front
-window (G255, 2026-12-06), by Accessibility and posts each turn to ``/capture/turn`` under the harness of the app the
-conversation is had in (``claude-desktop``, ``claude-web``, ``chatgpt``). This module is the backend's half: which apps may be
+The Mac app reads the conversation shown in the Claude app's window, or on claude.ai, chatgpt.com or gemini.google.com
+in Chrome's front window (G255, 2026-12-06 and 2026-12-09), by Accessibility and posts each turn to ``/capture/turn``
+under the harness of the app the conversation is had in (``claude-desktop``, ``claude-web``, ``chatgpt``,
+``gemini-web``). This module is the backend's half: which apps may be
 read this way, the person's switch for each, and what a window episode records. The backend never opens an
 Accessibility tree or a path; the words arrive as bytes, like a Cursor hook's.
 
@@ -30,9 +31,9 @@ from pathlib import Path
 
 #: An app or site whose window may be read (ruling 96) -> the harness its turns are captured under: a site's is the
 #: harness its remote connector already stamps, so one app is one name. Measured 2026-12-06: the ChatGPT app's window
-#: is not readable, and gemini.google.com joins once a window showing a conversation is measured (its turns off screen
-#: are left out of the page's tree).
-APPS = {"claude": "claude-desktop", "claude-web": "claude-web", "chatgpt-web": "chatgpt"}
+#: is not readable. gemini.google.com (2026-12-09) leaves turns off screen out of its page's tree, so the Mac app sends
+#: only turns it watched appear there, never a read passed off as the whole chat.
+APPS = {"claude": "claude-desktop", "claude-web": "claude-web", "chatgpt-web": "chatgpt", "gemini-web": "gemini-web"}
 #: The harness -> its app.
 HARNESS_APP = {harness: app for app, harness in APPS.items()}
 SWITCH_FILE = "chat_window_switch.json"

@@ -9,6 +9,13 @@ enum ChatLayout: Sendable {
     case claude
     /// chatgpt.com (measured 2026-12-06 on Chrome's tree).
     case chatgpt
+    /// gemini.google.com (G255, 2026-12-09): told apart by the page's own class names, never measured on a live window.
+    /// Its page leaves a turn that is off screen out of the tree, so every read of it is partial (`isPartial`).
+    case gemini
+
+    /// The page leaves turns that are not on screen out of its tree: a read shows only what is on screen, never the
+    /// whole chat, and the ledger treats it so (`ChatCaptureLedger.plan`).
+    var isPartial: Bool { self == .gemini }
 }
 
 /// One AI chat app, or one chat site in a browser, whose window the person may let Cicada read.
@@ -35,8 +42,10 @@ enum ChatWindowApps {
     /// Read today. Measured 2026-12-06 (read-only, counts and structure only; `capture-and-sleep.md`):
     /// - The ChatGPT app (`com.openai.codex`) is not readable: even shown and in front its window's tree stops at an
     ///   empty content view, and it refuses the flags that ask a Chromium app to build its page tree.
-    /// - gemini.google.com is unproven: its turns are drawn with `content-visibility: auto`, so a turn that is not on
-    ///   screen is left out of the tree altogether; it joins once a window showing a conversation is measured.
+    /// - gemini.google.com draws its turns with `content-visibility: auto`, so a turn that is not on screen is left out
+    ///   of the tree altogether. Read since 2026-12-09 behind its own switch, each read taken as partial: only the turns
+    ///   on screen, never passed off as the whole chat (`ChatLayout.isPartial`). Its structure is the page's own class
+    ///   names, not yet measured on a live window: a page that does not match reads nothing.
     /// - Sites are read in Chrome only, the one browser measured (the same page tree in its own background tab).
     static let reading: [ChatWindowApp] = [
         ChatWindowApp(key: "claude", bundleId: "com.anthropic.claudefordesktop", harness: "claude-desktop",
@@ -45,6 +54,9 @@ enum ChatWindowApps {
                       host: "claude.ai"),
         ChatWindowApp(key: "chatgpt-web", bundleId: chrome, harness: "chatgpt", name: "chatgpt.com",
                       host: "chatgpt.com", layout: .chatgpt),
+        // The harness the Gemini connector already stamps (`api/remote/catalog.py`), so one app keeps one name.
+        ChatWindowApp(key: "gemini-web", bundleId: chrome, harness: "gemini-web", name: "gemini.google.com",
+                      host: "gemini.google.com", layout: .gemini),
     ]
 
     static let chrome = "com.google.Chrome"

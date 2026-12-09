@@ -39,7 +39,7 @@ from pathlib import Path
 from api.services import bank_index, episode_delete, markdown_parser
 
 #: A relaying app -> the window apps (``window_capture.APPS``) whose chats are the same account's chats.
-RELAY_WINDOWS = {"claude": ("claude", "claude-web"), "chatgpt": ("chatgpt-web",)}
+RELAY_WINDOWS = {"claude": ("claude", "claude-web"), "chatgpt": ("chatgpt-web",), "gemini": ("gemini-web",)}
 #: Where a folded relay episode points, and what marks it read.
 KEPT_IN = "kept_in"
 PROCESSED_BY = "kept_in_window"

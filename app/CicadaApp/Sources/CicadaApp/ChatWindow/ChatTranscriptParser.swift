@@ -3,7 +3,8 @@ import Foundation
 // Ruling 96: what a chat app's window shows, as plain values, and the pure rule that turns it into turns. No word of
 // the app's interface is matched, in any language: a turn is told by the page's structure alone (measured on the
 // Claude app 2026-12-03 and on claude.ai and chatgpt.com 2026-12-06, read-only, counts and shapes only; `app.md`, "Chat
-// text from the window").
+// text from the window"). gemini.google.com (2026-12-09) is read by its page's own class names, not yet measured on a
+// live window: a page that does not match reads nothing.
 
 /// One node of a window's Accessibility tree, as the reader keeps it: its role, the page's own class names that mean
 /// something to the rule (`ChatTranscriptParser.keptClass`), its text when it is text, its address when it is the page,
@@ -39,6 +40,10 @@ struct ChatTranscriptRead: Equatable, Sendable {
     /// A private (incognito) chat: never read.
     var privateChat: Bool
     var turns: [ChatTurnRead]
+    /// The page leaves turns that are off screen out of its tree (gemini.google.com): these are the turns on screen,
+    /// never the whole chat. The ledger never takes such a read for a conversation's start, nor a turn it shows for a
+    /// live one before it has watched that turn be answered (`ChatCaptureLedger.plan`).
+    var partial = false
 }
 
 enum ChatTranscriptParser {
@@ -52,9 +57,16 @@ enum ChatTranscriptParser {
     /// heading only a screen reader shows (`hiddenClass`), whatever words it says.
     static let threadClass = "thread-scroll-container"
     static let userBubbleClass = "bg-user-message"
+    /// gemini.google.com: one exchange (the person's query and Gemini's answer), the person's words, Gemini's answer,
+    /// and what the page keeps for a screen reader only or folds away (its thinking).
+    static let exchangeClass = "conversation-container"
+    static let queryClass = "query-text"
+    static let responseClass = "model-response-text"
+    static let geminiHiddenClasses: Set<String> = ["cdk-visually-hidden", "model-thoughts"]
     static func keptClass(_ name: String) -> Bool {
         name == rowClass || name == bubbleClass || name.hasPrefix(statusClass) || promptTextClasses.contains(name)
             || name == hiddenClass || name == threadClass || name == userBubbleClass
+            || name == exchangeClass || name == queryClass || name == responseClass || geminiHiddenClasses.contains(name)
     }
 
     /// Roles a person types into: the composer, never a turn.
@@ -69,9 +81,88 @@ enum ChatTranscriptParser {
         let address = webArea(window)?.url
         let (conversation, newChat, privateChat) = Self.conversation(address)
         guard !privateChat else { return ChatTranscriptRead(conversation: nil, newChat: false, privateChat: true, turns: []) }
-        let turns = layout == .chatgpt ? chatgptTurns(window) : claudeTurns(window)
+        let turns: [ChatTurnRead]
+        switch layout {
+        case .claude: turns = claudeTurns(window)
+        case .chatgpt: turns = chatgptTurns(window)
+        case .gemini: turns = geminiTurns(window)
+        }
         return ChatTranscriptRead(conversation: conversation, newChat: newChat && turns.isEmpty, privateChat: false,
-                                  turns: turns)
+                                  turns: turns, partial: layout.isPartial)
+    }
+
+    /// gemini.google.com (2026-12-09, from the page's own class names; not yet measured on a live window): each
+    /// exchange is one container holding the person's query and Gemini's answer, each told by its own class, never by
+    /// a word. A query being edited (an editable box inside it) is no turn. The page draws a turn only while it is on
+    /// screen: an exchange off screen is in the tree empty or not at all, and one partly off screen may show only its
+    /// query or only its answer. What is on screen is one stretch, so when an empty exchange sits between two drawn
+    /// ones only the later stretch is read (the tail is what the ledger needs). An answer is finished once a control
+    /// follows its words in its exchange (its action row) or a later query of the person's follows; otherwise the
+    /// ledger's quiet wait decides. A page with no exchange container is read by the two classes alone, in order.
+    static func geminiTurns(_ window: ChatNode) -> [ChatTurnRead] {
+        var exchanges: [ChatNode] = []
+        collectOutermost(window, where: { $0.has(exchangeClass) }, into: &exchanges)
+        var runs: [[ChatTurnRead]] = [[]]
+        if exchanges.isEmpty {
+            var parts: [ChatNode] = []
+            collectOutermost(window, where: { $0.has(queryClass) || $0.has(responseClass) }, into: &parts)
+            for part in parts {
+                if let turn = geminiTurn(part, finished: false) { runs[0].append(turn) }
+            }
+        } else {
+            for exchange in exchanges {
+                var drawn: [ChatTurnRead] = []
+                var queries: [ChatNode] = []
+                collectOutermost(exchange, where: { $0.has(queryClass) }, into: &queries)
+                var answers: [ChatNode] = []
+                collectOutermost(exchange, where: { $0.has(responseClass) }, into: &answers)
+                if let query = queries.first, let turn = geminiTurn(query, finished: true) { drawn.append(turn) }
+                if let answer = answers.last {
+                    let done = controlFollows(answer, in: exchange)
+                    if let turn = geminiTurn(answer, finished: done) { drawn.append(turn) }
+                }
+                if queries.isEmpty && answers.isEmpty {
+                    if !(runs.last ?? []).isEmpty { runs.append([]) }       // an exchange off screen: a gap
+                } else {
+                    runs[runs.count - 1] += drawn
+                }
+            }
+        }
+        var turns = runs.last(where: { !$0.isEmpty }) ?? []
+        for i in turns.indices where turns[i].speaker == .assistant
+            && turns[(i + 1)...].contains(where: { $0.speaker == .user }) {
+            turns[i].finished = true
+        }
+        return turns
+    }
+
+    /// One part of an exchange as a turn: the person's query (unless it is being edited) or Gemini's answer.
+    static func geminiTurn(_ part: ChatNode, finished: Bool) -> ChatTurnRead? {
+        if part.has(queryClass) {
+            guard !containsAny(part, roles: editableRoles) else { return nil }
+            let text = promptText(part)
+            return text.isEmpty ? nil : ChatTurnRead(speaker: .user, text: text, finished: true)
+        }
+        let text = blocks(part).joined(separator: "\n\n")
+        return text.isEmpty ? nil : ChatTurnRead(speaker: .assistant, text: text, finished: finished)
+    }
+
+    /// A control comes after `part` in reading order inside `scope` (not inside `part` itself).
+    static func controlFollows(_ part: ChatNode, in scope: ChatNode) -> Bool {
+        var passed = false
+        func walk(_ node: ChatNode) -> Bool {
+            if node == part { passed = true; return false }
+            if passed && node.role == "AXButton" { return true }
+            return node.kids.contains(where: walk)
+        }
+        return walk(scope)
+    }
+
+    /// The outermost nodes that pass `test`, in reading order.
+    static func collectOutermost(_ node: ChatNode, where test: (ChatNode) -> Bool, into out: inout [ChatNode]) {
+        for kid in node.kids {
+            if test(kid) { out.append(kid) } else { collectOutermost(kid, where: test, into: &out) }
+        }
     }
 
     /// The Claude app and claude.ai: every turn is a message row; the person's holds a bubble.
@@ -173,6 +264,7 @@ enum ChatTranscriptParser {
         if lowered.contains("incognito") || lowered.contains("temporary-chat") { return (nil, false, true) }
         let parts = url.path.split(separator: "/").map(String.init)
         guard let kind = parts.first else { return (nil, true, false) }
+        if url.host?.lowercased() == "gemini.google.com" { return gemini(parts) }
         if url.host?.lowercased() == "chatgpt.com" {
             if let c = parts.firstIndex(of: "c"), parts.indices.contains(c + 1), isId(parts[c + 1]) {
                 return (parts[c + 1], false, false)
@@ -182,6 +274,25 @@ enum ChatTranscriptParser {
         if ["epitaxy", "chat"].contains(kind), parts.count >= 2, isId(parts[1]) { return (parts[1], false, false) }
         if ["new", "epitaxy", "chat"].contains(kind) { return (nil, true, false) }
         return (nil, false, false)
+    }
+
+    /// gemini.google.com: `/app/<id>`, under a Gem `/gem/<gem>/<id>`, either after an account's `/u/<n>`; `/app` alone
+    /// (or a Gem with no id) is a new chat. A temporary chat is private, and so is anything else this rule does not
+    /// know (a shared page is someone's, not the person's chat).
+    static func gemini(_ path: [String]) -> (String?, Bool, Bool) {
+        var parts = path
+        if parts.first == "u", parts.count >= 2, Int(parts[1]) != nil { parts.removeFirst(2) }
+        if parts.contains(where: { $0.lowercased().contains("temp") }) { return (nil, false, true) }
+        switch parts.first {
+        case "app":
+            if parts.count == 1 { return (nil, true, false) }
+            return parts.count == 2 && isId(parts[1]) ? (parts[1], false, false) : (nil, false, false)
+        case "gem":
+            if parts.count == 2 { return (nil, true, false) }
+            return parts.count == 3 && isId(parts[2]) ? (parts[2], false, false) : (nil, false, false)
+        default:
+            return (nil, false, false)
+        }
     }
 
     static func isId(_ s: String) -> Bool {
@@ -229,7 +340,8 @@ enum ChatTranscriptParser {
     }
 
     static func skipped(_ node: ChatNode) -> Bool {
-        controlRoles.contains(node.role) || node.has(hiddenClass) || (node.classes ?? []).contains { $0.hasPrefix(statusClass) }
+        controlRoles.contains(node.role) || node.has(hiddenClass)
+            || (node.classes ?? []).contains { $0.hasPrefix(statusClass) || geminiHiddenClasses.contains($0) }
     }
 
     static func plainText(_ node: ChatNode, into parts: inout [String]) {

@@ -202,6 +202,140 @@ final class ChatWindowReaderTests: XCTestCase {
         window.children![0].children![0].children! += [bubble, row]
         return window
     }
+
+    // MARK: gemini.google.com (G255, 2026-12-09)
+
+    func testGeminiTurnsComeApartByTheirOwnClassesAndTheReadIsPartial() throws {
+        let read = ChatTranscriptParser.parse(window: try tree("gemini-turns"), layout: .gemini)
+        XCTAssertEqual(read.conversation, "4f1c2a9b8d7e6f50")
+        XCTAssertTrue(read.partial, "a Gemini read is what is on screen, never the whole chat")
+        XCTAssertEqual(read.turns.map(\.speaker), [.user, .assistant, .user, .assistant])
+        XCTAssertEqual(read.turns[0].text, "Suggest two names for a synthetic garden robot.\nShort ones, please.")
+        XCTAssertTrue(read.turns[1].text.hasPrefix("Here are two synthetic names:\n\n1. Sprout: friendly and short\n2. Trellis"))
+        XCTAssertTrue(read.turns[1].text.contains("```\ngreeting = \"hello, synthetic garden\"\nprint(greeting)\n```"))
+        XCTAssertTrue(read.turns[1].finished, "its action row follows its words")
+        XCTAssertEqual(read.turns[3].text, "Trellis climbs, synthetically.")
+        XCTAssertFalse(read.turns[3].finished, "no action row yet and no later question: still coming")
+        let all = read.turns.map(\.text).joined()
+        for hidden in ["You said", "Synthetic thinking", "Synthetic draft in the composer", "Synthetic sidebar",
+                       "Another synthetic chat"] {
+            XCTAssertFalse(all.contains(hidden), hidden)
+        }
+        XCTAssertTrue(ChatTranscriptParser.parse(window: try tree("plain")).partial == false)
+    }
+
+    func testAGeminiExchangeOffScreenBetweenDrawnOnesLeavesOnlyTheLaterStretch() throws {
+        let read = ChatTranscriptParser.parse(window: try tree("gemini-gap"), layout: .gemini)
+        XCTAssertEqual(read.turns.map(\.text), ["Synthetic question B", "Synthetic answer B", "Synthetic question C",
+                                                "Synthetic answer C"])
+        XCTAssertTrue(read.turns[1].finished)
+        XCTAssertFalse(read.turns[3].finished)
+    }
+
+    func testAGeminiQueryBeingEditedIsNoTurnAndHalfDrawnExchangesKeepTheirSpeakers() throws {
+        let read = ChatTranscriptParser.parse(window: try tree("gemini-edges"), layout: .gemini)
+        XCTAssertEqual(read.turns.map(\.speaker), [.assistant, .assistant, .user])
+        XCTAssertEqual(read.turns.map(\.text), ["Synthetic answer whose question is off screen", "Synthetic answer D",
+                                                "Synthetic question E"])
+        XCTAssertFalse(read.turns.map(\.text).joined().contains("being edited"))
+        var ledger = ChatCaptureLedger()
+        XCTAssertTrue(step(&ledger, read, fresh: true).map(\.user) == ["Synthetic question E"],
+                      "an answer with no question above it is never sent on its own")
+    }
+
+    func testGeminiAddressesNameTheConversationAndATemporaryChatIsPrivate() throws {
+        let new = ChatTranscriptParser.parse(window: try tree("gemini-new"), layout: .gemini)
+        XCTAssertNil(new.conversation)
+        XCTAssertTrue(new.newChat)
+        XCTAssertEqual(ChatTranscriptParser.conversation("https://gemini.google.com/app/4f1c2a9b8d7e6f50").0, "4f1c2a9b8d7e6f50")
+        XCTAssertEqual(ChatTranscriptParser.conversation("https://gemini.google.com/u/1/app/4f1c2a9b8d7e6f50?hl=en").0,
+                       "4f1c2a9b8d7e6f50")
+        XCTAssertEqual(ChatTranscriptParser.conversation("https://gemini.google.com/gem/synthetic-gem/4f1c2a9b8d7e6f53").0,
+                       "4f1c2a9b8d7e6f53")
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://gemini.google.com/gem/synthetic-gem").1)
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://gemini.google.com/u/2/app").1)
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://gemini.google.com/app/temp/4f1c2a9b8d7e6f50").2)
+        XCTAssertTrue(ChatTranscriptParser.conversation("https://gemini.google.com/app?temporary-chat=1").2)
+        for other in ["https://gemini.google.com/share/4f1c2a9b8d7e6f50", "https://gemini.google.com/saved-info",
+                      "https://gemini.google.com/app/4f1c2a9b8d7e6f50/extra"] {
+            let (id, new, _) = ChatTranscriptParser.conversation(other)
+            XCTAssertNil(id, other)
+            XCTAssertFalse(new, other)
+        }
+    }
+
+    func partial(_ pairs: [(String, String?)], lastFinished: Bool = true) -> ChatTranscriptRead {
+        var read = turns(pairs, conversation: "4f1c2a9b8d7e6f50", lastFinished: lastFinished)
+        read.partial = true
+        return read
+    }
+
+    func testAPartialReadIsNeverTakenForAChatsStart() {
+        var ledger = ChatCaptureLedger()
+        XCTAssertTrue(step(&ledger, partial([("The last synthetic question of a long chat", "Still coming")],
+                                            lastFinished: false)).isEmpty,
+                      "one turn on screen may be the end of a long chat: history")
+        var full = ChatCaptureLedger()
+        XCTAssertEqual(step(&full, turns([("A synthetic first question", "Still coming")], lastFinished: false)).count, 1,
+                       "a full page's one turn whose reply is coming is a chat's start")
+        var fresh = ChatCaptureLedger()
+        XCTAssertEqual(step(&fresh, partial([("A synthetic first question", "Coming")], lastFinished: false),
+                            fresh: true).count, 1, "a chat started in the window is live, partial or not")
+    }
+
+    func testAfterHistoryAPartialPageSendsATurnOnlyOnceItWatchedItBeingAnswered() {
+        var ledger = ChatCaptureLedger()
+        _ = step(&ledger, partial([("Old synthetic question", "Old synthetic answer")]))          // history
+        // Scrolled down: a turn below, finished and still. Never sent; after a second look it is history too.
+        let below = partial([("Old synthetic question", "Old synthetic answer"), ("Older synthetic tail", "Done long ago")])
+        XCTAssertTrue(step(&ledger, below, at: 1).isEmpty)
+        XCTAssertTrue(step(&ledger, below, at: 2).isEmpty)
+        // A question asked now: seen while its answer grows, sent once the answer changed, after what is known.
+        let asking = [("Old synthetic question", "Old synthetic answer"), ("Older synthetic tail", "Done long ago")]
+        XCTAssertTrue(step(&ledger, partial(asking + [("New synthetic question", "Par")], lastFinished: false), at: 3)
+            .isEmpty, "seen once: not yet known to be new")
+        let sent = step(&ledger, partial(asking + [("New synthetic question", "Partial ans")], lastFinished: false), at: 4)
+        XCTAssertEqual(sent.map(\.user), ["New synthetic question"])
+        XCTAssertNil(sent[0].reply)
+        let done = step(&ledger, partial(asking + [("New synthetic question", "Partial answer, done")]), at: 5)
+        XCTAssertEqual(done.map(\.reply), ["Partial answer, done"])
+        XCTAssertEqual(done[0].turnId, sent[0].turnId)
+        XCTAssertTrue(step(&ledger, partial(asking + [("New synthetic question", "Partial answer, done")]), at: 6).isEmpty)
+        // What follows a sent turn is new at once, as on a full page.
+        let next = step(&ledger, partial([("New synthetic question", "Partial answer, done"), ("Follow-up", nil)]), at: 7)
+        XCTAssertEqual(next.map(\.user), ["Follow-up"])
+    }
+
+    func testAPartialPageShowingNothingKnownSendsOnlyATurnBeingAnsweredAndAfterWhatIsKnown() {
+        var ledger = ChatCaptureLedger()
+        let started = step(&ledger, partial([("First synthetic question", "First synthetic answer")]), fresh: true)
+        XCTAssertEqual(started.count, 1)
+        // Scrolled up past what the reader ever saw: an older turn, still. Never sent.
+        let older = partial([("A synthetic turn the reader missed", "Its old answer")])
+        for t in 1...3 { XCTAssertTrue(step(&ledger, older, at: TimeInterval(t)).isEmpty) }
+        // The newest turn, its question above off screen: sent once its answer is seen growing, after the known turn.
+        XCTAssertTrue(step(&ledger, partial([("Newest synthetic question", "Gro")], lastFinished: false), at: 4).isEmpty)
+        let sent = step(&ledger, partial([("Newest synthetic question", "Growing")], lastFinished: false), at: 5)
+        XCTAssertEqual(sent.map(\.user), ["Newest synthetic question"])
+        XCTAssertEqual(sent[0].turnId, ChatCaptureLedger.turnId(conversation: "4f1c2a9b8d7e6f50",
+                                                               previous: started[0].turnId,
+                                                               words: ChatCaptureLedger.hash("words", "Newest synthetic question")))
+    }
+
+    func testAPartialPageNeverSendsAKnownTurnAgainAcrossTurnsOffScreen() {
+        var ledger = ChatCaptureLedger()
+        let sent = step(&ledger, partial([("Synthetic A", "a"), ("Synthetic B", "b"), ("Synthetic C", "c")]), fresh: true)
+        XCTAssertEqual(sent.count, 3)
+        XCTAssertTrue(step(&ledger, partial([("Synthetic A", "a"), ("Synthetic C", "c")])).isEmpty,
+                      "B off screen between them: C is not a new turn after A")
+        XCTAssertTrue(step(&ledger, partial([("Synthetic B", "b")])).isEmpty)
+    }
+
+    func testAnOlderLedgerWithoutTheWatchStillReads() throws {
+        let old = #"{"conversations":{"k":{"turns":[],"seen":0,"live":false,"pending":{}}}}"#
+        let ledger = try JSONDecoder().decode(ChatCaptureLedger.self, from: Data(old.utf8))
+        XCTAssertNil(ledger.conversations["k"]?.watch)
+    }
 }
 
 /// G255 (2026-12-06): claude.ai and chatgpt.com in Chrome. The ChatGPT fixtures keep the structure measured on the
@@ -311,7 +445,9 @@ final class ChatWindowSiteTests: XCTestCase {
         XCTAssertEqual(ChatWindowApps.site(host: "Claude.ai", in: chrome)?.key, "claude-web")
         XCTAssertNil(ChatWindowApps.site(host: "chatgpt.com.example.org", in: chrome))
         XCTAssertNil(ChatWindowApps.site(host: "evil-chatgpt.com", in: chrome))
-        XCTAssertNil(ChatWindowApps.site(host: "gemini.google.com", in: chrome), "Gemini waits for its measurement")
+        XCTAssertEqual(ChatWindowApps.site(host: "gemini.google.com", in: chrome)?.key, "gemini-web")
+        XCTAssertNil(ChatWindowApps.site(host: "google.com", in: chrome))
+        XCTAssertNil(ChatWindowApps.site(host: "aistudio.google.com", in: chrome))
         XCTAssertNil(ChatWindowApps.site(host: "chatgpt.com", in: "com.apple.Safari"))
         XCTAssertNil(ChatWindowApps.app(bundleId: chrome), "a browser is never read whole")
         XCTAssertNil(ChatWindowApps.app(bundleId: "com.openai.codex"), "the ChatGPT app's window is not readable")
