@@ -5922,6 +5922,17 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   model's prose the light one shares (a number to read by, never a verdict); never a word of a page or an answer. A
   light write that fails or raises is a row naming the class, never the run's problem. `writer_shadow.py report`
   prints the rows of the latest run and totals. *The night of 2026-11-30* (268 pages): 118 save-only; the light model never failed the check where the main model passed; two answers invalid; prose agreement 0.86; about $0.002 a page against about $0.034 on the main model.
+- **A private log of the small judges' verdicts (ruling 107, owner 2026-12-09, G237; `judge_log`).** No verdict used to
+  be kept, so no cheaper screen could be given a threshold from the real nightly mix. One row per answered call of the
+  Stage 2 pair judge (`disambiguation`; one row for a call over several pages) and of value close
+  (`value_alignment.align`: `first`, `first_check`, `second`, `second_check`; the ended-value and revision judges are not
+  logged), in `$CICADA_HOME/sleep/<bank>/judge-shadow.jsonl`, 0600, outside the bank and its git, never synced or sent.
+  A row is the run id, the sides as page ids (a name with no page: `x:` and a hash), per pair a verdict (`same`,
+  `different`, `unsure`, `related`, `failed`) and the screen's score as a band of 0.02: the cosine of the two texts the
+  judge weighed on the bank's search model, only when it is already loaded in the process (else `null`), with `screen`
+  naming the model. Never a word of a page, a conversation or an answer. **Off until the machine's switch**
+  (`api/scripts/judge_log.py on|off|status`). It adds no model call, changes no prompt or verdict, swallows its own
+  failures, stops at 20 MB, and a hard delete drops its pages' rows. What is trained from it stays on that Mac.
 - **A page's prose once per run, not once per batch (cost lever 1, G237, 2026-12-08; `prose_owed`).** A drain's batch on
   the person's model (`BatchPlan.prose = "defer"`) gives a page the article writer would be called for the deterministic
   merge a stub already gets (its facts, dated lines and questions into the record, the update's summary sentences into

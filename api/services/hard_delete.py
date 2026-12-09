@@ -488,6 +488,10 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         from api.services import lazy_articles
 
         out["pageReads"] += lazy_articles.forget_pages(memory_path, pages)
+        from api.services import judge_log
+        from api.services.id_utils import sanitize_id
+
+        judge_log.forget_pages(memory_path, pages | {sanitize_id(n) for n in names})
 
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.

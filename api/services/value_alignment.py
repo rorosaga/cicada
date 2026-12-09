@@ -41,6 +41,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import claim_reconciler as reconciler
+from api.services import judge_log
 from api.services.claims import VALUE_PREFIX, is_value_claim, same_value_attribute
 
 STAGE = "value_match"
@@ -360,6 +361,21 @@ def rename(group: list[Line]) -> list[tuple[str, str, str]]:
     return moved
 
 
+def _log_read(memory_path, ask: Ask, reading: str, proposed: list[tuple[Line, Line]]) -> None:
+    """Ruling 107: what one reading of a page answered, per NEW line that had something to restate (`judge_log`)."""
+    joined = {new.n for new, _ in proposed}
+    rows = [(ln, [o for o in ask.lines if _joinable(ln, o)]) for ln in ask.lines if ln.incoming]
+    judge_log.note_values(memory_path, ask.subject, reading,
+                          [(_sentence(ln), [_sentence(o) for o in others], ln.n in joined) for ln, others in rows if others])
+
+
+def _checked(new: Line, other: Line, ask: Ask, judge: Callable[[str], dict], memory_path, reading: str) -> bool:
+    """:func:`confirmed`, its answer logged."""
+    yes = confirmed(new, other, ask, judge)
+    judge_log.note_values(memory_path, ask.subject, reading, [(_sentence(new), [_sentence(other)], yes)])
+    return yes
+
+
 def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict] | None,
           memory_path=None, reread: Callable[[str], dict] | None = None) -> list[dict]:
     """Rename the batch's new values onto the attribute they restate: one judge call per page that needs it, then one
@@ -380,11 +396,13 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
         for ask in questions(incoming, existing_by_subject, Words(memory_path) if memory_path else None):
             asked += 1
             kept = []
-            for new, other in proposals(judge(prompt(ask)), ask):
+            proposed = proposals(judge(prompt(ask)), ask)
+            _log_read(memory_path, ask, "first", proposed)
+            for new, other in proposed:
                 if checked >= MAX_CHECKS:
                     break
                 checked += 1
-                if confirmed(new, other, ask, judge):
+                if _checked(new, other, ask, judge, memory_path, "first_check"):
                     kept.append((new, other))
             for group in groups(kept):
                 for claim_id, was, now in rename(group):
@@ -394,11 +412,13 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
                 continue
             reread_asks += 1
             kept = []
-            for new, other in proposals(reread(prompt(second, REREAD)), second):
+            proposed = proposals(reread(prompt(second, REREAD)), second)
+            _log_read(memory_path, second, "second", proposed)
+            for new, other in proposed:
                 if reread_checked >= MAX_REREAD_CHECKS:
                     break
                 reread_checked += 1
-                if confirmed(new, other, second, reread):
+                if _checked(new, other, second, reread, memory_path, "second_check"):
                     kept.append((new, other))
             for group in groups(kept):
                 for claim_id, was, now in rename(group):
