@@ -7,7 +7,7 @@ word for word, and runs only on the person's yes:
    reaches Cicada (`GET /agents/wiring`, the probe the Agents page shows), and a way in from outside — Tailscale,
    a Funnel address, ngrok (`GET /remote/status`, which detects and never changes a tunnel).
 2. **Connect agents**: for each installed agent with something left to wire, the exact commands the app would run
-   after a click (`connect`, `display == shlex.join(argv)`), run here on a yes — for Codex that includes Cicada's
+   after a click (`connect`, `display == osproc.join(argv)`), run here on a yes — for Codex that includes Cicada's
    marked block in `~/.codex/AGENTS.md` (2026-10-23), so Codex is told to use Cicada at all.
 3. **Pair a device** (G212): a one-time code and its QR payload (`POST /devices/pairing`), then a wait for the new
    device to pair, Ctrl-C to stop waiting.
@@ -20,7 +20,6 @@ the same steps print as plain lines and prompts.
 """
 from __future__ import annotations
 
-import shlex
 import subprocess
 import sys
 import time
@@ -28,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from api.cli_types import Refusal, Result
+from api.services import osproc
 
 PAIR_WAIT_S = 600
 PAIR_POLL_S = 2.0
@@ -192,13 +192,14 @@ def connect_agents(found: Found, ui: Ui, run: Callable) -> list[str]:
             continue
         ui.say(f"\n[bold]{agent.get('id')}[/bold]: these commands connect it to Cicada:")
         for step in steps:
-            ui.say(f"  $ {step.get('display') or shlex.join(step.get('argv') or [])}")
+            ui.say(f"  $ {step.get('display') or osproc.join(step.get('argv') or [])}")
         if not ui.interactive or not ui.confirm(f"Run them for {agent.get('id')}?"):
             continue
         ok = True
         for step in steps:
             argv = list(step.get("argv") or [])
-            if not argv or shlex.join(argv) != (step.get("display") or shlex.join(argv)):
+            # the backend shows it as `osproc.join` does: POSIX quoting, or Windows' own there (G187)
+            if not argv or osproc.join(argv) != (step.get("display") or osproc.join(argv)):
                 ok = False   # what would run is not what was shown: never run it
                 break
             with ui.status(f"{step.get('display')}"):

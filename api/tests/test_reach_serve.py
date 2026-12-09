@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from api.remote import reach
+from api.tests import _stubs
 
 FAKE = r'''#!{python}
 import json, sys
@@ -46,9 +46,7 @@ else:
 def fake(tmp_path):
     folder = tmp_path / "bin"
     folder.mkdir()
-    binary = folder / "tailscale"
-    binary.write_text(FAKE.format(python=sys.executable))
-    binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+    binary = _stubs.program(folder / "tailscale", FAKE.format(python=sys.executable).split("\n", 1)[1])   # Windows: an .exe
     (folder / "state.json").write_text(json.dumps({}))
 
     def set_state(**state):

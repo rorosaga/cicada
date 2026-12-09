@@ -329,7 +329,8 @@ def test_a_new_watcher_never_vouches_for_the_old_watchers_listings(tmp_path, wal
 
     first, second, new = asyncio.run(go())
     assert "episodes" in walks, "the new watcher's first tick walked the bank"
-    assert second.walked_at > first.walked_at and second.watch_gen == new.generation != first.watch_gen
+    # `>=`: Windows' monotonic clock moves in 15.6 ms steps, so two quick walks can read the same instant
+    assert second.walked_at >= first.walked_at and second.watch_gen == new.generation != first.watch_gen
 
 
 def test_a_watcher_nobody_asks_about_is_stopped(tmp_path, monkeypatch):

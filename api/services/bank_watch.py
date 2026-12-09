@@ -56,8 +56,10 @@ class BankWatch:
         self.roots = [self.bank, *[Path(p) for p in (extra or []) if Path(p).is_dir()]]
         # Held for the watcher's life: while it's open the system can't give this inode to a new directory, so a bank
         # deleted and made again never looks like the one being watched. Linux reuses an inode at once.
-        self._root_fd = os.open(self.bank, os.O_RDONLY)
-        st = os.fstat(self._root_fd)
+        # Windows opens no directory this way, and needs no hold: an NTFS file id carries a sequence number that changes
+        # when the id is reused, and an open folder could not be deleted (G187).
+        self._root_fd = os.open(self.bank, os.O_RDONLY) if os.name != "nt" else None
+        st = os.fstat(self._root_fd) if self._root_fd is not None else os.stat(self.bank)
         self.identity = (st.st_dev, st.st_ino)
         self.seq = 0
         self.generation = next(_GENERATIONS)
@@ -116,7 +118,8 @@ class BankWatch:
         try:
             self._watch()
         finally:
-            os.close(self._root_fd)
+            if self._root_fd is not None:
+                os.close(self._root_fd)
 
     def wait_batches(self, n: int, timeout: float) -> bool:
         """Wait until the notifier has finished counting its ``n``-th batch; whether it did within ``timeout``."""

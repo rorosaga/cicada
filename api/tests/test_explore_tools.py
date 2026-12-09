@@ -6,7 +6,6 @@ Synthetic bank and pictures only; every network connection the backend might ope
 from __future__ import annotations
 
 import json
-import socket
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ import pytest
 from _explore_fixtures import DARK, add_site, bank_with_sites, enable_reading
 from api.services import (demo_guard, explore_candidates, explore_queue, explore_skill, image_decode, mcp_tools,
                           media_ingestor, reading_settings, site_captures, skill_catalog, sync_service)
+from api.tests import _net
 
 needs_sips = pytest.mark.skipif(not image_decode.available(), reason="macOS's sips decodes images here")
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,12 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
     """Exploring never fetches anything from the backend or the MCP server: the agent's browser does the visiting."""
-    def refuse(self, address):
-        if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
-            raise AssertionError(f"exploring opened a network connection to {address!r}")
-        raise OSError("no network in this test")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    _net.refuse_connect(monkeypatch, "exploring")
 
 
 @pytest.fixture

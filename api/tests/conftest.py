@@ -343,7 +343,8 @@ def _no_real_tailscale(monkeypatch, tmp_path_factory):
     made_here = tmp_path_factory.getbasetemp().resolve()
 
     def is_real(word, env) -> bool:
-        if Path(word).name.lower() != "tailscale":
+        name = Path(word).name.lower()
+        if name.removesuffix(".exe").removesuffix(".cmd").removesuffix(".bat") != "tailscale":   # Windows: `tailscale.exe`
             return False
         found = shutil.which(word, path=(env if env is not None else os.environ).get("PATH"))
         return found is None or not Path(found).resolve().is_relative_to(made_here)

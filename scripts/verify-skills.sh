@@ -14,6 +14,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"   # portability: no author-machine path
 CATALOG="$REPO/api/data/recommended_skills.json"
 PY="$REPO/api/.venv/bin/python"
+[[ -x "$PY" ]] || PY="$REPO/api/.venv/Scripts/python.exe"   # a Windows venv (G187)
 [[ -x "$PY" ]] || PY="$(command -v python3)"
 
 "$PY" - "$CATALOG" "$@" <<'PYEOF'

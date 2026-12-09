@@ -18,6 +18,7 @@ inspector we ask people to turn off (`--inspect=false`); the person pastes it.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -602,11 +603,34 @@ def port_accepts(port: int, *, timeout: float = 0.3) -> bool:
         try:
             with socket.create_connection((host, port), timeout=timeout):
                 return True
-        except (TimeoutError, ConnectionResetError, ConnectionAbortedError):
+        except TimeoutError:
+            # Windows answers a connect to a closed loopback port only after about 2 s of retries, so there a timeout
+            # is asked again of the port itself: can it be taken? (G187)
+            if os.name != "nt" or _bound_elsewhere(host, port):
+                return True
+        except (ConnectionResetError, ConnectionAbortedError):
             return True
         except OSError:
             continue
     return False
+
+
+def _bound_elsewhere(host: str, port: int) -> bool:
+    """Windows: does a program hold ``port`` on ``host``? An exclusive bind fails while any socket has it (a wildcard
+    bind too); an address this machine lacks (no ``::1``) holds nothing."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        probe = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    try:
+        probe.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
+        probe.bind((host, port))
+        return False
+    except OSError as exc:
+        return getattr(exc, "winerror", None) in (10048, 10013) or exc.errno in (errno.EADDRINUSE, errno.EACCES)
+    finally:
+        probe.close()
 
 
 def _loopback_port(proxy: str) -> int | None:

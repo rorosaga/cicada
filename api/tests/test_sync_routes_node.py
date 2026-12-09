@@ -7,11 +7,12 @@ import pytest
 
 from api.services import sync_door, sync_routes, sync_transport, tailnet_node
 from test_sync_door import keys, live  # noqa: F401 — fixtures
-from test_tailnet_node import _running, fake  # noqa: F401 — fixtures
+from test_tailnet_node import _running, fake, posix_only  # noqa: F401 — fixtures
 
 NAME = "cicada-mac.tail-scale.ts.net"
 
 
+@posix_only
 def test_a_door_session_runs_through_the_copys_node(live, fake):  # noqa: F811
     server, target, ident = live
     _running(fake)
@@ -21,6 +22,7 @@ def test_a_door_session_runs_through_the_copys_node(live, fake):  # noqa: F811
     assert status == 201 and answer["door"] == "d1"
 
 
+@posix_only
 def test_a_copy_s_request_takes_the_node_route_first(live, fake, monkeypatch):  # noqa: F811
     server, target, ident = live
     _running(fake)

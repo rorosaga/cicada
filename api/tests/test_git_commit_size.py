@@ -139,7 +139,9 @@ def test_commit_changes_and_a_kept_apart_commit_carry_a_giant_message(bank, argv
 #: can be made on Linux too, in the endings git treats differently: a final newline or none, trailing blanks and blank
 #: runs that git's own cleanup removes, a line that looks like a comment.
 def _big_messages():
-    body = "\n".join(f"entities/{LONG}-{i:05d}.md: updated (trigger: t)" for i in range(870))
+    # Windows: past the bound yet under its 32,767-character command line, so the reference `-m` can still be run (G187)
+    lines = 870 if os.name != "nt" else git_service.ARG_BYTES_MAX // len(f"entities/{LONG}-00000.md: updated (trigger: t)") + 4
+    body = "\n".join(f"entities/{LONG}-{i:05d}.md: updated (trigger: t)" for i in range(lines))
     return [f"Subject\n\n{body}\n\nCicada-Author: x", f"Subject\n\n{body}\n\nCicada-Author: x\n",
             f"Subject\n\n\n\n{body}   \n\n\n\n# not a comment  \n\nCicada-Author: x  \n\n", f"  {body}"]
 
