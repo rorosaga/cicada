@@ -820,7 +820,7 @@ point is offered back by the old home only if it returns. The remote connector's
 their episodes are offered like any other). Commits a lost home made that no device received are gone with it — the
 lag the person was shown.
 
-## Bringing in a second home (G132, ruling 109 — slice 1 built: the plan)
+## Bringing in a second home (G132, ruling 109 — slices 1-2 built: the plan, then apply, journal and undo)
 
 Two homes are two banks of **different bank ids** that hold one person: two computers set up on their own (pairing one
 to the other leaves its own bank inactive in `banks.yaml`), or a fresh server beside a Mac that already had a memory. A
@@ -855,8 +855,29 @@ never fuzzy), an id A already uses re-minted `clm_<day>_m<digest>` with `merged_
 lines + B's, never fewer. Every other tracked file of B is listed with the writer that carries it, or as regenerated
 (`_state.md`, hubs, `_index.md`), or as staying on B.
 
-**Next, one PR each:** apply with a journal and abort; seal and demote over the paired transport, the numbers vault and
-tombstone key sets, `refs/cicada/merged/*` in packs; the review sheet and the History row with Undo; whole-merge undo.
+**Apply** (`bring_in_apply.apply`, run by the home's backend: Sleep's state is its process's own, so only it can park
+Sleep; the review sheet's route and the CLI's `--apply` come with the sheet) writes the plan once, from the
+folder the plan read at the sha it froze (a moved source or a moved home is refused: plan again). **The window:**
+`$CICADA_HOME/sync/merging.json` closes the doors first (`home_move.writes_closed`; the tool door answers 503
+`home_merging` with a sentence, an outbox sends it again afterwards; Sleep does not start; `write_admission.holding`
+refuses every guarded writer but the merge's own thread), a running Sleep is parked at its next safe point, and the
+writers admitted before are waited out. Then one commit per step, authored `user`, trigger `merge/<step>`, trailer
+`Cicada-Merge: <id>`: **episodes** (A mints the ids, `received_at` kept, `processed` as B had it with
+`processed_by: merge/<id>`, scrubbed and masked by A's tombstones, `merged_from: <bank>/<B id>`; B's longer text of a
+conversation A has updates it in place with a `revised` record and re-queues it); **pages** (each under its import id,
+claims re-pointed through the episode, page and re-mint maps, each span re-checked on A's text, never fuzzily);
+**choices** (kept-apart pairs and redirects, union, re-pointed); **joins** (one `page_join.merge` per ticked pair, each
+its own commit); **history** (`refs/cicada/merged/<bank id>` fetched through `git_service`, then the closing commit
+`Brought in <name>'s memory` with `Cicada-Merged-From: <bank>@<sha>`). The journal (`merge/<id>/journal.json`, fsynced
+around each step) makes a crash resumable: a backend that starts with the window open finishes the merge, or takes it
+back, before the doors open; every step is idempotent (episodes and pages found again by `merged_from`). **Abort and
+undo** reverse the merge's commits newest first by new commits (`Undoes: <sha>`; a join through `page_join.undo`),
+never a reset, and delete the ref; the whole undo refuses before writing anything when a file the merge wrote changed
+since, naming those pages. Not carried yet: backlog items, design refs, site captures, source records, inbox answers,
+projects and pictures (listed in the plan's inventory).
+
+**Next, one PR each:** seal and demote over the paired transport, the numbers vault and tombstone key sets,
+`refs/cicada/merged/*` in packs; the review sheet and the History row with Undo.
 **The 13 acceptance tests** (synthetic owner-scale pair, `benchmarks/bring_in/acceptance.py`): one writer; episodes;
 ledger; spans; joins; whole undo; crash at every journal step; vault; deletes hold; no model; downtime p95 ≤ 120 s;
 replicas fast-forward and moves carry the ref; privacy (ids and enums only).

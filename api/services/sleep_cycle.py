@@ -2708,7 +2708,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
     # run — scheduled, caught up or pressed — and lets go of a slot a trigger reserved.
     from api.services import home_move
 
-    if home_move.writes_closed():
+    if home_move.sleep_closed():
         if _state.cycle_id == cycle_id and _state.status == "running":
             _state.status = "idle"
             _state.writing = False

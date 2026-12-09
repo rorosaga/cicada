@@ -111,7 +111,7 @@ class ReplicaRouting:
                     # G132 phase 2: the home is moving (or moved): nothing is admitted here. A device's outbox and the
                     # hooks' spool keep a 503 and send it again — to the new home, once they follow it.
                     if _authorized(scope) or _device_authorized(scope):
-                        await _json(send, 503, {"code": "home_moving", "detail": home_move.closed_text()})
+                        await _json(send, 503, {"code": home_move.closed_code(), "detail": home_move.closed_text()})
                         return
                 return await _admitted(self.app, scope, receive, send)
         return await self.app(scope, receive, send)

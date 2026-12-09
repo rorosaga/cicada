@@ -399,6 +399,12 @@ spacing factor and the per-type pace (see Temporal decay).
 
 **Claims** are the machine-legible half: typed predicates, bi-temporal validity, observer and trust.
 
+**A claim brought in from a second home** (G132, ruling 109) keeps its id unless this bank already uses it anywhere;
+then it is re-minted `clm_<day>_m<digest>` (the digest of the source bank's id and the old id) and carries
+`merged_from: <source bank id>/<old id>`, which never changes and is omitted on every other claim. Its premises and
+supersession links follow the re-mint; its history, `valid_from`, authorship fields, decay class and the person's keep
+are unchanged (`bring_in_apply`).
+
 **Whose belief (observer).** `agent` is Cicada's own reading of a conversation (every Stage-1 claim by default), the
 owner's id is the person's own word (`user_stated`), and `external:<name>` is someone else's. Since G179 Stage 1 writes
 `external:<name>` itself for a claim whose located evidence lies only in a message conversation's other side — a texted

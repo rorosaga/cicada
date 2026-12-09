@@ -193,8 +193,28 @@ CLOSED_ROLES = frozenset({"leaving", "sealed", "left", "superseding", "supersede
 
 
 def writes_closed() -> bool:
-    """Is this computer closed to new writes because its home is moving or moved away? (The doors' question.)"""
-    return handoff() is not None
+    """Is this computer closed to new writes because its home is moving or moved away, or is taking in a second
+    home's memory (`bring_in_apply`'s window)? (The doors' question.)"""
+    return handoff() is not None or _merging()
+
+
+def _merging() -> bool:
+    from api.services import bring_in_apply
+
+    return bring_in_apply.doors_closed()
+
+
+def sleep_closed() -> bool:
+    """Does this computer start no Sleep run? Its home is moving or moved, or a bring-in is open (its joins
+    included)."""
+    from api.services import bring_in_apply
+
+    return writes_closed() or bring_in_apply.sleep_held()
+
+
+def closed_code() -> str:
+    """The wire code of a closed door: ``home_merging`` while a bring-in holds the bank, else ``home_moving``."""
+    return "home_merging" if handoff() is None and _merging() else "home_moving"
 
 
 def writes_sealed() -> bool:
@@ -205,6 +225,10 @@ def writes_sealed() -> bool:
 
 
 def closed_text() -> str:
+    from api.services import bring_in_apply
+
+    if handoff() is None and bring_in_apply.window() is not None:
+        return bring_in_apply.closed_text()
     state = handoff() or {}
     to = ((state.get("to") or {}).get("name")) or "another computer"
     phase = state.get("phase")

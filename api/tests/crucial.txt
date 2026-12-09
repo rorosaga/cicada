@@ -193,6 +193,9 @@ test_session_trailer.py::test_sessions_emit_one_trailer_line_each_after_the_auth
 test_git_write_lock.py::test_no_module_spawns_a_git_write_outside_git_service
 test_git_write_lock.py::test_an_external_index_lock_is_waited_out_and_never_deleted
 test_bring_in_plan.py::test_plan_writes_nothing_to_either_bank
+test_bring_in_apply.py::test_one_writer_b_untouched_and_every_commit_is_the_persons
+test_bring_in_apply.py::test_whole_undo_restores_the_tree_and_refuses_when_changed
+test_bring_in_apply.py::test_the_window_closes_the_doors_but_not_to_the_merge
 
 ## The network: net_guard on every server-side fetch; the ToS rail (4 s / 512 KB / no auth / a block never retried)
 test_net_guard.py::test_private_and_odd_urls_are_refused

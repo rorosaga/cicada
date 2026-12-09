@@ -176,9 +176,10 @@ def holding() -> bool:
     """Is Sleep holding the pages? Asked INSIDE an admission, where the answer stays true for the rest of the hold:
     a window cannot open under a shared holder. Lazily imported (``sleep_cycle`` sits above every writer), and read
     through the module so the suite's substitutions apply."""
-    from api.services import sleep_cycle
+    from api.services import bring_in_apply, sleep_cycle
 
-    return bool(sleep_cycle.is_writing())
+    # G132 bring-in: a second home's memory being written in holds the pages too, for every thread but its own.
+    return bool(sleep_cycle.is_writing()) or bring_in_apply.closed_to_others()
 
 
 def probe() -> bool:

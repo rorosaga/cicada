@@ -267,6 +267,14 @@ async def lifespan(app: FastAPI):
     from api.services import home_move
 
     home_move.finish_at_start()
+    # G132 bring-in: a merge a crash cut short is finished (or taken back) before the doors open; its window keeps
+    # them closed meanwhile, so it runs beside the start.
+    from api.services import bring_in_apply
+
+    if bring_in_apply.window() is not None:
+        import threading
+
+        threading.Thread(target=bring_in_apply.resume_at_start, name="bring-in-resume", daemon=True).start()
     if runtime_layout.mode_conflict():
         logger.warning(runtime_layout.mode_conflict())
     # The mode this backend runs in is the one it started in: `replica_of` written or removed while it runs changes
