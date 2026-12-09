@@ -36,11 +36,16 @@ def parse_json_object(raw: str | None) -> dict:
         text = re.sub(r"^```[A-Za-z0-9]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text).strip()
 
-    # Fast path: the whole thing is JSON.
+    # Fast path: the whole thing is JSON. Only an object is an answer: a reply that is wholly a list, a string or a
+    # number would reach a caller's ``.get`` (``parse_json_object_or`` returned it as is), so it is no object.
     try:
-        return json.loads(text)
+        whole = json.loads(text)
     except json.JSONDecodeError:
         pass
+    else:
+        if isinstance(whole, dict):
+            return whole
+        raise ValueError(f"JSON reply is a {type(whole).__name__}, not an object")
 
     # Otherwise the first balanced {...} that parses (skips reasoning prose before it, a stray brace in that prose
     # included, and any trailing text after it).
