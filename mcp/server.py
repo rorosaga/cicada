@@ -1872,7 +1872,9 @@ def _client_tool(name: str, arguments: dict, *, local: bool = False, options: di
         options = {"cwd": SESSION.project_dir or os.getcwd()}
     elif name == "cicada_handshake" and options is None:
         options = {"delivery": "tool", "relay": _relay_offered()}     # as `_handshake_text` asks it
-    answer = _remote_call(name, args, options, local=local, headers=headers, timeout=timeout)
+    # Only a proxied call (`_proxied`) names its bank and a shorter wait; every other call is sent as it always was.
+    extra = {k: v for k, v in (("headers", headers), ("timeout", timeout)) if v is not None}
+    answer = _remote_call(name, args, options, local=local, **extra)
     data = answer.get("data") if isinstance(answer.get("data"), dict) else None
     text = str(answer.get("text") or "")
     raw = answer.get("segments")
