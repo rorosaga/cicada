@@ -352,7 +352,7 @@ PERSON_ARGV = {
     "device add": ["device", "add", "laptop"],
     "device revoke": ["device", "revoke", "ab12cd34"],
     "device pair": ["device", "pair"],
-    "ui": ["ui", "--no-open"],
+    "ui": ["ui"],
     # G132 phase 2: moving the home and taking it over act as the person.
     "home move": ["home", "move", "bravo-laptop"],
     "home take-over": ["home", "take-over", "--yes", "--behind", "0"],
@@ -403,10 +403,10 @@ def test_ui_prints_the_address_and_a_code_never_the_code_in_the_address(env, mon
         monkeypatch.delenv(key, raising=False)
     answer = {"code": "ABCD2345", "kind": "full", "pairing": {"id": "p1", "expiresAt": "2026-12-09T20:10:00+00:00"}}
     with _backend(env, monkeypatch, {("POST", "/devices/pairing"): (201, answer)}) as server:
-        code, out = _run(["ui", "--no-open"], capsys)
+        code, out = _run(["ui"], capsys)
     assert code == 0, out
     assert out["data"]["url"].endswith("/ui/") and "ABCD" not in out["data"]["url"]
-    assert out["data"]["opened"] is False and "ABCD-2345" in out["text"]
+    assert "ABCD-2345" in out["text"]
     assert _json([r for r in server.seen if r["method"] == "POST"][0]) == {"kind": "full"}
 
 

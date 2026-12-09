@@ -483,7 +483,7 @@ party: no relay, no account, no public port (the T3-Connect comparison is in the
   so ("revoke <name> on your Mac, then pair again"), and after a pairing the Mac offers to revoke an older active row of
   the same name, behind Revoke's own confirmation.
 - **A browser (G187).** `POST /pair` takes `browser: true` from the web UI: the device row is marked `browser` (on the
-  wire `browser`, and the `globe` icon unless the person chose one), it is otherwise a `full` device, and it opens no
+  wire `browser: true`, present only on a browser's row, and the `globe` icon unless the person chose one), it is otherwise a `full` device, and it opens no
   home-network door (a browser reaches this API only). A registry from before the column imports as not a browser.
 - **Narrower scopes.** `POST /pair` takes `kind`: a device may only narrow its code (a phone asks for `capture`, so a
   computer's code shown by mistake still mints a capture-only phone), never widen it. Audit 2026-10-29: `capture`

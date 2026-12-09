@@ -153,7 +153,8 @@ class Device:
                 "lastUsedAt": self.last_used_at, "useCount": self.use_count, "active": self.active,
                 "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at,
                 "icon": resolved_icon(self.icon or ("globe" if self.browser else None), kind=self.kind, name=self.name),
-                "browser": self.browser}
+                # G187: present only on a browser's row, so every other device keeps the shape its clients pinned.
+                **({"browser": True} if self.browser else {})}
 
 
 #: The pictures a device can carry (owner 2026-12-04: "use the icons that rex uses for computer, machines"): Rex's

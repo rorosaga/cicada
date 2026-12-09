@@ -1962,21 +1962,15 @@ def cmd_ui(boot, args) -> Result:
     require_person("Opening the web UI")
     answer = call(boot, "POST", "/devices/pairing", body={"kind": "full"}, bank_header=False)
     code, pairing = answer.get("code") or "", answer.get("pairing") or {}
+    # Printed, never opened from here: no Cicada module starts a browser (test_reading_never_spawns_browser); a
+    # terminal makes the address a link the person opens.
     address = boot.backend_url.rstrip("/") + "/ui/"
-    opened = False
-    if not getattr(args, "no_open", None):
-        import webbrowser
-
-        try:
-            opened = bool(webbrowser.open(address))
-        except Exception:  # noqa: BLE001 — no browser here (a server): the address is printed either way
-            opened = False
     pretty = f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
     text = "\n".join([
-        f"{'Opened' if opened else 'Open'} {address}",
+        f"Open {address}",
         f"Type this code there: {pretty}   (works once, until {pairing.get('expiresAt')})",
         "Already paired in this browser? Then the code is not needed; it expires by itself."])
-    return Result(text=text, data={"url": address, "code": code, "pairing": pairing, "opened": opened},
+    return Result(text=text, data={"url": address, "code": code, "pairing": pairing},
                   warnings=_warn(boot))
 
 

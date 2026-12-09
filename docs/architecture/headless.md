@@ -946,7 +946,8 @@ and `/entities/{id}/context` for the names of the pages it links.
   'self'`, no inline script, never framed, no referrer). The page loads nothing from outside: no font, no script, no
   picture (a page's picture is fetched with the token and shown as a `blob:` URL). The backend still binds 127.0.0.1.
 - **Pairing (ruling 32).** `cicada ui` makes a one-time code (`POST /devices/pairing`, kind `full`), prints the
-  address and the code, and opens the browser at the address only; the person types the code. The page trades it at
+  address and the code (it opens nothing: no Cicada module starts a browser); the person opens the address and types
+  the code. The page trades it at
   `POST /pair` with `browser: true` for its own device token, kept in that browser's storage for this origin. The
   device row is marked `browser` (wire: `browser`, icon `globe`): it lists in Devices like any other and `cicada
   device revoke` ends it, and the page then asks for a code again. A browser reaches the API only, so its pairing

@@ -11,9 +11,20 @@ if (!base || !code || !out || !modules) {
   process.exit(2);
 }
 const { chromium } = createRequire(path.join(modules, "noop.js"))("playwright-core");
-const channel = process.env.SMOKE_BROWSER || (process.platform === "win32" ? "msedge" : "chrome");
-
-const browser = await chromium.launch({ channel, headless: true });
+// Edge first on Windows, then Chrome: headless Edge exits at once on some runner images.
+const channels = process.env.SMOKE_BROWSER ? [process.env.SMOKE_BROWSER]
+  : process.platform === "win32" ? ["msedge", "chrome"] : ["chrome"];
+let browser = null;
+for (const channel of channels) {
+  try {
+    browser = await chromium.launch({ channel, headless: true });
+    console.log(`browser: ${channel} ${browser.version()}`);
+    break;
+  } catch (err) {
+    console.error(`${channel} did not start: ${String(err.message).split("\n")[0]}`);
+  }
+}
+if (!browser) process.exit(1);
 const failures = [];
 try {
   for (const scheme of ["light", "dark"]) {
