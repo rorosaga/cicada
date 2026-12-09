@@ -1,14 +1,17 @@
-"""The crucial test files not yet held to pass on Windows (G187): `windows-pending.txt`, one file name per line.
+"""The test files not yet held to pass on Windows (G187): `windows-pending.txt`, one file name per line.
 
-`conftest.py` marks every test in those files `windows_pending`. The `crucial-windows` CI job then runs two steps:
+`conftest.py` marks every test in those files `windows_pending`. Two CI jobs then run two steps each: `crucial-windows`
+over the crucial tier (every PR and push to dev), `backend-windows` over the whole suite in shards (a push to dev):
 
-* `-m "crucial and not windows_pending"`: must pass.
-* `-m "crucial and windows_pending" --junitxml=<report>`, then this script on the report. It fails when a listed file
+* `-m "... and not windows_pending"`: must pass.
+* `-m "... and windows_pending" --junitxml=<report>`, then this script on the report. It fails when a listed file
   ran and none of its tests failed: that file is green on Windows and its line must go. So the list only shrinks.
-  A line starting with `~` names a file that fails only on some runs; it is left out of that check.
+  A line starting with `~` names a file that fails only on some runs; it is left out of that check. The crucial job
+  passes `--crucial`: it judges only a file the crucial tier runs whole, since a file listed for a failure outside the
+  tier passes there and is still pending.
 
-    python api/tests/_windows_pending.py <junit.xml>     exit 1 naming the files to take off the list
-    python api/tests/_windows_pending.py --failing <junit.xml>   print the files with a failure, one per line
+    python api/tests/_windows_pending.py [--crucial] <junit.xml>   exit 1 naming the files to take off the list
+    python api/tests/_windows_pending.py --failing <junit.xml>     print the files with a failure, one per line
 """
 from __future__ import annotations
 
@@ -65,16 +68,30 @@ def passing(report: Path, listed: frozenset[str] | None = None) -> list[str]:
     return sorted(f for f in listed if f in seen and seen[f][0] > 0 and seen[f][1] == 0)
 
 
+def whole_crucial() -> frozenset[str]:
+    """The test files the crucial tier runs whole (a bare `test_x.py` line in `crucial.txt`)."""
+    try:
+        from api.tests import _crucial
+    except ImportError:   # run as a script from the repository root (the CI step): its folder is not a package there
+        sys.path.insert(0, str(LIST.parent))
+        import _crucial
+
+    return frozenset(name for name, inner in _crucial.backend_entries() if not inner)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "--failing":
         for name, (_ran, failed) in sorted(outcomes(Path(argv[1])).items()):
             if failed:
                 print(name)
         return 0
+    crucial_only = argv[:1] == ["--crucial"]
+    argv = argv[1:] if crucial_only else argv
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2
-    done = passing(Path(argv[0]))
+    judged = files() - sometimes()
+    done = passing(Path(argv[0]), judged & whole_crucial() if crucial_only else judged)
     if done:
         print("These files pass on Windows now. Take them off api/tests/windows-pending.txt:")
         for name in done:

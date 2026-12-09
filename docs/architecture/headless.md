@@ -1026,11 +1026,15 @@ granted folder's denials did not hold. `harness_files.rule_path` writes every ru
 (`Read(//c/Users/alice/Notes/**/.env*)`); on a Mac and Linux it is the path as it was. Whether a link stays inside a
 granted folder is judged by the system's own separator.
 
-**The Windows CI job (`crucial-windows` in `dev-ci.yml`).** It runs the crucial tier on `windows-latest` without the
+**The Windows CI jobs (`crucial-windows` and `backend-windows` in `dev-ci.yml`).** `crucial-windows` runs the crucial
+tier on `windows-latest` on every PR and push to dev; `backend-windows` runs the whole suite there on a push to dev, in
+the same six shards as Linux's `backend-shard` (11 to 19 minutes each at `-n 4`). Each runs its tests without the
 files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
 `api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
-as soon as its file is green and the list only shrinks. A new crucial test file is held to pass on Windows from its
-first day.
+as soon as its file is green and the list only shrinks. The crucial job judges only a file the tier runs whole
+(`--crucial`): a file listed for a failure outside the tier passes there and is still pending. A line starting with `~`
+names a file that fails on Windows only on some runs, with its measured rate: it is not held to pass, and never asked
+back. A new test file is held to pass on Windows from its first day.
 
 **Built: `install.ps1`, Windows' installer for a source checkout** (`.\install.ps1`, `-DryRun`, `-NoService`,
 `-Uninstall`). It does what install.sh does on a Mac, with Windows' places: the venv by `uv sync`

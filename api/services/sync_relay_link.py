@@ -1223,14 +1223,17 @@ def enrol_over_direct(memory_path) -> dict | None:
     except replica.NoDeviceToken:
         return None
     if status != 200 or not isinstance(body, dict):
+        logger.info(f"relay: the home did not enrol this copy ({status})")
         return None
     try:
         ep = Endpoint(keys=keys, mailbox=body["mailbox"], home=body["home"]["ed"],
                       spool_dir=str(spool_dir(memory_path)))
         msg = ep.open(b64d(body["epochFrame"]))
-    except (KeyError, TypeError, Refused):
+    except (KeyError, TypeError, Refused) as exc:
+        logger.info(f"relay: the home's enrolment answer was not usable ({type(exc).__name__})")
         return None
     if msg is None or msg.kind != "epoch":
+        logger.info("relay: the home's enrolment answer held no membership")
         return None
     state = {"kind": "device", "endpoint": ep.to_state()}
     save_state(memory_path, state)

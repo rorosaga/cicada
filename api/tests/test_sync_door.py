@@ -319,7 +319,7 @@ def _silent(port: int, data: bytes, wait: float = 1.5) -> bytes:
                 if not chunk:
                     break
                 got += chunk
-        except (socket.timeout, ConnectionResetError):
+        except (socket.timeout, ConnectionResetError, ConnectionAbortedError):   # Windows says aborted (10053)
             pass
         return got
     finally:

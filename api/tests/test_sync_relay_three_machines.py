@@ -99,6 +99,9 @@ class Wire:
             except OSError:
                 client.close()
                 continue
+            # The 5 s is for the connect only: left on, it cut every answer that took longer, as a slower home's
+            # enrolment does on Windows (the home answered 200 and the copy heard nothing; G187).
+            upstream.settimeout(None)
             self.live += [client, upstream]
             mode = self.mode
             threading.Thread(target=self._pipe, args=(client, upstream, False), daemon=True).start()
@@ -166,6 +169,12 @@ def _relay_ready(m: Machine, members: int | None = None) -> bool:
     return bool(r.get("running") and r.get("connected") and (members is None or r.get("members") == members))
 
 
+def _relay_lines(m: Machine) -> list[str]:
+    """What the machine's relay link said: its log without the access lines, which bury it."""
+    return [line for line in m.log.read_text(errors="replace").splitlines()
+            if ("relay" in line.lower() and "HTTP/1.1" not in line) or "/sync/enrol" in line][-30:]
+
+
 def _following(m: Machine, home: Machine) -> bool:
     try:
         body = m.call("GET", "/sync/replica")[1] or {}
@@ -210,7 +219,7 @@ def trio(tmp_path):
             m.start()
         for m in (bravo, charlie):
             assert _wait(lambda m=m: _following(m, alpha), 60), m.log.read_text()[-3000:]
-            assert _wait(lambda m=m: _relay_ready(m), 30), m.log.read_text()[-3000:]
+            assert _wait(lambda m=m: _relay_ready(m), 30), (_transport(m), _relay_lines(m), _relay_lines(alpha))
         assert _wait(lambda: _relay_ready(alpha, members=3), 30), _transport(alpha)
         yield relay, alpha, bravo, charlie, wires, tokens
     finally:
@@ -313,7 +322,7 @@ def trio_relay_only(tmp_path):
             _follow(m, wires[m].url, made["token"])
             m.start()
         for m in (bravo, charlie):
-            assert _wait(lambda m=m: _following(m, alpha) and _relay_ready(m), 60), m.log.read_text()[-3000:]
+            assert _wait(lambda m=m: _following(m, alpha) and _relay_ready(m), 60), (_transport(m), _relay_lines(m))
         _tool(alpha, "cicada_add_backlog_item", project="alpha-project", title="Setup item", description="x")
         for m in (bravo, charlie):
             assert _wait(lambda m=m: _following(m, alpha), 30)

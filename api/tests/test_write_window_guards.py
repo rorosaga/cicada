@@ -177,12 +177,27 @@ def test_an_edit_already_on_the_page_is_committed_apart_not_as_the_persons(bank,
 from api.services import write_admission
 
 
-def _admitted_soon(bank) -> None:
-    """Wait (a deadline, not a fixed sleep) until the route holds the bank's admission."""
-    deadline = time.monotonic() + 10
-    while write_admission.holders(bank) == 0:
-        assert time.monotonic() < deadline, "the route never took admission"
-        time.sleep(0.01)
+def _admission_checks(monkeypatch) -> threading.Event:
+    """Set once a writer, holding admission, has asked whether Sleep holds the pages and been told no. The hold's
+    count rises before its locks are taken and before that question, so a flag set between the two is a refusal,
+    not the race under test (it failed that way on Windows, where taking the locks is slower: G187)."""
+    asked = threading.Event()
+    real = write_admission.holding
+
+    def holding() -> bool:
+        answer = real()
+        if not answer:
+            asked.set()
+        return answer
+
+    monkeypatch.setattr(write_admission, "holding", holding)
+    return asked
+
+
+def _admitted_soon(bank, asked: threading.Event) -> None:
+    """Wait (a deadline, not a fixed sleep) until the route holds the bank's admission and has passed its check."""
+    assert asked.wait(10), "the route never passed its admission check"
+    assert write_admission.holders(bank) > 0, "the route let go of its admission"
 
 
 def _sleep_flips(bank, state, seen) -> threading.Thread:
@@ -202,13 +217,14 @@ def test_a_window_that_opens_while_an_admitted_route_waits_for_the_page_lock_wai
     state = {"writing": False}
     monkeypatch.setattr(sleep_cycle, "get_sleep_state",
                         lambda: SimpleNamespace(status="running", drain_run=True, writing=state["writing"]))
+    asked = _admission_checks(monkeypatch)
     result: dict = {}
     seen: dict = {}
     with page_lock.page_lock(bank):
         t = threading.Thread(target=lambda: result.update(
             resp=getattr(TestClient(main.app), method)(path, json=body)))
         t.start()
-        _admitted_soon(bank)              # admitted, now waiting on the page lock
+        _admitted_soon(bank, asked)       # admitted, now waiting on the page lock
         flip = _sleep_flips(bank, state, seen)
         flip.join(0.3)
         assert flip.is_alive(), "Sleep must not read while an admitted route is mid-transaction"

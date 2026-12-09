@@ -162,12 +162,21 @@ def test_a_missing_folder_is_not_locked_into_being(tmp_path):
     assert not (tmp_path / "absent").exists()
 
 
-def test_every_windows_pending_line_names_a_crucial_test_file():
-    crucial = {name for name, _inner in _crucial.backend_entries()}
+def test_every_windows_pending_line_names_a_test_file():
     listed = _windows_pending.files()
     here = Path(__file__).resolve().parent
     assert not sorted(f for f in listed if not (here / f).is_file()), "windows-pending.txt names a missing file"
-    assert not sorted(listed - crucial), "windows-pending.txt names a file outside the crucial tier"
+    assert all(f.startswith("test_") and f.endswith(".py") for f in listed), "windows-pending.txt names a non-test"
+
+
+def test_the_crucial_job_judges_only_a_file_it_runs_whole():
+    """A file listed for a failure outside the crucial tier passes its crucial tests: only the whole suite's job may
+    ask its line back."""
+    whole = _windows_pending.whole_crucial()
+    entries = _crucial.backend_entries()
+    assert "test_crucial_tier.py" in whole
+    partial = next(name for name, inner in entries if inner and not any(n == name and not i for n, i in entries))
+    assert partial not in whole
 
 
 def test_a_pending_file_with_no_failure_left_must_leave_the_list(tmp_path):
