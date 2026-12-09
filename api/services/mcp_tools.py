@@ -4812,7 +4812,7 @@ def _reminder_when(when, tz: str) -> tuple["datetime | None", str | None]:
         return (at if at.tzinfo else at.replace(tzinfo=ZoneInfo(tz))), None
     except ValueError:
         pass
-    at = reminder_rule.resolve(reminder_rule.time_phrase(raw) or raw, _dt.now(ZoneInfo(tz)), tz)
+    at = reminder_rule.resolve(reminder_rule.time_phrase(raw) or raw, store._now(None).astimezone(ZoneInfo(tz)), tz)
     if at is None:
         return None, (f"'{raw}' isn't a time Cicada can read: give an ISO time in the person's zone ({tz}), "
                       "for example 2026-12-11T15:00. Nothing was written.")
@@ -4946,7 +4946,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
     """``cicada_reminders`` (G272, read-only, engine-free): what the person asked to be reminded of that is due today
     or overdue, with ids, local times, who holds each and where it was asked, so an always-on assistant can use Cicada
     as a source beside its own memory. ``include="upcoming"`` adds the next 7 days; ``"open"`` every open one."""
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from datetime import timedelta as _td
 
     from api.services import reminders as store
 
@@ -4955,7 +4955,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
     mode = str(include or "today").strip().lower()
     if mode not in ("today", "upcoming", "open"):
         return Reply("include is today, upcoming or open.", code="invalid_arguments")
-    now = _dt.now(_tz.utc)
+    now = store._now(None)   # the store's one clock, so a test pins it in one place
     items = store.list_items(memory_path)
     due_now = store.today(memory_path, now=now, tz=tz, items=items)
     shown = list(due_now)

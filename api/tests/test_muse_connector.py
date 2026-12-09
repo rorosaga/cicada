@@ -131,10 +131,12 @@ def test_muse_given_reminders_reads_todays_list_and_nothing_more_is_added(world,
     from api.services import handshake, reminders
     from api.tests.test_remote_oauth import _client
 
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)   # pinned: a due time 5 min out must not cross a day boundary
     monkeypatch.setattr(handshake, "local_timezone", lambda: "UTC")
+    monkeypatch.setattr(reminders, "_now", lambda at=None: (at or now).astimezone(UTC))
     memory = config.get_settings().memory_path
     reminders.add(memory, what="call the bank", quote="remind me in an hour to call the bank",
-                  due=datetime.now(UTC) + timedelta(minutes=5), tz="UTC", made_by="claude-code", harness="claude-code")
+                  due=now + timedelta(minutes=5), tz="UTC", made_by="claude-code", harness="claude-code")
     with _client(world) as c:
         connector, tokens = _muse_sign_in(world, c, scopes=[*READ_ONLY, "reminders"])
         auth = tokens["access_token"]

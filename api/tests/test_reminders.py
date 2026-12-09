@@ -216,6 +216,14 @@ def test_an_item_filed_from_another_agents_message_is_held_back(bank):
 # --------------------------------------------------------------------------- #
 
 
+@pytest.fixture(autouse=True)
+def _pinned_clock(monkeypatch):
+    """Every moment in this file is NOW: the store's one clock (and the phone route's) read it, so no test depends on
+    the wall clock or the day it runs (G272: two of them failed after local midnight)."""
+    monkeypatch.setattr(reminders, "_now", lambda now=None: (now or NOW).astimezone(UTC))
+    monkeypatch.setattr(reminders_router, "_now", lambda: NOW.astimezone(UTC))
+
+
 def _ctx(bank, scopes=None, harness="claude-code"):
     if scopes is None:
         return mcp_tools.ToolContext(memory_path=lambda: bank, session_id="ses_test", harness=harness)
@@ -266,9 +274,9 @@ def test_the_reminders_scope_alone_reaches_todays_list_and_nothing_else():
 
 
 def test_a_remote_assistant_reads_today_with_who_holds_each_and_where_it_was_asked(bank):
-    mcp_tools.remind(_ctx(bank), what="call the bank", when=(datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+    mcp_tools.remind(_ctx(bank), what="call the bank", when=(NOW - timedelta(minutes=1)).isoformat(),
                      quote="remind me to call the bank")
-    mcp_tools.remind(_ctx(bank), what="renew", when=(datetime.now(UTC) + timedelta(days=3)).isoformat(),
+    mcp_tools.remind(_ctx(bank), what="renew", when=(NOW + timedelta(days=3)).isoformat(),
                      quote="remind me in three days to renew")
     text = mcp_tools.reminders_today(_ctx(bank, {"reminders"}))
     assert "R1 ·" in text and "call the bank" in text and "Cicada's phone app alerts" in text
@@ -293,8 +301,6 @@ def hooked(bank, monkeypatch):
 
 
 def test_the_hook_files_the_persons_ask_with_no_model_and_says_it_back(hooked, monkeypatch):
-    # The agent's call below reads the wall clock; the fill window is 6 h from the item's made time (NOW), so pin it.
-    monkeypatch.setattr(reminders, "_now", lambda now=None: (now or NOW).astimezone(UTC))
     filed = reminder_hook.file_from_prompt(hooked.parent, "Thanks. Remind me in an hour to call the bank.",
                                            harness="claude-code", session_id="ses_h", now=NOW)
     assert filed is not None and "R1: call the bank, Wed 9 Dec, 18:00 (Europe/Madrid)" in filed.note
@@ -341,7 +347,6 @@ def client(tmp_path, monkeypatch):
     memory = _bank(tmp_path)
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(memory))
     monkeypatch.setattr(handshake, "local_timezone", lambda: TZ)
-    monkeypatch.setattr(reminders_router, "_now", lambda: NOW.astimezone(UTC))
     config.get_settings.cache_clear()
     bank_index.invalidate()
     yield TestClient(main.app), memory
