@@ -382,3 +382,32 @@ def test_episodes_with_words_finds_title_or_passage_and_every_token(tmp_path):
     assert search_index.episodes_with_words(memory, "climb") == {"ep_2026-09-01_001", "ep_2026-09-02_001"}
     assert search_index.episodes_with_words(memory, "climbing saturday") == {"ep_2026-09-01_001"}
     assert search_index.episodes_with_words(memory, "x") == set(), "no usable token is no search"
+
+
+def test_an_index_kept_up_to_date_page_by_page_is_merged_and_answers_the_same(tmp_path, monkeypatch):
+    """G273: after Sleep's refresh, an index past its growth bar has its segments merged and the file vacuumed."""
+    import os
+    import time
+
+    monkeypatch.setattr(search_index, "OPTIMIZE_MIN_BYTES", 0)
+    memory = _bank(tmp_path)
+    words = " ".join(f"word{i}" for i in range(200))
+    for i in range(60):
+        _episode(memory, f"ep_2026-09-01_{i:03d}", f"user: alpha-example {i} {words}\n")
+    search_index.rebuild(memory)
+    search_index.optimize_if_grown(memory, force=True)   # the baseline size it measures growth from
+    for round_ in range(6):   # page-by-page updates: one segment each, the old rows dead in older ones
+        for i in range(60):
+            path = memory / "episodes" / f"ep_2026-09-01_{i:03d}.md"
+            _episode(memory, path.stem, f"user: bravo-example {round_} {i} {words}\n")
+            os.utime(path, ns=(time.time_ns() + round_ * 10**9, time.time_ns() + round_ * 10**9))
+        search_index.ensure_fresh(memory, wait=True, max_age_s=0)
+    before = search_index.db_path(memory).stat().st_size
+    expected = _refs(memory, "pas", "bravo-example")
+
+    assert search_index.refresh(memory) == "ready"   # past the growth bar: merged here
+
+    assert search_index.db_path(memory).stat().st_size < before
+    assert _refs(memory, "pas", "bravo-example") == expected and expected   # the same documents
+    assert _refs(memory, "pas", "alpha-example") == []
+    assert search_index.optimize_if_grown(memory) is False   # no growth since: left alone
