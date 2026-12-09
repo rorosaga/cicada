@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import sys
 import json
-import socket
 import struct
 import subprocess
 import zlib
@@ -23,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
+from api.tests import _net
 
 from _explore_fixtures import DARK, LIGHT, bank_with_sites, enable_reading
 from _synthetic_bank import _bank
@@ -38,16 +39,7 @@ NEON = (57, 255, 20)
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    connect = socket.socket.connect
-
-    def refuse(self, address):
-        if sys._getframe(1).f_code.co_name == "_fallback_socketpair":   # noqa: SLF001
-            return connect(self, address)   # Windows' event loop wakes itself through a loopback pair (G187)
-        if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
-            raise AssertionError(f"looks opened a network connection to {address!r}")
-        raise OSError("no network in this test")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    _net.refuse_connect(monkeypatch, "looks")
 
 
 def _png(img: np.ndarray) -> bytes:
