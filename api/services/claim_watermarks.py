@@ -21,6 +21,15 @@ reconciled (:func:`Pending`): a page it wrote holds its own dates, an id no page
 
 Losing the file costs a night's dates, never a claim: the claims fall back to their page's watermarks, which are older,
 so the next pass charges from there (its live silence is capped, ruling 1).
+
+**Confidence too (2026-12-08).** A decay pass also lowers a fading claim's confidence a little each night, often by less
+than the percent the person is shown. A claim whose line would change only its date and such a confidence keeps its
+line too, and the entry carries both confidences: ``(base, through, base confidence, confidence)``. It holds only while
+the page holds both the base date and the base confidence (:func:`held`). A claim is held only while its confidence
+shows the same percent and crosses no line a reader compares with (:func:`holdable`: 0.2, 0.39, 0.4, 0.6 and the bank's
+own thresholds), because this file is read only by the readers that do decay arithmetic (the reconciler on every door,
+the line-level recompute writers): every other reader of the line sees a value that shows the same percent and sits on
+the same side of every line as the exact one.
 """
 from __future__ import annotations
 
@@ -31,7 +40,8 @@ from typing import Callable, Iterable
 
 FILENAME = "_claim_watermarks.json"
 
-_Entries = dict[str, tuple[str | None, str]]
+#: ``{claim id: (base, through)}``, or ``(base, through, base confidence, confidence)`` when the confidence is held too.
+_Entries = dict[str, tuple]
 
 #: Parsed file per bank, keyed on its stamp (the discipline of `markdown_parser.load_yaml_file`).
 _CACHE: dict[str, tuple[tuple, _Entries]] = {}
@@ -71,8 +81,16 @@ def load(memory_path: Path | str | None) -> _Entries:
             base, through, ids = group.get("base"), str(group["through"]), group.get("ids") or []
         except (AttributeError, KeyError, TypeError):
             continue
-        for claim_id in ids:
-            entries[str(claim_id)] = (None if base is None else str(base), through)
+        base = None if base is None else str(base)
+        for item in ids:
+            if isinstance(item, list):
+                try:
+                    claim_id, base_conf, conf = item
+                    entries[str(claim_id)] = (base, through, float(base_conf), float(conf))
+                except (TypeError, ValueError):
+                    continue
+            else:
+                entries[str(item)] = (base, through)
     _CACHE[key] = (stamp, entries)
     return dict(entries)
 
@@ -81,24 +99,43 @@ def _day(value) -> str | None:
     return None if value in (None, "") else str(value)
 
 
-def watermark(entries: _Entries, claim_id, on_page) -> str | None:
-    """A claim's watermark: ``through`` while its page holds ``base``, else the page's own."""
+def holdable(on_page, now, lines: tuple[float, ...] | None = None) -> bool:
+    """May a claim's line keep ``on_page`` while its confidence is ``now`` (``decay_held.holdable``: the same percent
+    shown, no line between them)."""
+    from api.services import decay_held
+
+    return decay_held.holdable(on_page, now, decay_held.LINES if lines is None else lines)
+
+
+def held(entries: _Entries, claim_id, on_page, confidence=None) -> tuple:
+    """``(watermark, confidence)`` for a claim whose line holds ``on_page`` and ``confidence``: the entry's while the line
+    holds its base (the date, and the confidence when the entry holds one), else the line's own."""
     entry = entries.get(str(claim_id)) if entries else None
-    if entry is not None and _day(on_page) == entry[0]:
-        return entry[1]
-    return on_page
+    if entry is None or _day(on_page) != entry[0]:
+        return on_page, confidence
+    if len(entry) == 2:
+        return entry[1], confidence
+    if not isinstance(confidence, bool) and isinstance(confidence, (int, float)) and float(confidence) == entry[2]:
+        return entry[1], entry[3]
+    return on_page, confidence
+
+
+def watermark(entries: _Entries, claim_id, on_page, confidence=None) -> str | None:
+    """A claim's watermark (:func:`held`)."""
+    return held(entries, claim_id, on_page, confidence)[0]
 
 
 def apply(memory_path: Path | str | None, claims: Iterable, *, entries: _Entries | None = None) -> int:
-    """Give each claim its watermark (:func:`watermark`), in place; the count changed."""
+    """Give each claim its held watermark and confidence (:func:`held`), in place; the count changed."""
     entries = load(memory_path) if entries is None else entries
     if not entries:
         return 0
     changed = 0
     for c in claims:
-        now = watermark(entries, c.id, c.decayed_through)
-        if now != c.decayed_through:
-            c.decayed_through = now
+        day, conf = held(entries, c.id, c.decayed_through, c.confidence)
+        if day != c.decayed_through or conf != c.confidence:
+            c.decayed_through = day
+            c.confidence = conf
             changed += 1
     return changed
 
@@ -106,9 +143,11 @@ def apply(memory_path: Path | str | None, claims: Iterable, *, entries: _Entries
 def apply_raw(entries: _Entries, raw: dict) -> None:
     """The same for one fence line's dict (the line-level writers: `age_recompute`, `read_on_time_recompute`)."""
     if entries and isinstance(raw, dict) and raw.get("id") is not None:
-        now = watermark(entries, raw["id"], raw.get("decayed_through"))
-        if now != raw.get("decayed_through"):
-            raw["decayed_through"] = now
+        day, conf = held(entries, raw["id"], raw.get("decayed_through"), raw.get("confidence"))
+        if day != raw.get("decayed_through"):
+            raw["decayed_through"] = day
+        if conf != raw.get("confidence"):
+            raw["confidence"] = conf
 
 
 class Pending:
@@ -122,25 +161,37 @@ class Pending:
     def keep(self, claims: list, on_page: Callable[[], list[dict] | None]) -> None:
         """A page left as it was loaded (:func:`apply` applied): the entries that still hold for it stay. ``on_page``
         gives the page's claims as the file holds them (``Claim.to_dict`` rows), read only when an entry names one."""
-        held = [c for c in claims if str(c.id) in self.before]
-        if not held:
+        kept = [c for c in claims if str(c.id) in self.before]
+        if not kept:
             return
-        dates = {str(row.get("id")): _day(row.get("decayed_through")) for row in on_page() or []}
-        for c in held:
+        rows = {str(row.get("id")): row for row in on_page() or []}
+        for c in kept:
             key = str(c.id)
-            base, through = self.before[key]
-            if key in dates and dates[key] == base and _day(c.decayed_through) == through:
-                self.after[key] = (base, through)
+            entry = self.before[key]
+            row = rows.get(key)
+            if row is None or held(self.before, key, _day(row.get("decayed_through")), row.get("confidence")) == (
+                    _day(row.get("decayed_through")), row.get("confidence")):
+                continue   # the line no longer holds the entry's base
+            if _day(c.decayed_through) == entry[1] and (len(entry) == 2 or c.confidence == entry[3]):
+                self.after[key] = entry
 
     def moved(self, claims: Iterable, on_page: dict) -> None:
-        """A page not written although its claims' watermarks moved: ``on_page`` is each claim's date as the file holds
-        it (by id); an entry for every claim whose date differs from it."""
+        """A page not written although its claims' watermarks (and confidences, :func:`holdable`) moved: ``on_page`` is
+        each claim's line as the file holds it (by id: a ``Claim.to_dict`` row, or just its date); an entry for every
+        claim whose date or confidence differs from it."""
         for c in claims:
             key = str(c.id)
             if key not in on_page:
                 continue
-            base, now = _day(on_page[key]), _day(c.decayed_through)
-            if now is not None and now != base:
+            row = on_page[key]
+            row = row if isinstance(row, dict) else {"decayed_through": row, "confidence": c.confidence}
+            base, now = _day(row.get("decayed_through")), _day(c.decayed_through)
+            base_conf = row.get("confidence")
+            if now is None:
+                continue
+            if base_conf != c.confidence and isinstance(base_conf, (int, float)) and not isinstance(base_conf, bool):
+                self.after[key] = (base, now, float(base_conf), float(c.confidence))
+            elif now != base:
                 self.after[key] = (base, now)
 
     def save(self) -> bool:
@@ -155,17 +206,24 @@ class Pending:
                 pass
             _CACHE.pop(os.path.abspath(path), None)
             return True
-        groups: dict[tuple, list[str]] = {}
-        for claim_id, (base, through) in self.after.items():
-            groups.setdefault((through, base or ""), []).append(claim_id)
-        # One group per (through, base), newest first; ids sorted. A night that moves every date changes the group
-        # lines, not the id lines: git stores a few bytes, not a page per claim.
-        data = {"about": "Claim decay watermarks newer than their page's (api/services/claim_watermarks.py).",
-                "groups": [{"through": through, "base": base or None, "ids": sorted(ids)}
-                           for (through, base), ids in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1]),
-                                                              reverse=True)]}
+        groups: dict[tuple, list] = {}
+        for claim_id, entry in self.after.items():
+            base, through = entry[0], entry[1]
+            item = claim_id if len(entry) == 2 else [claim_id, entry[2], entry[3]]
+            groups.setdefault((through, base or ""), []).append(item)
+        # One group per (through, base), newest first; ids sorted, one to a line. A night that moves every date
+        # changes the group lines, not the id lines (a held confidence is on its id's line): git stores a few bytes,
+        # not a page per claim.
+        about = "Claim decay watermarks newer than their page's (api/services/claim_watermarks.py)."
+        rendered = []
+        for (through, base), items in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1]), reverse=True):
+            items = sorted(items, key=lambda i: i if isinstance(i, str) else i[0])
+            ids = ",\n".join("   " + json.dumps(i, ensure_ascii=True) for i in items)
+            rendered.append("  {\n   \"through\": " + json.dumps(through) + ",\n   \"base\": " + json.dumps(base or None)
+                            + ",\n   \"ids\": [\n" + ids + "\n   ]\n  }")
+        text = "{\n \"about\": " + json.dumps(about) + ",\n \"groups\": [\n" + ",\n".join(rendered) + "\n ]\n}\n"
         tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
         _CACHE.pop(os.path.abspath(path), None)
         return True

@@ -266,20 +266,30 @@ def _stamp_or_none(path: str):
     return (st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
+def parse(filepath: Path, *, ledger: bool = True, held: bool = True) -> ParsedMarkdown:
     """Parse a markdown file with YAML frontmatter delimited by --- fences.
 
     An entity page whose claims overflowed into its ledger (``claims_ledger``) comes back with the ledger's claims
     folded into its fence, so every reader sees the page's whole claim set. ``ledger=False`` — a frontmatter-only
     scan — never opens the ledger (the body is then the page file's own).
 
+    An entity page whose decay state a pass held off it (``decay_held``) comes back with that state: its exact
+    ``confidence`` and ``decayed_through``. ``held=False`` is the page as the file holds it (that module's writer).
+
     Inside :func:`page_cache` (one Sleep batch), a file unchanged since its last parse is a copy, not a parse."""
     cache = _page_cache_var.get()
+    parsed = None
     if cache is not None and not cache.closed:
         path = os.path.abspath(os.fspath(filepath))
         if cache.covers(path):
-            return _parse_cached(cache, filepath, path, ledger)
-    return _parse(filepath, ledger=ledger)
+            parsed = _parse_cached(cache, filepath, path, ledger)
+    if parsed is None:
+        parsed = _parse(filepath, ledger=ledger)
+    if held and isinstance(parsed.frontmatter, dict) and "confidence" in parsed.frontmatter:
+        from api.services import decay_held
+
+        decay_held.fold(filepath, parsed.frontmatter)
+    return parsed
 
 
 def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> ParsedMarkdown:

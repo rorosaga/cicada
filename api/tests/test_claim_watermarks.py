@@ -81,7 +81,8 @@ def test_every_reader_gets_the_kept_watermark_and_the_next_pass_charges_from_it(
     _run(tmp_path, "2026-12-05")
     assert claim_watermarks.load(tmp_path)["clm_spent-tool_0"] == ("2026-12-01", "2026-12-05")
     data = json.loads(claim_watermarks.path_for(tmp_path).read_text())
-    assert [(g["through"], g["base"], g["ids"]) for g in data["groups"]] == [
+    # (the fading claims' groups carry their held confidences: the next test)
+    assert [(g["through"], g["base"], g["ids"]) for g in data["groups"] if all(isinstance(i, str) for i in g["ids"])] == [
         ("2026-12-05", "2026-12-01", ["clm_mixed-tool_0", "clm_spent-tool_0", "clm_spent-tool_1"])]
 
 
@@ -120,8 +121,8 @@ def test_the_same_result_as_writing_every_page(tmp_path, monkeypatch):
     for day in days:
         _run(kept_bank, day)
     _bank(written_bank)
-    monkeypatch.setattr(claim_pipeline, "_only_watermarks", lambda now, on_page: False)   # as before: every page written
-    monkeypatch.setattr(claim_pipeline, "_hold_watermarks", lambda claims, on_page, w: claims)   # with every date
+    monkeypatch.setattr(claim_pipeline, "_only_watermarks", lambda now, on_page, *lines: False)   # as before: every page written
+    monkeypatch.setattr(claim_pipeline, "_hold_watermarks", lambda claims, on_page, w, *lines: claims)   # with every date
     for day in days:
         _run(written_bank, day)
     monkeypatch.undo()
@@ -135,3 +136,52 @@ def test_the_same_result_as_writing_every_page(tmp_path, monkeypatch):
 
     assert effective(kept_bank) == effective(written_bank)
     assert claim_watermarks.load(kept_bank)["clm_spent-tool_0"] == ("2026-12-01", "2026-12-13")
+
+
+def test_a_confidence_that_stays_in_its_half_point_cell_is_held_with_its_date(tmp_path):
+    """G171 (2026-12-08): a fading claim whose confidence moved less than the cell it shows in keeps its line; the entry
+    carries both confidences, and every arithmetic reader gets the exact one."""
+    before = _bank(tmp_path)
+    _run(tmp_path, "2026-12-02")   # one day: the fading claims move by a fraction of a point
+    entries = claim_watermarks.load(tmp_path)
+    live = entries["clm_live-tool_0"]
+    assert live[:3] == ("2026-12-01", "2026-12-02", 0.9) and 0.895 <= live[3] < 0.9
+    assert (tmp_path / "entities" / "live-tool.md").read_bytes() == before["live-tool"]
+    loaded = claim_pipeline._load_existing_claims_by_subject(tmp_path)["live-tool"][0]
+    assert (loaded.confidence, loaded.decayed_through) == (live[3], "2026-12-02")
+    raw = {"id": "clm_live-tool_0", "decayed_through": "2026-12-01", "confidence": 0.9}
+    claim_watermarks.apply_raw(entries, raw)
+    assert (raw["confidence"], raw["decayed_through"]) == (live[3], "2026-12-02")
+    # A line holding another confidence is the page's own word: date and confidence both stay.
+    assert claim_watermarks.held(entries, "clm_live-tool_0", "2026-12-01", 0.7) == ("2026-12-01", 0.7)
+    data = json.loads(claim_watermarks.path_for(tmp_path).read_text())
+    assert ["clm_live-tool_0", 0.9, live[3]] in [i for g in data["groups"] for i in g["ids"]]
+
+
+def test_a_line_a_reader_compares_with_is_never_crossed_by_a_held_value():
+    """The same percent shown, rounded either way, and on the same side of every line (0.2, 0.39, 0.4, 0.6)."""
+    assert claim_watermarks.holdable(0.9, 0.8951)
+    assert not claim_watermarks.holdable(0.4003, 0.3998)     # both show 40%, but one is under the question line
+    assert not claim_watermarks.holdable(0.6, 0.5998)        # under a revival's floor
+    assert not claim_watermarks.holdable(0.2051, 0.2049)     # 21% and 20%
+    assert not claim_watermarks.holdable(0.5, None)
+    assert not claim_watermarks.holdable(0.36, 0.3551, (0.358,))   # a bank's own line
+
+
+def test_a_claim_id_on_two_lines_is_written_never_held(tmp_path):
+    """One entry per id cannot carry two lines' values: an id a page and its twin both carry (or a page twice) is written
+    as before, each line charged from its own value (measured 2026-12-08: 21 such ids on the owner's bank)."""
+    (tmp_path / "entities").mkdir()
+    claim_reads.clear()
+    claim_watermarks._CACHE.clear()
+    twin = _claim("live-tool", 0, 0.88)
+    twin.subject = "live-tool-twin"
+    for stem, claims in {"live-tool": [_claim("live-tool", 0, 0.9)], "live-tool-twin": [twin]}.items():
+        markdown_parser.write(tmp_path / "entities" / f"{stem}.md", {"id": stem, "name": stem, "type": "tool"},
+                              write_claims("## Summary\nSynthetic.", claims))
+    _run(tmp_path, "2026-12-02")
+    assert "clm_live-tool_0" not in claim_watermarks.load(tmp_path)
+    one = _on_page(tmp_path, "live-tool")["clm_live-tool_0"]
+    two = _on_page(tmp_path, "live-tool-twin")["clm_live-tool_0"]
+    assert one.decayed_through == two.decayed_through == "2026-12-02"
+    assert 0.895 <= one.confidence < 0.9 and 0.875 <= two.confidence < 0.88
