@@ -156,6 +156,47 @@ built with.
 The dry runs are pushed to `ci/release-dry-run`; that branch is deleted after use and recreated by the next
 `git push -f origin HEAD:ci/release-dry-run`.
 
+## Downloads: every platform, built and tested, published nowhere (G181, G182)
+
+`.github/workflows/downloads.yml` builds every file Cicada can honestly offer and installs each on a clean machine.
+It runs on a manual dispatch or a push to `ci/downloads-dry-run` (`git push -f origin HEAD:ci/downloads-dry-run`; a
+dispatch needs the file on `main`). It has `contents: read` only and no publish step: no GitHub Release, no tag.
+**Publishing waits on the owner's licence and paid-download decisions;** until then `release.yml` stays as it is and
+the website's downloads section shows "coming soon".
+
+| File | Built on | Tested on |
+|---|---|---|
+| `Cicada-<v>-macos-arm64.zip` (+ `.sig`) | `macos-26`, the release build (ad hoc signed) | the release smoke test |
+| `cicada-headless-<v>-macos-arm64.tar.gz` | `macos-26` | install, re-run, uninstall on the runner (launchd agent) |
+| `cicada-headless-<v>-linux-x86_64.tar.gz` | `ubuntu-24.04` | Debian 12, Ubuntu 22.04/24.04, Fedora 41 under systemd: install, no-op re-run, update, uninstall |
+| `cicada-headless-<v>-linux-arm64.tar.gz` | `ubuntu-24.04-arm` | the same four, on arm64 |
+
+The last job collects them into one artifact, `cicada-downloads-<v>`, with `SHA256SUMS`, `SHA256SUMS.sig` (Ed25519 by
+the update signing key over the file's bytes, base64) and `cicada-release-key.txt` (the public key). To check a
+download: `sha256sum -c SHA256SUMS --ignore-missing`, then
+`uv run --no-project --with cryptography python scripts/release/sign_update.py verify SHA256SUMS "$(cat SHA256SUMS.sig)"`.
+The headless bundle is described in [`headless.md`](architecture/headless.md) ("A release bundle").
+
+**When publishing is decided:** upload the artifact's files to the release with `publish.sh`, adding the stable names
+the website links (`Cicada-macos-arm64.zip`, `cicada-headless-{macos-arm64,linux-x86_64,linux-arm64}.tar.gz`, as
+`release.yml` already does for the app), and set `RELEASE_URL` in the website's `app/downloads.ts`.
+
+**Not built, and why:**
+- **Notarization.** It needs the owner's Apple Developer ID (the paid Apple Developer Program) and its CI secrets
+  ("Adding a Developer ID and notarization later", below). Until then the app is ad hoc signed, as every release so far:
+  a browser download is blocked by Gatekeeper until Open Anyway; `install-release.sh` (curl) is not.
+- **FreeBSD and OpenBSD.** The `bsd-probe` job builds the server set from source in a FreeBSD 15.1 and an OpenBSD 7.8
+  VM and tries the backend (`scripts/dev/probe-bsd.sh`; its report is an artifact). Measured 2026-12-09:
+  **FreeBSD 15.1** builds 103 of the 105 packages (ONNX Runtime from the system's `py312-onnxruntime`) and the backend
+  answers `/healthz`; two fail: `sqlite-vec` (PyPI has no source release, so no vector index) and `pypdfium2` (no
+  pdfium for FreeBSD, so no PDF reading). Close, but a download would be a degraded Cicada with no CI-built bundle
+  (GitHub has no FreeBSD runner; the bundle would be built in the VM against the system's Python), so none is offered
+  yet: it needs sqlite-vec compiled from its C source and a pdfium build or a fallback. **OpenBSD 7.8** fails 12,
+  among them `pydantic-core` (Rust; the backend cannot import without it) and ONNX Runtime (no build or port at all):
+  not viable.
+- **Intel Macs, 32-bit ARM, musl (Alpine), Windows.** The app is arm64 only (owner, 2026-10-05); ONNX Runtime and
+  others publish no 32-bit ARM or musl wheels; Windows has no systemd or launchd and is its own piece of work.
+
 ## The update signing key
 
 An Ed25519 keypair. The private key is the repo secret `CICADA_UPDATE_SIGNING_KEY` (PEM, PKCS#8) and the owner's

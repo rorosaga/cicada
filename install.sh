@@ -233,6 +233,8 @@ hdr "1. Preflight"
 missing=0
 if command -v uv >/dev/null 2>&1; then
   ok "uv present ($(command -v uv))"
+elif [ -x "$VENV_PY" ]; then
+  ok "no uv needed: the Python environment is already here ($VENV)"   # a release bundle's (headless-install.sh)
 else
   err "uv not found — install with: curl -LsSf https://astral.sh/uv/install.sh | sh"
   missing=1
@@ -296,7 +298,9 @@ fi
 # --- 2c. Cicada's tailnet node (ruling 51g) ---
 # Built from tailnet/ when Go is here; nothing starts until the person clicks Connect in Settings > Devices.
 hdr "2c. Tailnet node"
-if command -v go >/dev/null 2>&1; then
+if [ -x "$REPO/tailnet/bin/cicada-tailnet" ] && [ ! -f "$REPO/tailnet/go.mod" ]; then
+  ok "tailnet node present (built with the release)"
+elif command -v go >/dev/null 2>&1; then
   step "Building the tailnet node"
   if run make -C "$REPO" tailnet; then
     ok "tailnet node ready"

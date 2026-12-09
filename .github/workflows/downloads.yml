@@ -1,0 +1,231 @@
+# G181, G182 — every download Cicada can honestly offer, built and installed on clean machines, published nowhere.
+#
+#   macOS (Apple silicon): the app (the release build, ad hoc signed; notarized once a Developer ID exists —
+#                          docs/RELEASING.md) and the headless bundle (backend, MCP, `cicada`), installed on the runner.
+#   Linux x86_64, arm64:   the headless bundle (scripts/release/build-server-bundle.sh), installed on clean Debian 12,
+#                          Ubuntu 22.04 and 24.04 and Fedora 41 containers under systemd (scripts/dev/test-headless-bundle.sh).
+#   FreeBSD, OpenBSD:      a probe, not a download: which of the server set builds there and whether the backend answers
+#                          (scripts/dev/probe-bsd.sh in a VM). Its report is an artifact.
+#
+# Every file goes into one artifact, `cicada-downloads-<version>`, with SHA256SUMS and its Ed25519 signature
+# (SHA256SUMS.sig, the release key: scripts/release/update-public-key.txt). This workflow has no write permission and
+# no publish step: it never creates a GitHub Release or a tag. Publishing waits on the owner's licence and paid-download
+# decisions (brief downloads-2240); release.yml stays the only path that publishes.
+#
+# Runs on a manual dispatch, or on a push to `ci/downloads-dry-run` (a dispatch needs the file on `main` first).
+name: Downloads
+
+on:
+  push:
+    branches: ["ci/downloads-dry-run"]
+  workflow_dispatch:
+    inputs:
+      distros:
+        description: "Linux images for the install test"
+        default: "debian ubuntu ubuntu22 fedora"
+      bsd:
+        description: "Run the FreeBSD/OpenBSD probe (about an hour)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: Build the headless bundle
+        run: scripts/release/build-server-bundle.sh dist
+      - name: Install it on clean distributions, under systemd
+        run: scripts/dev/test-headless-bundle.sh dist/cicada-headless-*-linux-${{ matrix.arch }}.tar.gz ${{ inputs.distros || 'debian ubuntu ubuntu22 fedora' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headless-linux-${{ matrix.arch }}
+          path: dist/
+          retention-days: 14
+
+  headless-macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: Build the headless bundle
+        run: scripts/release/build-server-bundle.sh dist
+      - name: Install it on this runner (a clean VM), update it, remove it
+        run: |
+          set -euo pipefail
+          # Nothing of the build's tools may be what makes the install work.
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+          mkdir -p "$RUNNER_TEMP/b" && tar -xzf dist/cicada-headless-*-macos-arm64.tar.gz -C "$RUNNER_TEMP/b"
+          b="$(ls -d "$RUNNER_TEMP"/b/cicada-headless-*)"
+          healthy() { for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:8000/healthz 2>/dev/null | grep -q '"status"' && return 0; sleep 1; done; return 1; }
+          "$b/install" > "$RUNNER_TEMP/install1.log" 2>&1 || { tail -40 "$RUNNER_TEMP/install1.log"; exit 1; }
+          healthy || { tail -40 ~/.cicada/logs/backend.err.log 2>/dev/null; echo "FAIL: /healthz"; exit 1; }
+          launchctl print "gui/$(id -u)/com.cicada.backend" | grep -q "cicada-headless/app/api/.venv/bin/python" || { echo "FAIL: the agent runs another Python"; exit 1; }
+          ~/.local/bin/cicada status
+          token=~/.cicada/api_token
+          [ "$(stat -f %Lp "$token")" = "600" ] || { echo "FAIL: token mode"; exit 1; }
+          if grep -qF -e "$(cat "$token")" "$RUNNER_TEMP/install1.log"; then echo "FAIL: the token was printed"; exit 1; fi
+          "$b/install" > "$RUNNER_TEMP/install2.log" 2>&1 || { tail -40 "$RUNNER_TEMP/install2.log"; exit 1; }
+          healthy || { echo "FAIL: /healthz after a re-run"; exit 1; }
+          "$b/install" --uninstall
+          ! launchctl print "gui/$(id -u)/com.cicada.backend" >/dev/null 2>&1 || { echo "FAIL: the agent is still loaded"; exit 1; }
+          [ ! -e ~/.local/share/cicada-headless ] && [ ! -L ~/.local/bin/cicada ] || { echo "FAIL: code or command left"; exit 1; }
+          [ -d ~/cicada/memory/.git ] && [ -f ~/.cicada/api_token ] || { echo "FAIL: memory or ~/.cicada removed"; exit 1; }
+          echo "PASS: install, re-run and uninstall on macOS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headless-macos-arm64
+          path: dist/
+          retention-days: 14
+
+  macos-app:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the build number is the commit count
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/cicada-release
+          key: cicada-release-${{ hashFiles('scripts/release/inputs.env') }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: Build the app with its backend (as release.yml does)
+        env:
+          CICADA_SIGN_IDENTITY: "-"
+          CICADA_REPORT_EMAIL: ${{ vars.CICADA_REPORT_EMAIL }}
+          CICADA_TELEGRAM_API_ID: ${{ vars.CICADA_TELEGRAM_API_ID }}
+          CICADA_TELEGRAM_API_HASH: ${{ secrets.CICADA_TELEGRAM_API_HASH }}
+        run: |
+          set -euo pipefail
+          export CICADA_BUILD_NUMBER="$(git rev-list --count HEAD)"
+          cd app/CicadaApp && ./bundle.sh --release --with-backend
+      - name: Smoke test in a temp folder
+        run: scripts/release/smoke-test.sh "app/CicadaApp/.build/release/Cicada.app" 18000
+      - name: Notarization
+        run: |
+          # The Developer ID step of docs/RELEASING.md ("Adding a Developer ID and notarization later") needs the
+          # owner's Apple Developer account; until its secrets exist the app is ad hoc signed, as every release so far.
+          echo "::notice::Not notarized: no Developer ID secrets (MACOS_CERT_P12, NOTARY_KEY_ID). Ad hoc signed, as release.yml builds it."
+      - name: Package and sign
+        env:
+          CICADA_UPDATE_SIGNING_KEY: ${{ secrets.CICADA_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          mkdir -p dist
+          zip="dist/Cicada-$version-macos-arm64.zip"
+          ditto -c -k --keepParent "app/CicadaApp/.build/release/Cicada.app" "$zip"
+          sig="$(uv run --no-project --with cryptography python scripts/release/sign_update.py sign "$zip")"
+          uv run --no-project --with cryptography python scripts/release/sign_update.py verify "$zip" "$sig"
+          printf '%s\n' "$sig" > "$zip.sig"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: dist/
+          retention-days: 14
+
+  bsd-probe:
+    if: github.event_name == 'push' || inputs.bsd
+    continue-on-error: true    # a probe: its answer is the report, not a red run
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [freebsd, openbsd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: The server set (uv has no BSD build, so it is exported here)
+        run: |
+          uv export --directory api --frozen --no-dev --no-emit-project --prune sentence-transformers \
+            --no-emit-package pyaes --no-hashes --quiet -o "$GITHUB_WORKSPACE/bsd-requirements.txt"
+          wc -l bsd-requirements.txt
+      - name: FreeBSD 15.1
+        if: matrix.os == 'freebsd'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          mem: 8192
+          sync: rsync
+          prepare: |
+            pkg install -y python312 py312-sqlite3 py312-pip git curl rust cmake pkgconf libsodium
+            pkg install -y py312-onnxruntime || pkg search onnxruntime || true
+          run: sh scripts/dev/probe-bsd.sh bsd-requirements.txt bsd-report-freebsd.md
+      - name: OpenBSD 7.8
+        if: matrix.os == 'openbsd'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "7.8"
+          mem: 8192
+          sync: rsync
+          prepare: |
+            pkg_add -I python%3.12 py3-pip git curl rust cmake libsodium || pkg_add -I python3 py3-pip git curl rust cmake libsodium
+            pkg_info -Q onnxruntime || true
+          run: sh scripts/dev/probe-bsd.sh bsd-requirements.txt bsd-report-openbsd.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bsd-report-${{ matrix.os }}
+          path: bsd-report-*.md
+          retention-days: 14
+
+  checksums:
+    needs: [headless-linux, headless-macos, macos-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts/
+      - name: SHA256SUMS and its signature
+        env:
+          CICADA_UPDATE_SIGNING_KEY: ${{ secrets.CICADA_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find parts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.zip.sig' \) -not -path 'parts/bsd-report-*' -exec cp {} dist/ \;
+          cp scripts/release/update-public-key.txt dist/cicada-release-key.txt
+          (cd dist && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
+          sig="$(uv run --no-project --with cryptography python scripts/release/sign_update.py sign dist/SHA256SUMS)"
+          uv run --no-project --with cryptography python scripts/release/sign_update.py verify dist/SHA256SUMS "$sig"
+          printf '%s\n' "$sig" > dist/SHA256SUMS.sig
+          cat dist/SHA256SUMS
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cicada-downloads-${{ env.version }}
+          path: dist/
+          retention-days: 14
