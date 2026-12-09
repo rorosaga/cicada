@@ -1272,7 +1272,8 @@ def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None
     moves the tool bodies into ``mcp_tools``). ``extra_body`` rides every
     call unchanged — the answer eval pins the plan's ``--effort`` through it
     (``benchmarks/answer_eval.py --effort``); production passes none and gets ``ASK_EXTRA_BODY``."""
-    import litellm
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     from api.config import get_settings
     from api.services.providers import resolve_llm_fn

@@ -711,11 +711,8 @@ def list_price_per_million(model: str | None) -> tuple[float | None, float | Non
         return _PRICE_CACHE[model]
     result: tuple[float | None, float | None] = (None, None)
     try:
-        import litellm
-
-        from api.services import price_supplement
-
-        price_supplement.apply(litellm)
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         table = litellm.model_cost
         candidates = [model] + ([model.split("/", 1)[1]] if "/" in model else [])

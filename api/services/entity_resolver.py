@@ -10,9 +10,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-import litellm
 from loguru import logger
 from thefuzz import fuzz
+
+
+def _litellm():
+    """litellm, imported when a model is first called, never at import time."""
+    from api.services import price_supplement
+
+    return price_supplement.load_litellm()
+
+
+def __getattr__(name: str):
+    if name == "litellm":
+        mod = _litellm()
+        globals()["litellm"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
 from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors,
@@ -1262,7 +1276,8 @@ async def _same_name_ask(settings: Settings, system: str, prompt: str) -> object
     # The label picks the small model and the metering; no `shape`: this judge's answers (`people`/`pairs`, a verdict, a
     # list of lines) are not the pair judge's `decision`, and an engine told that shape answered the real one inside a
     # string (2026-11-24, the Claude plan).
-    llm_fn = resolve_llm_fn(settings, model=disambig_model, completion=litellm.acompletion, stage="disambiguation")
+    completion = _litellm().acompletion
+    llm_fn = resolve_llm_fn(settings, model=disambig_model, completion=completion, stage="disambiguation")
     response = await _on_engine_loop(llm_fn(
         messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
@@ -4255,8 +4270,9 @@ async def _llm_judge_same_entity(
     try:
         from api.services.providers import resolve_llm_fn
 
+        completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(
-            settings, model=disambig_model, completion=litellm.acompletion, stage="disambiguation", shape="pair"
+            settings, model=disambig_model, completion=completion, stage="disambiguation", shape="pair"
         )
         response = await _on_engine_loop(llm_fn(
             messages=[{"role": "system", "content": _DISAMBIG_SYSTEM}, {"role": "user", "content": prompt}],
@@ -4400,8 +4416,9 @@ async def _llm_judge_batch(
     try:
         from api.services.providers import resolve_llm_fn
 
+        completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(
-            settings, model=disambig_model, completion=litellm.acompletion, stage="disambiguation", shape="pair"
+            settings, model=disambig_model, completion=completion, stage="disambiguation", shape="pair"
         )
         response = await _on_engine_loop(llm_fn(
             messages=[{"role": "system", "content": _DISAMBIG_SYSTEM}, {"role": "user", "content": prompt}],

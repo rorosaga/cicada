@@ -491,7 +491,8 @@ async def default_summarize(title: str, url: str, settings) -> str | None:
 async def _summarize_excerpt(title: str, excerpt: str, url: str, settings) -> str | None:
     """One bounded mini-model call over an already-fetched excerpt."""
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         from api.services.providers import resolve_llm_fn
 
@@ -1072,7 +1073,8 @@ def _is_engine_failure(exc: BaseException) -> bool:
     if isinstance(exc, _ENGINE_FAILURES):
         return True
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         return isinstance(exc, (litellm.exceptions.AuthenticationError, litellm.exceptions.NotFoundError))
     except Exception:

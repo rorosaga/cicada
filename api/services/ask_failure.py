@@ -69,7 +69,8 @@ def classify(exc: BaseException) -> str | None:
     if sleep_drain.offline_cause(exc, slept_s=0.0, route=True):
         return "offline"
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         if isinstance(exc, litellm.exceptions.Timeout):
             return "timeout"

@@ -479,7 +479,8 @@ def step_llm_fn(resolved, *, completion=None, runner=None) -> Callable[..., str]
     def call(system: str, user: str, timeout: float = STEP_TIMEOUT_S) -> str:
         with agent_engine.use_scope(f"ask:{uuid.uuid4().hex}"):
             if completion is None:
-                import litellm
+                from api.services.price_supplement import load_litellm
+                litellm = load_litellm()
 
                 fn = resolve_llm_fn(resolved, model=resolved.litellm_model, stage="ask", runner=runner,
                                     completion=litellm.completion)

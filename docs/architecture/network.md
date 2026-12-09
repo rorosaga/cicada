@@ -187,6 +187,13 @@ a litellm upgrade. A model the table does not list still runs; on OpenRouter its
 (`refs.cost_source: provider`, `storage.md`), elsewhere it is unknown (`None`) on the ledger, the Sleep page's cost lines
 and the Usage aggregates, never `$0` (ruling 12).
 
+**litellm loads on first use (2026-12-09).** No module imports litellm at start: the backend, the MCP server and the CLI
+start without it (Neon's measure, `import api.main`: 310.7 to 175.6 MB, 7.9 to 2.3 s), and every module takes it from
+`price_supplement.load_litellm()`, which registers the supplement's rows before any caller reads a price or a capability
+(`test_litellm_lazy` refuses a bare `import litellm`). A Claude call is priced without it: `price_supplement.table_cost`
+reads the same bundled table file and gives LiteLLM's own figure, 200k-token tier and cache rates included; the test
+compares the two over every Claude row.
+
 **The Neural Engine search model's download (owner 2026-10-09).** EmbeddingGemma 2 (`api/services/model_fetch.py`) is
 fetched only when the person asks: *Turn on* beside *Understand what you mean* in Settings → Privacy & data (the version picker and its confirm left the
 app on 2026-10-22; `cicada index install` is the other door) — a selection alone never downloads

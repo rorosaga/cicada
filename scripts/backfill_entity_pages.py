@@ -73,7 +73,9 @@ def backfill_structural(memory_path: Path) -> int:
 async def _enrich_one(filepath: Path, model: str) -> bool:
     import json
 
-    import litellm
+    from api.services.price_supplement import load_litellm
+
+    litellm = load_litellm()
 
     parsed = markdown_parser.parse(filepath)
     fm = dict(parsed.frontmatter or {})
