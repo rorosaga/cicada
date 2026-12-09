@@ -88,7 +88,8 @@ def _s(a: dict, key: str, default="") -> str:
 DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_recall": lambda c, a: mcp_tools.recall(c, _s(a, "query")),
     "cicada_recall_detail": lambda c, a: mcp_tools.recall_detail(c, _s(a, "entity_id"),
-                                                                 start=mcp_tools.line_number(a.get("start"))),
+                                                                 start=mcp_tools.line_number(a.get("start")),
+                                                                 include=a.get("include")),
     "cicada_save_episode": lambda c, a: mcp_tools.save_episode(c, _s(a, "content"), a.get("title")),
     "cicada_check_nudges": lambda c, a: mcp_tools.check_nudges(c, a.get("topic"), a.get("entity_ids"), a.get("mode")),
     "cicada_timeline": lambda c, a: mcp_tools.timeline(c, a.get("since")),
@@ -331,7 +332,7 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
     if tool in DISPATCH:
         if tool == "cicada_recall_detail" and surface == "cli" and options.get("whole") is not None:
             return mcp_tools.recall_detail(ctx, _s(args, "entity_id"), start=mcp_tools.line_number(args.get("start")),
-                                           whole=bool(options.get("whole")))
+                                           whole=bool(options.get("whole")), include=args.get("include"))
         return DISPATCH[tool](ctx, args)
     if tool == "cicada_capture_turns":
         return _relay_turn(ctx, args, options)
