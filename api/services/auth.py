@@ -309,7 +309,10 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("GET", "/sources/github/connect"), ("POST", "/sources/github/connect"),
                             ("DELETE", "/sources/github/connect"),
                             ("POST", "/sources/github/connect/poll"),
-                            ("POST", "/sources/github/connect/installation")})
+                            ("POST", "/sources/github/connect/installation"),
+                            # Ruling 108 (G272, owner 2026-12-09: "i would only have notifications appear from my
+                            # cicada phone app"): the reminders the phone schedules as local notifications.
+                            ("GET", "/reminders")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -326,6 +329,8 @@ CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1
                           # Ruling 103 (slice 6): remove a connected app, and deny the sign-in the phone just matched
                           # by its code (a `ref` only `POST /remote/oauth/match` hands it).
                           ("DELETE", re.compile(r"/remote/connectors/[a-z0-9]{8}")),
+                          # Ruling 108 (G272): the person's tap on a reminder's notification or row, by its id only.
+                          ("POST", re.compile(r"/reminders/R[0-9]{1,6}/(?:done|drop|later)")),
                           ("POST", re.compile(r"/remote/oauth/requests/rq_[0-9a-f]{16}/deny")))
 
 

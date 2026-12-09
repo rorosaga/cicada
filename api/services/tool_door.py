@@ -100,6 +100,10 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, _s(a, "project"), _s(a, "kind"), _s(a, "summary"), _s(a, "status"), when=a.get("when"),
         target=a.get("target"), milestone=a.get("milestone"), settles=a.get("settles"),
         participants=a.get("participants"), evidence=a.get("evidence")),
+    "cicada_reminders": lambda c, a: mcp_tools.reminders_today(c, a.get("include"), a.get("you")),
+    "cicada_remind": lambda c, a: mcp_tools.remind(
+        c, a.get("what"), a.get("when"), a.get("quote"), a.get("repeat"), a.get("held_by"), a.get("close"),
+        a.get("outcome"), a.get("move")),
     "cicada_backlog": lambda c, a: mcp_tools.backlog(c, _s(a, "project"), a.get("status"), a.get("item")),
     "cicada_add_backlog_item": lambda c, a: mcp_tools.add_backlog_item(
         c, _s(a, "project"), _s(a, "title"), _s(a, "description"), a.get("triage"), a.get("paid")),

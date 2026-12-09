@@ -226,7 +226,7 @@ struct RemoteFunnelRun: Codable, Equatable {
 /// What a connector may do, in plain verbs (R-R22). Order is the backend's
 /// `catalog.SCOPES`, pinned by `api/tests/fixtures/remote_catalog.json`.
 enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
-    case search, read, record, sources, answer, ask
+    case search, read, record, sources, answer, ask, reminders
 
     var id: String { rawValue }
 
@@ -238,6 +238,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "Raw conversations"
         case .answer: "Answer questions"
         case .ask: "Ask"
+        case .reminders: "Reminders"
         }
     }
 
@@ -249,6 +250,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "Read what you said, word for word."
         case .answer: "Record your answers to Cicada's questions as yours."
         case .ask: "Let Cicada write answers for it. Uses your plan."
+        case .reminders: "Read what you asked to be reminded of today, in your words."
         }
     }
 
@@ -262,6 +264,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "read raw conversations"
         case .answer: "answer questions"
         case .ask: "ask"
+        case .reminders: "read today's reminders"
         }
     }
 
@@ -270,7 +273,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
 
     /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
-    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask] }
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask, .reminders] }
 
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)

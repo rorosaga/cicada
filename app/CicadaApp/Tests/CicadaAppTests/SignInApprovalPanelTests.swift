@@ -112,7 +112,7 @@ final class SignInApprovalPanelTests: XCTestCase {
         let claude = try Self.match(app: "claude", host: "claude.ai", verified: true)
         XCTAssertNil(SignInApprovalText.personNamed(expected: .muse, found: claude))
         // Read-only to start even though the app asked to record; any other app keeps what it asked for.
-        XCTAssertEqual(SignInApprovalText.startingScopes(expected: .muse, found: unverified), [.search, .read, .ask])
+        XCTAssertEqual(SignInApprovalText.startingScopes(expected: .muse, found: unverified), [.search, .read, .ask, .reminders])
         XCTAssertEqual(SignInApprovalText.startingScopes(expected: .gemini, found: unverified), [.search, .read, .record])
         XCTAssertEqual(RemoteApp.muse.harness, "muse")
         XCTAssertEqual(RemoteApp.muse.logoName, "muse")

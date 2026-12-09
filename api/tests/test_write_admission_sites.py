@@ -390,6 +390,10 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /entities/{entity_id}/web-context": (ADMITTED, "api.services.web_context.deeper"),   # ruling 44
     # Ruling 29: the one-time tidy settles each question under its own admission, refused while Sleep holds the pages.
     "POST /inbox/tidy": (ADMITTED, "api.services.inbox_tend._settle_one"),
+    # G272: the person's taps on a reminder from the phone, run_admitted by the route's decorator.
+    "POST /reminders/{item_id}/done": (ADMITTED, None),
+    "POST /reminders/{item_id}/drop": (ADMITTED, None),
+    "POST /reminders/{item_id}/later": (ADMITTED, None),
     "POST /inbox/web-check": (ADMITTED, "api.services.web_lookup._settle_admitted"),   # the 2026-10-19 sweep
     # Owner rule 2026-10-20: the vetted apply of a coordinator's trace, each row settled under its own admission.
     "POST /inbox/tidy/apply": (ADMITTED, "api.services.inbox_tend._settle_one"),
@@ -702,7 +706,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /devices/pairing/relay/{session_id}/confirm": (OUTSIDE, None),
     "DELETE /devices/pairing/relay/{session_id}": (OUTSIDE, None),
     "POST /capture/offered": (CAPTURE, None),   # an old home's set-aside episode, through the episode writer
-    "POST /capture/hook-context": (OUTSIDE, None),   # G110: may refresh the continuity index in $CICADA_HOME
+    "POST /capture/hook-context": (OUTSIDE, None),   # G110: may refresh the continuity index in $CICADA_HOME; G272: a typed "remind me" is filed as capture is (no admission)
     "POST /capture/hook-embed": (NONE, None),        # G149: the recall process's vectors from the loaded model
     "PUT /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
     "DELETE /sources/connectors/{connector_id}/credentials": (OUTSIDE, None),
@@ -845,13 +849,16 @@ TOOLS: dict[str, tuple[str, str | None]] = {
     "cicada_forget": (ADMITTED, "forget"),
     # Owner 2026-12-01: one decision question in the inbox (or its close), committed alone, in one hold.
     "cicada_ask_decision": (ADMITTED, "ask_decision"),
+    # G272: one reminder file, committed alone, in one hold (the hook's own item is capture-shaped: hook-context).
+    "cicada_remind": (ADMITTED, "remind"),
     # G252: reads the person's GitHub; writes only its access log outside every bank (and a renewed token, the backend's).
     "cicada_github": (OUTSIDE, None),
     **{t: (NONE, None) for t in (
         "cicada_handshake", "cicada_recall", "cicada_recall_detail", "cicada_open_hub", "cicada_get_perspective",
         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources", "cicada_ask",
         "cicada_backlog", "cicada_reading_queue", "cicada_video_queue", "cicada_pending", "cicada_repo_context",
-        "cicada_explore_queue", "cicada_site_map", "cicada_linkedin_connections", "cicada_search_conversations")},
+        "cicada_explore_queue", "cicada_site_map", "cicada_linkedin_connections", "cicada_search_conversations",
+        "cicada_reminders")},
 }
 
 #: `write_admission.holding()` is the in-hold question: each site and what holds the bank around it.

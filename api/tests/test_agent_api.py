@@ -356,7 +356,9 @@ def test_new_operations_take_the_cli_command_spelled_with_underscores():
                         # G253 (ruling 92): an agent's decision for the person, asked or closed.
                         "decision_ask",
                         # G257 (2026-12-04): the conversations searched turn by turn, under `sources`.
-                        "conversation_search"}
+                        "conversation_search",
+                        # G272 (ruling 108): a reminder the person asked for, and today's list.
+                        "remind", "reminders"}
 
 
 def test_each_operation_needs_exactly_its_tool_s_scope():

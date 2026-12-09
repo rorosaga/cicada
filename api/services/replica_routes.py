@@ -240,6 +240,10 @@ ROUTES: dict[str, str] = {
     "PATCH /projects/{project_id}/milestones/{slug}": FORWARD,
     "POST /agent-methods/skills/{skill}/page": FORWARD,
     "POST /backlog/{project_id}/{item_id}/notes": FORWARD,
+    # G272: the person's taps on a reminder, written at the home like a backlog note.
+    "POST /reminders/{item_id}/done": FORWARD,
+    "POST /reminders/{item_id}/drop": FORWARD,
+    "POST /reminders/{item_id}/later": FORWARD,
     "POST /clarifications/{clarification_id}": FORWARD,
     "POST /conversations/upload": FORWARD,
     "POST /design": FORWARD,

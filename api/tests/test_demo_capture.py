@@ -275,6 +275,8 @@ WRITES = {
                                                                      app="claude"),
     # G253 (ruling 92): an agent's decision is the person's real inbox, never a demo's.
     "cicada_ask_decision": lambda ctx: mcp_tools.ask_decision(ctx, "Ship alpha-project on Friday?", ["Yes", "No"]),
+    "cicada_remind": lambda ctx: mcp_tools.remind(ctx, "water the plants", "2026-12-11T15:00",
+                                                   "remind me tomorrow to water the plants"),
 }
 
 

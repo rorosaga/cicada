@@ -28,7 +28,10 @@ SEARCH_CONVERSATIONS = 810
 #: agents' door as well as the app's card, at its shortest (349 characters). Raised again with S8 (2026-12-05): the
 #: same tool also finds saves by words or by a picture (three asks, four arguments more), at its shortest (440).
 FIND_SAVED = 440
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED
+#: Raised with a reason (2026-12-09): G272's `cicada_remind` and `cicada_reminders` (ruling 108), the owner's ask that a
+#: "remind me" said to any assistant is kept and that always-on assistants read today's list, at their shortest (900).
+REMINDERS = 900
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED + REMINDERS
 
 
 def test_the_tool_list_stays_small():

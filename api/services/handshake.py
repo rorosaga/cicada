@@ -138,7 +138,7 @@ _REMOTE_PRELUDE = (
 _REMOTE_VERBS = (
     ("cicada_recall", "search"), ("cicada_recall_detail", "read"), ("cicada_save_episode", "record"),
     ("cicada_sources", "read raw conversations"), ("cicada_resolve_inbox", "answer questions"),
-    ("cicada_ask", "ask"),
+    ("cicada_ask", "ask"), ("cicada_reminders", "read today's reminders"),
 )
 
 

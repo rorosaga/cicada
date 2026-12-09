@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-SCOPES = ("search", "read", "record", "sources", "answer", "ask")
+SCOPES = ("search", "read", "record", "sources", "answer", "ask", "reminders")
 DEFAULT_SCOPES = frozenset({"search", "read", "record"})
 
 TOOL_SCOPE: dict[str, str | None] = {
@@ -79,6 +79,12 @@ TOOL_SCOPE: dict[str, str | None] = {
     "cicada_continue": "sources",
     "cicada_resolve_inbox": "answer",
     "cicada_ask": "ask",
+    # G272 (ruling 108): an always-on assistant reads today's reminders, the person's own asks, as a source beside its
+    # own memory. Its own scope, off by default, so a connector can be granted this list and nothing else: the words
+    # that asked are the person's, and `sources` would open every conversation.
+    "cicada_reminders": "reminders",
+    # G272: filing, closing or moving one the person asked for is a write like a backlog item: the app's, never theirs.
+    "cicada_remind": "record",
 }
 # Design taste (2026-10-14): the two board tools are stdio-only in their first slice — `image_path` reads a file the
 # local agent saved, and which scope a remote picture belongs under is the owner's open question.
@@ -127,11 +133,11 @@ WRITE_TOOLS = frozenset({"cicada_save_episode", "cicada_capture_turns", "cicada_
                          "cicada_note_progress", "cicada_add_backlog_item", "cicada_add_backlog_note",
                          "cicada_video_claim", "cicada_create_project", "cicada_link_conversation",
                          "cicada_link_entity", "cicada_add_influence", "cicada_merge_pages", "cicada_split_page",
-                         "cicada_undo_join", "cicada_ask_decision"})
+                         "cicada_undo_join", "cicada_ask_decision", "cicada_remind"})
 READ_TOOLS = frozenset({"cicada_recall", "cicada_open_hub", "cicada_recall_detail", "cicada_get_perspective",
                         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources",
                         "cicada_ask", "cicada_backlog", "cicada_reading_queue", "cicada_video_queue",
-                        "cicada_continue", "cicada_search_conversations"})
+                        "cicada_continue", "cicada_search_conversations", "cicada_reminders"})
 
 TOKEN_RE = re.compile(r"^cic_rc_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
 #: G213: an agent token — a connector row made for an agent that speaks HTTP, not MCP (`auth == "api"`). It opens the

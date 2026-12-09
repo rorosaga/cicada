@@ -11,7 +11,10 @@ import json
 from api.remote import catalog, tools
 
 AFTER = 46_145
-BOUND = int(AFTER * 1.05)
+#: G272 (2026-12-09): two new tools, the reminder an assistant records and today's list an always-on assistant reads
+#: (about 1,300 characters with their `conversation` argument), after the 5% had already been spent.
+G272 = 1_000
+BOUND = int(AFTER * 1.05) + G272
 
 
 def test_the_remote_tool_list_stays_small():

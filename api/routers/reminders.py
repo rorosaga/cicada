@@ -1,0 +1,193 @@
+"""G272 (ruling 108) — reminders over HTTP, for the phone app that alerts on them.
+
+One read and three of the person's writes over the ONE writer (``services/reminders.py``):
+
+* ``GET /reminders`` — every open reminder and those closed in the last 7 days, each with ``alerts``: whether the phone
+  schedules a local notification for it (Cicada holds it, it is open, it has a time, and the rule did not file it from
+  another agent's message). The phone schedules from this list; nothing here runs at a reminder's time. Not a Store
+  domain on the Mac (no app surface reads it), so its ETag pairs with the phone's own cache: the item files' stamp,
+  ``_state.md``'s (the quiet ``noticed`` list, decision 2), ``REMINDERS_SHAPE``, the zone's name and today's local
+  date (an item turns overdue with nothing written).
+* ``POST /reminders/{id}/done`` · ``/drop`` · ``/later`` — the person's own tap on the phone's notification or list:
+  ``Cicada-Author: user``, trigger ``user/companion_app``, one commit each. Like every page writer they answer 409
+  while Sleep writes (Sleep stages with ``git add -A``; a file written inside its window would ride its commit).
+"""
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from loguru import logger
+from pydantic import Field
+from starlette.concurrency import run_in_threadpool
+
+from api.config import Settings, get_settings
+from api.models.schemas import CamelModel
+from api.services import agent_name, git_service, handshake, reminders, sync_service, write_admission
+from api.services.sleep_refusal import SleepWriting
+
+router = APIRouter()
+
+_write_lock = write_admission.TransactionLock()
+BUSY = "Sleep is writing memory right now, try again in a moment"
+TRIGGER = "user/companion_app"
+CLOSED_DAYS = 7
+
+
+def _tz() -> str:
+    return handshake.local_timezone() or "UTC"
+
+
+def _now() -> datetime:
+    """The one clock every route here reads — a seam so tests pin a moment."""
+    return datetime.now(timezone.utc)
+
+
+def _busy() -> SleepWriting:
+    return SleepWriting(BUSY)
+
+
+_admitted = write_admission.route(refuse=_busy)
+
+
+class ReminderModel(CamelModel):
+    id: str
+    what: str
+    quote: str
+    due: str | None = None
+    state: str
+    repeat: str | None = None
+    holder: str
+    alerts: bool
+    held_back: bool = False
+    via: str
+    asked_in: str | None = None
+    asked_at: str | None = None
+    session: str | None = None
+    closed_at: str | None = None
+    updated_at: str | None = None
+
+
+class NoticedModel(CamelModel):
+    project: str
+    project_name: str
+    what: str
+    day: str
+
+
+class ReminderListResponse(CamelModel):
+    reminders: list[ReminderModel]
+    #: Decision 2: what Sleep noticed (a project's next dated milestone), shown quietly, never alerted.
+    noticed: list[NoticedModel] = []
+    tz: str
+
+
+class LaterRequest(CamelModel):
+    due: str = Field(..., max_length=64, description="The new time, ISO 8601 with its offset.")
+
+
+def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
+    alerts = (item.state == "open" and item.due is not None and item.holder == reminders.CICADA and not held)
+    due = reminders.next_alert(item, _now()) if item.state == "open" else item.due
+    return ReminderModel(id=item.id, what=item.what, quote=item.quote, due=due, state=item.state,
+                         repeat=item.repeat, holder=item.holder, alerts=alerts, held_back=held, via=item.via,
+                         asked_in=agent_name.label(item.harness) if item.via != "app" else "Cicada",
+                         asked_at=item.created_at or None, session=item.session, closed_at=item.closed_at,
+                         updated_at=item.updated_at or None)
+
+
+def _etag(memory_path) -> str:
+    tz = _tz()
+    day = _now().astimezone(reminders.zone(tz)).date().isoformat()
+    from api.services import state_dictionary
+
+    state = state_dictionary.state_path(memory_path)
+    cursor = str(state.stat().st_mtime_ns) if state.exists() else "-"
+    raw = "|".join([reminders.stamp(memory_path), cursor, reminders.REMINDERS_SHAPE, tz, day])
+    return '"' + hashlib.sha256(raw.encode()).hexdigest()[:32] + '"'
+
+
+def _listing(memory_path) -> ReminderListResponse:
+    now = _now()
+    items = reminders.list_items(memory_path)
+    chats = None
+    out = []
+    for r in items:
+        if r.state != "open":
+            closed = reminders.parse_when(r.closed_at)
+            if closed is None or now - closed > timedelta(days=CLOSED_DAYS):
+                continue
+        held = False
+        if r.via == "hook" and r.state == "open":
+            if chats is None:
+                from api.services import chat_list
+
+                chats = chat_list.index(memory_path) if (memory_path / "episodes").exists() else {}
+            held = reminders.held_back(memory_path, r, chats)
+        out.append(_model(r, held))
+    quiet = [NoticedModel(project=n["project"], project_name=n["projectName"], what=n["what"], day=n["day"])
+             for n in reminders.noticed(memory_path, now=now, tz=_tz())]
+    return ReminderListResponse(reminders=out, noticed=quiet, tz=_tz())
+
+
+@router.get("/reminders", response_model=ReminderListResponse)
+async def list_reminders(request: Request, response: Response, settings: Settings = Depends(get_settings)):
+    mp = settings.memory_path
+    etag = _etag(mp)
+    if (hit := sync_service.conditional(request, response, etag)) is not None:
+        return hit
+    return await run_in_threadpool(_listing, mp)
+
+
+async def _commit(memory_path, paths: list[str], action: str) -> None:
+    if not paths:
+        return
+    message = git_service.build_commit_message(
+        f"Reminder {_now().date().isoformat()}",
+        [f"{p}: {action} (source: n/a, trigger: {TRIGGER})" for p in dict.fromkeys(paths)], authors=[reminders.USER])
+    try:
+        await git_service.commit_paths(memory_path, message, sorted(set(paths)))
+    except Exception as exc:  # noqa: BLE001 — the write stands
+        logger.warning(f"reminder commit skipped: {type(exc).__name__}")
+
+
+def _raise_for(result: dict) -> None:
+    action = result.get("action")
+    if action == "not_found":
+        raise HTTPException(404, "No such reminder")
+    if action == "error":
+        raise HTTPException(400, result.get("error") or "That couldn't be saved")
+
+
+async def _write(memory_path, call, action: str) -> ReminderModel:
+    async with _write_lock:
+        result = await run_in_threadpool(call)
+        _raise_for(result)
+        await _commit(memory_path, result.get("paths") or [], action)
+    return _model(result["item"], False)
+
+
+@router.post("/reminders/{item_id}/done", response_model=ReminderModel)
+@_admitted
+async def done_reminder(item_id: str, settings: Settings = Depends(get_settings)):
+    mp = settings.memory_path
+    return await _write(mp, lambda: reminders.close(mp, item_id, outcome="done", by=reminders.USER, now=_now()), "done")
+
+
+@router.post("/reminders/{item_id}/drop", response_model=ReminderModel)
+@_admitted
+async def drop_reminder(item_id: str, settings: Settings = Depends(get_settings)):
+    mp = settings.memory_path
+    return await _write(mp, lambda: reminders.close(mp, item_id, outcome="dropped", by=reminders.USER, now=_now()),
+                        "dropped")
+
+
+@router.post("/reminders/{item_id}/later", response_model=ReminderModel)
+@_admitted
+async def later_reminder(item_id: str, body: LaterRequest, settings: Settings = Depends(get_settings)):
+    mp = settings.memory_path
+    due = reminders.parse_when(body.due)
+    if due is None:
+        raise HTTPException(422, "due is an ISO 8601 time")
+    return await _write(mp, lambda: reminders.move(mp, item_id, due=due, by=reminders.USER, now=_now()), "moved")

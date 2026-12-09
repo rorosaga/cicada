@@ -1872,3 +1872,18 @@ needsConfirm, counts: {saves, makesReadable, alreadyReadable, noLongerReadable}}
 for none). 422 for an empty or unknown reason or a site with no saves, 409 in a demo bank or while Sleep holds the pages;
 committed alone as the person. `GET /sources` items gain `saveFolders` and `folderWhy` (the shape version `save-folders-1`).
 Design in `storage.md`.
+
+## Reminders (G272, ruling 108)
+
+- `GET /reminders` — open reminders and those closed in the last 7 days, each with `alerts` (open, timed, held by
+  Cicada, not held back as an agent's words): the phone app schedules a local notification for each `alerts` row,
+  so no push server runs. `noticed` beside it: each project's next dated milestone within 14 days, from
+  `_state.md`, shown quietly and never scheduled (decision 2). ETag over the item files, `_state.md`, the shape,
+  the zone's name and today's local date; the phone keeps it (its client mapping).
+- `POST /reminders/{id}/done` · `/drop` · `/later {due}` — the person's taps, `Cicada-Author: user`, trigger
+  `user/companion_app`, one commit each; 409 while Sleep writes. A repeating reminder marked done moves to its next
+  time.
+- The remote scope **`reminders`** (G135 table, off by default) reaches `cicada_reminders` alone (`mcp.md`).
+- A paired phone's capture-only token reaches `GET /reminders` and the three taps by id (`auth.CAPTURE_ROUTES`,
+  `CAPTURE_ROUTE_PATTERNS`), nothing else of it.
+

@@ -1,0 +1,585 @@
+"""G272: a reminder the person asked for, one markdown file per item, and this module is the ONE reader and writer.
+
+The person says "remind me ..." to any assistant. Before G272 the sentence became a remembered fact at best: nothing
+held a time and nothing came back. A reminder is now an item of its own, ``reminders/R<n>.md``: frontmatter only,
+what to bring back, the person's words that asked, when, who holds it, where it was asked, and its state. Owner's
+scope (ruling 108): the backbone and its ways in; notifications come only from the phone app, which schedules them
+from ``GET /reminders``; always-on assistants read today's list through ``cicada_reminders``.
+
+Rails, each one enforced here rather than documented:
+
+* **Not an entity, not a page** (ten entity types; Stage 1 never makes ``deadline``). Nothing here writes
+  ``entities/``, and Sleep never reads ``reminders/``.
+* **No model at capture or when it fires.** Every function is file I/O and string work. A reminder "fires" on the
+  phone, from its own clock; nothing here runs at its time.
+* **The person's words start it; an agent's never do.** Every item carries the words that asked (``quote``) and where
+  they were said (harness, session, client, connector). :func:`provenance` reads them back as a span of the stored
+  conversation when it can; an item the rule filed from a message another session's agent sent is held back from every
+  list (:func:`held_back`, ``chat_marks``' sent marks). An app relaying the words keeps the item, labelled as relayed:
+  provenance never blocks it.
+* **One span, one reminder.** The prompt hook's item and the same conversation's tool call with the same words are one
+  item (:func:`add` fills it).
+* **Held elsewhere stays elsewhere** (decision 5): an item an assistant said it will deliver itself is recorded as held
+  by that assistant; the phone never alerts on it, so the person is never nudged twice.
+* **Scrubbed** like every writer; ids are ``R<n>``, max+1, claimed by an exclusive create (the backlog's rule) so the
+  backend, the recall process and every stdio server can mint at once.
+
+Callers commit the memory-relative ``paths`` a write returns, under their own author and trigger. Nothing here commits
+and nothing raises on a normal input: a refusal is ``{"action": "error" | "not_found", "error": sentence}``.
+"""
+from __future__ import annotations
+
+import os
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import yaml
+from loguru import logger
+
+from api.services import markdown_parser, oslock
+
+REMINDERS_DIR = "reminders"
+STATES = ("open", "done", "dropped")
+OUTCOMES = ("done", "dropped")
+REPEATS = ("daily", "weekly")
+VIA = ("hook", "tool", "app")
+CICADA = "cicada"
+USER = "user"
+WHAT_CHARS = 200
+QUOTE_CHARS = 600
+LOG_KEEP = 20
+MINT_TRIES = 50
+#: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
+FILL_WINDOW = timedelta(hours=6)
+#: Bumped when the wire changes shape for the same files; folded into the route's ETag.
+REMINDERS_SHAPE = "g272-1"
+_ID_RE = re.compile(r"^R(\d{1,6})$")
+
+
+@dataclass
+class Reminder:
+    id: str
+    what: str
+    quote: str
+    due: str | None              # ISO 8601 with offset, or None: no time said, it waits and never alerts
+    tz: str | None
+    state: str = "open"
+    repeat: str | None = None
+    holder: str = CICADA         # "cicada" (the phone alerts) or the app that will deliver it itself
+    via: str = "tool"            # hook | tool | app
+    made_by: str = USER          # who wrote the file: the harness, a remote app, "cicada" (the hook's rule), "user"
+    harness: str | None = None   # where the words were said
+    session: str | None = None
+    client: str | None = None
+    connector: str | None = None
+    mark: str | None = None      # the message's chat mark (hook only): an agent's sent text is held back
+    created_at: str = ""
+    updated_at: str = ""
+    closed_at: str | None = None
+    closed_by: str | None = None
+    done_count: int = 0
+    log: list[dict] = field(default_factory=list)
+
+    @property
+    def path(self) -> str:
+        return f"{REMINDERS_DIR}/{self.id}.md"
+
+
+def _error(message: str, **extra) -> dict:
+    return {"action": "error", "error": message, **extra}
+
+
+def _now(now: datetime | None) -> datetime:
+    return (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+
+
+def _iso(at: datetime) -> str:
+    return at.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def parse_when(value) -> datetime | None:
+    """An aware datetime from a stored or given ISO string; a naive one is taken as UTC. ``None`` when unreadable."""
+    if isinstance(value, datetime):
+        at = value
+    else:
+        raw = str(value or "").strip()
+        if not raw:
+            return None
+        try:
+            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def _scrub(text: str | None, bank: str) -> str:
+    from api.services import episode_scrub
+
+    cleaned, n = episode_scrub.scrub(text or "")
+    episode_scrub.record("cicada-reminder", n, bank=bank)
+    return cleaned
+
+
+def _line(text: str, cap: int) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()[:cap]
+
+
+def fold(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", (text or "").lower()).strip()
+
+
+# --------------------------------------------------------------------------- #
+# reading
+# --------------------------------------------------------------------------- #
+
+_FIELDS = ("id", "what", "quote", "due", "tz", "state", "repeat", "holder", "via", "made_by", "harness", "session",
+           "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log")
+
+
+def _render(item: Reminder) -> str:
+    fm = {k: getattr(item, k) for k in _FIELDS}
+    fm = {k: v for k, v in fm.items() if v not in (None, [], "") or k in ("due", "state")}
+    head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, width=10_000).strip()
+    return f"---\n{head}\n---\n"
+
+
+def _from_fm(fm: dict, path: Path) -> Reminder | None:
+    if not isinstance(fm, dict):
+        return None
+    iid = str(fm.get("id") or path.stem)
+    if not _ID_RE.match(iid):
+        return None
+    state = str(fm.get("state") or "open")
+    log = fm.get("log") if isinstance(fm.get("log"), list) else []
+    return Reminder(
+        id=iid, what=str(fm.get("what") or ""), quote=str(fm.get("quote") or ""),
+        due=str(fm["due"]) if fm.get("due") else None, tz=fm.get("tz") or None,
+        state=state if state in STATES else "open", repeat=fm.get("repeat") if fm.get("repeat") in REPEATS else None,
+        holder=str(fm.get("holder") or CICADA), via=str(fm.get("via") or "tool"), made_by=str(fm.get("made_by") or USER),
+        harness=fm.get("harness") or None, session=fm.get("session") or None, client=fm.get("client") or None,
+        connector=fm.get("connector") or None, mark=fm.get("mark") or None,
+        created_at=str(fm.get("created_at") or ""), updated_at=str(fm.get("updated_at") or ""),
+        closed_at=fm.get("closed_at") or None, closed_by=fm.get("closed_by") or None,
+        done_count=int(fm.get("done_count") or 0), log=[e for e in log if isinstance(e, dict)])
+
+
+def _read(path: Path) -> Reminder | None:
+    try:
+        parts = markdown_parser.split_frontmatter(path.read_text(encoding="utf-8"))
+        fm = yaml.safe_load(parts[0]) if parts else None
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+    return _from_fm(fm, path)
+
+
+def list_items(memory_path: Path) -> list[Reminder]:
+    folder = Path(memory_path) / REMINDERS_DIR
+    if not folder.is_dir():
+        return []
+    out = [r for p in folder.glob("R*.md") if (r := _read(p)) is not None]
+    return sorted(out, key=_order)
+
+
+def get_item(memory_path: Path, item_id: str) -> Reminder | None:
+    iid = normalize_id(item_id)
+    if iid is None:
+        return None
+    path = Path(memory_path) / REMINDERS_DIR / f"{iid}.md"
+    return _read(path) if path.is_file() else None
+
+
+def normalize_id(raw) -> str | None:
+    text = str(raw or "").strip().upper()
+    return text if _ID_RE.match(text) else None
+
+
+def _order(r: Reminder):
+    due = parse_when(r.due)
+    return (r.state != "open", due is None, due or datetime.max.replace(tzinfo=timezone.utc), int(r.id[1:]))
+
+
+def stamp(memory_path: Path) -> str:
+    """Names, sizes and nanosecond mtimes of every item: the route's ETag part, from a stat walk (no parse)."""
+    from api.services.bank_index import fingerprint
+
+    rows: list[tuple[str, int, int]] = []
+    try:
+        with os.scandir(Path(memory_path) / REMINDERS_DIR) as it:
+            for e in it:
+                if e.is_file() and e.name.endswith(".md"):
+                    st = e.stat()
+                    rows.append((e.name, st.st_mtime_ns, st.st_size))
+    except OSError:
+        pass
+    return fingerprint(rows)
+
+
+def held_back(memory_path: Path, item: Reminder, chats: dict | None = None) -> bool:
+    """True when the rule filed this item from a message an agent wrote: the message's mark is one another captured
+    session's agent sent (a terminal multiplexer types an agent's message like the person), or its conversation reads
+    as an agent's (``chat_marks.role``). Only the hook's items: a tool call carries its own provenance."""
+    if item.via != "hook" or not item.session:
+        return False
+    try:
+        from api.services import chat_list, chat_marks
+
+        index = chats if chats is not None else chat_list.index(Path(memory_path))
+        sent = index.get("sent") or {}
+        if item.mark and (sent.get(item.mark, set()) - {item.session}):
+            return True
+        chat = (index.get("chats") or {}).get(item.session)
+        if chat:
+            others = {m for m in chat["marks"] if sent.get(m, set()) - {item.session}}
+            return chat_marks.role(chat["sources"], chat["marks"], others) == "agent"
+    except Exception as exc:  # noqa: BLE001 — a failed read never hides a reminder the person asked for
+        logger.debug(f"reminders.held_back: {type(exc).__name__}")
+    return False
+
+
+def zone(tz: str | None) -> ZoneInfo | timezone:
+    """The named zone, or UTC when it is missing or unknown."""
+    try:
+        return ZoneInfo(tz) if tz else timezone.utc
+    except Exception:  # noqa: BLE001
+        return timezone.utc
+
+
+def _zone(item: Reminder, tz: str | None) -> ZoneInfo | timezone:
+    for name in (item.tz, tz):
+        if name:
+            try:
+                return ZoneInfo(name)
+            except Exception:  # noqa: BLE001
+                continue
+    return timezone.utc
+
+
+def today(memory_path: Path, *, now: datetime | None = None, tz: str | None = None,
+          items: list[Reminder] | None = None) -> list[Reminder]:
+    """Due today or overdue, open, with a time, not held back: what an always-on assistant reads (``cicada_reminders``).
+    "Today" is the person's local day."""
+    at = _now(now)
+    out = []
+    pool = items if items is not None else list_items(memory_path)
+    chats = None
+    for r in pool:
+        due = parse_when(r.due)
+        if r.state != "open" or due is None:
+            continue
+        zone = _zone(r, tz)
+        if due.astimezone(zone).date() > at.astimezone(zone).date():
+            continue
+        if r.via == "hook":
+            if chats is None:
+                from api.services import chat_list
+
+                chats = chat_list.index(Path(memory_path)) if (Path(memory_path) / "episodes").exists() else {}
+            if held_back(memory_path, r, chats):
+                continue
+        out.append(r)
+    return out
+
+
+#: The quiet list's window: a noticed date this many days ahead (and yesterday's, still open).
+NOTICED_DAYS = 14
+
+
+def noticed(memory_path: Path, *, now: datetime | None = None, tz: str | None = None) -> list[dict]:
+    """What Sleep noticed and nobody asked to be reminded of (decision 2: quiet, never an alert): each project's next
+    planned milestone with a target in the window, read from ``_state.md``'s cursor (no walk, no model). The phone shows
+    it in its list and never schedules it."""
+    try:
+        from api.services import state_dictionary
+
+        state = state_dictionary.read_state(Path(memory_path)) or {}
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"reminders.noticed: {type(exc).__name__}")
+        return []
+    today_local = _now(now).astimezone(zone(tz)).date()
+    out = []
+    for p in state.get("projects") or []:
+        nxt = p.get("next") if isinstance(p, dict) else None
+        if not isinstance(nxt, dict) or not nxt.get("target"):
+            continue
+        try:
+            target = date.fromisoformat(str(nxt["target"])[:10])
+        except ValueError:
+            continue
+        if today_local - timedelta(days=1) <= target <= today_local + timedelta(days=NOTICED_DAYS):
+            out.append({"project": str(p.get("id") or ""), "projectName": str(p.get("name") or p.get("id") or ""),
+                        "what": str(nxt.get("name") or ""), "day": target.isoformat()})
+    return sorted(out, key=lambda r: r["day"])
+
+
+def provenance(memory_path: Path, item: Reminder) -> dict:
+    """Where the words that asked were said, read back: ``{"kind": own | relayed | not_yet | app, ...}``.
+
+    ``own``: the quote is a span of the person's turn in the stored conversation (``episode``, ``start``, ``end``).
+    ``relayed``: the conversation is stored but the words are not the person's located turn (an app's relay, a
+    paraphrase). ``not_yet``: the conversation is not captured yet (a hook item before the session's Stop). ``app``:
+    the person's own click in Cicada's app. Never raises; never blocks the item."""
+    if item.via == "app":
+        return {"kind": "app"}
+    if not item.session or not item.quote:
+        return {"kind": "relayed"}
+    try:
+        from api.services import evidence
+        from api.services.project_timeline import _Bank
+
+        episodes = _Bank(Path(memory_path), None).session_episodes(item.session)
+        if not episodes:
+            return {"kind": "not_yet"}
+        for ep in episodes:
+            ev = evidence.verify(Path(memory_path), ep, item.quote)
+            if ev.kind == "user" and ev.is_span():
+                return {"kind": "own", "episode": ep, "start": ev.start, "end": ev.end}
+        return {"kind": "relayed", "episode": episodes[0]}
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"reminders.provenance: {type(exc).__name__}")
+        return {"kind": "relayed"}
+
+
+# --------------------------------------------------------------------------- #
+# writing
+# --------------------------------------------------------------------------- #
+
+
+def _claim(path: Path, text: str) -> bool:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return True
+
+
+@contextmanager
+def _locked(path: Path):
+    fd = os.open(path, os.O_RDWR)
+    try:
+        oslock.flock(fd, oslock.LOCK_EX)
+        yield fd
+    finally:
+        oslock.flock(fd, oslock.LOCK_UN)
+        os.close(fd)
+
+
+def _write_fd(fd: int, text: str) -> None:
+    data = memoryview(text.encode("utf-8"))
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.ftruncate(fd, 0)
+    while data:
+        data = data[os.write(fd, data):]
+
+
+def _next_number(memory_path: Path) -> int:
+    folder = Path(memory_path) / REMINDERS_DIR
+    best = 0
+    if folder.is_dir():
+        for p in folder.glob("R*.md"):
+            m = _ID_RE.match(p.stem)
+            if m:
+                best = max(best, int(m.group(1)))
+    return best + 1
+
+
+def _same_ask(item: Reminder, session: str | None, quote: str, at: datetime) -> bool:
+    """One span, one reminder: an open item from the same conversation whose words hold these (or the reverse)."""
+    if item.state != "open" or not session or item.session != session:
+        return False
+    made = parse_when(item.created_at)
+    if made is None or at - made > FILL_WINDOW:
+        return False
+    a, b = fold(item.quote), fold(quote)
+    return bool(a and b and (a in b or b in a))
+
+
+def _logged(item: Reminder, at: datetime, by: str, change: str) -> None:
+    item.log.append({"at": _iso(at), "by": by, "change": change})
+    item.log = item.log[-LOG_KEEP:]
+
+
+def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: str | None, made_by: str,
+        via: str = "tool", holder: str = CICADA, repeat: str | None = None, harness: str | None = None,
+        session: str | None = None, client: str | None = None, connector: str | None = None,
+        mark: str | None = None, now: datetime | None = None) -> dict:
+    """File one reminder, or fill the same conversation's open item that holds the same words (one span, one reminder).
+
+    Returns ``{"action": "added" | "filled" | "unchanged", "item", "paths"}`` or a refusal that wrote nothing."""
+    try:
+        memory_path = Path(memory_path)
+        bank = memory_path.name
+        if via not in VIA:
+            return _error(f"via is one of {', '.join(VIA)}; nothing was written")
+        if repeat is not None and repeat not in REPEATS:
+            return _error(f"repeat is one of {', '.join(REPEATS)}; nothing was written")
+        clean_quote = _line(_scrub(quote, bank), QUOTE_CHARS)
+        if not clean_quote:
+            return _error("give the person's own words that asked for it; nothing was written")
+        clean_what = _line(_scrub(what, bank), WHAT_CHARS) or _line(clean_quote, WHAT_CHARS)
+        at = _now(now)
+        due_iso = _iso(due) if due is not None else None
+        holder = _line(holder, 80) or CICADA
+        for existing in list_items(memory_path):
+            if not _same_ask(existing, session, clean_quote, at):
+                continue
+            return _fill(memory_path, existing.id, what=clean_what if via != "hook" else None, due=due_iso,
+                         repeat=repeat, holder=holder, by=made_by, at=at)
+        item = Reminder(id="", what=clean_what, quote=clean_quote, due=due_iso, tz=tz, repeat=repeat, holder=holder,
+                        via=via, made_by=made_by, harness=harness, session=(session or "").strip() or None,
+                        client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at))
+        folder = memory_path / REMINDERS_DIR
+        n = _next_number(memory_path)
+        for _ in range(MINT_TRIES):
+            item.id = f"R{n}"
+            if _claim(folder / f"{item.id}.md", _render(item)):
+                break
+            n += 1
+        else:
+            return _error("couldn't take a new id; nothing was written")
+        return {"action": "added", "item": item, "paths": [item.path]}
+    except Exception as exc:  # noqa: BLE001 — never raise on a normal input
+        logger.warning(f"reminders.add failed: {type(exc).__name__}")
+        return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
+
+
+def _update(memory_path: Path, item_id: str, change) -> dict:
+    iid = normalize_id(item_id)
+    path = Path(memory_path) / REMINDERS_DIR / f"{iid}.md" if iid else None
+    if path is None or not path.is_file():
+        return {"action": "not_found", "error": f"no reminder {item_id!r}; nothing was written"}
+    with _locked(path) as fd:
+        current = _read(path)
+        if current is None:
+            return _error(f"{iid} can't be read; nothing was written")
+        verdict = change(current)
+        if isinstance(verdict, dict):
+            return verdict
+        _write_fd(fd, _render(current))
+    return {"action": "updated", "item": current, "paths": [current.path]}
+
+
+def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None, repeat: str | None, holder: str,
+          by: str, at: datetime) -> dict:
+    def change(it: Reminder):
+        before = (it.what, it.due, it.repeat, it.holder)
+        if what:
+            it.what = what
+        if due is not None:
+            it.due = due
+        if repeat is not None:
+            it.repeat = repeat
+        if holder and holder != CICADA:
+            it.holder = holder
+        if (it.what, it.due, it.repeat, it.holder) == before:
+            return {"action": "unchanged", "item": it, "paths": []}
+        it.updated_at = _iso(at)
+        _logged(it, at, by, "filled")
+        return None
+
+    got = _update(memory_path, item_id, change)
+    if got.get("action") == "updated":
+        got["action"] = "filled"
+    return got
+
+
+def _next_due(item: Reminder, after: datetime) -> str | None:
+    due = parse_when(item.due)
+    if due is None or item.repeat is None:
+        return None
+    step = timedelta(days=1 if item.repeat == "daily" else 7)
+    zone = _zone(item, None)
+    local = due.astimezone(zone)
+    while local <= after.astimezone(zone):
+        local = local + step   # aware arithmetic in one zone keeps the wall-clock hour across a DST change
+    return _iso(local)
+
+
+def next_alert(item: Reminder, now: datetime) -> str | None:
+    """When the phone should next alert: the due time, or for a repeating one left untouched past it, its next
+    occurrence after ``now`` (a daily reminder nobody ticked still comes back tomorrow)."""
+    due = parse_when(item.due)
+    if due is None or item.repeat is None or due > now:
+        return item.due
+    return _next_due(item, now)
+
+
+def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: datetime | None = None) -> dict:
+    """Done or dropped. A repeating reminder marked done moves to its next occurrence and stays open; dropped ends it."""
+    try:
+        if outcome not in OUTCOMES:
+            return _error(f"outcome is one of {', '.join(OUTCOMES)}; nothing was written")
+        at = _now(now)
+
+        def change(it: Reminder):
+            if it.state != "open":
+                return {"action": "unchanged", "item": it, "paths": []}
+            if outcome == "done" and it.repeat:
+                it.done_count += 1
+                it.due = _next_due(it, at)
+                _logged(it, at, by, "done, next occurrence")
+            else:
+                it.state = outcome
+                it.closed_at, it.closed_by = _iso(at), by
+                if outcome == "done":
+                    it.done_count += 1
+                _logged(it, at, by, outcome)
+            it.updated_at = _iso(at)
+            return None
+
+        return _update(memory_path, item_id, change)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"reminders.close failed: {type(exc).__name__}")
+        return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
+
+
+def move(memory_path: Path, item_id: str, *, due: datetime, by: str, now: datetime | None = None) -> dict:
+    """Later: a new time for an open reminder (the person's click, or their words relayed)."""
+    try:
+        at = _now(now)
+        new = _iso(due)
+
+        def change(it: Reminder):
+            if it.state != "open":
+                return _error(f"{it.id} is {it.state}; nothing was written")
+            if it.due == new:
+                return {"action": "unchanged", "item": it, "paths": []}
+            it.due = new
+            it.updated_at = _iso(at)
+            _logged(it, at, by, "moved")
+            return None
+
+        return _update(memory_path, item_id, change)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"reminders.move failed: {type(exc).__name__}")
+        return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
+
+
+def commit(memory_path: Path, paths: list[str], *, action: str, author: str, trigger: str,
+           session: str | None) -> bool:
+    """The house commit for a reminder write: one manifest line per file, the author trailer, the conversation."""
+    from api.services import agent_commits
+
+    return agent_commits.commit_write(
+        Path(memory_path), subject="Reminder", lines=[f"{p}: {action} (source: n/a, trigger: {trigger})" for p in paths],
+        paths=paths, author=author, session=session)
+
+
+def local_when(item: Reminder, tz: str | None) -> str:
+    """The due time as the person reads it: ``Fri 11 Dec, 15:00``; ``no time yet`` when none was said."""
+    due = parse_when(item.due)
+    if due is None:
+        return "no time yet"
+    local = due.astimezone(_zone(item, tz))
+    return local.strftime("%a %d %b, %H:%M").replace(" 0", " ")
+
+
+def day_of(item: Reminder, tz: str | None) -> date | None:
+    due = parse_when(item.due)
+    return due.astimezone(_zone(item, tz)).date() if due else None

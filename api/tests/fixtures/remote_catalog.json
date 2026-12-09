@@ -19,6 +19,7 @@
     {"id": "record", "default": true},
     {"id": "sources", "default": false},
     {"id": "answer", "default": false},
-    {"id": "ask", "default": false}
+    {"id": "ask", "default": false},
+    {"id": "reminders", "default": false}
   ]
 }

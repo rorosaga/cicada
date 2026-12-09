@@ -78,7 +78,7 @@ final class RemoteConnectorTests: XCTestCase {
         XCTAssertEqual(RemoteScope.summary([.search]), "Can search. Can't delete or rewrite.")
         XCTAssertEqual(RemoteScope.summary([.search, .read]), "Can search and read. Can't delete or rewrite.")
         XCTAssertEqual(RemoteScope.summary(Set(RemoteScope.allCases)),
-                       "Can search, read, record, read raw conversations, answer questions and ask. Can't delete or rewrite.")
+                       "Can search, read, record, read raw conversations, answer questions, ask and read today's reminders. Can't delete or rewrite.")
     }
 
     private let link = "https://mac.example-tailnet.ts.net/c/cic_rc_ab12cd34_SECRET/mcp"
