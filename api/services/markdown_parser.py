@@ -445,10 +445,8 @@ def header_of(content: str, *, lean: bool = False) -> tuple[dict, bool]:
         cut, prov = _cut_block(cut, _PROVENANCE_LINE)
     if turns is None and prov is None:
         fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
-        if isinstance(fm, dict):
-            _normalize_dates(fm)
-            fm = _intern(fm)
-        return fm, False
+        _normalize_dates(fm)   # a header that is not a mapping raises here, and the index skips the file
+        return _intern(fm), False
     try:
         fm = yaml.load(cut.strip(), Loader=_SAFE_LOADER) or {}
     except yaml.YAMLError:
