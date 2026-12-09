@@ -87,6 +87,26 @@ try {
     await page.keyboard.press("Escape");
     await page.locator(".graph-panel").waitFor({ state: "hidden" });
 
+    // Questions: one tap holds the answer with Undo; Undo brings the question back, untouched.
+    await page.goto(`${base}/ui/#/inbox`);
+    await page.locator(".inbox-q").first().waitFor({ timeout: 15000 });
+    await shot("8-questions");
+    const firstTap = page.locator(".inbox-q-taps .button").first();
+    await firstTap.click();
+    await page.locator(".inbox-q-noted").waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.locator(".inbox-q-line").first().waitFor();
+
+    await page.goto(`${base}/ui/#/sources`);
+    await page.locator(".source").first().waitFor({ timeout: 15000 });
+    await shot("9-sources");
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.locator("dialog.settings .settings-row").first().waitFor({ timeout: 15000 });
+    await shot("10-settings");
+    await page.keyboard.press("Escape");
+    await page.locator("dialog.settings").waitFor({ state: "detached" });
+
     await page.goto(`${base}/ui/#/chat`);
     await page.getByLabel("Ask your memory").fill("Who works on Alpha Project with me?");
     await page.keyboard.press("Enter");

@@ -1,12 +1,16 @@
 // Cicada's web UI (G187): chat, search, pages and the graph, for a machine with no Mac app. Hash routes:
-//   #/chat   #/search?q=…   #/page/<id>   #/graph   #/graph/<id> (a page beside the graph)
-import { forget, inShell, token, Unpaired } from "./api.js";
+//   #/chat   #/search?q=…   #/page/<id>   #/graph   #/graph/<id> (a page beside the graph)   #/inbox   #/sources
+// Settings is a panel over whichever view is open (DR-33), not a route.
+import { token, Unpaired } from "./api.js";
 import { h, icon } from "./dom.js";
 import { chatView } from "./views/chat.js";
 import { closeGraphPage, graphRoute, graphView, leaveGraph } from "./views/graph.js";
+import { inboxView } from "./views/inbox.js";
 import { pageView } from "./views/page.js";
 import { pairView } from "./views/pair.js";
 import { searchView } from "./views/search.js";
+import { closeSettings, openSettings } from "./views/settings.js";
+import { sourcesView } from "./views/sources.js";
 
 const root = document.getElementById("app");
 
@@ -28,10 +32,12 @@ function rail(current) {
       h("div", { class: "mark small", "aria-hidden": "true" }),
       railButton("chat", "Chat", "#/chat", current === "chat"),
       railButton("search", "Search", "#/search", current === "search" || current === "page"),
-      railButton("graph", "Graph", "#/graph", current === "graph")),
-    inShell() ? null : h("div", { class: "rail-bottom" },
-      h("button", { class: "rail-item", type: "button", title: "Disconnect this browser", "aria-label": "Disconnect this browser",
-        onclick: () => { forget(); draw(); } }, icon("leave", 20))));
+      railButton("graph", "Graph", "#/graph", current === "graph"),
+      railButton("inbox", "Questions", "#/inbox", current === "inbox"),
+      railButton("sources", "Sources", "#/sources", current === "sources")),
+    h("div", { class: "rail-bottom" },
+      h("button", { class: "rail-item", type: "button", title: "Settings", "aria-label": "Settings",
+        onclick: () => openSettings(draw) }, icon("gear", 20))));
 }
 
 function draw() {
@@ -44,6 +50,8 @@ function draw() {
   let view;
   leaveGraph();
   if (r.name === "graph") view = graphView(r.arg);
+  else if (r.name === "inbox") view = inboxView();
+  else if (r.name === "sources") view = sourcesView();
   else if (r.name === "search") view = searchView(r.params.get("q") || "");
   else if (r.name === "page" && r.arg) view = pageView(r.arg);
   else view = chatView();
@@ -74,6 +82,10 @@ window.addEventListener("keydown", (event) => {
   else if (mod && event.key === "1") { event.preventDefault(); location.hash = "#/chat"; }
   else if (mod && event.key === "2") { event.preventDefault(); location.hash = "#/search"; }
   else if (mod && event.key === "3") { event.preventDefault(); location.hash = "#/graph"; }
+  else if (mod && event.key === "4") { event.preventDefault(); location.hash = "#/inbox"; }
+  else if (mod && event.key === "5") { event.preventDefault(); location.hash = "#/sources"; }
+  else if (mod && event.key === ",") { event.preventDefault(); if (token()) openSettings(draw); }
+  else if (event.key === "Escape" && closeSettings()) { /* the panel closes first (DR-28) */ }
   else if (event.key === "Escape" && route().name === "page") { history.back(); }
   else if (event.key === "Escape" && route().name === "graph") { closeGraphPage(); }
 });
