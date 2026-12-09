@@ -11,6 +11,8 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
     case chatgpt
     /// The Gemini app on the web (Google: personal accounts in the US, added on the web, then on the phone too).
     case gemini
+    /// Muse, the agent app on the phone: it is asked in chat to add the address, so there is no page to open.
+    case muse
     case custom
 
     var id: String { rawValue }
@@ -21,6 +23,7 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: .claude
         case .chatgpt: .chatgpt
         case .gemini: .gemini
+        case .muse: .muse
         case .custom: .other
         }
     }
@@ -30,6 +33,7 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: "Claude"
         case .chatgpt: "ChatGPT"
         case .gemini: "Gemini"
+        case .muse: "Muse"
         case .custom: "Another app"
         }
     }
@@ -40,7 +44,7 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: ["claude.ai"]
         case .chatgpt: ["chatgpt.com", "chat.openai.com"]
         case .gemini: ["gemini.google.com"]
-        case .custom: []
+        case .muse, .custom: []
         }
     }
 
@@ -50,7 +54,7 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: URL(string: "https://claude.ai/customize/connectors")
         case .chatgpt: URL(string: "https://chatgpt.com/plugins")
         case .gemini: URL(string: "https://gemini.google.com/app")
-        case .custom: nil
+        case .muse, .custom: nil
         }
     }
 

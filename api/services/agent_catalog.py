@@ -174,7 +174,8 @@ UMBRELLAS: tuple[Umbrella, ...] = (
     # 2026-12-01, parallel.ai's integration guide of 2026-09-14; Meta's own help page is cookie-walled).
     Umbrella("meta", "Muse", "muse", 3, ways=(
         Way("muse", "Muse", ("remote", "rest"), tier=3, clients=("muse",),
-            note="Ask Muse to add Cicada from a link and a token. It runs in Meta's cloud, so Cicada must be "
+            note="Ask Muse in a chat to add Cicada's address as a connector with sign-in, then type the code in Cicada. "
+                 "It runs in Meta's cloud, so Cicada must be "
                  "reachable from the internet."),
     )),
     Umbrella("cursor", "Cursor", "cursor", 1, ways=(

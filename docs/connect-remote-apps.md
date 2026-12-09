@@ -99,7 +99,7 @@ Which door fits which agent (reported by vendor blogs and press as of 2026-10-22
 |---|---|
 | Poke | The connector (step 3): it adds a remote MCP URL in its settings. |
 | Grok Bot (xAI) | The connector by its public URL; the agent API if it is asked to build a client instead. |
-| Meta Muse | The agent API: ask it to build a connector from `<address>/v1/openapi.json` and give it the token. It runs in Meta's cloud, so only the public address works. |
+| Meta Muse | The connector (step 3) by chat: ask it to add `<address>/mcp` as a connector with sign-in, press Connect, type the code (step 4) and name it Muse; or the agent API if it can only call HTTP. It runs in Meta's cloud, so only the public address works. |
 | Instinct | The agent API: it says it cannot plug into MCP but can work with an API. Give it the paragraph by message. |
 | Dots (OpenAI) | Through ChatGPT's own connectors (step 3) until OpenAI documents a Dots connector; the agent API if it can call one. |
 

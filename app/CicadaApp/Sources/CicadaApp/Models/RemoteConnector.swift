@@ -269,6 +269,9 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
 
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
 
+    /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask] }
+
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)
         guard !verbs.isEmpty else { return "Can't delete or rewrite." }
@@ -319,6 +322,9 @@ enum RemoteApp: String, CaseIterable, Identifiable {
     case geminiCLI = "gemini-cli"
     /// The Gemini app on the web (owner 2026-12-02). It signs in unverified, so only the person names it Gemini.
     case gemini
+    /// Muse (Meta's agent app, owner 2026-12-09). It adds a server from a chat request and signs in registered, so only
+    /// the person names it Muse.
+    case muse
     case other
 
     var id: String { rawValue }
@@ -335,6 +341,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .vscode: "GitHub Copilot"
         case .geminiCLI: "Gemini CLI"
         case .gemini: "Gemini"
+        case .muse: "Muse"
         case .other: "Other app"
         }
     }
@@ -351,6 +358,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .vscode: "vscode"
         case .geminiCLI: "gemini-cli"
         case .gemini: "gemini-web"
+        case .muse: "muse"
         case .other: "remote-app"
         }
     }
@@ -358,7 +366,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
     var delivery: String {
         switch self {
         case .claude, .chatgpt, .perplexity, .grok, .gemini: "link"
-        case .other: "both"
+        case .other, .muse: "both"
         default: "header"
         }
     }
@@ -439,6 +447,12 @@ enum RemoteApp: String, CaseIterable, Identifiable {
             return [
                 .init(text: "On gemini.google.com: Settings → Connected Apps → Custom apps → Add a custom app."),
                 .init(text: "Paste this address, then follow its sign-in. It shows a code to type in Cicada.", snippet: mcpURL),
+            ]
+        case .muse:
+            return [
+                .init(text: "Open a chat with Muse and send this message, with the address inside:",
+                      snippet: "Please add this MCP server as a connector, so you can read my memory in Cicada: \(mcpURL)"),
+                .init(text: "When Muse asks for a key, paste this in its secure prompt, as the Authorization: Bearer value:", snippet: token),
             ]
         case .geminiCLI:
             return [

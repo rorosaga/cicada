@@ -85,7 +85,7 @@ enum OriginIconography {
         // G43: Voice Memos, read by the app after the person turns it on (Apple's own mark, drawn from the installed app).
         "voice-memos",
         // G135 R-R26: a remote connector's app, as its episodes stamp it
-        "claude-web", "chatgpt", "perplexity", "claude-code-remote", "gemini-web",
+        "claude-web", "chatgpt", "perplexity", "claude-code-remote", "gemini-web", "muse",
         "codex-remote", "vscode", "remote-app",
         // Round 4 R-AG7: Grok's connector.
         "grok",
@@ -217,6 +217,7 @@ enum OriginIconography {
         // remote door distinguishable from its own local hook capture.
         case "claude-web": "Claude"
         case "gemini-web": "Gemini"
+        case "muse": "Muse"
         case "chatgpt": "ChatGPT"
         case "perplexity": "Perplexity"
         case "grok": "Grok"
@@ -308,7 +309,7 @@ enum OriginIconography {
         // G135 R-R26 — the fallback when no mark ships (Perplexity and "Other"
         // by R-R34; any of them if a bundled PNG ever goes missing).
         // Grok (R-AG9): no sourced xAI mark yet, so it stays on the glyph.
-        case "claude-web", "chatgpt", "grok", "gemini-web": "bubble.left.and.bubble.right"
+        case "claude-web", "chatgpt", "grok", "gemini-web", "muse": "bubble.left.and.bubble.right"
         case "perplexity": "magnifyingglass.circle"
         case "claude-code-remote", "codex-remote": "terminal"
         case "vscode": "chevron.left.forwardslash.chevron.right"
@@ -407,6 +408,7 @@ enum OriginIconography {
         case "t3code": "t3code"
         case "claude-web": "claude"
         case "gemini-web": "gemini"
+        case "muse": "muse"
         case "chatgpt": "chatgpt"
         case "claude-code-remote": "claude-code"
         case "codex-remote": "codex"

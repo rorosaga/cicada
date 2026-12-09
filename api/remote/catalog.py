@@ -169,6 +169,9 @@ APPS: dict[str, RemoteApp] = {a.id: a for a in (
     # Owner 2026-12-02: the Gemini app on the web adds a custom app by its address and signs in by DCR, so it is never
     # verified; the person names it Gemini when they approve its code (``OAuthServer.approve(app=)``).
     RemoteApp("gemini", "Gemini", "gemini-web", "link"),
+    # Owner 2026-12-09: Muse (Meta's agent app) adds a server by a chat request and signs in as a registered client, so
+    # it is never verified; the person names it Muse when they approve its code, like Gemini. Harness ``muse``.
+    RemoteApp("muse", "Muse", "muse", "both"),
     RemoteApp("other", "Other app", "remote-app", "both"),
 )}
 

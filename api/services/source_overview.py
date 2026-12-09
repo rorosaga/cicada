@@ -264,6 +264,7 @@ HARNESS_LABELS = {
     "perplexity": "Perplexity",
     "grok": "Grok",                     # round 4 R-AG7
     "gemini-web": "Gemini",             # owner 2026-12-02
+    "muse": "Muse",                     # owner 2026-12-09
     "claude-code-remote": "Claude Code (remote)",
     "codex-remote": "Codex (remote)",
     "vscode": "GitHub Copilot",

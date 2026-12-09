@@ -11,8 +11,10 @@ final class ConnectGuideTests: XCTestCase {
             let steps = ConnectGuide.steps(for: provider)
             XCTAssertEqual(steps.last?.kind, .code, provider.rawValue)
             XCTAssertEqual(Set(steps.map(\.id)).count, steps.count, provider.rawValue)
-            XCTAssertTrue(steps.filter { $0.kind == .onPage }.allSatisfy { !$0.targets.isEmpty || provider == .custom })
-            if provider != .custom {
+            // Muse and a custom app have no page of the provider's own to point at: the person types into a chat or a form.
+            let noPage = provider == .custom || provider == .muse
+            XCTAssertTrue(steps.filter { $0.kind == .onPage }.allSatisfy { !$0.targets.isEmpty || noPage })
+            if !noPage {
                 XCTAssertEqual(steps.first?.kind, .open, provider.rawValue)
                 XCTAssertNotNil(provider.addConnectorURL)
             }

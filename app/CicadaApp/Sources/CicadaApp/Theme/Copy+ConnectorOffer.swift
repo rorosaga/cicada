@@ -21,6 +21,7 @@ extension Copy {
             case .claude: "Address copied. In Claude, add a custom connector, paste it, then Connect."
             case .chatgpt: "Address copied. In ChatGPT, create an app with it under Apps, then Connect."
             case .gemini: "Address copied. In Gemini, add a custom app with it, then Connect."
+            case .muse: "Address copied. Ask Muse in a chat to add it as a connector with sign-in, then Connect."
             case .custom: "Address copied. Add it to your app as a remote MCP server."
             }
         }

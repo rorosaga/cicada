@@ -19,6 +19,13 @@ final class ConnectProviderTests: XCTestCase {
         XCTAssertNil(ConnectProvider.provider(forHost: ""))
     }
 
+    func testMuseIsAProviderWithNoSiteForTheNotchToOfferOn() {
+        XCTAssertEqual(ConnectProvider.muse.app, .muse)
+        XCTAssertEqual(ConnectProvider.provider(for: .muse), .muse)
+        XCTAssertTrue(ConnectProvider.muse.isConnected(in: [connector("muse")]))
+        XCTAssertFalse(ConnectSuggestApps.offersConnector(.muse, region: "US"))
+    }
+
     func testConnectedMeansAnActiveSignInOfThatApp() {
         let list = [connector("claude"), connector("chatgpt", state: "revoked"), connector("gemini"),
                     connector("claude", auth: "link"), connector("other")]
