@@ -22,7 +22,8 @@ def _shared(memory_path) -> bool:
 
 def _door_wanted(memory_path) -> bool:
     """The door is open while this memory is shared with another device: it publishes its log, it is a copy, or a
-    device is paired with it (a capture-only phone sends its captures through it). Never for a demo."""
+    device is paired with it (a capture-only phone sends its captures through it; a browser on the web UI does not count).
+    Never for a demo."""
     from api.services import demo_guard, device_tokens
 
     try:
@@ -30,7 +31,9 @@ def _door_wanted(memory_path) -> bool:
             return False
         if _shared(memory_path):
             return True
-        return any(not r.get("revoked_at") and not r.get("is_self") for r in device_tokens.store().export())
+        # G187: a browser paired with the web UI reaches the API only; it shares nothing through the door.
+        return any(not r.get("revoked_at") and not r.get("is_self") and not r.get("browser")
+                   for r in device_tokens.store().export())
     except Exception:  # noqa: BLE001
         return False
 

@@ -114,7 +114,9 @@ class _OpenPaths:
             return False
         return (path in _STATIC_OPEN_PATHS or _is_oauth_callback_path(path)
                 # G213: the agent API checks its own bearer — a connector token, never this one (`routers/agent_api`).
-                or path.startswith("/v1/"))
+                or path.startswith("/v1/")
+                # G187: the web UI's own files — code, never memory; every read it makes sends its device token.
+                or path == "/ui" or path.startswith("/ui/"))
 
 
 _OPEN_PATHS = _OpenPaths()

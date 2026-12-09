@@ -1976,6 +1976,24 @@ def cmd_device_pair(boot, args) -> Result:
     return Result(text=text, data=answer, warnings=_warn(boot))
 
 
+def cmd_ui(boot, args) -> Result:
+    """G187: the web UI's address and a one-time code for the browser to type (ruling 32: the code is never in the
+    address). The code mints a full device marked as a browser; `cicada device list` shows it, revoke ends it."""
+    require_person("Opening the web UI")
+    answer = call(boot, "POST", "/devices/pairing", body={"kind": "full"}, bank_header=False)
+    code, pairing = answer.get("code") or "", answer.get("pairing") or {}
+    # Printed, never opened from here: no Cicada module starts a browser (test_reading_never_spawns_browser); a
+    # terminal makes the address a link the person opens.
+    address = boot.backend_url.rstrip("/") + "/ui/"
+    pretty = f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
+    text = "\n".join([
+        f"Open {address}",
+        f"Type this code there: {pretty}   (works once, until {pairing.get('expiresAt')})",
+        "Already paired in this browser? Then the code is not needed; it expires by itself."])
+    return Result(text=text, data={"url": address, "code": code, "pairing": pairing},
+                  warnings=_warn(boot))
+
+
 def _agent_line(t: dict) -> str:
     used = f", last used {t['lastUsedAt']}" if t.get("lastUsedAt") else ""
     return (f"{t.get('id')}  {t.get('name')}  [{','.join(t.get('scopes') or [])}]  "
@@ -2113,6 +2131,7 @@ COMMANDS = {
     "skills publish": cmd_skills_publish,
     "device add": cmd_device_add, "device list": cmd_device_list, "device revoke": cmd_device_revoke,
     "device pair": cmd_device_pair,
+    "ui": cmd_ui,
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
     "home bring-in": cmd_home_bring_in,
     "setup": cmd_setup,

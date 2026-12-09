@@ -205,7 +205,10 @@ webhook is exempt because Telegram's servers cannot send the header — today it
 Telegram being configured, not by a per-request secret (**see G57**). Each OAuth callback lands in
 the user's browser, which likewise cannot send the header, so it is gated by its own single-use,
 10-minute `state` nonce; `auth.py::_is_oauth_callback_path` resolves the exemption live against the
-connectors registry rather than hardcoding a literal per adapter. **`/healthz` is open but says more to a token**
+connectors registry rather than hardcoding a literal per adapter. The web UI's own files (`GET /ui`, `GET /ui/…`,
+G187) are open too: they are code from `api/web/`, never memory, served under a this-origin-only content security
+policy, and every route the page then reads sends its browser's device token (`headless.md`, "the web UI").
+**`/healthz` is open but says more to a token**
 (owner decision 3, 2026-10-16): without one (or with a wrong one) it answers only `status`, `version`, `bankId` and
 `bankIds`; the memory's path and root, the counts, the embedding mode and model and the index state are filled only for
 the master or an active device token (`auth.bearer_admits`; `response_model_exclude_none`, so an absent field is
@@ -479,6 +482,9 @@ party: no relay, no account, no public port (the T3-Connect comparison is in the
   still waits and nothing changes. A token someone else bound first is a lockout only the person ends: the phone says
   so ("revoke <name> on your Mac, then pair again"), and after a pairing the Mac offers to revoke an older active row of
   the same name, behind Revoke's own confirmation.
+- **A browser (G187).** `POST /pair` takes `browser: true` from the web UI: the device row is marked `browser` (on the
+  wire `browser: true`, present only on a browser's row, and the `globe` icon unless the person chose one), it is otherwise a `full` device, and it opens no
+  home-network door (a browser reaches this API only). A registry from before the column imports as not a browser.
 - **Narrower scopes.** `POST /pair` takes `kind`: a device may only narrow its code (a phone asks for `capture`, so a
   computer's code shown by mistake still mints a capture-only phone), never widen it. Audit 2026-10-29: `capture`
   reaches exactly `CAPTURE_ROUTES`, `/healthz`'s open answer and the self route; `/v1/*` refuses device tokens (a

@@ -80,6 +80,46 @@ jobs:
           "$PY" -m pytest -m "crucial and windows_pending" -q -p no:cacheprovider -n 4 --timeout=180 --tb=no --junitxml=pending.xml $("$PY" api/tests/_crucial.py --files) || true
           "$PY" api/tests/_windows_pending.py --crucial pending.xml
 
+  # G187: the web UI (`api/web/`, served at /ui) on Windows: its renderer's tests, then the page end to end on a scratch
+  # backend in headless Edge (pair by code, search, a page, a question), light and dark shots kept as an artifact.
+  web-ui-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@eb1897b8dc4b5d5bfe39a428a8f2304605e0983c # v7.0.0
+        with:
+          python-version: "3.12.11"
+
+      - name: The backend's venv, from the lock
+        run: cd api && uv sync --frozen
+
+      - name: The renderer's tests
+        run: node --test api/web/test/markdown.test.mjs
+
+      - name: The web UI's routes and pairing
+        run: api/.venv/Scripts/python -m pytest -q -p no:cacheprovider --timeout=180 api/tests/test_web_ui.py
+
+      - name: The page end to end in Edge
+        run: |
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.2
+          SMOKE_NODE_MODULES="$RUNNER_TEMP/pw/node_modules" api/.venv/Scripts/python api/web/test/smoke.py --out web-ui-shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-ui-windows-shots
+          path: web-ui-shots/
+          retention-days: 14
+
   # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
   # tailnet. Built without cgo, as the release builds it.
   tailnet-node:

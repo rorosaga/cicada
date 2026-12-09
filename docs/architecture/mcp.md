@@ -2496,6 +2496,9 @@ tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every doo
 - **Devices** (`cicada device add <name>|list|revoke <id>`, person-only, `via="backend"`, run on the server): the
   token is printed once; only its hash is kept (`api.md`, "Device tokens"). `cicada device pair [--url <address>]`
   (G212) prints a one-time code and its QR payload for a new device (`api.md`, "Pairing a device").
+- **`cicada ui`** (G187, person-only, `via="backend"`): prints the web UI's address (`<backend>/ui/`), never with the
+  code in it (ruling 32), and a one-time code for a full device to type there (`headless.md`, "the web UI"). It opens
+  nothing itself: no Cicada module starts a browser.
 - **Agents on the HTTP agent API** (`cicada agent add <name> [--scope …] [--days 7|30|90] [--url <address>]|list|revoke
   <id>`, G213, person-only, `via="backend"`): prints the paragraph to give the agent, token inside, once (`api.md`,
   "The agent API").

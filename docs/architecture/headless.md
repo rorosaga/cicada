@@ -969,8 +969,39 @@ No push wakes the phone (that needs a server holding Cicada's push key): it lear
 ## Windows (G187, in progress)
 
 Native Windows, not WSL. The backend, the CLI, the MCP server and the hooks are being made to run there in slices;
-the Mac app does not run there and a web UI served by the backend replaces it (decided 2026-12-08, not built). Windows
-is tested on a GitHub `windows-latest` runner only.
+the Mac app does not run there and a web UI served by the backend replaces it (decided 2026-12-08; chat, search and
+pages built 2026-12-09, below; a Tauri shell around it is next). Windows is tested on a GitHub `windows-latest` runner
+only.
+
+**Built: the web UI (`/ui`, `api/web/`, `routers/web_ui`).** Chat, search and pages in a browser, for any machine
+without the Mac app: Windows, a Linux server, or a browser on the person's tailnet through their own serve. Plain files
+with no build step (ES modules and one stylesheet, no dependency), under `api/` so every install carries them (the
+Homebrew formula ships `api/`). It is a client of the same routes the Mac app calls: `POST /ask`, `GET /search`,
+`GET /entities/{id}` (its `blocks` in the server's order, DR-78; citation markers at their code-point offsets, DR-80)
+and `/entities/{id}/context` for the names of the pages it links.
+
+- **What is open, what is not.** `GET /ui/` and its files need no token (`auth._OpenPaths`): they are code and hold
+  nothing of the memory. Only a file under `api/web/` with an allowlisted suffix is served; `test/`, hidden names and
+  anything that leaves the folder are a 404. Every route the page reads still needs a token.
+- **Reach.** A content security policy lets the page talk to this origin only (`default-src 'none'`, `connect-src
+  'self'`, no inline script, never framed, no referrer). The page loads nothing from outside: no font, no script, no
+  picture (a page's picture is fetched with the token and shown as a `blob:` URL). The backend still binds 127.0.0.1.
+- **Pairing (ruling 32).** `cicada ui` makes a one-time code (`POST /devices/pairing`, kind `full`), prints the
+  address and the code (it opens nothing: no Cicada module starts a browser); the person opens the address and types
+  the code. The page trades it at
+  `POST /pair` with `browser: true` for its own device token, kept in that browser's storage for this origin. The
+  device row is marked `browser` (wire: `browser`, icon `globe`): it lists in Devices like any other and `cicada
+  device revoke` ends it, and the page then asks for a code again. A browser reaches the API only, so its pairing
+  opens no home-network door (`sync_net._door_wanted` passes over it; ruling 51f's door is for devices that send
+  captures or keep a copy).
+- **Tests.** `test_web_ui.py` (routes, policy, pairing, the door), `api/web/test/markdown.test.mjs` (`node --test`:
+  the renderer escapes every tag, links only web and mail, wikilinks as names), and `api/web/test/smoke.py`: a scratch
+  backend on a synthetic bank, then a headless browser pairs by code, searches, opens a page, follows a link and asks,
+  saving light and dark shots. CI's `web-ui-windows` job runs all three on `windows-latest` in Edge and keeps the shots
+  as an artifact.
+- **Not yet:** the graph (it will reuse the Mac app's `graph.js`, the d3-force rail, served from the same folder), the
+  inbox, Sources and Settings, and the Tauri shell (tray, start at logon, Credential Manager, the readers only an app
+  may run).
 
 **Built: one file lock for every system (`api/services/oslock.py`).** Every cross-process lock in Cicada is an
 `flock`, and Windows has no `fcntl` module, so nothing that imported it could load. `oslock` is the only module that

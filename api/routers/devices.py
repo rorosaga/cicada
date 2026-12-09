@@ -165,6 +165,9 @@ class PairRequest(BaseModel):
     #: 2026-10-29: what the device asks to be. It may only narrow the code (a phone asks for ``capture``, so a computer's
     #: code shown by mistake still mints a capture-only phone), never widen it. Omitted: the code's own kind.
     kind: Literal["capture", "full"] | None = None
+    #: G187: the web UI pairing its browser (`routers/web_ui`). A browser reaches this API only, so its pairing opens
+    #: no home-network door (``device_tokens``, ``browser``).
+    browser: bool = False
 
 
 class BindKeyRequest(BaseModel):
@@ -274,7 +277,8 @@ async def redeem_pairing(req: PairRequest, request: Request):
                                                         "Check its clock and scan again.") from None
     try:
         device, token = await run_in_threadpool(
-            lambda: device_tokens.store().redeem(req.code, req.name, key_thumbprint=jkt, kind=req.kind))
+            lambda: device_tokens.store().redeem(req.code, req.name, key_thumbprint=jkt, kind=req.kind,
+                                                browser=req.browser))
     except device_tokens.FullDeviceKey:
         # The code still waits (the redeem rolled back): pair the computer without a key, or the phone as capture.
         return JSONResponse(status_code=409, content={"code": FULL_DEVICE, "detail": FULL_DEVICE_TEXT})
