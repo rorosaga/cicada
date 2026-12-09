@@ -273,7 +273,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
 
     /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
-    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask] }
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask, .reminders] }
 
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)

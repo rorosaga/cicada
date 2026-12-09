@@ -121,3 +121,31 @@ def test_the_link_connector_works_for_a_muse_that_cannot_sign_in(world):
         bearer = _tools(c, token)
     assert listed.status_code == 200 and bearer.status_code == 200
     assert "cicada_ask" in [t["name"] for t in listed.json()["result"]["tools"]]
+
+
+def test_muse_given_reminders_reads_todays_list_and_nothing_more_is_added(world, monkeypatch):
+    """G272 (ruling 108): Muse's read-only start includes today's reminders, the person's own asks, beside its own memory."""
+    from datetime import UTC, datetime, timedelta
+
+    from api import config
+    from api.services import handshake, reminders
+    from api.tests.test_remote_oauth import _client
+
+    monkeypatch.setattr(handshake, "local_timezone", lambda: "UTC")
+    memory = config.get_settings().memory_path
+    reminders.add(memory, what="call the bank", quote="remind me in an hour to call the bank",
+                  due=datetime.now(UTC) + timedelta(minutes=5), tz="UTC", made_by="claude-code", harness="claude-code")
+    with _client(world) as c:
+        connector, tokens = _muse_sign_in(world, c, scopes=[*READ_ONLY, "reminders"])
+        auth = tokens["access_token"]
+        names = [t["name"] for t in _rpc(c, auth, "tools/list").json()["result"]["tools"]]
+        listed = _rpc(c, auth, "tools/call", {"name": "cicada_reminders", "arguments": {"you": "Muse"}}, id_=2).json()
+        remind = _rpc(c, auth, "tools/call", {"name": "cicada_remind", "arguments": {
+            "what": "x", "quote": "remind me", "when": "2026-12-11T15:00"}}, id_=3).json()
+    assert "reminders" in tokens["scope"].split()
+    assert "cicada_reminders" in names and "cicada_remind" not in names   # read-only: no write rides the new scope
+    text = listed["result"]["content"][0]["text"]
+    assert listed["result"].get("isError") is not True and "R1 ·" in text and "call the bank" in text
+    assert "Cicada's phone app alerts" in text
+    assert remind["result"]["isError"] is True and reminders.list_items(memory)[0].id == "R1"
+    assert len(reminders.list_items(memory)) == 1
