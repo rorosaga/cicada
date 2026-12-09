@@ -82,7 +82,7 @@ from api.services import (
     telemetry,
     write_admission,
 )
-from api.services.claims import claims_block_start, served_prose, strip_claims_block
+from api.services.claims import MalformedClaimsBlockError, claims_block_start, served_prose, strip_claims_block
 from api.services.hub_builder import _one_line_summary
 from api.services.id_utils import build_name_index, resolve_entity_id
 from api.services.wikilink_resolver import extract_wikilinks
@@ -840,6 +840,9 @@ async def keep_fact(
         claim = await run_in_threadpool(fact_keep.set_keep, settings.memory_path, entity_id, claim_id, request.keep)
     except fact_keep.FactNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
+    except MalformedClaimsBlockError as exc:
+        # A line of this page's facts cannot be read: change nothing rather than rewrite the block without it.
+        raise HTTPException(409, "This page's facts could not all be read, so nothing was changed.") from exc
     return transclusion_resolver.claim_to_model(claim, turns=None)
 
 

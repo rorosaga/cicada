@@ -39,7 +39,7 @@ def set_keep(memory_path: Path, entity_id: str, claim_id: str, keep: bool, *, to
         if tracked:
             before = {rel: page.read_bytes()} if rel in git_service.dirty_paths_sync(memory_path, rel) else {}
         parsed = markdown_parser.parse(page)
-        found = claims_mod.parse_claims(parsed.body)
+        found = claims_mod.parse_claims(parsed.body, strict=True)  # read-modify-write: never drop a line it cannot read
         target = next((c for c in found if c.id == claim_id and c.valid_to is None), None)
         if target is None:
             raise FactNotFound(f"No open fact {claim_id} on {entity_id}")
