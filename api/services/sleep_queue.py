@@ -35,6 +35,16 @@ def active_drain(state, memory_path: Path):
     return ds
 
 
+def paused_run(state, memory_path: Path) -> dict | None:
+    """The active bank's paused run record, or ``None`` while a run reads (a tail-only run still shows it). The Sleep
+    route, the capture status and the sync stream all show the paused card by this one rule."""
+    from api.services import sleep_paused
+
+    if state.status == "running" and not getattr(state, "tail_only", False):
+        return None
+    return sleep_paused.get_paused(memory_path)
+
+
 def collect(memory_path: Path, *, origin: str | None = None, state: str | None = None) -> tuple[list[QueueRow], int]:
     """Every waiting row in the cycle's chronology, with its place in the running run, and how many older saves wait
     in the pile (``kept``). ``origin`` / ``state`` filter the rows, never the count."""

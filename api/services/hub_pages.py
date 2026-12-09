@@ -35,7 +35,8 @@ from api.services import (
 )
 
 TRIGGER = "maintenance/hub-pages"
-_RELATED_RE = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
+#: A page's ``## Related`` section (up to the next heading or its claims fence); conflict_resolver reads it too.
+RELATED_SECTION_RE = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
 _LINK = re.compile(r"\[\[([^\]|#]+)")
 #: A rolled-up family line (`entity_body._rolled_up`): "- asked or learned about: 1,203 pages — latest [[A]] …".
 _ROLLUP_ROW = re.compile(r"^- [^\[\]]+: [\d,]+ pages?(?: \u2014|,) latest ")
@@ -73,7 +74,7 @@ class Survey:
 
 
 def _related_block(body: str) -> str:
-    match = _RELATED_RE.search(claims.strip_claims_block(body))
+    match = RELATED_SECTION_RE.search(claims.strip_claims_block(body))
     return match.group("block") if match else ""
 
 
@@ -83,7 +84,7 @@ def _bullets(block: str) -> int:
 
 def _with_related(body: str, block: str) -> str:
     """``body`` with its Related section's content replaced, every other byte kept."""
-    match = _RELATED_RE.search(body)
+    match = RELATED_SECTION_RE.search(body)
     if match is None:
         return body
     return body[:match.start("block")] + block.strip("\n") + "\n\n" + body[match.end("block"):].lstrip("\n")

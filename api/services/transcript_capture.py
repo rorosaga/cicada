@@ -31,7 +31,6 @@ transcript (or, for the last reply, the Stop hook) recorded them.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import threading
@@ -900,7 +899,9 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
 
     delete_tombstone.mask_turns(conv.turns, memory_path)
     body = _body(conv)
-    content_hash = hashlib.sha256(body.encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(body)
     now = episode_ids.utc_now_iso()
     meta = capture_meta(conv, body)
     continues = _continues(memory_path, harness, session_id, bank_paths)

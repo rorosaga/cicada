@@ -32,7 +32,6 @@ connector is "activated"; it just parses+emits whatever update it is given.
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import re
 from datetime import datetime
@@ -527,7 +526,9 @@ def _default_save_episode(
     episodes_dir.mkdir(parents=True, exist_ok=True)
     text = episode_scrub.scrub_body(text, writer="telegram", bank=memory_path.name)
 
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(text)
     for filepath in episodes_dir.glob("*.md"):
         try:
             if f"content_hash: {content_hash}" in filepath.read_text(encoding="utf-8"):

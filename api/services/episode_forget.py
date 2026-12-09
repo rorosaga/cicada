@@ -87,7 +87,7 @@ class Plan:
             folded = {_fold(n) for page, ns in self.pages.items() for n in (page, *ns) if n}
             cache = {"eps": frozenset(self.episodes), "days": frozenset(self.days), "pattern": pattern,
                      "folded": folded, "claims": frozenset(self.claims),
-                     "triples": frozenset((s, _label(p), o) for s, p, o in self.triples)}
+                     "triples": frozenset((s, _fold(p), o) for s, p, o in self.triples)}
             self.__dict__["_c"] = cache
         return cache
 
@@ -106,10 +106,6 @@ class Plan:
 
 def _fold(text) -> str:
     return " ".join(str(text or "").casefold().replace("-", " ").replace("_", " ").split())
-
-
-def _label(predicate) -> str:
-    return " ".join(str(predicate or "").casefold().replace("-", " ").replace("_", " ").split())
 
 
 def _episode_of(value) -> str:
@@ -352,7 +348,7 @@ def edges_text(text: str, plan: Plan) -> tuple[str, int]:
         if edge.get("claim_id") and edge["claim_id"] in c["claims"]:
             return True
         return (not edge.get("claim_id")
-                and (edge.get("source"), _label(edge.get("label")), edge.get("target")) in c["triples"])
+                and (edge.get("source"), _fold(edge.get("label")), edge.get("target")) in c["triples"])
 
     def flush() -> None:
         nonlocal removed

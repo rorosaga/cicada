@@ -60,11 +60,13 @@ def is_remote(scope: Scope) -> bool:
     headers = Headers(scope=scope)
     if any(name in headers for name in _FORWARDING_HEADERS):
         return True
-    authorization = headers.get("authorization", "")
-    if authorization[:7].lower() == "bearer ":
+    from api.services import auth
+
+    token = auth.bearer_token(headers.get("authorization"))
+    if token:
         from api.services import device_tokens
 
-        return device_tokens.looks_like(authorization[7:].strip())
+        return device_tokens.looks_like(token)
     return False
 
 

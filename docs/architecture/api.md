@@ -193,6 +193,8 @@ the one `primary` action, the browser toggle and the file import as `ways`, and 
 (`app.md`, G232 line; `network.md`, "Ways in, per source"). Read-only: no write, no fetch; every action is an existing
 route (the connector routes, `PUT /reading/settings`, `POST /sources/upload`).
 
+**One owner per concept (G19; Neon's review, 2026-12-09).** A rule the backend applies in more than one place has one function, and `api/tests/test_one_owner_lint.py` fails on a second spelling: Bearer parsing `auth.bearer_token` (DPoP too: `auth.credential`), a stored token's digest `auth.hash_token`, a fetch's host check `net_guard.is_fetchable_url`, a run's id `sleep_cycle.new_cycle_id`, the paused card and a lingering drain `sleep_queue.paused_run` / `active_drain`, the claims fence strip `claims.strip_claims_block`, an episode file name `episode_ids.EPISODE_STEM_RE`, a page's Related section `hub_pages.RELATED_SECTION_RE` and an episode's `content_hash` `episode_staging.content_hash`. A copy that differs on purpose is listed in the lint with its reason. `test_input_boundary_fuzz.py` keeps hostile input at these owners (FTS5 syntax, YAML and fence injection, names that leave their folder, SSRF spellings, a result that closes its own block).
+
 **Auth.** Every endpoint except `GET /healthz`, `POST /capture/telegram`, an OAuth adapter's
 `GET /sources/connectors/{id}/callback` (and, G232, Reddit's while the build carries its app's client id —
 `connectors.base.signs_in`), and OpenRouter's sign-in landing

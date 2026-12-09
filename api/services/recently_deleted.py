@@ -19,12 +19,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import subprocess
 import tempfile
 import threading
-from api.services import sensitive_titles
+from api.services import episode_ids, sensitive_titles
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -218,7 +217,7 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
 # --------------------------------------------------------------------------- an agent's request (ruling 98 (D))
 
 #: A conversation's file name in ``episodes/`` as a request or the route names it: no separator, so never a path.
-EPISODE_STEM = re.compile(r"ep_[A-Za-z0-9._-]{1,200}")
+EPISODE_STEM = episode_ids.EPISODE_STEM_RE
 
 
 def request(memory_path: Path, episodes: list[str], *, forget: bool, by: str) -> dict:

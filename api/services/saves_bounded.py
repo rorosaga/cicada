@@ -31,7 +31,7 @@ import re
 from pathlib import Path
 from typing import Iterable
 
-from api.services import bank_index, saved_reading
+from api.services import bank_index, episode_ids, saved_reading
 from api.services.text_fold import fold
 
 #: Open claims on one page that rest on saves alone (invariant 12 of the saves plan).
@@ -44,7 +44,7 @@ def _squash(text: str) -> str:
     return " ".join(re.sub(r"[\W_]+", " ", fold(text or "")).split())
 
 
-_EPISODE = re.compile(r"^ep_[A-Za-z0-9._-]{1,200}$")
+_EPISODE = episode_ids.EPISODE_STEM_RE
 #: ``(bank, file name, mtime_ns, size) -> (is a saved item, holds words of his, its day, his folded words)``: a body is
 #: read once per change. His words are ``None`` when the body could not be read (it could hold anything of his).
 _READ: dict[tuple[str, str, int, int], tuple[bool, bool, str, str | None]] = {}
@@ -60,7 +60,7 @@ class Saves:
 
     def _read(self, episode_id: str) -> tuple[bool, bool, str, str | None]:
         episode_id = str(episode_id or "")
-        if self.memory_path is None or not _EPISODE.match(episode_id):
+        if self.memory_path is None or not _EPISODE.fullmatch(episode_id):
             return False, False, "", ""
         try:
             entry = bank_index.file(self.memory_path, "episodes", f"{episode_id}.md")

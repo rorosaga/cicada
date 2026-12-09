@@ -275,24 +275,8 @@ def current_active(root: Path) -> tuple[str, Path]:
 
     The name is ``list_banks``' ``active`` (the roster the app names banks by); the dir follows the legacy fallbacks:
     a missing or corrupt registry, or an active bank that is legacy or unknown, resolves to ``root`` unchanged."""
-    root = Path(root)
-    reg_file = registry_path(root)
-    if not reg_file.exists():
-        return DEFAULT_BANK, root
-    try:
-        registry = _read_registry_file(reg_file)
-    except Exception:
-        # A corrupt registry must never break path resolution — degrade to
-        # legacy behavior rather than crash every request.
-        return DEFAULT_BANK, root
-    active = registry.get("active")
-    banks = registry.get("banks", {}) or {}
-    name = str(active) if active and banks else DEFAULT_BANK
-    record = banks.get(active)
-    if not record or record.get("legacy"):
-        # Unknown / dangling active pointer degrades gracefully to the root.
-        return name, root
-    return name, root / BANKS_SUBDIR / active
+    name, path, _ident = _active_record(root)
+    return name, path
 
 
 def pin_request_bank(root: Path) -> PinnedBank:

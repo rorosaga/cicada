@@ -11,7 +11,6 @@ write admission and commits the paths it is given.
 """
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 from api.services import episode_ids, episode_scrub, episode_staging, markdown_parser, media_ingestor, site_later
@@ -40,7 +39,7 @@ def _relink_episode(path: Path, old: str, new: str) -> bool:
         if fm.get("url") != old:
             return False
         fm["url"] = new
-        fm["content_hash"] = hashlib.sha256(media_ingestor.normalize_url(new).encode()).hexdigest()[:12]
+        fm["content_hash"] = episode_staging.content_hash(media_ingestor.normalize_url(new))
         # A save's episode carries no turn sidecar (that is a captured conversation's), so the key order stands.
         line = episode_scrub.scrub_for(f"**URL:** {new}", "media")[0]
         body = parsed.body.replace(f"**URL:** {old}", line, 1)
