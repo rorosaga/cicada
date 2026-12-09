@@ -2104,6 +2104,20 @@ idea, later findings are notes. Both reads ETag over the `backlog` sync componen
 is a Store domain (`BacklogCache` in the app, like `ProjectsCache`). A note's model and effort are joined to its turn at
 read once round 4's per-turn join lands; until then a note names its harness.
 
+### Reminders (G272, ruling 108)
+
+A reminder the person asked for is **one markdown file per item** at `<bank>/reminders/R<n>.md`, frontmatter only,
+written by one module (`reminders`) behind every door: the prompt hook's rule, `cicada_remind` (stdio, remote, CLI,
+tool door) and the phone's `POST /reminders/{id}/done|drop|later`. Fields: `id`, `what`, `quote` (the person's words
+that asked, scrubbed), `due` (UTC ISO, or null: no time said, nothing alerts), `tz`, `state` (`open | done |
+dropped`), `repeat` (`daily | weekly`), `holder` (`cicada`, which the phone alerts on, or the assistant that delivers
+it itself), `via` (`hook | tool | app`), `made_by` (the commit's author), `harness`, `session`, `client`, `connector`,
+`mark` (the hook's message mark, so an agent's typed message is held back), the timestamps and a capped `log` of
+changes. Never an entity or a page, never read by Sleep. Ids are `R<n>`, max+1, claimed by an exclusive create. One
+item per ask: the hook's item and the same conversation's tool call quoting the same words fill one file. A
+repeating one marked done moves to its next time. Provenance is read back, never stored: the quote located as a span
+of the person's turn in the session's stored conversation, else relayed, else not yet stored.
+
 ### His groups of saves (G260 S5)
 
 His categories of saves ("Food", "Talks", "Flash lighting") are **his decisions, stored as truth in the bank**: never

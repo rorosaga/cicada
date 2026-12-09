@@ -1221,6 +1221,23 @@ TOOLS = [
             "status": {"type": "string", "enum": ["open", "doing", "done", "dropped"]}}},
     },
     {
+        # G272 (ruling 108): a reminder the person asked for; `record` scope remotely; the harness is the author.
+        "name": "cicada_remind",
+        "description": "The person asked to be reminded: record it, then say the time back. quote: their words. when: ISO time in their zone. close=<id>+outcome, or move=<id>+when.",
+        "inputSchema": {"type": "object", "properties": {
+            "what": {"type": "string"}, "when": {"type": "string"}, "quote": {"type": "string"},
+            "repeat": {"type": "string", "enum": ["daily", "weekly"]}, "held_by": {"type": "string"},
+            "close": {"type": "string"}, "outcome": {"type": "string", "enum": ["done", "dropped"]},
+            "move": {"type": "string"}}},
+    },
+    {
+        # G272: read-only, engine-free; the `reminders` scope remotely.
+        "name": "cicada_reminders",
+        "description": "The person's reminders due today or overdue: id, time, what, who delivers it, their words.",
+        "inputSchema": {"type": "object", "properties": {
+            "include": {"type": "string", "enum": ["today", "upcoming", "open"]}, "you": {"type": "string"}}},
+    },
+    {
         # Design taste (2026-10-14): a write as the harness; stdio only in this slice (it can read a file the agent
         # saved). The palette is read from the pixels; nothing is fetched.
         "name": "cicada_save_design",
@@ -2003,6 +2020,12 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
         return handle_project(arguments.get("project", ""), arguments.get("since"), arguments.get("tz"))
     elif name == "cicada_note_progress":
         return handle_note_progress(arguments)
+    elif name == "cicada_remind":
+        return mcp_tools.remind(_ctx(), arguments.get("what"), arguments.get("when"), arguments.get("quote"),
+                                arguments.get("repeat"), arguments.get("held_by"), arguments.get("close"),
+                                arguments.get("outcome"), arguments.get("move"))
+    elif name == "cicada_reminders":
+        return mcp_tools.reminders_today(_ctx(), arguments.get("include"), arguments.get("you"))
     elif name == "cicada_backlog":
         return handle_backlog(arguments)
     elif name == "cicada_add_backlog_item":

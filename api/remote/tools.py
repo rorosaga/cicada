@@ -581,6 +581,19 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           {"query": {"type": "string", "description": "The question."},
            "top_k": {"type": "integer", "description": "How many pages to read (default 6)."}},
           ("query",), read_only=True),
+    # G272 (ruling 108): the `reminders` scope alone reaches it, beside the handshake.
+    _tool("cicada_reminders",
+          "The person's reminders due today or overdue: id, time, what, who delivers it, their words. "
+          "include=upcoming adds 7 days.",
+          {"include": {"type": "string", "enum": ["today", "upcoming", "open"]}, "you": dict(_STRING)},
+          read_only=True),
+    _tool("cicada_remind",
+          "Record a reminder the person asked for. quote: their words. when: ISO time in their zone. held_by: your "
+          "name if you deliver it. close=<id>+outcome, or move=<id>+when.",
+          {"what": dict(_STRING), "when": dict(_STRING), "quote": dict(_STRING),
+           "repeat": {"type": "string", "enum": ["daily", "weekly"]}, "held_by": dict(_STRING),
+           "close": dict(_STRING), "outcome": {"type": "string", "enum": ["done", "dropped"]}, "move": dict(_STRING)},
+          read_only=False),
 )}
 
 

@@ -35,6 +35,7 @@ from api.services.telegram_capture import (
 )
 from api.services import turn_capture as turn_capture_mod
 from api.services.transcript_capture import capture_posted, capture_transcript
+from api.services import reminder_hook
 from api.services import sensitive_titles
 
 router = APIRouter()
@@ -527,7 +528,9 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
     ``refuse_capture_into_demo``: it writes nothing, and it reads the bank a
     capture would write into (``bank_registry.capture_bank``), the real bank
     left most recently while the demo is open, nothing when there is none
-    (R-H16). The work runs off the event loop under a hard budget, 300 ms for a
+    (R-H16). One write rides it (G272): a "remind me" the person typed is filed
+    by a no-model rule into that same capture bank after the note is built,
+    and committed after the answer (``reminder_hook``). The work runs off the event loop under a hard budget, 300 ms for a
     prompt and 800 ms for the primer; past it the answer is ``timeout`` with no
     note (R-H6). The session's window is updated only when an answer actually
     came back (R-H7). Nothing here logs the prompt: a failure is logged by its
@@ -580,10 +583,19 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
 
         await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(memory_root, bank),
                                 list(result.injected))
+    note = result.text
+    if req.event == "user_prompt_submit" and reminder_hook.maybe_ask(req.prompt or ""):
+        # G272: the person's "remind me" in the message they typed, filed by the rule with no model; the note says it
+        # back so the agent can. Its commit runs after the answer, never inside the budget.
+        filed = await asyncio.to_thread(reminder_hook.file_from_prompt, memory_root, req.prompt or "",
+                                        harness=req.harness, session_id=req.session_id)
+        if filed is not None:
+            note = f"{note}\n\n{filed.note}" if note else filed.note
+            asyncio.get_running_loop().run_in_executor(None, reminder_hook.commit, filed)
     if deferred:
         # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
         asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))
-    return {"additionalContext": result.text, "injected": list(result.injected),
+    return {"additionalContext": note, "injected": list(result.injected),
             "reason": result.reason, "latencyMs": latency_ms, "shown": hook_recall.shown_line(result)}
 
 

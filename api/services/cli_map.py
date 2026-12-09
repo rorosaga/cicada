@@ -197,6 +197,12 @@ ROWS: tuple[Row, ...] = (
         (_p("project"), _p("title"), _p("description"), _f("triage"), _f("paid", "bool")), mutates=True),
     Row(("backlog", "note"), "cicada_add_backlog_note", "Add a finding to a backlog item.",
         (_p("item"), _p("note"), _f("status")), mutates=True),
+    # G272 (ruling 108): a reminder the person asked for, and today's list.
+    Row(("remind",), "cicada_remind", "Record a reminder the person asked for, or close or move one.",
+        (_f("what"), _f("when"), _f("quote"), _f("repeat"), _f("held_by"), _f("close"), _f("outcome"), _f("move")),
+        mutates=True),
+    Row(("reminders",), "cicada_reminders", "The person's reminders due today or overdue.",
+        (_f("include"), _f("you"))),
     Row(("design", "save"), "cicada_save_design", "Save a look the person likes: a screenshot, its link, the note.",
         (_p("note"), _f("url"), _f("image_path"), _f("image_base64"), _f("title"), _f("snippets", "json"),
          _f("tags", "list", flag_name="tag"), _f("region", "json"), _f("tokens", "json"), _f("subject"),

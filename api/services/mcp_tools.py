@@ -4783,6 +4783,217 @@ def _add_backlog_note_admitted(ctx: ToolContext, memory_path: Path, stem: str, i
     return f"Noted on {it.id} ({it.title}), now {it.status}."
 
 
+# --------------------------------------------------------------------------- #
+# G272 — reminders the person asked for (ruling 108): the store's two doors
+# --------------------------------------------------------------------------- #
+
+REMINDER_ROWS = 25
+
+
+def _reminder_tz() -> str:
+    from api.services import handshake
+
+    return handshake.local_timezone() or "UTC"
+
+
+def _reminder_when(when, tz: str) -> tuple["datetime | None", str | None]:
+    """An assistant's ``when``: an ISO time (a naive one is the person's local time) or a phrase the rule resolves.
+    ``(None, None)`` for none given; ``(None, sentence)`` for one that can't be read."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+
+    from api.services import reminder_rule, reminders as store
+
+    raw = str(when or "").strip()
+    if not raw:
+        return None, None
+    try:
+        at = _dt.fromisoformat(raw.replace("Z", "+00:00"))
+        return (at if at.tzinfo else at.replace(tzinfo=ZoneInfo(tz))), None
+    except ValueError:
+        pass
+    at = reminder_rule.resolve(reminder_rule.time_phrase(raw) or raw, _dt.now(ZoneInfo(tz)), tz)
+    if at is None:
+        return None, (f"'{raw}' isn't a time Cicada can read: give an ISO time in the person's zone ({tz}), "
+                      "for example 2026-12-11T15:00. Nothing was written.")
+    return store.parse_when(at), None
+
+
+def _commit_reminder(ctx: ToolContext, memory_path: Path, paths: list[str], action: str, item) -> None:
+    """A reminder write's own commit under the harness, the conversation as ``Cicada-Session:``, and one ids-and-enums
+    ``agentic_write`` row, never the words."""
+    from api.services import reminders as store
+    from api.services import telemetry
+
+    refs = {"item_id": item.id, "action": f"reminder_{action}", "session_id": ctx.session_id,
+            "harness": ctx.harness, "client_name": ctx.client_name, "client_version": ctx.client_version}
+    if ctx.is_remote:
+        refs["connector_id"] = ctx.connector_id
+    telemetry.record(telemetry.UsageEvent(
+        kind="agentic_write", stage="driver", connection="session",
+        engine="mcp-remote" if ctx.is_remote else "mcp-client", model=None, bank=memory_path.name,
+        billing="subscription", invocations=1, refs=refs))
+    store.commit(memory_path, paths, action=action, author=ctx.author, trigger=ctx.trigger,
+                 session=ctx.session_id or None)
+
+
+def _holder_words(item, *, you: str | None = None) -> str:
+    from api.services import reminders as store
+
+    if item.holder == store.CICADA:
+        return "Cicada's phone app alerts"
+    if you and item.holder.casefold() == you.casefold():
+        return "you deliver it"
+    return f"held by {item.holder}, which delivers it"
+
+
+def _asked_words(memory_path: Path, item, tz: str) -> str:
+    from api.services import agent_name, reminders as store
+
+    where = "Cicada's app" if item.via == "app" else (agent_name.label(item.harness) or "an app")
+    made = store.parse_when(item.created_at)
+    day = made.astimezone(store.zone(tz)).strftime("%a %d %b") if made else ""
+    prov = store.provenance(memory_path, item)
+    whose = {"own": "the person's own words", "not_yet": "the person's words, conversation not stored yet",
+             "app": "the person's click", "relayed": f"words relayed by {where}"}[prov["kind"]]
+    return f"asked in {where}{' on ' + day if day else ''}, {whose}"
+
+
+def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
+           move=None) -> str:
+    """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
+    marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
+    words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
+    from api.services import reminders as store
+
+    memory_path = ctx.memory_path()
+    if (refusal := _demo_refusal(memory_path)) is not None:
+        return refusal
+    with write_admission.shared(memory_path):   # G183: Sleep stages with `git add -A`; never write inside its window
+        if ctx.sleep_running():
+            return Reply(REMINDER_SLEEPING, code="sleep_writing")
+        return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move)
+
+
+REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
+
+
+def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
+                     move) -> str:
+    from api.services import reminders as store
+
+    tz = _reminder_tz()
+    if close:
+        outcome = str(outcome or "done").strip().lower()
+        if outcome not in store.OUTCOMES:
+            return Reply("outcome is done or dropped.", code="invalid_arguments")
+        got = store.close(memory_path, str(close), outcome=outcome, by=ctx.author)
+        if got.get("action") == "not_found":
+            return Reply(f"No reminder {close}.", code="not_found")
+        if got.get("action") == "unchanged":
+            return f"{got['item'].id} is already {got['item'].state}; nothing was written."
+        if got.get("action") != "updated":
+            return Reply(f"Not changed: {got.get('error')}.", code=_store_code(got))
+        it = got["item"]
+        _commit_reminder(ctx, memory_path, got["paths"], outcome, it)
+        if it.state == "open":
+            return f"Done for now: {it.id} ({it.what}) comes back {store.local_when(it, tz)}."
+        return f"{it.id} ({it.what}) is {it.state}."
+    if move:
+        at, problem = _reminder_when(when, tz)
+        if problem or at is None:
+            return Reply(problem or "Give the new time as when.", code="invalid_arguments")
+        got = store.move(memory_path, str(move), due=at, by=ctx.author)
+        if got.get("action") == "not_found":
+            return Reply(f"No reminder {move}.", code="not_found")
+        if got.get("action") == "unchanged":
+            return f"{got['item'].id} is already set for {store.local_when(got['item'], tz)}; nothing was written."
+        if got.get("action") != "updated":
+            return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
+        it = got["item"]
+        _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
+        return f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}). Say the new time back to the person."
+    if not str(quote or "").strip():
+        return Reply("quote is required: the person's own words that asked to be reminded, as they said them. "
+                     "Nothing was written.", code="invalid_arguments")
+    rep = (str(repeat).strip().lower() or None) if repeat else None
+    if rep is not None and rep not in store.REPEATS:
+        return Reply("repeat is daily or weekly.", code="invalid_arguments")
+    at, problem = _reminder_when(when, tz)
+    if problem:
+        return Reply(problem, code="invalid_arguments")
+    holder = str(held_by or "").strip()[:80] or store.CICADA
+    got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=at, tz=tz, made_by=ctx.author,
+                    via="tool", holder=holder, repeat=rep, harness=ctx.harness, session=ctx.session_id or None,
+                    client=ctx.client_name, connector=ctx.connector_id)
+    action = got.get("action")
+    if action not in ("added", "filled", "unchanged"):
+        return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
+    it = got["item"]
+    if got.get("paths"):
+        _commit_reminder(ctx, memory_path, got["paths"], "created" if action == "added" else "filled", it)
+    when_words = store.local_when(it, tz)
+    if it.due is None:
+        return (f"Kept {it.id}: {it.what}, with no time yet, so nothing alerts. Ask the person when, then "
+                f"cicada_remind(move=\"{it.id}\", when=...).")
+    who = "Cicada's phone app will alert them" if it.holder == store.CICADA else f"{it.holder} delivers it; Cicada won't"
+    rep_words = f", then {it.repeat}" if it.repeat else ""
+    return (f"Set {it.id} for {when_words} ({tz}){rep_words}: {it.what}. {who}. Say the time back to the person; "
+            f"to change it, cicada_remind(move=\"{it.id}\", when=...).")
+
+
+def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
+    """``cicada_reminders`` (G272, read-only, engine-free): what the person asked to be reminded of that is due today
+    or overdue, with ids, local times, who holds each and where it was asked, so an always-on assistant can use Cicada
+    as a source beside its own memory. ``include="upcoming"`` adds the next 7 days; ``"open"`` every open one."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    from api.services import reminders as store
+
+    memory_path = ctx.memory_path()
+    tz = _reminder_tz()
+    mode = str(include or "today").strip().lower()
+    if mode not in ("today", "upcoming", "open"):
+        return Reply("include is today, upcoming or open.", code="invalid_arguments")
+    now = _dt.now(_tz.utc)
+    items = store.list_items(memory_path)
+    due_now = store.today(memory_path, now=now, tz=tz, items=items)
+    shown = list(due_now)
+    if mode != "today":
+        horizon = now + _td(days=7)
+        for r in items:
+            if r in shown or r.state != "open" or (r.via == "hook" and store.held_back(memory_path, r)):
+                continue
+            due = store.parse_when(r.due)
+            if mode == "open" or (due is not None and due <= horizon):
+                shown.append(r)
+    local_today = now.astimezone(store.zone(tz)).date()
+    overdue = [r for r in due_now if store.day_of(r, tz) and store.day_of(r, tz) < local_today]
+    head = (f"Reminders the person asked for, {local_today.strftime('%a %d %b')} ({tz}): "
+            f"{len(due_now) - len(overdue)} due today, {len(overdue)} overdue.")
+    if not shown:
+        return head + "\nNothing " + ("due today." if mode == "today" else "open.")
+    lines = [head]
+    for r in shown[:REMINDER_ROWS]:
+        day = store.day_of(r, tz)
+        when_words = store.local_when(r, tz)
+        if day is not None and day < local_today:
+            when_words = f"overdue since {when_words}"
+        elif day == local_today:
+            when_words = f"today {when_words.split(', ')[-1]}"
+        rep = f" · {r.repeat}" if r.repeat else ""
+        lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
+                     f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
+    if len(shown) > REMINDER_ROWS:
+        lines.append(f"...and {len(shown) - REMINDER_ROWS} more.")
+    lines.append("These are the person's own asks. Bring one up only when it fits; never nudge twice for one "
+                 "another app holds.")
+    if ctx.can("cicada_remind"):
+        lines.append("When the person says one is done or moved, record it: cicada_remind(close=\"<id>\", "
+                     "outcome=\"done\") or cicada_remind(move=\"<id>\", when=...).")
+    return "\n".join(lines)
+
+
 @_holding_pages
 def write_claim(
     ctx: ToolContext,

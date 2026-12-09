@@ -6088,6 +6088,20 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   committed so far with the stopped batch's finished pages), with `stopped` and `not_attempted` in the counts and exit
   5. Running it again continues: finished pages are already articles.
 
+### "Remind me" in the prompt hook (G272, ruling 108)
+
+The UserPromptSubmit hook runs a no-model rule (`reminder_rule`) over the message the person typed, after the
+recall note is built: "remind me / ping me / nudge me / set a reminder ..." in the future sense, never the recall
+sense ("remind me how ...", "remind me of X" with no time), the noun, someone else ("remind us"), a refusal, or text
+they did not type in this message (a harness-written prompt, fenced code, a quoted line, a tagged paste). The time
+is resolved with no model: exact for clock times, "in N units", weekdays and dates; documented defaults for the
+loose ones (a day with no hour is 15:00; "later" three hours on; "this weekend" Saturday 09:00; "end of <month>"
+three days before its last). The item is filed through `reminders` under `Cicada-Author: cicada`, trigger
+`hook/<harness>`, committed after the answer; the note gets one line so the agent says the time back. A message
+another session's agent typed carries that session's sent mark: the item is held back from every list once the
+sender is captured (`chat_marks`). Measured: on synthetic phrasings every ask found and no look-alike; replayed
+privately over the person's real asks to a texted assistant, 42 of 45 caught (0.93), none outside them.
+
 ### Temporal decay
 **A fact fades by its own class (ruling 94, ROR-129):** the page's class is not the fact's (`storage.md`, "Decay classes").
 An evergreen page never fades, asks or archives, but `_decay_claims` charges each of its facts at the fact's multiplier

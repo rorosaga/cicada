@@ -482,6 +482,10 @@ _AIMED = {
     # G110 slice 4: a captured session's words, by topic; under the same scope.
     "cicada_continue": {"query": "lanterns"},
     "cicada_search_conversations": {"query": "lanterns"},
+    # G272: a reminder's own words are what the `reminders` scope grants; no page's words ride on either tool.
+    "cicada_reminders": {"include": "open"},
+    "cicada_remind": {"what": "water the plants", "quote": "remind me tomorrow to water the plants",
+                      "when": "2026-12-11T15:00"},
 }
 
 

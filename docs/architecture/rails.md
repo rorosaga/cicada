@@ -281,6 +281,9 @@ work, update both.
   turns one back, on this Mac alone, to anything holding its API token; an unclear line asks, it never closes a number; what
   stays in clear is listed at the ruling. On one Contacts card, by hash, it is that card's and names it (`card_links`).
 - **Backlogs (G150):** one markdown file per item, one writer behind every door, never an entity page.
+- **Reminders (G272, ruling 108):** one file per item, one writer (`reminders`), never an entity; the person's own
+  words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
+  or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`).
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver
@@ -361,7 +364,7 @@ work, update both.
   root; with the backend down it refuses. Commands that act as the person refuse from an agent's shell.
 - **The remote connector (G135)** is off by default, serves only MCP and the G213 agent API (`/v1`, owner 2026-10-22,
   ruling 36 D3) on its own listener, through a tunnel **the person** runs; capability tokens are hashed, scoped (`sources` gates every verbatim word of the person's), expiring and
-  revocable; a remote claim is never the person's own words.
+  revocable; a remote claim is never the person's own words. **Ruling 108:** the `reminders` scope (off by default) reaches only `cicada_reminders`, and a reminder's asking words ride under it.
   `/v1` is generated from the remote tool table — one operation per remote tool, the shipped names frozen — with `/mcp`'s scopes and G199 contract; no third door (ruling 38, `api.md`); a client library
   speaking only `/v1` with an agent token, like `clients/memory-tool`, is not a door (38a, 2026-10-29).
   Apps sign in through the listener's own OAuth 2.1 server (ruling 32): consent only in the app, by typing the code the
