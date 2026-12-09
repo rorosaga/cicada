@@ -154,7 +154,9 @@ _COUNT_NOTE = ("This message asks for a count or a total. Count from the convers
                "new. When a hit's excerpt lacks what the count needs (a price, an amount, whether it happened, who did "
                "it), read around it with cicada_sources. Then list each distinct item with its conversation id and day: "
                "the same item mentioned in two conversations counts once; an item only planned, only considered, or "
-               "done by someone else does not count unless the message asks for it. Answer with the number and the list.")
+               "done by someone else does not count unless the message asks for it. Answer with the number and the list. "
+               "When nothing in the conversations matches the thing asked about, say the memory does not mention it; "
+               "never answer 0 for something never mentioned.")
 
 
 def counts(query: str) -> bool:
