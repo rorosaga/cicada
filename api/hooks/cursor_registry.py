@@ -44,10 +44,11 @@ def _ours(entry):
         words = shlex.split(entry["command"])
     except ValueError:
         return False
-    return len(words) == 2 and words[0].startswith("/") and (
-        (re.fullmatch(r"python(?:\d+(?:\.\d+)?)?|cicada-python", Path(words[0]).name)
-         and words[1].startswith("/") and words[1].endswith("/api/hooks/cursor.py"))
-        or (Path(words[0]).name == "cicada-hook" and words[1] == "cursor"))
+    # A Windows path is absolute with its drive, spelled with either slash, and names python.exe (G187).
+    return len(words) == 2 and os.path.isabs(words[0]) and (
+        (re.fullmatch(r"python(?:\d+(?:\.\d+)?)?(?:\.exe)?|cicada-python", Path(words[0]).name)
+         and os.path.isabs(words[1]) and words[1].replace("\\", "/").endswith("/api/hooks/cursor.py"))
+        or (Path(words[0]).name in ("cicada-hook", "cicada-hook.cmd") and words[1] == "cursor"))
 
 
 def default_command():

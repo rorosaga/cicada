@@ -186,3 +186,18 @@ def batch_refusal(argv: list[str], *, windows: bool | None = None) -> str:
             return (f"{name} is a command script, and Windows cannot hand this request to a command script as it is "
                     "written (a line break, a percent sign, or a quote beside & | < > ^).")
     return ""
+
+
+def quote(arg: str, *, windows: bool | None = None) -> str:
+    """One argument spelled so the person's own shell reads it back unchanged, for a line shown to paste: POSIX shell
+    quoting, or on Windows the C runtime's (double quotes around a space or a quote only; a backslash there is a
+    path's separator, never an escape, so ``C:\\Users\\a\\x.exe`` is shown as it is)."""
+    if WINDOWS if windows is None else windows:
+        return subprocess.list2cmdline([str(arg)])
+    import shlex
+    return shlex.quote(str(arg))
+
+
+def join(argv, *, windows: bool | None = None) -> str:
+    """A command line to show, each argument :func:`quote`-d."""
+    return " ".join(quote(a, windows=windows) for a in argv)

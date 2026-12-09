@@ -16,6 +16,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from api.tests import _stubs
+
+pytestmark = pytest.mark.skipif(_stubs.WINDOWS, reason=_stubs.POSIX_TOOLING)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release" / "publish.sh"

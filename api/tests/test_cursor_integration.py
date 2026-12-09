@@ -16,7 +16,7 @@ REPO = Path('/synthetic/cicada'); PY = '/synthetic/cicada/api/.venv/bin/python'
 def test_startup_and_capture_are_separate_from_mcp(tmp_path, monkeypatch, mcp_on, hook_on, save_on):
     monkeypatch.delenv('CICADA_DISTRIBUTION', raising=False)
     p = tmp_path / '.cursor'; p.mkdir()
-    cmd = f"'{PY}' '{REPO}/api/hooks/cursor.py'"
+    cmd = f"'{PY}' '{REPO / 'api' / 'hooks' / 'cursor.py'}'"
     if mcp_on: (p/'mcp.json').write_text(json.dumps({'mcpServers':{'cicada':{}}}))
     hooks = {}
     if hook_on: hooks['sessionStart'] = [{'command': cmd, 'timeout': 2}]
@@ -43,7 +43,7 @@ def test_startup_and_capture_are_separate_from_mcp(tmp_path, monkeypatch, mcp_on
 def test_half_registered_capture_reads_stale_and_offers_the_repair(tmp_path, monkeypatch):
     monkeypatch.delenv('CICADA_DISTRIBUTION', raising=False)
     p = tmp_path / '.cursor'; p.mkdir()
-    cmd = f"'{PY}' '{REPO}/api/hooks/cursor.py'"
+    cmd = f"'{PY}' '{REPO / 'api' / 'hooks' / 'cursor.py'}'"
     (p/'hooks.json').write_text(json.dumps({'version': 1, 'hooks': {'beforeSubmitPrompt': [{'command': cmd, 'timeout': 2}]}}))
     data = asyncio.run(agent_wiring.probe(home=tmp_path,memory_root=tmp_path/'memory',repo=REPO,python=PY,resolve=lambda _:None))
     row = next(r for r in data['agents'] if r['id']=='cursor')
@@ -61,6 +61,7 @@ def test_setup_supplies_stable_startup_command_and_mcp_link(tmp_path, monkeypatc
     argv = setup['argv'][0]
     assert argv[2:5] == ['install','--settings',str(tmp_path/'.cursor/hooks.json')]
     assert argv[-2] == '--command'
-    assert ('api/hooks/cursor.py' in argv[-1]) != release
-    assert ('bin/cicada-hook' in argv[-1]) == release
+    shown = argv[-1].replace("\\", "/")   # a Windows path, spelled with either slash (G187)
+    assert ('api/hooks/cursor.py' in shown) != release
+    assert ('bin/cicada-hook' in shown) == release
     assert 'not yet checked' in setup['note'].lower()

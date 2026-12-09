@@ -173,7 +173,7 @@ def bundled_tool(name: str) -> str | None:
     if not where:
         return None
     for inside in entry[1]:
-        candidate = os.path.join(where, inside)
+        candidate = os.path.join(where, *inside.split("/"))
         found = osproc.program(candidate)
         if found:
             return found

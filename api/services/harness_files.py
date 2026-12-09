@@ -487,6 +487,9 @@ SYSTEM_F = frozenset(fold(n) for n in SYSTEM_FOLDERS)
 
 
 def _parts(path: str) -> list[str]:
+    """A path's parts. On Windows either slash separates them and the drive (``C:``) is the first (G187)."""
+    if os.altsep:
+        path = path.replace(os.sep, os.altsep)
     return [p for p in path.split("/") if p]
 
 
@@ -529,8 +532,9 @@ def _is_file(path: str, st: os.stat_result) -> bool:
 def true_path(path: str) -> str:
     """``realpath`` with every component that exists spelled as the disk spells it (``realpath`` fixes neither case nor normal form on a
     Mac); the part that does not exist is kept as given."""
-    out = "/"
-    for comp in _parts(os.path.realpath(path)):
+    drive, rest = os.path.splitdrive(os.path.realpath(path))
+    out = drive + os.sep
+    for comp in _parts(rest):
         out = os.path.join(out, true_name(out, comp) or comp)
     return out
 
@@ -728,7 +732,7 @@ def scratch_parent(avoid: tuple[str, ...]) -> str | None:
     home, the bank, every granted folder) and with no hidden part to its name (the dot-file rule would refuse the copies)."""
     for parent in dict.fromkeys([tempfile.gettempdir(), "/tmp", "/var/tmp"]):
         real = os.path.realpath(parent)
-        if not os.path.isdir(real) or any(p.startswith(".") for p in real.split("/") if p):
+        if not os.path.isdir(real) or any(p.startswith(".") for p in _parts(real)):
             continue
         if any(under(real, a) for a in avoid):
             continue

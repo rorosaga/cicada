@@ -10,10 +10,16 @@ import shlex
 import time
 from pathlib import Path
 
+import pytest
+
 from api import config
 from api.hooks import registry as hook_registry
 from api.services import agent_wiring
 from api.services.connections import base
+from api.tests import _stubs
+
+#: These pin install.sh's and the Mac app's argv (the fixture AgentConnectPolicy shares), POSIX paths as written.
+mac_shapes = pytest.mark.skipif(_stubs.WINDOWS, reason="pins the Mac app's and install.sh's argv, spelled with POSIX paths")
 
 REPO = Path("/R/cicada")
 PY = "/R/cicada/api/.venv/bin/python"
@@ -36,6 +42,7 @@ def _row(data, agent_id):
     return next(a for a in data["agents"] if a["id"] == agent_id)
 
 
+@mac_shapes
 def test_an_unwired_harness_gets_install_sh_s_exact_commands(tmp_path):
     data = _probe(tmp_path)
     row = _row(data, "claude-code")
@@ -151,6 +158,7 @@ def test_no_author_machine_path_is_baked_in():
     assert "/Users/" not in source and "/home/" not in source, "portability: no author-machine path"
 
 
+@mac_shapes
 def test_the_shared_argv_fixture_matches():
     """Task 8's AgentWiringCatalogTests reads the same file: the copy-paste snippets
     on the Agents page and the commands the app runs cannot drift apart."""
@@ -186,6 +194,7 @@ def _recall_on(settings: Path, command: str = RECALL_CMD, events=("SessionStart"
         hook_registry.install(settings, event=ev, command=command)
 
 
+@mac_shapes
 def test_recall_is_its_own_two_steps_and_connect_is_unchanged(tmp_path):
     row = _row(_probe(tmp_path), "claude-code")
     settings = str(tmp_path / ".claude/settings.json")
@@ -199,6 +208,7 @@ def test_recall_is_its_own_two_steps_and_connect_is_unchanged(tmp_path):
     assert [s["step"] for s in row["connect"]] == ["mcp", "hook"], "R-H11: onboarding's Turn on runs what it ran"
 
 
+@mac_shapes
 def test_recall_on_offers_only_turn_off(tmp_path):
     _recall_on(tmp_path / ".claude/settings.json")
     row = _row(_probe(tmp_path), "claude-code")
@@ -236,6 +246,7 @@ def test_install_sh_and_the_wiring_spell_the_recall_command_identically():
     assert 'RECALL_SCRIPT="$REPO/api/hooks/recall.py"' in text
 
 
+@mac_shapes
 def test_the_shared_autorecall_fixture_matches():
     """AutoRecallTests.swift reads the same file: the argv the backend serves
     and the argv the app's allowlist runs cannot drift apart."""

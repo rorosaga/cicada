@@ -25,6 +25,7 @@ import pytest
 from api.hooks import registry as hook_registry
 from api.services import agent_wiring
 from api.services.connections import base
+from api.tests import _stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugins" / "cicada"
@@ -157,6 +158,8 @@ def test_the_hook_and_mcp_scripts_exist_are_executable_and_reach_cicada_s_own_sc
 
 def _env(home: Path, **extra: str) -> dict[str, str]:
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "CLAUDE_PLUGIN_ROOT": str(PLUGIN)}
+    if _stubs.WINDOWS:   # Git's sh finds its own tools on the system's PATH, and Windows needs SYSTEMROOT (G187)
+        env.update(PATH=os.environ["PATH"], SYSTEMROOT=os.environ.get("SYSTEMROOT", r"C:\Windows"))
     env.update(extra)
     return env
 
@@ -168,7 +171,7 @@ def _echo_exe(path: Path) -> Path:
 
 
 def _run(shim: Path, args: list[str], env: dict[str, str], stdin: str = '{"session_id":"s"}'):
-    return subprocess.run([str(shim), *args], env=env, input=stdin, capture_output=True, text=True, timeout=20)
+    return subprocess.run([*_stubs.sh(shim), *args], env=env, input=stdin, capture_output=True, text=True, timeout=20)
 
 
 def test_a_release_runs_the_app_s_launcher_with_the_hook_s_stdin(tmp_path):
@@ -208,7 +211,10 @@ def test_a_checkout_path_written_with_a_tilde_is_expanded(tmp_path):
     (repo / "api" / "hooks" / "recall.py").write_text("")
     done = _run(HOOK_SHIM, ["recall", "--harness", "claude-code"],
                 _env(home, CLAUDE_PLUGIN_OPTION_CICADA_REPO="~/code/cicada"))
-    assert f"argv:{repo}/api/hooks/recall.py" in done.stdout
+    if _stubs.WINDOWS:   # Git's sh spells HOME its own way (/c/Users/...)
+        assert "code/cicada/api/hooks/recall.py --harness claude-code" in done.stdout, done.stdout
+    else:
+        assert f"argv:{repo}/api/hooks/recall.py" in done.stdout
 
 
 @pytest.mark.parametrize("option", [None, "/no/such/checkout", "${user_config.cicada_repo}"])
@@ -414,6 +420,7 @@ def _install(tmp_path: Path, *, plugin: bool, args=("--dry-run",), codex: bool =
         _exe(bin_dir / "codex", "exit 0\n")
     env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin", "CICADA_MEMORY_PATH": str(tmp_path / "memory"),
            "CICADA_PORT": "1", "CICADA_HOME": str(home / ".cicada"), **(env_extra or {})}
+    _stubs.posix_tooling()
     done = subprocess.run(["/bin/bash", str(ROOT / "install.sh"), *args], env=env, capture_output=True, text=True,
                           timeout=120)
     out = re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)
@@ -606,6 +613,7 @@ def _doctor(tmp_path: Path, settings: dict, *, launcher: bool = True) -> str:
     _exe(bin_dir / "claude", 'if [ "$1 $2" = "mcp list" ]; then echo "cicada: /x - ok"; fi\nexit 0\n')
     env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin", "CICADA_MEMORY_PATH": str(tmp_path / "memory"),
            "CICADA_PORT": "1", "CICADA_HOME": str(home / ".cicada"), "CICADA_DOCTOR_PROBE": "0"}
+    _stubs.posix_tooling()
     done = subprocess.run(["/bin/bash", str(ROOT / "scripts" / "doctor.sh")], env=env, capture_output=True,
                           text=True, timeout=120)
     return re.sub(r"\x1b\[[0-9;]*m", "", done.stdout)

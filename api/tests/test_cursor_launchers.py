@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from api.tests import _stubs
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -17,6 +19,7 @@ def test_source_and_release_registry_executes_and_noop_hook_fails_open(tmp_path,
            "CICADA_MEMORY_PATH":str(tmp_path/"bank"), "CICADA_PORT":"49178",
            "CICADA_DISTRIBUTION":"release" if release else ""}
     if release:
+        _stubs.posix_tooling()
         # G180: the release launchers are written by one script that build-backend.sh calls.
         build = (ROOT/'scripts/release/write-launchers.sh').read_text()
         script = build.split('cat > "$BIN/cicada-hook" <<\'EOF\'\n', 1)[1].split('\nEOF',1)[0]

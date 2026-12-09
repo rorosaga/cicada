@@ -8,7 +8,6 @@ import asyncio
 import base64
 import json
 import re
-import shlex
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -16,16 +15,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import agent_wiring
+from api.services import agent_wiring, osproc
 from api.services.connections import base
 
 REPO = Path("/opt/example-person/Documents/code/cicada")   # a 41-character checkout (R4B-11)
 PY = f"{REPO}/api/.venv/bin/python"
+# The scripts as the code joins them: a native path (backslashes on Windows, G187).
+SERVER, REGISTRY = (str(REPO.joinpath(*p.split("/"))) for p in ("mcp/server.py", "api/hooks/registry.py"))
 MEM = REPO / "memory"
 HOME = Path("/opt/example-person")
 BINARIES = {"claude": "/opt/homebrew/bin/claude", "codex": "/opt/homebrew/bin/codex",
             "gemini": "/opt/homebrew/bin/gemini"}
-SPEC = {"command": PY, "args": [f"{REPO}/mcp/server.py"], "env": {"CICADA_MEMORY_PATH": str(MEM)}}
+SPEC = {"command": PY, "args": [f"{SERVER}"], "env": {"CICADA_MEMORY_PATH": str(MEM)}}
 
 
 def _setup(harness, *, home=HOME, resolve=BINARIES.get):
@@ -46,7 +47,7 @@ def test_the_prompt_runs_exactly_what_the_wiring_would(tmp_path, harness):
     row = next(a for a in wiring["agents"] if a["id"] == harness)
     assert setup["kind"] == "prompt"
     assert setup["argv"] == [s["argv"] for s in row["connect"]]      # C5: the same argv
-    assert setup["display"] == [shlex.join(a) for a in setup["argv"]]
+    assert setup["display"] == [osproc.join(a) for a in setup["argv"]]
     numbered = [line.split(". ", 1)[1] for line in setup["prompt"].splitlines() if re.match(r"^\d+\. ", line)]
     assert numbered == setup["display"]                              # every command, verbatim, nothing else
 
@@ -62,8 +63,8 @@ def test_gemini_gets_its_own_add_command_and_its_after_agent_hook():
     setup = _setup("gemini-cli")
     assert setup["argv"] == [[
         "/opt/homebrew/bin/gemini", "mcp", "add", "-s", "user", "-e", f"CICADA_MEMORY_PATH={MEM}",
-        "cicada", PY, f"{REPO}/mcp/server.py"],
-        [PY, f"{REPO}/api/hooks/registry.py", "install", "--settings", str(HOME / ".gemini/settings.json"),
+        "cicada", PY, f"{SERVER}"],
+        [PY, f"{REGISTRY}", "install", "--settings", str(HOME / ".gemini/settings.json"),
          "--event", "AfterAgent", "--command", f'"{PY}" "{REPO}/api/hooks/capture.py" --harness gemini-cli']]
     assert len(setup["prompt"]) <= agent_wiring.PROMPT_MAX_CHARS
     assert "saves our conversations" in setup["prompt"]
@@ -76,7 +77,7 @@ def test_a_cli_the_backend_cannot_find_is_named_bare():
 def test_cursor_gets_its_install_link_with_the_server_inside():
     setup = _setup("cursor")
     assert setup["kind"] == "deeplink"
-    assert len(setup["argv"]) == 2 and all(a[1].endswith("/api/hooks/cursor_registry.py") for a in setup["argv"])
+    assert len(setup["argv"]) == 2 and all(Path(a[1]).parts[-3:] == ("api", "hooks", "cursor_registry.py") for a in setup["argv"])
     assert setup["argv"][1][-2:] == ["--hook", "capture"]
     link = setup["deeplink"]
     assert link.startswith("cursor://anysphere.cursor-deeplink/mcp/install?name=cicada&config=")
@@ -130,14 +131,14 @@ def test_config_agents_get_a_prompt_that_names_the_server_and_runs_nothing(harne
     assert setup["kind"] == "prompt" and setup["argv"] == [] and setup["display"] == []
     prompt = setup["prompt"]
     assert len(prompt) <= agent_wiring.PROMPT_MAX_CHARS, len(prompt)
-    assert PY in prompt and f"{REPO}/mcp/server.py" in prompt and f"CICADA_MEMORY_PATH={MEM}" in prompt
+    assert PY in prompt and f"{SERVER}" in prompt and f"CICADA_MEMORY_PATH={MEM}" in prompt
     assert where in prompt and "change nothing else" in prompt and "uploads nothing" in prompt
     assert setup["config"]["path"] == where and setup["note"]
 
 
 def test_opencode_s_value_is_its_own_local_shape():
     value = _setup("opencode")["config"]["value"]
-    assert value == {"type": "local", "command": [PY, f"{REPO}/mcp/server.py"],
+    assert value == {"type": "local", "command": [PY, f"{SERVER}"],
                      "environment": {"CICADA_MEMORY_PATH": str(MEM)}, "enabled": True}
     assert _setup("hermes")["config"]["value"] == SPEC and _setup("openclaw")["config"]["value"] == SPEC
 
@@ -163,7 +164,7 @@ def test_cursor_s_prompt_adds_only_the_mcp_server_to_its_own_config():
     prompt = _setup("cursor")["prompt"]
     assert len(prompt) <= agent_wiring.PROMPT_MAX_CHARS, len(prompt)
     assert "to Cursor" in prompt and "~/.cursor/mcp.json, at mcpServers.cicada" in prompt
-    assert f"command: {PY}\nargument: {REPO}/mcp/server.py\nenvironment: CICADA_MEMORY_PATH={MEM}" in prompt
+    assert f"command: {PY}\nargument: {SERVER}\nenvironment: CICADA_MEMORY_PATH={MEM}" in prompt
     assert "change nothing else" in prompt and "uploads nothing" in prompt and "one sentence" in prompt
     # The startup hook stays its own click (R-H11): the prompt names no hook and no command to run.
     assert "hooks.json" not in prompt and "cursor_registry" not in prompt and _numbered(prompt) == []
@@ -177,7 +178,7 @@ def test_another_agent_gets_the_server_and_its_own_settings_and_no_name():
     assert len(prompt) <= agent_wiring.PROMPT_MAX_CHARS, len(prompt)
     assert prompt.startswith("Please connect Cicada, the memory app on this Mac, to yourself.")
     assert "MCP server named cicada" in prompt and "your own MCP settings" in prompt
-    assert f"command: {PY}\nargument: {REPO}/mcp/server.py\nenvironment: CICADA_MEMORY_PATH={MEM}" in prompt
+    assert f"command: {PY}\nargument: {SERVER}\nenvironment: CICADA_MEMORY_PATH={MEM}" in prompt
     assert "change nothing else" in prompt and "uploads nothing" in prompt and "one sentence" in prompt
     assert "don't guess" in prompt
     for product in ("Claude", "Codex", "Cursor", "Gemini", "OpenCode", "Hermes", "OpenClaw", "Windsurf"):
@@ -192,7 +193,7 @@ def test_every_prompt_names_a_long_checkout_whole():
         setup = agent_wiring.setup(harness, home=HOME, memory_root=repo / "memory", repo=repo, python=py,
                                    resolve=BINARIES.get)
         assert len(setup["prompt"]) <= agent_wiring.PROMPT_MAX_CHARS, (harness, len(setup["prompt"]))
-        assert py in setup["prompt"] and f"{repo}/memory" in setup["prompt"], harness
+        assert py in setup["prompt"] and str(repo / "memory") in setup["prompt"], harness
 
 
 @pytest.mark.parametrize("harness", ["claude-code", "codex", "gemini-cli", "cursor", "opencode", "hermes",
@@ -204,13 +205,13 @@ def test_a_release_app_s_prompt_names_its_launcher_and_no_checkout(monkeypatch, 
     home = Path("/Users/example-person")
     monkeypatch.setenv("CICADA_DISTRIBUTION", "release")
     monkeypatch.setenv("CICADA_HOME", str(home / ".cicada"))
-    launcher = f"{home}/.cicada/bin/cicada-mcp"
+    launcher = str(home / ".cicada" / "bin" / "cicada-mcp")
     setup = agent_wiring.setup(harness, home=home, memory_root=home / "cicada" / "memory",
                                repo=Path("/Applications/Cicada.app/Contents/Resources/backend/app"),
                                python=None, resolve=BINARIES.get)
     prompt = setup["prompt"]
     assert len(prompt) <= agent_wiring.PROMPT_MAX_CHARS, len(prompt)
-    assert launcher in prompt and f"CICADA_MEMORY_PATH={home}/cicada/memory" in prompt
+    assert launcher in prompt and f"CICADA_MEMORY_PATH={home / 'cicada' / 'memory'}" in prompt
     assert ".venv" not in prompt and "server.py" not in prompt and "Cicada.app" not in prompt
     if harness in ("claude-code", "codex", "gemini-cli"):
         assert _numbered(prompt)[0].endswith(f"-- {launcher}" if harness != "gemini-cli" else f"cicada {launcher}")
@@ -222,4 +223,4 @@ def test_release_config_values_carry_no_arguments(monkeypatch):
     monkeypatch.setenv("CICADA_DISTRIBUTION", "release")
     monkeypatch.setenv("CICADA_HOME", "/Users/example-person/.cicada")
     setup = agent_wiring.setup("opencode", home=HOME, memory_root=MEM, repo=REPO, python=PY)
-    assert setup["config"]["value"]["command"] == ["/Users/example-person/.cicada/bin/cicada-mcp"]
+    assert setup["config"]["value"]["command"] == [str(Path("/Users/example-person/.cicada/bin/cicada-mcp"))]

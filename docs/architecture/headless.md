@@ -1014,7 +1014,22 @@ files `api/tests/windows-pending.txt` names, and that run must pass. It then run
 as soon as its file is green and the list only shrinks. A new crucial test file is held to pass on Windows from its
 first day.
 
-**Not built yet:** the hook, MCP and CLI launchers and `install.ps1`, Windows Credential
+**Built: `install.ps1`, Windows' installer for a source checkout** (`.\install.ps1`, `-DryRun`, `-NoService`,
+`-Uninstall`). It does what install.sh does on a Mac, with Windows' places: the venv by `uv sync`
+(`api\.venv\Scripts\python.exe`, which `agent_wiring.venv_python` also finds), the memory folder as a git repository
+(line ends kept as written), `api\.env`'s missing keys, launchers in `%USERPROFILE%\.cicada\bin` (`cicada.cmd`,
+`cicada-mcp.cmd`, `cicada-hook.cmd`, `cicada-backend.cmd`), Claude Code's MCP entry and hooks (Codex's when `codex` is
+there), and a task that starts the backend on 127.0.0.1 when the person signs in. Its hook command is
+`runtime_layout.hook_command`'s, character for character (`test_install_ps1.py`), since Claude Code runs a hook's
+command in Git Bash on Windows. The Cicada plugin for Claude Code does not run there yet (its MCP server is a shell
+script Windows cannot start): install.ps1 registers Claude Code itself and asks the person to turn the plugin off.
+The plugin's hook script, which Git Bash can run, finds a Windows venv and `cicada-hook.cmd`.
+A command line shown for the person to paste is quoted for their shell (`osproc.quote`/`join`: POSIX quoting, or on
+Windows double quotes only where needed). The Mac and Linux shell tooling (install.sh, install-server.sh, the release
+and signing scripts, the launchd agent) is not tested on Windows: those tests skip there with the reason
+(`_stubs.posix_tooling`).
+
+**Not built yet:** Windows Credential
 Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path (ONNX Runtime on the CPU, as on
 Linux). Python's own 260-character path limit still applies unless Windows' long-path setting is on. Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
 notch, Caffeinate) stay the Mac's.

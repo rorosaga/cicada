@@ -43,7 +43,6 @@ import asyncio
 import json
 import os
 import re
-import shlex
 import sys
 import tempfile
 import threading
@@ -55,7 +54,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import agent_engine, engine_errors
+from api.services import agent_engine, engine_errors, osproc
 from api.services.connections.base import CliResult
 
 
@@ -822,7 +821,9 @@ def sign_in_command(spec: EngineSpec) -> str:
         path = base.resolve_binary(name)
         if path and path == base.bundled_tool(name):
             home = os.path.expanduser("~")
-            shown = "~/" + shlex.quote(path[len(home) + 1:]) if path.startswith(home + os.sep) else shlex.quote(path)
+            # ``~`` is the POSIX shell's: Windows' cmd.exe does not expand it, so the whole path is shown there.
+            shown = ("~/" + osproc.quote(path[len(home) + 1:]) if path.startswith(home + os.sep) and not osproc.WINDOWS
+                     else osproc.quote(path))
             return f"{shown} {spec.sign_in.partition(' ')[2]}".strip()
     return spec.sign_in
 

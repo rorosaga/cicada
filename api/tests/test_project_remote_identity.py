@@ -74,7 +74,7 @@ def test_the_hook_sends_a_salted_hash_and_never_the_url(tmp_path):
     assert set(value) == {"cwd_hash", "observed_at", "repo_root", "common_dir", "scope_hash", "remote_hash"}
     assert "example" not in repr(value).replace(str(tmp_path), "")
     salt = (home / mod.SALT_FILE)
-    assert oct(salt.stat().st_mode & 0o777) == "0o600" and len(salt.read_text()) == 32
+    assert (os.name == "nt" or oct(salt.stat().st_mode & 0o777) == "0o600") and len(salt.read_text()) == 32   # no mode bits on Windows
     assert value["remote_hash"] == mod.remote_hash("example.com/example/alpha-project", salt.read_text())
     # Another install salts differently: the same public repository is not one recognisable hash everywhere.
     other = mod.observe(str(repo), home=tmp_path / "other-home", environ=env)
@@ -100,6 +100,7 @@ def test_no_origin_or_no_salt_keeps_the_pair_without_a_remote(tmp_path):
 
 def test_the_third_read_is_fixed_and_shares_the_pairs_deadline(tmp_path, monkeypatch):
     mod = observer()
+    mod.TIMEOUT_S = 0.1   # the deadline's arithmetic, at the Mac's bound (Windows has 0.4 s, G187)
     monkeypatch.setattr(mod, "_executable", lambda env: "/synthetic/git")
     calls, now = [], [10.0]
 
