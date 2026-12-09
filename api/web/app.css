@@ -121,7 +121,7 @@ a.source-row:hover { background: var(--bg-hover); }
 }
 .composer-input {
   flex: 1; resize: none; border: 0; outline: none; background: none; color: var(--text-primary);
-  font: 15px/1.45 var(--face); padding: 8px 0; max-height: 200px;
+  font: 15px/1.45 var(--face); padding: 8px 0; min-height: 38px; max-height: 200px; overflow-y: hidden;
 }
 .composer-input::placeholder, .search-field::placeholder { color: var(--text-tertiary); }
 .send {

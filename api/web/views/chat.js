@@ -70,6 +70,8 @@ export function chatView() {
   const grow = () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+    // A scroll bar only once the question outgrows the cap (WebView2 drew one on an empty field in Segoe UI).
+    input.style.overflowY = input.scrollHeight > 200 ? "auto" : "hidden";
     send.disabled = busy || !input.value.trim();
   };
 
@@ -116,7 +118,9 @@ export function chatView() {
     input.focus();
   };
   draw();
-  grow();
+  send.disabled = true;
+  // Sized once the view is on the page: a detached field measures 0 and was drawn 0 px tall, clipped, with a scroll bar.
+  requestAnimationFrame(grow);
   queueMicrotask(() => input.focus());
   return view;
 }

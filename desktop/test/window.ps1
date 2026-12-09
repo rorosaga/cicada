@@ -17,6 +17,23 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  // The process's visible top-level window with this title and a real size (not a tray or helper window).
+  public static IntPtr Find(uint pid, string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      if (owner != pid || !IsWindowVisible(h)) return true;
+      var text = new System.Text.StringBuilder(256); GetWindowText(h, text, 256);
+      RECT r; GetWindowRect(h, out r);
+      if (text.ToString() == title && r.Right - r.Left > 200 && r.Bottom - r.Top > 200) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
 }
 '@
 [Win]::SetProcessDPIAware() | Out-Null
@@ -30,12 +47,11 @@ function Shot([string] $name) {
   $g.Dispose(); $bmp.Dispose()
 }
 
-# The process's visible top-level window titled Cicada.
+# The process's visible top-level window titled Cicada (MainWindowHandle can name a 16x16 helper window instead).
 function Find-Window($proc) {
   for ($i = 0; $i -lt 60; $i++) {
-    $proc.Refresh()
-    $h = $proc.MainWindowHandle
-    if ($h -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($h)) { return $h }
+    $h = [Win]::Find([uint32]$proc.Id, 'Cicada')
+    if ($h -ne [IntPtr]::Zero) { return $h }
     Start-Sleep -Milliseconds 500
   }
   throw 'the window never showed'
