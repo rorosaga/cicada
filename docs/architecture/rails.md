@@ -437,6 +437,9 @@ work, update both.
   exception (ruling 51h, 2026-12-08):** the opt-in hosted service's own price, on that service's sign-up and settings screen.
 - **Sync:** one Store, hydrated from disk, SSE deltas, **never blank**; writes are optimistic with rollback. **Ship an
   ETag and its client mapping together.** A read that is not a Store domain says so and caches in memory.
+- **The app lock guards the window, nothing else (G275):** off until the person turns it on; no watcher, reader, panel,
+  backend route, hook or agent reads it, and a locked window is covered, never hidden or torn down, because its views run
+  the capture readers. It is not encryption, and the Mac's password always opens it (`app.md`, "The app lock").
 - **d3-force stays (G109)**; every custom force multiplies by alpha; the release path never bumps alpha.
 
 ### The network
@@ -445,7 +448,8 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
-- **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify.
+- **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
+  from that same team (`AppleTeam`).
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned
   revision, every file sha256-checked, never bundled (`network.md`). A model change re-embeds in the background, never during Sleep (`storage.md`).
 - **Study room weather (G176):** its own opt-out app gate reads only public city weather while the room is visible (`network.md`).

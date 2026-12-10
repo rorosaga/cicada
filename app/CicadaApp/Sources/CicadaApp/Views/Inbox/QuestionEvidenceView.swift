@@ -51,7 +51,7 @@ struct QuestionEvidenceView: View {
 
     private func reveal(_ text: String) async {
         let tokens = NumberTokens.ids(in: text)
-        guard !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens) else { return }
+        guard let answer = await NumberTokens.reveal(tokens) else { return }
         numbers = answer.numbers
     }
 

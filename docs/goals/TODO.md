@@ -4460,6 +4460,19 @@ A whole row moves to DONE only after its remaining implementation and required a
    and everything beside the pages (`headless.md`, "Bringing in a second home").
    *Revisit when:* a bring-in's undo refuses for a reason the review did not show, or a person needs three homes joined.
 110. **Cicada aims for 10x on two goals, measured as means over several runs with same-day controls (owner, 2026-12-10, via the orchestrator; G274).**
+111. **A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages (owner, 2026-12-10, via the orchestrator, on the private proposal `security-2035`: *"go all with recommended"*; G275, G212).**
+    **a — The Mac's app lock** is off by default, one switch; it locks at launch, at screen lock or sleep and after 15
+    minutes idle; the Mac's password always opens it. It guards the window alone (`app.md`, "The app lock").
+    **b — A paired phone keeps every power rulings 95 and 101 to 104 gave it**, said in words where it is paired, and:
+    removing it ends the apps it approved; approving an app, starting a source sign-in and changing the engine need a
+    Face ID check the home itself verifies; a phone unused for 60 days pairs again; a token not bound to the phone's key
+    only sends until it is bound. No scope switches. **c — With the lock on, the Mac asks again** before pairing a device,
+    approving an app, making a connection link, Delete All or deleting a memory, showing hidden numbers, exporting or
+    moving the memory, and turning the lock off. **d — Encryption at rest, in stages, offered and never turned on by
+    itself:** first the pieces with no key to lose (the phone's cache, an encrypted export, the home's key in the phone's
+    pairing code), then one key per memory with a recovery code proven before anything is sealed, for conversations,
+    hidden numbers, provider keys and the search index; pages stay plain unless the person asks. Nothing of d is built.
+    **Revisit** a's default if people ask why their lock was off; d if a stage can't recover a memory after losing the Mac.
    His words: "a delusional metric... like 10x". (1) On the public arena: wrong answers to about 1% on LoCoMo and 1-2% on
    LongMemEval, about 2k tokens per right answer, p95 about 2 s, under 2 answers per 100 flipping between runs. (2) For the
    person: 10x fewer times they re-explain to any assistant something Cicada already held, counted from conversations

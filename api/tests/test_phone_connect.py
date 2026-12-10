@@ -203,3 +203,40 @@ def test_a_store_from_before_gains_the_column_and_its_rows_name_no_phone(tmp_pat
                    "('old00001', 'Claude', 'claude', 'search', 'oauth:x', '2026-11-01T00:00:00+00:00', 'oauth')")
     rows = store.ConnectorStore(path).list()
     assert [(r.id, r.approved_device) for r in rows] == [("old00001", None)]
+
+
+def _approved(app, client, bearer, label):
+    """An app signed in and approved with ``bearer``: its connector's id and the access token it holds."""
+    client_id, verifier, code, handle = _start(app)
+    made = client.post("/remote/oauth/approve", headers=_auth(bearer),
+                       json={"userCode": code, "scopes": ["search"], "label": label})
+    assert made.status_code == 200, made.text
+    back = app.get("/authorize/wait", params={"r": handle}).headers["location"]
+    grant = app.post("/token", data={
+        "grant_type": "authorization_code", "code": re.search(r"[?&]code=([^&]+)", back).group(1),
+        "redirect_uri": CALLBACK, "client_id": client_id, "code_verifier": verifier, "resource": f"{BASE}/mcp"})
+    assert grant.status_code == 200, grant.text
+    return made.json(), grant.json()["access_token"]
+
+
+def _opens(app, access):
+    return app.post("/mcp", headers={**_auth(access), "Accept": "application/json, text/event-stream"},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 200
+
+
+def test_removing_a_phone_ends_the_apps_it_approved_and_no_other(phone):
+    """Found 2026-12-10: a lost phone was removed and the app it had let in kept reading the memory."""
+    client, master, device, token = phone
+    _, other_token = _pair(client, master, "Phone B")
+    with _listener() as app:
+        lost, lost_access = _approved(app, client, token, "From the phone")
+        kept = [_approved(app, client, bearer, "Kept") for bearer in (master, other_token)]
+        assert _opens(app, lost_access)
+        gone = client.delete(f"/devices/{device['id']}", headers=_auth(master))
+        assert gone.status_code == 200
+        assert gone.json()["endedApps"] == [lost["label"]] and lost["label"] in gone.json()["text"]
+        assert not _opens(app, lost_access)
+        assert all(_opens(app, access) for _, access in kept)
+        assert store.ConnectorStore().get(lost["id"]).state() == "revoked"
+        # Asked again it finds nothing left to end.
+        assert client.delete(f"/devices/{device['id']}", headers=_auth(master)).json()["endedApps"] == []

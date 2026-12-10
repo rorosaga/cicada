@@ -50,10 +50,8 @@ struct QuoteBlock: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .task(id: before + span + after) {
-            let tokens = NumberTokens.ids(in: before + span + after)
-            guard !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens) else { return }
-            numbers = answer.numbers
+        .task(id: [before + span + after, "\(AppLock.shared.showsNumbers)"]) {
+            numbers = await NumberTokens.reveal(NumberTokens.ids(in: before + span + after))?.numbers ?? [:]
         }
     }
 

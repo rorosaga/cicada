@@ -422,7 +422,9 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   for a capture-kind device alone (`auth.PHONE_REMOTE_WRITES`); a full device is still 403 there, and every other
   `/remote` route (Funnel, `/remote/settings`, a link connector's create and rotate, the waiting list, deny-all) is 403
   to a phone, which a test walking the router holds. The connector a phone approved says so: `approvedVia: "phone"` and
-  `approvedDevice` (its id; both null for the Mac's), stored in the row's `approved_device`; the ledger's
+  `approvedDevice` (its id; both null for the Mac's), stored in the row's `approved_device`. **Removing the phone ends
+  them (2026-12-10):** `DELETE /devices/{id}` revokes every app that phone approved, with its tokens, and names them in
+  `endedApps` and `text`; the Mac's own and another phone's stay. The ledger's
   `connector_auth` event adds `via`/`device` for a phone's approve and revoke, and a deny logs a line. Wrong codes are
   limited per phone (10 a minute, the Mac's own bucket's shape, kept apart from it), and a phone that spent its bucket is
   answered 429 before its code is looked at, so a guessing loop learns nothing.

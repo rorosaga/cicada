@@ -38,7 +38,7 @@ def _out(connector: catalog.Connector) -> RemoteConnectorOut:
     )
 
 
-def _auth_event(connector: catalog.Connector, event: str, phone=None) -> None:
+def auth_event(connector: catalog.Connector, event: str, phone=None) -> None:
     """The ledger's line for a connector's life, as ids. Ruling 103: one a paired phone made says so (`via`, `device`)."""
     refs = {"connector_id": connector.id, "app": connector.app, "event": event}
     if phone is not None:
@@ -235,7 +235,7 @@ async def create_connector(req: RemoteConnectorIn) -> RemoteConnectorCreatedOut:
             app=req.app, label=req.label, scopes=req.scopes, expires_in_days=req.expires_in_days)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    _auth_event(connector, "created")
+    auth_event(connector, "created")
     return _created(connector, token, base)
 
 
@@ -256,7 +256,7 @@ async def rotate_connector(connector_id: str) -> RemoteConnectorCreatedOut:
         raise HTTPException(404, "no such connector") from exc
     except ValueError as exc:
         raise HTTPException(409, f"this connector is {exc}. Make a new one instead") from exc
-    _auth_event(connector, "rotated")
+    auth_event(connector, "rotated")
     return _created(connector, token, base)
 
 
@@ -272,7 +272,7 @@ def revoke_connector(connector_id: str, request: Request) -> RemoteConnectorOut:
         connector = db.revoke(connector_id)
     except KeyError as exc:
         raise HTTPException(404, "no such connector") from exc
-    _auth_event(connector, "revoked", phone)
+    auth_event(connector, "revoked", phone)
     return _out(connector)
 
 
@@ -342,7 +342,7 @@ def approve_sign_in(req: RemoteSignInApproveIn, request: Request) -> RemoteConne
         raise HTTPException(404, "no sign-in is waiting with that code: it was answered or it expired") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    _auth_event(connector, "created", phone)
+    auth_event(connector, "created", phone)
     return _out(connector)
 
 

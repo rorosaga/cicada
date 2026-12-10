@@ -1845,8 +1845,11 @@ def cmd_device_revoke(boot, args) -> Result:
     require_person("Revoking a device token")
     answer = call(boot, "DELETE", f"/devices/{quote(args.device_id, safe='')}", bank_header=False)
     device = answer.get("device") or {}
-    return Result(text=f"Revoked '{device.get('name')}' ({device.get('id')}): its next request is refused.",
-                  data={"device": device}, warnings=_warn(boot))
+    ended = answer.get("endedApps") or []
+    text = f"Revoked '{device.get('name')}' ({device.get('id')}): its next request is refused."
+    if ended:
+        text += f"\nAlso ended, because it approved them: {', '.join(ended)}."
+    return Result(text=text, data={"device": device, "endedApps": ended}, warnings=_warn(boot))
 
 
 # --- G132 phase 2 (ruling 51a): the home, and moving it ---------------------------------------------------------------

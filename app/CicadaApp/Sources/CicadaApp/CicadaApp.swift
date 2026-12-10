@@ -42,6 +42,10 @@ struct CicadaApp: App {
     /// `sleepEngineVM` above: nothing but the main window's views — the panel
     /// included — and the menu commands observe this.
     @State private var appRouter = AppRouter()
+    /// G275 — the app lock: the window's alone, read by no watcher, reader or panel.
+    @State private var appLock = AppLock.shared
+    @State private var appLockCovers = AppLockCovers(lock: .shared)
+    @State private var appLockStarted = false
     /// G152 — the guided tour, app-lifetime like the router: every door asks it, `TourLayer` runs it.
     @State private var tour = TourController()
     /// G118 slice 2 — the Reader's navigation and its in-memory payload
@@ -474,6 +478,9 @@ struct CicadaApp: App {
     /// `ContentView` with every app-level model in its environment.
     private var environed: some View {
         ContentView()
+            // G275 — inside every app-level `.onChange` and `launch()`, so those run the same while it is locked.
+            .modifier(AppLockGate(lock: appLock))
+            .environment(appLock)
             .environment(graphVM)
             .environment(inboxVM)
             .environment(sleepVM)
@@ -739,6 +746,12 @@ struct CicadaApp: App {
 
     /// What the window's `.onAppear` runs (unchanged; moved out of `body` for the type checker).
     private func launch() {
+        appLock.windowOpened()
+        if !appLockStarted {
+            appLockStarted = true
+            appLock.observeMac()
+            appLockCovers.start()
+        }
         // G130 R5: the View menu's CommandGroup below already
         // owns bare ⌘=/⌘−/⌘0; this monitor exists only to catch
         // ⌘⇧= (what a US keyboard sends for "⌘+"), which no
