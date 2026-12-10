@@ -18,6 +18,8 @@ struct PairDeviceSheet: View {
     var onClose: (_ pairedDeviceId: String?) -> Void
 
     @State private var created: PairingCreated?
+    /// Ruling 111c: asked once per sheet, not again when the kind changes.
+    @State private var confirmed = false
     /// #432: Phone (the default) mints a capture-only token; Computer a full device token.
     @State private var kind: PairingKind = .capture
     @State private var state = "waiting"
@@ -121,6 +123,10 @@ struct PairDeviceSheet: View {
     }
 
     private func start() async {
+        if !confirmed {
+            confirmed = await AppLock.shared.confirm(Copy.AppLock.pairReason)
+            guard confirmed else { return close() }
+        }
         problem = nil
         state = "waiting"
         do {

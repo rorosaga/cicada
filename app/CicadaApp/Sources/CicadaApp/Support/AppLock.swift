@@ -73,6 +73,7 @@ final class AppLock {
         armed = true
         idleWait?.cancel()
         isLocked = true
+        numbersShown = false
         onChange?()
     }
 
@@ -101,6 +102,25 @@ final class AppLock {
         isOn = on
         defaults.set(on, forKey: Self.key)
         open()
+    }
+
+    // MARK: Asking again (ruling 111c)
+
+    /// Touch ID or the password once more, right before an act someone at an open window shouldn't be able to do: each
+    /// of `AppLockTests.testEverySensitiveActAsksFirst`'s. Only with the lock on; off, the person chose no questions.
+    func confirm(_ reason: String) async -> Bool {
+        guard isOn else { return true }
+        guard !isLocked, let answer = await ask(reason) else { return false }
+        return answer != .refused
+    }
+
+    /// Numbers Cicada keeps out of the memory (ruling 55) draw by themselves, and a prompt never comes up unasked, so
+    /// with the lock on they read "a number" until the person presses Show numbers. One yes lasts until the next lock.
+    private(set) var numbersShown = false
+    var showsNumbers: Bool { !isOn || numbersShown }
+
+    func showNumbers() async {
+        if await confirm(Copy.AppLock.numbersReason) { numbersShown = true }
     }
 
     /// One prompt at a time. `nil` when one is already up, or the Mac locked while this one was.

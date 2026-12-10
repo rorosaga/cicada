@@ -215,13 +215,73 @@ final class AppLockTests: XCTestCase {
         XCTAssertNil(cover.superview)
     }
 
+    // MARK: Asking again (ruling 111c)
+
+    func testAskingAgainIsOnlyForAWindowWithTheLockOn() async {
+        let mac = Mac()
+        let off = make(on: false, mac)
+        let free = await off.confirm("x")
+        XCTAssertTrue(free)
+        XCTAssertTrue(off.showsNumbers)
+        XCTAssertEqual(mac.asked, [], "with the lock off nothing asks")
+
+        mac.answers = [.ok, .ok, .refused, .noLock, .ok, .ok]
+        let lock = make(on: true, mac)
+        let whileLocked = await lock.confirm("x")
+        XCTAssertFalse(whileLocked, "a locked window does nothing")
+        await lock.unlock()
+        let yes = await lock.confirm("a"), no = await lock.confirm("b"), noPassword = await lock.confirm("c")
+        XCTAssertEqual([yes, no, noPassword], [true, false, true], "each act asks by itself; no password, no lock-out")
+        XCTAssertFalse(lock.isLocked)
+        mac.during = { lock.lock() }
+        let late = await lock.confirm("d")
+        XCTAssertFalse(late, "a yes from before the Mac locked does nothing after it")
+        XCTAssertEqual(mac.asked.suffix(4), ["a", "b", "c", "d"])
+    }
+
+    func testNumbersStayHiddenUntilAskedForAndHideAgainAtTheNextLock() async {
+        let mac = Mac(); mac.answers = [.ok, .refused, .ok]
+        let lock = make(on: true, mac)
+        await lock.unlock()
+        XCTAssertFalse(lock.showsNumbers, "opening the window is not the yes for numbers")
+        await lock.showNumbers()
+        XCTAssertFalse(lock.showsNumbers)
+        await lock.showNumbers()
+        XCTAssertTrue(lock.showsNumbers)
+        lock.lock()
+        XCTAssertFalse(lock.showsNumbers)
+    }
+
+    /// Every call that does one of these acts sits just after its question, and numbers have one door.
+    func testEverySensitiveActAsksFirst() throws {
+        let acts = ["APIClient.shared.createPairing(", "APIClient.shared.createRemoteConnector(",
+                    "APIClient.shared.approveRemoteSignIn(", "model.deleteNow(", "model.deleteAll()",
+                    "APIClient.shared.deleteBank(", "APIClient.shared.exportBank(", "model.makeHome(", "model.takeOver("]
+        var found = Set<String>()
+        for file in try ThemeTokenTests.swiftSources() {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (n, line) in lines.enumerated() {
+                XCTAssertFalse(line.contains("revealNumbers(") && !["NumberTokens.swift", "APIClient.swift"]
+                    .contains(file.lastPathComponent), "\(file.lastPathComponent):\(n + 1) - use NumberTokens.reveal")
+                for act in acts where line.contains(act) {
+                    found.insert(act)
+                    XCTAssertTrue(lines[max(0, n - 9)...n].contains { $0.contains("AppLock.shared.confirm(") },
+                                  "\(file.lastPathComponent):\(n + 1) does \(act) without asking again")
+                }
+            }
+        }
+        XCTAssertEqual(found, Set(acts), "an act moved: this list no longer guards it")
+    }
+
     /// The lock is the window's: no watcher, reader, panel, menu-bar or service file may read it.
     func testOnlyTheWindowReadsTheLock() throws {
         let readers = try ThemeTokenTests.swiftSources().filter {
             try String(contentsOf: $0, encoding: .utf8).range(of: #"\b[aA]ppLock\b"#, options: .regularExpression) != nil
         }.map(\.lastPathComponent).sorted()
         XCTAssertEqual(readers, ["AppLock.swift", "AppLockCovers.swift", "AppLockScreen.swift", "CicadaApp.swift",
-                                 "ContentView.swift", "Copy+AppLock.swift", "PrivacyView.swift", "SettingsIndex.swift",
-                                 "SettingsRowID.swift"])
+                                 "ContentView.swift", "Copy+AppLock.swift", "HomeStripView.swift",
+                                 "NewConnectorSheet.swift", "NumberTokens.swift", "PairDeviceSheet.swift",
+                                 "PrivacyView.swift", "QuoteBlock.swift", "RecentlyDeletedPage.swift",
+                                 "SettingsIndex.swift", "SettingsRowID.swift", "SignInApprovalPanel.swift"])
     }
 }

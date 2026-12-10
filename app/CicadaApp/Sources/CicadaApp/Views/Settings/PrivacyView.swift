@@ -220,9 +220,10 @@ struct PrivacyView: View {
         panel.nameFieldStringValue = "cicada-\(bank.name).zip"
         panel.allowedContentTypes = [.zip]
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        exporting = Copy.exportingBank(bank.name)
-        exportNote = nil
         Task { @MainActor in
+            guard await AppLock.shared.confirm(Copy.AppLock.exportReason) else { return }
+            exporting = Copy.exportingBank(bank.name)
+            exportNote = nil
             defer { exporting = nil }
             do {
                 let tmp = try await APIClient.shared.exportBank(name: bank.name)
@@ -240,6 +241,7 @@ struct PrivacyView: View {
     private func trash(_ bank: MemoryBank) {
         pendingDelete = nil
         Task { @MainActor in
+            guard await AppLock.shared.confirm(Copy.AppLock.deleteReason) else { return }
             do {
                 _ = try await APIClient.shared.deleteBank(name: bank.name)
                 deleteProblem = nil

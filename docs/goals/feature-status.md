@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G275](memory-evolution.md#g275) | With the app lock on, the Mac asks again before pairing, approving an app, a connection link, deleting for good, exporting or moving the memory, and showing phone numbers | merged | #1389 | 2026-12-10 |
 | [G275](memory-evolution.md#g275) | App lock on the Mac, off by default: Touch ID or the password at launch, screen lock, sleep and 15 minutes idle; the window only, capture and agents keep working | merged | #1386 | 2026-12-10 |
 | [G274](memory-evolution.md#g274) | Cicada stops asking what its record already holds: a "yes, the same" is kept for good, as a "different" was, and two undoable no-model rules close a "who is X?" or name question the person's own words already answer (3 of 71 open ones on one real bank, read by hand) | merged | #1374 | 2026-12-10 |
 | [G257](memory-evolution.md#g257) | Ask's loop counts over the conversations for a count or total, each distinct item listed with its conversation and day, and never answers 0 for something never mentioned: LongMemEval_S 85 against 84, multi-session 21 against 18, answer p95 19.5 s against 22.8 s | merged | #1368 | 2026-12-10 |

@@ -46,7 +46,9 @@ struct HomeStripView: View {
                 if let device = pendingMove {
                     Button(Copy.MemoryHome.move(device.name)) {
                         pendingMove = nil
-                        Task { await model.makeHome(device) }
+                        Task {
+                            if await AppLock.shared.confirm(Copy.AppLock.moveReason) { await model.makeHome(device) }
+                        }
                     }
                 }
                 Button(Copy.MemoryHome.cancel, role: .cancel) { pendingMove = nil }
@@ -60,7 +62,9 @@ struct HomeStripView: View {
                 if let behind = model.preview?.behind {
                     // The number shown is captured here: the dialog's dismissal clears the preview before a Task runs.
                     Button(Copy.MemoryHome.takeOverConfirm, role: .destructive) {
-                        Task { await model.takeOver(behind: behind) }
+                        Task {
+                            if await AppLock.shared.confirm(Copy.AppLock.moveReason) { await model.takeOver(behind: behind) }
+                        }
                     }
                 }
                 Button(Copy.MemoryHome.cancel, role: .cancel) { model.cancelTakeOver() }

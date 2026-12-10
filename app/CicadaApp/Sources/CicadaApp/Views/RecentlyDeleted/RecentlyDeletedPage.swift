@@ -57,13 +57,17 @@ struct RecentlyDeletedPage: View {
         .confirmationDialog(Copy.RecentlyDeleted.deleteNowTitle,
                             isPresented: Binding(get: { confirmingNow != nil }, set: { if !$0 { confirmingNow = nil } }),
                             presenting: confirmingNow) { entry in
-            Button(Copy.RecentlyDeleted.deleteNow, role: .destructive) { Task { await model.deleteNow(entry) } }
+            Button(Copy.RecentlyDeleted.deleteNow, role: .destructive) {
+                Task { if await AppLock.shared.confirm(Copy.AppLock.deleteReason) { await model.deleteNow(entry) } }
+            }
             Button(Copy.RecentlyDeleted.cancel, role: .cancel) {}
         } message: { _ in
             Text(Copy.RecentlyDeleted.cantUndo)
         }
         .confirmationDialog(Copy.RecentlyDeleted.deleteAllTitle(model.deletions.count), isPresented: $confirmingAll) {
-            Button(Copy.RecentlyDeleted.deleteAll, role: .destructive) { Task { await model.deleteAll() } }
+            Button(Copy.RecentlyDeleted.deleteAll, role: .destructive) {
+                Task { if await AppLock.shared.confirm(Copy.AppLock.deleteReason) { await model.deleteAll() } }
+            }
             Button(Copy.RecentlyDeleted.cancel, role: .cancel) {}
         } message: {
             Text(Copy.RecentlyDeleted.cantUndo)
