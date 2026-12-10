@@ -2937,9 +2937,11 @@ def _recall(ctx: ToolContext, query: str) -> str:
     ranked_ids = frozenset(i for i in seen_ids if i)
     entity_blocks: list[str] = []
     entity_block_ids: list[str] = []
+    similar = _page_similar(memory_path, query) if shown_hits else None
     for rank, hit in enumerate(shown_hits):
         block = _render_entity_summary(entities_dir, hit, ranked_ids=ranked_ids, more_call=more_call,
-                                       body_max=RECALL_TOP_BODY if rank == 0 else RECALL_OTHER_BODY)
+                                       body_max=RECALL_TOP_BODY if rank == 0 else RECALL_OTHER_BODY,
+                                       query=query, similar=similar if rank == 0 else None)
         if block:
             entity_blocks.append(block)
             entity_block_ids.append(hit.get("entity_id"))
@@ -6543,6 +6545,18 @@ def _vector_search_entities(memory_path: Path, query: str, top_k: int) -> list[d
     return out
 
 
+def _page_similar(memory_path: Path, query: str):
+    """``texts -> nearness`` to ``query`` for the best page's facts (``ask_sources._similarity``, Ask's own: the search model on
+    this machine, one allowance a recall, nothing stored), or ``None`` without an index."""
+    try:
+        from api.services import ask_sources
+        from api.services.vector_index import SqliteVecIndexer
+
+        return ask_sources._similarity(SqliteVecIndexer(memory_path), query)
+    except Exception:  # noqa: BLE001 - a ranking aid: without it the question's words choose
+        return None
+
+
 def _speaker_word(excerpt, memory_path=None) -> str:
     """Who said a quoted turn, in the fewest words that stay true: an agent's turn is never the person's, and the agent
     is named (ruling 106)."""
@@ -6922,9 +6936,10 @@ def _mostly_links(text: str) -> bool:
 
 
 def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozenset = frozenset(),
-                           more_call=None, body_max: int | None = None) -> str:
+                           more_call=None, body_max: int | None = None, query: str = "", similar=None) -> str:
     """One hit's block: heading, ``Related:`` line, quoted body — each bounded (2026-10-22). ``more_call(eid)``
-    spells the call that reads the whole page (``None`` for a caller that cannot make it)."""
+    spells the call that reads the whole page (``None`` for a caller that cannot make it). ``query`` (G274): key facts
+    past the body's budget are the ones nearest it (:func:`pick_lines`; ``similar`` ranks by meaning)."""
     eid = hit.get("entity_id")
     if not eid:
         return ""
@@ -6951,7 +6966,8 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
         said = f"{listing['count']} saved" + (f", newest {listing['newest']}" if listing["newest"] else "")
     related = fm.get("related", []) or []
 
-    truncated = _type_aware_truncate(body, etype, max_chars=body_max, collapse=body_max is not None)
+    truncated = _type_aware_truncate(body, etype, max_chars=body_max, collapse=body_max is not None,
+                                     about=_about(query, eid, fm), similar=similar)
     if etype == "media":
         truncated = _without_saved_lead(truncated)
 
@@ -7002,8 +7018,86 @@ def _without_saved_lead(text: str) -> str:
     return "" if cleaned.strip() in ("", "## Summary") else cleaned
 
 
+def _about(query: str, eid: str, fm: dict) -> set[str]:
+    """What a query asks of one page: its subject words less the page's own names, which are on every line of it. Empty
+    when the query is only the name ("tell me about <name>"): the page then leads with its own first facts."""
+    from api.services import text_fold
+
+    aliases = fm.get("aliases")
+    names = " ".join(str(n or "") for n in (fm.get("name"), eid.replace("-", " "),
+                                           *(aliases if isinstance(aliases, list) else [])))
+    return text_fold.subject_terms(query) - text_fold.subject_terms(names)
+
+
+#: Bullets a question's pick ranks on one page: past it the rest keep page order (a hub page holds thousands).
+PICK_LINES = 400
+_PICK_RRF = 10
+
+
+def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> list[str]:
+    """The bullets of ``lines`` a question is about, as many as fit ``room`` characters, in page order (G274). A page
+    was quoted from its top whatever was asked: on LoCoMo's slept banks the facts 12 questions needed were on their
+    page 30 times of 32 and in recall's block 10.
+
+    ``about``: the question's subject words less the page's own names (``text_fold.subject_terms``); a word counts by
+    its rarity on the page, so the subject of every line ranks nothing. ``similar`` (texts -> nearness to the
+    question, the search model on this machine) is a second ranking, since "which cities" shares no word with
+    "visited Chicago"; the two are rank-fused. No word and no nearness leave the page's own order, and a line the
+    question does not reach is used only to fill what is left."""
+    import math
+
+    from api.services import text_fold
+
+    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))][:PICK_LINES]
+    terms = [text_fold.subject_terms(ln) for _i, ln in rows]
+    held = {w: sum(w in t for t in terms) for w in about}
+    weight = {w: math.log(1 + len(rows) / n) for w, n in held.items() if n}
+    words = [sum(weight.get(w, 0.0) for w in t & about) for t in terms]
+    near = list(similar([ln.lstrip("-* ") for _i, ln in rows])) if similar is not None and rows else []
+    fused = [0.0] * len(rows)
+    for scores in (words, near):
+        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], k))
+        for rank, k in enumerate(ranked):
+            fused[k] += 1.0 / (_PICK_RRF + rank)
+    chosen: set[int] = set()
+    size = 0
+    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], k)):
+        cost = len(rows[k][1]) + 1
+        if size + cost > room:
+            if chosen:
+                break
+            continue
+        chosen.add(rows[k][0])
+        size += cost
+    return [lines[i] for i in sorted(chosen)]
+
+
+def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
+    """``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
+    ``entity_body.summarize_for_recall`` gives that section, so the block keeps its size and only its choice of lines
+    changes. Unchanged when the section fits or holds prose. A reading copy: the page is never edited."""
+    from api.services import entity_body
+
+    sections = entity_body.parse_sections(body)
+    summary, facts = sections.get("Summary", "").strip(), sections.get("Key Facts", "").strip()
+    if not facts:
+        return body
+    lines, _folded = entity_body.collapse_repeats(facts.splitlines(), summary)
+    lines = [ln for ln in lines if ln.strip()]
+    head = "## Key Facts\n"
+    room = max(budget - (len("## Summary\n") + len(summary) if summary else 0), budget // 3)
+    if len(head) + len("\n".join(lines)) <= room or not all(ln.lstrip().startswith(("- ", "* ")) for ln in lines):
+        return body
+    note = "- … and {:,} more on the full page (these are the nearest to the question)"
+    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar)
+    if not kept:
+        return body
+    picked = "\n".join([*kept, note.format(len(lines) - len(kept))])
+    return body.replace(facts, picked, 1)
+
+
 def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None = None,
-                         collapse: bool = False) -> str:
+                         collapse: bool = False, about: set[str] | None = None, similar=None) -> str:
     """A page's body as recall quotes it. ``max_chars`` (2026-10-27) lowers the type's own budget for one hit;
     ``collapse`` folds bullets that only repeat what is shown (``entity_body.collapse_repeats``)."""
     from api.services.claims import strip_claims_block
@@ -7019,6 +7113,8 @@ def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None =
         budget = 2000 if entity_type in MEDIUM_TYPES else 3200
         if max_chars is not None:
             budget = min(budget, max_chars)
+        if about:
+            body = _with_picked_facts(body, budget, about, similar)
         return summarize_for_recall(body, max_chars=budget, collapse=collapse)
     except Exception:
         # pyyaml-free fallback: faithful OLD behavior per entity type
