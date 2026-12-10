@@ -73,6 +73,7 @@ def test_a_device_reads_the_list_marked_as_itself_and_still_cannot_issue_or_revo
     assert set(rows["laptop"]) == {"id", "name", "createdAt", "revokedAt", "lastUsedAt", "useCount", "active",
                                    "current", "kind",   # G212: `full` or `capture`, an enum
                                    "keyBound", "keyBoundAt",   # 2026-10-29: whether, never the key's thumbprint
+                                   "faceIdChecked", "lapsed",   # ruling 111b: whether, never that key's either
                                    "icon"}   # 2026-12-04: the picture picked in the Edit sheet, an enum
     assert rows["laptop"]["lastUsedAt"]                       # the read itself was a use: last seen is now
     assert client.post("/devices", json={"name": "x"}, headers=_auth(laptop["token"])).status_code == 403
