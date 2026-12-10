@@ -286,9 +286,31 @@ def _carriers(existing: list[dict], names: list[str]) -> dict[str, list[_Carrier
     return out
 
 
+def _add_stated(carriers: dict[str, list[_Carrier]], extracted: list[dict], existing: list[dict], names: list[str]) -> None:
+    """G274: the named person the record says holds a relation this batch only describes ("my girlfriend") is its carrier when no
+    named page is one yet. Read only then: it parses the owner's own claims."""
+    wanted = {cls for x in extracted or [] for e in x.get("entities", []) or [] if _person(e)
+              and (role := parse(e.get("name", ""), names)) is not None and (cls := _key_class(role.key)) is not None}
+    wanted -= {_key_class(key) for key, held in carriers.items() if any(not c.unnamed for c in held)}
+    if not wanted:
+        return
+    pages = {str(p.get("id")): ((p.get("frontmatter") or {}), p.get("body")) for p in existing or [] if p.get("id")}
+    owner_id = next((pid for pid, (fm, _b) in pages.items() if fm.get("owner")), None)
+    for cls in sorted(wanted):
+        pid = stated_holder(pages, owner_id, cls)
+        said = [x.get("episode_id") for x in extracted or [] for e in x.get("entities", []) or [] if _person(e)
+                and (role := parse(e.get("name", ""), names)) is not None and _key_class(role.key) == cls]
+        if pid is not None and not _before(said, pages[pid][0]):
+            carriers.setdefault(cls, []).append(_Carrier(pid, str(pages[pid][0].get("name") or pid), False))
+
+
 def _target(role: Role, carriers: dict[str, list[_Carrier]], taken: set[str]) -> tuple[str, bool]:
-    """The name a role-only mention takes, and whether it is a new placeholder (no page holds the relation)."""
-    holders = carriers.get(role.key, [])
+    """The name a role-only mention takes, and whether it is a new placeholder (no page holds the relation). A relation one
+    person holds at a time is one relation in any of its words (G274): "my girlfriend" is the page that holds "partner"."""
+    holders = list(carriers.get(role.key, []))
+    if (cls := _key_class(role.key)) is not None:
+        holders += [c for key, held in carriers.items() if key != role.key and _key_class(key) == cls for c in held]
+        holders = list({c.id: c for c in holders}.values())
     named = [c for c in holders if not c.unnamed]
     if role.singular and len(named) == 1:
         return named[0].name, False
@@ -322,6 +344,7 @@ def canonicalize(extracted: list[dict], existing: list[dict], owner_fm: dict | N
     Promotion is untouched: the renamed mentions are counted, parked and promoted exactly as any name."""
     names = owner_names(owner_fm)
     carriers = _carriers(existing, names)
+    _add_stated(carriers, extracted, existing, names)
     carrier_ids = {c.id for holders in carriers.values() for c in holders}
     taken = {str(((p or {}).get("frontmatter") or {}).get("name") or "").lower() for p in existing or []
              if str((p or {}).get("id")) not in carrier_ids}
@@ -628,6 +651,147 @@ def exclusive_holders(memory_path: Path, settings=None) -> dict[str, list[str]]:
     return {cls: sorted(ids) for cls, ids in held.items() if len(ids) >= 2}
 
 
+def _before(episodes, holder_fm: dict) -> bool:
+    """Was a relation said in a conversation older than any of its holder's? "My partner" of four years ago may be somebody
+    else, so a relation held now answers only what was said since its holder came up. Undated reads as older."""
+    from api.services import episode_ids
+
+    def first(ids) -> str:
+        days = [p[0] if (p := episode_ids.parse_episode_id(str(i or ""))) else None for i in ids or []]
+        return "" if not days or None in days else min(str(d) for d in days)
+
+    said, held = first(episodes), first(holder_fm.get("source_episodes"))
+    return not said or not held or said < held
+
+
+def _has_name(fm: dict) -> bool:
+    """A person page titled by a name: not marked unnamed, not "<nickname> (unnamed)", not a bare relation."""
+    name = str(fm.get("name") or "")
+    return bool(name) and not fm.get(UNNAMED_KEY) and nickname_of(name) is None and parse(name, bare=True) is None
+
+
+def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls: str) -> str | None:
+    """The one named, live person the record says holds an exclusive relation (:data:`EXCLUSIVE`) to the owner, or ``None``
+    when nobody or more than one does. The record is the person's own: ``owner_roles``, or an open claim whose evidence is
+    their own turn (`inbox_tend.persons_words`). An agent's sentence or Sleep's page never counts (ruling 82)."""
+    from api.services.claims import is_event, parse_claims
+    from api.services.inbox_tend import persons_words
+
+    if not owner_id or owner_id not in pages:
+        return None
+    named = {pid for pid, (fm, _b) in pages.items()
+             if pid != owner_id and _person(fm) and not fm.get("owner") and _has_name(fm)
+             and str(fm.get("status") or "active") not in ("dropped", "archived")}
+    held = {pid for pid in named if any(_key_class(key) == cls for key in roles_of(pages[pid][0]))}
+    heads = EXCLUSIVE[cls]
+    for pid in [owner_id, *sorted(named)]:
+        body = _body(pages[pid][1])
+        if not any(head in body.lower() for head in heads):
+            continue
+        try:
+            claims = parse_claims(body)
+        except Exception:  # noqa: BLE001 - an unreadable block is no evidence
+            continue
+        for c in claims:
+            if c.object_kind == "literal" or is_event(c) or c.valid_to or c.superseded_by or not persons_words(c):
+                continue
+            subject, obj = str(c.subject or ""), str(c.object or "")
+            if subject in named and obj == owner_id and _label_class(c.predicate, from_owner=False) == cls:
+                held.add(subject)
+            elif subject == owner_id and obj in named and _label_class(c.predicate, from_owner=True) == cls:
+                held.add(obj)
+    return next(iter(held)) if len(held) == 1 else None
+
+
+def _people(memory_path: Path, settings=None) -> tuple[dict[str, tuple[dict, object]], str | None]:
+    """Every person page by its header, its body read only when asked for (`bank_index`), and the owner's page id."""
+    from api.services import bank_index, owner_identity
+
+    entries = {f.path.stem: f for f in bank_index.files(Path(memory_path), "entities") if f.path.suffix == ".md"}
+    owner_id = owner_identity.owner_page_id([{"id": pid, "frontmatter": f.frontmatter or {}} for pid, f in entries.items()],
+                                            Path(memory_path), settings)
+    return {pid: (dict(f.frontmatter or {}), f.body) for pid, f in entries.items()
+            if _person(f.frontmatter or {}) or pid == owner_id}, owner_id
+
+
+def _body(value) -> str:
+    return str((value() if callable(value) else value) or "")
+
+
+def already_named(memory_path: Path, page_id: str, key: str = "", settings=None) -> str | None:
+    """The named person an open "What's the name of your <relation>?" is already answered by (G274), or ``None``: the page it
+    asks about was folded into them or has its name now, or they are the one person the record says holds that relation."""
+    from api.services.id_utils import resolve_entity_file
+
+    memory_path = Path(memory_path)
+    path = resolve_entity_file(memory_path, page_id)
+    if path is None:
+        return None
+    fm = markdown_parser.parse(path).frontmatter
+    if not _person(fm) or fm.get("owner") or str(fm.get("status") or "") == "dropped":
+        return None
+    if _has_name(fm):
+        return path.stem
+    if not fm.get(UNNAMED_KEY):
+        return None
+    keys = [key, *roles_of(fm)]
+    cls = next((c for c in map(_key_class, [k for k in keys if k]) if c is not None), None)
+    if cls is None or fm.get(DECLINED_KEY):
+        return None
+    pages, owner_id = _people(memory_path, settings)
+    holder = stated_holder(pages, owner_id, cls)
+    if holder is None or same_name(memory_path, str(pages[holder][0].get("name") or ""), exclude=path.stem) != [holder]:
+        return None   # a name two pages answer to would not say which one
+    if _before(fm.get("source_episodes"), pages[holder][0]):
+        return None
+    return holder
+
+
+#: Relations of one family; a relative who is also a colleague on one page is more often two people of one name.
+_FAMILY = frozenset({
+    "mom", "mum", "mother", "dad", "father", "parent", "brother", "sister", "sibling", "son", "daughter", "child", "kid",
+    "cousin", "uncle", "aunt", "grandmother", "grandfather", "grandma", "grandpa", "niece", "nephew", "madre", "padre", "mamá",
+    "papá", "hermano", "hermana", "primo", "prima", "tío", "tía", "tio", "tia", "abuelo", "abuela", "hijo", "hija"})
+
+
+def known_relation(memory_path: Path, page_id: str, settings=None) -> bool:
+    """Does the person's own word on the record already say who this named person is to them? "Who or what is <name>?" is then
+    answered (G274). A relation word in an open claim between the two, never a page's prose and never "associated with". A page
+    whose relations do not agree (a relative who is also a colleague) is the sign of two people under one name, so whoever
+    said them, it answers nothing."""
+    from api.services.claims import is_event, parse_claims
+    from api.services.inbox_tend import persons_words
+
+    pages, owner_id = _people(memory_path, settings)
+    if page_id not in pages or not owner_id or page_id == owner_id:
+        return False
+    fm = pages[page_id][0]
+    if not _person(fm) or not _has_name(fm) or str(fm.get("status") or "active") in ("dropped", "archived"):
+        return False
+
+    def kind(head: str) -> str:
+        return _key_class(head) or ("family" if head in _FAMILY else "other")
+
+    held = [tokens[-1] for role in roles_of(fm) if (tokens := _tokens(role))]
+    kinds, said = {kind(h) for h in held}, bool(held)
+    for pid in (page_id, owner_id):
+        try:
+            claims = parse_claims(_body(pages[pid][1]))
+        except Exception:  # noqa: BLE001
+            return False
+        for c in claims:
+            if c.object_kind == "literal" or is_event(c) or c.valid_to or c.superseded_by:
+                continue
+            if {str(c.subject or ""), str(c.object or "")} != {page_id, owner_id}:
+                continue
+            heads = [t for t in _tokens(c.predicate) if t in ROLE_WORDS]
+            kinds |= {kind(h) for h in heads}
+            # "<owner> brother-of <them>" reads the same either way, so the side does not matter here.
+            said = said or (persons_words(c) and any(
+                _names_role(c.predicate, h, from_owner=False) or _names_role(c.predicate, h, from_owner=True) for h in heads))
+    return said and len(kinds) == 1
+
+
 def _page_name(memory_path: Path, page_id: str) -> str:
     try:
         return str(markdown_parser.parse(Path(memory_path) / "entities" / f"{page_id}.md").frontmatter.get("name")
@@ -848,12 +1012,13 @@ def merge_into(memory_path: Path, page_id: str, winner_id: str, role_key: str, o
                note: str) -> Outcome:
     """Fold the placeholder into the named person (``entity_merge``: claims with provenance, sources, history,
     edges and every reference move) and record the relation on the survivor."""
+    from api.services import inbox_actor
     from api.services.entity_merge import merge_entities
 
     memory_path = Path(memory_path)
     loser_name = str(markdown_parser.parse(memory_path / "entities" / f"{page_id}.md").frontmatter.get("name")
                      or page_id)
-    result = merge_entities(memory_path, loser_id=page_id, winner_id=winner_id)
+    result = merge_entities(memory_path, loser_id=page_id, winner_id=winner_id, by_sleep=inbox_actor.is_sleep())
     path = memory_path / "entities" / f"{winner_id}.md"
     parsed = markdown_parser.parse(path)
     fm = dict(parsed.frontmatter)
@@ -923,8 +1088,11 @@ def answer_name(memory_path: Path, page_id: str, role_key: str, answer: str, own
     name = check_name(answer, owner_fm, role_key)
     matches = same_name(memory_path, name, exclude=page_id)
     if len(matches) == 1:
+        from api.services import inbox_actor
+
+        how = "Named by what you already said" if inbox_actor.is_sleep() else "Named in the inbox"
         return merge_into(memory_path, page_id, matches[0], role_key, owner_fm,
-                          f"\n\n_Named in the inbox: Cicada knew this person only as your {role_key}._")
+                          f"\n\n_{how}: Cicada knew this person only as your {role_key}._")
     outcome = rename(memory_path, page_id, name, owner_fm, named=True,
                      note=f"\n\n_Named in the inbox: Cicada knew this person only as your {role_key}._")
     path = Path(memory_path) / "entities" / f"{outcome.page_id}.md"

@@ -34,6 +34,13 @@ SPLIT_KEY = "split"
 ARRIVAL_KEY = "arrival_joins"
 
 
+#: 2026-12-10 (G274): the person's "same" answers, ``[[name slug, page id]]`` — the twin of ``rejected``. Until now a "no" was
+#: kept here for good and a "yes" only as a line of the page's own prose (`person_leads.answered_note`), which Sleep's next
+#: rewrite of the page dropped: the name then made a new page, and the person was asked again what they had answered twice.
+#: Only the person's word is written here (their answer, their merge, an agent's merge on their yes), never Sleep's own join.
+SAME_KEY = "same"
+
+
 def _read(memory_path: Path) -> dict:
     p = Path(memory_path) / FILE
     if not p.exists():
@@ -142,13 +149,66 @@ def is_split(memory_path: Path, a: str, b: str) -> bool:
 def add_rejected(memory_path: Path, a: str, b: str) -> Path:
     data = _read(memory_path)
     data["rejected"] = [list(x) for x in _pairs(data, "rejected") | {_pair(a, b)}]
+    _drop_same(data, a, b)
     return _write(memory_path, data)
 
 
 def add_split(memory_path: Path, a: str, b: str) -> Path:
     data = _read(memory_path)
     data[SPLIT_KEY] = [list(x) for x in _pairs(data, SPLIT_KEY) | {_pair(a, b)}]
+    _drop_same(data, a, b)
     return _write(memory_path, data)
+
+
+def _same_rows(data: dict) -> dict[str, str]:
+    return {str(r[0]): str(r[1]) for r in data.get(SAME_KEY) or []
+            if isinstance(r, (list, tuple)) and len(r) == 2 and r[0] and r[1]}
+
+
+def _drop_same(data: dict, a: str, b: str) -> None:
+    """The person's later "no" (or split) takes back their "yes" about the same two."""
+    rows = {k: v for k, v in _same_rows(data).items() if _pair(k, v) != _pair(a, b)}
+    if rows:
+        data[SAME_KEY] = [[k, v] for k, v in sorted(rows.items())]
+    else:
+        data.pop(SAME_KEY, None)
+
+
+def said_same(memory_path: Path, name: str) -> str | None:
+    """The live page the person said ``name`` (a name or an id) is, followed through later merges; else ``None``."""
+    from api.services.id_utils import sanitize_id
+    from api.services import page_redirects
+
+    memory_path = Path(memory_path)
+    target = _same_rows(_read(memory_path)).get(sanitize_id(str(name or "")))
+    if target is None:
+        return None
+    if (memory_path / "entities" / f"{target}.md").is_file():
+        return target
+    return page_redirects.resolve(memory_path, target)
+
+
+def same_rows(memory_path: Path) -> list[tuple[str, str]]:
+    return sorted(_same_rows(_read(memory_path)).items())
+
+
+def add_same(memory_path: Path, name: str, page_id: str) -> bool:
+    """The person said ``name`` is ``page_id``. Returns whether the file changed (the caller commits :data:`FILE` then)."""
+    from api.services.id_utils import sanitize_id
+
+    from api.services import role_people
+
+    slug, page = sanitize_id(str(name or "")), str(page_id or "").strip()
+    data = _read(memory_path)
+    rows = _same_rows(data)
+    if not slug or not page or slug == page or rows.get(slug) == page:
+        return False
+    if role_people.parse(str(name).replace("-", " "), bare=True) is not None:
+        return False   # "Partner" is a relation, not a name: the person who holds it is kept in `owner_roles`
+    rows[slug] = page
+    data[SAME_KEY] = [[k, v] for k, v in sorted(rows.items())]
+    _write(memory_path, data)
+    return True
 
 
 def clear_pairs(memory_path: Path, pairs) -> bool:

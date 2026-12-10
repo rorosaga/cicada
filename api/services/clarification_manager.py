@@ -99,6 +99,12 @@ class ClarificationManager:
                     entity_name, second,
                 )
                 return None
+            own = self.memory_path / "entities" / f"{sanitize_id(entity_name)}.md"
+            if not own.is_file() and merge_rejections.said_same(self.memory_path, entity_name) == second:
+                # 2026-12-10 (G274): the person already said they are one; the "yes" holds as the "no" above does. A name
+                # that has a page of its own again is still asked about: two pages are there to join.
+                logger.info("clarification: the person already said this pair is one, not proposing")
+                return None
             from api.services import pending_store
 
             if second in pending_store.apart_of(self.memory_path, entity_name):
@@ -134,6 +140,12 @@ class ClarificationManager:
                 source_episode = verdict.episode
                 source_episode_timestamp = pair_evidence.episode_timestamp(self.memory_path, verdict.episode)
             suggested_confidence = verdict.guess
+        if not is_duplicate:
+            from api.services import inbox_tend
+
+            if inbox_tend.known_already(self.memory_path, {"entity_id": sanitize_id(entity_name), "entity_name": entity_name}):
+                logger.info("clarification: the record already says who this is, not asking")
+                return None
         open_path = find_open(self.memory_path, kind, sanitize_id(entity_name), second)
         if open_path is None and is_duplicate and same_title and len(same_title) >= 2:
             # G227 (owner 2026-10-29): one question per mention, never one per pair — a mention already asked about

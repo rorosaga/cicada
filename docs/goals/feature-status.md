@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G274](memory-evolution.md#g274) | Cicada stops asking what its record already holds: a "yes, the same" is kept for good, as a "different" was, and two undoable no-model rules close a "who is X?" or name question the person's own words already answer (3 of 71 open ones on one real bank, read by hand) | merged | #1374 | 2026-12-10 |
 | [G257](memory-evolution.md#g257) | Ask's loop counts over the conversations for a count or total, each distinct item listed with its conversation and day, and never answers 0 for something never mentioned: LongMemEval_S 85 against 84, multi-session 21 against 18, answer p95 19.5 s against 22.8 s | merged | #1368 | 2026-12-10 |
 | [G132](memory-evolution.md#g132) | A move over the relay no longer stalls for up to 10 minutes when the new home restarts with a question in hand: a read unanswered after 20 s is asked again, then at doubling gaps, 10 minutes at most | merged | #1367 | 2026-12-10 |
 | [G132](memory-evolution.md#g132) | A page merge looks for the page's id in `graph_edges.yaml` before parsing it: at 45,000 relationships a merge went from 2.8 s to 0.18 s, so a bring-in's thousands of merges take minutes, not hours | merged | #1365 | 2026-12-10 |

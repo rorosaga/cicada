@@ -592,6 +592,15 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     kept = decay_policy.merged_keeps(wfm, lfm)
     if kept:
         wfm[decay_policy.KEPT_ON_KEY] = kept
+    # G274: the relation a page with no name stood for ("Partner") is now held by the person it was folded into, so the next
+    # "my partner" reaches them instead of a new page and a new question.
+    from api.services import role_people
+
+    if not by_sleep and str(wfm.get("type") or "") == "person":
+        held = role_people.roles_of(wfm)
+        roles = [*held, *(r for r in role_people.roles_of(lfm) if r not in held)]
+        if roles != held:
+            wfm[role_people.ROLES_KEY] = roles
     # G146: the person's own picture choice travels when the winner has none of its own (its file moves to the
     # winner's id); a loser's upload the winner's own choice outranks is removed — git keeps it. The file is copied
     # beside the winner's write and the loser's removed beside its page's: some doors have no rollback.
