@@ -136,6 +136,7 @@ struct SleepPastReads: View {
                                  runRows: runRows, onRetryParked: canRetry ? { onRetryParked(nil) } : nil)
                     .id(DetailsSection.lastCycle.anchorID)
             }
+            if machineId == nil { BringInHistoryRows() }
             ConsolidationHistoryCard(entries: history, details: details, expanded: expanded, expandedRun: expandedRun,
                                      runDetails: runDetails, items: items, itemsFailed: itemsFailed,
                                      onToggle: { card in

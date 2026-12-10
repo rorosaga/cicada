@@ -13,13 +13,21 @@ struct DeviceEditSheet: View {
     let onSave: (_ name: String, _ icon: DeviceIcon) -> Void
     let onRemove: () -> Void
     let onCancel: () -> Void
+    /// G132 bring-in: that computer's own earlier memory, brought into this one (its review sheet opens next). Nil for
+    /// this machine, a phone, and a copy that cannot bring anything in.
+    var onBringIn: (() -> Void)?
+    /// What that computer says it holds, asked as the sheet opens: with nothing of its own the section goes away.
+    var askOffer: (() async -> BringInOffer?)?
+    @State private var offer: BringInOffer?
 
     @State private var name: String
     @State private var icon: DeviceIcon
 
     init(row: DeviceStatusRow, canRemove: Bool, onSave: @escaping (String, DeviceIcon) -> Void,
-         onRemove: @escaping () -> Void, onCancel: @escaping () -> Void) {
-        self.row = row; self.canRemove = canRemove
+         onRemove: @escaping () -> Void, onCancel: @escaping () -> Void, onBringIn: (() -> Void)? = nil,
+         askOffer: (() async -> BringInOffer?)? = nil) {
+        self.askOffer = askOffer
+        self.row = row; self.canRemove = canRemove; self.onBringIn = onBringIn
         self.onSave = onSave; self.onRemove = onRemove; self.onCancel = onCancel
         _name = State(initialValue: row.name)
         _icon = State(initialValue: DeviceIcon.of(row))
@@ -62,11 +70,34 @@ struct DeviceEditSheet: View {
                 .settingsCardSurface()
             }
             .padding(CicadaTheme.spacingLG)
+            if let onBringIn, offer?.state != "none" {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    Text(Copy.BringIn.section)
+                        .font(CicadaTheme.font(size: 13, weight: .semibold))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .padding(.horizontal, CicadaTheme.spacingXS)
+                    HStack(spacing: CicadaTheme.spacingMD) {
+                        Text(offer.flatMap { $0.isReady ? Copy.BringIn.holds(row.name, $0.conversations) : nil }
+                             ?? Copy.BringIn.startDetail(row.name))
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: CicadaTheme.spacingSM)
+                        NeutralButton(title: Copy.BringIn.start, size: .compact, action: onBringIn)
+                            .accessibilityIdentifier("devices.edit.bringIn")
+                    }
+                    .padding(CicadaTheme.spacingMD)
+                    .settingsCardSurface()
+                }
+                .padding(.horizontal, CicadaTheme.spacingLG)
+                .padding(.bottom, CicadaTheme.spacingLG)
+            }
             SettingsDivider()
             footer
         }
         .frame(width: CicadaTheme.scaled(460), alignment: .leading)
         .background(CicadaTheme.bgBase)
+        .task { offer = await askOffer?() }
     }
 
     private var header: some View {

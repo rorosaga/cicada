@@ -1,0 +1,360 @@
+import SwiftUI
+import CicadaUI
+
+/// G132 slice "bring-in" 4 (ruling 109; DR-33, DR-40, DR-85): another computer's memory, reviewed, then brought into
+/// this one. Opened from that computer's Edit sheet (Settings > Devices). The computer closes its memory and sends it
+/// first; the sheet shows counts and the page pairs, ticked where they are surely the same; nothing is written here
+/// until "Bring It In". Closing the sheet before that lets the other computer open its memory again.
+@MainActor
+@Observable
+final class BringInModel {
+    enum Phase: Equatable {
+        case planning(step: String?)
+        case review(BringInReview)
+        case applying
+        case done(followed: Bool)
+        case failed(String)
+    }
+
+    let device: String
+    let name: String
+    var phase: Phase = .planning(step: nil)
+    var ticked: Set<String> = []
+    private let api: APIClient
+    private var mergeId: String?
+
+    init(device: String, name: String, api: APIClient = .shared) {
+        self.device = device; self.name = name; self.api = api
+    }
+
+    /// The sentence the server gave (`{code, detail}`), else the system's.
+    static func sentence(_ error: Error) -> String {
+        if case APIError.httpError(_, let body) = error,
+           let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+           let detail = json["detail"] as? String { return detail }
+        return error.localizedDescription
+    }
+
+    private func follow(_ kind: String) async throws -> BringInJob {
+        while true {
+            let job = try await api.fetchBringInJob()
+            if job.kind == kind, job.running != true {
+                if job.state == "failed" { throw APIError.httpError(409, "{\"detail\": \(Self.quoted(job.detail))}") }
+                return job
+            }
+            if kind == "plan" { phase = .planning(step: job.step) }
+            try await Task.sleep(for: .milliseconds(1200))
+        }
+    }
+
+    private static func quoted(_ text: String?) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: [text ?? "The bring-in stopped."])
+        return data.flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
+    }
+
+    func plan() async {
+        phase = .planning(step: nil)
+        do {
+            _ = try await api.planBringIn(device: device)
+            let job = try await follow("plan")
+            guard let id = job.result?.mergeId else { throw APIError.serverUnreachable }
+            mergeId = id
+            let review = try await api.fetchBringInReview(id: id)
+            ticked = Set(review.pairs.filter(\.ticked).map(\.id))
+            phase = .review(review)
+        } catch {
+            phase = .failed(Self.sentence(error))
+        }
+    }
+
+    func apply() async {
+        guard let mergeId, case .review(let review) = phase else { return }
+        phase = .applying
+        do {
+            _ = try await api.applyBringIn(id: mergeId, ticks: BringInTicks.body(ticked, pairs: review.pairs))
+            let job = try await follow("apply")
+            phase = .done(followed: job.result?.followed ?? false)
+        } catch {
+            phase = .failed(Self.sentence(error))
+        }
+    }
+
+    /// Closing before "Bring It In": the other computer opens its memory again. After that, closing only closes.
+    func close() async {
+        switch phase {
+        case .review:
+            if let mergeId { try? await api.cancelBringIn(id: mergeId) }
+        case .planning:
+            // Closed while it still reads: the plan ends on its own, and is then called off.
+            if let job = try? await follow("plan"), let id = job.result?.mergeId { try? await api.cancelBringIn(id: id) }
+        default:
+            break
+        }
+    }
+}
+
+struct BringInSheet: View {
+    @State var model: BringInModel
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Copy.BringIn.title(model.name))
+                .font(CicadaTheme.headingFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(CicadaTheme.spacingLG)
+            SettingsDivider()
+            content
+                .padding(CicadaTheme.spacingLG)
+            SettingsDivider()
+            footer
+        }
+        .frame(width: CicadaTheme.scaled(520), alignment: .leading)
+        .background(CicadaTheme.bgBase)
+        // Only a fresh sheet asks the server; a sheet seeded with a phase (a render) draws it as it is.
+        .task { if case .planning(step: nil) = model.phase { await model.plan() } }
+        .interactiveDismissDisabled(model.phase == .applying)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.phase {
+        case .planning(let step):
+            waiting(Copy.BringIn.planning(step, name: model.name))
+        case .applying:
+            waiting(Copy.BringIn.applying(model.name))
+        case .review(let review):
+            BringInReviewView(review: review, ticked: $model.ticked)
+        case .done(let followed):
+            Text(Copy.BringIn.done(model.name, followed: followed))
+                .font(CicadaTheme.bodyFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+        case .failed(let detail):
+            Text(Copy.BringIn.failed(detail))
+                .font(CicadaTheme.bodyFont)
+                .foregroundStyle(CicadaTheme.danger)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            ProgressView().controlSize(.small)
+            Text(text)
+                .font(CicadaTheme.bodyFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: CicadaTheme.scaled(44))
+    }
+
+    private var footer: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            if case .review = model.phase {
+                Text(Copy.BringIn.after(model.name))
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            switch model.phase {
+            case .done:
+                PrimaryActionButton(title: Copy.BringIn.close, action: close)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("bringIn.close")
+            case .failed:
+                NeutralButton(title: Copy.BringIn.cancel, size: .compact, shortcut: .cancelAction, action: close)
+                PrimaryActionButton(title: Copy.BringIn.tryAgain) { Task { await model.plan() } }
+                    .accessibilityIdentifier("bringIn.tryAgain")
+            case .applying:
+                EmptyView()
+            default:
+                NeutralButton(title: Copy.BringIn.cancel, size: .compact, shortcut: .cancelAction, action: close)
+                PrimaryActionButton(title: Copy.BringIn.bringIn) { Task { await model.apply() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!isReview)
+                    .accessibilityIdentifier("bringIn.apply")
+            }
+        }
+        .pillButtons()   // DR-85
+        .padding(CicadaTheme.spacingLG)
+        .frame(minHeight: CicadaTheme.scaled(56))
+    }
+
+    private var isReview: Bool { if case .review = model.phase { true } else { false } }
+
+    private func close() {
+        Task { await model.close() }
+        onClose()
+    }
+}
+
+/// Under the devices, right after a computer was paired that holds a memory of its own.
+struct BringInOfferRow: View {
+    let name: String
+    let conversations: Int
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            Text(Copy.BringIn.holds(name, conversations))
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            NeutralButton(title: Copy.BringIn.start, size: .compact, action: action)
+                .accessibilityIdentifier("devices.offer.bringIn")
+        }
+        .padding(CicadaTheme.spacingMD)
+    }
+}
+
+/// The review itself: counts, then the page pairs (ticked ones first, as the plan sorts them).
+struct BringInReviewView: View {
+    let review: BringInReview
+    @Binding var ticked: Set<String>
+    @State private var showsAll = false
+
+    static let shown = 8
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+            VStack(spacing: 0) {
+                line(Copy.BringIn.conversationsLabel, Copy.BringIn.conversations(review))
+                SettingsDivider()
+                line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.newPages))
+                if !review.notCarried.isEmpty {
+                    SettingsDivider()
+                    line(Copy.BringIn.notCarriedLabel, Copy.BringIn.notCarried(review.notCarried))
+                }
+                if review.deletes.deletedHere + review.deletes.deletedThereStillHere > 0 {
+                    SettingsDivider()
+                    line(Copy.BringIn.deletesLabel, Copy.BringIn.deletes(review))
+                }
+            }
+            .settingsCardSurface()
+            if !review.pairs.isEmpty {
+                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                    Text(Copy.BringIn.same)
+                        .font(CicadaTheme.font(size: 13, weight: .semibold))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                    Text(Copy.BringIn.sameHint)
+                        .font(CicadaTheme.captionFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                }
+                .padding(.horizontal, CicadaTheme.spacingXS)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        let pairs = showsAll ? review.pairs : Array(review.pairs.prefix(Self.shown))
+                        ForEach(Array(pairs.enumerated()), id: \.element.id) { index, pair in
+                            if index > 0 { SettingsDivider() }
+                            pairRow(pair)
+                        }
+                        if !showsAll, review.pairs.count > Self.shown {
+                            SettingsDivider()
+                            TextButton(title: Copy.BringIn.more(review.pairs.count - Self.shown), inline: true) {
+                                showsAll = true
+                            }
+                            .padding(CicadaTheme.spacingSM)
+                        }
+                    }
+                }
+                .frame(maxHeight: CicadaTheme.scaled(260))
+                .settingsCardSurface()
+            }
+        }
+    }
+
+    private func line(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingMD) {
+            Text(label)
+                .font(CicadaTheme.bodyFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+            Spacer(minLength: CicadaTheme.spacingSM)
+            Text(value)
+                .font(CicadaTheme.bodyFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .padding(.vertical, CicadaTheme.spacingSM)
+        .frame(minHeight: CicadaTheme.scaled(36))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func pairRow(_ pair: BringInReview.Pair) -> some View {
+        Toggle(isOn: Binding(get: { ticked.contains(pair.id) },
+                             set: { _ in ticked = BringInTicks.toggled(ticked, pair: pair, in: review.pairs) })) {
+            HStack(spacing: CicadaTheme.spacingSM) {
+                Text(pair.bName).lineLimit(1)
+                Image(systemName: "arrow.right")
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .accessibilityHidden(true)
+                Text(pair.aName).lineLimit(1)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                if let type = pair.type {
+                    Text(type)
+                        .font(CicadaTheme.captionFont)
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                }
+            }
+            .font(CicadaTheme.bodyFont)
+            .foregroundStyle(CicadaTheme.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.checkbox)
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .frame(minHeight: CicadaTheme.scaled(36))
+        .accessibilityIdentifier("bringIn.pair.\(pair.b)")
+    }
+}
+
+/// G132 bring-in (design 4): on the computer whose memory was brought in, its kept earlier memory once the undo window
+/// is over: one row, one confirmed Remove (DR-40). Nothing is shown while the bring-in can still be undone.
+struct KeptMemoryRow: View {
+    var api: APIClient = .shared
+    @State private var kept: [KeptMemory] = []
+    @State private var confirming: KeptMemory?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(kept.filter(\.removable)) { memory in
+                SettingsGroupCard {
+                    HStack(spacing: CicadaTheme.spacingMD) {
+                        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                            Text(Copy.BringIn.keptTitle(memory.into))
+                                .font(CicadaTheme.bodyFont)
+                                .foregroundStyle(CicadaTheme.textPrimary)
+                            Text(problem ?? Copy.BringIn.keptDetail)
+                                .font(CicadaTheme.captionFont)
+                                .foregroundStyle(problem == nil ? CicadaTheme.textSecondary : CicadaTheme.danger)
+                        }
+                        Spacer(minLength: CicadaTheme.spacingSM)
+                        NeutralButton(title: Copy.BringIn.keptRemove, size: .compact, danger: true) { confirming = memory }
+                            .accessibilityIdentifier("devices.keptMemory.remove")
+                    }
+                    .padding(CicadaTheme.spacingMD)
+                }
+            }
+        }
+        .task { kept = (try? await api.fetchKeptMemories()) ?? [] }
+        .confirmationDialog(Copy.BringIn.keptRemoveTitle,
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible) {
+            Button(Copy.BringIn.remove, role: .destructive) {
+                if let memory = confirming {
+                    Task {
+                        do {
+                            try await api.removeKeptMemory(bank: memory.bank)
+                            kept.removeAll { $0.bank == memory.bank }
+                        } catch { problem = BringInModel.sentence(error) }
+                    }
+                }
+                confirming = nil
+            }
+            Button(Copy.BringIn.cancel, role: .cancel) { confirming = nil }
+        } message: {
+            Text(Copy.BringIn.keptRemoveMessage)
+        }
+    }
+}

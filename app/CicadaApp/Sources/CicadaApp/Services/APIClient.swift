@@ -4980,6 +4980,55 @@ actor APIClient {
         _ = try await post("/sync/home/take-over", body: ["behind": behind, "confirm": true])
     }
 
+    // MARK: - Bringing in another computer's memory (G132 slice "bring-in" 4)
+
+    /// `POST /sync/bring-in/plan` — that computer closes its memory and sends it; this one compares it. Nothing is
+    /// written here until :func:`applyBringIn`.
+    func planBringIn(device: String) async throws -> BringInJob {
+        try await post("/sync/bring-in/plan", body: ["device": device])
+    }
+
+    /// `GET /sync/bring-in/offer` — asked before anything is offered; changes nothing on either computer.
+    func fetchBringInOffer(device: String) async throws -> BringInOffer {
+        try await get("/sync/bring-in/offer?device=\(encodedID(device))", timeout: 15)
+    }
+
+    /// `GET /sync/bring-in` — the running or last job. Machine-wide, never a Store domain.
+    func fetchBringInJob() async throws -> BringInJob {
+        try await get("/sync/bring-in", timeout: Self.refreshTimeout)
+    }
+
+    func fetchBringInReview(id: String) async throws -> BringInReview {
+        try await get("/sync/bring-in/\(encodedID(id))", timeout: 60)
+    }
+
+    func applyBringIn(id: String, ticks: [String: Any]) async throws -> BringInJob {
+        try await post("/sync/bring-in/\(encodedID(id))/apply", body: ["ticks": ticks])
+    }
+
+    func cancelBringIn(id: String) async throws {
+        _ = try await post("/sync/bring-in/\(encodedID(id))/cancel")
+    }
+
+    func undoBringIn(id: String) async throws -> BringInJob {
+        try await post("/sync/bring-in/\(encodedID(id))/undo")
+    }
+
+    /// `GET /sync/bring-in/kept` — this computer's own memories brought into another one (`KeptMemory`).
+    func fetchKeptMemories() async throws -> [KeptMemory] {
+        let answer: KeptMemories = try await get("/sync/bring-in/kept", timeout: Self.refreshTimeout)
+        return answer.kept
+    }
+
+    func removeKeptMemory(bank: String) async throws {
+        _ = try await post("/sync/bring-in/kept/\(encodedID(bank))/remove")
+    }
+
+    func fetchBringInHistory() async throws -> [BringInHistoryRow] {
+        let answer: BringInHistory = try await get("/sync/bring-in/history", timeout: Self.refreshTimeout)
+        return answer.rows
+    }
+
     // MARK: - The connection model (G217, G212, G213)
 
     /// `GET /providers` — static per release, so no ETag and no Store domain: fetched once per launch, kept in memory.
