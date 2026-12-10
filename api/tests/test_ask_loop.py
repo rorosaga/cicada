@@ -361,3 +361,15 @@ def test_hits_the_loop_cannot_pair_keep_the_tools_own_text():
                        data={"hits": [{"id": "ep_2026-11-02_001", "turn": 1, "date": "2026-11-02",
                                        "source": "claude-code", "speaker": "person", "text": "x"}]})
     assert ask_loop._compact_hits(odd, shown) is None and not shown
+
+
+def test_the_newest_dated_statement_wins_by_the_day_said_never_by_confidence():
+    """G270: on LongMemEval knowledge updates the loop saw the newer value and kept the older one, "closer to when it
+    happened" or "the later one names no place". The rule says the later day wins whatever the wording, and the day is
+    the one the line was said (ruling 34), never a confidence."""
+    prompt = " ".join(ask_loop.system_prompt(ask_loop.tools_for(True)).split())
+    assert "NEWEST WINS" in prompt
+    assert "said on the later day is the current value and the earlier one is history" in prompt
+    assert "even when the later line is shorter, vaguer or names less" in prompt
+    assert "closer to the event" in prompt
+    assert "since" in prompt and "confidence" not in prompt.split("NEWEST WINS")[1].split("TOOLS")[0]
