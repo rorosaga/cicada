@@ -33,8 +33,10 @@ class _Wire:
             asyncio.get_running_loop().call_soon(self.link._resolve, body["id"], ("res", {"status": 200, "body": ""}))
         return len(self.sent)
 
-    async def ask(self, path="/sync/peer"):
-        status, headers, _ = await self.link._ask("GET", path, b"", {}, 0.002, None, "peer")
+    async def ask(self, path="/sync/peer", wait=0.002):
+        """``wait``: hardly any for an answer that never comes; one that does needs more than a step of Windows'
+        clock (15.6 ms)."""
+        status, headers, _ = await self.link._ask("GET", path, b"", {}, wait, None, "peer")
         return status if status is not None else headers[NO_ANSWER]
 
 
@@ -45,7 +47,7 @@ def test_a_question_lost_in_a_restart_is_asked_again_in_seconds(monkeypatch):
         wire.now += 5
         assert await wire.ask() == "timeout" and len(wire.sent) == 1        # it may still be on its way
         wire.now += 20
-        assert await wire.ask() == 200 and len(wire.sent) == 2
+        assert await wire.ask(wait=10) == 200 and len(wire.sent) == 2
 
     asyncio.run(run())
 
