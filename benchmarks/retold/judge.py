@@ -1,0 +1,139 @@
+"""The two questions a small model answers: what does this message tell the assistant, and did Cicada already hold it.
+
+Both answers are checked without a model where they can be: a statement needs a verbatim quote from the message, and a
+match needs the id of a claim that was offered. An answer that fails its check is dropped and counted.
+"""
+from __future__ import annotations
+
+import json
+
+TELLS = """You read messages a person typed to an AI assistant. List what each message TELLS the assistant that would \
+still be worth knowing in a different conversation weeks later: facts about the person, their life, people, projects, \
+tools, plans and decisions, and standing preferences or rules for how to work with them.
+
+Leave out, always:
+- what they ask for now: a task, a question, an instruction that only concerns this piece of work
+- reactions to what the assistant just did, bug reports and the state of this moment ("the button is too big", "it failed")
+- a name that only appears inside a request: it is told only if the message explains something about it
+- general knowledge, and anything the person is asking rather than stating
+- text the person did not write themselves: logs, articles, a report, instructions written by another AI agent
+Most messages tell nothing lasting: return nothing for those. Do not guess and do not stretch.
+
+For each thing told, write:
+- "m": the message's number
+- "fact": one short sentence that stands alone, naming who and what it is about. The person is "{owner}".
+- "quote": the words of the message it rests on, copied exactly, at most 25 words
+- "kind": "fact", "decision" or "preference"
+Also list in "not_typed" the numbers of messages that read as written by an AI agent or a script rather than typed or \
+dictated by a person (a formatted brief, a status report, "You are worker X").
+
+Answer with JSON only: {{"told": [{{"m": 1, "fact": "...", "quote": "...", "kind": "fact"}}], "not_typed": []}}
+
+{messages}"""
+
+HELD = """An AI assistant was told each STATEMENT below by {owner}. Under each are notes a memory system already held at \
+that moment. Decide whether a note already said it, so that {owner} would not have needed to say it again.
+
+A note counts only if it states the same thing: same subject, same point, same value. Someone who read only the note \
+would already know everything that matters in the statement.
+- "same": at least one note says it. List every such note.
+- "changed": a note gives a different or older value for the same thing.
+- "part": a note covers some of it, but the statement adds something that matters.
+- "no": the notes are only about the same topic, or about something else.
+When in doubt between "same" and "part", answer "part".
+
+Answer with JSON only: {{"answers": [{{"s": 1, "verdict": "same", "notes": ["n3"]}}]}} with one answer per statement \
+and "notes" empty unless the verdict is "same" or "changed".
+
+{statements}"""
+
+
+def _loads(reply: str) -> dict:
+    from api.services import json_parse
+
+    parsed = json_parse.parse_json_object(reply or "")
+    if not isinstance(parsed, dict):
+        raise ValueError("not a JSON object")
+    return parsed
+
+
+def _squash(text: str) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def tells_prompt(owner: str, batch: list[dict]) -> str:
+    parts = []
+    for i, t in enumerate(batch, 1):
+        before = f"(the assistant had just said: …{' '.join(t['before'].split())})\n" if t.get("before") else ""
+        parts.append(f"=== MESSAGE {i} ===\n{before}{t['text']}")
+    return TELLS.format(owner=owner, messages="\n\n".join(parts))
+
+
+def read_tells(reply: str, batch: list[dict]) -> tuple[list[dict], list[int], int]:
+    """``(statements, not typed, dropped)``, the numbers from 0. A statement with no exact quote is dropped."""
+    data = _loads(reply)
+    if not isinstance(data.get("told"), list):
+        raise ValueError("no list of statements")
+    out, dropped = [], 0
+    for item in data["told"]:
+        try:
+            i = int(item["m"]) - 1
+            fact, quote = str(item["fact"]).strip(), _squash(item["quote"]).strip(" .…\"'")
+        except (KeyError, TypeError, ValueError):
+            dropped += 1
+            continue
+        if not (0 <= i < len(batch)) or not fact or not quote or quote not in _squash(batch[i]["text"]):
+            dropped += 1
+            continue
+        kind = item.get("kind") if item.get("kind") in ("fact", "decision", "preference") else "fact"
+        out.append({"turn": i, "fact": fact, "quote": quote, "kind": kind})
+    agent = [int(n) - 1 for n in data.get("not_typed") or [] if str(n).isdigit() and 0 < int(n) <= len(batch)]
+    return out, agent, dropped
+
+
+def held_prompt(owner: str, batch: list[dict]) -> str:
+    parts = []
+    for i, s in enumerate(batch, 1):
+        notes = "\n".join(f"n{k} [{c['page']}] {c['text']}" for k, c in enumerate(s["candidates"], 1)) or "(none)"
+        parts.append(f"=== STATEMENT {i} ===\n{s['fact']}\n(their words: \"{s['quote']}\")\nNotes held:\n{notes}")
+    return HELD.format(owner=owner, statements="\n\n".join(parts))
+
+
+def read_held(reply: str, batch: list[dict]) -> list[dict]:
+    """One ``{verdict, notes: [candidate index]}`` per statement; ``verdict: unread`` where the reply gave none."""
+    data = _loads(reply)
+    if not isinstance(data.get("answers"), list):
+        raise ValueError("no list of answers")
+    out = [{"verdict": "unread", "notes": []} for _ in batch]
+    for item in data["answers"]:
+        try:
+            i = int(item["s"]) - 1
+            verdict = str(item["verdict"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not 0 <= i < len(batch) or verdict not in ("same", "changed", "part", "no"):
+            continue
+        ids = [int(str(n)[1:]) - 1 for n in item.get("notes") or [] if str(n)[:1] == "n" and str(n)[1:].isdigit()]
+        ids = [k for k in ids if 0 <= k < len(batch[i]["candidates"])]
+        if verdict == "same" and not ids:      # a match that names no note is not one
+            verdict = "part"
+        out[i] = {"verdict": verdict, "notes": ids}
+    return out
+
+
+def plan_model(model: str):
+    """``prompt -> reply`` on the signed-in Claude plan, never a key."""
+    import os
+
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ.update(CICADA_CAPTURE="off", CICADA_RECALL="off", CICADA_TELEMETRY="off")
+    from api.config import Settings
+    from api.services import providers
+
+    fn = providers.resolve_llm_fn(Settings(_env_file=None, llm_mode="agent", agent_model=model), stage="judge",
+                                  is_async=False)
+    return lambda prompt: fn(messages=[{"role": "user", "content": prompt}]).choices[0].message.content or ""
+
+
+def dumps(row: dict) -> str:
+    return json.dumps(row, ensure_ascii=False)
