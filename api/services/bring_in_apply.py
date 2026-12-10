@@ -842,6 +842,14 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
     if not commits:
         return []
     last = commits[-1]
+    want = set(commits)
+    rows = [(sha, files) for sha, files in _range(a, j["preHead"]) if sha in want] if j.get("preHead") else []
+    if {sha for sha, _ in rows} == want:
+        # One git log and one cat-file for the whole merge (thousands of joins), not two git calls per file.
+        rels = list(dict.fromkeys(rel for _, files in rows for rel in files))
+        at_end = _blobs_at(a, last, rels)
+        return sorted(rel for rel in rels
+                      if ((a / rel).read_bytes() if (a / rel).is_file() else None) != at_end[rel])
     seen: set[str] = set()
     changed: list[str] = []
     for sha in commits:
@@ -892,11 +900,99 @@ def _reverse(a: Path, sha: str, merge_id: str) -> str | None:
     return after_head if after_head != before_head else None
 
 
+def _range(a: Path, pre: str) -> list[tuple[str, list[str]]]:
+    """``(sha, files)`` of every commit on A's line after ``pre``, one git call."""
+    out = subprocess.run(["git", "-C", str(a), "log", "--format=%x1e%H", "--name-only", "-z", "--no-renames",
+                          f"{pre}..HEAD"], capture_output=True)
+    if out.returncode != 0:
+        return []
+    rows = []
+    for rec in out.stdout.decode("utf-8", "replace").split("\x1e")[1:]:
+        sha, _, rest = rec.partition("\0")
+        rows.append((sha.strip(), [p.lstrip("\n") for p in rest.split("\0") if p.strip("\n")]))
+    return rows
+
+
+def _blobs_at(a: Path, rev: str, rels: list[str]) -> dict[str, bytes | None]:
+    """Every file's bytes at ``rev`` in one ``git cat-file --batch`` (``None``: not there)."""
+    if not rels:
+        return {}
+    proc = subprocess.run(["git", "-C", str(a), "cat-file", "--batch"],
+                          input="".join(f"{rev}:{r}\n" for r in rels).encode("utf-8"), capture_output=True)
+    data, i, out = proc.stdout, 0, {}
+    for rel in rels:
+        nl = data.index(b"\n", i)
+        head = data[i:nl].split()
+        i = nl + 1
+        if len(head) == 3 and head[1] == b"blob":
+            size = int(head[2])
+            out[rel] = data[i:i + size]
+            i += size + 1
+        else:
+            out[rel] = None
+    return out
+
+
+def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
+    """The whole merge taken back in ONE commit: every file it wrote put back as it was at ``preHead``. Exact, and
+    only when nothing else since the merge began wrote any of those files (no other commit, no uncommitted change) and
+    no part of it was taken back yet; otherwise ``False`` and the one-commit-at-a-time path runs. Its message names
+    every commit it takes back (``Undoes:``), so each join reads as undone in its page's History."""
+    from api.services import git_service
+
+    pre = j.get("preHead")
+    if not named or not pre or j.get("undone") or not (a / ".git").exists():
+        return False
+    shas = {sha for sha, _ in named}
+    rows = _range(a, pre)
+    if not shas <= {sha for sha, _ in rows}:
+        return False
+    mine: dict[str, None] = {}
+    others: set[str] = set()
+    for sha, files in reversed(rows):
+        if sha in shas:
+            mine.update(dict.fromkeys(files))
+        else:
+            others.update(files)
+    if not mine or others & set(mine):
+        return False
+    rels = list(mine)
+    if git_service.dirty_paths_sync(a) & set(rels):
+        return False
+    before = _blobs_at(a, pre, rels)
+    now = _blobs_at(a, "HEAD", rels)
+    writes = [(rel, before[rel]) for rel in rels if before[rel] != now[rel]]
+    if writes:
+        for rel, data in writes:
+            p = a / rel
+            if data is None:
+                p.unlink(missing_ok=True)
+            else:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp = p.with_name(p.name + ".bring-in-undo")
+                tmp.write_bytes(data)
+                os.replace(tmp, p)
+        _invalidate(a)
+        trig = f"{TRIGGER}/undo"
+        lines = [f"{rel}: {'removed' if data is None else 'restored' if now[rel] is None else 'updated'} "
+                 f"(trigger: {trig})" for rel, data in writes]
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        git_service.commit_touched_sync(
+            a, _message(f"{SUBJECT_UNDO} {stamp}", [*lines, "", *(f"{UNDOES}{sha}" for sha, _ in named)],
+                        j["mergeId"]), [rel for rel, _ in writes])
+    j["undone"] = [sha for sha, _ in named]
+    j["undoneInOne"] = True
+    _save(Path(j["folder"]), j)
+    return True
+
+
 def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
     from api.services import git_service, page_join
 
     j["state"] = "aborting" if reason == "aborted" else "undoing"
     _save(f, j)
+    # Uncommitted files a crash left mid-step (written, never committed): episodes and pages the merge made.
+    _sweep_uncommitted(a, j)
     named = _commits(j)
     known = {sha for sha, _ in named}
     # A commit a crash left unnamed: found by its trailer, taken back too (a join by its subject).
@@ -907,6 +1003,8 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
     order = {sha: i for i, sha in enumerate(subprocess.run(
         ["git", "-C", str(a), "rev-list", "--reverse", "HEAD"], capture_output=True, text=True, encoding="utf-8").stdout.split())}
     named.sort(key=lambda x: order.get(x[0], -1))
+    if _reverse_all(a, j, named):
+        named = []
     undone: list[str] = list(j.get("undone") or [])
     for sha, kind in reversed(named):
         if sha in undone or page_join.undone(a, sha):
@@ -919,8 +1017,6 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
         undone.append(sha)
         j["undone"] = undone
         _save(f, j)
-    # Uncommitted files a crash left mid-step (written, never committed): episodes and pages the merge made.
-    _sweep_uncommitted(a, j)
     _take_back_stores(a, j)
     ref = f"{MERGED_REF}{j['bankId']}"
     if (a / ".git").exists() and subprocess.run(["git", "-C", str(a), "rev-parse", "--verify", "--quiet", ref],

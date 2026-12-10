@@ -237,13 +237,11 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
 
     if sleep_cycle.get_sleep_state().status == "running":
         raise HTTPException(409, "A Sleep cycle is running. Delete when it finishes.")
+    from api.services import bank_trash
+
     root = settings.memory_root
-    # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
-    # bank, ruling 70) is named by it.
-    counter_id = await run_in_threadpool(bank_registry.bank_id, root, name)
-    held_path = bank_registry.bank_dir(root, name)
     try:
-        dst = await run_in_threadpool(bank_registry.trash_bank, root, name)
+        dst = await run_in_threadpool(bank_trash.trash, root, name)
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
     except bank_registry.BankInUse:
@@ -253,32 +251,6 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     except ValueError as exc:
         # The same bank already sits in the trash under this second's stamp.
         raise HTTPException(409, str(exc))
-    # The bank's people directory (kept LinkedIn connections, Contacts' waiting cards — outside every bank) goes with
-    # it: names never outlive their bank.
-    from api.services import people_directory, phone_numbers
-
-    # Ruling 55: the numbers wait in the trash beside the bank, gone when the trash is emptied.
-    phone_numbers.park_for_trash(name, dst)
-    people_directory.forget(name)
-    # Which pages the person read is theirs: it goes with the bank (also its -wal and -shm), never waits in the trash.
-    from api.services import page_reads
-
-    page_reads.forget_bank(counter_id)
-    from api.services import lazy_articles
-
-    lazy_articles.forget_bank(counter_id)   # the Writer shadow's ids go with the bank too
-    from api.services import source_edits
-
-    source_edits.forget_bank(counter_id)   # G244: an agent's edit waiting for a sync goes with its bank
-    from api.services import fading_offers
-
-    fading_offers.forget_bank(counter_id)   # ruling 86 (e): when a fading question was offered goes with its bank
-    from api.services import saved_posts
-
-    saved_posts.forget(held_path)   # G246: the records derived from its files (outside every bank) go with it
-    from api.services import header_snapshot
-
-    header_snapshot.forget(held_path)   # its parsed headers (outside every bank) go with it
     logger.info(f"Moved bank '{name}' to the trash")
     data = bank_registry.list_banks(root)
     return BankTrashResponse(

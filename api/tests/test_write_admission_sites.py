@@ -689,6 +689,17 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # it on a copy (the apply's exception). A device's announcement writes $CICADA_HOME's devices.db only.
     "POST /sync/home/move": (BANKS, None),
     "POST /sync/home/take-over": (BANKS, None),
+    # G132 bring-in: a plan reads both banks and writes only $CICADA_HOME/merge; apply and undo run under the merge's
+    # own window (`bring_in_apply`: Sleep parked, writers waited out, doors closed), then as admitted writers. The
+    # source's routes seal, un-seal and mark its own bank (home_move's close; banks.yaml), never a page.
+    "POST /sync/bring-in/plan": (OUTSIDE, None),
+    "POST /sync/bring-in/{merge_id}/cancel": (OUTSIDE, None),
+    "POST /sync/bring-in/{merge_id}/apply": (BANKS, None),
+    "POST /sync/bring-in/{merge_id}/undo": (BANKS, None),
+    "POST /sync/bring-in/kept/{name}/remove": (BANKS, None),
+    "POST /sync/bring-in/source/seal": (BANKS, None),
+    "POST /sync/bring-in/source/finish": (BANKS, None),
+    "POST /sync/bring-in/source/restore": (BANKS, None),
     "POST /sync/devices/me": (OUTSIDE, None),
     "POST /sync/devices/me/keys": (OUTSIDE, None),
     "POST /sync/devices/me/jobs": (OUTSIDE, None),                    # G252: hands a computer its jobs, from memory

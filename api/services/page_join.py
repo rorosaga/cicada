@@ -925,9 +925,9 @@ def latest(memory_path, page_id: str) -> tuple[str, str] | None:
         sha, _, rest = record.partition("\x1f")
         subject, _, body = rest.partition("\x1f")
         kind = kind_of(subject)
-        if kind == "undo":
-            taken_back.update(line[len(UNDOES):].strip() for line in body.splitlines() if line.startswith(UNDOES))
-        elif kind in ("merge", "split") and sha.strip() not in taken_back:
+        # Any commit that names a join it takes back: an undo of this one, or a whole bring-in undone in one commit.
+        taken_back.update(line[len(UNDOES):].strip() for line in body.splitlines() if line.startswith(UNDOES))
+        if kind in ("merge", "split") and sha.strip() not in taken_back:
             return sha.strip(), kind
     return None
 

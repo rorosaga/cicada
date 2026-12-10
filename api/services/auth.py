@@ -113,6 +113,9 @@ class _OpenPaths:
         if not isinstance(path, str):
             return False
         return (path in _STATIC_OPEN_PATHS or _is_oauth_callback_path(path)
+                # G132 bring-in: the second home answers the home it was paired with; each route checks the caller
+                # itself (`home_move.peer_caller`, as `/sync/peer` does) and serves only the device it sealed for.
+                or path.startswith("/sync/bring-in/source/")
                 # G213: the agent API checks its own bearer — a connector token, never this one (`routers/agent_api`).
                 or path.startswith("/v1/")
                 # G187: the web UI's own files — code, never memory; every read it makes sends its device token.
@@ -257,7 +260,9 @@ _DEVICE_READABLE = frozenset({("GET", "/devices"), ("GET", "/devices/status")})
 #: G132 phase 3b: the relay setting, joining over the relay and the app's LAN finds are this computer's own acts.
 MASTER_ONLY_WRITE_PREFIXES = ("/remote", "/agent-api", "/sync/publish", "/sync/replica", "/sync/home/take-over",
                               "/sync/relay", "/sync/discovered", "/sync/network", "/sync/keys-managed",
-                              "/sync/jobs-allowed")
+                              "/sync/jobs-allowed",
+                              # G132 bring-in: the person's own act on the home; it mints the other computer a token.
+                              "/sync/bring-in")
 _MASTER_ONLY_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 

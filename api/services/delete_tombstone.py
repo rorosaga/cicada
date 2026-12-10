@@ -265,9 +265,12 @@ def settled_index(memory_path: Path, waiting) -> Index | None:
     rewrites history (its Dismiss must leave everything as it was)."""
     skip = set(waiting or ())
     items = [i for i in _load(memory_path)["items"] if isinstance(i, dict) and i.get("h") and i.get("entry") not in skip]
-    if not items:
+    # A second home's deletions were confirmed there, and its history is kept here (`refs/cicada/merged/*`): a hard
+    # delete's rewrite of every ref masks by its key sets too.
+    more = _more(memory_path)
+    if not items and not more:
         return None
-    return Index(frozenset(str(i["h"]) for i in items), max(int(i.get("n") or 1) for i in items), _key())
+    return Index(frozenset(str(i["h"]) for i in items), max([int(i.get("n") or 1) for i in items] or [1]), _key(), more)
 
 
 def distinctive(memory_path: Path, name: str, *, exclude: set[str] = frozenset()) -> bool:
