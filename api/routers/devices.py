@@ -87,7 +87,26 @@ async def revoke_device(device_id: str):
     from api.services import contacts_book
 
     await run_in_threadpool(contacts_book.forget_device, device_id)
-    return {"device": device.wire(), "text": REVOKE_TEXT}
+    ended = await run_in_threadpool(_end_approved_apps, device_id)
+    return {"device": device.wire(), "endedApps": [c.label for c in ended],
+            "text": " ".join([REVOKE_TEXT, *([ended_apps_text(ended)] if ended else [])])}
+
+
+def _end_approved_apps(device_id: str) -> list:
+    """The apps this phone approved go with it. After its own token, so it can approve no more; asked again, a revoke
+    that stopped half way finishes here."""
+    from api.remote import store as remote_store
+    from api.routers.remote import auth_event
+
+    ended = remote_store.ConnectorStore().revoke_approved_by(device_id)
+    for connector in ended:
+        auth_event(connector, "revoked")
+    return ended
+
+
+def ended_apps_text(ended: list) -> str:
+    names = ", ".join(c.label for c in ended)
+    return f"{'The app' if len(ended) == 1 else 'The apps'} it approved can no longer connect: {names}."
 
 
 #: The id that names this machine's own row (``id: null`` in ``GET /devices/status``); never a device id (8 characters).
