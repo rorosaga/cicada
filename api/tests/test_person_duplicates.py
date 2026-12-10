@@ -169,3 +169,59 @@ def test_a_pair_that_differs_only_in_how_a_name_ends_is_asked_as_before_not_held
     report = pd.propose(bank, date(2026, 11, 24), budget=inbox_catchup.Budget(9))
     assert report.skipped.get("typo_pair") == 1                 # only texim / tikzim, never this pair
     assert any(frozenset(p) == frozenset((pair.a, pair.b)) for p in report.pairs)
+
+
+# --- 2026-12-10: the pair scan reads only pages that share a lead (a scan of every pair took minutes on ~8,500 people) ---
+
+
+def _crowd(memory, seed, n):
+    """Synthetic people from a tiny set of letters, so near spellings, sound alikes, one-word names inside fuller ones,
+    nicknames, aliases, shared accounts and shared beliefs are all common."""
+    import random
+    from types import SimpleNamespace
+
+    rng = random.Random(seed)
+    heads = ["ka", "ko", "ki", "tex", "tix", "sam", "sa", "dan", "mar", "ph", "f", "xe", "ze", "cle", "kle"]
+    tails = ["", "a", "o", "im", "zim", "kim", "antha", "iel", "iela", "s", "ck", "k", "ie", "ée"]
+
+    def word():
+        return (rng.choice(heads) + rng.choice(tails)).capitalize()
+
+    facts = {f"p{i:03d}": [] for i in range(n)}
+    for i in range(n):
+        name = " ".join(word() for _ in range(rng.choice([1, 1, 2, 2, 3])))
+        fm = {"aliases": [" ".join(word() for _ in range(rng.choice([1, 2]))) for _ in range(rng.choice([0, 0, 1, 2]))],
+              "source_episodes": [f"ep_{rng.randint(1, 9)}" for _ in range(rng.randint(0, 3))]}
+        if rng.random() < 0.25:
+            fm["sources"] = [{"ref": f"example.org/in/acct{rng.randint(1, 12)}"}]
+        if rng.random() < 0.1:
+            fm["owner_roles"] = ["partner"]
+        _page(memory, f"p{i:03d}", name, **fm)
+        mine = [SimpleNamespace(predicate="works-at", object=f"org{rng.randint(1, 15)}", valid_to=None)
+                for _ in range(rng.randint(0, 4))]
+        if i and rng.random() < 0.12:       # a page that repeats three beliefs only one other page holds
+            mine += [SimpleNamespace(predicate="lives-in", object=f"town{i}-{k}", valid_to=None) for k in range(3)]
+            facts[f"p{rng.randrange(i):03d}"] += [SimpleNamespace(predicate="lives-in", object=f"town{i}-{k}", valid_to=None)
+                                                  for k in range(3)]
+        facts[f"p{i:03d}"] = mine + facts.get(f"p{i:03d}", [])
+    return facts
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+def test_the_lead_scan_finds_exactly_what_the_scan_of_every_pair_finds(tmp_path, monkeypatch, seed):
+    from api.services import entity_relations
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    memory = tmp_path / "bank"
+    for d in ("entities", "episodes", "inbox"):
+        (memory / d).mkdir(parents=True)
+    facts = _crowd(memory, seed, 140)
+    bank_index.invalidate()
+    monkeypatch.setattr(entity_relations, "_page_claims", lambda _memory, pid: facts.get(pid, []))
+    quick = pd.candidates(memory, floor=0.0)
+    monkeypatch.setattr(pd, "_possible_pairs",
+                        lambda pages, *_: [(i, j) for i in range(len(pages)) for j in range(i + 1, len(pages))])
+    assert quick == pd.candidates(memory, floor=0.0)
+    kinds = {s for p in quick for s in p.signals}
+    assert {"sound", "spelling", "short_in_full", "alias", "shared_source", "shared_facts"} <= kinds       # the crowd does exercise every name lead
+    assert len(quick) > 20
