@@ -4968,8 +4968,8 @@ whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` 
 - **The window is covered, never hidden.** `CicadaApp.launch` (the main window's `onAppear`) starts every capture reader
   and the window's `.onChange`s drive them, so `AppLockGate` draws the content at zero opacity, inert and out of VoiceOver,
   with the lock over it. A hidden or removed view would stop capture. A sheet, an alert or a popover is a window of its
-  own: `AppLockCovers` lays the same screen over each one attached to the main window, including one that opens while
-  locked, and swallows keys there (only ⌘Q, ⌘H, ⌘M, ⌘W and ⌘` pass; Return and Space ask to unlock), so a Return never
+  own and runs no reader: `AppLockCovers` hides its content (the only thing that takes its words from VoiceOver) and lays
+  the same screen over it, including one that opens while locked, and swallows keys there (only ⌘Q, ⌘H, ⌘M, ⌘W and ⌘` pass; Return and Space ask to unlock), so a Return never
   reaches a covered sheet's button. The titlebar keeps its height and shows none of its items (`ShellChrome.locked`).
 - **What keeps working while locked:** the backend, Sleep, the watchers and readers, the notch's panels, the menu bar, the
   CLI, hooks, MCP and the API. `testOnlyTheWindowReadsTheLock` names the only files that may read it. The notch can

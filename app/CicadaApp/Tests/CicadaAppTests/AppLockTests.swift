@@ -206,15 +206,12 @@ final class AppLockTests: XCTestCase {
         let content = try XCTUnwrap(window.contentView)
         let (held, cover) = try XCTUnwrap(AppLockCovers.cover(window, lock: lock))
         XCTAssertTrue(held === content)
-        XCTAssertEqual(content.alphaValue, 0)
-        XCTAssertFalse(content.isHidden, "a hidden host stops updating")
-        XCTAssertTrue(content.isAccessibilityHidden())
+        XCTAssertTrue(content.isHidden, "anything less leaves the sheet's words to VoiceOver and other apps")
         XCTAssertEqual(cover.frame, content.frame)
         XCTAssertTrue(content.superview?.hitTest(CGPoint(x: content.frame.midX, y: content.frame.midY))?
             .isDescendant(of: cover) == true, "a click lands on the lock, never the sheet")
         AppLockCovers.uncover(held, cover)
-        XCTAssertEqual(content.alphaValue, 1)
-        XCTAssertFalse(content.isAccessibilityHidden())
+        XCTAssertFalse(content.isHidden)
         XCTAssertNil(cover.superview)
     }
 

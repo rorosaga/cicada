@@ -73,7 +73,9 @@ final class AppLockCovers {
         return [window] + below.flatMap(tree)
     }
 
-    /// Alpha, not `isHidden`: SwiftUI stops updating a hidden host, and a half-filled sheet must come back as it was.
+    /// `isHidden`, which the main window must never be (its views run the capture readers): nothing in a sheet does, its
+    /// state and tasks carry on, and it is what takes its words from VoiceOver. `setAccessibilityHidden` on a SwiftUI
+    /// host left every word of a covered sheet readable from another app (seen on a running copy, 2026-12-10).
     static func cover(_ window: NSWindow, lock: AppLock) -> (content: NSView, cover: NSView)? {
         guard let content = window.contentView, let frame = content.superview else { return nil }
         let cover = NSHostingView(rootView: AppLockScreen(lock: lock))
@@ -81,14 +83,12 @@ final class AppLockCovers {
         cover.frame = content.frame
         cover.autoresizingMask = [.width, .height]
         frame.addSubview(cover, positioned: .above, relativeTo: content)
-        content.alphaValue = 0
-        content.setAccessibilityHidden(true)
+        content.isHidden = true
         return (content, cover)
     }
 
     static func uncover(_ content: NSView, _ cover: NSView) {
         cover.removeFromSuperview()
-        content.alphaValue = 1
-        content.setAccessibilityHidden(false)
+        content.isHidden = false
     }
 }
