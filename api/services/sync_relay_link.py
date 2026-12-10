@@ -78,7 +78,9 @@ ASLEEP_WAIT_S = 1.5
 #: first copy (a whole bundle) waits as long as the caller allows.
 RELAY_WAIT_S = 20.0
 #: The same read asked again while its first ask is unanswered waits for that answer instead of queueing another
-#: copy at the relay (a follower polling a home that sleeps).
+#: copy at the relay (a follower polling a home that sleeps): for ``RELAY_WAIT_S`` at first, twice as long after each
+#: ask that went unanswered, and this long at most. Not this long from the start: a question the other side took and
+#: then lost (a new home restarts in place in the middle of a move) would hold every later one up for ten minutes.
 SAME_ASK_S = 600.0
 #: A transaction still unanswered after this long is sent again (the relay keeps a frame at most 7 days).
 TX_RESEND_S = 6 * 86_400
@@ -155,7 +157,8 @@ class Link:
         self._waiters: dict[str, asyncio.Future] = {}
         self._answers: dict[str, tuple] = {}
         self._inflight: dict[str, float] = {}
-        self._asks: dict[str, tuple[float, str]] = {}
+        #: A read sent and not answered: when, its id, and how long the same read waits for it (``SAME_ASK_S``).
+        self._asks: dict[str, tuple[float, str, float]] = {}
         self._awaiting: dict[str, int] = {}
         #: When a frame last came from each sender: a peer not heard from lately is asleep, so a read asked of it
         #: waits briefly (its frame still waits in the mailbox; a pushed delta or a later ask gets the answer).
@@ -424,7 +427,7 @@ class Link:
             fut = self._waiters.pop(k, None)
             if fut is not None and not fut.done():
                 fut.set_result(value)
-        for same, (_at, rid) in list(self._asks.items()):
+        for same, (_at, rid, _wait) in list(self._asks.items()):
             if rid == key:
                 self._asks.pop(same, None)
         if value[0] == "res" and key in self._inflight:
@@ -613,6 +616,7 @@ class Link:
             return None, {NO_ANSWER: "unreachable"}, None
         lower = {k.lower(): v for k, v in headers.items()}
         idem = lower.get("idempotency-key")
+        first_copy = path == "/sync/pack" and not (parse_qs(query).get("have") or [""])[0]
         req = {"method": method, "path": path, "query": query,
                "headers": {k: v for k, v in lower.items() if k in REQUEST_HEADERS and k != "idempotency-key"},
                "body": base64.b64encode(body).decode("ascii")}
@@ -639,7 +643,7 @@ class Link:
         else:
             same = f"{to}|{method}|{path_q}" if method == "GET" else None
             earlier = self._asks.get(same) if same else None
-            if earlier is not None and time.time() - earlier[0] < SAME_ASK_S \
+            if earlier is not None and time.time() - earlier[0] < earlier[2] \
                     and f"req:{earlier[1]}" in self._waiters:
                 key = f"req:{earlier[1]}"
                 fut = self._waiters[key]
@@ -658,8 +662,8 @@ class Link:
                     self._waiters.pop(key, None)
                     return None, {NO_ANSWER: "unreachable"}, None
                 if same:
-                    self._asks[same] = (time.time(), rid)
-        first_copy = path == "/sync/pack" and not (parse_qs(query).get("have") or [""])[0]
+                    hold = SAME_ASK_S if first_copy else min(SAME_ASK_S, 2 * earlier[2] if earlier else RELAY_WAIT_S)
+                    self._asks[same] = (time.time(), rid, hold)
         wait = timeout if first_copy else min(timeout, RELAY_WAIT_S)
         peer = self.ep.home if to == "home" else to
         if not key.startswith("tx:") and time.monotonic() - self._seen.get(peer, -1e9) > ASLEEP_AFTER_S:
