@@ -76,7 +76,7 @@ enum SettingsIndex {
         .engineChoice, .plansAndKeys, .sleepUsePlan, .engineOverage, .engineAutoClaude,
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
         .devicesList, .tailscale, .memoryHome, .devicesConnection, .offMacBackup, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
-        .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
+        .appLock, .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
         .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
         .agentNotes, .agentReadFolders, .permissions,
         .storageTotal, .storageRecentlyDeleted,
@@ -192,6 +192,8 @@ enum SettingsIndex {
         SettingsEntry(.storageRecentlyDeleted, .storage, Copy.Storage.recentlyDeleted,
                       keywords: ["empty", "deleted", "free up", "storage"]),
         // Privacy & data
+        SettingsEntry(.appLock, .privacy, Copy.AppLock.settingTitle,
+                      keywords: ["touch id", "password", "lock", "security", "face id", "unlock"]),
         SettingsEntry(.memoryLocation, .privacy, Copy.memoryLocationTitle, keywords: ["folder", "path", "where", "finder", "files", "memory folder"]),
         SettingsEntry(.banks, .privacy, Copy.banksTitle, keywords: ["bank", "memories", "workspaces"]),
         SettingsEntry(.bankExport, .privacy, Copy.bankExportTitle, keywords: ["backup", "download", "zip", "take out", "copy"]),

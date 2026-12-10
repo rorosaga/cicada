@@ -49,6 +49,7 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var router
     /// G152 — the guided tour: modal over the page area, the rail and the titlebar inert under it.
     @Environment(TourController.self) private var tour
+    @Environment(AppLock.self) private var appLock: AppLock?
     /// Track I T5 — the one intake: every file dropped on this window lands here.
     @Environment(IntakeRouter.self) private var intake
     /// G118 slice 2 — drives the Reader inspector below; a bank switch
@@ -387,7 +388,7 @@ struct ContentView: View {
         .toolbar {
             ShellToolbar(labelled: $labelledSidebar, help: .page(selectedTab),
                          chrome: ShellChrome(welcomeShowing: showFirstRun, settingsOpen: router.settingsOpen,
-                                             tourActive: tour.isActive),
+                                             tourActive: tour.isActive, locked: appLock?.isLocked == true),
                          quietSearch: selectedTab == .home && !tour.spotlights(.commandBar))
         }
         // No `.id(colorSchemeRaw)` here any more. Keying this subtree on the
@@ -406,7 +407,7 @@ struct ContentView: View {
         .environment(\.pageFindSuppressed, router.settingsOpen)
         // R-HO7 — Home's band rests while the Welcome covers it; the Welcome's own painting is in the overlay,
         // outside this environment.
-        .environment(\.scenePaused, showFirstRun)
+        .environment(\.scenePaused, showFirstRun || appLock?.isLocked == true)
         // R-DS21 — the Settings panel is modal the same way: ⌘1–9 and page controls are inert.
         .disabled(showFirstRun || router.settingsOpen)
         .accessibilityHidden(showFirstRun || router.settingsOpen)

@@ -88,19 +88,20 @@ between them is this rule.**
 
 ### The app
 - Chat is the primary surface; features live behind the API.
-- Design direction D binds; a UI PR cites its DR ids.
+- Design direction D binds; a UI PR cites DR ids.
 - A save inside a site: only the person's own click.
 - Chat text: only the listed AI apps, opt-in, read-only.
 - Remove a bookmark only on the person's click.
 - Copy never names a provider as doing a job.
 - Prices, plan usage: Sleep page; hosted price: its screen.
 - Sync is never blank; ship an ETag with its client mapping.
+- App lock: the window only.
 - d3-force stays; every custom force scales by alpha.
 
 ### The network
 - Three fetch gates; every outside URL through `net_guard`.
-- An update installs only once its signature verifies.
-- Search model: fetched only on the person's click.
+- Updates install only once verified.
+- Search model: only on the person's click.
 - Weather: its own gate, public only.
 - ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
 - Credentials only in `~/.cicada/secrets.env` or the keychain.

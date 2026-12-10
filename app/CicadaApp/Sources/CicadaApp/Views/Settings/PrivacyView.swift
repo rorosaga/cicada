@@ -18,6 +18,7 @@ struct PrivacyView: View {
     @Environment(Store.self) private var store
     @Environment(ConnectionsViewModel.self) private var connectionsVM
     @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(AppLock.self) private var appLock: AppLock?
     @State private var memoryRoot: String?
     @State private var remoteLine: String?
     @State private var pendingDelete: MemoryBank?
@@ -38,6 +39,19 @@ struct PrivacyView: View {
 
     var body: some View {
         SettingsPage(section: .privacy) {
+            SettingsGroupCard {
+                // G275: the switch moves only once macOS has said yes, either way.
+                SettingsRow(.appLock, title: Copy.AppLock.settingTitle,
+                            detail: appLock?.problem ?? Copy.AppLock.settingDetail) {
+                    Toggle(Copy.AppLock.settingTitle, isOn: Binding(
+                        get: { appLock?.isOn ?? false },
+                        set: { on in Task { await appLock?.setOn(on) } }))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .disabled(appLock == nil || appLock?.isAsking == true)
+                }
+            }
             SettingsGroupCard {
                 // Settings defaults (owner 2026-10-22): the folder in words; Show in Finder is the way to it, never a path.
                 SettingsRow(.memoryLocation, title: Copy.memoryLocationTitle) {
