@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,11 +53,18 @@ _GENERIC_PREDICATES = frozenset({"is-a", "type", "is", "name", "also-called", "g
 _VOWELS = set("aeiou")
 
 
-def fold(text) -> str:
-    text = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii")
+@lru_cache(maxsize=1 << 17)
+def _fold_text(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+def fold(text) -> str:
+    # The same few thousand names are folded once per pair they are in, so a name's fold is kept (a pure function).
+    return _fold_text(text if isinstance(text, str) else str(text or ""))
+
+
+@lru_cache(maxsize=1 << 17)
 def sound_key(word: str) -> str:
     """One word as it sounds, coarsely: letters that spell one sound across alphabets are folded together, then every
     vowel after the first letter is dropped. ``texim`` and ``tikzim`` are both ``tksm``. Letter classes, never words."""
@@ -237,6 +245,79 @@ _WHY = {
 }
 
 
+def _possible_pairs(pages: list[Page], held_by: dict, source_holders: dict) -> list[tuple[int, int]]:
+    """The index pairs ``(i, j)``, ``i < j``, of pages that share at least one lead; every other pair of pages has no name
+    signal, no shared source and no shared rare belief, so :func:`candidates` would drop it unseen (2026-12-10: comparing
+    every pair of ~8,500 people took minutes, a scan that grows with the square of the bank). A lead is a key two pages
+    must share for the pair test to find anything:
+
+    * the last word of two equal-length names matches (the same word, the same sound skeleton, one edit, or a shared start
+      for a longer name: :func:`word_match`'s four ways), since a name signal needs every word of two names to match;
+    * a one-word name is a word of the other's longer name (``short_in_full``), or the start of its first word
+      (``inbox_catchup.nickname_pair``);
+    * one page lists the other's name as its own (``alias``);
+    * a shared source held by at most two pages, or a shared belief held by at most :data:`COMMON_FACT` pages.
+
+    A superset of the pairs that can score, by construction; the pair test itself is untouched."""
+    from api.services import inbox_catchup
+
+    keep = inbox_catchup.MIN_PREFIX
+    within: dict[tuple, set[int]] = {}
+    left: dict[tuple, set[int]] = {}
+    right: dict[tuple, set[int]] = {}
+
+    def lead(key: tuple, i: int) -> None:
+        within.setdefault(key, set()).add(i)
+
+    for i, pg in enumerate(pages):
+        for name in pg.names:
+            f = fold(name)
+            words = f.split()
+            if not words:
+                continue
+            lead(("a", f), i)
+            n, last = len(words), words[-1]
+            if n > 1:
+                lead(("L", n, "=", last), i)
+            if len(last) >= 4:
+                lead(("L", n, "d", last), i)                      # one edit: the word, and the word less any one letter
+                for k in range(len(last)):
+                    lead(("L", n, "d", last[:k] + last[k + 1:]), i)
+                sk = sound_key(last)
+                if len(sk) >= 3:
+                    lead(("L", n, "s", sk), i)
+                if n > 1:                                          # a vowel ending is a spelling only of a fuller name
+                    for k in range(max(3, len(last) - 3), len(last) + 1):
+                        lead(("L", n, "e", last[:k]), i)
+            if n == 1 and len(last) >= 3:
+                left.setdefault(("t", last), set()).add(i)
+            if n > 1:
+                for w in set(words):
+                    right.setdefault(("t", w), set()).add(i)
+            if n == 1 and len(last) >= keep:
+                left.setdefault(("n", last[:keep]), set()).add(i)
+            if len(words[0]) >= keep:
+                right.setdefault(("n", words[0][:keep]), set()).add(i)
+        for k in pg.sources:
+            if source_holders.get(k, 0) <= 2:
+                lead(("src", k), i)
+        for fact in pg.facts:
+            if held_by.get(fact, 0) <= COMMON_FACT:
+                lead(("fact", fact), i)
+    pairs: set[tuple[int, int]] = set()
+    for members in within.values():
+        if len(members) > 1:
+            ordered = sorted(members)
+            for x, i in enumerate(ordered):
+                pairs.update((i, j) for j in ordered[x + 1:])
+    for key, shorts in left.items():
+        for i in shorts:
+            for j in right.get(key, ()):
+                if i != j:
+                    pairs.add((i, j) if i < j else (j, i))
+    return sorted(pairs)
+
+
 def candidates(memory_path: Path, *, floor: float = LIST_FLOOR) -> list[Pair]:
     """Every pair of people pages that may be one person, best first. Pairs the person said are two people
     (``merge_rejections``) are left out; a pair with an open question is kept and marked ``asked``."""
@@ -260,66 +341,66 @@ def candidates(memory_path: Path, *, floor: float = LIST_FLOOR) -> list[Pair]:
         if len(w) > 1:
             full_names[w[0]] = full_names.get(w[0], 0) + 1
     out: list[Pair] = []
-    for i, pa in enumerate(pages):
-        for pb in pages[i + 1:]:
-            pair = tuple(sorted((pa.id, pb.id)))
-            if pair in kept_apart or (pa.role and pb.role):
-                continue
-            signals: dict[str, tuple[str, str]] = {}
-            for x in pa.names:
-                for y in pb.names:
-                    for s in name_signals(x, y):
-                        signals.setdefault(s, (x, y))
-            # Two fuller names that do not match each other are two people sharing a given name ("Chris A." / "Chris B.").
-            fulls_a = [n for n in pa.names if len(fold(n).split()) > 1]
-            fulls_b = [n for n in pb.names if len(fold(n).split()) > 1]
-            if fulls_a and fulls_b and not any(fold(x) == fold(y) or name_signals(x, y)
-                                               for x in fulls_a for y in fulls_b):
-                signals.pop("short_in_full", None)
-            fa, fb = {fold(n) for n in pa.names}, {fold(n) for n in pb.names}
-            if fold(pb.name) in fa or fold(pa.name) in fb:
-                signals["alias"] = (pa.name, pb.name)
-            shared_src = {k for k in pa.sources & pb.sources if source_holders.get(k, 0) <= 2}
-            rare = [f for f in pa.facts & pb.facts if held_by.get(f, 0) <= COMMON_FACT]
-            together = len(pa.episodes & pb.episodes)
-            name_base = max((_BASE[s] for s in signals if s in _BASE), default=0.0)
-            if name_base:
-                score = name_base
-                if shared_src:
-                    signals["shared_source"] = (pa.name, pb.name)
-                    score += 0.25
-                if rare:
-                    signals["shared_facts"] = (pa.name, pb.name)
-                    score += min(0.2, 0.1 * len(rare))
-                if together:
-                    score -= min(0.2, 0.1 * together)       # named together is evidence they are two (ruling 65 c)
-                if "alias" not in signals and not shared_src and not rare:
-                    if min(len(pa.episodes), len(pb.episodes)) <= 2:
-                        score += 0.1                          # a mishearing is one thing, said once or twice
-                    elif min(len(pa.episodes), len(pb.episodes)) >= 4:
-                        score -= 0.15                         # two names each well established are usually two people
-            elif together == 0 and shared_src:
-                signals = {"shared_source": (pa.name, pb.name)}
-                score = 0.55
-            elif together == 0 and len(rare) >= 3:
-                signals = {"shared_facts": (pa.name, pb.name)}
-                score = 0.5
-            else:
-                continue                                      # one shared belief, or people named together, is no tie
-            if "short_in_full" in signals and name_base == _BASE["short_in_full"]:
-                short = min((fold(pa.name), fold(pb.name)), key=lambda n: len(n.split()))
-                if full_names.get(short.split()[0] if short else "", 0) > 1:
-                    score -= 0.15      # the short name could be any of several fuller ones
-            score = round(max(0.0, min(score, 0.95)), 2)
-            if score < floor:
-                continue
-            why = "; ".join(_WHY[s].format(x=signals[s][0], y=signals[s][1],
-                                           n=f" ({len(rare)})" if len(rare) > 1 else "") for s in signals)
+    for i, j in _possible_pairs(pages, held_by, source_holders):
+        pa, pb = pages[i], pages[j]
+        pair = tuple(sorted((pa.id, pb.id)))
+        if pair in kept_apart or (pa.role and pb.role):
+            continue
+        signals: dict[str, tuple[str, str]] = {}
+        for x in pa.names:
+            for y in pb.names:
+                for s in name_signals(x, y):
+                    signals.setdefault(s, (x, y))
+        # Two fuller names that do not match each other are two people sharing a given name ("Chris A." / "Chris B.").
+        fulls_a = [n for n in pa.names if len(fold(n).split()) > 1]
+        fulls_b = [n for n in pb.names if len(fold(n).split()) > 1]
+        if fulls_a and fulls_b and not any(fold(x) == fold(y) or name_signals(x, y)
+                                           for x in fulls_a for y in fulls_b):
+            signals.pop("short_in_full", None)
+        fa, fb = {fold(n) for n in pa.names}, {fold(n) for n in pb.names}
+        if fold(pb.name) in fa or fold(pa.name) in fb:
+            signals["alias"] = (pa.name, pb.name)
+        shared_src = {k for k in pa.sources & pb.sources if source_holders.get(k, 0) <= 2}
+        rare = [f for f in pa.facts & pb.facts if held_by.get(f, 0) <= COMMON_FACT]
+        together = len(pa.episodes & pb.episodes)
+        name_base = max((_BASE[s] for s in signals if s in _BASE), default=0.0)
+        if name_base:
+            score = name_base
+            if shared_src:
+                signals["shared_source"] = (pa.name, pb.name)
+                score += 0.25
+            if rare:
+                signals["shared_facts"] = (pa.name, pb.name)
+                score += min(0.2, 0.1 * len(rare))
             if together:
-                why += f"; named together in {together} conversation{'s' if together != 1 else ''}"
-            joinable = (len(kinds_of(signals)) >= 2 and not together and not (pa.role or pb.role)
-                        and score >= JOIN_FLOOR)
-            out.append(Pair(pa.id, pb.id, score, list(signals), why, together, pair in open_pairs, joinable))
+                score -= min(0.2, 0.1 * together)       # named together is evidence they are two (ruling 65 c)
+            if "alias" not in signals and not shared_src and not rare:
+                if min(len(pa.episodes), len(pb.episodes)) <= 2:
+                    score += 0.1                          # a mishearing is one thing, said once or twice
+                elif min(len(pa.episodes), len(pb.episodes)) >= 4:
+                    score -= 0.15                         # two names each well established are usually two people
+        elif together == 0 and shared_src:
+            signals = {"shared_source": (pa.name, pb.name)}
+            score = 0.55
+        elif together == 0 and len(rare) >= 3:
+            signals = {"shared_facts": (pa.name, pb.name)}
+            score = 0.5
+        else:
+            continue                                      # one shared belief, or people named together, is no tie
+        if "short_in_full" in signals and name_base == _BASE["short_in_full"]:
+            short = min((fold(pa.name), fold(pb.name)), key=lambda n: len(n.split()))
+            if full_names.get(short.split()[0] if short else "", 0) > 1:
+                score -= 0.15      # the short name could be any of several fuller ones
+        score = round(max(0.0, min(score, 0.95)), 2)
+        if score < floor:
+            continue
+        why = "; ".join(_WHY[s].format(x=signals[s][0], y=signals[s][1],
+                                       n=f" ({len(rare)})" if len(rare) > 1 else "") for s in signals)
+        if together:
+            why += f"; named together in {together} conversation{'s' if together != 1 else ''}"
+        joinable = (len(kinds_of(signals)) >= 2 and not together and not (pa.role or pb.role)
+                    and score >= JOIN_FLOOR)
+        out.append(Pair(pa.id, pb.id, score, list(signals), why, together, pair in open_pairs, joinable))
     out.sort(key=lambda p: (-p.score, p.a, p.b))
     seen: dict[str, int] = {}
     for p in out:
