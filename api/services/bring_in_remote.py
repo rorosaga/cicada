@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import threading
 import time
 from pathlib import Path
 
 from loguru import logger
+
+from api.services import osproc
 
 SOURCE = "/sync/bring-in/source"
 SOURCE_FILE = "source.json"
@@ -175,7 +176,7 @@ def plan_from_device(a: Path, device_id: str) -> dict:
         (folder / BUNDLE_FILE).unlink(missing_ok=True)
     except BaseException:
         _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
-        shutil.rmtree(folder, ignore_errors=True)
+        osproc.rmtree(folder)
         raise
     return review(a, merge_id, p)
 
@@ -204,7 +205,7 @@ def _settle_earlier(a: Path, device_id: str) -> None:
             continue
         j = bring_in_apply.journal(f.name)
         if j is None:
-            shutil.rmtree(f, ignore_errors=True)
+            osproc.rmtree(f)
         elif j.get("state") == "done" and not src.get("token_sent"):
             if not _tell_done(a, f.name, src, _row(a, device_id)):
                 raise RemoteRefused("unreachable", "That computer's memory is already here, and it was not reached to "
@@ -367,7 +368,7 @@ def retry_pending(a: Path) -> int:
             if j is None:
                 if time.time() - f.stat().st_mtime > PLAN_KEPT_S:
                     told += _tell_aborted(f.name, src, _row(Path(a), src["device"]))
-                    shutil.rmtree(f, ignore_errors=True)
+                    osproc.rmtree(f)
                 continue
             if j.get("state") == "aborted" and not src.get("aborted_told"):
                 told += _tell_aborted(f.name, src, _row(Path(a), src["device"]))
@@ -394,7 +395,7 @@ def cancel(a: Path, merge_id: str) -> dict:
                                                                            "outcome": "aborted"})
         except RemoteRefused:
             pass
-    shutil.rmtree(_folder(merge_id), ignore_errors=True)
+    osproc.rmtree(_folder(merge_id))
     return {"cancelled": True}
 
 
