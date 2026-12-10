@@ -165,6 +165,53 @@ def read(bank: Path, *, progress=None) -> Iterator[Stretch]:
         yield from standing.values()
 
 
+NOTE_CHARS = 700
+
+
+def read_notes(bank: Path) -> Iterator[Stretch]:
+    """The notes agents saved about working with the person (``source: agent-memory``, ruling 43), each version from the
+    commit that brought it. This is where Cicada holds most of how they like to work: no claim is made of those."""
+    from api.services import evidence
+
+    live: dict[str, Stretch] = {}
+    first: dict[str, int] = {}
+    files = {p.name for p in (Path(bank) / "episodes").glob("ep_*.md")
+             if b"\nsource: agent-memory\n" in p.open("rb").read(2_000)}
+    cat = _git(bank, "cat-file", "--batch")
+    try:
+        for when, path, blob in versions(Path(bank), "episodes"):
+            if path.rsplit("/", 1)[-1] not in files:
+                continue
+            old = live.pop(path, None)
+            text, session = "", None
+            if blob:
+                cat.stdin.write(blob.encode() + b"\n")
+                cat.stdin.flush()
+                head = cat.stdout.readline().split()
+                raw = cat.stdout.read(int(head[2])).decode("utf-8", "replace")
+                cat.stdout.read(1)
+                header, _, body = raw.removeprefix("---\n").partition("\n---\n")
+                m = re.search(r"^origin_session_id: '?([\w-]+)", header, re.M)
+                session = m[1] if m else None
+                turns = evidence.turns(body.lstrip("\n"))
+                text = " ".join(body.lstrip("\n")[t.content_start:t.end] for t in turns)
+                text = " ".join(text.split())[:NOTE_CHARS]
+            if old and old.text == text:
+                live[path] = old
+                continue
+            if old:
+                old.until = when
+                yield old
+            if text:
+                ep = path[len("episodes/"):-3]
+                live[path] = Stretch(page=f"agent note {ep}", id=ep, text=text, since=when, sources=[ep],
+                                     first=first.setdefault(path, when), sessions=[session] if session else [])
+    finally:
+        cat.stdin.close()
+        cat.wait()
+    yield from live.values()
+
+
 def episode_touches(bank: Path) -> dict[str, list[int]]:
     """When each conversation's file was committed, oldest first."""
     out: dict[str, list[int]] = defaultdict(list)
@@ -236,4 +283,6 @@ def own(s: Stretch, episodes: set[str], session: str | None) -> bool:
     """Whether the claim comes from this conversation alone, so holding it says nothing about another one."""
     if not s.sources and not s.sessions:
         return False
+    if s.sessions and all(x == session for x in s.sessions) and s.page.startswith("agent note "):
+        return True
     return all(e in episodes for e in s.sources) and all(x == session for x in s.sessions)

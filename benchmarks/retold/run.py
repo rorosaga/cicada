@@ -4,7 +4,8 @@
     python -m benchmarks.retold.run turns  --bank COPY --out DIR --since 2026-10-07
     python -m benchmarks.retold.run tells  --out DIR --owner NAME [--workers 4] [--sample N]
     python -m benchmarks.retold.run match  --out DIR --owner NAME
-    python -m benchmarks.retold.run report --out DIR [--checked sheet.jsonl]
+    python -m benchmarks.retold.run check  --out DIR --owner NAME
+    python -m benchmarks.retold.run report --out DIR
     python -m benchmarks.retold.run sheet  --out DIR --verdict same --n 30
 
 ``--out`` holds the person's words: it must be outside every git checkout. ``report`` prints counts and nothing else.
@@ -27,7 +28,7 @@ from benchmarks.retold import held as held_mod, judge, turns as turns_mod
 
 TELLS_BATCH, TELLS_CHARS = 10, 12_000
 HELD_BATCH = 4
-CANDIDATES = 12
+CANDIDATES, NOTES, SAID = 14, 4, 3
 ATTEMPTS = 3
 
 
@@ -134,8 +135,8 @@ def tells(out: Path, owner: str, model, *, workers: int, sample: int | None = No
     _many(todo, work, workers)
 
 
-def candidates(told: list[dict], ledger: "held_mod.Held", touches: dict[str, list[int]], same_session: dict) -> None:
-    """Give every statement what Cicada held then: claims, and what the person had told in an earlier captured
+def candidates(told: list[dict], ledger: "held_mod.Held", notes: "held_mod.Held", touches: dict[str, list[int]], same_session: dict) -> None:
+    """Give every statement what Cicada held then: claims, agents' saved notes, and what the person had told in an earlier captured
     conversation (held there word for word, whether or not Sleep had made a claim of it)."""
     earlier = []
     for t in told:
@@ -147,11 +148,10 @@ def candidates(told: list[dict], ledger: "held_mod.Held", touches: dict[str, lis
     said = held_mod.Held(earlier)
     for t in told:
         own = same_session.get(t["session"]) or {t["episode"]}
-        found = ledger.search(t["fact"] + " " + t["quote"], t["when"], episodes=own, session=t["session"], limit=CANDIDATES)
-        again = said.search(t["fact"] + " " + t["quote"], t["when"], episodes=own, session=t["session"], limit=3)
-        t["candidates"] = (
-            [{"tier": "claim", "page": s.page, "id": s.id, "text": s.text, "first": s.first} for s in found]
-            + [{"tier": "conversation", "page": s.page, "id": s.id, "text": s.text, "first": s.first} for s in again])
+        t["candidates"] = [
+            {"tier": name, "page": s.page, "id": s.id, "text": s.text, "first": s.first}
+            for name, index, limit in (("claim", ledger, CANDIDATES), ("note", notes, NOTES), ("conversation", said, SAID))
+            for s in index.search(t["fact"] + " " + t["quote"], t["when"], episodes=own, session=t["session"], limit=limit)]
 
 
 def match(out: Path, owner: str, model, *, workers: int) -> None:
@@ -161,6 +161,7 @@ def match(out: Path, owner: str, model, *, workers: int) -> None:
         if r["session"]:
             sessions[r["session"]].add(r["episode"])
     candidates(told, held_mod.Held(held_mod.load(out / "held.jsonl")),
+               held_mod.Held(held_mod.load(out / "notes.jsonl")),
                json.loads((out / "touches.json").read_text()), sessions)
     done = {r["key"] for r in _rows(out / "matched.jsonl")}
     todo = batches([t for t in told if t["key"] not in done], HELD_BATCH)
@@ -180,11 +181,47 @@ def match(out: Path, owner: str, model, *, workers: int) -> None:
     _many(todo, work, workers)
 
 
+def check(out: Path, owner: str, model, *, workers: int) -> None:
+    """The matches read again with the whole message in view (``judge.CHECK``): only those that hold are counted."""
+    text = {t["key"]: t for t in _rows(out / "turns.jsonl")}
+    done = {r["key"] for r in _rows(out / "checked.jsonl")}
+    cases = [{**r, "text": text[r["turn"]]["text"], "before": text[r["turn"]]["before"]}
+             for r in _rows(out / "matched.jsonl") if r["verdict"] == "same" and r["key"] not in done]
+    lock = threading.Lock()
+
+    def work(batch):
+        got = _ask(model, judge.check_prompt(owner, batch), lambda reply: judge.read_check(reply, batch))
+        if got is None:
+            return False
+        with lock, open(out / "checked.jsonl", "a", encoding="utf-8") as fh:
+            for c, answer in zip(batch, got):
+                fh.write(judge.dumps({"key": c["key"], **answer}) + "\n")
+        return True
+
+    _many(batches(cases, HELD_BATCH), work, workers)
+
+
+def checked(out: Path) -> list[dict]:
+    """The matches as counted: one the check refused is ``mentioned`` (used, not explained) or ``near`` (not really held)."""
+    said = {r["key"]: r for r in _rows(out / "checked.jsonl")}
+    rows = _rows(out / "matched.jsonl")
+    for r in rows:
+        if r["verdict"] == "same":
+            c = said.get(r["key"])
+            r["verdict"] = "unchecked" if c is None else "near" if not c["held"] else "same" if c["explains"] else "mentioned"
+    return rows
+
+
 def tier(row: dict) -> str | None:
-    """``claim`` when a page held it, ``conversation`` when only an earlier conversation did, else ``None``."""
+    """What held it: a ``claim`` on a page, else an agent's saved ``note``, else only an earlier ``conversation``."""
     if row["verdict"] != "same":
         return None
-    return "claim" if any(n["tier"] == "claim" for n in row["notes"]) else "conversation"
+    return next(name for name in ("claim", "note", "conversation") if any(n["tier"] == name for n in row["notes"]))
+
+
+def kept(row: dict) -> bool:
+    """Held where Cicada hands it out by itself (a claim or a note), not only somewhere in the conversations."""
+    return tier(row) in ("claim", "note")
 
 
 def summary(read: list[dict], turns: list[dict], rows: list[dict]) -> dict:
@@ -205,12 +242,13 @@ def summary(read: list[dict], turns: list[dict], rows: list[dict]) -> dict:
 
     def block(ts: list[dict], rs: list[dict], hs: list[dict]) -> dict:
         n = len({t["key"].split(".")[0] for t in ts})
-        claim = [h for h in hs if tier(h) == "claim"]
-        with_hit = {h["turn"].split(".")[0] for h in claim}
-        return {"messages": n, "told": len(rs), "retold": len(claim), "retold_conversation_only": len(hs) - len(claim),
+        held = [h for h in hs if kept(h)]
+        with_hit = {h["turn"].split(".")[0] for h in held}
+        return {"messages": n, "told": len(rs), "retold": len(held), "from_a_note": sum(tier(h) == "note" for h in held),
+                "retold_conversation_only": len(hs) - len(held),
                 "messages_with_a_retold_fact": len(with_hit),
                 "per_100_messages": round(100 * len(with_hit) / n, 2) if n else None,
-                "share_of_told": round(len(claim) / len(rs), 3) if rs else None}
+                "share_of_told": round(len(held) / len(rs), 3) if rs else None}
 
     def split(key) -> dict:
         groups = sorted({key(t) for t in turns})
@@ -221,10 +259,10 @@ def summary(read: list[dict], turns: list[dict], rows: list[dict]) -> dict:
         d = date.fromtimestamp(r["when"])
         return (d - timedelta(days=d.weekday())).isoformat()
 
-    ages = sorted((h["when"] - min(n["first"] for n in h["notes"] if n["tier"] == "claim")) / 86400
-                  for h in hits if tier(h) == "claim")
+    ages = sorted((h["when"] - min(n["first"] for n in h["notes"] if n["tier"] != "conversation")) / 86400
+                  for h in hits if kept(h))
     return {"all": block(turns, told, hits), "by_week": split(week), "by_assistant": split(lambda r: r["assistant"]),
-            "by_kind": {k: sum(1 for h in hits if tier(h) == "claim" and h["kind"] == k)
+            "by_kind": {k: sum(1 for h in hits if kept(h) and h["kind"] == k)
                         for k in ("fact", "decision", "preference")},
             "verdicts": dict(Counter(r["verdict"] for r in told)),
             "days_held_median": round(ages[len(ages) // 2], 1) if ages else None,
@@ -233,7 +271,7 @@ def summary(read: list[dict], turns: list[dict], rows: list[dict]) -> dict:
 
 def sheet(out: Path, verdict: str, n: int, seed: int) -> Path:
     """A random sample to read by hand: each row's words beside what was held, to be marked ``right: true|false``."""
-    rows = [r for r in _rows(out / "matched.jsonl") if (tier(r) == "claim" if verdict == "same" else r["verdict"] == verdict)]
+    rows = [r for r in checked(out) if (kept(r) if verdict == "same" else r["verdict"] == verdict)]
     text = {t["key"]: t for t in _rows(out / "turns.jsonl")}
     path = out / f"sheet-{verdict}-{seed}.jsonl"
     with open(path, "w", encoding="utf-8") as fh:
@@ -246,16 +284,16 @@ def sheet(out: Path, verdict: str, n: int, seed: int) -> Path:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("step", choices=("held", "turns", "tells", "match", "report", "sheet"))
+    p.add_argument("step", choices=("held", "turns", "tells", "match", "check", "report", "sheet"))
     p.add_argument("--bank", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--owner", default="the person")
     p.add_argument("--since", default=None)
     p.add_argument("--until", default=None)
-    p.add_argument("--model", default="haiku")
+    p.add_argument("--model", default=None, help="haiku for tells and match, sonnet for check, unless named")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--sample", type=int, default=None)
-    p.add_argument("--verdict", default="same", choices=("same", "changed", "part", "no"))
+    p.add_argument("--verdict", default="same", choices=("same", "mentioned", "near", "changed", "part", "no"))
     p.add_argument("--n", type=int, default=30)
     p.add_argument("--seed", type=int, default=1)
     a = p.parse_args(argv)
@@ -266,8 +304,9 @@ def main(argv: list[str] | None = None) -> None:
         bank = check_bank(a.bank)
     if a.step == "held":
         n = held_mod.dump(held_mod.read(bank, progress=lambda m: print(m, flush=True)), out / "held.jsonl")
+        notes = held_mod.dump(held_mod.read_notes(bank), out / "notes.jsonl")
         (out / "touches.json").write_text(json.dumps(held_mod.episode_touches(bank)))
-        print(json.dumps({"stretches": n}))
+        print(json.dumps({"stretches": n, "notes": notes}))
     elif a.step == "turns":
         rows, count = turns_mod.read(bank, since=_day_start(a.since) if a.since else 0,
                                      until=_day_start(a.until) if a.until else None)
@@ -277,13 +316,15 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps({"messages": len({(t.episode, t.number) for t in rows}), "pieces": len(rows),
                           "by_assistant": Counter(t.assistant for t in rows), "left_out": count.left_out}))
     elif a.step == "tells":
-        tells(out, a.owner, judge.plan_model(a.model), workers=a.workers, sample=a.sample, seed=a.seed)
+        tells(out, a.owner, judge.plan_model(a.model or "haiku"), workers=a.workers, sample=a.sample, seed=a.seed)
     elif a.step == "match":
-        match(out, a.owner, judge.plan_model(a.model), workers=a.workers)
+        match(out, a.owner, judge.plan_model(a.model or "haiku"), workers=a.workers)
+    elif a.step == "check":
+        check(out, a.owner, judge.plan_model(a.model or "sonnet"), workers=a.workers)
     elif a.step == "sheet":
         print(sheet(out, a.verdict, a.n, a.seed))
     else:
-        print(json.dumps(summary(_rows(out / "read.jsonl"), _rows(out / "turns.jsonl"), _rows(out / "matched.jsonl")),
+        print(json.dumps(summary(_rows(out / "read.jsonl"), _rows(out / "turns.jsonl"), checked(out)),
                          indent=1))
 
 

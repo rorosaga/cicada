@@ -1,6 +1,9 @@
-"""The two questions a small model answers: what does this message tell the assistant, and did Cicada already hold it.
+"""What a model is asked: what does this message tell the assistant, did Cicada already hold it, and is that so.
 
-Both answers are checked without a model where they can be: a statement needs a verbatim quote from the message, and a
+A small model reads every message and every candidate. Its "yes, held" answers are then checked by a larger one with the
+whole message in view, because the small one takes a thing used in a request for a thing explained.
+
+Answers are checked without a model where they can be: a statement needs a verbatim quote from the message, and a
 match needs the id of a claim that was offered. An answer that fails its check is dropped and counted.
 """
 from __future__ import annotations
@@ -11,19 +14,22 @@ TELLS = """You read messages a person typed to an AI assistant. List what each m
 still be worth knowing in a different conversation weeks later: facts about the person, their life, people, projects, \
 tools, plans and decisions, and standing preferences or rules for how to work with them.
 
-Leave out, always:
-- what they ask for now: a task, a question, an instruction that only concerns this piece of work
+The person has to SAY it. Leave out, always:
+- what you can only infer from a request: "can you look in my repo" does not tell that they have a repo
+- what they ask for now: a task, a question, an instruction or a choice that only concerns this piece of work
 - reactions to what the assistant just did, bug reports and the state of this moment ("the button is too big", "it failed")
 - a name that only appears inside a request: it is told only if the message explains something about it
 - general knowledge, and anything the person is asking rather than stating
 - text the person did not write themselves: logs, articles, a report, instructions written by another AI agent
 Most messages tell nothing lasting: return nothing for those. Do not guess and do not stretch.
 
-For each thing told, write:
+Make ONE point per entry, in as few words as it takes, and split a sentence that makes two: "I'm in Spain and use an \
+iPhone" is two entries. For each:
 - "m": the message's number
-- "fact": one short sentence that stands alone, naming who and what it is about. The person is "{owner}".
+- "fact": one short sentence that stands alone, naming who and what it is about. The person is "{owner}". Leave out \
+details, reasons and mood that are not the point.
 - "quote": the words of the message it rests on, copied exactly, at most 25 words
-- "kind": "fact", "decision" or "preference"
+- "kind": "fact", "decision" or "preference" ("preference": a standing wish for how assistants work with them, or a taste)
 Also list in "not_typed" the numbers of messages that read as written by an AI agent or a script rather than typed or \
 dictated by a person (a formatted brief, a status report, "You are worker X").
 
@@ -32,20 +38,41 @@ Answer with JSON only: {{"told": [{{"m": 1, "fact": "...", "quote": "...", "kind
 {messages}"""
 
 HELD = """An AI assistant was told each STATEMENT below by {owner}. Under each are notes a memory system already held at \
-that moment. Decide whether a note already said it, so that {owner} would not have needed to say it again.
+that moment. Decide whether the notes already said it, so that {owner} would not have needed to say it again.
 
-A note counts only if it states the same thing: same subject, same point, same value. Someone who read only the note \
-would already know everything that matters in the statement.
-- "same": at least one note says it. List every such note.
+Read the notes as terse records: "{owner} uses Hex" and "Hex used by {owner}" say the same as "I use Hex". Notes may be \
+taken together. Judge only the statement's point, not its wording.
+- "same": the notes say it. An assistant that had read only these notes would already know it. List the notes that say it, \
+and only those.
 - "changed": a note gives a different or older value for the same thing.
-- "part": a note covers some of it, but the statement adds something that matters.
-- "no": the notes are only about the same topic, or about something else.
-When in doubt between "same" and "part", answer "part".
+- "part": the notes say some of it, but not its point.
+- "no": the notes are about the same topic or the same names, or about something else, and do not say it.
+Sharing a name or a subject is not enough for "same": point to the words that say it. Asking about a thing, trying it or \
+planning it is not having, using or preferring it.
 
-Answer with JSON only: {{"answers": [{{"s": 1, "verdict": "same", "notes": ["n3"]}}]}} with one answer per statement \
-and "notes" empty unless the verdict is "same" or "changed".
+First write in "says" the words of the note that carry the statement's point, or "nothing". Then the verdict.
+Answer with JSON only: {{"answers": [{{"s": 1, "says": "...", "verdict": "same", "notes": ["n3"]}}]}} with one answer per \
+statement and "notes" empty unless the verdict is "same" or "changed".
 
 {statements}"""
+
+
+CHECK = """{owner} typed each MESSAGE below to an AI assistant that has a memory system. A first reader says the message \
+tells the STATEMENT, and that the NOTES, held in the memory at that moment, already said it. Check both, strictly.
+
+1. "explains": does {owner} spend words to INFORM the assistant of the statement? True when a part of the message is \
+there so that the assistant knows it ("her name is X", "I don't use Codex", "I graduated last June", "always open one \
+PR per feature"), and could be left out if the assistant already knew. False when the message only uses the thing on the \
+way to something else ("clone it to my mac", "open a ticket in Linear", "fix the scroll in Ghostty"), asks about it, \
+decides something about the work at hand, or is text written for somebody else (a draft, a form, a post).
+2. "held": do the notes alone give the statement, with its own subject and value? False when they are about something \
+near it: the same project but another point, the same tool in another place, a plan instead of a fact, or a general note \
+where the statement is a particular.
+
+First write in "why" at most 15 words. Answer with JSON only:
+{{"answers": [{{"c": 1, "why": "...", "explains": true, "held": true}}]}} with one answer per case.
+
+{cases}"""
 
 
 def _loads(reply: str) -> dict:
@@ -119,6 +146,27 @@ def read_held(reply: str, batch: list[dict]) -> list[dict]:
             verdict = "part"
         out[i] = {"verdict": verdict, "notes": ids}
     return out
+
+
+def check_prompt(owner: str, batch: list[dict]) -> str:
+    parts = []
+    for i, c in enumerate(batch, 1):
+        before = f"(the assistant had just said: …{' '.join(c['before'].split())})\n" if c.get("before") else ""
+        notes = "\n".join(f"- [{n['page']}] {n['text']}" for n in c["notes"])
+        parts.append(f"=== CASE {i} ===\nMESSAGE:\n{before}{c['text']}\nSTATEMENT: {c['fact']}\n"
+                     f"(from the words: \"{c['quote']}\")\nNOTES:\n{notes}")
+    return CHECK.format(owner=owner, cases="\n\n".join(parts))
+
+
+def read_check(reply: str, batch: list[dict]) -> list[dict]:
+    """One ``{explains, held}`` per case. An answer missing one is asked for again, never assumed."""
+    out: dict[int, dict] = {}
+    for item in _loads(reply).get("answers") or []:
+        if isinstance(item.get("explains"), bool) and isinstance(item.get("held"), bool):
+            out[int(item["c"]) - 1] = {"explains": item["explains"], "held": item["held"]}
+    if set(out) != set(range(len(batch))):
+        raise ValueError("a case has no answer")
+    return [out[i] for i in range(len(batch))]
 
 
 def plan_model(model: str):

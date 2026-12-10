@@ -123,6 +123,18 @@ def test_only_the_persons_own_messages_to_an_assistant_are_read(bank):
     assert count.left_out == {"a session an agent drove": 1, "under 4 words of the person's own": 1}
 
 
+def test_a_note_an_agent_saved_counts_from_the_day_it_was_saved(bank):
+    _episode(bank, "ep_2026-11-03_001", "assistant: One pull request per feature. The person asked for it twice.",
+             "source: agent-memory", "harness: claude-code", "evidence_kind: assistant", "origin_session_id: s1")
+    _commit(bank, "2026-11-03")
+    notes = held.Held(list(held.read_notes(bank)))
+    ask = dict(episodes={"ep_z"}, limit=3)
+    assert [n.first for n in notes.search("one pull request per feature", _at("2026-11-09"), session="s9", **ask)] == [
+        _at("2026-11-03")]
+    assert notes.search("one pull request per feature", _at("2026-11-02"), session="s9", **ask) == []
+    assert notes.search("one pull request per feature", _at("2026-11-09"), session="s1", **ask) == []   # its own session
+
+
 def test_a_long_message_is_read_whole_in_pieces():
     text = "Alpha ships on Fridays. " * 600
     parts = turns.pieces(text.strip())
@@ -157,7 +169,7 @@ def test_the_report_counts_a_fact_once_a_conversation_and_leaves_agents_out():
     rows = [_told("a", "ep_1#1", when), _told("b", "ep_1#3", when), _told("c", "ep_2#1", when, tier="conversation"),
             _told("d", "ep_3#1", when), _told("e", "ep_2#1", when, page="beta", verdict="part")]
     s = run.summary(read, ts, rows)
-    assert s["all"] == {"messages": 3, "told": 4, "retold": 1, "retold_conversation_only": 1,
+    assert s["all"] == {"messages": 3, "told": 4, "retold": 1, "from_a_note": 0, "retold_conversation_only": 1,
                         "messages_with_a_retold_fact": 1, "per_100_messages": 33.33, "share_of_told": 0.25}
     assert s["days_held_median"] == 5.0 and s["not_typed"] == 1
     assert "f" not in json.dumps(list(s["by_week"].values())[0]).split('"')
@@ -172,16 +184,19 @@ def test_the_steps_run_end_to_end_with_a_scripted_model(bank, tmp_path, monkeypa
     out = tmp_path / "out"
 
     def model(prompt):
+        if "CASE 1" in prompt:
+            assert "so write the query for it" in prompt
+            return '{"answers": [{"c": 1, "why": "said to inform", "explains": true, "held": true}]}'
         if "STATEMENT" in prompt:
             assert "n1 [alpha-project] Alpha uses Postgres" in prompt
             return '{"answers": [{"s": 1, "verdict": "same", "notes": ["n1"]}]}'
         return '{"told": [{"m": 1, "fact": "Alpha uses Postgres", "quote": "alpha uses postgres", "kind": "fact"}]}'
 
     monkeypatch.setattr(judge, "plan_model", lambda name: model)
-    for step in ("held", "turns", "tells", "match", "tells", "match", "report"):   # a second pass asks nothing again
+    for step in ("held", "turns", "tells", "match", "check", "tells", "match", "check", "report"):   # a second pass asks nothing again
         run.main([step, "--out", str(out), "--bank", str(bank)])
     assert len((out / "matched.jsonl").read_text().splitlines()) == 1
-    s = run.summary(run._rows(out / "read.jsonl"), run._rows(out / "turns.jsonl"), run._rows(out / "matched.jsonl"))
+    s = run.summary(run._rows(out / "read.jsonl"), run._rows(out / "turns.jsonl"), run.checked(out))
     assert s["all"]["per_100_messages"] == 100.0 and s["days_held_median"] == 6.9
 
 
@@ -190,3 +205,14 @@ def test_the_live_bank_and_a_folder_in_a_repository_are_refused(bank, tmp_path):
         run.check_bank(bank, live=bank)
     with pytest.raises(SystemExit, match="git checkout"):
         run.check_out(bank / "out")
+
+
+def test_a_match_counts_only_once_checked_explained_and_really_held(tmp_path):
+    rows = [_told(k, "ep_1#1", _at("2026-11-10")) for k in "abcd"]
+    (tmp_path / "matched.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    said = [{"key": "a", "explains": True, "held": True}, {"key": "b", "explains": False, "held": True},
+            {"key": "c", "explains": True, "held": False}]
+    (tmp_path / "checked.jsonl").write_text("".join(json.dumps(r) + "\n" for r in said))
+    assert [r["verdict"] for r in run.checked(tmp_path)] == ["same", "mentioned", "near", "unchecked"]
+    with pytest.raises(ValueError):
+        judge.read_check('{"answers": [{"c": 1, "explains": true}]}', [{}])

@@ -9,16 +9,21 @@ measured against the same number.
 - **A message** is one the person typed or dictated to an assistant, at least four words long once pastes, quoted lines,
   code and the harness's own text are taken out. Left out: chats with other people, sessions an agent drove, single
   messages another session's agent sent, and messages the reader says an agent or a script wrote.
-- **Told**: the message states something that would still be worth knowing in another conversation weeks later (a fact, a
+- **Told**: the message explains something that would still be worth knowing in another conversation weeks later (a fact, a
   decision, a standing preference). A request, a question, a reaction to work just done, or a name inside a request is not
-  told. Each statement must quote the message word for word, or it is dropped.
-- **Held**: a claim that stood on a page, open and current, in the bank's last commit before the message. The bank's git
-  history says so, not the claim's `recorded_at`, which moves to the day of a restatement. A claim drawn only from the
+  told: "clone it to my mac" does not tell that there is a Mac. Each statement makes one point and must quote the message
+  word for word, or it is dropped.
+- **Held**: a claim that stood on a page, open and current, or a note an agent had saved about working with the person
+  (where most of their working preferences are), in the bank's last commit before the message. The bank's git
+  history says so, not the claim's `recorded_at`, which moves to the day of a restatement. One drawn only from the
   same conversation never counts.
 - **Re-told**: a held claim already said what the message tells: same subject, same point, same value. A claim that holds
   an older value ("changed") or only some of it ("part") is not a re-telling. The same claim told twice in one
   conversation counts once.
-- **Held in a conversation only**: no claim said it, but the person had told it in an earlier captured conversation.
+- **Checked**: a small model reads every message and every candidate; a larger one reads each "already held" again with
+  the whole message in view. In the pilot the small model alone was right about half the time, because it took a thing used
+  in a request for a thing explained. Only what passes the check is counted.
+- **Held in a conversation only**: no claim or note said it, but the person had told it in an earlier captured conversation.
   Reported beside the main number, never inside it.
 
 **The number** is messages with a re-told fact, per 100 messages. The share of told facts that were already held is
@@ -33,14 +38,15 @@ On a copy of the bank, history included, never the live one (the tool refuses it
     python -m benchmarks.retold.run turns  --bank <copy> --out <private folder> --since 2026-10-07
     python -m benchmarks.retold.run tells  --out <private folder> --owner "<name>"
     python -m benchmarks.retold.run match  --out <private folder> --owner "<name>"
+    python -m benchmarks.retold.run check  --out <private folder> --owner "<name>"
     python -m benchmarks.retold.run report --out <private folder>
 
-`held` and `turns` use no model. `tells` and `match` ask a small model on the signed-in Claude plan, never a key, and
+`held` and `turns` use no model. `tells`, `match` and `check` run on the signed-in Claude plan, never a key, and
 resume where they stopped. The private folder holds the person's words, so it must be outside every repository; `report`
 prints counts and nothing else.
 
-`sheet --verdict same --n 30` writes a random sample to read by hand, and `--verdict no` the statements it found no match
-for. A number is only worth steering by while the hand-read precision of `same` is known: report both together.
+`sheet --verdict same --n 30` writes a random sample to read by hand, and `--verdict part` or `no` the statements it found
+no match for. A number is only worth steering by while the hand-read precision of `same` is known: report both together.
 
 ## What it can't see
 
