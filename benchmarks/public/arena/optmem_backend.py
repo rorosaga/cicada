@@ -173,17 +173,25 @@ def nap_all() -> int:
             chunks.append(cur)
 
         def run(chunk: list[str]) -> dict:
-            user = "\n\n".join(f"### Task {bid}\n{prompts[bid]}" for bid in chunk)
-            for _try in range(3):
-                raw = claude(NAP_SYSTEM.format(n=ENTRY), user, "nap")
-                m = re.search(r"\{.*\}", raw, re.S)
-                try:
-                    got = json.loads(m.group(0)) if m else {}
-                except ValueError:
-                    got = {}
-                if all(isinstance(got.get(b), str) and got[b].strip() for b in chunk):
-                    return got
-            raise RuntimeError(f"nap: no usable answer for {chunk[0]}..{chunk[-1]}")
+            kept: dict[str, str] = {}
+            for attempt in range(4):
+                # Keep every usable line; ask again only for the blocks still missing, the last time one at a time.
+                left = [b for b in chunk if b not in kept]
+                if not left:
+                    break
+                for part in ([left] if attempt < 3 else [[b] for b in left]):
+                    user = "\n\n".join(f"### Task {bid}\n{prompts[bid]}" for bid in part)
+                    raw = claude(NAP_SYSTEM.format(n=ENTRY), user, "nap")
+                    m = re.search(r"\{.*\}", raw, re.S)
+                    try:
+                        got = json.loads(m.group(0)) if m else {}
+                    except ValueError:
+                        got = {}
+                    kept.update({b: got[b] for b in part if isinstance(got.get(b), str) and got[b].strip()})
+            missing = [b for b in chunk if b not in kept]
+            if missing:
+                raise RuntimeError(f"nap: no usable answer for {', '.join(missing[:4])}")
+            return kept
 
         answers: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
