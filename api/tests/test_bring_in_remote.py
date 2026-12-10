@@ -282,3 +282,117 @@ def test_the_routes_on_a_refuse_a_made_up_merge_id(wired):
     assert client.post("/sync/bring-in/not-an-id/undo").status_code == 404
     assert client.get("/sync/bring-in/history").json() == {"rows": []}
     assert json.loads(client.get("/sync/bring-in").content) == {}
+
+
+def test_a_home_that_moved_on_during_the_review_is_planned_again_with_the_same_ticks(wired):
+    """The review stays open for minutes while the home keeps working. The plan it outgrew is made again from the same
+    frozen source: what the person ticked is joined, what they unticked or never saw is not."""
+    from api.services import markdown_parser
+
+    c = wired
+    p = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    ticked = [x for x in p["pairs"] if x["ticked"]]
+    left_out = ticked[-1]
+    b_only = next(f.stem for f in (c.b / "entities").glob("b-page-*.md"))
+    fm = dict(markdown_parser.parse(c.b / "entities" / f"{b_only}.md", ledger=False).frontmatter)
+    markdown_parser.write(c.a / "entities" / f"{b_only}.md", fm, "## Summary\nMade here meanwhile.\n")
+    _git(c.a, "add", "-A")
+    _git(c.a, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "the home moved on")
+    pre = bring_in_apply.tree_hash(c.a)
+    assert bring_in_remote.apply_remote(c.a, p["mergeId"], {left_out["b"]: None})["state"] == "done"
+    joins = bring_in_apply.journal(p["mergeId"])["joins"]
+    winners = {v["winner"] for v in joins.values() if v.get("commit")}
+    assert winners == {x["a"] for x in ticked} - {left_out["a"]}        # the new pair (b_only) was never seen
+    assert (c.a / "entities" / f"{b_only}-2.md").exists()
+    bring_in_remote.undo_remote(c.a, p["mergeId"])
+    assert bring_in_apply.tree_hash(c.a) == pre
+
+
+def test_after_the_apply_nothing_of_the_other_memory_is_left_outside_the_bank(wired):
+    """Ruling 98: a hard delete reaches the bank and its refs, not a checkout beside it. The plan's copy of B's files
+    and the stores that came with it go once applied; the undo does not need them."""
+    c = wired
+    p = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    folder = bring_in_remote._folder(p["mergeId"])   # noqa: SLF001
+    assert (folder / "b" / "episodes").is_dir()
+    bring_in_remote.apply_remote(c.a, p["mergeId"])
+    assert not (folder / "b").exists() and not (folder / bring_in_apply.STORES_FILE).exists()
+    assert bring_in_remote.undo_remote(c.a, p["mergeId"])["state"] == "undone"
+
+
+def test_the_same_home_asks_again_after_a_cut_short_plan_and_another_home_is_refused(wired):
+    """A plan nobody finished (the home's backend ended mid-review) never blocks the next one: the home it was sealed
+    for takes its own seal over. Another home is still refused."""
+    c = wired
+    first = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    second = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    assert second["mergeId"] != first["mergeId"]
+    assert not bring_in_remote._folder(first["mergeId"]).exists()   # noqa: SLF001
+    c.be("b")
+    assert bring_in_source.sealed_for(c.b)["mergeId"] == second["mergeId"]
+    with pytest.raises(bring_in_source.SourceRefused) as err:
+        bring_in_source.seal(c.b, {"id": "cccccccc", "name": "Other", "address": "https://other.example"},
+                             "bi_20261210_0000abcd")
+    assert err.value.code == "busy"
+
+
+def test_a_plan_left_unanswered_opens_the_other_memory_again(wired, monkeypatch):
+    c = wired
+    p = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    assert bring_in_remote.retry_pending(c.a) == 0                      # a review still open is left alone
+    monkeypatch.setattr(bring_in_remote, "PLAN_KEPT_S", -1)
+    assert bring_in_remote.retry_pending(c.a) == 1
+    assert not bring_in_remote._folder(p["mergeId"]).exists()   # noqa: SLF001
+    c.be("b")
+    assert bring_in_source.sealed_for(c.b) is None
+
+
+def test_a_computer_that_left_the_group_is_named_so_not_a_bare_401(wired, monkeypatch):
+    monkeypatch.setattr(bring_in_remote, "_ask", lambda *a, **k: (401, {"detail": "missing or invalid bearer token"}))
+    with pytest.raises(bring_in_remote.RemoteRefused) as err:
+        bring_in_remote.plan_from_device(wired.a, HOME_B["id"])
+    assert err.value.code == "not_following" and "token" not in str(err.value)
+
+
+def test_a_refused_undo_names_the_pages_that_changed(wired):
+    """`GET /sync/bring-in` after a refused undo: the pages to split, by id."""
+    import time
+
+    c = wired
+    p = bring_in_remote.plan_from_device(c.a, HOME_B["id"])
+    bring_in_remote.apply_remote(c.a, p["mergeId"])
+    page = c.a / "entities" / "b-page-0.md"
+    page.write_text(page.read_text() + "\nAdded since.\n")
+    bring_in_remote.start("undo", c.a, merge_id=p["mergeId"])
+    end = time.monotonic() + 30
+    while bring_in_remote.status().get("running") and time.monotonic() < end:
+        time.sleep(0.05)
+    job = bring_in_remote.status()
+    assert job["state"] == "failed" and job["code"] == "changed_since" and job["changed"] == ["b-page-0"]
+
+
+def test_the_offer_says_whether_a_computer_holds_a_memory_of_its_own(wired, monkeypatch):
+    """The pairing step and the Edit sheet ask first: a count, nothing sealed; only a device of the group may ask."""
+    c = wired
+    assert bring_in_remote.offer(c.a, HOME_B["id"]) == {
+        "state": "ready", "conversations": sum(1 for _ in (c.b / "episodes").glob("ep_*.md"))}
+    c.be("b")
+    assert bring_in_source.sealed_for(c.b) is None
+    assert c.client.get("/sync/bring-in/source/offer").status_code == 401
+    c.be("a")
+    monkeypatch.setattr(bring_in_remote, "_ask", lambda *a, **k: (None, None))
+    assert bring_in_remote.offer(c.a, HOME_B["id"])["state"] == "unreachable"
+
+
+def test_a_nested_bank_is_never_carried_as_this_ones_file(tmp_path):
+    """A copy of the home under this bank's own root has its own repository: git lists it as one untracked path."""
+    bank = tmp_path / "root"
+    (bank / "banks" / "copy").mkdir(parents=True)
+    (bank / "inbox").mkdir()
+    for repo in (bank, bank / "banks" / "copy"):
+        _git(repo, "init", "-q")
+        (repo / "x.md").write_text("x\n")
+        _git(repo, "add", "x.md")
+        _git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "seed")
+    (bank / "inbox" / "q.md").write_text("q\n")
+    assert home_move._untracked(bank) == ["inbox/q.md"]   # noqa: SLF001

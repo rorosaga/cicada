@@ -69,6 +69,20 @@ def source_path(memory_path: Path) -> Path:
     raise SourceRefused("no_memory", "That computer has no memory of its own to bring in.")
 
 
+def offer(memory_path: Path) -> dict:
+    """What this computer could bring into the home that asks: how many conversations its own memory holds (0: none
+    to bring in). A count, never a title; nothing is sealed."""
+    from api.services import demo_guard
+
+    try:
+        path = source_path(memory_path)
+    except SourceRefused:
+        return {"conversations": 0}
+    if demo_guard.is_demo(path):
+        return {"conversations": 0}
+    return {"conversations": sum(1 for _ in (path / "episodes").glob("ep_*.md"))}
+
+
 def _mark() -> dict | None:
     import json
 
@@ -114,9 +128,8 @@ def seal(memory_path: Path, to: dict, merge_id: str) -> dict:
         return _seal_inactive(memory_path, to, merge_id)
     held = sealed_for(memory_path)
     if held is not None:
-        if held.get("mergeId") != merge_id:
-            raise SourceRefused("busy", "This memory is already being brought into another one.")
-        if held.get("phase") == "sealed" and held.get("frozenSha"):
+        _same_home(held, to, merge_id)
+        if held.get("mergeId") == merge_id and held.get("phase") == "sealed" and held.get("frozenSha"):
             return {"sha": held["frozenSha"], "bankId": held.get("bankId")}
     elif home_move.handoff() is not None:
         raise SourceRefused("moving", "This computer's memory is moving; try again once that is done.")
@@ -150,15 +163,21 @@ def seal(memory_path: Path, to: dict, merge_id: str) -> dict:
     return {"sha": sha, "bankId": bank_id}
 
 
+def _same_home(held: dict, to: dict, merge_id: str) -> None:
+    """A seal already held is taken over only by the home it was made for: that home asks again after its earlier try
+    was cut short (it settles a finished one before it plans anew). Any other home is refused."""
+    if held.get("mergeId") != merge_id and (held.get("to") or {}).get("id") != to.get("id"):
+        raise SourceRefused("busy", "This memory is already being brought into another one.")
+
+
 def _seal_inactive(memory_path: Path, to: dict, merge_id: str) -> dict:
     """Freeze this computer's own inactive bank: its uncommitted work carried into its history, its head recorded."""
     from api.services import demo_guard, home_move, replica_guard
 
     held = _mark()
     if held is not None:
-        if held.get("mergeId") != merge_id:
-            raise SourceRefused("busy", "This memory is already being brought into another one.")
-        if held.get("frozenSha"):
+        _same_home(held, to, merge_id)
+        if held.get("mergeId") == merge_id and held.get("frozenSha"):
             return {"sha": held["frozenSha"], "bankId": held.get("bankId"), "follows": True}
     if demo_guard.is_demo(memory_path):
         raise SourceRefused("demo_bank", "A demo memory is never brought in.")

@@ -440,6 +440,9 @@ def _inventory(b: Path) -> dict:
     stays: list[str] = []
     for rel in files:
         top = rel.split("/", 1)[0]
+        if rel.rsplit("/", 1)[-1].startswith("."):
+            regenerated += 1        # a one-time step's marker (`inbox/.deduped`), never something the person made
+            continue
         if top in _CARRIED:
             kind = _CARRIED[top][0]
             if kind == "choices":

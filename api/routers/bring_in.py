@@ -88,6 +88,17 @@ async def post_remove_kept(name: str):
     return {"removed": True}
 
 
+@router.get("/offer")
+async def get_offer(device: str = Query(..., max_length=64), settings: Settings = Depends(get_settings)):
+    """Whether that paired computer holds a memory of its own, and how many conversations."""
+    from api.services import bring_in_remote
+
+    try:
+        return await run_in_threadpool(bring_in_remote.offer, settings.memory_path, device.strip())
+    except bring_in_remote.RemoteRefused as exc:
+        return _refused(exc)
+
+
 @router.get("/{merge_id}")
 async def get_review(merge_id: str, settings: Settings = Depends(get_settings)):
     from api.services import bring_in, bring_in_remote
@@ -174,6 +185,14 @@ def _sealed_for_caller(settings: Settings, merge_id: str, caller: dict) -> Path:
     if state is None or state.get("mergeId") != merge_id or (state.get("to") or {}).get("id") != caller.get("id"):
         raise HTTPException(status_code=404)
     return memory_path
+
+
+@router.get("/source/offer")
+async def get_source_offer(request: Request, settings: Settings = Depends(get_settings)):
+    from api.services import bring_in_source
+
+    await _caller(request, settings)
+    return await run_in_threadpool(bring_in_source.offer, settings.memory_path)
 
 
 @router.post("/source/seal")

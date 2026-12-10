@@ -771,7 +771,9 @@ def _untracked(memory_path: Path) -> list[str]:
                              capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []
-    return [p for p in out.split("\0") if p]
+    # A folder with its own git repository is listed as one path ending in "/" (another bank kept under this one's
+    # root, a copy of the home): it is not this bank's file.
+    return [p for p in out.split("\0") if p and not p.endswith("/")]
 
 
 def _close(memory_path: Path, phase: str, to: dict, term_: int, **extra) -> None:
