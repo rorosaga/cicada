@@ -459,7 +459,8 @@ def judge_for(settings, *, main: bool = False, stage: str = STAGE) -> Callable[[
     def judge(text: str) -> dict:
         from api.services import json_parse
 
-        resp = llm_fn(messages=[{"role": "user", "content": text}], response_format={"type": "json_object"})
+        resp = llm_fn(messages=[{"role": "user", "content": text}], response_format={"type": "json_object"},
+                      extra_body={"reasoning": {"enabled": False}})   # a judgment over a few lines: low effort
         try:
             raw = resp.choices[0].message.content
         except (AttributeError, IndexError, TypeError):
