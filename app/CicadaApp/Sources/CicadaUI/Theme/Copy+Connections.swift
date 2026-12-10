@@ -57,6 +57,9 @@ extension Copy {
         public static let pairTitle = "Pair a device"
         public static let pairScan = "Open Cicada on your phone and scan this code."
         public static let kindPhone = "Phone"
+        /// What the code in the sheet hands over, said before it is scanned (the backend's `device_tokens.PHONE_CAN`).
+        public static let phoneCan = "The phone can read every page, send links and notes, answer questions, run and set up "
+            + "Sleep, and connect apps and sources, until you remove it here."
         public static let kindComputer = "Computer"
         public static let kindLabel = "What you are pairing"
         public static let serveLead = "To pair by scanning, run this once:"

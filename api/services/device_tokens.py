@@ -91,6 +91,25 @@ _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TE
 #: what `cicada device add` and a computer's pairing issue); ``capture`` — a phone's: send links and notes, read back
 #: its own recent captures, nothing else (``auth.CAPTURE_ROUTES``). A row from before the column is ``full``.
 KINDS = ("full", "capture")
+#: What a paired phone may do, in the person's words, said wherever one is paired (`cicada device pair`, `cicada setup`;
+#: the Mac's pairing sheet has its own line, `Copy.DevicesPage.phoneCan`). G212: "links and notes only" outlived its
+#: truth by six rulings. Each part names the routes it covers, and `test_phone_can_words.py` fails when
+#: `auth.CAPTURE_ROUTES` gains one no part names, so the sentence moves with the access.
+PHONE_CAN = (
+    ("send links, notes and files", ("/sources/save", "/capture/")),
+    ("read every page", ("/capture/pages/",)),
+    ("answer questions and reminders", ("/inbox/", "/reminders")),
+    ("run Sleep and change its schedule and engine", ("/sleep/", "/providers")),
+    ("change your name and profile", ("/settings/owner",)),
+    ("approve or remove connected apps", ("/remote/",)),
+    ("connect sources", ("/sources/connectors", "/sources/github/")),
+)
+
+
+def phone_can() -> str:
+    """"It can send links, …, and connect sources, until you remove it." """
+    parts = [words for words, _ in PHONE_CAN]
+    return f"It can {', '.join(parts[:-1])} and {parts[-1]}, until you remove it."
 #: G212: one-time pairing codes. A code is the credential a new device (a phone, another machine) trades ONCE for its
 #: own device token; only its sha256 is kept, it lives ten minutes, and it is spent by the first redeem that names it.
 _PAIRING_SCHEMA = """

@@ -2007,6 +2007,8 @@ def cmd_home_take_over(boot, args) -> Result:
 
 
 def cmd_device_pair(boot, args) -> Result:
+    from api.services.device_tokens import phone_can
+
     require_person("Making a pairing code")
     body: dict = {"url": args.url} if getattr(args, "url", None) else {}
     if getattr(args, "kind", None):
@@ -2017,8 +2019,8 @@ def cmd_device_pair(boot, args) -> Result:
     text = "\n".join([
         f"Pairing code: {code}   (good until {pairing.get('expiresAt')}, once)",
         f"QR payload: {qr}",
-        f"Kind: {answer.get('kind') or 'capture'} ("
-        f"{'links and notes only' if (answer.get('kind') or 'capture') == 'capture' else 'every route a device may use'})",
+        *(["For a phone. " + phone_can()] if (answer.get("kind") or "capture") == "capture"
+          else ["For a computer: every route a device may use."]),
         *([f"No address in the QR: run `{answer['reach']['serveCommand']}` yourself for your tailnet, then pair "
            "again, or pass --url."] if not (answer.get("qr") or {}).get("url")
           and (answer.get("reach") or {}).get("serveCommand") else []),

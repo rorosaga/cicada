@@ -226,7 +226,11 @@ def pair(call: Callable, ui: Ui, url: str | None, *, wait: bool, kind: str = "ca
     answer = call("POST", "/devices/pairing", body=body)
     code, qr = answer.get("code"), answer.get("qr") or {}
     ui.say(f"\nPairing code: [bold]{code}[/bold]   (ten minutes, once; "
-           f"{'capture only: links and notes' if kind == 'capture' else 'a full device'})")
+           f"{'a phone' if kind == 'capture' else 'a full device'})")
+    if kind == "capture":
+        from api.services.device_tokens import phone_can
+
+        ui.say(phone_can())
     ui.say(f"QR payload: {json.dumps(qr, separators=(',', ':'))}")
     hint = (answer.get("reach") or {}).get("serveCommand")
     if not qr.get("url") and hint:
@@ -293,7 +297,7 @@ def run_setup(*, call: Callable, ui: Ui, url: str | None = None, pair_now: bool 
         pair_now = ui.interactive and ui.confirm("\nPair a phone or another machine now?", default=False)
     if pair_now:
         # The backend's own address goes in the QR — never the listener's public one (`base`), which serves no `/pair`.
-        kind = "capture" if not ui.interactive or ui.confirm("Is it a phone (it may only send links and notes)?") \
+        kind = "capture" if not ui.interactive or ui.confirm("Is it a phone?") \
             else "full"
         data["pairing"] = pair(call, ui, None, wait=ui.interactive, kind=kind)
 
