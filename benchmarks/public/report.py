@@ -207,6 +207,91 @@ def per_question(run_dir: Path, path: str) -> dict[str, dict]:
     return out
 
 
+def repeats(run_dirs: list[Path], *, base: str = "ask-loop") -> dict:
+    """Several runs of the same questions, per path: each run's right count, the mean and range, the same per
+    category, tokens per right answer, seconds, and the flips between two runs (the noise one run carries). Beside
+    ``base``: the gap within each run, where both met the same hour and the same served model, and the questions one
+    side gets right in most runs and the other in few. A question with no answer or no verdict counts as not right."""
+    sums = [summarize(d) for d in run_dirs]
+    datasets_seen = {s["config"]["dataset"] for s in sums}
+    if len(datasets_seen) != 1:
+        raise SystemExit(f"the runs are of different datasets: {', '.join(sorted(datasets_seen))}")
+    names = list(dict.fromkeys(p for s in sums for p in s["paths"]))
+    verdicts = {p: [(d.name, per_question(d, p)) for d, s in zip(run_dirs, sums) if p in s["paths"]] for p in names}
+    out: dict = {"dataset": datasets_seen.pop(), "runs": [d.name for d in run_dirs], "base": base, "paths": {}}
+    for path in names:
+        blocks = [(d.name, s["paths"][path]) for d, s in zip(run_dirs, sums) if path in s["paths"]]
+        rights = {name: sum(q["correct"] for q in qs.values()) for name, qs in verdicts[path]}
+        asked = max(b["expected"] for _n, b in blocks)
+        flips = []
+        for i, (_a, qa) in enumerate(verdicts[path]):
+            for _b, qb in verdicts[path][i + 1:]:
+                both = qa.keys() & qb.keys()
+                if both:
+                    flips.append(100.0 * sum(qa[q]["correct"] != qb[q]["correct"] for q in both) / len(both))
+        cats: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+        for name, qs in verdicts[path]:
+            for q in qs.values():
+                cats[q["category"]][name].append(q["correct"])
+        row = {"questions": asked, "right": rights, **_spread(list(rights.values())),
+               "incomplete": {n: b["unanswered"] + b["ungraded"] for n, b in blocks if b["unanswered"] + b["ungraded"]},
+               "flips_per_100": round(sum(flips) / len(flips), 1) if flips else None,
+               "tokens_per_right": _spread([b["tokens"]["per_right"] for _n, b in blocks if b["tokens"]["per_right"]]),
+               "seconds_p50": _spread([b["answer_seconds_p50"] for _n, b in blocks if b["answer_seconds_p50"]]),
+               "seconds_p95": _spread([b["answer_seconds_p95"] for _n, b in blocks if b["answer_seconds_p95"]]),
+               "categories": {c: {"n": max(len(v) for v in by.values()), **_spread([sum(v) for v in by.values()])}
+                              for c, by in sorted(cats.items())}}
+        if path != base and base in verdicts:
+            there = dict(verdicts[base])
+            gaps = [rights[n] - sum(q["correct"] for q in there[n].values()) for n in rights if n in there]
+            mine, theirs = _rates(verdicts[path]), _rates(verdicts[base])
+            shared = mine.keys() & theirs.keys()
+            row["gap"] = {"per_run": gaps, **_spread(gaps)}
+            row["wins"] = sorted(q for q in shared if mine[q] > 0.5 and theirs[q] < 0.5)
+            row["losses"] = sorted(q for q in shared if mine[q] < 0.5 and theirs[q] > 0.5)
+        out["paths"][path] = row
+    return out
+
+
+def _rates(runs: list[tuple[str, dict]]) -> dict[str, float]:
+    """Each question's share of the runs that got it right, over the runs that graded it."""
+    seen: dict[str, list] = defaultdict(list)
+    for _name, qs in runs:
+        for qid, q in qs.items():
+            seen[qid].append(q["correct"])
+    return {qid: sum(v) / len(v) for qid, v in seen.items()}
+
+
+def _spread(values: list[float]) -> dict:
+    return {"mean": round(sum(values) / len(values), 1), "low": min(values), "high": max(values)} if values else {}
+
+
+def render_repeats(r: dict) -> str:
+    def sp(d: dict, f: str = "{:g}") -> str:
+        return f"{f.format(d['mean'])} ({f.format(d['low'])}-{f.format(d['high'])})" if d else "-"
+
+    lines = [f"{r['dataset']} · {len(r['runs'])} run(s): {' '.join(r['runs'])}", "",
+             f"| path | runs | right, mean (range) | % mean (range) | gap to {r['base']} | flips per 100 | "
+             "tokens per right | answer s p50 | p95 |", "|---|---|---|---|---|---|---|---|---|"]
+    for path, b in r["paths"].items():
+        pct = {k: 100.0 * b[k] / b["questions"] for k in ("mean", "low", "high")} if b["questions"] else {}
+        lines.append(f"| {path} | {len(b['right'])} | {sp(b)} of {b['questions']} | {sp(pct, '{:.1f}')} | "
+                     f"{sp(b.get('gap') or {}, '{:+g}')} | {b['flips_per_100'] if b['flips_per_100'] is not None else '-'} | "
+                     f"{sp(b['tokens_per_right'], '{:,.0f}')} | {sp(b['seconds_p50'])} | {sp(b['seconds_p95'])} |")
+    cats = list(dict.fromkeys(c for b in r["paths"].values() for c in b["categories"]))
+    lines += ["", "| path | " + " | ".join(cats) + " |", "|---" * (len(cats) + 1) + "|"]
+    for path, b in r["paths"].items():
+        cells = [b["categories"].get(c) for c in cats]
+        lines.append(f"| {path} | " + " | ".join(f"{sp(c)} of {c['n']}" if c else "-" for c in cells) + " |")
+    for path, b in r["paths"].items():
+        if b["incomplete"]:
+            lines.append(f"\nINCOMPLETE {path}: " + ", ".join(f"{n} {k} without a verdict" for n, k in b["incomplete"].items()))
+        if "wins" in b:
+            lines.append(f"\n{path} right in most runs where {r['base']} is wrong in most: {' '.join(b['wins']) or '-'}")
+            lines.append(f"{path} wrong in most runs where {r['base']} is right in most: {' '.join(b['losses']) or '-'}")
+    return "\n".join(lines)
+
+
 def _sign_p(wins: int, losses: int) -> float:
     """The two-sided sign test over the questions that changed."""
     n = wins + losses
