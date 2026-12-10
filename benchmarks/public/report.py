@@ -202,15 +202,20 @@ def door_stats(rows: list[dict]) -> dict:
     return out
 
 
-def per_question(run_dir: Path, path: str) -> dict[str, dict]:
-    """Every graded question on ``path``: its category and verdict, the row a method comparison reads."""
-    out: dict[str, dict] = {}
+def per_question(run_dir: Path, path: str, *, corrected_gold: bool = False) -> dict[str, dict]:
+    """Every graded question on ``path``: its category and verdict, the row a method comparison reads. With
+    ``corrected_gold``, the verdict on the corrected gold where a question has one; {} while any is not judged yet."""
+    cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+    changed = gold.changes(cfg["dataset"]) if corrected_gold else {}
+    rows, second = [], []
     for unit_dir in sorted((run_dir / "units").glob("*")) if (run_dir / "units").is_dir() else []:
-        for r in _rows(unit_dir / "judgments.jsonl"):
-            if r["path"] == path and r["correct"] is not None:
-                out[r["qid"]] = {"category": "abstention" if r["abstention"] else r["category"],
-                                 "correct": bool(r["correct"])}
-    return out
+        rows += [r for r in _rows(unit_dir / "judgments.jsonl") if r["path"] == path and r["correct"] is not None]
+        second += _rows(unit_dir / gold.VERDICTS)
+    now = gold.verdicts(rows, second, changed)
+    if any(v is None for v in now.values()):
+        return {}
+    return {r["qid"]: {"category": "abstention" if r["abstention"] else r["category"], "correct": bool(now[r["key"]])}
+            for r in rows}
 
 
 def repeats(run_dirs: list[Path], *, base: str = "ask-loop") -> dict:
@@ -247,6 +252,10 @@ def repeats(run_dirs: list[Path], *, base: str = "ask-loop") -> dict:
                "seconds_p95": _spread([b["answer_seconds_p95"] for _n, b in blocks if b["answer_seconds_p95"]]),
                "categories": {c: {"n": max(len(v) for v in by.values()), **_spread([sum(v) for v in by.values()])}
                               for c, by in sorted(cats.items())}}
+        fixed = [per_question(d, path, corrected_gold=True) for d, s in zip(run_dirs, sums) if path in s["paths"]]
+        if gold.changes(out["dataset"]):
+            row["corrected_gold"] = (_spread([sum(q["correct"] for q in qs.values()) for qs in fixed])
+                                     if all(fixed) else {})
         if path != base and base in verdicts:
             there = dict(verdicts[base])
             gaps = [rights[n] - sum(q["correct"] for q in there[n].values()) for n in rights if n in there]
@@ -277,11 +286,13 @@ def render_repeats(r: dict) -> str:
         return f"{f.format(d['mean'])} ({f.format(d['low'])}-{f.format(d['high'])})" if d else "-"
 
     lines = [f"{r['dataset']} · {len(r['runs'])} run(s): {' '.join(r['runs'])}", "",
-             f"| path | runs | right, mean (range) | % mean (range) | gap to {r['base']} | flips per 100 | "
-             "tokens per right | answer s p50 | p95 |", "|---|---|---|---|---|---|---|---|---|"]
+             f"| path | runs | right, mean (range) | right on the corrected gold | % mean (range) | gap to {r['base']} | flips per 100 | "
+             "tokens per right | answer s p50 | p95 |", "|---|---|---|---|---|---|---|---|---|---|"]
     for path, b in r["paths"].items():
         pct = {k: 100.0 * b[k] / b["questions"] for k in ("mean", "low", "high")} if b["questions"] else {}
-        lines.append(f"| {path} | {len(b['right'])} | {sp(b)} of {b['questions']} | {sp(pct, '{:.1f}')} | "
+        lines.append(f"| {path} | {len(b['right'])} | {sp(b)} of {b['questions']} | "
+                     f"{'no changes' if 'corrected_gold' not in b else sp(b['corrected_gold']) if b['corrected_gold'] else 'not judged yet'} | "
+                     f"{sp(pct, '{:.1f}')} | "
                      f"{sp(b.get('gap') or {}, '{:+g}')} | {b['flips_per_100'] if b['flips_per_100'] is not None else '-'} | "
                      f"{sp(b['tokens_per_right'], '{:,.0f}')} | {sp(b['seconds_p50'])} | {sp(b['seconds_p95'])} |")
     cats = list(dict.fromkeys(c for b in r["paths"].values() for c in b["categories"]))

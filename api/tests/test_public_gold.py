@@ -115,5 +115,10 @@ def test_a_run_reports_both_golds_and_never_half_of_the_second(tmp_path, monkeyp
     text = report.render(s)
     assert text.index("J 50.0%") < text.index("corrected gold: J 100.0%")
 
+    many = report.repeats([run], base="ask")
+    assert many["paths"]["ask"]["mean"] == 1 and many["paths"]["ask"]["corrected_gold"]["mean"] == 2
+    assert "| 1 (1-1) of 2 | 2 (2-2) |" in report.render_repeats(many)
+
     (tmp_path / "locomo-200.jsonl").write_text(json.dumps(_change(corrected="Bergen")) + "\n")
     assert report.summarize(run)["paths"]["ask"]["corrected_gold"]["accuracy"] is None   # a stale verdict never counts
+    assert "not judged yet" in report.render_repeats(report.repeats([run], base="ask"))

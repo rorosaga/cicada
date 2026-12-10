@@ -63,22 +63,27 @@ def verdict(judge, dataset: str, q: dict, answer: str, votes: int = 1) -> dict:
     return {"correct": None if yes == no else yes > no, "votes": got}
 
 
+def verdicts(original: list[dict], second: list[dict], changed: dict[str, dict]) -> dict[str, bool | None]:
+    """Each graded answer's verdict on the corrected gold, by key: the second one for a changed question (``None`` until
+    it is judged on the change as it stands), the original one everywhere else."""
+    marks = {r["key"]: r["correct"] for r in second if r.get("mark") == (changed.get(r["qid"]) or {}).get("mark")}
+    return {r["key"]: marks.get(r["key"]) if r["qid"] in changed else r["correct"] for r in original}
+
+
 def both(original: list[dict], second: list[dict], changed: dict[str, dict]) -> dict:
     """One path's score on both golds, from its graded rows. ``gained`` and ``lost`` are the questions whose verdict
     the corrections turned; ``unjudged`` the changed ones with no verdict on the corrected gold yet, which keep the
     corrected score from being stated at all."""
-    marks = {r["key"]: r["correct"] for r in second
-             if r.get("mark") == (changed.get(r["qid"]) or {}).get("mark") and r["correct"] is not None}
+    now = verdicts(original, second, changed)
     touched = [r for r in original if r["qid"] in changed]
-    unjudged = [r["qid"] for r in touched if r["key"] not in marks]
-    now = {r["key"]: marks.get(r["key"], r["correct"]) for r in original}
+    unjudged = [r["qid"] for r in touched if now[r["key"]] is None]
     cats: dict[str, list[bool]] = {}
     for r in original:
         cats.setdefault("abstention" if r["abstention"] else r["category"], []).append(bool(now[r["key"]]))
     pct = lambda v: round(100.0 * sum(v) / len(v), 1) if v else None  # noqa: E731
     return {"changed": len(touched), "unjudged": len(unjudged),
             "gained": sorted(r["qid"] for r in touched if now[r["key"]] and not r["correct"]),
-            "lost": sorted(r["qid"] for r in touched if r["correct"] and not now[r["key"]]),
+            "lost": sorted(r["qid"] for r in touched if r["correct"] and now[r["key"]] is False),
             "accuracy": None if unjudged else pct([bool(v) for v in now.values()]),
             "categories": None if unjudged else {c: pct(v) for c, v in sorted(cats.items())}}
 
