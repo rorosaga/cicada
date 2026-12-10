@@ -328,7 +328,8 @@ final class UpdateService {
             consumeDeferral: { UpdateFailureMarker.consumeDeferral(home: runtime.cicadaHome) },
             recoverStaged: {
                 UpdateInstaller.recoverStaged(installedApp: installer.installedApp, helperPIDFile: installer.helperPIDFile,
-                                              bundleIdentifier: bundleIdentifier, currentVersion: version)
+                                              bundleIdentifier: bundleIdentifier, currentVersion: version,
+                                              signer: installer.signer, signedByTeam: installer.signedByTeam)
             },
             isSleepWriting: isSleepWriting,
             probeSleep: SleepProbe.live(port: runtime.port, tokenFile: installer.tokenFile),

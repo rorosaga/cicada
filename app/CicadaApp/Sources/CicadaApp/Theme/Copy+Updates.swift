@@ -98,6 +98,8 @@ extension Copy {
             "the download is version \(found ?? "unknown"), not \(expected)"
         }
         static let reasonCodesign = "macOS couldn't verify the new copy's signature"
+        static let reasonSignerUnreadable = "this copy of Cicada couldn't read its own signature"
+        static let reasonWrongTeam = "the download isn't signed by Cicada's developer"
         static let reasonStage = "the new copy couldn't be put beside the old one"
         static func reasonHelper(_ why: String) -> String { "the installer couldn't start (\(phrase(why)))" }
 

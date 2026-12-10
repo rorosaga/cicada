@@ -76,7 +76,11 @@ final class UpdateInstallerTests: XCTestCase {
                                           "CFBundleShortVersionString": "0.3.1"]
 
     private func installer(tools: FakeTools, key: String?, zipBytes: Data, installedFolder: URL? = nil,
-                           spawned: SpawnRecorder = SpawnRecorder(), downloads: ProgressBox? = nil) throws -> UpdateInstaller {
+                           spawned: SpawnRecorder = SpawnRecorder(), downloads: ProgressBox? = nil,
+                           signer: AppleTeam.Signer = .noTeam,
+                           signedByTeam: @escaping UpdateInstaller.SignedByTeam = { _, _ in
+                               XCTFail("no team to ask about"); return false
+                           }) throws -> UpdateInstaller {
         let folder = installedFolder ?? dir.appendingPathComponent("Apps")
         try fm.createDirectory(at: folder.appendingPathComponent("Cicada.app/Contents"), withIntermediateDirectories: true)
         return UpdateInstaller(
@@ -90,7 +94,7 @@ final class UpdateInstallerTests: XCTestCase {
                 try zipBytes.write(to: destination)
                 progress(1)
             },
-            runner: tools, spawn: spawned.spawn)
+            runner: tools, spawn: spawned.spawn, signer: signer, signedByTeam: signedByTeam)
     }
 
     final class SpawnRecorder: @unchecked Sendable {
@@ -203,6 +207,63 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: UpdateInstaller.stagedURL(installedApp: i.installedApp).path))
         let broken = FakeTools(info: Self.goodInfo); broken.unzipStatus = 1
         await assertStageFails(try installer(tools: broken, key: key, zipBytes: bytes), manifest, .unzip)
+    }
+
+    // MARK: The Apple team
+
+    func testACopySignedByATeamStagesOnlyAnUpdateOfThatTeam() async throws {
+        let bytes = Data(repeating: 5, count: 256)
+        let (manifest, key) = try signed(bytes)
+        // The Ed25519 signature is right and `codesign --verify` passes, but another team (or none) signed it.
+        let i = try installer(tools: FakeTools(info: Self.goodInfo), key: key, zipBytes: bytes,
+                              signer: .team("ABCDE12345"), signedByTeam: { _, _ in false })
+        await assertStageFails(i, manifest, .wrongTeam)
+        XCTAssertFalse(fm.fileExists(atPath: UpdateInstaller.stagedURL(installedApp: i.installedApp).path))
+
+        let same = try installer(tools: FakeTools(info: Self.goodInfo), key: key, zipBytes: bytes,
+                                 signer: .team("ABCDE12345"),
+                                 signedByTeam: { $1 == "ABCDE12345" && $0.lastPathComponent == "Cicada.app" })
+        let staged = try await same.stage(manifest, progress: { _ in })
+        XCTAssertTrue(fm.fileExists(atPath: staged.stagedApp.path))
+    }
+
+    func testAnAppThatCantReadItsOwnSignatureTakesNoUpdate() async throws {
+        let bytes = Data(repeating: 5, count: 256)
+        let (manifest, key) = try signed(bytes)
+        let tools = FakeTools(info: Self.goodInfo), downloads = ProgressBox()
+        let i = try installer(tools: tools, key: key, zipBytes: bytes, downloads: downloads, signer: .unreadable,
+                              signedByTeam: { _, _ in true })
+        await assertStageFails(i, manifest, .signerUnreadable)
+        XCTAssertTrue(tools.calls.isEmpty && downloads.names.isEmpty, "refused before a byte is downloaded")
+    }
+
+    /// A build made without a Developer ID (a rehearsal, a fork) has no team to compare: it updates as before.
+    func testACopyWithNoTeamStillUpdatesOnTheKeyAlone() async throws {
+        let bytes = Data(repeating: 5, count: 256)
+        let (manifest, key) = try signed(bytes)
+        _ = try await installer(tools: FakeTools(info: Self.goodInfo), key: key, zipBytes: bytes, signer: .noTeam)
+            .stage(manifest, progress: { _ in })
+    }
+
+    func testAStagedCopyOfAnotherTeamIsRemovedAtLaunchNotAdopted() throws {
+        let app = dir.appendingPathComponent("Apps/Cicada.app")
+        let staged = UpdateInstaller.stagedURL(installedApp: app), sidecar = UpdateInstaller.sidecarURL(stagedApp: staged)
+        let manifest = UpdateManifest(version: "0.3.1", url: URL(string: "https://example.com/C.zip")!, size: 1,
+                                      sha256: "a", signature: "b")
+        func recover(_ signer: AppleTeam.Signer, ours: Bool) throws -> StagedUpdate? {
+            try fm.createDirectory(at: staged.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            (Self.goodInfo as NSDictionary).write(to: staged.appendingPathComponent("Contents/Info.plist"), atomically: true)
+            try JSONEncoder().encode(manifest).write(to: sidecar)
+            return UpdateInstaller.recoverStaged(
+                installedApp: app, helperPIDFile: dir.appendingPathComponent("none.pid"), bundleIdentifier: "com.cicada.app",
+                currentVersion: "0.3.0", signer: signer, signedByTeam: { _, _ in ours })
+        }
+        XCTAssertNotNil(try recover(.team("ABCDE12345"), ours: true))
+        for (signer, ours) in [(AppleTeam.Signer.team("ABCDE12345"), false), (.unreadable, true)] {
+            XCTAssertNil(try recover(signer, ours: ours))
+            XCTAssertFalse(fm.fileExists(atPath: staged.path))
+            XCTAssertFalse(fm.fileExists(atPath: sidecar.path))
+        }
     }
 
     func testAFolderThisAccountCantChangeFailsWithASentenceBeforeDownloading() async throws {
@@ -605,7 +666,7 @@ final class UpdateInstallerTests: XCTestCase {
         let pidFile = dir.appendingPathComponent("update-helper.pid")
         try stage(at: app, version: "0.3.1")
         let adopted = UpdateInstaller.recoverStaged(installedApp: app, helperPIDFile: pidFile,
-                                                    bundleIdentifier: "com.cicada.app", currentVersion: "0.3.0",
+                                                    bundleIdentifier: "com.cicada.app", currentVersion: "0.3.0", signer: .noTeam,
                                                     isAlive: { _ in false })
         XCTAssertEqual(adopted?.manifest.version, "0.3.1")
         XCTAssertEqual(adopted?.stagedApp, UpdateInstaller.stagedURL(installedApp: app))
@@ -628,7 +689,7 @@ final class UpdateInstallerTests: XCTestCase {
         for (why, make) in cases {
             try make()
             XCTAssertNil(UpdateInstaller.recoverStaged(installedApp: app, helperPIDFile: pidFile,
-                                                       bundleIdentifier: "com.cicada.app", currentVersion: "0.3.0",
+                                                       bundleIdentifier: "com.cicada.app", currentVersion: "0.3.0", signer: .noTeam,
                                                        isAlive: { _ in false }), why)
             XCTAssertFalse(fm.fileExists(atPath: staged.path), why)
             XCTAssertFalse(fm.fileExists(atPath: UpdateInstaller.sidecarURL(stagedApp: staged).path), why)
@@ -641,7 +702,7 @@ final class UpdateInstallerTests: XCTestCase {
         try stage(at: app, version: "0.3.0")   // not newer: would be removed, but a helper is mid-swap
         try Data("777".utf8).write(to: pidFile)
         XCTAssertNil(UpdateInstaller.recoverStaged(installedApp: app, helperPIDFile: pidFile, bundleIdentifier: "com.cicada.app",
-                                                   currentVersion: "0.3.0", isAlive: { $0 == 777 }))
+                                                   currentVersion: "0.3.0", signer: .noTeam, isAlive: { $0 == 777 }))
         XCTAssertTrue(fm.fileExists(atPath: UpdateInstaller.stagedURL(installedApp: app).path))
     }
 

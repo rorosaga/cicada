@@ -13,6 +13,8 @@ UpdateVerifierTests
 UpdateInstallerTests/testABadSignatureNeverReachesTheUnzip
 UpdateInstallerTests/testNoPublicKeyRefusesBeforeDownloading
 UpdateInstallerTests/testOnlyThisAppAsAReleaseAtThePromisedVersionIsStaged
+UpdateInstallerTests/testACopySignedByATeamStagesOnlyAnUpdateOfThatTeam
+UpdateInstallerTests/testAnAppThatCantReadItsOwnSignatureTakesNoUpdate
 
 ## Update: release builds only, behind the person's switch; never while Sleep writes
 UpdateServiceTests/testADeveloperBuildIsInert

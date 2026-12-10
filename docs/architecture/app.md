@@ -4862,7 +4862,11 @@ not-yet-notarized app), checks its sha256 and `codesign --verify`, installs into
 from Cicada → Check for Updates…, it reads GitHub's latest release and its `latest.json` (`UpdateChecker`; newer by
 semver, refusing a release that needs a newer macOS), downloads the zip, and `UpdateInstaller.stage` verifies size,
 sha256 and the Ed25519 signature against `CicadaUpdatePublicKey` (`UpdateVerifier`, CryptoKit) before unzipping,
-checks the bundle id, distribution and version and `codesign --verify`, and copies it beside the installed app. It
+checks the bundle id, distribution and version, `codesign --verify` and the Apple team, and copies it beside the installed
+app. **The team (2026-12-10, `AppleTeam`)** is read from the running app's own signature, not from a setting: a copy signed
+with a Developer ID takes only an update signed with a Developer ID of the same team, at staging and again when a staged copy is
+adopted at launch; a copy that cannot read its own signature takes none; a copy with no team (ad hoc, self-signed) has
+nothing to compare and relies on the key, as before. `auto-update.sh` (a developer checkout) never comes through here. It
 installs when the person quits — or at once with *Restart to update* — never while Sleep is writing. **A slow answer
 is busy (owner 2026-11-05, ruling 66):** only nothing listening counts as idle; a timeout, a dropped or unreadable
 answer defers. `BackendSilence` is what keeps a hung backend updatable: three looks ten minutes apart with no real
