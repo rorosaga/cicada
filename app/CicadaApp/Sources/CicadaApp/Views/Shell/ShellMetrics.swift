@@ -91,10 +91,12 @@ struct ShellChrome: Equatable {
     /// G152 — the tour is modal like the Settings panel, but the titlebar stays lit: its first stop points at the
     /// command bar. Inert, not dimmed (ruling R-DT10).
     var tourActive = false
+    /// G275 — the app lock: the titlebar keeps its height and shows none of its items.
+    var locked = false
 
-    var itemsHidden: Bool { welcomeShowing }
-    var itemsDisabled: Bool { welcomeShowing || settingsOpen || tourActive }
-    var itemOpacity: Double { welcomeShowing ? 0 : (settingsOpen ? 0 : 1) }
+    var itemsHidden: Bool { welcomeShowing || locked }
+    var itemsDisabled: Bool { welcomeShowing || settingsOpen || tourActive || locked }
+    var itemOpacity: Double { welcomeShowing || settingsOpen || locked ? 0 : 1 }
 }
 
 extension View {

@@ -149,7 +149,7 @@ struct ReaderColumn: View {
             // Proposed ruling 55: the document keeps its token (every offset points into it); only the drawing shows the
             // digits, from memory, for this document.
             let tokens = NumberTokens.ids(in: doc.text)
-            if !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens),
+            if let answer = await NumberTokens.reveal(tokens),
                !Task.isCancelled, router.current == target {
                 revealed = answer.numbers
             }

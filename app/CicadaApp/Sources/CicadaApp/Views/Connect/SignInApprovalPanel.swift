@@ -258,6 +258,7 @@ struct SignInApprovalPanel: View {
         guard let code = matchedCode, !busy else { return }
         busy = true
         defer { busy = false }
+        guard await AppLock.shared.confirm(Copy.AppLock.approveReason) else { return }
         do {
             let connector = try await APIClient.shared.approveRemoteSignIn(
                 code: code, scopes: RemoteScope.allCases.filter(scopes.contains).map(\.rawValue),

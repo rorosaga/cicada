@@ -437,6 +437,9 @@ work, update both.
   exception (ruling 51h, 2026-12-08):** the opt-in hosted service's own price, on that service's sign-up and settings screen.
 - **Sync:** one Store, hydrated from disk, SSE deltas, **never blank**; writes are optimistic with rollback. **Ship an
   ETag and its client mapping together.** A read that is not a Store domain says so and caches in memory.
+- **The app lock guards the window, nothing else (G275):** off until the person turns it on; no watcher, reader, panel,
+  backend route, hook or agent reads it, and a locked window is covered, never hidden or torn down, because its views run
+  the capture readers. It is not encryption, and the Mac's password always opens it (`app.md`, "The app lock").
 - **d3-force stays (G109)**; every custom force multiplies by alpha; the release path never bumps alpha.
 
 ### The network

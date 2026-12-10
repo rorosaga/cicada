@@ -136,6 +136,7 @@ struct NewConnectorSheet: View {
         busy = true
         problem = nil
         defer { busy = false }
+        guard await AppLock.shared.confirm(Copy.AppLock.linkReason) else { return }
         do {
             created = try await APIClient.shared.createRemoteConnector(
                 app: app.rawValue,

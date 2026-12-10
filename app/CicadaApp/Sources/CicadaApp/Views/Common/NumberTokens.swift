@@ -33,6 +33,16 @@ enum NumberTokens {
     }
 }
 
+extension NumberTokens {
+    /// The digits for what is on screen, or nil: none came back, or the app lock keeps them until the person presses
+    /// Show numbers (ruling 111c). Every view asks here, so none can forget.
+    @MainActor
+    static func reveal(_ tokens: [String]) async -> APIClient.RevealedNumbers? {
+        guard !tokens.isEmpty, AppLock.shared.showsNumbers else { return nil }
+        return await APIClient.shared.revealNumbers(tokens)
+    }
+}
+
 extension EnvironmentValues {
     /// What this Reader has revealed for the document it is showing (`ReaderColumn`), read by each passage it draws.
     @Entry var revealedNumbers: [String: String] = [:]
@@ -45,10 +55,9 @@ struct RevealingPassage: View {
 
     var body: some View {
         CitedPassage(segments: NumberTokens.shown(segments, numbers))
-            .task(id: segments.map(\.text).joined()) {
+            .task(id: [segments.map(\.text).joined(), "\(AppLock.shared.showsNumbers)"]) {
                 let tokens = NumberTokens.ids(in: segments.map(\.text).joined())
-                guard !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens) else { return }
-                numbers = answer.numbers
+                numbers = await NumberTokens.reveal(tokens)?.numbers ?? [:]
             }
     }
 }
@@ -59,9 +68,13 @@ struct PersonNumbersRow: View {
     let entityId: String
     @State private var numbers: [String] = []
     @State private var problem: String?
+    @State private var hidden = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            if hidden {
+                TextButton(title: Copy.AppLock.showNumbers) { Task { await AppLock.shared.showNumbers() } }
+            }
             if !numbers.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                     Text(Copy.Graph.phone)
@@ -89,17 +102,19 @@ struct PersonNumbersRow: View {
                 }
             }
         }
-        .task(id: entityId) { await load() }
+        .task(id: [entityId, "\(AppLock.shared.showsNumbers)"]) { await load() }
     }
 
     private func load() async {
         numbers = []
         problem = nil
+        hidden = false
         let id = entityId
         let claims = (try? await APIClient.shared.fetchClaims(subject: id, predicates: ["phone"])) ?? []
         let tokens = claims.filter(NumberTokens.isNumber).flatMap { NumberTokens.ids(in: $0.object) }
         guard !tokens.isEmpty, !Task.isCancelled else { return }
-        guard let answer = await APIClient.shared.revealNumbers(tokens), !Task.isCancelled, id == entityId else { return }
+        hidden = !AppLock.shared.showsNumbers
+        guard let answer = await NumberTokens.reveal(tokens), !Task.isCancelled, id == entityId else { return }
         numbers = NumberTokens.current(claims, answer.numbers)
         problem = answer.problem
     }
