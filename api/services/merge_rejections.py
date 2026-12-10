@@ -211,6 +211,22 @@ def add_same(memory_path: Path, name: str, page_id: str) -> bool:
     return True
 
 
+def drop_same(memory_path: Path, names) -> bool:
+    """These names have a page of their own again (an undone merge): no kept yes speaks for them. Returns whether the
+    file changed."""
+    data = _read(memory_path)
+    rows = _same_rows(data)
+    left = {k: v for k, v in rows.items() if k not in set(names)}
+    if left == rows:
+        return False
+    if left:
+        data[SAME_KEY] = [[k, v] for k, v in sorted(left.items())]
+    else:
+        data.pop(SAME_KEY, None)
+    _write(memory_path, data)
+    return True
+
+
 def clear_pairs(memory_path: Path, pairs) -> bool:
     """The person joined these: every listed pair leaves both lists. Returns whether the file changed."""
     gone = {_pair(a, b) for a, b in pairs}

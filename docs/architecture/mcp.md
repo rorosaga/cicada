@@ -246,7 +246,8 @@ two different things": `cicada_split_page(page, preview=true)` lists the page's 
 picks those about the other thing and calls `preview=true` again with them — a plain-text proposal ("Proposal (nothing
 changed yet): 3 of 5 sentences … move to a new page also called …; links that would follow …") it shows the person;
 only on their yes does it call without `preview`, their own words as `reason` (the commit's `Reason:`). "Those are the
-same": `cicada_merge_pages(page, into, reason)` after asking. "Undo that split": `cicada_undo_join(page, reason?)` takes
+same": `cicada_merge_pages(page, into, reason)` after asking (for a name merged there before, a listed harness's call
+keeps only the person's yes, `page_join.keep`, G274). "Undo that split": `cicada_undo_join(page, reason?)` takes
 back the newest merge or split on the page still in place (`page_join.latest`; a merged-away id resolves). The
 handshake's item 4 and the skill's *Fixing what memory says* name all three and when to offer them (contract 23). The
 trust list is G198's (`page_editors`): a listed harness applies at once under its own `Cicada-Author`; any other — a

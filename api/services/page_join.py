@@ -43,6 +43,8 @@ from api.services import sensitive_titles
 
 SUBJECT_MERGE = "Merged pages"
 SUBJECT_SPLIT = "Split a page"
+#: The person's yes kept for a name already joined (:func:`keep`): no page changed, so it is no join in the History.
+SUBJECT_KEPT = "Kept a yes about a name"
 SUBJECT_UNDO = "Undid a page join"
 SUBJECTS = (SUBJECT_MERGE, SUBJECT_SPLIT)
 #: The undo commit's body line naming the join it took back (read by ``page_history`` to stop offering it).
@@ -204,6 +206,28 @@ def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str]
     logger.info(f"page_join: merged {lp.stem} into {wp.stem} ({len(paths)} paths)")
     return {"winner": wp.stem, "loser": lp.stem, "commit": commit, "paths": paths,
             "merged_claims": result.get("merged_claims", 0), "repointed_refs": result.get("repointed_refs", 0)}
+
+
+def keep(memory_path, name_id: str, winner_id: str, *, author: str | list[str] = "user", trigger: str = TRIGGER_APP,
+         reason: str | None = None, session: str | None = None, before=None) -> dict:
+    """The person says ``name_id`` is ``winner_id`` when it was already merged there: nothing to fold, so only their yes is
+    kept (`merge_rejections.SAME_KEY`), in a commit of its own. ``{winner, loser, commit, kept}``; ``kept`` is False
+    when it was kept before. Refused unless the name has no page and its redirect ends at that page."""
+    from api.services import merge_rejections, page_redirects
+
+    memory_path = Path(memory_path)
+    wp, name = _page(memory_path, winner_id), str(name_id or "").strip()
+    if page_redirects.resolve(memory_path, name) != wp.stem:
+        raise JoinError("A page cannot be merged into itself.")
+    out = {"winner": wp.stem, "loser": name, "commit": None, "kept": False}
+    if not merge_rejections.add_same(memory_path, name, wp.stem):
+        return out
+    lines = _manifest([merge_rejections.FILE], trigger)
+    if reason:
+        lines += ["", f"Reason: {_clean_reason(reason)}"]
+    commit = _commit(memory_path, SUBJECT_KEPT, lines, [merge_rejections.FILE], authors=_authors(author),
+                     session=session, before=before)
+    return {**out, "commit": commit, "kept": True}
 
 
 # --- split ------------------------------------------------------------------------------------------------------------
@@ -943,7 +967,7 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
     a sentence and nothing written, when anything since changed the same place (409), when it is not a join (404) or
     was already taken back (409). ``{kind, commit, paths, restored, removed}`` — ``removed``: pages the undo took away
     (a split's new page), so the app leaves one it was showing."""
-    from api.services import inbox_tend, same_name_doubts
+    from api.services import inbox_tend, merge_rejections, same_name_doubts
 
     memory_path = Path(memory_path)
     if not (memory_path / ".git").exists():
@@ -1006,6 +1030,8 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
             if rel in created_by_join and rel.startswith("entities/") and rel.endswith(".md"):
                 restored.append(Path(rel).stem)
         paths.append(rel)
+    if kind == "merge" and merge_rejections.drop_same(memory_path, restored):
+        paths = list(dict.fromkeys([*paths, merge_rejections.FILE]))   # a yes kept after the merge (`keep`) goes with it
     _invalidate(memory_path, [*paths, *extra_paths])
     lines = _manifest(paths, trigger, created={f"entities/{r}.md" for r in restored},
                       removed={rel for rel, data in writes if data is None})
