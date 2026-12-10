@@ -179,7 +179,12 @@ def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str]
     cleared = merge_rejections.clear_pairs(
         memory_path, [(a, b) for a in names(lfm, lp.stem) for b in names(wfm, wp.stem) if a != b])
     paths = list(dict.fromkeys(result.get("paths") or []))
-    if cleared:
+    # ...and, unless it is Sleep's own join, kept: the name never makes a page of its own again (`merge_rejections.SAME_KEY`).
+    said = False
+    if not by_sleep:
+        for name in sorted(names(lfm, lp.stem)):
+            said |= merge_rejections.add_same(memory_path, name, wp.stem)
+    if cleared or said:
         paths.append(merge_rejections.FILE)
     # And a held mention's "Another one" (#546, `pending_store.mark_apart`) under either page's name that kept it apart
     # from the other: the person has now said they are one.

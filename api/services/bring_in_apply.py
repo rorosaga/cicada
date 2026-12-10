@@ -628,7 +628,11 @@ def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: 
         if merge_rejections._pair(*pair) not in have:   # noqa: SLF001
             merge_rejections.add_split(a, *pair)
             split += 1
-    if rejected or split:
+    same = sum(merge_rejections.add_same(a, name, pages.get(page, page))
+               for name, page in merge_rejections.same_rows(b)
+               if merge_rejections._pair(name, pages.get(page, page)) not in have   # noqa: SLF001
+               and not (a / "entities" / f"{name}.md").exists() and merge_rejections.said_same(a, name) is None)
+    if rejected or split or same:
         paths.append(merge_rejections.FILE)
     a_redirects = page_redirects.load(a)
     for old, new in sorted(page_redirects.load(b).items()):

@@ -104,7 +104,7 @@ jobs:
 
   macos-app:
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 300   # as release.yml: most of it is the wait for Apple
     env:
       CICADA_TEAM_ID: ${{ vars.CICADA_TEAM_ID }}
       APP: app/CicadaApp/.build/release/Cicada.app

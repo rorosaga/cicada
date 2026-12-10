@@ -3839,6 +3839,12 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
             taken = pageless and not scope and pending_store.take(settings.memory_path, mention)[1]
             store_line = f"{pending_store.PENDING_STORE_FILE}: updated (trigger: inbox/merge_suggestion/resolved:merge)"
             store_lines = [*released, *([store_line] if taken and store_line not in released else [])]
+            if not inbox_actor.is_sleep() and not a_pick and not scope:
+                # G274: the person's "same" is kept where their "different" is, so no rewrite of the page forgets it.
+                from api.services import merge_rejections
+
+                if merge_rejections.add_same(settings.memory_path, mention, target_path.stem):
+                    store_lines.append(f"{merge_rejections.FILE}: updated (trigger: inbox/merge_suggestion/resolved:merge)")
             # A question asked about a PAGE (a placeholder person named in the inbox, `role_people.answer_name`,
             # flagged `fold_page`) folds that page into the target through the one merge primitive — its claims,
             # sources and references follow. Any other item was asked about a mention: a page promoted under that

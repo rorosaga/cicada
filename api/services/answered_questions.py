@@ -112,7 +112,7 @@ def pair_answer(memory_path: Path, fm: dict) -> Answer | None:
     line = pending_store.held_line(memory_path, name)
     if _called_two(memory_path, name, own_id, target[0].stem, line):
         return None   # the person's "No" holds wherever it is stored, and nothing lands over it
-    if page_redirects.resolve(memory_path, own_id) == target[0].stem:
+    if target[0].stem in (page_redirects.resolve(memory_path, own_id), merge_rejections.said_same(memory_path, name)):
         return Answer(ONE_PAGE, own_id, target[0].stem)
     if _key(name) not in {_key(n) for n in names_of(target[1])}:
         return None

@@ -80,7 +80,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: macos-26   # arm64, with Xcode 26 (the app uses the macOS 26 SDK)
-    timeout-minutes: 150   # the build is about 20; Apple's notary service is given 60
+    timeout-minutes: 300   # the build is about 20; Apple's notary service is given 240 (the first answer took 155)
     outputs:
       artifact: ${{ steps.v.outputs.artifact }}
       signing: ${{ steps.signing.outputs.mode }}

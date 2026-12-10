@@ -599,7 +599,7 @@ async def resolve(
                 if match is not None and match["decision"] == "different":
                     match = None
             if match is None:
-                match = _answered_match(entity, aliases)
+                match = _answered_match(entity, aliases, settings.memory_path, existing_by_id)
             if match is not None and lookahead is not None:
                 lookahead.discard(done_names)
             if match is None and not exact_only:
@@ -2431,12 +2431,25 @@ def _fold_pending(change: dict, line: PendingEntity) -> None:
                                        "source_episode_day": record.get("day")})
 
 
-def _answered_match(entity: dict, aliases: dict[str, list[dict]]) -> dict | None:
+def _answered_match(entity: dict, aliases: dict[str, list[dict]], memory_path=None,
+                    by_id: dict[str, dict] | None = None) -> dict | None:
     """G209: the page the person said this name is. Their merge answer recorded the name among the page's aliases and
     left its note (`person_leads.answered_same`): the person's own word, so the name goes there with no judge and no
-    question. Same type only; two pages carrying the answer for one name is no answer."""
+    question. Same type only; two pages carrying the answer for one name is no answer.
+
+    2026-12-10 (G274): the kept record first (`merge_rejections.said_same`). The note is prose, gone at the page's next
+    rewrite, and 5 of the 44 names joined on a yes on one real bank had a page of their own again within days. There the type may
+    differ, since Stage 1 calls one thing a company today and a concept tomorrow, but never a person against a thing."""
     name = entity.get("name") or ""
     new_type = (entity.get("type") or "concept").lower()
+    if memory_path and by_id:
+        from api.services import merge_rejections
+
+        page = by_id.get(merge_rejections.said_same(Path(memory_path), name) or "")
+        fm = (page or {}).get("frontmatter") or {}
+        if (page is not None and str(fm.get("status") or "active") != "dropped"
+                and (str(fm.get("type") or "concept").lower() == "person") == (new_type == "person")):
+            return {"decision": "same", "candidate": {"source": "existing", "id": page["id"], "data": page}}
     holders = [page for page in aliases.get(person_leads.handle_key(name), ())
                if str((page.get("frontmatter") or {}).get("type") or "concept").lower() == new_type
                and person_leads.answered_same(page, name)]
