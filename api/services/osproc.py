@@ -70,14 +70,16 @@ def kill_tree(pid: int, sig: int | None = None) -> None:
     if not WINDOWS:
         os.killpg(pid, signal.SIGKILL if sig is None else sig)
         return
+    # Asked before the kill, never after it: a process of the tree that ends while ``taskkill`` walks it makes
+    # ``taskkill`` return an error though the tree is stopped, and the pid is gone then because of this call.
+    if not alive(pid):
+        raise ProcessLookupError(pid)
     try:
-        done = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
-                              creationflags=_CREATE_NO_WINDOW)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+                       creationflags=_CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired:
         return
-    if done.returncode != 0 and not alive(pid):
-        raise ProcessLookupError(pid)
 
 
 def alive(pid: int) -> bool:
