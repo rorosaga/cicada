@@ -19,7 +19,9 @@ struct BringInReview: Decodable, Equatable {
     var conversations = Conversations()
     var pairs: [Pair] = []
     var newPages: [String: Int] = [:]
-    /// What stays on the other computer for now (its answers, backlog items, pictures…), files by kind.
+    /// What comes beside the pages (backlog items, open questions, looks…), by kind.
+    var carried: [String: Int]?
+    /// What stays on the other computer (its connections' records, what its Sleep settled), by kind.
     var notCarried: [String: Int] = [:]
     var deletes = Deletes()
 }

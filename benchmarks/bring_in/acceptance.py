@@ -20,7 +20,7 @@ def main(argv: list[str]) -> int:
     small = "--small" in argv
     os.environ["CICADA_HOME"] = str(scratch / "home")
     from api.services import bring_in
-    from api.tests.bring_in_pair import OWNER_SCALE, Spec, make_pair
+    from api.tests.bring_in_pair import OWNER_SCALE, Spec, add_choices, make_pair
 
     spec = Spec() if small else OWNER_SCALE
     banks = scratch / ("banks-small" if small else "banks")
@@ -28,6 +28,9 @@ def main(argv: list[str]) -> int:
     if not (banks / "b" / ".git").exists():
         facts_path = banks / "facts.json"
         a, b, facts = make_pair(banks, spec)
+        if "--choices" in argv:     # slice 6, at the size of a bank a year old
+            add_choices(a, b, items=20, questions=40, edges=300, looks=4) if small else add_choices(
+                a, b, items=300, questions=800, edges=45_000, looks=60)
         facts_path.write_text(json.dumps(facts))
     a, b = banks / "a", banks / "b"
     facts = json.loads((banks / "facts.json").read_text())
@@ -49,8 +52,34 @@ def main(argv: list[str]) -> int:
     if "--apply" in argv:
         out["apply"] = _apply(scratch, banks, facts, p)
         out["checks"].update(out["apply"].pop("checks"))
+    if "--windows" in argv:
+        out["windows_s"] = _windows(scratch, banks, int(argv[argv.index("--windows") + 1]))
+        out["checks"]["t11_p95_under_120s"] = max(out["windows_s"]) <= 120      # under 20 runs, the p95 is the worst
     print(json.dumps(out))
     return 0 if all(out["checks"].values()) else 1
+
+
+def _windows(scratch: Path, banks: Path, runs: int) -> list[float]:
+    """Test 11 over several runs: how long the doors are closed. No pair is ticked: the joins run with them open."""
+    import shutil
+    import subprocess
+
+    from api.services import bring_in, bring_in_apply
+
+    seen = []
+    for n in range(runs):
+        run = scratch / "window-run"
+        shutil.rmtree(run, ignore_errors=True)
+        run.mkdir(parents=True)
+        subprocess.run(["cp", "-Rc", str(banks / "a"), str(run / "a")], check=True)
+        folder = scratch / "home" / "merge" / f"window-{n}"
+        p = bring_in.plan(run / "a", banks / "b", merge_id=f"window-{n}", folder=folder)
+        j = bring_in_apply.apply(run / "a", f"window-{n}", folder=folder, name="Second computer",
+                                 ticks={row["b"]: None for row in p["pages"]["rows"]})
+        seen.append(j["windowSeconds"])
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(run, ignore_errors=True)
+    return seen
 
 
 def _git_dir_hash(path: Path) -> str:

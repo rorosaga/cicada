@@ -416,16 +416,18 @@ def _plan_claims(bank_id: str, page_rows: list[dict], a_pages: dict[str, _Page],
 _CARRIED = {
     "episodes": ("episodes", "episode_ids.create_episode"),
     "entities": ("pages", "markdown_parser.write_new, page_join.merge"),
-    "inbox": ("choices", "inbox writers (open questions re-ordered by question_order)"),
-    "clarifications": ("choices", "clarification writers"),
-    "nudges": ("choices", "nudge writers"),
-    "backlog": ("choices", "backlog (one file per item)"),
-    "design": ("choices", "design_refs"),
-    "techniques": ("choices", "design_refs"),
-    "captures": ("choices", "site_captures (append-only)"),
-    "sources": ("choices", "source records (each keeps who added it)"),
-    "projects": ("choices", "project writer (joined only on a tick)"),
-    "assets": ("choices", "picture writer"),
+    "inbox": ("choices", "inbox_generator.carry_in (open questions; an answer is on its page already)"),
+    "clarifications": ("choices", "none: an older inbox, kept in the history"),
+    "nudges": ("choices", "none: an older inbox, kept in the history"),
+    "reminders": ("choices", "reminders.carry_in"),
+    "groups": ("choices", "saved_groups.carry_in"),
+    "graph_edges.yaml": ("choices", "entity_merge.carry_in_edges"),
+    "pending_entities.jsonl": ("choices", "pending_store.carry_in"),
+    "backlog": ("choices", "backlog.carry_in (one file per item)"),
+    "design": ("choices", "design_refs.carry_in"),
+    "captures": ("choices", "site_captures.carry_in (append-only), site_map.carry_in"),
+    "sources": ("choices", "media_ingestor.save_url_index (what is saved; its own connections' records stay)"),
+    "assets": ("choices", "entity_picture.carry_in, and each look's and capture's own"),
     "_merge_rejected.yaml": ("choices", "merge_rejections (union)"),
     "_redirects.yaml": ("choices", "page_redirects (union, re-pointed)"),
     "_preferences.md": ("choices", "preferences (the person's own block)"),
@@ -433,10 +435,29 @@ _CARRIED = {
 _REGENERATED = {"_state.md", "_index.md", "hubs", "derived", ".gitignore", "_predicates.yaml"}
 
 
+def _choice_of(rel: str) -> tuple[str, bool]:
+    """``(kind, comes)`` of a file under a ``choices`` name: what the review counts it as, and whether the apply brings
+    it (``bring_in_choices``). ``("", True)`` is one that comes with another and is not counted."""
+    parts = rel.split("/")
+    if parts[0] == "inbox":
+        return ("inbox", True) if len(parts) == 2 else ("settled", False)
+    if parts[0] in ("clarifications", "nudges"):
+        return "settled", False
+    if parts[0] == "sources":
+        return ("", True) if rel == "sources/url_index.json" else ("sources", False)
+    if parts[0] == "assets":
+        return ("pictures" if parts[1:2] == ["pictures"] else "", True)
+    if parts[:2] in (["design", "techniques"], ["captures", "_sites"]) or parts[0].startswith("_") or parts[0] in (
+            "groups", "graph_edges.yaml", "pending_entities.jsonl"):
+        return "", True
+    return parts[0], parts[0] in ("backlog", "reminders", "design", "captures")
+
+
 def _inventory(b: Path) -> dict:
     out = subprocess.run(["git", "ls-files", "-z"], cwd=str(b), capture_output=True, timeout=300)
     files = [f for f in out.stdout.decode("utf-8", "replace").split("\0") if f]
     carried: dict[str, int] = {}
+    left: dict[str, int] = {}
     regenerated = 0
     stays: list[str] = []
     for rel in files:
@@ -446,13 +467,16 @@ def _inventory(b: Path) -> dict:
             continue
         if top in _CARRIED:
             kind = _CARRIED[top][0]
-            if kind == "choices":
-                carried[top] = carried.get(top, 0) + 1
+            name, comes = _choice_of(rel) if kind == "choices" else ("", True)
+            if name:
+                side = carried if comes else left
+                side[name] = side.get(name, 0) + 1
         elif top in _REGENERATED:
             regenerated += 1
         else:
             stays.append(rel)
-    return {"files": len(files), "choices": carried, "regenerated": regenerated, "stays_on_b": sorted(stays),
+            left["other"] = left.get("other", 0) + 1
+    return {"files": len(files), "choices": carried, "left": left, "regenerated": regenerated, "stays_on_b": sorted(stays),
             "writers": {k: v[1] for k, v in _CARRIED.items()}}
 
 

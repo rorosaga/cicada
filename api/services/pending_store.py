@@ -472,6 +472,19 @@ def upsert(memory_path: Path, entity: PendingEntity) -> None:
         save(memory_path, kept)
 
 
+def carry_in(memory_path: Path, lines: list[PendingEntity]) -> int:
+    """Another home's held names (a reviewed bring-in, ruling 109), what they cite already re-pointed: a name held
+    here too is heard again (:func:`upsert`), any other is added. One write for the new ones. How many came."""
+    known = {e.name.strip().lower() for e in load(memory_path)}
+    new = [e for e in lines if e.name.strip().lower() not in known]
+    if new:
+        save(memory_path, [*load(memory_path), *new])
+    for entity in lines:
+        if entity.name.strip().lower() in known:
+            upsert(memory_path, entity)
+    return len(lines)
+
+
 def take(memory_path: Path, name: str) -> tuple[PendingEntity | None, bool]:
     """Promotion's read-and-remove: ``(line, removed)`` for the first line named
     ``name`` (case-insensitive); ``(None, False)`` when there is none.

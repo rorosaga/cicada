@@ -373,6 +373,27 @@ def merge_footprint(memory_path: Path, loser_id: str, winner_id: str, *, by_slee
     return claims_ledger.with_ledgers(memory_path, paths, existing_only=True)
 
 
+def carry_in_edges(memory_path: Path, rows: list[dict]) -> int:
+    """Another home's relationships (a reviewed bring-in, ruling 109), their ends already the pages here, after this
+    graph's own. One already here, field for field, or from a page to itself is left out. How many were added."""
+    import json
+
+    edges_file = Path(memory_path) / "graph_edges.yaml"
+    data = (markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}) if edges_file.exists() else {}
+    edges = list(data.get("edges") or [])
+    have = {json.dumps(e, sort_keys=True, default=str) for e in edges}
+    added = 0
+    for row in rows:
+        key = json.dumps(row, sort_keys=True, default=str)
+        if key not in have and row.get("source") != row.get("target"):
+            have.add(key)
+            edges.append(row)
+            added += 1
+    if added:
+        markdown_parser.write_yaml(edges_file, {**data, "edges": edges})
+    return added
+
+
 def repoint_edges(memory_path: Path, old_id: str, new_id: str) -> int | None:
     """Repoint ``graph_edges.yaml`` endpoints old -> new. The number of endpoints moved, or ``None`` when nothing was
     written: no edges file, or no endpoint named ``old_id`` (G183(e): an untouched graph is never rewritten, so it

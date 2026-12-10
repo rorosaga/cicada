@@ -711,6 +711,24 @@ def add_item(memory_path: Path, *, project: str, title: str, description: str = 
         return _error(f"it didn\'t work ({type(exc).__name__}); nothing was written", failed=True)
 
 
+def carry_in(memory_path: Path, project: str, item: Item) -> str:
+    """Another home's item on this project's backlog (a reviewed bring-in, ruling 109): the whole item as it was, its
+    state, dates, authors and notes, under its own id when that is free here, else the project's next one. ``project``
+    is the page's file stem; the caller re-pointed the ids the item names. The memory-relative path, for its commit."""
+    memory_path = Path(memory_path)
+    item.project = project
+    folder = _folder(memory_path, project)
+    if not _claim(folder / f"{item.id}.md", _render(item)):
+        got = project_page(memory_path, project)
+        prefix = prefix_for(memory_path, project, got[1] if isinstance(got, tuple) else {})
+        n = next_number(memory_path, project, prefix)
+        item.id = f"{prefix}{n}"
+        while not _claim(folder / f"{item.id}.md", _render(item)):
+            n += 1
+            item.id = f"{prefix}{n}"
+    return item.path
+
+
 def _update(memory_path: Path, project: str, item: str, change) -> dict:
     """One locked read-modify-write of an existing item. `change(item)`
     mutates it and returns None, or returns a reply that writes nothing."""

@@ -179,3 +179,39 @@ def make_pair(root: Path, spec: Spec = Spec()) -> tuple[Path, Path, dict]:
              "spans_on_deleted": 1 if spec.deleted_in_a and spec.shared_pages else 0,
              "b_pages": 1 + spec.shared_pages + spec.b_pages + spec.clash_pages + spec.name_pages}
     return a, b, facts
+
+
+def add_choices(a: Path, b: Path, *, items: int = 6, questions: int = 8, edges: int = 40, looks: int = 2) -> None:
+    """Things beside the pages, on both homes (slice 6): backlog items whose ids clash, open questions, relationships,
+    a name heard once, looks and a saved link. Committed."""
+    import struct
+    import zlib
+
+    from api.services import backlog, design_refs, media_ingestor
+
+    def png(shade: int) -> bytes:
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        rows = b"".join(b"\x00" + bytes((shade % 256, 40, 90)) * 48 for _ in range(48))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 48, 48, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    for n, bank in enumerate((a, b)):
+        _page(bank, "alpha-project", {"name": "Alpha Project", "type": "project"}, [])
+        for k in range(items):
+            backlog.add_item(bank, project="alpha-project", title=f"Task {k} of computer {n}", author="user")
+        for k in range(looks):
+            design_refs.add_ref(bank, image=png(100 * n + k), title=f"Look {k}", note=f"Calm, says computer {n}")
+        (bank / "inbox").mkdir(exist_ok=True)
+        pages = sorted(x.stem for x in (bank / "entities").glob("*.md"))
+        for k in range(questions):
+            markdown_parser.write(bank / "inbox" / f"inbox-{k + 1:03d}.md",
+                                  {"kind": "clarification", "status": "pending", "priority": 0.5,
+                                   "entity_id": pages[k % len(pages)], "title": f"Question {k} of computer {n}?"}, "A question.\n")
+        markdown_parser.write_yaml(bank / "graph_edges.yaml", {"edges": [
+            {"source": pages[k % len(pages)], "target": pages[(k * 7 + 1) % len(pages)], "label": f"link {k} of {n}"}
+            for k in range(edges)]})
+        media_ingestor.save_url_index(bank, {f"hash-{n}": {"media_entity_id": pages[0], "url": f"https://c{n}.example"}})
+        _git(bank, "add", "-A")
+        _git(bank, "commit", "-qm", "choices")

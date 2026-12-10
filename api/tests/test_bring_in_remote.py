@@ -98,7 +98,7 @@ def test_plan_apply_follow_then_undo_restores_both(wired):
     assert c.calls == ["seal", "bundle", "stores"]
     assert bring_in_apply.tree_hash(a) == pre_tree                   # a plan writes nothing in A
     assert p["name"] == "Laptop" and p["conversations"]["new"] > 0 and p["journal"] is None
-    assert not set(p["notCarried"]) & {"_merge_rejected.yaml", "_redirects.yaml"}
+    assert p["carried"] == {} and p["notCarried"] == {}        # kept-apart pairs and redirects are never counted
     ticked = [x for x in p["pairs"] if x["ticked"]]
     assert ticked and all(x["aName"] and x["bName"] for x in ticked)
     assert not (Path(bring_in_remote._folder(merge_id)) / bring_in_remote.BUNDLE_FILE).exists()   # noqa: SLF001

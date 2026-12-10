@@ -20,7 +20,7 @@ final class BringInRenderTests: XCTestCase {
         let review = BringInReview(mergeId: "bi_20261210_0000abcd", name: "Example Laptop",
                                    conversations: .init(new: 342, already: 1204, otherVersions: 3), pairs: pairs,
                                    newPages: ["concept": 88, "person": 12, "project": 4, "tool": 9],
-                                   notCarried: ["inbox": 14, "backlog": 2],
+                                   carried: ["inbox": 14, "backlog": 22, "design": 41, "captures": 8, "reminders": 1, "pictures": 6], notCarried: ["sources": 3],
                                    deletes: .init(deletedHere: 2, deletedThereStillHere: 1))
         let reviewing = BringInModel(device: "bbbbbbbb", name: "Example Laptop")
         reviewing.phase = .review(review)

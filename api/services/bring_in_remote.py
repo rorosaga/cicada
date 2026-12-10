@@ -30,8 +30,6 @@ SOURCE = "/sync/bring-in/source"
 SOURCE_FILE = "source.json"
 BUNDLE_FILE = "b.bundle"
 UNDO_DAYS = 30
-#: What the apply's ``choices`` step carries (the plan's inventory lists more).
-CARRIED_CHOICES = frozenset({"_merge_rejected.yaml", "_redirects.yaml"})
 ASK_TIMEOUT_S = 120.0
 #: A plan nobody answered (the sheet's app or this backend ended): after this the other computer's memory is opened
 #: again and the plan removed.
@@ -237,9 +235,9 @@ def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
         "mergeId": merge_id, "name": src.get("name") or "the other computer", "device": src.get("device"),
         "conversations": {"new": e["new"], "already": e["already"] + e["continues"], "otherVersions": e["diverged"]},
         "pairs": pairs, "newPages": new_types,
-        # Only the pairs kept apart and the redirects come over today (`bring_in_apply._step_choices`); every other
-        # choice stays on B, and the sheet says so rather than let the person believe it came.
-        "notCarried": {k: v for k, v in (inv.get("choices") or {}).items() if v and k not in CARRIED_CHOICES},
+        # What comes beside the pages (`bring_in_choices`), and what stays on B: the sheet says both, so the person
+        # never believes a thing came that did not.
+        "carried": inv.get("choices") or {}, "notCarried": inv.get("left") or {},
         "deletes": {"deletedHere": e["deleted_here"],
                     "deletedThereStillHere": len(p["episodes"]["deletedOnBStillHere"])},
         "sleepReads": p["episodes"]["sleepReads"],

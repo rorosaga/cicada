@@ -467,9 +467,21 @@
       "method": "write",
       "frontmatter": "merged",
       "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write",
+      "frontmatter": "merged",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/site_captures.py": [
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
     {
       "function": "record",
       "method": "write_new",
@@ -501,6 +513,18 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write",
+      "frontmatter": "{**fm, 'looks': [out.get(r, r) for r in fm.get('looks') or []]}",
+      "disposition": "uninstrumented_guarded"
     },
     {
       "function": "_rewrite",
@@ -853,6 +877,12 @@
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "frontmatter",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/inbox_migration.py": [

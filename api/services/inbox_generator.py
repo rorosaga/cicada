@@ -853,6 +853,35 @@ def _update_related_fields(entities_dir: Path, relationships: list[dict]) -> Non
         markdown_parser.write(filepath, parsed.frontmatter, parsed.body)
 
 
+def carry_in(memory_path: Path, questions: list[tuple[dict, str]]) -> list[str]:
+    """Another home's open questions (a reviewed bring-in, ruling 109), ``(frontmatter, body)`` with the ids they name
+    already re-pointed, each under the next number here. One already open about the same page is left out. The paths,
+    for their commit. Every file here is read once: this runs while the bank's doors are closed."""
+    inbox_dir = Path(memory_path) / "inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+
+    def key(fm: dict) -> tuple:
+        return tuple(str(fm.get(k) or "") for k in ("kind", "entity_id", "predicate", "merge_target_hint", "claim_id",
+                                                    "question", "title"))
+
+    asked: set[tuple] = set()
+    for path in inbox_dir.glob("inbox-*.md"):
+        try:
+            asked.add(key(markdown_parser.parse(path, ledger=False).frontmatter or {}))
+        except Exception:  # noqa: BLE001 - an unreadable file is not this question
+            continue
+    n, paths = _next_inbox_num(inbox_dir), []
+    for frontmatter, body in questions:
+        if key(frontmatter) in asked:
+            continue
+        asked.add(key(frontmatter))
+        while (inbox_dir / f"inbox-{n:03d}.md").exists():
+            n += 1
+        markdown_parser.write_new(inbox_dir / f"inbox-{n:03d}.md", frontmatter, body)
+        paths.append(f"inbox/inbox-{n:03d}.md")
+    return paths
+
+
 def _next_inbox_num(inbox_dir: Path) -> int:
     """Next inbox number = max existing number + 1 (never count-based); the ONE allocator (``inbox_service.next_inbox_num``
     and ``inbox_migration`` are this function). A settled question (``inbox/settled/``, kept so its undo can return it

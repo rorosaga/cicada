@@ -449,6 +449,21 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
         return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
 
 
+def carry_in(memory_path: Path, item: Reminder) -> str | None:
+    """Another home's reminder (a reviewed bring-in, ruling 109), as it was, under the next id here. ``None`` when the
+    same conversation already left the same words here. The memory-relative path, for its commit."""
+    memory_path = Path(memory_path)
+    if item.session and any(have.session == item.session and fold(have.quote) == fold(item.quote)
+                            for have in list_items(memory_path)):
+        return None
+    n = _next_number(memory_path)
+    item.id = f"R{n}"
+    while not _claim(memory_path / REMINDERS_DIR / f"{item.id}.md", _render(item)):
+        n += 1
+        item.id = f"R{n}"
+    return f"{REMINDERS_DIR}/{item.id}.md"
+
+
 def _update(memory_path: Path, item_id: str, change) -> dict:
     iid = normalize_id(item_id)
     path = Path(memory_path) / REMINDERS_DIR / f"{iid}.md" if iid else None
