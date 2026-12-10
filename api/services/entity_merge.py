@@ -306,12 +306,21 @@ def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: st
     return touched
 
 
+def _file_may_name(path: Path, page_id: str) -> bool:
+    """Could this YAML file name ``page_id``? A look at its bytes, so a merge of a page the graph never drew does not
+    parse the whole graph (45,000 edges: 1.3 s a parse, two a merge, and a bring-in runs thousands of merges). Only a
+    plain slug is looked for this way; any other id (YAML may write it escaped) is always a maybe."""
+    if not path.exists():
+        return False
+    return not re.fullmatch(r"[A-Za-z0-9_-]+", page_id) or page_id.encode("ascii") in path.read_bytes()
+
+
 def _edges_name(memory_path: Path, old_id: str) -> bool:
     """Does an edge in ``graph_edges.yaml`` end at ``old_id``? (:func:`repoint_edges` rewrites it exactly then.)"""
     edges_file = Path(memory_path) / "graph_edges.yaml"
-    if not edges_file.exists():
+    if not _file_may_name(edges_file, old_id):
         return False
-    data = markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}
+    data = markdown_parser.load_yaml_file(edges_file) or {}
     return any(e.get(end) == old_id for e in data.get("edges", []) for end in ("source", "target"))
 
 
@@ -409,9 +418,9 @@ def repoint_edges(memory_path: Path, old_id: str, new_id: str) -> int | None:
     import json
 
     edges_file = Path(memory_path) / "graph_edges.yaml"
-    if not edges_file.exists():
+    if not _file_may_name(edges_file, old_id):
         return None
-    data = markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}
+    data = markdown_parser.load_yaml_file(edges_file) or {}
     edges = data.get("edges") or []
 
     def canon(edge: dict) -> str:
