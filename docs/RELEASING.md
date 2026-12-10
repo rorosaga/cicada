@@ -382,8 +382,11 @@ a keychain step, so only he runs it.
    binary cannot be stapled, so Gatekeeper finds the ticket online. Prove it once on a clean Mac with
    `xattr -w com.apple.quarantine "0081;00000000;Safari;"` on the unpacked folder. It is published nowhere today.
 
-The in-app updater needs no change: it checks the sha256, the Ed25519 signature and `codesign --verify --strict --deep`
-(`UpdateInstaller.swift`), not who signed; a Developer ID copy passes all three.
+The in-app updater checks the sha256, the Ed25519 signature, `codesign --verify --strict --deep` and who signed
+(`UpdateInstaller.swift`, `AppleTeam.swift`, 2026-12-10): **an app signed by a Developer ID team takes updates only from that
+team.** So once a notarized release is out, every later one must be signed by the same team: an ad hoc release, or one from a
+new team after an account transfer, is refused by every installed copy and has to be downloaded by hand. Releases up to 0.8.2
+are ad hoc and don't check, so they move to the first notarized one by themselves.
 
 ### What changes for a user
 

@@ -181,8 +181,8 @@ enum BackendSilence {
 ///
 /// **Stage** (in the background, while the person keeps working): download the zip into a temporary folder as
 /// `Cicada.zip`, verify it (`UpdateVerifier`), unzip it with `ditto`, check that what came out is this app — the same
-/// bundle id, a release build, the version the manifest promised, and a signature `codesign --verify --strict --deep`
-/// accepts — then copy it to a hidden sibling of the installed app, with the manifest in a sidecar beside it so a
+/// bundle id, a release build, the version the manifest promised, a signature `codesign --verify --strict --deep`
+/// accepts, and the same Apple team as the running app (`AppleTeam`) — then copy it to a hidden sibling of the installed app, with the manifest in a sidecar beside it so a
 /// deferred install survives a relaunch (`recoverStaged`). Nothing the person runs has changed yet.
 ///
 /// **Hand off** (as the app quits): write a small `/bin/sh` script (`helperScript`, pure and tested) and start it
@@ -194,6 +194,8 @@ enum BackendSilence {
 struct UpdateInstaller: Sendable {
     typealias Download = @Sendable (URLRequest, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
     typealias Spawn = @Sendable ([String]) throws -> Void
+    /// Whether the app at this path carries a Developer ID signature of this team.
+    typealias SignedByTeam = @Sendable (URL, String) -> Bool
 
     static let unzipTimeout: Duration = .seconds(600)
     static let codesignTimeout: Duration = .seconds(300)
@@ -216,6 +218,8 @@ struct UpdateInstaller: Sendable {
         case notRelease
         case wrongVersion(found: String?, expected: String)
         case codesign
+        case signerUnreadable
+        case wrongTeam
         case stage
         case helper(String)
 
@@ -231,6 +235,8 @@ struct UpdateInstaller: Sendable {
             case .notRelease: Copy.Updates.reasonNotRelease
             case .wrongVersion(let found, let expected): Copy.Updates.reasonWrongVersion(found: found, expected: expected)
             case .codesign: Copy.Updates.reasonCodesign
+            case .signerUnreadable: Copy.Updates.reasonSignerUnreadable
+            case .wrongTeam: Copy.Updates.reasonWrongTeam
             case .stage: Copy.Updates.reasonStage
             case .helper(let why): Copy.Updates.reasonHelper(why)
             }
@@ -250,6 +256,8 @@ struct UpdateInstaller: Sendable {
     let download: Download
     let runner: AgentProcessRunning
     let spawn: Spawn
+    let signer: AppleTeam.Signer
+    let signedByTeam: SignedByTeam
 
     init(installedApp: URL, bundleIdentifier: String?, publicKeyBase64: String?, cicadaHome: URL,
          port: Int = CicadaRuntime.defaultPort,
@@ -259,7 +267,9 @@ struct UpdateInstaller: Sendable {
          workRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("CicadaUpdate"),
          download: @escaping Download = UpdateDownloader.download,
          runner: AgentProcessRunning = LiveAgentProcessRunner(),
-         spawn: @escaping Spawn = DetachedSpawn.run) {
+         spawn: @escaping Spawn = DetachedSpawn.run,
+         signer: AppleTeam.Signer = AppleTeam.running(),
+         signedByTeam: @escaping SignedByTeam = { AppleTeam.signed($0, by: $1) }) {
         self.installedApp = installedApp.standardizedFileURL
         self.bundleIdentifier = bundleIdentifier
         self.publicKeyBase64 = publicKeyBase64
@@ -273,6 +283,8 @@ struct UpdateInstaller: Sendable {
         self.download = download
         self.runner = runner
         self.spawn = spawn
+        self.signer = signer
+        self.signedByTeam = signedByTeam
     }
 
     // MARK: Paths
@@ -304,6 +316,7 @@ struct UpdateInstaller: Sendable {
         // Fail before a byte is downloaded when the swap could never happen.
         guard fm.isWritableFile(atPath: folder.path) else { throw Failure.folderNotWritable(folder.path) }
         do { _ = try UpdateVerifier.publicKey(base64: publicKeyBase64) } catch { throw Failure.verify(.noPublicKey) }
+        guard signer != .unreadable else { throw Failure.signerUnreadable }
 
         let work = workRoot.appendingPathComponent(UUID().uuidString)
         try? fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -335,6 +348,7 @@ struct UpdateInstaller: Sendable {
         let codesign = await runner.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app.path],
                                         environment: Self.toolEnvironment, timeout: Self.codesignTimeout)
         guard codesign.status == 0 else { throw Failure.codesign }
+        try Self.checkTeam(of: app, signer: signer, signedByTeam: signedByTeam)
 
         let staged = Self.stagedURL(installedApp: installedApp)
         let sidecar = Self.sidecarURL(stagedApp: staged)
@@ -363,6 +377,16 @@ struct UpdateInstaller: Sendable {
         guard (info[CicadaRuntime.distributionInfoKey] as? String) == "release" else { throw Failure.notRelease }
         let found = info["CFBundleShortVersionString"] as? String
         guard found == version else { throw Failure.wrongVersion(found: found, expected: version) }
+    }
+
+    /// A copy signed by an Apple team takes updates from that team only, and one that can't tell who signed it takes
+    /// none. A copy with no team (a build made without a Developer ID) has nothing to compare.
+    static func checkTeam(of app: URL, signer: AppleTeam.Signer, signedByTeam: SignedByTeam) throws {
+        switch signer {
+        case .noTeam: return
+        case .unreadable: throw Failure.signerUnreadable
+        case .team(let team): guard signedByTeam(app, team) else { throw Failure.wrongTeam }
+        }
     }
 
     // MARK: Hand off
@@ -398,9 +422,11 @@ struct UpdateInstaller: Sendable {
 
     /// At launch: a staged copy left by a deferred install is adopted — no new download — when its sidecar names a
     /// version newer than the running one and the copy's own Info.plist still says it is this app, a release, at that
-    /// version (it was signature-checked when it was staged). Anything else is removed with its sidecar. A copy a
+    /// version (its files were checked when it was staged) and it still carries the running app's team. Anything else is removed with its sidecar. A copy a
     /// running helper is still using (its PID file names a live process) is left alone and not adopted.
     static func recoverStaged(installedApp: URL, helperPIDFile: URL, bundleIdentifier: String?, currentVersion: String?,
+                              signer: AppleTeam.Signer = AppleTeam.running(),
+                              signedByTeam: SignedByTeam = { AppleTeam.signed($0, by: $1) },
                               isAlive: (pid_t) -> Bool = { kill($0, 0) == 0 },
                               fileManager: FileManager = .default) -> StagedUpdate? {
         if let raw = fileManager.contents(atPath: helperPIDFile.path).map({ String(decoding: $0, as: UTF8.self) }),
@@ -413,7 +439,8 @@ struct UpdateInstaller: Sendable {
            let data = fileManager.contents(atPath: sidecar.path),
            let manifest = try? JSONDecoder().decode(UpdateManifest.self, from: data),
            let offered = SemVer(manifest.version), let current = currentVersion.flatMap(SemVer.init), offered > current,
-           (try? validate(info: info(of: staged), bundleIdentifier: bundleIdentifier, version: manifest.version)) != nil {
+           (try? validate(info: info(of: staged), bundleIdentifier: bundleIdentifier, version: manifest.version)) != nil,
+           (try? checkTeam(of: staged, signer: signer, signedByTeam: signedByTeam)) != nil {
             return StagedUpdate(manifest: manifest, stagedApp: staged, installedApp: installedApp)
         }
         if fileManager.fileExists(atPath: staged.path) { try? fileManager.removeItem(at: staged) }

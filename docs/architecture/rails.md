@@ -445,7 +445,8 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
-- **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify.
+- **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
+  from that same team (`AppleTeam`).
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned
   revision, every file sha256-checked, never bundled (`network.md`). A model change re-embeds in the background, never during Sleep (`storage.md`).
 - **Study room weather (G176):** its own opt-out app gate reads only public city weather while the room is visible (`network.md`).
