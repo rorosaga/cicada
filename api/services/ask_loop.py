@@ -209,7 +209,45 @@ def system_prompt(tools: tuple[str, ...]) -> str:
                               cap=MAX_CALLS)
 
 
-def _run_tool(ctx, memory_path: Path, tool: str, args: dict, *, inner_ask: Callable[[str], dict]) -> Call:
+def _compact_hits(reply, shown: set[tuple[str, int]]) -> str | None:
+    """A conversation search as the loop shows it (G271, memory arena P3): one short dated line per turn
+    (``ep_id#turn day speaker: excerpt``), and a turn an earlier result already showed named, not repeated. Search
+    hits were most of what the loop read (about 6,000 characters a call on LoCoMo, 4 calls a question at the slow
+    tail), and a second search on the same subject returns many of the same turns. ``None`` keeps the tool's own text
+    (no hits, or lines this cannot pair with their hits)."""
+    hits = (getattr(reply, "data", None) or {}).get("hits") or []
+    data = [part for kind, part in (getattr(reply, "segments", None) or []) if kind == "data"]
+    if not hits or len(data) != 1:
+        return None
+    lines = data[0].split("\n")
+    if len(lines) != len(hits):
+        return None
+    sources = {h.get("source") for h in hits}
+    one_source = len(sources) == 1
+    fresh: list[str] = []
+    again: list[str] = []
+    for hit, line in zip(hits, lines):
+        key = (str(hit.get("id")), int(hit.get("turn") or 0))
+        if key in shown:
+            again.append(f"{key[0]}#{key[1]}")
+            continue
+        prefix = f"- {hit['id']} · turn {hit['turn']} · {hit.get('date') or 'undated'} · {hit.get('source')} · "
+        if not line.startswith(prefix) or ": " not in line[len(prefix):]:
+            return None
+        said_by, text = line[len(prefix):].split(": ", 1)
+        shown.add(key)
+        tag = "" if one_source else f" [{hit.get('source')}]"
+        fresh.append(f"{key[0]}#{key[1]} {hit.get('date') or 'undated'}{tag} {said_by}: {text}")
+    head = f"{len(hits)} turn(s), best first; a line is conversation#turn, the day it was said, who spoke"
+    head += f", all from {next(iter(sources))}.\n" if one_source else ".\n"
+    out = head + "\n".join(fresh)
+    if again:
+        out += ("\n" if fresh else "") + f"Shown in an earlier result, not repeated: {', '.join(again)}."
+    return out + "\nRead around a hit: cicada_sources(entity_id=<conversation>, from_turn, to_turn)."
+
+
+def _run_tool(ctx, memory_path: Path, tool: str, args: dict, *, inner_ask: Callable[[str], dict],
+              shown: set[tuple[str, int]] | None = None) -> Call:
     """One tool call, checked by the contract both doors keep; a failure is the engine's to read, never the loop's end."""
     from api.services import mcp_tools, tool_contract
 
@@ -233,7 +271,9 @@ def _run_tool(ctx, memory_path: Path, tool: str, args: dict, *, inner_ask: Calla
             reply = mcp_tools.recall_detail(ctx, a.get("entity_id", ""), start=mcp_tools.line_number(a.get("start")))
         else:
             reply = mcp_tools._render_ask(inner_ask(a.get("query", "")), ctx)
-        call.text = str(reply)
+        compact = _compact_hits(reply, shown) if (tool == "cicada_search_conversations" and shown is not None
+                                                   and not tool_contract.is_error(getattr(reply, "code", None))) else None
+        call.text = compact if compact is not None else str(reply)
         if tool_contract.is_error(getattr(reply, "code", None)):
             call.error = str(getattr(reply, "code", "refused"))
     except Exception as exc:  # noqa: BLE001 - G199: the class, never the message
@@ -327,6 +367,7 @@ def answer(
     today = claims.current_day()
     head = f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\nMessage: {query}\n"
     blocks: list[str] = []
+    shown: set[tuple[str, int]] = set()
     chars = 0
     final: dict | None = None
     forced: str | None = None
@@ -386,7 +427,7 @@ def answer(
                 call = Call(tool=tool[:80], args={}, error="unknown_tool",
                             text=f"Error: Unknown tool: {tool[:80]}. The tools are: {', '.join(tools)}.")
             else:
-                call = _run_tool(ctx, memory_path, tool, args, inner_ask=inner)
+                call = _run_tool(ctx, memory_path, tool, args, inner_ask=inner, shown=shown)
             trace.calls.append(call)
             block = _result_block(len(trace.calls), call)
             blocks.append(block)
