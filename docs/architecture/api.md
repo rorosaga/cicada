@@ -277,6 +277,10 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
 
 **A phone is capture-only; the QR knows this machine's tailnet name (G212, owner 2026-10-22).** (TODO ruling 51,
 2026-10-29, makes the phone a full device in G132's phase 4 — decided, not built; until then this is what runs.)
+- **Said as it is (2026-12-10).** Where a phone is paired, the person reads what it may do, in words: `cicada device
+  pair` and `cicada setup` from `device_tokens.PHONE_CAN`, the Mac's sheet from `Copy.DevicesPage.phoneCan`. A route
+  added to a phone's list fails `test_phone_can_words.py` until a part of the sentence covers it. The 403's "may only
+  send captures" stays word for word: shipped phone apps match it.
 - **Kinds.** `POST /devices/pairing` takes `kind: "capture"` (the default — a phone) or `"full"` (another computer);
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly

@@ -112,6 +112,12 @@ struct PairDeviceSheet: View {
         } else if problem == nil {
             ProgressView().controlSize(.small)
         }
+        if kind == .capture {
+            Text(Copy.DevicesPage.phoneCan)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if let problem {
             Text(problem).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
                 .fixedSize(horizontal: false, vertical: true)

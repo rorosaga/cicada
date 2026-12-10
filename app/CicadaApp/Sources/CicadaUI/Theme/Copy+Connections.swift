@@ -57,6 +57,9 @@ extension Copy {
         public static let pairTitle = "Pair a device"
         public static let pairScan = "Open Cicada on your phone and scan this code."
         public static let kindPhone = "Phone"
+        /// What the code in the sheet hands over, said before it is scanned (the backend's `device_tokens.PHONE_CAN`).
+        public static let phoneCan = "The phone can read every page, send links and notes, answer questions, run and set up "
+            + "Sleep, and connect apps and sources, until you remove it here."
         public static let kindComputer = "Computer"
         public static let kindLabel = "What you are pairing"
         public static let serveLead = "To pair by scanning, run this once:"
@@ -69,7 +72,7 @@ extension Copy {
         public static let apps = "Claude and ChatGPT"
         public static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
-        public static let captureOnly = "Capture only"
+        public static let captureOnly = "Phone access"
         public static let fullAccess = "Full access"
         public static let keyBound = "Key-bound"
         public static let notKeyBound = "Not yet key-bound"
