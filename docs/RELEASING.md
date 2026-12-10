@@ -311,7 +311,7 @@ teams that must never sign Cicada (kept as hashes), and picks the certificate of
 3. **`check_signed.py`** holds every code file to what Apple checks (signature, hardened runtime, timestamp, team, SDK,
    no `get-task-allow`, entitlements, no code hidden in an archive), so most refusals are found before Apple is asked.
 4. **`smoke-test.sh`** runs the hardened backend.
-5. **`notarize.sh`** submits, waits up to 60 minutes, prints every line of Apple's log even when it passes, staples,
+5. **`notarize.sh`** submits, waits up to four hours, prints every line of Apple's log even when it passes, staples,
    validates, and needs `spctl` to say "Notarized Developer ID". Refused: exit 1 with the reasons. Still in progress:
    exit 75; the build and the log are kept as the run's `notary-…` artifact, and
    `notarize.sh <that app> --resume <submission id>` finishes it without building again.
@@ -400,7 +400,7 @@ The in-app updater needs no change: it checks the sha256, the Ed25519 signature 
 
 - Nothing beyond the 99 USD membership that we know of: Apple's notarization page lists no per-submission charge, and
   the build keeps the `macos-26` runner it uses today. Each release run gets longer by the notary wait (Apple says
-  "typically less than an hour"; we have not measured it for this app, the dry run will).
+  "typically less than an hour"; the first submission, on 2026-12-10, took 2 h 35 min and came back with no issue).
 - His time: about 20 minutes for steps 1 to 5, spread over Apple's API-access review.
 - The certificate lasts years, not forever. Apple's page: software signed while the certificate was valid keeps
   running after it expires, but a new one is needed to sign the next release. Put a reminder on the date the
