@@ -297,7 +297,7 @@ async def run_unit(job: dict) -> int:
     from api.config import Settings
     from benchmarks.system.runtime import CLOCK_MODULES, Runtime
 
-    from . import datasets, judges
+    from . import datasets, gold, judges
 
     unit = json.loads(Path(job["unit_path"]).read_text(encoding="utf-8"))
     bank, out = Path(job["bank"]), Path(job["out_dir"])
@@ -558,26 +558,14 @@ async def run_unit(job: dict) -> int:
     def judge_one(row):
         q = by_qid[row["qid"]]
         hyp = row["answer"]
-        if unit["dataset"] == "locomo":
-            if q["abstention"]:
-                prompt = judges.lme_prompt("abstention", q["question"], "The conversation never says this; the "
-                                           "question's premise is not supported.", hyp, abstention=True)
-            else:
-                prompt = judges.mem0_prompt(q["question"], q["answer"], hyp)
-        elif unit["dataset"] in datasets.PERSONAL_DATASETS:
-            prompt = judges.personal_prompt(q["question"], q["answer"], hyp)
-        else:
-            prompt = judges.lme_prompt(q["category"], q["question"], q["answer"], hyp, abstention=q["abstention"])
+        prompt = judges.question_prompt(unit["dataset"], q, hyp)
         try:
             resp = judge_llm(messages=[{"role": "user", "content": prompt}])
             reply = resp.choices[0].message.content or ""
             err = None
         except Exception as exc:  # noqa: BLE001
             reply, err = "", f"{type(exc).__name__}: {exc}"[:300]
-        if unit["dataset"] == "locomo" and not q["abstention"]:
-            label = judges.parse_mem0(reply)
-        else:
-            label = judges.parse_lme(reply) if reply else None
+        label = judges.question_label(unit["dataset"], q, reply)
         f1 = judges.locomo_f1(hyp, q["answer"], q["category_id"]) if unit["dataset"] == "locomo" else None
         judged.add({"key": row["key"], "qid": row["qid"], "path": row["path"], "category": q["category"],
                     "abstention": q["abstention"], "correct": label, "f1": f1, "reply": reply[:400], "error": err})
@@ -587,6 +575,8 @@ async def run_unit(job: dict) -> int:
     if pending:
         with ThreadPoolExecutor(max_workers=int(job["concurrency"])) as pool:
             list(pool.map(judge_one, pending))
+    # The few questions whose gold is corrected, once more on the corrected one (gold_changes/README.md).
+    gold.judge_unit(out, judge_llm, concurrency=int(job["concurrency"]))
     keys = [f"{q['qid']}|{p}" for q in unit["questions"] for p in paths]
     state["unanswered"] = sum(1 for k in keys if k not in answers.rows or answers.rows[k].get("error"))
     state["ungraded"] = sum(1 for k in keys if k in answers.rows and not answers.rows[k].get("error")

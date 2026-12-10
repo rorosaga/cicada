@@ -18,6 +18,8 @@ from collections import defaultdict
 from math import comb
 from pathlib import Path
 
+from benchmarks.public import gold
+
 
 def _rows(path: Path) -> list[dict]:
     if not path.is_file():
@@ -64,9 +66,11 @@ def gain_over_closed_book(paths: dict, judged: list[dict], cfg: dict) -> dict:
 
 def summarize(run_dir: Path) -> dict:
     cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
-    judged, answers, calls, units, expected = [], [], [], [], []
+    judged, second, answers, calls, units, expected = [], [], [], [], [], []
+    changed = gold.changes(cfg["dataset"])
     for unit_dir in sorted((run_dir / "units").glob("*")) if (run_dir / "units").is_dir() else []:
         judged += _rows(unit_dir / "judgments.jsonl")
+        second += _rows(unit_dir / gold.VERDICTS)
         answers += _rows(unit_dir / "answers.jsonl")
         calls += _calls(unit_dir / "calls.jsonl")
         if (unit_dir / "unit.json").is_file():
@@ -99,6 +103,8 @@ def summarize(run_dir: Path) -> dict:
         else:
             accs = [c["accuracy"] for k, c in per_cat.items() if c["accuracy"] is not None and k != "abstention"]
             block["task_averaged"] = round(sum(accs) / len(accs), 1) if accs else None
+        if changed:
+            block["corrected_gold"] = gold.both(head, second, changed)
         ans = [a for a in answers if a["path"] == path]
         by_key = {a.get("key"): a for a in ans}
         wrong = [r for r in head if r["correct"] is False]
@@ -196,15 +202,20 @@ def door_stats(rows: list[dict]) -> dict:
     return out
 
 
-def per_question(run_dir: Path, path: str) -> dict[str, dict]:
-    """Every graded question on ``path``: its category and verdict, the row a method comparison reads."""
-    out: dict[str, dict] = {}
+def per_question(run_dir: Path, path: str, *, corrected_gold: bool = False) -> dict[str, dict]:
+    """Every graded question on ``path``: its category and verdict, the row a method comparison reads. With
+    ``corrected_gold``, the verdict on the corrected gold where a question has one; {} while any is not judged yet."""
+    cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+    changed = gold.changes(cfg["dataset"]) if corrected_gold else {}
+    rows, second = [], []
     for unit_dir in sorted((run_dir / "units").glob("*")) if (run_dir / "units").is_dir() else []:
-        for r in _rows(unit_dir / "judgments.jsonl"):
-            if r["path"] == path and r["correct"] is not None:
-                out[r["qid"]] = {"category": "abstention" if r["abstention"] else r["category"],
-                                 "correct": bool(r["correct"])}
-    return out
+        rows += [r for r in _rows(unit_dir / "judgments.jsonl") if r["path"] == path and r["correct"] is not None]
+        second += _rows(unit_dir / gold.VERDICTS)
+    now = gold.verdicts(rows, second, changed)
+    if any(v is None for v in now.values()):
+        return {}
+    return {r["qid"]: {"category": "abstention" if r["abstention"] else r["category"], "correct": bool(now[r["key"]])}
+            for r in rows}
 
 
 def repeats(run_dirs: list[Path], *, base: str = "ask-loop") -> dict:
@@ -241,6 +252,10 @@ def repeats(run_dirs: list[Path], *, base: str = "ask-loop") -> dict:
                "seconds_p95": _spread([b["answer_seconds_p95"] for _n, b in blocks if b["answer_seconds_p95"]]),
                "categories": {c: {"n": max(len(v) for v in by.values()), **_spread([sum(v) for v in by.values()])}
                               for c, by in sorted(cats.items())}}
+        fixed = [per_question(d, path, corrected_gold=True) for d, s in zip(run_dirs, sums) if path in s["paths"]]
+        if gold.changes(out["dataset"]):
+            row["corrected_gold"] = (_spread([sum(q["correct"] for q in qs.values()) for qs in fixed])
+                                     if all(fixed) else {})
         if path != base and base in verdicts:
             there = dict(verdicts[base])
             gaps = [rights[n] - sum(q["correct"] for q in there[n].values()) for n in rights if n in there]
@@ -271,11 +286,13 @@ def render_repeats(r: dict) -> str:
         return f"{f.format(d['mean'])} ({f.format(d['low'])}-{f.format(d['high'])})" if d else "-"
 
     lines = [f"{r['dataset']} · {len(r['runs'])} run(s): {' '.join(r['runs'])}", "",
-             f"| path | runs | right, mean (range) | % mean (range) | gap to {r['base']} | flips per 100 | "
-             "tokens per right | answer s p50 | p95 |", "|---|---|---|---|---|---|---|---|---|"]
+             f"| path | runs | right, mean (range) | right on the corrected gold | % mean (range) | gap to {r['base']} | flips per 100 | "
+             "tokens per right | answer s p50 | p95 |", "|---|---|---|---|---|---|---|---|---|---|"]
     for path, b in r["paths"].items():
         pct = {k: 100.0 * b[k] / b["questions"] for k in ("mean", "low", "high")} if b["questions"] else {}
-        lines.append(f"| {path} | {len(b['right'])} | {sp(b)} of {b['questions']} | {sp(pct, '{:.1f}')} | "
+        lines.append(f"| {path} | {len(b['right'])} | {sp(b)} of {b['questions']} | "
+                     f"{'no changes' if 'corrected_gold' not in b else sp(b['corrected_gold']) if b['corrected_gold'] else 'not judged yet'} | "
+                     f"{sp(pct, '{:.1f}')} | "
                      f"{sp(b.get('gap') or {}, '{:+g}')} | {b['flips_per_100'] if b['flips_per_100'] is not None else '-'} | "
                      f"{sp(b['tokens_per_right'], '{:,.0f}')} | {sp(b['seconds_p50'])} | {sp(b['seconds_p95'])} |")
     cats = list(dict.fromkeys(c for b in r["paths"].values() for c in b["categories"]))
@@ -370,6 +387,15 @@ def retrieval_stats(ans: list[dict], *, by_cat: dict[str, str]) -> dict:
     return out
 
 
+def render_gold(g: dict, metric: str = "accuracy") -> str:
+    """The second number: the same answers on the corrected gold (``gold_changes/README.md``)."""
+    if g["unjudged"]:
+        return (f"corrected gold: {g['unjudged']} of {g['changed']} changed questions not judged on it yet "
+                "(`python -m benchmarks.public.gold judge <run>`)")
+    return (f"corrected gold: {metric} {g['accuracy']}% · {g['changed']} changed questions, now right "
+            f"{len(g['gained'])}, now wrong {len(g['lost'])}")
+
+
 def render(s: dict) -> str:
     cfg = s["config"]
     locomo = cfg["dataset"] == "locomo"
@@ -383,6 +409,8 @@ def render(s: dict) -> str:
         lines.append(f"\n  {path}: {metric} {b['accuracy']}% over {b['n']} questions{extra}"
                      f" · answer p50 {b['answer_seconds_p50']} s, p95 {b['answer_seconds_p95']} s"
                      + (f" · {b['answer_errors']} answer errors" if b["answer_errors"] else ""))
+        if b.get("corrected_gold"):
+            lines.append("    " + render_gold(b["corrected_gold"], metric))
         if b.get("unanswered") or b.get("ungraded"):
             lines.append(f"    INCOMPLETE: {b['unanswered']} unanswered, {b['ungraded']} ungraded of {b['expected']} — "
                          f"counting them as not correct: {b['accuracy_all']}% (--resume retries them)")
