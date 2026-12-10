@@ -140,6 +140,11 @@ struct DevicesSettingsView: View {
     /// Said under the rows when a save the page already showed was refused (and the row put back).
     @State private var saveProblem: String?
     @State private var removeAfterSheet: DeviceStatusRow?
+    /// G132 bring-in: the Edit sheet's "Bring In…" opens the review once that sheet has gone.
+    @State private var bringInAfterSheet: DeviceStatusRow?
+    @State private var bringingIn: DeviceStatusRow?
+    /// The computer just paired holds a memory of its own: offered once, under the devices.
+    @State private var offered: BringInOffer?
     @State private var pairing = false
     @State private var pendingRevoke: DeviceStatusRow?
     /// The device the pairing sheet just paired, so an older row of the same name can be offered for revoking.
@@ -197,6 +202,11 @@ struct DevicesSettingsView: View {
                             .accessibilityIdentifier("devices.revokeOlder")
                     }
                     .padding(CicadaTheme.spacingMD)
+                }
+                if model.canManage, let offered, let row = rows.first(where: { $0.deviceId == justPaired }) {
+                    // G132 bring-in (design 3, "from the pairing step"): its memory can come into this one.
+                    SettingsDivider()
+                    BringInOfferRow(name: row.name, conversations: offered.conversations) { bringingIn = row }
                 }
                 if model.canManage {
                     if LocalNetworkStep.rowShown() {
@@ -258,6 +268,7 @@ struct DevicesSettingsView: View {
             }
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
             MemoryCopySetting(model: copyModel)
+            KeptMemoryRow()
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
@@ -274,9 +285,11 @@ struct DevicesSettingsView: View {
                 await refresh()
             }
         }
+        .task(id: justPaired) { await askTheNewComputer() }
         // The confirmation opens once the sheet has gone: one presented over a closing sheet can be dropped.
         .sheet(item: $editing, onDismiss: {
             if let row = removeAfterSheet { removeAfterSheet = nil; pendingRevoke = row }
+            if let row = bringInAfterSheet { bringInAfterSheet = nil; bringingIn = row }
         }) { row in
             DeviceEditSheet(row: row, canRemove: row.deviceId != nil && !row.current && !row.isServer,
                             onSave: { name, icon in
@@ -287,7 +300,19 @@ struct DevicesSettingsView: View {
                                 removeAfterSheet = row
                                 editing = nil
                             },
-                            onCancel: { editing = nil })
+                            onCancel: { editing = nil },
+                            onBringIn: Self.mayBringIn(row, canManage: model.canManage) ? {
+                                bringInAfterSheet = row
+                                editing = nil
+                            } : nil,
+                            askOffer: { await Self.offer(row) })
+        }
+        .sheet(item: $bringingIn) { row in
+            BringInSheet(model: BringInModel(device: row.deviceId ?? "", name: row.name)) {
+                bringingIn = nil
+                offered = nil
+                Task { await refresh() }
+            }
         }
         .sheet(isPresented: $pairing) {
             PairDeviceSheet { paired in pairing = false; justPaired = paired; Task { await refresh() } }
@@ -304,6 +329,28 @@ struct DevicesSettingsView: View {
             Button(Copy.Devices.cancel, role: .cancel) { pendingRevoke = nil }
         } message: {
             Text(Copy.Devices.revokeMessage)
+        }
+    }
+
+    static func offer(_ row: DeviceStatusRow) async -> BringInOffer? {
+        guard let id = row.deviceId, mayBringIn(row, canManage: true) else { return nil }
+        return try? await APIClient.shared.fetchBringInOffer(device: id)
+    }
+
+    /// A computer just paired starts again and copies this memory first, so it is asked until it answers (two minutes
+    /// at most). Nothing shows unless it holds a memory of its own.
+    private func askTheNewComputer() async {
+        offered = nil
+        guard justPaired != nil else { return }
+        for _ in 0..<40 where !Task.isCancelled {
+            if let row = rows.first(where: { $0.deviceId == justPaired }) {
+                guard Self.mayBringIn(row, canManage: model.canManage) else { return }
+                if let answer = await Self.offer(row), answer.answered {
+                    if answer.isReady { offered = answer }
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(3))
         }
     }
 
@@ -397,6 +444,11 @@ struct DevicesSettingsView: View {
     }
 
     /// The row's picture: the one the person picked in its Edit sheet, else the backend's default (`DeviceIcon.of`).
+    /// G132 bring-in: another computer (never this one, the server's own row, or a phone), from the home only.
+    static func mayBringIn(_ row: DeviceStatusRow, canManage: Bool) -> Bool {
+        canManage && row.deviceId != nil && !row.current && !row.isServer && row.kind == "full"
+    }
+
     static func symbol(_ row: DeviceStatusRow) -> String { DeviceIcon.of(row).symbol }
 
     /// The agents' rule (fix round 2026-10-22): the backend's own *connected* (seen within its window) is Connected; a
