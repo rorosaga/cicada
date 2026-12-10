@@ -23,7 +23,8 @@ minted under the episode lock beside the merge's, so ids never collide.
 2. ``pages``: every B page enters as a page of its own (``import_id``), its claims re-pointed: sources and spans
    through the episode map (a span is checked against A's text: the same offsets, else located the rail's way, else
    ``reasoning``), claim ids A already uses re-minted with ``merged_from``, links through the page map.
-3. ``choices``: kept-apart pairs and redirects, unioned and re-pointed.
+3. ``choices``: kept-apart pairs and redirects, unioned and re-pointed; then the second home's open questions, backlog
+   items, reminders, pictures, looks, captures, groups, saved-links index and preferences (``bring_in_choices``).
 4. ``joins``: one ``page_join.merge`` per ticked pair, each its own commit (undoable alone from the page's History).
 5. ``history``: B's commits kept on ``refs/cicada/merged/<bank id>`` (never a parent of A's line), then the closing
    commit ``Brought in <B>'s memory`` with ``Cicada-Merge`` and ``Cicada-Merged-From`` trailers.
@@ -209,6 +210,11 @@ def _crash_point(step: str, when: str) -> None:
 
 
 # --------------------------------------------------------------------------------------------------- git
+
+def _subject(a: Path, sha: str) -> str:
+    return subprocess.run(["git", "-C", str(a), "log", "-1", "--format=%s", sha], capture_output=True, text=True,
+                          encoding="utf-8").stdout.strip()
+
 
 def _head(a: Path) -> str:
     out = subprocess.run(["git", "-C", str(a), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -599,8 +605,15 @@ def _step_pages(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: di
 
 
 def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict) -> dict:
-    from api.services import merge_rejections, page_redirects
+    from api.services import bring_in_choices, merge_rejections, page_redirects
 
+    # A commit a crash left unnamed: the step is whole, only its name was missing from the journal.
+    landed = [s for s in _merge_commits_since(a, j) if _subject(a, s).startswith(f"{SUBJECT_STEP}: choices ")]
+    if landed:
+        return {"commits": landed[:1], "recentlyDeleted": _carry_recently_deleted(a, j), **(j.get("choices") or {})}
+    bring_in_choices.clear(a, j)
+    bring_in_choices.begin(a, j)
+    _save(Path(j["folder"]), j)
     pages = {r["b"]: r["import_id"] for r in plan["pages"]["rows"] if r.get("import_id")}
     paths: list[str] = []
     rejected = split = redirects = 0
@@ -627,10 +640,15 @@ def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: 
     if redirects:
         paths.append(page_redirects.path(a).relative_to(a).as_posix())
     _invalidate(a)
-    sha = _commit(a, "choices", merge_id, paths)
-    deleted = _carry_recently_deleted(a, j)
-    return {"commits": [sha] if sha else [], "rejected": rejected, "split": split, "redirects": redirects,
-            "recentlyDeleted": deleted}
+    carried, more = bring_in_choices.carry(a, b, plan, bank_id, j)
+    made = {rel for rel, data in _blobs_at(a, "HEAD", more).items() if data is None} if (a / ".git").exists() else set()
+    _invalidate(a)
+    counts = {"rejected": rejected, "split": split, "redirects": redirects, "carried": carried}
+    j["choices"] = counts
+    _save(Path(j["folder"]), j)
+    _crash_point("choices", "written")
+    sha = _commit(a, "choices", merge_id, [*paths, *more], created=made)
+    return {"commits": [sha] if sha else [], "recentlyDeleted": _carry_recently_deleted(a, j), **counts}
 
 
 def _joined(a: Path, loser: str, winner: str) -> bool:
@@ -817,6 +835,9 @@ def apply(a: Path, merge_id: str, *, folder: Path | None = None, ticks: dict[str
 def _tidy(f: Path) -> None:
     """Nothing after the apply reads the other memory's files again (the undo works from git and the journal), and a
     hard delete would not reach them here: the checkout the plan read and the stores that came with it go."""
+    from api.services import bring_in_choices
+
+    bring_in_choices.tidy(f)
     osproc.rmtree(f / "b")       # only ever the plan's own checkout, never a bank it was given
     (f / STORES_FILE).unlink(missing_ok=True)
 
@@ -845,8 +866,9 @@ def _merge_commits_since(a: Path, j: dict) -> list[str]:
 
 
 def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
-    """Files the merge wrote whose bytes changed after its last commit (the whole undo's honest limit)."""
-    from api.services import inbox_tend
+    """Files the merge wrote whose bytes changed after its last commit (the whole undo's honest limit). A file daily
+    use writes too is not one: only the merge's part of it is taken out (``bring_in_choices.take_back``)."""
+    from api.services import bring_in_choices, inbox_tend
 
     if not commits:
         return []
@@ -857,8 +879,8 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
         # One git log and one cat-file for the whole merge (thousands of joins), not two git calls per file.
         rels = list(dict.fromkeys(rel for _, files in rows for rel in files))
         at_end = _blobs_at(a, last, rels)
-        return sorted(rel for rel in rels
-                      if ((a / rel).read_bytes() if (a / rel).is_file() else None) != at_end[rel])
+        return sorted(rel for rel in rels if bring_in_choices.blocks(
+            rel, (a / rel).read_bytes() if (a / rel).is_file() else None, at_end[rel]))
     seen: set[str] = set()
     changed: list[str] = []
     for sha in commits:
@@ -869,7 +891,7 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
             at_end = inbox_tend._git_bytes(a, f"{last}:{rel}")   # noqa: SLF001
             p = a / rel
             now = p.read_bytes() if p.is_file() else None
-            if now != at_end:
+            if bring_in_choices.blocks(rel, now, at_end):
                 changed.append(rel)
     return sorted(changed)
 
@@ -877,7 +899,7 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
 def _reverse(a: Path, sha: str, merge_id: str) -> str | None:
     """Take one step commit back by a new commit: each file it wrote put back as it was before, when it is still as
     the commit left it."""
-    from api.services import git_service, inbox_tend
+    from api.services import bring_in_choices, git_service, inbox_tend
 
     writes: list[tuple[str, bytes | None]] = []
     for rel in inbox_tend._changed(a, sha):   # noqa: SLF001
@@ -886,6 +908,10 @@ def _reverse(a: Path, sha: str, merge_id: str) -> str | None:
         p = a / rel
         now = p.read_bytes() if p.is_file() else None
         if now == before:
+            continue
+        if now != after and not bring_in_choices.blocks(rel, now, after):
+            if (back := bring_in_choices.take_back(rel, now, after, before)) != now:
+                writes.append((rel, back))
             continue
         if now != after:
             raise ApplyRefused("changed_since", "A page the bring-in wrote changed since; nothing more was undone.")
@@ -944,10 +970,11 @@ def _blobs_at(a: Path, rev: str, rels: list[str]) -> dict[str, bytes | None]:
 
 def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
     """The whole merge taken back in ONE commit: every file it wrote put back as it was at ``preHead``. Exact, and
-    only when nothing else since the merge began wrote any of those files (no other commit, no uncommitted change) and
-    no part of it was taken back yet; otherwise ``False`` and the one-commit-at-a-time path runs. Its message names
+    only when nothing else since the merge began wrote any of those files (no other commit, no uncommitted change),
+    save one ``bring_in_choices.take_back`` can take the merge out of, and no part of it was taken back yet; otherwise
+    ``False`` and the one-commit-at-a-time path runs. Its message names
     every commit it takes back (``Undoes:``), so each join reads as undone in its page's History."""
-    from api.services import git_service
+    from api.services import bring_in_choices, git_service
 
     pre = j.get("preHead")
     if not named or not pre or j.get("undone") or not (a / ".git").exists():
@@ -956,20 +983,31 @@ def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
     rows = _range(a, pre)
     if not shas <= {sha for sha, _ in rows}:
         return False
-    mine: dict[str, None] = {}
+    mine: dict[str, str] = {}       # file -> the merge's last commit that wrote it
     others: set[str] = set()
     for sha, files in reversed(rows):
-        if sha in shas:
-            mine.update(dict.fromkeys(files))
-        else:
+        if sha not in shas:
             others.update(files)
-    if not mine or others & set(mine):
-        return False
+        elif others & set(files):
+            return False            # someone else's write sits under one of the merge's: only commit by commit keeps it
+        else:
+            mine.update(dict.fromkeys(files, sha))
     rels = list(mine)
-    if git_service.dirty_paths_sync(a) & set(rels):
-        return False
+    touched = (others | git_service.dirty_paths_sync(a)) & set(rels)
     before = _blobs_at(a, pre, rels)
     now = _blobs_at(a, "HEAD", rels)
+    after = {rel: blob for sha in {mine[rel] for rel in touched}
+             for rel, blob in _blobs_at(a, sha, sorted(r for r in touched if mine[r] == sha)).items()}
+    for rel in sorted(touched):
+        now[rel] = (a / rel).read_bytes() if (a / rel).is_file() else None
+        if bring_in_choices.blocks(rel, now[rel], after[rel]) or not bring_in_choices.is_choice(rel):
+            return False
+        try:
+            before[rel] = bring_in_choices.take_back(rel, now[rel], after[rel], before[rel])
+        except ValueError:
+            return False
+    if not mine:
+        return False
     writes = [(rel, before[rel]) for rel in rels if before[rel] != now[rel]]
     if writes:
         for rel, data in writes:
@@ -981,9 +1019,14 @@ def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
                 tmp = p.with_name(p.name + ".bring-in-undo")
                 tmp.write_bytes(data)
                 os.replace(tmp, p)
+        if any(rel.startswith("design/") for rel in touched):
+            from api.services import design_refs
+
+            have = dict(writes)     # rendered from the looks that are left
+            writes += [(rel, b"") for rel in design_refs.sync_techniques(a) if rel not in have]
         _invalidate(a)
         trig = f"{TRIGGER}/undo"
-        lines = [f"{rel}: {'removed' if data is None else 'restored' if now[rel] is None else 'updated'} "
+        lines = [f"{rel}: {'removed' if data is None else 'restored' if now.get(rel) is None else 'updated'} "
                  f"(trigger: {trig})" for rel, data in writes]
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         git_service.commit_touched_sync(
@@ -1039,8 +1082,12 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
 
 def _sweep_uncommitted(a: Path, j: dict) -> None:
     """A crash between a step's writes and its commit leaves its files uncommitted: the merge's own (they carry its
-    ``merged_from``) are taken away, an episode it updated in place put back as HEAD holds it."""
-    from api.services import git_service
+    ``merged_from``) are taken away, an episode it updated in place put back as HEAD holds it. The choices step knows
+    its own (``bring_in_choices.clear``)."""
+    from api.services import bring_in_choices, git_service
+
+    if not (j["steps"].get("choices") or {}).get("done"):
+        bring_in_choices.clear(a, j)
 
     prefix = f"{j['bankId']}/"
     out = subprocess.run(["git", "-C", str(a), "status", "--porcelain", "-z", "--", "episodes", "entities"],
@@ -1074,7 +1121,8 @@ def undo(a: Path, merge_id: str, *, folder: Path | None = None) -> dict:
     if changed:
         pages = sorted({Path(r).stem for r in changed if r.startswith("entities/")})
         exc = ApplyRefused("changed_since", f"{len(changed)} files the bring-in wrote changed since; nothing was "
-                                            "undone. Split those pages, then undo again.")
+                                            "undone." + (" Split those pages, then undo again." if pages else
+                                                         " You worked on something it brought in, so it stays."))
         exc.changed = pages   # type: ignore[attr-defined]
         raise exc
     from api.services import write_admission

@@ -547,6 +547,20 @@ def carry_on_rename(memory_path, old_id: str, new_id: str, fm: dict) -> list[str
     return move
 
 
+def carry_in(memory_path, from_bank, old_id: str, new_id: str, fm: dict) -> str | None:
+    """Another home's page came in as ``new_id`` (a reviewed bring-in, ruling 109) with its picture's mark in its
+    frontmatter: the uploaded file the mark names comes too. The bank-relative path, or ``None`` when it has none."""
+    stored = _stored_upload(from_bank, old_id, fm)
+    target = upload_path(memory_path, new_id, stored[0]) if stored else None
+    if target is None or target.exists():
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(stored[1].read_bytes())
+    os.replace(tmp, target)
+    return upload_rel(new_id, stored[0])
+
+
 def picture_file(memory_path, entity_id: str, fm: dict) -> tuple[Path, str] | None:
     """What `GET /entities/{id}/picture` serves: the person's upload, else the Contacts photo, else the photo the
     page's Messages chat shares — at a path derived from the id (or the chat's id), never one the page names (R-PE1),

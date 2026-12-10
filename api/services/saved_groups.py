@@ -360,6 +360,38 @@ def _append(memory_path, rows: list[dict]) -> None:
         os.fsync(fh.fileno())
 
 
+def carry_in(memory_path, from_bank, saves: dict[str, str | None]) -> list[str]:
+    """Another home's groups of saves (a reviewed bring-in, ruling 109). A live group whose name this bank already
+    uses is that group; any other comes over as it is. ``saves``: their save id -> the one here. A save gets its place
+    from there only when nothing here placed it. The two files' paths, when they changed."""
+    mine = [Group.of(g.record()) for g in all_groups(memory_path)]
+    by_name = {design_refs.technique_key(g.name): g.id for g in mine if g.live}
+    ids, group_of_theirs = {g.id for g in mine}, {}
+    added = []
+    for g in live_groups(from_bank):
+        same = by_name.get(design_refs.technique_key(g.name))
+        if same is None:
+            new = Group.of(g.record())
+            new.split_from = None      # it names a group of the other bank
+            if new.id in ids:
+                new.id = _new_id(new.name, ids)
+            ids.add(new.id)
+            added.append(new)
+            same = new.id
+        group_of_theirs[g.id] = same
+    placed, at, lines = placements(memory_path), _now(), []
+    for save, state in placements(from_bank).items():
+        here, gid = saves.get(save, save), OTHER if state["group"] == OTHER else group_of_theirs.get(state["group"])
+        if here and gid and here not in placed:
+            lines.append({"save": here, "group": gid, "by": state["by"], "at": at, "op": "bring-in"})
+            placed = {**placed, here: state}
+    if added:
+        _write_groups(memory_path, [*mine, *added])
+    if lines:
+        _append(memory_path, lines)
+    return [*([GROUPS_REL] if added else []), *([LEDGER_REL] if lines else [])]
+
+
 def _commit(memory_path, label: str, action: str, *, authors: list[str] | None = None, engine: str | None = None,
             trigger: str = TRIGGER) -> None:
     paths = [p for p in (GROUPS_REL, LEDGER_REL) if (Path(memory_path) / p).exists()]

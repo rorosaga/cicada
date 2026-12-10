@@ -40,17 +40,20 @@ extension Copy {
                 .map { "\($0.value) \($0.key)" }.joined(separator: ", ")
             return "\(total) (\(top)\(byType.count > 3 ? ", …" : ""))"
         }
+        static let carriedLabel = "Also"
         static let notCarriedLabel = "Not brought in"
-        /// The kinds by name, most first; a kind this build has no word for is "other files".
-        static func notCarried(_ byKind: [String: Int]) -> String {
-            let words = ["inbox": "questions and answers", "clarifications": "questions and answers",
-                         "nudges": "questions and answers", "backlog": "backlog items", "projects": "projects",
-                         "assets": "pictures", "sources": "source records", "captures": "site captures",
-                         "design": "design references", "techniques": "design references"]
+        /// The kinds by name, most first; a kind this build has no word for is an "other file".
+        static func kinds(_ byKind: [String: Int]) -> String {
+            let words = ["inbox": ("open question", "open questions"), "settled": ("settled question", "settled questions"),
+                         "backlog": ("backlog item", "backlog items"), "reminders": ("reminder", "reminders"),
+                         "pictures": ("picture", "pictures"), "design": ("look", "looks"),
+                         "captures": ("site capture", "site captures"), "sources": ("connection record", "connection records")]
             var named: [String: Int] = [:]
-            for (kind, n) in byKind { named[words[kind] ?? "other files", default: 0] += n }
-            return named.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
-                .map { "\($0.value.formatted()) \($0.key)" }.joined(separator: ", ")
+            for (kind, n) in byKind { named[words[kind] == nil ? "other" : kind, default: 0] += n }
+            return named.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { kind, n in
+                let word = words[kind] ?? ("other file", "other files")
+                return "\(n.formatted()) \(n == 1 ? word.0 : word.1)"
+            }.joined(separator: ", ")
         }
         static let deletesLabel = "Deleted"
         static func deletes(_ r: BringInReview) -> String {
@@ -95,8 +98,8 @@ extension Copy {
         static let keptDetail = "It was kept so the bring-in could be undone."
         static let keptRemove = "Remove…"
         static let keptRemoveTitle = "Remove the earlier memory?"
-        static let keptRemoveMessage = "It goes to Recently Deleted for 30 days. Anything that was not brought in, such as answers, "
-            + "backlog items and pictures, goes with it. The memory this computer keeps now stays."
+        static let keptRemoveMessage = "It goes to Recently Deleted for 30 days. What was not brought in, such as the records of its "
+            + "own connections, goes with it. The memory this computer keeps now stays."
         static let remove = "Remove"
         static func notReached(_ name: String) -> String { "\(name) was not reached; it is told when it is next on." }
     }

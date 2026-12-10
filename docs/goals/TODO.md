@@ -4456,7 +4456,8 @@ A whole row moves to DONE only after its remaining implementation and required a
    `refs/cicada/merged/<bank id>`, never a parent of A's line; backups, packs and home moves carry that ref, and the hard
    delete's `--all` rewrite reaches it. Design and the 13 acceptance tests: `headless.md`, "Bringing in a second home".
    **Built so far:** the plan and dry run (`bring_in.plan`, `cicada home bring-in <source> --plan`), read-only on both
-   banks, per-item answers in `$CICADA_HOME/merge/<id>/`.
+   banks, per-item answers in `$CICADA_HOME/merge/<id>/`; then the apply, the undo, the paired path, the review sheet
+   and everything beside the pages (`headless.md`, "Bringing in a second home").
    *Revisit when:* a bring-in's undo refuses for a reason the review did not show, or a person needs three homes joined.
 86. **A question comes up in conversation when it matters and its subject has gone quiet; open questions are not capped (owner, 2026-11-30; G98, G113; amends the 2026-10-14 "questions come up naturally" rule and lifts "a fading question never comes up").**
    Rodrigo 2026-11-30: questions are "the medium through which we allow agents to be proactive, as humans are"; an agent

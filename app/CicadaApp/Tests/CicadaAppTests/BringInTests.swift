@@ -25,11 +25,12 @@ final class BringInTests: XCTestCase {
         let review = try JSONDecoder().decode(BringInReview.self, from: Data("""
         {"mergeId": "bi_20261210_0000abcd", "name": "Laptop", "device": "bbbbbbbb",
          "conversations": {"new": 3, "already": 2, "otherVersions": 1}, "pairs": [], "newPages": {"concept": 4},
-         "notCarried": {"inbox": 3, "nudges": 1, "backlog": 2}, "deletes": {"deletedHere": 1, "deletedThereStillHere": 0}, "sleepReads": 3, "journal": null}
+         "carried": {"inbox": 3, "backlog": 1}, "notCarried": {"sources": 4, "somethingNew": 1}, "deletes": {"deletedHere": 1, "deletedThereStillHere": 0}, "sleepReads": 3, "journal": null}
         """.utf8))
         XCTAssertEqual(Copy.BringIn.conversations(review), "3 new, 2 already here, 1 kept as other versions")
         XCTAssertEqual(Copy.BringIn.newPages(review.newPages), "4 (4 concept)")
-        XCTAssertEqual(Copy.BringIn.notCarried(review.notCarried), "4 questions and answers, 2 backlog items")
+        XCTAssertEqual(Copy.BringIn.kinds(review.carried ?? [:]), "3 open questions, 1 backlog item")
+        XCTAssertEqual(Copy.BringIn.kinds(review.notCarried), "4 connection records, 1 other file")
         let job = try JSONDecoder().decode(BringInJob.self, from: Data("""
         {"kind": "plan", "mergeId": null, "running": false, "state": "done", "startedAt": 1.0,
          "result": {"mergeId": "bi_20261210_0000abcd", "name": "Laptop", "conversations": {"new": 3}}}

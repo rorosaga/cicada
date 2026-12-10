@@ -284,6 +284,30 @@ def update(memory_path, site: str, visit: dict) -> str | None:
     return rel_path(site)
 
 
+def carry_in(memory_path, from_bank, site: str, change) -> str | None:
+    """Another home's map of one site (a reviewed bring-in, ruling 109): as it was when this bank has none, else its
+    pages and visits this one does not list are added, never one dropped. ``change`` re-points the ids a map names."""
+    theirs, path = read(from_bank, site), path_for(memory_path, site)
+    if theirs is None or path is None:
+        return None
+    theirs, mine = change(theirs), read(memory_path, site)
+    merged = theirs
+    if mine is not None:
+        urls = {p["url"] for p in mine["pages"]}
+        seen = {(v.get("at"), v.get("capture")) for v in mine["visits"]}
+        pages = [p for p in theirs["pages"] if p["url"] not in urls]
+        visits = [v for v in theirs["visits"] if (v.get("at"), v.get("capture")) not in seen]
+        if not pages and not visits:
+            return None
+        merged = {**mine, "pages": [*mine["pages"], *pages],
+                  "visits": sorted([*mine["visits"], *visits], key=lambda v: str(v.get("at") or "")),
+                  "first_seen": min(str(mine.get("first_seen") or ""), str(theirs.get("first_seen") or "")),
+                  "last_seen": max(str(mine.get("last_seen") or ""), str(theirs.get("last_seen") or ""))}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    markdown_parser.write(path, merged, body(merged))
+    return rel_path(site)
+
+
 def wire(smap: dict | None) -> dict | None:
     """The map as the API serves it (camelCase)."""
     if not smap:

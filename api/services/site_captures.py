@@ -74,6 +74,7 @@ HEADING_CHARS = 160
 CLOCK_SLACK = timedelta(minutes=2)
 ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$")
 ENTITY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+_THUMB_REF = re.compile(r"assets/captures/[0-9a-f]{16}\.jpg")
 _DIGITS = re.compile(r"\d+")
 
 
@@ -381,6 +382,32 @@ def _jsonld(raw, bank: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- reading
+
+
+def carry_in(memory_path, from_bank, old_id: str, new_id: str, change) -> list[str]:
+    """Another home's captures of one saved page (a reviewed bring-in, ruling 109), appended under ``new_id``: a
+    capture's id carries its own lease, so one already here is the same one and is left. ``change(fm, body)`` re-points
+    and cleans what a record says. The memory-relative paths added, each record's thumbnails with it. The full-size
+    pictures live outside every bank and stay on the computer that took them."""
+    source = _root(from_bank) / old_id
+    if not ENTITY_RE.match(str(new_id or "")) or not source.is_dir():
+        return []
+    folder = _root(memory_path) / new_id
+    paths: list[str] = []
+    for path in sorted(source.glob("*.md")):
+        if not ID_RE.match(path.stem) or (folder / path.name).exists():
+            continue
+        parsed = markdown_parser.parse(path)
+        fm, text = change(dict(parsed.frontmatter or {}), parsed.body)
+        folder.mkdir(parents=True, exist_ok=True)
+        markdown_parser.write_new(folder / path.name, fm, text)
+        paths.append(f"{CAPTURES_DIR}/{new_id}/{path.name}")
+        for rel in sorted(set(_THUMB_REF.findall(path.read_text(encoding="utf-8")))):
+            thumb, here = thumb_file(from_bank, rel), Path(memory_path) / rel
+            if thumb is not None and not here.exists():
+                _write_atomic(here, thumb.read_bytes())
+                paths.append(rel)
+    return paths
 
 
 def _root(memory_path) -> Path:

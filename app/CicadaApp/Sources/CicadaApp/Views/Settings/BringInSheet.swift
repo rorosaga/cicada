@@ -221,9 +221,13 @@ struct BringInReviewView: View {
                 line(Copy.BringIn.conversationsLabel, Copy.BringIn.conversations(review))
                 SettingsDivider()
                 line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.newPages))
+                if let carried = review.carried, !carried.isEmpty {
+                    SettingsDivider()
+                    line(Copy.BringIn.carriedLabel, Copy.BringIn.kinds(carried))
+                }
                 if !review.notCarried.isEmpty {
                     SettingsDivider()
-                    line(Copy.BringIn.notCarriedLabel, Copy.BringIn.notCarried(review.notCarried))
+                    line(Copy.BringIn.notCarriedLabel, Copy.BringIn.kinds(review.notCarried))
                 }
                 if review.deletes.deletedHere + review.deletes.deletedThereStillHere > 0 {
                     SettingsDivider()

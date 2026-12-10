@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -215,20 +216,26 @@ class Pair:
     """A scenario's two computers, paired, and what must hold at its end."""
 
     def __init__(self, scratch: Path, relay: str | None = None):
-        from api.tests.bring_in_pair import make_pair
+        from api.tests.bring_in_pair import add_choices, make_pair
 
         shutil.rmtree(scratch, ignore_errors=True)
         scratch.mkdir(parents=True)
         bank_a, bank_b, self.facts = make_pair(scratch / "banks")
+        add_choices(bank_a, bank_b)
         self.a, self.b = Computer(scratch, "a"), Computer(scratch, "b")
         for c, bank in ((self.a, bank_a), (self.b, bank_b)):
             shutil.move(str(bank), c.bank)
         if relay:           # B has no address: only the relay reaches it
             self.b.env.pop("CICADA_DEVICE_URL")
             self.b.env["CICADA_SYNC_RELAY"] = relay
-        self.a.start()
-        self.b.start()
-        self.device = pair(self.a, self.b, relay=relay)
+        try:
+            self.a.start()
+            self.b.start()
+            self.device = pair(self.a, self.b, relay=relay)
+        except BaseException:       # nothing is left running when they never paired
+            self.a.stop()
+            self.b.stop()
+            raise
         self.pre = tree(self.a.bank)
         self.probe = Probe(self.a, self.b)
 
@@ -337,7 +344,7 @@ def cut_short(scratch: Path) -> dict:
 
 
 CRASHES = [f"{s}:{w}" for s in ("stores", "episodes", "pages", "choices", "joins", "history")
-           for w in ("before", "after")] + ["episodes:written", "pages:written", "joins:one"]
+           for w in ("before", "after")] + ["episodes:written", "pages:written", "choices:written", "joins:one"]
 
 
 def crashes(scratch: Path, points: list[str]) -> dict:
@@ -369,6 +376,56 @@ def crashes(scratch: Path, points: list[str]) -> dict:
     return c
 
 
+def writes_during(scratch: Path, runs: int = 5) -> dict:
+    """Test 11: an agent on B (a copy of A) keeps saving through B's own outbox while the memories are brought
+    together and taken apart again; every save is on A once, and how long A's doors were closed."""
+    p, c = Pair(scratch), {}
+    a, b = p.a, p.b
+    sent: list[str] = []
+    stop = threading.Event()
+
+    def save() -> None:
+        while not stop.wait(0.15):
+            mark = f"kite-{len(sent):05d}"
+            status, _ = b.call("POST", "/tools/call", {
+                "tool": "cicada_save_episode", "arguments": {"content": f"Decided to fly {mark}.", "title": mark},
+                "caller": {"harness": "claude-code", "session_id": "11111111-2222-4333-8444-555555555555"}})
+            if status == 200:
+                sent.append(mark)
+
+    def landed() -> dict[str, int]:
+        seen: dict[str, int] = {}
+        for f in (a.bank / "episodes").glob("*.md"):
+            for mark in set(re.findall(r"fly (kite-\d{5})", f.read_text(encoding="utf-8"))):
+                seen[mark] = seen.get(mark, 0) + 1
+        return seen
+
+    t = threading.Thread(target=save, daemon=True)
+    windows = []
+    try:
+        t.start()
+        for _ in range(runs):
+            r = p.plan()
+            job = p.apply(r["mergeId"])
+            c["applied"] = c.get("applied", True) and job.get("state") == "done"
+            j = json.loads((a.home / "merge" / r["mergeId"] / "journal.json").read_text())
+            windows.append(j["windowSeconds"])
+            until(p.followed, 60, "B told")
+            c["undone"] = c.get("undone", True) and p.undo(r["mergeId"]).get("state") == "done"
+        stop.set()
+        t.join(60)
+        until(lambda: len(landed()) >= len(sent), 120, "the outbox is empty")
+        seen = landed()
+    finally:
+        stop.set()
+        p.close()
+    print(f"    windows {sorted(windows)} s; {len(sent)} saves sent, {len(seen)} on A", flush=True)
+    c["sent_is_applied_once"] = set(seen) == set(sent) and set(seen.values()) == {1} and len(sent) > 20
+    c["window_under_120_s"] = max(windows) <= 120
+    c["never_two_homes"] = p.probe.most <= 1 and p.probe.asked > 5
+    return c
+
+
 def through_the_relay(scratch: Path) -> dict:
     """B has no address of its own: every question to it, the bundle included, goes sealed through a local relay."""
     port = free_port()
@@ -388,13 +445,14 @@ def through_the_relay(scratch: Path) -> dict:
 
 def main(argv: list[str]) -> int:
     scratch = Path(argv[0]).resolve() / "two-homes"
-    wanted = argv[1:] or ["direct", "cut-short", "relay", "crashes"]
+    wanted = argv[1:] or ["direct", "cut-short", "relay", "writes", "crashes"]
     out: dict = {}
     for name in wanted:
         t0 = time.monotonic()
         try:
             got = {"direct": lambda: whole(scratch / "direct"), "cut-short": lambda: cut_short(scratch / "cut"),
                    "relay": lambda: through_the_relay(scratch / "relay"),
+                   "writes": lambda: writes_during(scratch / "writes"),
                    "crashes": lambda: crashes(scratch / "crashes", CRASHES)}[name]()
         except AssertionError as exc:
             got = {"stopped": False, "why": str(exc)}

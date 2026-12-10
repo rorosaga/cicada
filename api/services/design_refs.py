@@ -977,6 +977,57 @@ def attach(memory_path, ref_id: str, entity_id: str | None, *, author: str = USE
     return {"action": "attached" if target else "detached", "ref": ref, "paths": paths}
 
 
+def carry_in(memory_path, from_bank, change) -> tuple[dict[str, str], list[str]]:
+    """Another home's looks (a reviewed bring-in, ruling 109): each under its own id, or ``<id>-<n>`` when that is
+    taken here, its picture files with it. A look this bank holds already (the same picture of the same link) is that
+    one. ``change(fm, body)`` re-points the pages it names and cleans its words. Returns ``(their id -> the id here,
+    the memory-relative paths written)``; pages' ``## Looks`` and the technique files are :func:`sync_page`'s and
+    :func:`sync_techniques`'s, called after."""
+    here = {(r.image.get("sha256"), r.url): r.id for r in list_refs(memory_path) if r.image.get("sha256")}
+    folder, out, paths = _root(memory_path), {}, []
+    for ref in sorted(list_refs(from_bank), key=lambda r: r.id):
+        same = here.get((ref.image.get("sha256"), ref.url)) if ref.image.get("sha256") else None
+        if same:
+            out[ref.id] = same
+            continue
+        new, n = ref.id, 2
+        while (folder / f"{new}.md").exists():
+            new, n = f"{ref.id[:64]}-{n}", n + 1
+        parsed = markdown_parser.parse(_root(from_bank) / f"{ref.id}.md")
+        stem = f"{'/'.join(ASSETS)}/"
+
+        def renamed(value, old=ref.id, to=new):
+            if isinstance(value, str):
+                return value.replace(f"{stem}{old}.", f"{stem}{to}.")
+            if isinstance(value, list):
+                return [renamed(v) for v in value]
+            return {k: renamed(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+        fm, text = change(dict(parsed.frontmatter or {}), parsed.body)
+        fm = {**renamed(fm), "id": new}
+        files = [ref.image.get("file"), *(s.get("file") for s in ref.specimens), *(m.get("file") for m in ref.more_images)]
+        for rel in files:
+            source = Path(from_bank) / str(rel or "")
+            if not str(rel or "").startswith(f"{stem}{ref.id}.") or ".." in str(rel) or not source.is_file():
+                continue
+            target = Path(memory_path) / renamed(rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+            paths.append(renamed(rel))
+        folder.mkdir(parents=True, exist_ok=True)
+        markdown_parser.write_new(folder / f"{new}.md", fm, renamed(text))
+        paths.append(f"{DESIGN_DIR}/{new}.md")
+        out[ref.id] = new
+    mine = person_named(memory_path)
+    for key, fm in person_named(from_bank).items():
+        if key not in mine:     # the name is the person's; the looks under it are written again by sync_techniques
+            (folder / TECHNIQUES_DIR).mkdir(parents=True, exist_ok=True)
+            markdown_parser.write(folder / TECHNIQUES_DIR / f"{key}.md",
+                                  {**fm, "looks": [out.get(r, r) for r in fm.get("looks") or []]}, f"# {fm.get('name') or key}\n")
+            paths.append(f"{DESIGN_DIR}/{TECHNIQUES_DIR}/{key}.md")
+    return out, paths
+
+
 def repoint(memory_path, old_id: str, new_id: str) -> list[str]:
     """A page merge (``entity_merge``): every look on ``old_id`` moves to ``new_id``, whose section is written again.
     The memory-relative paths written (the records, and the winner's page when its section changed)."""

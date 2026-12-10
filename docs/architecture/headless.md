@@ -866,7 +866,7 @@ writers admitted before are waited out. Then one commit per step, authored `user
 `processed_by: merge/<id>`, scrubbed and masked by A's tombstones, `merged_from: <bank>/<B id>`; B's longer text of a
 conversation A has updates it in place with a `revised` record and re-queues it); **pages** (each under its import id,
 claims re-pointed through the episode, page and re-mint maps, each span re-checked on A's text, never fuzzily);
-**choices** (kept-apart pairs and redirects, union, re-pointed); **joins** (one `page_join.merge` per ticked pair, each
+**choices** (kept-apart pairs and redirects, union, re-pointed, then everything beside the pages, below); **joins** (one `page_join.merge` per ticked pair, each
 its own commit); **history** (`refs/cicada/merged/<bank id>` fetched through `git_service`, then the closing commit
 `Brought in <name>'s memory` with `Cicada-Merged-From: <bank>@<sha>`). The journal (`merge/<id>/journal.json`, fsynced
 around each step) makes a crash resumable: a backend that starts with the window open finishes the merge, or takes it
@@ -875,8 +875,26 @@ undo** put every file the merge wrote back as it was before it, in one commit th
 (`Undoes: <sha>`, so each join reads as undone in its page's History); when a commit not the merge's also wrote one of
 those files meanwhile, they go one commit at a time instead (a join through `page_join.undo`), so that edit stays.
 Never a reset; the ref is deleted. The whole undo refuses before writing anything when a file the merge wrote changed
-since, naming those pages. Not carried yet: backlog items, design refs, site captures, source records, inbox answers,
-projects and pictures (listed in the plan's inventory).
+since, naming those pages.
+
+**What comes beside the pages** (`bring_in_choices`, the **choices** step; slice 6). Each kind goes in through its own
+store's `carry_in`, ids re-pointed, words scrubbed and masked like any writer's:
+
+| Kind | Lands | When its id is taken |
+|---|---|---|
+| relationships (`graph_edges.yaml`), held names (`pending_entities.jsonl`) | the page the ticks end on | the same row is left; a name held in both is heard again, its held claims re-minted |
+| uploaded pictures, looks (`design/`) with their files | the page's import id: a join moves them, undoing that join moves them back | a look gets `<id>-<n>`; the same picture of the same link is the one here |
+| backlog items, site captures and maps | the page the ticks end on (a join moves none of them) | the project's next item id; a capture's id is its lease's, so the same one is left |
+| open questions | the page the ticks end on | the next `inbox-<n>`; one already open here, or answered by a tick, is left |
+| reminders, groups of saves, the saved-links index, `_preferences.md` | the bank | the next `R<n>`; a group of the same name is that group; a link saved here keeps its page; lines not said here yet |
+
+An answered question needs no carrying: the answer is a claim and an episode. What stays on B, and the review says so:
+the records of B's own connections (`sources/` but the index), what its Sleep settled and closed decisions (their undo
+reads a commit of B's line), full-size captures (outside every bank) and any file nobody named. **Cut short,** the step
+puts back what it had not committed and runs again. **The undo and daily use:** a page or a backlog item the person
+changed since stops it; a file everything writes to (the index, groups, edges, held names, maps, preferences, open
+questions, reminders, a look Sleep has read) does not: `take_back` removes the merge's own part and keeps what came
+after, in the one commit unless another writer came between two of the merge's.
 
 **The source's side** (`bring_in_source`, slice 3): B is sealed with the move's own states (`handoff.json` `leaving`,
 then `sealed` once its admitted writers finished, `kind: bring_in`), so every bank writer there raises
@@ -895,7 +913,7 @@ commit (`Cicada-Merged-From`), and a copy's apply fetches them, so the next home
 
 **The routes** (`routers/bring_in.py`, `bring_in_remote`; slice 4). On A, master-only: `POST /sync/bring-in/plan
 {device}` (B seals, sends its bundle and stores; A plans; 202), `GET /sync/bring-in` (the running or last job, with its
-step), `GET /sync/bring-in/<id>` (the review: counts, the page pairs with both names, the deletes, and what is not carried yet),
+step), `GET /sync/bring-in/<id>` (the review: counts, the page pairs with both names, the deletes, what comes beside the pages and what stays on B),
 `POST .../<id>/apply {ticks}` (B page id to A page id or null; absent, the pre-ticked), `.../cancel`, `.../undo`, and
 `GET /sync/bring-in/history` (the Sleep page's History rows, each with `undoUntil` for 30 days). A copy refuses them.
 One job at a time, in a backend thread. On B, open paths that check the caller themselves (`home_move.peer_caller`,

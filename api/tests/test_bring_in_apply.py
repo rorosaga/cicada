@@ -307,7 +307,7 @@ def test_a_stale_plan_or_a_changed_source_is_refused_with_nothing_written(pair):
 
 
 _CRASH_POINTS = [f"{s}:{w}" for s in bring_in_apply.STEPS for w in ("before", "after")] + ["episodes:written",
-                                                                                           "pages:written", "joins:one"]
+                                                                                           "pages:written", "choices:written", "joins:one"]
 
 
 @pytest.mark.parametrize("point", _CRASH_POINTS)
