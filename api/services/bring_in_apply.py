@@ -42,7 +42,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -51,6 +50,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import osproc
 from api.services.bring_in import EPISODE_MAP_FILE, PLAN_FILE, BringInRefused, _write_private, root
 
 JOURNAL_FILE = "journal.json"
@@ -817,7 +817,7 @@ def apply(a: Path, merge_id: str, *, folder: Path | None = None, ticks: dict[str
 def _tidy(f: Path) -> None:
     """Nothing after the apply reads the other memory's files again (the undo works from git and the journal), and a
     hard delete would not reach them here: the checkout the plan read and the stores that came with it go."""
-    shutil.rmtree(f / "b", ignore_errors=True)       # only ever the plan's own checkout, never a bank it was given
+    osproc.rmtree(f / "b")       # only ever the plan's own checkout, never a bank it was given
     (f / STORES_FILE).unlink(missing_ok=True)
 
 

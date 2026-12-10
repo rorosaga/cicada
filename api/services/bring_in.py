@@ -39,7 +39,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -47,6 +46,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from loguru import logger
+
+from api.services import osproc
 
 PLAN_VERSION = 1
 PLAN_FILE = "plan.json"
@@ -135,7 +136,7 @@ def open_source(source: Path, folder: Path, *, expected_sha: str | None = None) 
             raise BringInRefused("sha_mismatch", "The other memory changed after it was sealed; nothing was changed.")
         path = folder / "b"
         if path.exists():
-            shutil.rmtree(path)
+            osproc.rmtree(path)
         proc = subprocess.run(["git", "clone", "-q", str(source), str(path)], capture_output=True, text=True,
                               encoding="utf-8", timeout=1800)
         if proc.returncode != 0:
