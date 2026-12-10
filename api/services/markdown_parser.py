@@ -509,10 +509,10 @@ def _stage(target: Path, data: bytes) -> str:
     """The whole document in a hidden sibling temp file, fsynced (audit A02).
 
     ``.<name>.<random>.tmp`` never matches a ``*.md`` scan. Created with mode
-    ``0o666`` so the umask applies exactly as it did for ``Path.write_text``.
+    ``0o600``: a page is the person's alone from its first byte (G276, ``private_folder``).
     A failed write removes the temp file and re-raises."""
     tmp = str(target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp"))
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -654,7 +654,7 @@ def write_new(filepath: Path, frontmatter: dict, body: str) -> None:
     except OSError as exc:
         if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
             raise
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         settle_guard.wrote(target, data)
