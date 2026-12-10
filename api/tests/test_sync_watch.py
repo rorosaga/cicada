@@ -337,7 +337,7 @@ def test_a_watcher_nobody_asks_about_is_stopped(tmp_path, monkeypatch):
     a, b = _bank(tmp_path, "a"), _bank(tmp_path, "b")
     wa = bank_watch.for_bank(a)
     monkeypatch.setattr(bank_watch, "IDLE_S", 0.0)
-    time.sleep(0.01)
+    time.sleep(0.05)            # more than one step of Windows' 15.6 ms clock, or no time has passed there
     bank_watch.for_bank(b)
     wa._thread.join(EVENT_WAIT_S)
     assert not wa.healthy and not wa._thread.is_alive()
