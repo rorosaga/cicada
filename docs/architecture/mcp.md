@@ -2324,7 +2324,7 @@ alone. **Bounds:** 10 tool calls, 6 engine calls, 6,000 characters a result, 48,
 next step must answer. **Breadth:** a conversation search the engine leaves without a `limit` shows 25 hits
 (`ask_loop.SEARCH_LIMIT`, which fits one result), not the tool's own 10, so how much of the record a list or count
 question sees no longer depends on one model's habit; a named limit holds. The MCP tool's default for outside agents
-is unchanged. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
+is unchanged. **Hits as lines (G271, 2026-12-10):** the loop reads a search reply as one short line a hit, `conversation#turn day speaker: text`, the source once in a header (on each line when hits mix sources), and a turn an earlier search showed is named, not repeated; a reply it cannot pair keeps the tool's own text. Outside agents get the tool's reply unchanged. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
 Ask's own answer for it. Two unreadable replies, or a loop with no answer, gives the single prompt's answer. The answer
 cites only page and `ep_` ids a tool showed. **Engines:** the plan CLIs (Claude, ChatGPT, Cursor, OpenCode, Grok,
 Antigravity), a key (the provider SDK or litellm) and the `ant` sign-in loop. A model on this Mac (`local`, or an
