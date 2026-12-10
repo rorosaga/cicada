@@ -245,6 +245,16 @@ class ConnectorStore:
                        (_iso(now or _now()), connector_id))
         return self.get(connector_id)
 
+    def revoke_approved_by(self, device_id: str, now: datetime | None = None) -> list[catalog.Connector]:
+        """Ends every app the paired phone ``device_id`` let in (ruling 103) and names the ones that were still on. A
+        removed phone may be a lost one, and whoever held it could have approved an app of their own."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            ids = [row["id"] for row in db.execute(
+                "SELECT id FROM connectors WHERE approved_device=? AND revoked_at IS NULL", (device_id,))]
+            db.executemany("UPDATE connectors SET revoked_at=? WHERE id=?", [(_iso(now or _now()), i) for i in ids])
+        return [found for i in ids if (found := self.get(i)) is not None]
+
 
 @dataclass(frozen=True)
 class RemoteSettings:
