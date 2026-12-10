@@ -96,9 +96,14 @@ the `date` it was said (locally, ruling 34), the `source` (the episode's `source
 from the turn's role as Ask and the claim spans read it: a relayed or agent-saved episode's turns are `agent`) and
 about 200 characters around the match. Two legs, rank-fused as recall fuses them: the word index's passages (bm25 over
 the query's subject words, any of them may match, the rarer weigh more) and the vector index's episode chunks (each
-located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding most of the
-query's words first, so one long conversation gives several hits. `limit` defaults to 10, at most 50 (20 on a remote
-connection); a filter widens the pool each leg reads (80 → 300). Lines are `- <id> · turn <n> · <date> · <source> ·
+located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding the most
+query-word weight first (a word weighs by its rarity among the turns the legs found, IDF), so one long conversation
+gives several hits. **The tail goes to other conversations** (Neon, 2026-12-09): the first half of the hits stays in
+fused order; the second half shows first one turn of each conversation not yet shown, from the first three times
+`limit` candidates (`TAIL_REACH`), then the rest. On LoCoMo-200 every answer conversation reaches the 25 for 181 of
+199 questions (150 before), on LongMemEval-S 85 of 86 (82); the top 10 is unchanged, and Ask's answers are unchanged
+within noise (a reach change, not an Ask gain). `limit` defaults to 10, at most 50 (20 on a remote connection); a
+filter widens the pool each leg reads (80 → 300). Lines are `- <id> · turn <n> · <date> · <source> ·
 <speaker>: <text>`, fenced as stored words; the same hits ride `data.hits` for the command line
 (`cicada conversation search`). No model, no write, the query never logged, no SQL exposed.
 `cicada_sources(entity_id, from_turn?, to_turn?)` reads turns `from_turn`..`to_turn` of an episode, numbered as the

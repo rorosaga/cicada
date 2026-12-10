@@ -267,3 +267,57 @@ def test_a_conversation_past_utc_midnight_is_dated_by_the_persons_day_everywhere
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_idf_turn_scoring_prefers_rare_term_over_repeated_common_terms(bank):
+    """Inside a multi-turn passage, a rare query word outweighs two common words repeated across most turns."""
+    turns = [
+        "user: planning the garden project for spring",
+        "assistant: let us outline the garden project milestones",
+        "user: the garden project needs new compost beds",
+        "assistant: we can schedule the garden project tasks",
+        "user: another note on the garden project budget",
+        "assistant: checking the garden project timeline",
+        "user: reviewing the garden project supplies list",
+        "assistant: finalizing the garden project drawings",
+        "user: we decided to stain the pergola cedar red",
+        "assistant: the garden project looks ready",
+    ]
+    _episode(bank, "ep_2026-11-05_001", turns)
+    _reindex(bank)
+    hits = conversation_search.search(bank, "garden project pergola", limit=5)
+    assert hits, "search should return matching turns"
+    assert hits[0].id == "ep_2026-11-05_001" and hits[0].turn == 9
+    assert "pergola" in hits[0].text
+
+
+def test_tail_episode_diversity_surfaces_unseen_episodes(bank):
+    """Top half stays in pure RRF order; the second half brings in unseen episodes before repeating one chatty chat."""
+    chatty_turns = [
+        f"user: pottery kiln glaze batch number {i} details" if i % 2 == 0
+        else f"assistant: pottery kiln glaze temperature notes {i}"
+        for i in range(10)
+    ]
+    _episode(bank, "ep_2026-11-06_001", chatty_turns)
+    for idx in range(2, 5):
+        _episode(bank, f"ep_2026-11-0{5 + idx}_001", [f"user: bought pottery clay at shop {idx}"])
+    _reindex(bank)
+    hits = conversation_search.search(bank, "pottery kiln glaze", limit=6)
+    ep_ids = [h.id for h in hits]
+    assert len(hits) == 6
+    # Top half keeps pure RRF precision on the highest-scoring chatty episode
+    assert ep_ids[:3] == ["ep_2026-11-06_001"] * 3
+    # Tail surfaces the other matching episodes instead of turns 4-6 of the same chatty session
+    assert set(ep_ids[3:]) == {"ep_2026-11-07_001", "ep_2026-11-08_001", "ep_2026-11-09_001"}
+
+
+def test_the_tail_looks_only_so_far_down_for_another_conversation(bank, monkeypatch):
+    """With no reach, the tail is plain fused order: the chatty conversation keeps every place."""
+    chatty = [f"user: pottery kiln glaze batch number {i} details" if i % 2 == 0
+              else f"assistant: pottery kiln glaze temperature notes {i}" for i in range(10)]
+    _episode(bank, "ep_2026-11-06_001", chatty)
+    for idx in range(2, 5):
+        _episode(bank, f"ep_2026-11-0{5 + idx}_001", [f"user: bought pottery clay at shop {idx}"])
+    _reindex(bank)
+    monkeypatch.setattr(conversation_search, "TAIL_REACH", 0)
+    assert [h.id for h in conversation_search.search(bank, "pottery kiln glaze", limit=6)] == ["ep_2026-11-06_001"] * 6

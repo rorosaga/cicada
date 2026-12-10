@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+import math
 from pathlib import Path
 
 from loguru import logger
@@ -46,6 +47,9 @@ REMOTE_MAX_LIMIT = 20
 #: filter the pool is wider, since most of what the legs find may fall outside it.
 POOL = 80
 FILTERED_POOL = 300
+#: How deep the tail looks for a conversation not yet shown, in multiples of ``limit`` (a hit far down the fused
+#: list does not jump ahead of a near one).
+TAIL_REACH = 3
 #: One hit's text: about this many characters around where the query's words are.
 SNIPPET_CHARS = 200
 #: A window: at most this many turns per read, and this many when only one end is given.
@@ -253,9 +257,10 @@ def _day(value) -> date | None:
 def search(memory_path: Path, query: str, *, since: str | None = None, until: str | None = None,
            source: str | None = None, speaker: str | None = None, limit: int = DEFAULT_LIMIT) -> list[Hit]:
     """The turns that best match ``query``, best first, at most ``limit``: the two legs rank-fused by turn, then the
-    filters. ``since``/``until``: inclusive days (the day the turn was said, locally, ruling 34). ``source``: the
-    episode's source, harness or origin, exactly (case ignored). ``speaker``: ``person``, ``agent`` or ``other``.
-    Raises ``ValueError`` for a malformed day; never for an index that is missing."""
+    filters, then the tail (other conversations first in the second half, :data:`TAIL_REACH`). ``since``/``until``:
+    inclusive days (the day the turn was said, locally, ruling 34). ``source``: the episode's source, harness or
+    origin, exactly (case ignored). ``speaker``: ``person``, ``agent`` or ``other``. Raises ``ValueError`` for a
+    malformed day; never for an index that is missing."""
     from api.services import ask_sources, delete_tombstone, search_service
 
     lo, hi = _day(since), _day(until)
@@ -269,27 +274,54 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
 
     wanted = set(terms)
 
+    held_cache: dict[tuple[str, int], frozenset[str]] = {}
+
+    def covered_of(ep: str, start: int, end: int) -> list[tuple[Turn, frozenset[str]]] | None:
+        """The turns a passage or chunk covers, each with the query words it holds (a prefix, as the index matches);
+        ``None`` for a conversation that is gone or excluded."""
+        doc = _load(memory_path, ep, bodies)
+        if doc is None or excluded(doc[0]) is not None:
+            return None
+        turns = turns_cache.get(ep)
+        if turns is None:
+            turns = turns_cache[ep] = turns_of(doc[0], doc[1])
+        text = doc[2]
+        covered = [t for t in turns if t.start < max(end, start + 1) and t.end > start] or \
+            [t for t in [_turn_at(turns, start)] if t is not None]
+        out = []
+        for t in covered:
+            held = held_cache.get((ep, t.n))
+            if held is None:
+                words = text_fold.subject_terms(text[t.content_start:t.end])
+                held = held_cache[(ep, t.n)] = frozenset(w for w in wanted if any(x.startswith(w) for x in words))
+            out.append((t, held))
+        return out
+
+    # A query word's weight is its rarity among the turns the legs found (IDF over that pool): inside a passage, the
+    # turn holding the one rare word ("pergola") beats the turn holding two common ones ("garden project"). Alone it
+    # moves little; with the tail below it decides which further turn of an already-shown conversation keeps a place
+    # (LoCoMo-200, turn reached in the 25: 158 with it, 153 without; Neon, 2026-12-09).
+    for leg in legs:
+        for ep, start, end in leg:
+            covered_of(ep, start, end)
+    weight = {w: 1.0 for w in wanted}
+    if held_cache:
+        n = len(held_cache)
+        for w in wanted:
+            df = sum(1 for held in held_cache.values() if w in held)
+            weight[w] = math.log((n + 1.0) / (df + 1.0)) + 1.0
+
     def keyed(leg: list[tuple[str, int, int]]) -> list[dict]:
         """A leg's passages or chunks as turns, in the leg's order: inside one, the turns it covers that hold the most
-        of the query's words first (a passage often spans several turns, and its first matched word is rarely the
-        turn that says it); one that holds none of them only when nothing it covers does (a match by meaning)."""
+        query-word weight first (a passage often spans several turns, and its first matched word is rarely the turn
+        that says it); one that holds none of them only when nothing it covers does (a match by meaning)."""
         out: list[dict] = []
         seen: set[str] = set()
         for ep, start, end in leg:
-            doc = _load(memory_path, ep, bodies)
-            if doc is None or excluded(doc[0]) is not None:
+            covered = covered_of(ep, start, end)
+            if covered is None:
                 continue
-            turns = turns_cache.get(ep)
-            if turns is None:
-                turns = turns_cache[ep] = turns_of(doc[0], doc[1])
-            text = doc[2]
-            covered = [t for t in turns if t.start < max(end, start + 1) and t.end > start] or \
-                [t for t in [_turn_at(turns, start)] if t is not None]
-            scored = []
-            for t in covered:
-                words = text_fold.subject_terms(text[t.content_start:t.end])
-                held = sum(1 for w in wanted if any(x.startswith(w) for x in words))   # a prefix, as the index matches
-                scored.append((held, t))
+            scored = [(sum(weight[w] for w in held), t) for t, held in covered]
             best = [p for p in scored if p[0] > 0]
             if best:
                 best.sort(key=lambda p: (-p[0], p[1].n))
@@ -304,7 +336,7 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
 
     ranked = [keyed(leg) for leg in legs]
     fused = search_service.rrf_fuse(*[r for r in ranked if r], key=lambda r: r["id"]) if any(ranked) else []
-    hits: list[Hit] = []
+    eligible: list[tuple[str, Turn, dict, str, str]] = []
     for row in fused:
         ep, t = row["ep"], row["turn"]
         fm, text, _masked = bodies[ep]
@@ -321,12 +353,31 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
         body = text[t.content_start:t.end]
         if not body.strip() or body.strip() == delete_tombstone.MARK:
             continue   # ruling 98: a masked turn is only the mark, never a hit
+        eligible.append((ep, t, fm, text, body))
+
+    # The tail goes to other conversations (G257, Neon 2026-12-09): the first half of the hits stays in fused order, so
+    # the best conversation keeps its turns; the second half shows first one turn of each conversation not yet shown,
+    # taken from the first TAIL_REACH x limit candidates, then the rest in order. One long chat no longer fills the 25
+    # (LoCoMo-200, every answer conversation among the 25: 150 -> 181 of 199; LongMemEval-S: 82 -> 85 of 86).
+    ordered = eligible[:limit]
+    if limit > 3 and len(eligible) > limit:
+        head = eligible[:limit // 2]
+        shown = {item[0] for item in head}
+        fresh, rest = [], []
+        for i, item in enumerate(eligible[len(head):], start=len(head)):
+            if item[0] not in shown and i < TAIL_REACH * limit:
+                shown.add(item[0])
+                fresh.append(item)
+            else:
+                rest.append(item)
+        ordered = (head + fresh + rest)[:limit]
+
+    hits: list[Hit] = []
+    for ep, t, fm, _text, body in ordered:
         at = ask_sources._first_match(body, wanted)  # noqa: SLF001 - the one matcher
         snippet = ask_sources._clip(body, at, SNIPPET_CHARS)  # noqa: SLF001 - the one clipper
         hits.append(Hit(id=ep, turn=t.n, date=t.day, source=source_of(fm), speaker=t.speaker, text=snippet,
                         agent=agent_name.of_episode(fm) if t.speaker == "agent" else None))
-        if len(hits) >= limit:
-            break
     return hits
 
 
