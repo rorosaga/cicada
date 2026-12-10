@@ -134,6 +134,19 @@ def test_an_edges_file_that_names_no_moved_page_is_never_rewritten(tmp_path):
     assert (memory / "graph_edges.yaml").read_bytes() == before
 
 
+def test_a_page_the_graph_never_names_costs_no_parse_and_any_other_id_is_still_found(tmp_path, monkeypatch):
+    """A bring-in runs thousands of merges; parsing 45,000 edges for each took hours (2026-12-10)."""
+    memory = _bank(tmp_path, "bob-ex", "bob-example", old_fm={"name": "Bob Ex"}, new_fm={"name": "Bob Example"})
+    markdown_parser.write_yaml(memory / "graph_edges.yaml", {"edges": [
+        {"source": "josé-ex", "target": "bob-ex-2", "label": "knows"}]})
+    parses = []
+    real = markdown_parser.load_yaml_file
+    monkeypatch.setattr(markdown_parser, "load_yaml_file", lambda p: parses.append(p) or real(p))
+    assert entity_merge.repoint_edges(memory, "zeta", "bob-example") is None and not parses
+    assert entity_merge.repoint_edges(memory, "bob-ex", "bob-example") is None      # inside another id: parsed, not it
+    assert entity_merge.repoint_edges(memory, "josé-ex", "bob-example") == 1 and len(parses) == 2
+
+
 # --- every door -------------------------------------------------------------------------------------------------
 
 
