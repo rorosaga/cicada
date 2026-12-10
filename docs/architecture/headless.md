@@ -956,7 +956,9 @@ replicas fast-forward and moves carry the ref; privacy (ids and enums only).
 Everything a copy says to its home, and every home-move peer call, goes through one transport (`sync_transport`):
 direct to the address the person configured — exactly phases 1–2's request when no relay is set — and, with a relay set
 (Settings → Devices → Relay, or `CICADA_SYNC_RELAY`; off by default; `wss://`, `ws://` only on loopback), over the
-relay when direct does not answer within 2 s or dies mid-request. The home's link pushes each commit to every device's
+relay when direct does not answer within 2 s or dies mid-request. A read asked again while its first ask is unanswered
+waits for that answer (a sleeping home finds no pile of copies) for 20 s, then twice as long after each unanswered ask,
+10 minutes at most: the other side may have taken the question and lost it in a restart. The home's link pushes each commit to every device's
 mailbox, so a copy catches up while the home is asleep; a write is a sealed transaction the home runs through the same
 route and the same idempotency key, so a write sent both ways is applied once. A computer paired over the relay with
 no direct address follows `https://home.relay.invalid`. A move works over the relay alone (the three-machine test
