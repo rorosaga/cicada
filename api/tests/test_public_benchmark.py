@@ -398,6 +398,37 @@ def test_compare_says_who_got_what_right():
     assert "only B: 2 3" in report.render_compare(rows, "A", "B")
 
 
+def test_repeats_gives_each_path_its_mean_range_noise_and_gap(tmp_path):
+    """Rounds of the same questions: a question without a verdict is not right, and wins need most of the runs."""
+    verdicts = [{"ask-loop": [1, 0, 0], "arena-x": [1, 1, 0]}, {"ask-loop": [1, 1, 0], "arena-x": [0, 1, None]},
+                {"ask-loop": [1, 0, 0], "arena-x": [0, 1, 1]}]
+    runs = []
+    for i, by_path in enumerate(verdicts):
+        unit = tmp_path / f"run{i}" / "units" / "u"
+        unit.mkdir(parents=True)
+        (unit.parents[1] / "config.json").write_text(json.dumps({
+            "dataset": "longmemeval-s", "paths": list(by_path), "sleep_model": "s", "disambiguation_model": "d",
+            "answer_model": "a", "judge_model": "j"}))
+        (unit / "unit.json").write_text(json.dumps({"questions": [
+            {"qid": f"q{n}", "category": "multi-session", "abstention": False} for n in range(3)]}))
+        rows = [(f"q{n}", p, v) for p, vs in by_path.items() for n, v in enumerate(vs)]
+        (unit / "answers.jsonl").write_text("\n".join(json.dumps(
+            {"key": f"{q}|{p}", "path": p, "seconds": 2.0, "tokens": 100}) for q, p, _v in rows) + "\n")
+        (unit / "judgments.jsonl").write_text("\n".join(json.dumps(
+            {"key": f"{q}|{p}", "qid": q, "path": p, "category": "multi-session", "abstention": False,
+             "correct": None if v is None else bool(v)}) for q, p, v in rows) + "\n")
+        runs.append(unit.parents[1])
+    found = report.repeats(runs)
+    ask, arm = found["paths"]["ask-loop"], found["paths"]["arena-x"]
+    assert (ask["mean"], ask["low"], ask["high"], ask["questions"]) == (1.3, 1, 2, 3)
+    assert ask["flips_per_100"] == 22.2 and "gap" not in ask
+    assert (arm["mean"], arm["low"], arm["high"]) == (1.7, 1, 2)
+    assert arm["gap"]["per_run"] == [1, -1, 1] and arm["incomplete"] == {"run1": 1}
+    assert arm["wins"] == ["q1"] and arm["losses"] == ["q0"]
+    text = report.render_repeats(found)
+    assert "| arena-x | 3 | 1.7 (1-2) of 3 |" in text and "INCOMPLETE arena-x: run1 1 without a verdict" in text
+
+
 def test_a_failed_last_model_call_marks_the_answer_failed(tmp_path):
     """An engine that drops makes Ask answer in words, with nothing raised: this flag is what stops those words being
     judged wrong, and a retry that worked clears it."""

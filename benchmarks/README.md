@@ -22,6 +22,10 @@ two phases of conversations. See [`consolidation/README.md`](consolidation/READM
   Other memory systems on the same questions (2026-12-09, G269): `arena-openclaw|arena-hermes|arena-mem0` put
   bettermemory's OpenClaw and Hermes presets and mem0 behind the same loop, model, cap and judge (`arena.py`; their
   setup, pinned, in [`public/arena/README.md`](public/arena/README.md)).
+  One run cannot tell a gain from noise: the same commit flips 12 to 20 answers per 100. Run the arms together in
+  one `--paths` list (each question meets every arm in the same minutes), with `--loop-effort medium` (Ask's own
+  effort, or the arms run at another), several times, and read them with `repeats --runs <run> <run> ...`: each
+  path's mean and range, its flips, its gap to `ask-loop` within each run, and the questions it wins in most runs.
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run
