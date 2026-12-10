@@ -52,3 +52,38 @@ Read these numbers with three things in mind:
   a reader could see ended in `_abs` for the questions that cannot be answered.
 - The joiner had seen overall LoCoMo scores in this repo's docs, never an answer or a verdict on a question. The readers
   had seen neither.
+
+## Who the changes help (scored after the lists were frozen)
+
+Every full run of 9 and 10 December, 352 stored answers to the 17 questions, no new answer. Each was judged three times
+on each gold by the same judge (haiku, the published prompt, majority), so the two columns differ only by the gold.
+"Right of the changed" is the mean per run.
+
+| set | arm | runs | right of the changed, original | corrected | net per run | whole-set score, original | corrected |
+|---|---|---|---|---|---|---|---|
+| LoCoMo-200 | Cicada, Ask's loop | 17 | 5.4 of 14 | 13.6 | +8.2 (6 to 10) | 89.0% | 93.0% |
+| | Cicada, tools in a loop | 1 | 6 | 14 | +8 | 94.5% | 98.5% |
+| | OpenClaw preset | 1 | 6 | 14 | +8 | 84.5% | 88.5% |
+| | mem0 | 1 | 6 | 12 | +6 | 88.5% | 91.5% |
+| | Hermes preset | 1 | 8 | 13 | +5 | 85.5% | 88.5% |
+| | OptMem | 1 | 7 | 12 | +5 | 86.0% | 88.5% |
+| LongMemEval-100 | Cicada, Ask's loop | 11 | 0.5 of 3 | 1.4 | +0.9 (0 to 3) | 83.1% | 84.0% |
+| | Cicada, tools in a loop | 1 | 1 | 2 | +1 | 86.0% | 87.0% |
+| | OpenClaw preset | 1 | 0 | 2 | +2 | 83.0% | 85.0% |
+| | OptMem | 1 | 0 | 2 | +2 | 71.0% | 73.0% |
+| | Hermes preset | 1 | 1 | 2 | +1 | 86.0% | 86.0% |
+
+Of the 17 changes, 14 gave Ask's loop at least one more right answer, 12 gave one to at least one other system, and 3
+helped nobody (`conv-30:q003`, `conv-30:q023`, `conv-43:q009`: every answer was already judged right). Two helped only
+Ask's loop (`conv-26:q033`, `conv-26:q037`), where the others' one run was right already. Six answers went from right to
+wrong, five of them Ask's loop's and one the Hermes preset's.
+
+- The changes raise every system on LoCoMo and narrow no gap to speak of. Cicada gains 2 to 3 questions more than
+  Hermes, mem0 and OptMem and as many as OpenClaw. The others have one run each, so whether that difference is real is
+  not known.
+- Every arm answers with a Claude model and both readers are Claude, so a reading they share would look like agreement.
+  Each change cites its turns so that anyone can check it.
+- The runs of Ask's loop are of several commits, so their mean is not one version's score. The judge was still being
+  chosen on 10 December; if it changes, `gold judge` scores the stored answers again.
+- The whole-set columns take the stored single-vote verdicts and replace only the changed questions, so they can move by
+  a question more or less than the net column.

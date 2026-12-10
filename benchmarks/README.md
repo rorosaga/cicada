@@ -26,6 +26,10 @@ two phases of conversations. See [`consolidation/README.md`](consolidation/READM
   one `--paths` list (each question meets every arm in the same minutes), with `--loop-effort medium` (Ask's own
   effort, or the arms run at another), several times, and read them with `repeats --runs <run> <run> ...`: each
   path's mean and range, its flips, its gap to `ask-loop` within each run, and the questions it wins in most runs.
+  The question sets hold wrong right answers: 14 of LoCoMo-200 and 3 of LongMemEval-100, read blind and listed with their
+  turns in [`public/gold_changes/`](public/gold_changes/README.md) (2026-12-10, G274). `report` and `repeats` give the
+  score on the original gold first and on the corrected one second; a run made before that gets the second from
+  `python -m benchmarks.public.gold judge <run> ...`, with no new answer.
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run
