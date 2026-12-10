@@ -225,7 +225,8 @@ work, update both.
 ### Storage, claims and provenance
 
 - **The filesystem is the single source of truth**: wikilinked markdown with YAML frontmatter, git-versioned; the API
-  and Sleep read and write the same files. No changelog in frontmatter — git holds history.
+  and Sleep read and write the same files. No changelog in frontmatter — git holds history. The folder is the person's
+  alone, 700 and 600, from creation and at every start (`private_folder`, G276).
 - **A page's claims are its fence plus, past 64k characters, its ledger** `entities/<id>.claims.jsonl` (owner page,
   2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
   read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and

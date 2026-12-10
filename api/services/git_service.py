@@ -1461,6 +1461,9 @@ def bootstrap_from_bundle_sync(target: Path, bundle: Path) -> str:
         raise GitError("the copy's folder already exists")
     target.parent.mkdir(parents=True, exist_ok=True)
     _git_sync(target.parent, "init", "-q", "-b", "main", target.name)
+    from api.services import private_folder
+
+    private_folder.close(target)   # G276: before the home's history is written into it
     try:
         with write_lock(target):
             _git_sync(target, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"+HEAD:{HOME_REF}", MERGED_REFSPEC)
