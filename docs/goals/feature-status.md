@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G257](memory-evolution.md#g257) | Ask's loop counts over the conversations for a count or total, each distinct item listed with its conversation and day, and never answers 0 for something never mentioned: LongMemEval_S 85 against 84, multi-session 21 against 18, answer p95 19.5 s against 22.8 s | merged | #1368 | 2026-12-10 |
 | [G132](memory-evolution.md#g132) | A move over the relay no longer stalls for up to 10 minutes when the new home restarts with a question in hand: a read unanswered after 20 s is asked again, then at doubling gaps, 10 minutes at most | merged | #1367 | 2026-12-10 |
 | [G132](memory-evolution.md#g132) | A page merge looks for the page's id in `graph_edges.yaml` before parsing it: at 45,000 relationships a merge went from 2.8 s to 0.18 s, so a bring-in's thousands of merges take minutes, not hours | merged | #1365 | 2026-12-10 |
 | [G270](memory-evolution.md#g270) | Ask's loop takes the value said on the later day as current and the earlier as history, never the earlier for detail or repetition: both LongMemEval_S targets right, LongMemEval_S 80 against 79 and LoCoMo-200 175 against 174 the same day | merged | #1363 | 2026-12-10 |
