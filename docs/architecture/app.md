@@ -4975,6 +4975,12 @@ whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` 
   own and runs no reader: `AppLockCovers` hides its content (the only thing that takes its words from VoiceOver) and lays
   the same screen over it, including one that opens while locked, and swallows keys there (only ⌘Q, ⌘H, ⌘M, ⌘W and ⌘` pass; Return and Space ask to unlock), so a Return never
   reaches a covered sheet's button. The titlebar keeps its height and shows none of its items (`ShellChrome.locked`).
+- **Asks again before a sensitive act (ruling 111c), with the lock on only.** `AppLock.confirm(_:)` comes right before
+  pairing a device, approving an app, making a connection link, Delete now and Delete All, deleting or exporting a memory,
+  and moving its home; `testEverySensitiveActAsksFirst` holds the list. A no does nothing and says nothing. Hidden phone
+  numbers (ruling 55) draw by themselves and a prompt never comes up unasked, so they read "a number" until *Show numbers*
+  on the person's page; one yes lasts until the next lock, and every view asks through `NumberTokens.reveal`. It guards
+  against someone at an open window: a program holding the token calls the route itself.
 - **What keeps working while locked:** the backend, Sleep, the watchers and readers, the notch's panels, the menu bar, the
   CLI, hooks, MCP and the API. `testOnlyTheWindowReadsTheLock` names the only files that may read it. The notch can
   therefore still show the thing just saved.
