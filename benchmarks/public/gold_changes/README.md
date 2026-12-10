@@ -32,3 +32,23 @@ edited, and every score is reported on the original gold first and on the correc
 8. **Frozen first.** The lists are committed before any answer is scored on them, then applied to every system alike.
 9. **No question is dropped.** One that cannot be answered stays in the count, and its right answer is that the
    conversation does not say.
+
+## What the reading found (10 December 2026)
+
+| set | questions | reader a asked | reader b asked | both, and so changed | one only, original stays |
+|---|---|---|---|---|---|
+| LoCoMo-200 | 200 | 14 | 15 | 14 (7.0%) | 1 (`conv-42:q022`) |
+| LongMemEval-100 | 100 | 4 | 3 | 3 (3.0%) | 1 (`dd2973ad`) |
+
+By kind: 6 `wrong_date`, 4 `wrong_value`, 7 `several_right`, none `not_answerable`. The joiner checked the cited turns of
+all 17 and rejected none. Where the two readers worded a right answer differently, `corrected` holds what both say and
+`readers` keeps each one's own words.
+
+Read these numbers with three things in mind:
+
+- **The two readers are the same model.** They never saw each other, but they can share a blind spot, so their agreement
+  (298 of 300) says less than two people's would. No person has checked the list.
+- The reading was started, stopped before any sitting finished, and started again from nothing, because the folder names
+  a reader could see ended in `_abs` for the questions that cannot be answered.
+- The joiner had seen overall LoCoMo scores in this repo's docs, never an answer or a verdict on a question. The readers
+  had seen neither.

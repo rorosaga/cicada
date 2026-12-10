@@ -9,7 +9,8 @@ session: ``answer`` (the prompt holds no gold) and ``check`` (the gold, shown on
     python -m benchmarks.public.gold_read pairs --cache <cache> --set locomo-200 --out <private folder>
 
 ``pairs`` lists every question on which either reader asked for a change, with the mechanical checks (quotes word for
-word, the searches each session really made). It never reads a system's answer. Standard library only.
+word, the searches each session really made); ``join`` writes the changes both asked for, and refuses the rest. Nothing
+here reads a system's answer. Standard library only.
 """
 from __future__ import annotations
 
@@ -354,10 +355,51 @@ def pairs_cmd(args) -> int:
     return 0
 
 
+def joined(q: dict, a: dict, b: dict, wording: dict, known: dict[str, dict]) -> dict:
+    """One change row, from two readers who both asked for it and the joiner's wording of what they share. Refused when
+    a rule of the protocol fails: the kinds differ, a quote is not in its turn, a "found nothing" was not searched."""
+    checks = [a["check"], b["check"]]
+    kind, other = (c["verdict"] for c in checks)
+    if kind != other or kind == "keep":
+        raise ValueError(f"{q['qid']}: the readers differ ({kind}, {other}); the original stays")
+    if a["bad_quotes"] or b["bad_quotes"]:
+        raise ValueError(f"{q['qid']}: a quote is not in its turn")
+    # What each reader says it searched for this question, kept only where its session's tool log really holds it.
+    words = {name: [w for w in dict.fromkeys(r["answer"]["searched"] + r["check"]["searched"])
+                    if any(w.lower() in p.lower() for p in r["searches"])] for name, r in (("a", a), ("b", b))}
+    absence = any(c["rests_on_absence"] for c in checks)
+    if not all(words.values()):
+        raise ValueError(f"{q['qid']}: a reader's searches are not in its tool log")
+    evidence = []
+    for cite in checks[0]["evidence"] + checks[1]["evidence"]:
+        label = cite["turn"].strip("[] ").split(" ")[0]
+        if label not in {e["turn"] for e in evidence}:
+            at = {} if known[label]["source"].startswith("session-") else {
+                "session": known[label]["source"], "index": known[label]["index"]}
+            evidence.append({"turn": label, **at, "words": cite["words"]})
+    return {"qid": q["qid"], "question": q["question"], "original": q["answer"], "kind": kind,
+            "corrected": wording.get("corrected", ""), "also_accepted": wording.get("also_accepted", []),
+            "reason": checks[0]["reason"], "evidence": evidence, "rests_on_absence": absence, "searched": words,
+            "readers": {n: {"corrected": c["corrected"], "also_accepted": c["also_accepted"]}
+                        for n, c in zip("ab", checks)}}
+
+
+def join_cmd(args) -> int:
+    units = load_set(args.set, args.cache)
+    a, b = (reader_rows(units, args.out / args.set / f"reader-{r}") for r in ("a", "b"))
+    wording = json.loads(args.wording.read_text(encoding="utf-8"))
+    rows = [joined(q, a[q["qid"]], b[q["qid"]], wording[q["qid"]], turns(u))
+            for u in units for q in u["questions"] if q["qid"] in wording]
+    path = CHANGES / f"{args.set}.jsonl"
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    print(f"{path.name}: {len(rows)} changes")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("read", read_cmd), ("pairs", pairs_cmd)):
+    for name, fn in (("read", read_cmd), ("pairs", pairs_cmd), ("join", join_cmd)):
         p = sub.add_parser(name)
         p.add_argument("--cache", type=lambda s: Path(s).expanduser() / "data", required=True)
         p.add_argument("--set", choices=SETS, required=True)
@@ -368,6 +410,9 @@ def main(argv=None) -> int:
             p.add_argument("--model", default="claude-opus-5-5")
             p.add_argument("--concurrency", type=int, default=4)
             p.add_argument("--first", type=int, help="only the reader's first N sittings")
+        elif name == "join":
+            p.add_argument("--wording", type=Path, required=True, help="{qid: {corrected | also_accepted}}: the changes "
+                           "to write, each worded as what both readers asked for")
         else:
             p.add_argument("--agreed", action="store_true", help="only the questions both readers would change")
     args = ap.parse_args(argv)
