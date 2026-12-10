@@ -356,6 +356,37 @@ async def bind_own_key(req: BindKeyRequest, request: Request):
     return {"device": bound.wire(), "changed": changed}
 
 
+class PresenceKeyRequest(BaseModel):
+    """The public half of the phone's Face ID key (a P-256 JWK)."""
+    jwk: dict
+
+
+@router.post("/devices/me/presence-key")
+async def set_presence_key(req: PresenceKeyRequest, request: Request):
+    """Ruling 111b: a paired phone hands over the key it uses only after Face ID or its passcode, once. From then on the
+    home checks that key's signature before the phone lets an app in, starts a source's sign-in or changes the engine
+    (``auth.PRESENCE_ROUTES``). The request is proven by the phone's own device key, so nobody with a copy of the token
+    can set it; a different key later is 409 (pair again), and a key nobody holds only locks the phone out of those."""
+    from api.services import device_proof
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a paired phone sends its Face ID key.")
+    try:
+        jkt = device_proof.public_thumbprint(req.jwk)
+    except device_proof.ProofError:
+        raise HTTPException(status_code=400, detail="That is not a key this server can check.") from None
+    if jkt == device.key_thumbprint:
+        raise HTTPException(status_code=400, detail="The Face ID key must be its own key.")
+    try:
+        kept, changed = await run_in_threadpool(device_tokens.store().set_presence_key, device.id, jkt)
+    except KeyError:
+        raise HTTPException(status_code=401, detail="missing or invalid bearer token") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return {"device": kept.wire(), "changed": changed}
+
+
 class SelfReport(BaseModel):
     #: ``build_info.report`` shape: ``{version, commit?, committedAt?, updater?}``.
     build: dict | None = None

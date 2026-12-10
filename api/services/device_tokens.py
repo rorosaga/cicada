@@ -79,7 +79,13 @@ CREATE TABLE IF NOT EXISTS devices (
 _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TEXT"), ("copy_seq", "INTEGER"),
                  ("copy_at", "TEXT"), ("is_self", "INTEGER NOT NULL DEFAULT 0"), ("relay_ed", "TEXT"),
                  ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"), ("icon", "TEXT"),
-                 ("browser", "INTEGER NOT NULL DEFAULT 0"))
+                 ("browser", "INTEGER NOT NULL DEFAULT 0"), ("presence_thumbprint", "TEXT"))
+#: Ruling 111b (owner 2026-12-10): ``presence_thumbprint`` — a SECOND key of a paired phone's, which its Secure Enclave
+#: uses only after Face ID or the phone's passcode. Set once by the phone (:meth:`DeviceStore.set_presence_key`); from
+#: then on ``auth.PRESENCE_ROUTES`` need its signature over that very request, so the home knows the person said yes.
+#: A phone left unused this long pairs again (ruling 111b): its next request is a 401 that says so. Any admitted
+#: request counts as use (``touch``); a phone never used counts from its pairing.
+UNUSED_PHONE_DAYS = 60
 #: G187: ``browser`` marks a web browser paired with the web UI (`routers/web_ui`, `POST /pair` with ``browser``). A
 #: browser reaches this API and nothing else: it sends no capture through the home-network door and keeps no copy, so
 #: pairing one shares nothing (``sync_net._door_wanted`` passes over it) and it wears the globe in Devices.
@@ -138,6 +144,7 @@ class Device:
     icon: str | None = None
     #: G187: a browser paired with the web UI (see ``browser`` above).
     browser: bool = False
+    presence_thumbprint: str | None = None
 
     @property
     def active(self) -> bool:
@@ -147,11 +154,23 @@ class Device:
     def key_bound(self) -> bool:
         return bool(self.key_thumbprint)
 
+    def lapsed(self, now: datetime | None = None) -> bool:
+        """A phone unused for :data:`UNUSED_PHONE_DAYS`. Never a computer: its hooks run with nobody to pair it again."""
+        if self.kind != "capture":
+            return False
+        try:
+            last = datetime.fromisoformat((self.last_used_at or self.created_at).replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return False
+        last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+        return (now or datetime.now(timezone.utc)) - last > timedelta(days=UNUSED_PHONE_DAYS)
+
     def wire(self) -> dict:
         # The thumbprint itself stays here: the wire says only whether the device is bound, and since when.
         return {"id": self.id, "name": self.name, "createdAt": self.created_at, "revokedAt": self.revoked_at,
                 "lastUsedAt": self.last_used_at, "useCount": self.use_count, "active": self.active,
                 "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at,
+                "faceIdChecked": bool(self.presence_thumbprint), "lapsed": self.active and self.lapsed(),
                 "icon": resolved_icon(self.icon or ("globe" if self.browser else None), kind=self.kind, name=self.name),
                 # G187: present only on a browser's row, so every other device keeps the shape its clients pinned.
                 **({"browser": True} if self.browser else {})}
@@ -233,7 +252,8 @@ def _row(row: sqlite3.Row) -> Device:
                   copy_head=row["copy_head"] if "copy_head" in keys else None,
                   door=row["door"] if "door" in keys else None,
                   icon=row["icon"] if "icon" in keys and row["icon"] in ICONS else None,
-                  browser=bool(row["browser"]) if "browser" in keys else False)
+                  browser=bool(row["browser"]) if "browser" in keys else False,
+                  presence_thumbprint=row["presence_thumbprint"] if "presence_thumbprint" in keys else None)
 
 
 #: Stores whose schema this process already made or migrated, by path — so the auth gate, which opens the store on
@@ -399,7 +419,7 @@ class DeviceStore:
         undone; ``is_self`` is this computer's own row only (``me``). Returns how many rows it took."""
         cols = ("id", "name", "token_hash", "created_at", "revoked_at", "last_used_at", "use_count", "kind",
                 "key_thumbprint", "key_bound_at", "sign_jwk", "address", "copy_bank_id", "copy_seq", "copy_at",
-                "relay_ed", "relay_x", "copy_head", "door", "icon", "browser")
+                "relay_ed", "relay_x", "copy_head", "door", "icon", "browser", "presence_thumbprint")
         taken = 0
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -501,6 +521,23 @@ class DeviceStore:
                 db.execute("UPDATE devices SET kind='capture' WHERE id=?", (device_id,))
                 changed = True
         return self.get(device_id), changed
+
+    def set_presence_key(self, device_id: str, thumbprint: str) -> tuple[Device, bool]:
+        """Keep the phone's Face ID key, once (ruling 111b). ``(device, changed)``; another key later is ``ValueError``,
+        as :meth:`bind_key` says: whoever holds the phone's token must not be able to swap the check for their own."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+            if row is None or row["revoked_at"]:
+                raise KeyError(device_id)
+            if row["kind"] != "capture" or not row["key_thumbprint"]:
+                raise ValueError("Only a phone already tied to its own key can add its Face ID key.")
+            current = row["presence_thumbprint"]
+            if current and not hmac.compare_digest(current, thumbprint):
+                raise ValueError("This phone already has a Face ID key. Pair it again for a new one.")
+            if not current:
+                db.execute("UPDATE devices SET presence_thumbprint=? WHERE id=?", (thumbprint, device_id))
+        return self.get(device_id), not current
 
     # ── G212: pairing ──────────────────────────────────────────────────────────
 

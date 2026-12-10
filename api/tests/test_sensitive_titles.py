@@ -173,8 +173,8 @@ def test_no_mcp_read_answers_with_a_value_from_a_title(client, monkeypatch):
 
 @pytest.fixture
 def phone(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
 
+    from _phone_key import PhoneClient
     from _synthetic_bank import _bank
     from api import config
     from api.main import app
@@ -187,7 +187,7 @@ def phone(tmp_path, monkeypatch):
     monkeypatch.delenv("CICADA_API_TOKEN", raising=False)
     config.get_settings.cache_clear()
     master = {"Authorization": f"Bearer {get_token()}"}
-    with TestClient(app) as client:
+    with PhoneClient(app) as client:
         code = client.post("/devices/pairing", json={}, headers=master).json()["code"]
         token = client.post("/pair", json={"code": code, "name": "Phone"}).json()["token"]
         yield client, {"Authorization": f"Bearer {token}"}

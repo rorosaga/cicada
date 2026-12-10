@@ -383,7 +383,54 @@ def phone_remote_write(method: str, path: str) -> bool:
 
 #: 2026-10-29: what any device token may do to ITSELF, whatever its kind: bind its own key (and narrow itself to
 #: capture-only). Under `/devices`, but about the asking device alone — never another, never a new one.
-DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key"), ("POST", "/devices/me/report")})
+DEVICE_SELF_ROUTES = frozenset({("POST", "/devices/me/key"), ("POST", "/devices/me/report"),
+                                ("POST", "/devices/me/presence-key")})
+
+
+#: Ruling 111b (owner 2026-12-10): what a phone whose token is not tied to its own key may do — send, and see what it
+#: sent. A copy of such a token works anywhere, so it reads no page and changes nothing. The phone app ties itself to
+#: its key the first time it opens (``POST /devices/me/key``), and then has the whole list above.
+UNBOUND_PHONE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note"), ("POST", "/capture/file"),
+                                  ("POST", "/capture/isbn"), ("GET", "/capture/mine")})
+#: Ruling 111b: where the home itself checks that the person said yes on the phone (``check_presence``): letting an app
+#: in, starting a source's sign-in, and changing which engine reads the memory. With `_phone_source_route`'s authorize.
+PRESENCE_ROUTES = frozenset({("POST", "/remote/oauth/approve"), ("PUT", "/sleep/engine"),
+                             ("POST", "/sources/github/connect")})
+PRESENCE_REFUSED = "Confirm it's you on the phone, then try again."
+
+
+def presence_route(method: str, path: str) -> bool:
+    method = method.upper()
+    return (method, path) in PRESENCE_ROUTES or (
+        method == "POST" and path.endswith("/authorize") and _phone_source_route(method, path))
+
+
+async def check_presence(device, token: str, request: Request) -> None:
+    """403 unless this request carries the phone's Face ID proof. A phone that has not sent its Face ID key yet (an app
+    from before it) is let through on its own device key, as it was: it sends the key the first time an updated app
+    opens, and from then on can never go back."""
+    expected = getattr(device, "presence_thumbprint", None)
+    if not expected or device.kind != "capture" or not presence_route(request.method, request.url.path):
+        return
+    from api.services import device_proof
+
+    try:
+        jkt = device_proof.verify(request.headers.get(device_proof.PRESENCE_HEADER), method=request.method,
+                                  path=request.url.path, token=token, body=await request.body())
+        if not secrets.compare_digest(jkt, expected):
+            raise device_proof.ProofError("wrong_key")
+    except device_proof.ProofError as exc:
+        raise HTTPException(status_code=403, detail=PRESENCE_REFUSED, headers={
+            "Cicada-Presence-Error": exc.reason, "Cache-Control": "no-store"}) from None
+
+
+#: Ruling 111b: a phone unused for 60 days. A 401, which every phone app already answers by offering to pair again.
+LAPSED_TEXT = "This phone wasn't used for 60 days, so it has to be paired again: on the computer, Settings, Devices."
+
+
+def _refuse_lapsed(device) -> None:
+    if device.lapsed():
+        raise HTTPException(status_code=401, detail=LAPSED_TEXT)
 
 
 def _master_only(path: str, method: str = "GET") -> bool:
@@ -395,16 +442,17 @@ def _master_only(path: str, method: str = "GET") -> bool:
         path == p or path.startswith(p + "/") for p in MASTER_ONLY_WRITE_PREFIXES)
 
 
-def _refusal(device, method: str, path: str) -> str | None:
+def _refusal(device, method: str, path: str, *, proven: bool) -> str | None:
     """Why a device token is refused this route, or None. Its own key and report always pass; then the master-only
-    paths (a phone's ruling-103 sign-in writes excepted); then, for a capture-kind device, its exact list."""
+    paths (a phone's ruling-103 sign-in writes excepted); then, for a capture-kind device, its exact list, which is
+    :data:`UNBOUND_PHONE_ROUTES` until its requests are ``proven`` (its key's proof, or the relay frame's signature)."""
     route = (method.upper(), path)
     if route in DEVICE_SELF_ROUTES:
         return None
     phone = device.kind == "capture"
     if _master_only(path, method) and not (phone and phone_remote_write(*route)):
         return "only the server's own token may do this"
-    if phone and not capture_route(*route):
+    if phone and not (capture_route(*route) if proven else route in UNBOUND_PHONE_ROUTES):
         return "this device may only send captures"
     return None
 
@@ -421,11 +469,16 @@ def _admit_relay_device(request: Request, device_id: str) -> None:
         device = None
     if device is None or not device.active:
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
-    refused = _refusal(device, request.method, request.url.path)
+    _refuse_lapsed(device)
+    refused = _refusal(device, request.method, request.url.path, proven=True)
     if refused:
         raise HTTPException(status_code=403, detail=refused)
     request.state.device = device
     device_context.bind(device.id)
+    try:
+        device_tokens.store().touch(device.id)   # ruling 111b: a phone that only comes over the relay is in use too
+    except Exception:  # noqa: BLE001 - a usage stamp never fails a request
+        pass
     from api.services import device_live
 
     device_live.heard(device.id)   # 2026-11-30: a relay-carried request is a sign of life too (the live link)
@@ -489,9 +542,11 @@ async def require_token(
     # 2026-10-29: a key-bound token is checked against its proof before anything else is said about it (a copied
     # bound token learns nothing from a 403 either).
     request.state.device_jkt = check_proof(device, supplied, request)
-    refused = _refusal(device, request.method, request.url.path)
+    _refuse_lapsed(device)
+    refused = _refusal(device, request.method, request.url.path, proven=request.state.device_jkt is not None)
     if refused:
         raise HTTPException(status_code=403, detail=refused)
+    await check_presence(device, supplied, request)
     request.state.device = device
     device_context.bind(device.id)
     try:

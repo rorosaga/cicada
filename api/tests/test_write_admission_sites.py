@@ -657,6 +657,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /devices/pairing": (OUTSIDE, None),
     "DELETE /devices/pairing/{pairing_id}": (OUTSIDE, None),
     "POST /pair": (OUTSIDE, None),
+    "POST /devices/me/presence-key": (OUTSIDE, None),   # ruling 111b: a phone's Face ID key, in $CICADA_HOME
     "POST /devices/me/key": (OUTSIDE, None),   # 2026-10-29: a device binds its own key, in $CICADA_HOME
     "POST /devices/me/report": (OUTSIDE, None),
     "POST /devices/setup/check": (OUTSIDE, None),   # 2026-11-30: a press kept as a time, or this server's own probe

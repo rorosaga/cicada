@@ -6,8 +6,8 @@ ends it at once. Synthetic bank, placeholder names, no network."""
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
+from _phone_key import PhoneClient
 from _synthetic_bank import _bank
 from api.services import auth, bank_index, markdown_parser
 from api.services.claims import Claim, write_claims
@@ -27,7 +27,7 @@ def server(tmp_path, monkeypatch):
     from api.services.auth import get_token
 
     master = get_token()
-    with TestClient(app) as client:
+    with PhoneClient(app) as client:
         yield client, master, memory
     config.get_settings.cache_clear()
 
