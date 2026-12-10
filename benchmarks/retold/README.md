@@ -50,8 +50,12 @@ no match for. A number is only worth steering by while the hand-read precision o
 
 **First reading (2026-12-10, one bank):** 28 of 30 random hits were right. Read against that, random samples of what it
 turned down held real re-tellings too, most of them among `near`, so the count is a careful lower bound that finds
-roughly half. Compare it with itself over time, never with another tool's count. Re-tellings are rare, so a single week
-says little: read four weeks together.
+roughly half. Compare it with itself over time, never with another tool's count.
+
+**A reading is the mean of two full passes over four weeks or more.** The same 2,400 messages gave 35 hits in one pass and
+45 in the next, with 26 in both, so a single pass can't show a change smaller than about a third. Re-tellings are rare
+(0 to 12 a week), so a single week says little either. Use a second work folder: copy `turns.jsonl`, `held.jsonl`,
+`notes.jsonl` and `touches.json` into it, then run `tells`, `match`, `check` and `report` there.
 
 ## What it can't see
 
