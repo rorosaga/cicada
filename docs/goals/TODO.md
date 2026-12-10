@@ -4459,6 +4459,14 @@ A whole row moves to DONE only after its remaining implementation and required a
    banks, per-item answers in `$CICADA_HOME/merge/<id>/`; then the apply, the undo, the paired path, the review sheet
    and everything beside the pages (`headless.md`, "Bringing in a second home").
    *Revisit when:* a bring-in's undo refuses for a reason the review did not show, or a person needs three homes joined.
+110. **Cicada aims for 10x on two goals, measured as means over several runs with same-day controls (owner, 2026-12-10, via the orchestrator; G274).**
+   His words: "a delusional metric... like 10x". (1) On the public arena: wrong answers to about 1% on LoCoMo and 1-2% on
+   LongMemEval, about 2k tokens per right answer, p95 about 2 s, under 2 answers per 100 flipping between runs. (2) For the
+   person: 10x fewer times they re-explain to any assistant something Cicada already held, counted from conversations
+   already captured, on a copy of the bank, reported as counts only. A single run never shows a gain; a question set
+   whose gold was corrected lists every change with its reason, keeps the original beside it, and both scores are reported.
+   *Revisit when:* the cleaned question set shows a floor above 1%, or the re-explaining counter cannot be made precise
+   enough to steer by.
 86. **A question comes up in conversation when it matters and its subject has gone quiet; open questions are not capped (owner, 2026-11-30; G98, G113; amends the 2026-10-14 "questions come up naturally" rule and lifts "a fading question never comes up").**
    Rodrigo 2026-11-30: questions are "the medium through which we allow agents to be proactive, as humans are"; an agent
    raises one when the person talks about something it bears on, in words like "in february you mentioned you were
