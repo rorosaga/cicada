@@ -14,11 +14,13 @@ word, the searches each session really made). It never reads a system's answer. 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
 import re
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -218,7 +220,7 @@ def _claude(prompt: str, schema: dict, folder: Path, log: Path, model: str, resu
     result = next((e for e in reversed(events) if e.get("type") == "result"), {})
     data = result.get("structured_output")
     if result.get("is_error") or not data:
-        raise RuntimeError(f"{folder.name}: {str(result.get('result') or run.stderr)[:300]}")
+        raise RuntimeError(f"{str(result.get('result') or run.stderr)[:300]}")
     return data, result["session_id"]
 
 
@@ -235,12 +237,18 @@ def searches(log: Path) -> list[str]:
     return out
 
 
+def room(out: Path, name: str) -> Path:
+    """The folder a sitting works in. The reader sees its path, so the path says nothing: not the question's id (a
+    LongMemEval id ending in "_abs" gives the answer away), not what the reading is for, not that there are two readers."""
+    return Path(tempfile.gettempdir()) / "reading" / hashlib.sha256(f"{out}/{name}".encode()).hexdigest()[:12]
+
+
 def sit(sitting: dict, out: Path, model: str) -> str:
     """Both steps of one sitting. A finished step is never asked again; the gold prompt needs the saved answer."""
     unit, done = sitting["unit"], out / f"{sitting['name']}.json"
     saved = json.loads(done.read_text(encoding="utf-8")) if done.is_file() else {}
     n = len(sitting["questions"])
-    folder = out / "rooms" / sitting["name"]
+    folder = room(out, sitting["name"])
     folder.mkdir(parents=True, exist_ok=True)
     (folder / text_file(unit)).write_text(transcript(unit), encoding="utf-8")
     logs = out / "logs"

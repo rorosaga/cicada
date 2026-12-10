@@ -18,6 +18,8 @@ from collections import defaultdict
 from math import comb
 from pathlib import Path
 
+from benchmarks.public import gold
+
 
 def _rows(path: Path) -> list[dict]:
     if not path.is_file():
@@ -64,9 +66,11 @@ def gain_over_closed_book(paths: dict, judged: list[dict], cfg: dict) -> dict:
 
 def summarize(run_dir: Path) -> dict:
     cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
-    judged, answers, calls, units, expected = [], [], [], [], []
+    judged, second, answers, calls, units, expected = [], [], [], [], [], []
+    changed = gold.changes(cfg["dataset"])
     for unit_dir in sorted((run_dir / "units").glob("*")) if (run_dir / "units").is_dir() else []:
         judged += _rows(unit_dir / "judgments.jsonl")
+        second += _rows(unit_dir / gold.VERDICTS)
         answers += _rows(unit_dir / "answers.jsonl")
         calls += _calls(unit_dir / "calls.jsonl")
         if (unit_dir / "unit.json").is_file():
@@ -99,6 +103,8 @@ def summarize(run_dir: Path) -> dict:
         else:
             accs = [c["accuracy"] for k, c in per_cat.items() if c["accuracy"] is not None and k != "abstention"]
             block["task_averaged"] = round(sum(accs) / len(accs), 1) if accs else None
+        if changed:
+            block["corrected_gold"] = gold.both(head, second, changed)
         ans = [a for a in answers if a["path"] == path]
         by_key = {a.get("key"): a for a in ans}
         wrong = [r for r in head if r["correct"] is False]
@@ -285,6 +291,15 @@ def retrieval_stats(ans: list[dict], *, by_cat: dict[str, str]) -> dict:
     return out
 
 
+def render_gold(g: dict, metric: str = "accuracy") -> str:
+    """The second number: the same answers on the corrected gold (``gold_changes/README.md``)."""
+    if g["unjudged"]:
+        return (f"corrected gold: {g['unjudged']} of {g['changed']} changed questions not judged on it yet "
+                "(`python -m benchmarks.public.gold judge <run>`)")
+    return (f"corrected gold: {metric} {g['accuracy']}% · {g['changed']} changed questions, now right "
+            f"{len(g['gained'])}, now wrong {len(g['lost'])}")
+
+
 def render(s: dict) -> str:
     cfg = s["config"]
     locomo = cfg["dataset"] == "locomo"
@@ -298,6 +313,8 @@ def render(s: dict) -> str:
         lines.append(f"\n  {path}: {metric} {b['accuracy']}% over {b['n']} questions{extra}"
                      f" · answer p50 {b['answer_seconds_p50']} s, p95 {b['answer_seconds_p95']} s"
                      + (f" · {b['answer_errors']} answer errors" if b["answer_errors"] else ""))
+        if b.get("corrected_gold"):
+            lines.append("    " + render_gold(b["corrected_gold"], metric))
         if b.get("unanswered") or b.get("ungraded"):
             lines.append(f"    INCOMPLETE: {b['unanswered']} unanswered, {b['ungraded']} ungraded of {b['expected']} — "
                          f"counting them as not correct: {b['accuracy_all']}% (--resume retries them)")
