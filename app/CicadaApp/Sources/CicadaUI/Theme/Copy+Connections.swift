@@ -72,7 +72,7 @@ extension Copy {
         public static let apps = "Claude and ChatGPT"
         public static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
-        public static let captureOnly = "Capture only"
+        public static let captureOnly = "Phone access"
         public static let fullAccess = "Full access"
         public static let keyBound = "Key-bound"
         public static let notKeyBound = "Not yet key-bound"
