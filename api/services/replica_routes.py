@@ -198,6 +198,7 @@ ROUTES: dict[str, str] = {
     "POST /sources/tab-groups/sync": CAPTURE,
     "POST /sources/traces/sync": CAPTURE,
     "POST /sources/watch-history/sync": CAPTURE,
+    "POST /sources/spotify/listening/sync": CAPTURE,   # G32: Spotify's Mac app's plays as listening days
     "POST /sources/whatsapp/sync": CAPTURE,
     "POST /files/media": CAPTURE,
     "POST /files/voice-memos": CAPTURE,

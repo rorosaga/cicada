@@ -669,9 +669,13 @@ struct SourceCatalogDetail: View {
             // G89 — the three lists the person's own agent keeps current, as switches; how many publications the
             // person follows is the area's one line.
             SourceConnectArea(line: substackFollowing, ways: substackWays)
-        case "spotify", "files":
-            // Nothing to connect: Spotify's list is a Reads row, Files and links only list what came in (the window's
-            // drop, ⇧⌘I, the palette, Home and the Agents page are how a file arrives — no way row on this page).
+        case "spotify":
+            // G32 (owner 2026-12-09): what plays in Spotify's Mac app, as it plays. The Library is a Reads row and the
+            // download arrives by the window's drop, as before.
+            SpotifyWays()
+        case "files":
+            // Nothing to connect: Files and links only list what came in (the window's drop, ⇧⌘I, the palette, Home and
+            // the Agents page are how a file arrives — no way row on this page).
             EmptyView()
         case "chat-exports":
             // Owner 2026-12-01 — another AI app's memory first (`MemoryImportFlow`, the flow onboarding runs); a full

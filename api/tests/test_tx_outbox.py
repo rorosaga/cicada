@@ -123,6 +123,9 @@ SAME_BY_CONTENT = {
     "POST /sources/apple-books/covers",
     "POST /sources/sync-safari-tabs", "POST /sources/tab-groups/sync", "POST /sources/traces/sync",
     "POST /sources/watch-history/sync", "POST /sources/whatsapp/sync", "POST /files/media",
+    # G32 (2026-12-09): a play is held by its key (kind, name, the minute it ended) on its day and the days either side
+    # (`listening_history.Held`), so the same plays posted again add nothing.
+    "POST /sources/spotify/listening/sync",
     "POST /files/{file_id}/frames",
     # G43 (#644): each recording is staged under an id made from its source and its own key, and the same bytes posted
     # again answer `unchanged` (`media_files.record_media`) — a resend days later is the same write, whatever the key.

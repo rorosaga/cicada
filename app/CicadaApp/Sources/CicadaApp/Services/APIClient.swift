@@ -3483,6 +3483,10 @@ actor APIClient {
         try await postData("/sources/watch-history/sync", json: try JSONEncoder().encode(payload))
     }
 
+    func syncSpotifyListening(_ payload: SpotifyListeningPayload) async throws -> SpotifyListeningSyncResult {
+        try await postData("/sources/spotify/listening/sync", json: try JSONEncoder().encode(payload))
+    }
+
     // MARK: - Activity traces (G218)
 
     /// Every traces call goes to This Mac's own backend only (`TraceBackendGate`): a client Mac's traces never leave it.

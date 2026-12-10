@@ -109,6 +109,33 @@ struct BrowserWays: View {
     }
 }
 
+// MARK: - Spotify on this Mac
+
+/// Spotify's connect area (G32, owner 2026-12-09): one switch for what plays in Spotify's Mac app, and one line, the
+/// failure's words or how many days of listening memory holds. DESIGN_RULES §9 (one primary, at most one line).
+struct SpotifyWays: View {
+    @Environment(SpotifyListeningWatcher.self) private var listening: SpotifyListeningWatcher?
+
+    var body: some View {
+        if let listening {
+            let line = SpotifyWays.line(enabled: listening.enabled, failure: listening.failure, days: listening.days)
+            SourceConnectArea(line: line?.text, lineIsAttention: line?.isAttention ?? false, ways: [
+                SourceWayIn(id: "spotify-listening", icon: .mark("spotify"), title: Copy.spotifyListeningSwitch,
+                            control: .toggle(listening.enabled) { on in
+                                if on { listening.enable() } else { listening.disable() }
+                            }, help: Copy.spotifyListeningHelp),
+            ])
+        }
+    }
+
+    /// The area's one line: a failed send says so; else, while on, the days memory holds once the backend said.
+    static func line(enabled: Bool, failure: String?, days: Int?) -> (text: String, isAttention: Bool)? {
+        if let failure { return (failure, true) }
+        guard enabled, let days, days > 0 else { return nil }
+        return (Copy.spotifyListeningDays(days), false)
+    }
+}
+
 /// The browser page's pure rules (review of #593).
 enum BrowserWayRules {
     /// "Unmute all" shows only on a browser whose bookmarks are read, and only while a site is muted.

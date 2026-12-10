@@ -2859,6 +2859,9 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   library's saved items — and `spotify-listening` — the listening days, shown as "Spotify history" within `SourceDisplayName`'s 16 characters). Its detail is the Files & links row's own
   controls (the where-it-comes-from line, then `IntakePanel`): `Copy.Catalog.howSpotify` says to ask Spotify's privacy
   settings for Extended streaming history or Account data and drop the zip it emails. The bundled `spotify` mark.
+  **2026-12-10:** Spotify's connect area (`SpotifyWays`, DESIGN_RULES §9: one switch, at most one line) is the switch
+  *Keep what I play in Spotify on this Mac* (`SpotifyListeningWatcher`, `cicada.spotifyListening.enabled`, off until
+  turned on); its line is a failed send's words (warning ink, DR-7) or the listening days memory holds.
   **G232 (2026-11-04, backend only so far):** the connect area of Spotify, Reddit, Pinterest, TikTok and Instagram is
   served by `GET /sources/ways-in/<source>` (`ways_in.py`): `state` (`notConnected` · `connected` · `needsAttention`,
   `SourceConnectState`'s words), `primary` (the official connection as the page's one `SourcePrimaryAction` —

@@ -187,6 +187,11 @@ Disconnect are the tier-2 connector routes (`/sources/connectors/github…`). Fo
 Both writes refuse a demo bank (`refuse_capture_into_demo`). The CLI's `cicada github repos | add | project` call these
 routes as the person (`require_person`).
 
+**Spotify on this Mac (G32, 2026-12-10).** `POST /sources/spotify/listening/sync` takes `{plays: [{endedAt, title, by,
+album, kind, ms, uri}]}` (≤ 500, else 413), the finished plays the app saw Spotify's Mac app report, into the listening
+days (`listening_history.sync_mac`); a row out of range is counted in `ignored`, never guessed. Capture, refused in a
+demo bank; one commit per call scoped to the days it wrote; `sync_state`'s `spotify-listening` row counts the days.
+
 **Ways in (G232, 2026-11-04).** `GET /sources/ways-in` and `GET /sources/ways-in/{source}` (`spotify`, `reddit`,
 `pinterest`, `tiktok`, `instagram`; 404 otherwise) describe a source page's connect area — the official connection as
 the one `primary` action, the browser toggle and the file import as `ways`, and each way not offered with its reason

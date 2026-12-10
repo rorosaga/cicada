@@ -86,6 +86,15 @@ extension Copy {
     public static let tabGroupsTurnOnFirst = "Turn on Chrome's open tab groups on the Sources page first. Cicada reads them only after you do."
     public static let tabGroupUnnamed = "Unnamed group"
 
+    // MARK: Spotify on this Mac (G32, owner 2026-12-09)
+    public static let spotifyListeningSwitch = "Keep what I play in Spotify on this Mac"
+    public static let spotifyListeningHelp = "Each song and episode you play in the Spotify app on this Mac, as you listen, "
+        + "kept as one entry per day. Spotify's own app says what is playing; nothing is read before you turn this on"
+    public static let spotifyListeningFailed = "Couldn't send what you played. Cicada will try again."
+    public static func spotifyListeningDays(_ days: Int) -> String {
+        days == 1 ? "1 day of listening in memory" : "\(days.formatted()) days of listening in memory"
+    }
+
     // MARK: YouTube watch history from Chrome (G71, 2026-10-16)
     public static let watchHistoryTitle = "YouTube history"
     public static let watchHistorySwitch = "Read the YouTube videos you watch in Chrome"

@@ -20,6 +20,16 @@
 
 ## Current state and evidence
 
+- **2026-12-10 — Spotify's Mac app's plays kept as they happen (G32; branch `spotify-audit`).** Owner, 2026-12-09, via
+  main: "put an agent on Spotify … make it work end to end: likes, playlists, listening, within the rails". This settles
+  the "capturing what is playing waits on an owner ruling" note in ruling 47's table for Spotify: the app listens to
+  Spotify's own `com.spotify.client.PlaybackStateChanged` distributed notification (public, no permission, no sign-in,
+  no network, no Spotify API) behind its own switch, off until turned on, and posts each finished play to `POST
+  /sources/spotify/listening/sync`, which keeps it in the download's listening days (index-only, ruling 30). Likes and
+  playlists stay the download, the agent's browser read (ruling 72) and the web player's save (G221). The Web API
+  connector stays unbuilt: asked again on 2026-12-10 (the person's own developer app, for phone plays), the owner
+  answered "don't connect the official Web API now; the 29 Oct ruling stands".
+
 - **2026-12-08 — ruling 51h recorded: one opt-in hosted service is allowed, an encrypted off-site backup plus a relay
   mailbox for the phone; its own price may show on its own screen (amends 51f and ruling 12; G92).** Owner: "yeah change
   the rulings". Off by default, end-to-end encrypted, never Sleep. Nothing is built. Waiting on the owner before
