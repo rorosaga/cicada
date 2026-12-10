@@ -11,6 +11,7 @@ The bundle is written to a private temporary folder outside every bank (0700), c
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -67,7 +68,7 @@ def build(memory_path, have: str | None = None) -> Pack:
     try:
         # A commit that lands meanwhile rides in under HEAD; the seq answered is the bundle's own head, read back and
         # published (``seq_of`` catches the log up), never the head read before.
-        args = ["git", "bundle", "create", "-q", str(out), "HEAD"]
+        args = ["git", "bundle", "create", "-q", str(out), "HEAD", *_merged_refs(mp, have_sha)]
         if have_sha:
             args.append(f"^{have_sha}")
         proc = subprocess.run(args, cwd=str(mp), capture_output=True, timeout=_TIMEOUT_S)
@@ -85,6 +86,21 @@ def build(memory_path, have: str | None = None) -> Pack:
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
+
+
+def _merged_refs(memory_path: Path, have_sha: str | None) -> list[str]:
+    """The kept histories of brought-in homes (``refs/cicada/merged/<bank id>``, G132, ruling 109) this pack carries:
+    all of them in a first copy, else those whose bring-in closed inside ``have..HEAD`` (its closing commit names the
+    bank in ``Cicada-Merged-From``), so each travels once and never again with every later pack."""
+    proc = subprocess.run(["git", "for-each-ref", "--format=%(refname)", "refs/cicada/merged/"], cwd=str(memory_path),
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    refs = [r for r in proc.stdout.split() if r]
+    if not refs or not have_sha:
+        return refs
+    log = subprocess.run(["git", "log", "--format=%B", "-F", "--grep=Cicada-Merged-From: ", f"{have_sha}..HEAD"],
+                         cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+    closed = {m.split("@", 1)[0].strip() for m in re.findall(r"^Cicada-Merged-From: (\S+)", log, re.M)}
+    return [r for r in refs if r.rsplit("/", 1)[1] in closed]
 
 
 def _full(memory_path: Path, sha: str) -> str:

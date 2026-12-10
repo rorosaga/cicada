@@ -331,6 +331,10 @@ def restore(memory_path: Path, entry_id: str) -> dict:
         entry = _take(memory_path, entry_id, "deleted")
     except KeyError as exc:
         raise RestoreRefused("It is no longer in Recently Deleted.") from exc
+    if entry.get("mergedFrom"):
+        # G132: deleted on another computer before its memory was brought in; its words never came here.
+        raise RestoreRefused("It was deleted on the other computer before its memory came here, so it cannot be put "
+                             "back here. It goes for good when its days are up.")
     with page_lock.page_lock(memory_path), git_service.write_lock(memory_path):
         files: dict[str, bytes | None] = {}
         for sha in reversed(entry.get("commits") or []):

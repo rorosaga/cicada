@@ -196,6 +196,9 @@ test_bring_in_plan.py::test_plan_writes_nothing_to_either_bank
 test_bring_in_apply.py::test_one_writer_b_untouched_and_every_commit_is_the_persons
 test_bring_in_apply.py::test_whole_undo_restores_the_tree_and_refuses_when_changed
 test_bring_in_apply.py::test_the_window_closes_the_doors_but_not_to_the_merge
+test_bring_in_source.py::test_from_seal_on_every_writer_of_b_refuses_and_its_git_never_moves
+test_bring_in_source.py::test_numbers_are_retokened_and_no_digits_enter_the_bank
+test_bring_in_source.py::test_a_thing_deleted_on_b_stays_masked_on_a_and_undo_takes_the_key_set_back
 
 ## The network: net_guard on every server-side fetch; the ToS rail (4 s / 512 KB / no auth / a block never retried)
 test_net_guard.py::test_private_and_odd_urls_are_refused
