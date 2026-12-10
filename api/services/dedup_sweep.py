@@ -366,7 +366,7 @@ def _put_back(path: Path, was: _Found) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(was.data)
-        os.chmod(tmp, was.mode if was.mode is not None else 0o644)
+        os.chmod(tmp, was.mode if was.mode is not None else 0o600)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

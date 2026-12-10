@@ -87,15 +87,15 @@ def test_a_rewrite_keeps_the_permission_bits(tmp_path):
     assert markdown_parser.parse(page).body == "Two."
 
 
-def test_a_new_file_gets_the_umask_mode(tmp_path):
+def test_a_new_file_is_the_persons_alone_whatever_the_umask(tmp_path):
     old = os.umask(0o022)
     try:
         markdown_parser.write(tmp_path / "bob-example.md", {"id": "bob-example"}, "Body.")
         markdown_parser.write_new(tmp_path / "carol-example.md", {"id": "carol-example"}, "Body.")
     finally:
         os.umask(old)
-    assert has_mode((tmp_path / "bob-example.md"), 0o644)
-    assert has_mode((tmp_path / "carol-example.md"), 0o644)
+    assert has_mode((tmp_path / "bob-example.md"), 0o600)
+    assert has_mode((tmp_path / "carol-example.md"), 0o600)
 
 
 def test_a_symlinked_page_stays_a_symlink(tmp_path):

@@ -327,6 +327,11 @@ for sub in entities nudges clarifications inbox episodes hubs sources; do
   fi
 done
 ok "Subdirs present (entities nudges clarifications inbox episodes hubs sources)"
+# G276: the memory is this account's alone. Never a home folder given by mistake; the backend does the same at every
+# start (api/services/private_folder.py) and tightens what is inside.
+if [ "$MEMORY_PATH" != "$HOME" ] && [ "$MEMORY_PATH" != / ]; then
+  run chmod go-rwx "$MEMORY_PATH" || true
+fi
 
 if [ -d "$MEMORY_PATH/.git" ]; then
   ok "memory is already a git repo"

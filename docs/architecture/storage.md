@@ -22,6 +22,19 @@ staged file, `FileExistsError` if the name is taken) — what new episodes use (
 duplicating (`duplicate_bank`) a bank never follow or copy a symlink, at any depth and whatever it points at, so a
 link inside a bank can never pull a file from outside it into an archive or a copy.
 
+**The memory folder is the person's alone** (G276, owner 2026-12-10; `api/services/private_folder.py`): folders 700,
+files 600. Made with the system's defaults it was 755 and 644, so any other account on the computer could read it. The top
+folder is shut when a memory is made (`scaffold_bank`, `duplicate_bank`, a copy's `bootstrap_from_bundle_sync`,
+`install.sh`) and again at every start, before anything else is done with it; that alone keeps other accounts out of
+everything below. 45 s after a start a background pass takes the others' bits off what is inside, which is also the upgrade
+for a memory made before this. New pages are born 0600 (`markdown_parser._stage`); a file written some other way (git's
+index, an editor) is shielded by its folder and tightened by the next start. It only removes others' access (`mode &
+0o700`): a git object stays read-only, a hook stays executable, git sees no change. Not a process umask, because the backend also
+runs programs that write in the person's own projects. Left alone: symlinks, a file with another hard link, another account's
+files, a file system with no modes (Windows, exFAT), and a "memory folder" that is the home folder or above it. It does not
+protect against a program running as the person, nor encrypt anything. A folder shared with another account on purpose stops
+being readable there at the next start.
+
 **An episode's two dates** (TODO ruling 39, owner 2026-10-24). `timestamp` is the item's own date where its source
 gives one (published, created, sent, saved, happened) and `received_at` is when Cicada received it, aware UTC, written
 once when the file is created (`episode_ids.create_episode` → `stamp_received`, right after `timestamp`; `turns` stays

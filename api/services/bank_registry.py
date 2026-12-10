@@ -523,8 +523,12 @@ def scaffold_bank(path: Path, *, git_init: bool = True) -> None:
     git repo for independent provenance/history).
     """
     path = Path(path)
+    new = not path.exists()
     for subdir in SCAFFOLD_SUBDIRS:
         (path / subdir).mkdir(parents=True, exist_ok=True)
+    from api.services import private_folder
+
+    private_folder.close(path)   # G276: shut before the first word is written into it
 
     gitignore_path = path / ".gitignore"
     if not gitignore_path.exists():
@@ -577,6 +581,8 @@ def scaffold_bank(path: Path, *, git_init: bool = True) -> None:
     # G136: every derived name is excluded even in a bank whose .gitignore
     # predates it (see ensure_derived_excluded for why not .gitignore).
     ensure_derived_excluded(path)
+    if new:
+        private_folder.tighten(path)   # an existing memory's files are the start's background pass
 
 
 # --- Counts ----------------------------------------------------------------
@@ -835,6 +841,9 @@ def duplicate_bank(root: Path, name: str, new_name: str) -> str:
     if dst.exists():
         raise ValueError(f"Bank directory '{new_slug}' already exists on disk")
     dst.mkdir(parents=True, exist_ok=True)
+    from api.services import private_folder
+
+    private_folder.close(dst)   # G276: before the copy, which keeps its source's modes
 
     # Copy only memory content. When the source is the legacy default (== root),
     # we must NOT recurse into banks/ or copy banks.yaml.

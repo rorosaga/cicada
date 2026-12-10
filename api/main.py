@@ -203,6 +203,10 @@ async def _replica_lifespan(app: FastAPI, settings):
     logger.info("This computer keeps a copy of a memory held elsewhere (replica mode)")
     app.state.scheduler = None
     asyncio.get_running_loop().create_task(_staged_warm(settings.memory_path))
+    from api.services import private_folder   # G276: a copy holds the same words as its home
+
+    private_folder.close(settings.memory_path)
+    asyncio.get_running_loop().create_task(private_folder.at_start(settings.memory_path))
     # G132 phase 3b: the relay link (when the person set a relay) before the follower, so its first ask can take
     # either path; the direct listener when CICADA_DEVICE_URL names this computer's private address.
     from api.services import sync_net
@@ -340,6 +344,12 @@ async def lifespan(app: FastAPI):
     # never clobbered).
     git_existed = (settings.memory_path / ".git").exists()
     bank_registry.scaffold_bank(settings.memory_path)
+    # G276: the whole memory root (every bank, the registry, the trash) is the person's alone. The top folder now, what
+    # is inside it in the background: a memory made before this is upgraded here, never by hand.
+    from api.services import private_folder
+
+    private_folder.close(settings.memory_root)
+    asyncio.get_running_loop().create_task(private_folder.at_start(settings.memory_root))
     if not git_existed and (settings.memory_path / ".git").exists():
         logger.info("Initialized git repo in memory directory")
 
