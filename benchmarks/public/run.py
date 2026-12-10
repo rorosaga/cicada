@@ -357,6 +357,15 @@ def compare_cmd(args) -> int:
     return 0
 
 
+def repeats_cmd(args) -> int:
+    """Several runs of the same questions: each path's mean and range, and its noise. No model call."""
+    found = report.repeats([Path(r).expanduser().absolute() for r in args.runs], base=args.base)
+    if args.json:
+        args.json.write_text(json.dumps(found, indent=1), encoding="utf-8")
+    print(report.render_repeats(found))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -441,6 +450,10 @@ def parser() -> argparse.ArgumentParser:
     lk.add_argument("--seed", type=int, default=0)
     rep = sub.add_parser("report", help="re-aggregate a run folder")
     rep.add_argument("--run", required=True)
+    many = sub.add_parser("repeats", help="several runs of the same questions: each path's mean, range and noise")
+    many.add_argument("--runs", nargs="+", required=True, help="run folders, one per round")
+    many.add_argument("--base", default="ask-loop", help="the path the others are read beside")
+    many.add_argument("--json", type=Path, help="also write the numbers here")
     cmp = sub.add_parser("compare", help="per question, which of two runs or paths got what right (no model call)")
     cmp.add_argument("--a", required=True, help="a run folder")
     cmp.add_argument("--b", help="a second run folder (default: --a, comparing two of its paths)")
@@ -451,7 +464,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    return {"prepare": prepare, "run": run, "report": report_cmd, "compare": compare_cmd,
+    return {"prepare": prepare, "run": run, "report": report_cmd, "compare": compare_cmd, "repeats": repeats_cmd,
             "leaks": leaks_cmd}[args.cmd](args)
 
 
