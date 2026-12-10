@@ -3485,6 +3485,17 @@ through their agent in conversation (owner 2026-10-29, `mcp.md`): the agent prop
 their yes. `GET /entities/{id}/split-plan?suggest=true` still serves the judge's picks for this one page to any client
 that asks (the person's chosen engine); nothing moves until a split is called.
 
+**The person's "same" is kept as their "different" is (G274, 2026-12-10).** `_merge_rejected.yaml`'s `same:` list holds
+`[name slug, page id]` for each join the person made or answered yes to (the app, an agent on their yes), never one Sleep
+made and never a relation's title ("Partner"). Until then a yes lived only as a line of the page's prose, which the next
+article rewrite dropped: on one real bank 5 of the 44 names joined on a yes had a page of their own again within a week. Stage 2
+(`entity_resolver._answered_match`) sends the name to that page with no judge, whatever type Stage 1 gave it, though never a
+person to a thing or a thing to a person; `ClarificationManager.create` does not ask the pair again while the name has no
+page of its own, and `answered_questions.pair_answer` closes one left open. A later "No", a split or an undo takes the row
+out; bringing in a second home carries it. A relation a nameless page stood for travels with it (`entity_merge`,
+`owner_roles`), and Stage 2 reads a one-at-a-time relation in any of its words: "my girlfriend" reaches the person who
+holds "partner", unless it was said before they first came up.
+
 **Sleep never re-joins a split pair (G227 follow-up).** A split writes the pair to `_merge_rejected.yaml`'s `split:` list;
 the dedup sweep reads `kept_apart` (rejected ∪ split) and skips the pair without a judge call, and Sleep's inbox tending
 never settles or judges a duplicate question between them (`inbox_tend._merge_rule` / `judge_merge` →

@@ -140,6 +140,8 @@ RULES: dict[str, str] = {
     "names_one_page": "Both values name one person, spelled two ways",
     "not_started": "It is not one of your projects",
     "name_once": "They have come up once; their name is asked if they come up again",
+    "already_named": "You already said who this is",
+    "already_known": "You already said who they are to you",
     "same_value": "The same value, said two ways",
     # `claim_reconciler.SAID_LATER`, #1256's sentence, for a question raised before it (`said_later_decision`).
     "said_later": "A later word in the same conversation gave a different value",
@@ -187,7 +189,8 @@ ALIAS_RULES = frozenset({"alias_apart"})
 ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "unanswered",
                          "newest_evidence",
                          "multi_valued", "in_passing", "newest_words", "own_settings", "named_account",
-                         "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "same_value", "moved_on",
+                         "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "already_named",
+                         "already_known", "same_value", "moved_on",
                          "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
                          "already_one_page", "already_a_name", "names_one_page", "which_one_folded",
                          "fading_closed", "fading_archived", "name_quiet"})
@@ -970,6 +973,28 @@ def already_described(memory_path: Path, item_id: str, fm: dict, body: str = "")
                     guard=_guard(memory_path, str(fm.get("entity_id") or "")))
 
 
+def known_already(memory_path: Path, fm: dict) -> str | None:
+    """G274: the person page that already answers "Who or what is <name>?", or ``None``. The name is one live page's alone, and
+    the person's own words on the record say who they are to them (`role_people.known_relation`), or the page the question was
+    about (a relation's, "Partner") has since been folded into that person. Asked on purpose or not: what rests on the answer
+    (``why_asked``) does not change that it is already there."""
+    from api.services import answered_questions, role_people
+
+    asked = str(fm.get("entity_id") or "")
+    if str(fm.get("asks") or "") or not asked:
+        return None
+    page = _page(memory_path, asked)
+    if page is None or _type_of(page[1]) != "person" or _is_owner_page(page[1]):
+        return None
+    stem = page[0].stem
+    if stem == asked and answered_questions._pages_answering(  # noqa: SLF001
+            memory_path, answered_questions._key(fm.get("entity_name") or asked)) != [stem]:  # noqa: SLF001
+        return None   # two people go by it: which one this is stays a question
+    if stem != asked and role_people.already_named(memory_path, asked) == stem:
+        return stem
+    return stem if role_people.known_relation(memory_path, stem) else None
+
+
 def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None) -> tuple[Decision | None, str]:
     """The engine-free rule for one open question: ``(decision, "")`` or ``(None, why it stays)``. ``needs_judge``
     means a duplicate pair only the judge can read."""
@@ -994,6 +1019,18 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
         if held is not None:
             return Decision(item_id, kind, "name_once", None, answer="Not asked yet: they have come up once",
                             guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
+        # G274: their name is on the record, on another page. The page folds into the person the answer names, as the
+        # person's own answer would fold it; a page already folded leaves only the question to close.
+        from api.services import role_people
+
+        asked = str(fm.get("entity_id") or "")
+        holder = role_people.already_named(memory_path, asked, str(fm.get("owner_role") or ""))
+        if holder is not None:
+            page = _page(memory_path, asked)
+            folded = page is None or page[0].stem == holder
+            name = role_people._page_name(memory_path, holder)  # noqa: SLF001
+            return Decision(item_id, kind, "already_named", None if folded else {"action": "answer", "answer": name},
+                            answer=name, guard=_guard(memory_path, asked, holder)), ""
     page_state = _page_state(memory_path, fm)
     if page_state == "missing" or _gone(memory_path, fm):
         return Decision(item_id, kind, "subject_gone", None, answer="Retired",
@@ -1052,6 +1089,10 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
     if kind == "conflict":
         return _conflict_rule(memory_path, item_id, fm)
     if kind == "clarification":
+        known = known_already(memory_path, fm)
+        if known is not None:
+            return Decision(item_id, kind, "already_known", None, answer="Already on record",
+                            guard=_guard(memory_path, known)), ""
         decided, why = passing_rule(memory_path, item_id, fm)
         if decided is None:
             described = already_described(memory_path, item_id, fm, markdown_parser.parse(path).body)
@@ -3819,6 +3860,18 @@ def _reverse_list(rel: str, current: bytes, after: bytes, before: bytes) -> byte
                 c[key] = [list(p) for p in sorted(kept)]
             else:
                 c.pop(key, None)
+        # The person's "same" answers (`merge_rejections.SAME_KEY`), a name to its page: never sorted inside the pair.
+        bs, as_, cs = ({str(r[0]): str(r[1]) for r in x.get("same") or [] if isinstance(r, (list, tuple)) and len(r) == 2}
+                       for x in (b, a, c))
+        for name in set(as_) | set(bs):
+            if as_.get(name) != bs.get(name) and cs.get(name) == as_.get(name):
+                cs.pop(name, None)
+                if name in bs:
+                    cs[name] = bs[name]
+        if cs:
+            c["same"] = [[k, v] for k, v in sorted(cs.items())]
+        else:
+            c.pop("same", None)
         return yaml.safe_dump(c, allow_unicode=True, sort_keys=False).encode("utf-8")
     if rel == "_redirects.yaml":
         from api.services import page_redirects
