@@ -73,6 +73,9 @@ extension Copy {
         public static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
         public static let captureOnly = "Phone access"
+        /// Ruling 111b: a phone whose token is not tied to its key, and one left unused for 60 days.
+        public static let sendsOnly = "Sends only"
+        public static let lapsed = "Not used for 60 days, pair it again"
         public static let fullAccess = "Full access"
         public static let keyBound = "Key-bound"
         public static let notKeyBound = "Not yet key-bound"

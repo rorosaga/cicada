@@ -468,7 +468,11 @@ struct DevicesSettingsView: View {
         }
         if row.queue > 0 { parts.append(Copy.DevicesPage.waiting(row.queue)) }
         // 2026-10-29: what the device may do and whether its token needs its own key — only when the backend says.
-        if !row.isServer {
+        if row.lapsed == true {
+            parts.append(Copy.DevicesPage.lapsed)
+        } else if row.kind == "capture", row.keyBound == false {
+            parts.append(Copy.DevicesPage.sendsOnly)
+        } else if !row.isServer {
             switch row.kind {
             case "capture": parts.append(Copy.DevicesPage.captureOnly)
             case "full": parts.append(Copy.DevicesPage.fullAccess)

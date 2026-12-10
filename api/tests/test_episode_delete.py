@@ -174,6 +174,7 @@ def test_deleting_a_waiting_conversation_from_sleeps_queue(bank, client):
 
 
 def test_a_phone_deletes_only_what_it_sent(tmp_path, monkeypatch):
+    from _phone_key import PhoneClient
     from api.services.auth import capture_route, get_token
 
     memory = tmp_path / "memory"
@@ -187,7 +188,7 @@ def test_a_phone_deletes_only_what_it_sent(tmp_path, monkeypatch):
     assert capture_route("DELETE", "/capture/mine/ep_2026-12-01_001")
     master = get_token()
     auth = lambda t: {"Authorization": f"Bearer {t}"}   # noqa: E731
-    with TestClient(main.app) as client:
+    with PhoneClient(main.app) as client:
         def pair(name):
             made = client.post("/devices/pairing", json={}, headers=auth(master)).json()
             paired = client.post("/pair", json={"code": made["code"], "name": name}).json()

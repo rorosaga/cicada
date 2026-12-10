@@ -47,7 +47,11 @@ JTI_MAX = 50_000
 #: A proof is a few hundred bytes; anything far longer is not one.
 MAX_PROOF_BYTES = 4096
 REASONS = ("missing", "malformed", "unsupported", "bad_signature", "wrong_request", "stale", "replayed",
-           "wrong_token", "wrong_key")
+           "wrong_token", "wrong_key", "wrong_body")
+#: Ruling 111b: the second proof a phone sends where ``auth.PRESENCE_ROUTES`` asks for the person, signed by the key its
+#: Secure Enclave uses only after Face ID or the passcode. The same shape as ``DPoP`` plus ``bh``, the sha256 of the
+#: body it was asked about: a yes to one thing is never a yes to another.
+PRESENCE_HEADER = "Cicada-Presence"
 
 
 class ProofError(ValueError):
@@ -84,6 +88,11 @@ def token_hash(token: str) -> str:
     return b64url(hashlib.sha256(token.encode("ascii")).digest())
 
 
+def body_hash(body: bytes) -> str:
+    """``bh``: the request body's sha256, base64url (of nothing, for no body)."""
+    return b64url(hashlib.sha256(body).digest())
+
+
 _KEYS: OrderedDict[str, object] = OrderedDict()
 _KEYS_MAX = 256
 _keys_lock = threading.Lock()
@@ -117,6 +126,11 @@ def _public_key(jwk) -> tuple[object, str]:
         while len(_KEYS) > _KEYS_MAX:
             _KEYS.popitem(last=False)
     return key, jkt
+
+
+def public_thumbprint(jwk: dict) -> str:
+    """The thumbprint of a public key sent on its own (a phone's Face ID key), checked as a proof's is."""
+    return _public_key(jwk)[1]
 
 
 _SEEN: OrderedDict[tuple[str, str], float] = OrderedDict()
@@ -158,9 +172,10 @@ def _same_path(htu: str, path: str) -> bool:
     return (parts.path.rstrip("/") or "/") == ((path or "/").rstrip("/") or "/")
 
 
-def verify(proof: str | None, *, method: str, path: str, token: str | None = None, now: float | None = None) -> str:
+def verify(proof: str | None, *, method: str, path: str, token: str | None = None, now: float | None = None,
+           body: bytes | None = None) -> str:
     """The thumbprint of the key that signed ``proof`` for this request, else :class:`ProofError`. ``token`` given:
-    the proof must carry its ``ath``. The replay cache is written last, so a proof that fails any other check never
+    the proof must carry its ``ath``; ``body`` given: its ``bh``. The replay cache is written last, so a proof that fails any other check never
     spends its ``jti``."""
     if not proof:
         raise ProofError("missing")
@@ -209,6 +224,10 @@ def verify(proof: str | None, *, method: str, path: str, token: str | None = Non
     ath = claims.get("ath")
     if token is not None and (not isinstance(ath, str) or not secrets.compare_digest(ath, token_hash(token))):
         raise ProofError("wrong_token")
+    bh = claims.get("bh")
+    if body is not None and (not isinstance(bh, str) or not bh.isascii() or not secrets.compare_digest(
+            bh, body_hash(body))):
+        raise ProofError("wrong_body")
     if not _first_use(jkt, jti, moment):
         raise ProofError("replayed")
     return jkt
@@ -231,7 +250,7 @@ def public_jwk(private_key) -> dict:
 
 
 def make_proof(private_key, method: str, url: str, *, token: str | None = None, now: float | None = None,
-               jti: str | None = None) -> str:
+               jti: str | None = None, body: bytes | None = None) -> str:
     """A DPoP proof for one request, signed with ``private_key`` (a ``cryptography`` P-256 key)."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -242,6 +261,8 @@ def make_proof(private_key, method: str, url: str, *, token: str | None = None, 
               "jti": jti or secrets.token_urlsafe(16)}
     if token is not None:
         claims["ath"] = token_hash(token)
+    if body is not None:
+        claims["bh"] = body_hash(body)
     signing = (b64url(json.dumps(header, separators=(",", ":")).encode()) + "."
                + b64url(json.dumps(claims, separators=(",", ":")).encode()))
     r, s = decode_dss_signature(private_key.sign(signing.encode("ascii"), ec.ECDSA(hashes.SHA256())))

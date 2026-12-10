@@ -13,8 +13,8 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 
+from _phone_key import PhoneClient
 from _synthetic_bank import _bank
 from api.services import bank_index, episode_waiting, markdown_parser, sleep_cycle, sleep_debt, sleep_drain
 
@@ -127,7 +127,7 @@ def server(tmp_path, monkeypatch):
     from api.services.auth import get_token
 
     master = get_token()
-    with TestClient(app) as client:
+    with PhoneClient(app) as client:
         yield client, master, memory
     config.get_settings.cache_clear()
     sleep_cycle.get_sleep_state().drain = None

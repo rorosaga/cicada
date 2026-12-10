@@ -4,8 +4,8 @@ names, no network."""
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
+from _phone_key import PhoneClient
 from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import device_status, device_tokens
@@ -30,7 +30,7 @@ def server(tmp_path, monkeypatch):
     from api.services.auth import get_token
 
     master = get_token()
-    with TestClient(app) as client:
+    with PhoneClient(app) as client:
         yield client, master
     config.get_settings.cache_clear()
 

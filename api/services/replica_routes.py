@@ -34,6 +34,7 @@ ROUTES: dict[str, str] = {
     "PATCH /devices/{device_id}": REFUSE,   # 2026-12-04: a name and picture live in the home's registry
     "POST /devices": REFUSE,
     "POST /devices/me/key": REFUSE,
+    "POST /devices/me/presence-key": REFUSE,   # ruling 111b: the home keeps a phone's Face ID key
     "POST /devices/me/report": REFUSE,
     "POST /devices/{device_id}/update": REFUSE,
     "PUT /devices/{device_id}/read": REFUSE,

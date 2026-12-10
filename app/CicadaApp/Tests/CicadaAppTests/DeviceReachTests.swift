@@ -75,6 +75,12 @@ final class DeviceReachTests: XCTestCase {
         let phone = try JSONDecoder().decode(DeviceStatusRow.self, from: Data(
             #"{"id":"d1","name":"Example Phone","role":"device","kind":"capture","keyBound":true}"#.utf8))
         XCTAssertEqual(DevicesSettingsView.detail(phone, now: now), "Phone access · Key-bound")
+        // Ruling 111b: a token not tied to the phone's key only sends; one unused for 60 days pairs again.
+        XCTAssertEqual(DevicesSettingsView.detail(DeviceStatusRow(deviceId: "d3", name: "Old phone", kind: "capture",
+                                                                  keyBound: false), now: now), "Sends only")
+        var unused = phone
+        unused.lapsed = true
+        XCTAssertEqual(DevicesSettingsView.detail(unused, now: now), "Not used for 60 days, pair it again")
         let laptop = DeviceStatusRow(deviceId: "d2", name: "laptop", kind: "full", keyBound: false)
         XCTAssertEqual(DevicesSettingsView.detail(laptop, now: now), "Full access · Not yet key-bound")
         var since = phone
