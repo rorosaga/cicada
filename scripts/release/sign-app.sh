@@ -9,8 +9,11 @@
 # Env:
 #   CICADA_SIGN_IDENTITY   "-" (ad hoc, the default) or a Developer ID Application identity.
 #                          With a real identity the signature gets the hardened runtime
-#                          (--options runtime), a secure timestamp and the entitlements in
-#                          Cicada.entitlements — see docs/RELEASING.md.
+#                          (--options runtime), a secure timestamp and entitlements: the app's in
+#                          Cicada.entitlements, the executables inside it in
+#                          Cicada-helper.entitlements — see docs/RELEASING.md.
+#   CICADA_SIGN_HARDENED   "1" with the ad hoc identity: the hardened runtime and the entitlements, no timestamp. A
+#                          rehearsal on any Mac, with no certificate and no keychain (notarized-app.sh --rehearse).
 set -euo pipefail
 
 APP="${1:?usage: sign-app.sh <Cicada.app>}"
@@ -20,9 +23,12 @@ IDENTITY="${CICADA_SIGN_IDENTITY:--}"
 
 args=(--force --sign "$IDENTITY")
 app_args=()
-if [ "$IDENTITY" != "-" ]; then
-  args+=(--options runtime --timestamp)
+helper_args=()
+if [ "$IDENTITY" != "-" ] || [ "${CICADA_SIGN_HARDENED:-0}" = "1" ]; then
+  args+=(--options runtime)
+  [ "$IDENTITY" = "-" ] || args+=(--timestamp)
   app_args+=(--entitlements "$HERE/Cicada.entitlements")
+  helper_args+=(--entitlements "$HERE/Cicada-helper.entitlements")
 fi
 
 # Extended attributes (com.apple.provenance, FinderInfo) make codesign refuse.
@@ -60,10 +66,10 @@ MAIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutabl
 count=0
 while IFS= read -r -d '' f; do
   [ "$f" = "$MAIN" ] && continue
-  # An executable (the interpreter, git) runs as its own process under the hardened runtime, so it carries the
-  # entitlements too; a library takes its host's.
+  # An executable (the interpreter, git) runs as its own process under the hardened runtime, so it carries its
+  # own entitlements; a library takes its host's.
   extra=()
-  if [ -x "$f" ] && [[ "$f" != *.so ]] && [[ "$f" != *.dylib ]]; then extra=(${app_args[@]+"${app_args[@]}"}); fi
+  if [ -x "$f" ] && [[ "$f" != *.so ]] && [[ "$f" != *.dylib ]]; then extra=(${helper_args[@]+"${helper_args[@]}"}); fi
   codesign "${args[@]}" ${extra[@]+"${extra[@]}"} "$f" 2>&1 | { grep -v ': replacing existing signature$' || true; }
   count=$((count + 1))
 done < <(list_macho "$APP/Contents"; printf '\0')

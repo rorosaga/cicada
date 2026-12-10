@@ -2,15 +2,17 @@
 #
 # A push to `main` (the merge of a dev → main release PR) publishes `VERSION`: the plan job checks every version
 # stamp agrees and reads the remote's v* tags — already tagged: nothing to publish, the run is green; not greater
-# than the latest tag: the run fails. Otherwise the build job builds the app with its backend, signs it ad hoc
-# inside out, smoke-tests it in a temp folder, zips it and signs the zip with Ed25519, and the publish job
+# than the latest tag: the run fails. Otherwise the build job builds the app with its backend, signs it inside out
+# (with the Developer ID once its secrets and CICADA_TEAM_ID exist, else ad hoc: scripts/release/ci-signing.sh),
+# smoke-tests it in a temp folder, has Apple notarize it, zips it and signs the zip with Ed25519, and the publish job
 # (scripts/release/publish.sh) judges the version again against the live tags, drafts the GitHub Release at the
 # merged commit, checks every asset, and only then publishes it — which is when GitHub creates the tag. Only the
 # commit at main's tip may publish: if two release merges land before the first publishes, only the newer ships.
 # Nobody tags by hand, and a failed run advertises nothing.
 #
 # A push to `ci/release-dry-run`, or a manual run from any branch but main, does everything except publish and
-# uploads the result as an artifact. A re-run, or a manual run on main, re-attempts publishing an untagged VERSION —
+# uploads the result as an artifact; with no Developer ID set up it rehearses one with a throwaway certificate, so the
+# hardened runtime is tested without an Apple account. A re-run, or a manual run on main, re-attempts publishing an untagged VERSION —
 # and publishes only while main's tip is still that commit.
 name: Release
 
@@ -78,12 +80,15 @@ jobs:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: macos-26   # arm64, with Xcode 26 (the app uses the macOS 26 SDK)
-    timeout-minutes: 60
+    timeout-minutes: 150   # the build is about 20; Apple's notary service is given 60
     outputs:
       artifact: ${{ steps.v.outputs.artifact }}
+      signing: ${{ steps.signing.outputs.mode }}
     env:
       REPO_URL: https://github.com/${{ github.repository }}
       VERSION: ${{ needs.plan.outputs.version }}
+      CICADA_TEAM_ID: ${{ vars.CICADA_TEAM_ID }}   # the one place the Team ID is given (RELEASING.md)
+      APP: app/CicadaApp/.build/release/Cicada.app
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,10 +118,22 @@ jobs:
           go-version-file: tailnet/go.mod
           cache-dependency-path: tailnet/go.sum
 
+      - name: Choose the signing identity
+        id: signing
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          CICADA_SIGN_REHEARSAL: ${{ needs.plan.outputs.publish != 'true' && '1' || '0' }}
+        run: |
+          scripts/release/ci-signing.sh setup
+          sed -n 's/^CICADA_SIGN_MODE=/mode=/p' "$GITHUB_ENV" >> "$GITHUB_OUTPUT"
+
       - name: Build the app with its backend
         env:
           CICADA_BUILD_NUMBER: ${{ steps.v.outputs.build }}
-          CICADA_SIGN_IDENTITY: "-"
           # Report a problem's private address; a repository variable, empty until the owner sets it (RELEASING.md).
           CICADA_REPORT_EMAIL: ${{ vars.CICADA_REPORT_EMAIL }}
           # Cicada's own Telegram app id (ruling 47a): a variable and a secret, empty until the owner sets them.
@@ -127,8 +144,57 @@ jobs:
       - name: The app's version agrees
         run: python3 scripts/release/check_version.py agree --info-plist app/CicadaApp/.build/release/Cicada.app/Contents/Info.plist
 
+      - name: Every code file is signed as Apple asks
+        if: env.CICADA_SIGN_MODE != 'adhoc'
+        run: |
+          set -euo pipefail
+          if [ "$CICADA_SIGN_MODE" = developer-id ]; then who=(--team "$CICADA_TEAM_ID"); else who=(--rehearsal); fi
+          python3 scripts/release/check_signed.py "$APP" "${who[@]}"
+
       - name: Smoke test in a temp folder
-        run: scripts/release/smoke-test.sh "app/CicadaApp/.build/release/Cicada.app" 18000
+        run: scripts/release/smoke-test.sh "$APP" 18000
+
+      # The smoke test never opens the app, so the hardened main executable is opened here, on a machine that is thrown
+      # away. Dry runs only: a window server hiccup must not stop a release.
+      - name: The hardened app opens
+        if: needs.plan.outputs.publish != 'true' && env.CICADA_SIGN_MODE != 'adhoc'
+        run: |
+          set -euo pipefail
+          open -g "$APP"
+          sleep 20
+          pgrep -x CicadaApp > /dev/null || { echo "✗ the hardened app did not stay open"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null; exit 1; }
+          pkill -x CicadaApp || true
+          codesign --verify --strict --deep "$APP"
+
+      - name: Notarize and staple
+        if: env.CICADA_SIGN_MODE == 'developer-id'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_LOG: ${{ runner.temp }}/notary/notary-log.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/notary"
+          scripts/release/notarize.sh "$APP"
+
+      # A refused or slow submission keeps its build, so the log can be read and `notarize.sh --resume` can finish it.
+      - name: Keep the build Apple did not finish
+        if: failure() && env.CICADA_SIGN_MODE == 'developer-id'
+        run: |
+          mkdir -p "$RUNNER_TEMP/notary"
+          if [ -d "$APP" ]; then ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notary/Cicada-not-notarized.zip"; fi
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CICADA_SIGN_MODE == 'developer-id'
+        with:
+          name: notary-${{ steps.v.outputs.artifact }}
+          path: ${{ runner.temp }}/notary/
+          retention-days: 14
+          overwrite: true
+          if-no-files-found: ignore
+
+      - name: Delete the signing keychain
+        if: always()
+        run: scripts/release/ci-signing.sh cleanup
 
       - name: Package and sign the update
         env:
@@ -138,7 +204,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           zip="dist/Cicada-$VERSION.zip"
-          ditto -c -k --keepParent "app/CicadaApp/.build/release/Cicada.app" "$zip"
+          ditto -c -k --keepParent "$APP" "$zip"   # after stapling, so the ticket is in it
           sig="$(uv run --no-project --with cryptography python scripts/release/sign_update.py sign "$zip")"
           uv run --no-project --with cryptography python scripts/release/sign_update.py verify "$zip" "$sig"
           printf '%s\n' "$sig" > "$zip.sig"
@@ -176,4 +242,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CICADA_SIGN_MODE: ${{ needs.build.outputs.signing }}   # which first-open words the notes carry
         run: scripts/release/publish.sh "${{ needs.plan.outputs.version }}" "$GITHUB_SHA" dist
