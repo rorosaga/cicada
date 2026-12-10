@@ -1308,6 +1308,12 @@ def _write_atomically(path: Path, data: bytes, *, mode: int | None = None) -> No
         tmp.unlink(missing_ok=True)
 
 
+#: A second home's history a bring-in kept (G132, ruling 109, `bring_in_apply.MERGED_REF`): it rides in the pack that
+#: carries the bring-in's closing commit (and in every first copy), so a copy, and the next home after a move, holds it.
+#: A glob that matches nothing in a bundle fetches nothing.
+MERGED_REFSPEC = "+refs/cicada/merged/*:refs/cicada/merged/*"
+
+
 def fast_forward_sync(memory_path, bundle: Path, *, expect: str | None = None, rewrite: bool = False) -> dict:
     """The replica's apply (G132 phase 1, ruling 51a): bring this copy to the home's head in ``bundle``.
 
@@ -1321,7 +1327,7 @@ def fast_forward_sync(memory_path, bundle: Path, *, expect: str | None = None, r
     with write_lock(memory_path):
         finish_interrupted_apply_sync(memory_path)   # a cut-short apply is finished first, never read as dirty
         _git_sync(memory_path, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle),
-                  f"+HEAD:{HOME_REF}")
+                  f"+HEAD:{HOME_REF}", MERGED_REFSPEC)
         new = _git_sync(memory_path, "rev-parse", "--verify", "-q", f"{HOME_REF}^{{commit}}").strip()
         if expect and new != expect:
             raise GitError("the bundle's head is not the one the home named")
@@ -1457,7 +1463,7 @@ def bootstrap_from_bundle_sync(target: Path, bundle: Path) -> str:
     _git_sync(target.parent, "init", "-q", "-b", "main", target.name)
     try:
         with write_lock(target):
-            _git_sync(target, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"+HEAD:{HOME_REF}")
+            _git_sync(target, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"+HEAD:{HOME_REF}", MERGED_REFSPEC)
             head = _git_sync(target, "rev-parse", "--verify", "-q", f"{HOME_REF}^{{commit}}").strip()
             _git_sync(target, "reset", "-q", "--hard", head)
     except BaseException:

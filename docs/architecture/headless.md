@@ -820,7 +820,7 @@ point is offered back by the old home only if it returns. The remote connector's
 their episodes are offered like any other). Commits a lost home made that no device received are gone with it — the
 lag the person was shown.
 
-## Bringing in a second home (G132, ruling 109 — slices 1-2 built: the plan, then apply, journal and undo)
+## Bringing in a second home (G132, ruling 109 — slices 1-3 built: the plan; apply, journal and undo; the seal and the stores)
 
 Two homes are two banks of **different bank ids** that hold one person: two computers set up on their own (pairing one
 to the other leaves its own bank inactive in `banks.yaml`), or a fresh server beside a Mac that already had a memory. A
@@ -876,8 +876,23 @@ never a reset, and delete the ref; the whole undo refuses before writing anythin
 since, naming those pages. Not carried yet: backlog items, design refs, site captures, source records, inbox answers,
 projects and pictures (listed in the plan's inventory).
 
-**Next, one PR each:** seal and demote over the paired transport, the numbers vault and tombstone key sets,
-`refs/cicada/merged/*` in packs; the review sheet and the History row with Undo.
+**The source's side** (`bring_in_source`, slice 3): B is sealed with the move's own states (`handoff.json` `leaving`,
+then `sealed` once its admitted writers finished, `kind: bring_in`), so every bank writer there raises
+`ReplicaReadOnly` with code `home_merging`; its uncommitted work is carried into its own history first and its head
+frozen. It hands A a bundle at the frozen sha (`git bundle create`: a read) and its stores (`stores`): the tombstone as
+a key set (key and hashes, no word), the vault as token to number, and Recently Deleted. A keeps them in the merge
+folder until the **stores** step (first, doors closed, no commit): B's key set joins A's mask as a further set
+(`delete_tombstone.carry_in`; `Index.names` checks every set), B's numbers are minted in A's vault and every imported
+`[number:<id>]` re-keyed (same length, so spans hold), the digits leave the merge folder, and B's Recently Deleted
+entries arrive with their `expires` (restored only where they were deleted). The undo takes the key set, the new tokens
+and those entries back. `finish(done)` marks B's bank `broughtIn` in its registry (kept, inactive, never written; not
+renamed, since its vault and tombstone are keyed by its name) and this computer follows A (`replica_of`, publishing
+off, a restart copies A); `finish(aborted)` unseals; `restore_home` makes B a home again at its frozen sha after a
+whole undo. **Packs** carry `refs/cicada/merged/*` in a first copy and in the one pack whose range holds the closing
+commit (`Cicada-Merged-From`), and a copy's apply fetches them, so the next home after a move holds them too.
+
+**Next, one PR each:** the routes over the paired transport and the review sheet with the History row's Undo; then
+B re-promoted by the whole undo over the transport, and Devices' "Remove the old memory".
 **The 13 acceptance tests** (synthetic owner-scale pair, `benchmarks/bring_in/acceptance.py`): one writer; episodes;
 ledger; spans; joins; whole undo; crash at every journal step; vault; deletes hold; no model; downtime p95 ≤ 120 s;
 replicas fast-forward and moves carry the ref; privacy (ids and enums only).

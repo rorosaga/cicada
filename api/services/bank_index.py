@@ -127,6 +127,31 @@ def invalidate(memory_path: Path | None = None, subdirs: tuple[str, ...] | None 
                 _bump(key)
 
 
+def forget(memory_path: Path, rels) -> None:
+    """Forget only these files' cached headers (``"<subdir>/<name>"``, memory-relative) and move their folders to a new
+    generation: a writer that knows exactly what it wrote (a join) leaves the rest of an owner-scale folder cached, so
+    the next reader parses those files only, not the ~16,000 others (G132: 0.4 s of every join of a bring-in)."""
+    by_dir: dict[str, set[str]] = {}
+    for rel in rels or ():
+        sub, _, name = str(rel).partition("/")
+        if name and "/" not in name:
+            by_dir.setdefault(sub, set()).add(name)
+        else:
+            by_dir.setdefault(sub, set())
+    with _lock:
+        for sub, names in by_dir.items():
+            key = (str(memory_path), sub)
+            known = _cache.get(key)
+            if known is not None:
+                if names:
+                    for name in names:
+                        known.pop(name, None)
+                else:
+                    _cache.pop(key, None)
+            if key in _GEN:
+                _bump(key)
+
+
 #: Audit A10 — a per-tick memo of `_scan`, set only by `shared_scans()`. A ContextVar, not a thread-local: the SSE
 #: ticker's version walk and its debt walk run in two `asyncio.to_thread` calls, which copy the caller's context, so
 #: both see the same dict and `episodes/` is listed once per tick. Unset everywhere else: every other caller stays exact.

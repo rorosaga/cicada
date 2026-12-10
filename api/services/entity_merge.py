@@ -7,6 +7,8 @@ loser's claims with their provenance and supersession history (audit
 references loser->winner, then deletes the loser. Reversible via git.
 """
 from __future__ import annotations
+import contextlib
+import contextvars
 import re
 from pathlib import Path
 import yaml
@@ -224,6 +226,59 @@ def _repoint_page(ep: Path, old: set[str], old_id: str, new_id: str, new_name: s
     return changed, efm, new_body
 
 
+def _needles(old_id: str, old_name: str) -> tuple[str, ...] | None:
+    """What a page's text must hold, case folded and with its whitespace runs as one space, to name the old entity at
+    all: every match :func:`_repoint_page` makes (a ``related`` entry, a source's ``entity``, a claim's subject or node
+    object, a wikilink target) is one of these two strings as written. ``None`` (read every page, as before) when a
+    name could be written escaped or quoted (a quote, a backslash, an unprintable character), so the test could miss."""
+    out = []
+    for t in (old_id, old_name):
+        t = str(t or "")
+        if not t:
+            continue
+        if any(ch in t for ch in "\"'\\") or not t.isprintable():
+            return None
+        out.append(" ".join(t.casefold().split()))
+    return tuple(n for n in out if n) or None
+
+
+#: Within :func:`reference_scan_cache` only: a page's folded text by its stamp, so a run of joins (a bring-in's)
+#: reads each unchanged page once instead of once per join.
+_SCAN_CACHE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("entity_merge_scan_cache", default=None)
+
+
+@contextlib.contextmanager
+def reference_scan_cache():
+    """Many joins in a row (G132's bring-in): each page's folded text is read once while it is unchanged. Exact: a page
+    whose stamp moved is read again."""
+    token = _SCAN_CACHE.set({})
+    try:
+        yield
+    finally:
+        _SCAN_CACHE.reset(token)
+
+
+def _could_name(ep: Path, needles: tuple[str, ...]) -> bool:
+    """A cheap, exact pre-test (never a false "no"): the raw text, folded, holds one of ``needles``. Anything
+    unreadable answers yes, and the page is parsed as before."""
+    cache = _SCAN_CACHE.get()
+    try:
+        st = ep.stat() if cache is not None else None
+    except OSError:
+        return True
+    hit = cache.get(str(ep)) if cache is not None else None
+    if hit is not None and hit[0] == (st.st_mtime_ns, st.st_size):
+        low = hit[1]
+    else:
+        try:
+            low = " ".join(ep.read_text(encoding="utf-8", errors="replace").casefold().split())
+        except OSError:
+            return True
+        if cache is not None:
+            cache[str(ep)] = ((st.st_mtime_ns, st.st_size), low)
+    return any(n in low for n in needles)
+
+
 def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: str, new_name: str,
                        *, skip: tuple[str, ...] = ()) -> list[str]:
     """Point every OTHER entity page's references at ``new_id`` before the old
@@ -237,9 +292,12 @@ def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: st
     old = _names(old_id, old_name)
     wikilink_re = _wikilink_re(old_id, old_name)
     skip_names = {f"{s}.md" for s in (old_id, new_id, *skip)}
+    needles = _needles(old_id, old_name)
     touched: list[str] = []
     for ep in sorted(ents.glob("*.md")):
         if ep.name in skip_names:
+            continue
+        if needles is not None and not _could_name(ep, needles):
             continue
         changed, efm, new_body = _repoint_page(ep, old, old_id, new_id, new_name, wikilink_re)
         if changed:

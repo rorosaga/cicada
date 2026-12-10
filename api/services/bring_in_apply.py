@@ -54,7 +54,9 @@ from api.services.bring_in import EPISODE_MAP_FILE, PLAN_FILE, BringInRefused, _
 
 JOURNAL_FILE = "journal.json"
 WINDOW_FILE = "merging.json"
-STEPS = ("episodes", "pages", "choices", "joins", "history")
+STEPS = ("stores", "episodes", "pages", "choices", "joins", "history")
+STORES_FILE = "stores.json"
+TOKENS_FILE = "tokens.json"
 TRIGGER = "merge"
 MERGED_REF = "refs/cicada/merged/"
 SUBJECT_STEP = "Bring-in"
@@ -71,7 +73,7 @@ JOINING_TEXT = "Pages from {name} are being joined with yours; Sleep starts once
 #: The window's phases: the doors closed (episodes, pages, choices), then open while the joins run with Sleep held.
 CLOSED, JOINING = "closed", "joining"
 #: The steps that run behind closed doors; the rest run with the doors open, one admitted writer at a time.
-CLOSED_STEPS = ("episodes", "pages", "choices")
+CLOSED_STEPS = ("stores", "episodes", "pages", "choices")
 #: Writer-owned episode keys a carried episode never keeps: A decides them.
 _DROPPED = ("id", "processed", "processed_by", "processed_at", "device")
 _EP_ID = re.compile(r"\bep_\d{4}-\d{2}-\d{2}_\d+\b")
@@ -250,18 +252,29 @@ def _invalidate(a: Path) -> None:
 class _Maps:
     """B's ids to A's: episodes, pages and claim ids."""
 
-    def __init__(self, bank_id: str, episodes: dict[str, str | None], pages: dict[str, str], reminted: dict[str, str]):
+    def __init__(self, bank_id: str, episodes: dict[str, str | None], pages: dict[str, str], reminted: dict[str, str],
+                 tokens: dict[str, str] | None = None):
         self.bank_id = bank_id
         self.episodes = episodes
         self.pages = {k: v for k, v in pages.items() if k != v}
         self.reminted = reminted
+        self.tokens = {k: v for k, v in (tokens or {}).items() if k != v}
+
+    def numbers(self, s: str) -> str:
+        """B's number tokens as A's (the same length: offsets hold)."""
+        if self.tokens and "[number:" in s:
+            from api.services.phone_numbers import TOKEN_RE
+
+            s = TOKEN_RE.sub(lambda m: f"[number:{self.tokens.get(m.group(1), m.group(1))}]", s)
+        return s
 
     def ep(self, eid: str) -> str | None:
         return self.episodes.get(eid, eid if eid not in self.episodes else None)
 
     def text(self, s: str) -> str:
         """Ids inside free text: episode ids through the map (an unmapped B episode id is left), claim ids re-minted,
-        page ids only inside a wikilink."""
+        page ids only inside a wikilink, number tokens re-keyed."""
+        s = self.numbers(s)
         if "ep_" in s:
             s = _EP_ID.sub(lambda m: self.episodes.get(m.group(0)) or m.group(0), s)
         if self.reminted and "clm_" in s:
@@ -328,7 +341,7 @@ def _evidence(ev: dict, maps: _Maps, texts: _Texts, counts: dict) -> dict:
     if a_text is None:
         counts["reasoning"] += 1
         return {**ev, "episode": new_doc or "", "start": -1, "end": -1, "kind": "reasoning", "hash": ""}
-    quote = b_text[start:end]
+    quote = maps.numbers(b_text[start:end])
     if a_text[start:end] == quote:
         counts["same"] += 1
         return {**ev, "episode": new_doc, "hash": evidence.body_hash(a_text)}
@@ -403,6 +416,7 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
     episodes.mkdir(exist_ok=True)
     done = _episode_files(a, bank_id)
     tomb = delete_tombstone.index(a)
+    tokens = _Maps(bank_id, {}, {}, {}, _tokens(j))
     ep_map: dict[str, str | None] = {}
     created: list[str] = []
     updated: list[str] = []
@@ -428,6 +442,7 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
                     body, _ = delete_tombstone.mask_text(body, tomb)
             else:
                 body = ""
+            body = tokens.numbers(body)
             if cls == "continues":
                 ep_map[bid] = row["a"]
                 if key in done:
@@ -468,6 +483,85 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
     return {"commits": [sha] if sha else [], "created": len(created), "updated": len(updated)}
 
 
+def receive_stores(merge_id: str, data: dict, folder: Path | None = None) -> None:
+    """What the source sent from outside its bank (``bring_in_source.stores``): kept in the merge folder (0600,
+    outside every bank) until the stores step takes it in; the vault's digits leave the folder in that same step."""
+    _write_private(_folder(merge_id, folder) / STORES_FILE, data or {})
+
+
+def _tokens(j: dict) -> dict[str, str]:
+    return (_read(Path(j["folder"]) / TOKENS_FILE) or {}).get("map") or {}
+
+
+def _step_stores(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict) -> dict:
+    """Design 2.2, outside the bank: B's tombstone kept as a second key set of A's mask (a thing deleted there stays
+    masked here), and B's numbers re-tokened under A's key through A's vault writer (the token map, letters only, is
+    kept; the digits leave the merge folder). No commit: nothing here is in a tree."""
+    from api.services import delete_tombstone, phone_numbers
+
+    f = Path(j["folder"])
+    data = _read(f / STORES_FILE) or {}
+    held = delete_tombstone.carry_in(a, bank_id, data.get("tombstones"))
+    tokens = _read(f / TOKENS_FILE)
+    if tokens is None:
+        vault = {k: v for k, v in (data.get("vault") or {}).items() if phone_numbers.TOKEN_ID_RE.match(str(k))}
+        before = set(_vault_ids(a))
+        minted = phone_numbers.mint_many(a, sorted(set(vault.values()))) if vault else {}
+        tokens = {"map": {b_tid: minted[shown] for b_tid, shown in vault.items() if shown in minted},
+                  "new": sorted({t for t in minted.values() if t not in before})}
+        _write_private(f / TOKENS_FILE, tokens)
+    if "vault" in data:
+        data.pop("vault")
+        _write_private(f / STORES_FILE, data)
+    return {"commits": [], "tombstones": held, "tokens": len(tokens["map"]), "newTokens": tokens["new"]}
+
+
+def _vault_ids(a: Path) -> list[str]:
+    from api.services import phone_numbers
+
+    try:
+        return sorted(((phone_numbers._read(a.name) or {}).get("numbers") or {}))   # noqa: SLF001
+    except phone_numbers.VaultUnavailable:
+        return []
+
+
+def _carry_recently_deleted(a: Path, j: dict) -> int:
+    """B's Recently Deleted, into A's with the days each has left (its ``expires`` kept), its conversations named by
+    A's ids. Restored only where it was deleted: here it waits out its days and is then deleted for good."""
+    from api.services import recently_deleted
+
+    entries = (_read(Path(j["folder"]) / STORES_FILE) or {}).get("recentlyDeleted") or []
+    if not entries:
+        return 0
+    ep_map = _ep_map(j)
+    have = recently_deleted.load(a)
+    mine = {e["id"] for e in have if e.get("mergedFrom")}
+    added = []
+    for e in entries:
+        nid = f"{e['id']}-{j['mergeId'][-8:]}"
+        if nid in mine:
+            continue
+        added.append({**e, "id": nid, "episodes": [ep_map.get(x) or x for x in e.get("episodes") or []],
+                      "commits": [], "mergedFrom": j["mergeId"]})
+    if added:
+        with recently_deleted._LOCK:   # noqa: SLF001
+            recently_deleted._save(a, [*recently_deleted.load(a), *added])   # noqa: SLF001
+    return len(added)
+
+
+def _take_back_stores(a: Path, j: dict) -> None:
+    from api.services import delete_tombstone, phone_numbers, recently_deleted
+
+    delete_tombstone.take_back(a, j["bankId"])
+    for tid in (_read(Path(j["folder"]) / TOKENS_FILE) or {}).get("new") or []:
+        phone_numbers.discard_unused(a, tid)
+    with recently_deleted._LOCK:   # noqa: SLF001
+        entries = recently_deleted.load(a)
+        kept = [e for e in entries if e.get("mergedFrom") != j["mergeId"]]
+        if len(kept) != len(entries):
+            recently_deleted._save(a, kept)   # noqa: SLF001
+
+
 def _ep_map(j: dict) -> dict[str, str | None]:
     return _read(Path(j["folder"]) / EPISODE_MAP_FILE) or {}
 
@@ -476,7 +570,7 @@ def _step_pages(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: di
     from api.services import markdown_parser
 
     rows = [r for r in plan["pages"]["rows"] if r.get("class") != "unreadable" and r.get("import_id")]
-    maps = _Maps(bank_id, _ep_map(j), {r["b"]: r["import_id"] for r in rows}, plan["claims"]["reminted"])
+    maps = _Maps(bank_id, _ep_map(j), {r["b"]: r["import_id"] for r in rows}, plan["claims"]["reminted"], _tokens(j))
     texts = _Texts(a, b)
     counts = {k: 0 for k in ("same", "moved", "reasoning", "broken_in_b")}
     created: list[str] = []
@@ -533,7 +627,9 @@ def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: 
         paths.append(page_redirects.path(a).relative_to(a).as_posix())
     _invalidate(a)
     sha = _commit(a, "choices", merge_id, paths)
-    return {"commits": [sha] if sha else [], "rejected": rejected, "split": split, "redirects": redirects}
+    deleted = _carry_recently_deleted(a, j)
+    return {"commits": [sha] if sha else [], "rejected": rejected, "split": split, "redirects": redirects,
+            "recentlyDeleted": deleted}
 
 
 def _joined(a: Path, loser: str, winner: str) -> bool:
@@ -543,6 +639,15 @@ def _joined(a: Path, loser: str, winner: str) -> bool:
 
 
 def _step_joins(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict, ticks) -> dict:
+    from api.services import page_join
+
+    from api.services import entity_merge
+
+    with entity_merge.reference_scan_cache():
+        return _joins(a, plan, merge_id, j, ticks)
+
+
+def _joins(a: Path, plan: dict, merge_id: str, j: dict, ticks) -> dict:
     from api.services import page_join
 
     state = j.setdefault("joins", {})
@@ -816,6 +921,7 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
         _save(f, j)
     # Uncommitted files a crash left mid-step (written, never committed): episodes and pages the merge made.
     _sweep_uncommitted(a, j)
+    _take_back_stores(a, j)
     ref = f"{MERGED_REF}{j['bankId']}"
     if (a / ".git").exists() and subprocess.run(["git", "-C", str(a), "rev-parse", "--verify", "--quiet", ref],
                                                 capture_output=True).returncode == 0:

@@ -31,6 +31,7 @@ nothing and logs its class.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -102,16 +103,22 @@ class Index:
     hashes: frozenset[str]
     width: int
     key: bytes
+    #: Key sets carried in from a second home's bring-in (G132, ruling 109): ``(key, hashes, width)`` each. Their
+    #: hashes cannot be re-keyed (the words are gone), so the mask checks them under their own key.
+    more: tuple = ()
 
     def names(self, text: str) -> bool:
         """Does ``text`` hold a tombstoned name or id, as whole words?"""
-        if not self.hashes or not text:
+        if not text or not (self.hashes or self.more):
             return False
         words = fold(text)
-        for i in range(len(words)):
-            for n in range(1, min(self.width, len(words) - i) + 1):
-                if _digest(self.key, words[i:i + n]) in self.hashes:
-                    return True
+        for key, hashes, width in ((self.key, self.hashes, self.width), *self.more):
+            if not hashes:
+                continue
+            for i in range(len(words)):
+                for n in range(1, min(width, len(words) - i) + 1):
+                    if _digest(key, words[i:i + n]) in hashes:
+                        return True
         return False
 
 
@@ -136,24 +143,115 @@ def _save(memory_path: Path, data: dict) -> None:
         _CACHE.pop(str(path), None)
 
 
-def index(memory_path: Path) -> Index | None:
-    """The bank's tombstone, read once per change of its file; ``None`` when it has none."""
+def _carried_file(memory_path: Path) -> Path:
     path = _file(memory_path)
+    return path.with_name(f"{path.stem}.carried.json")
+
+
+def _stamp(path: Path) -> tuple[int, int]:
     try:
         st = path.stat()
     except OSError:
+        return (0, -1)
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _load_carried(memory_path: Path) -> list[dict]:
+    try:
+        data = json.loads(_carried_file(memory_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    sets = data.get("sets") if isinstance(data, dict) else None
+    return [x for x in sets or [] if isinstance(x, dict) and x.get("from") and x.get("key")]
+
+
+def _more(memory_path: Path) -> tuple:
+    out = []
+    for kset in _load_carried(memory_path):
+        items = [i for i in kset.get("items") or [] if isinstance(i, dict) and i.get("h")]
+        try:
+            key = base64.b64decode(str(kset["key"]))
+        except (ValueError, TypeError):
+            continue
+        if items and len(key) == 32:
+            out.append((key, frozenset(str(i["h"]) for i in items), max(int(i.get("n") or 1) for i in items)))
+    return tuple(out)
+
+
+def export_set(memory_path: Path) -> dict | None:
+    """This bank's tombstone as a key set another home can carry (a bring-in's source side, G132): its key and its
+    hashes, no word. The sets it carried itself travel too (a third home's deletes stay deleted). ``None``: none."""
+    items = [i for i in _load(memory_path)["items"] if isinstance(i, dict) and i.get("h")]
+    carried = _load_carried(memory_path)
+    if not items and not carried:
         return None
-    stamp = (st.st_mtime_ns, st.st_size)
+    return {"key": base64.b64encode(_key()).decode("ascii"), "items": [{"h": i["h"], "n": int(i.get("n") or 1)}
+                                                                       for i in items], "carried": carried}
+
+
+def carry_in(memory_path: Path, from_id: str, exported: dict | None) -> int:
+    """Keep a second home's tombstone (and the sets it carried) as further key sets of this bank's mask, under
+    ``from_id`` (ruling 98 (4) after a bring-in: a thing deleted there stays masked here). Idempotent by ``from_id``.
+    Returns how many hashes it holds."""
+    if not exported:
+        return 0
+    sets = [x for x in _load_carried(memory_path)
+            if not (x["from"] == from_id or str(x["from"]).startswith(f"{from_id}/"))]
+    n = 0
+    if exported.get("items"):
+        sets.append({"from": from_id, "key": exported["key"], "items": exported["items"]})
+        n += len(exported["items"])
+    for kset in exported.get("carried") or []:
+        sets.append({**kset, "from": f"{from_id}/{kset.get('from')}"})
+        n += len(kset.get("items") or [])
+    _save_carried(memory_path, sets)
+    return n
+
+
+def take_back(memory_path: Path, from_id: str) -> int:
+    """A bring-in's undo: the key sets it carried in are dropped. Returns how many sets went."""
+    sets = _load_carried(memory_path)
+    kept = [x for x in sets if not (x["from"] == from_id or str(x["from"]).startswith(f"{from_id}/"))]
+    if len(kept) != len(sets):
+        _save_carried(memory_path, kept)
+    return len(sets) - len(kept)
+
+
+def _save_carried(memory_path: Path, sets: list[dict]) -> None:
+    path = _carried_file(memory_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    if not sets:
+        path.unlink(missing_ok=True)
+    else:
+        tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"v": 1, "sets": sets}, fh)
+        os.replace(tmp, path)
+    with _LOCK:
+        _CACHE.pop(str(_file(memory_path)), None)
+
+
+def index(memory_path: Path) -> Index | None:
+    """The bank's tombstone (with any key sets a bring-in carried in), read once per change of its files; ``None``
+    when it has none."""
+    path = _file(memory_path)
+    stamp = (_stamp(path), _stamp(_carried_file(memory_path)))
+    if stamp == ((0, -1), (0, -1)):
+        return None
     with _LOCK:
         hit = _CACHE.get(str(path))
     if hit is not None and hit[0] == stamp:
         return hit[1]
     data = _load(memory_path)
     items = [i for i in data["items"] if isinstance(i, dict) and i.get("h")]
-    if not items:
+    more = _more(memory_path)
+    if not items and not more:
         return None
     try:
-        found = Index(frozenset(str(i["h"]) for i in items), max(int(i.get("n") or 1) for i in items), _key())
+        found = Index(frozenset(str(i["h"]) for i in items), max([int(i.get("n") or 1) for i in items] or [1]),
+                      _key(), more)
     except OSError as exc:
         logger.warning(f"Tombstone unreadable: {type(exc).__name__}")
         return None

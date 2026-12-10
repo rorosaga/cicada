@@ -106,6 +106,7 @@ REFUSAL_SHOWN_S = 300.0
 TAKE_BACK_AFTER_S = 60.0
 
 MOVING_TEXT = ("Your memory is moving to {to}. Changes wait a moment and go there; reading works as before.")
+BRINGING_TEXT = ("Your memory is going into {to}'s. Changes wait a moment and then go there; reading works as before.")
 MOVED_TEXT = ("Your memory moved to {to}. This computer now follows it; changes go there.")
 SUPERSEDED_TEXT = ("{to} took over your memory while this computer was away. This computer now follows it; what "
                    "was changed here meanwhile is set aside and offered to it.")
@@ -214,7 +215,11 @@ def sleep_closed() -> bool:
 
 def closed_code() -> str:
     """The wire code of a closed door: ``home_merging`` while a bring-in holds the bank, else ``home_moving``."""
-    return "home_merging" if handoff() is None and _merging() else "home_moving"
+    state = handoff()
+    if state is None:
+        return "home_merging" if _merging() else "home_moving"
+    # A second home being brought into another (`bring_in_source`): sealed with the move's states, its own code.
+    return "home_merging" if state.get("kind") == "bring_in" else "home_moving"
 
 
 def writes_sealed() -> bool:
@@ -232,6 +237,8 @@ def closed_text() -> str:
     state = handoff() or {}
     to = ((state.get("to") or {}).get("name")) or "another computer"
     phase = state.get("phase")
+    if state.get("kind") == "bring_in":
+        return BRINGING_TEXT.format(to=to)
     if phase in ("superseding", "superseded"):
         return SUPERSEDED_TEXT.format(to=to)
     return (MOVED_TEXT if phase == "left" else MOVING_TEXT).format(to=to)

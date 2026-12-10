@@ -98,12 +98,16 @@ def _clean_reason(reason: str | None) -> str:
     return " ".join(str(reason or "").split())[:MAX_REASON]
 
 
-def _invalidate(memory_path: Path) -> None:
+def _invalidate(memory_path: Path, paths=None) -> None:
+    """``paths``: exactly what the change wrote (memory-relative); only those headers are forgotten."""
     import os
 
     from api.services import bank_index, page_redirects
 
-    bank_index.invalidate(memory_path)
+    if paths is None:
+        bank_index.invalidate(memory_path)
+    else:
+        bank_index.forget(memory_path, paths)
     markdown_parser.invalidate_pages(os.path.realpath(memory_path))
     page_redirects.invalidate()
 
@@ -191,7 +195,7 @@ def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str]
         lines += ["", f"Reason: {_clean_reason(reason)}"]
     commit = _commit(memory_path, SUBJECT_MERGE, lines, [*paths, *extra_paths], authors=_authors(author),
                      session=session, before=before)
-    _invalidate(memory_path)
+    _invalidate(memory_path, [*paths, *extra_paths, f"entities/{lp.stem}.md"])
     logger.info(f"page_join: merged {lp.stem} into {wp.stem} ({len(paths)} paths)")
     return {"winner": wp.stem, "loser": lp.stem, "commit": commit, "paths": paths,
             "merged_claims": result.get("merged_claims", 0), "repointed_refs": result.get("repointed_refs", 0)}
@@ -997,7 +1001,7 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
             if rel in created_by_join and rel.startswith("entities/") and rel.endswith(".md"):
                 restored.append(Path(rel).stem)
         paths.append(rel)
-    _invalidate(memory_path)
+    _invalidate(memory_path, [*paths, *extra_paths])
     lines = _manifest(paths, trigger, created={f"entities/{r}.md" for r in restored},
                       removed={rel for rel, data in writes if data is None})
     lines += [*extra_lines, "", f"{UNDOES}{full}"]
