@@ -1,6 +1,6 @@
 # G181, G182 — every download Cicada can honestly offer, built and installed on clean machines, published nowhere.
 #
-#   macOS (Apple silicon): the app (the release build, ad hoc signed; notarized once a Developer ID exists —
+#   macOS (Apple silicon): the app (signed and notarized as release.yml does, ad hoc while there is no Developer ID —
 #                          docs/RELEASING.md) and the headless bundle (backend, MCP, `cicada`), installed on the runner.
 #   Linux x86_64, arm64:   the headless bundle (scripts/release/build-server-bundle.sh), installed on clean Debian 12,
 #                          Ubuntu 22.04 and 24.04 and Fedora 41 containers under systemd (scripts/dev/test-headless-bundle.sh).
@@ -104,7 +104,10 @@ jobs:
 
   macos-app:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 150
+    env:
+      CICADA_TEAM_ID: ${{ vars.CICADA_TEAM_ID }}
+      APP: app/CicadaApp/.build/release/Cicada.app
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,9 +121,16 @@ jobs:
         with:
           go-version-file: tailnet/go.mod
           cache-dependency-path: tailnet/go.sum
+      - name: Choose the signing identity
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: scripts/release/ci-signing.sh setup
       - name: Build the app with its backend (as release.yml does)
         env:
-          CICADA_SIGN_IDENTITY: "-"
           CICADA_REPORT_EMAIL: ${{ vars.CICADA_REPORT_EMAIL }}
           CICADA_TELEGRAM_API_ID: ${{ vars.CICADA_TELEGRAM_API_ID }}
           CICADA_TELEGRAM_API_HASH: ${{ secrets.CICADA_TELEGRAM_API_HASH }}
@@ -128,13 +138,21 @@ jobs:
           set -euo pipefail
           export CICADA_BUILD_NUMBER="$(git rev-list --count HEAD)"
           cd app/CicadaApp && ./bundle.sh --release --with-backend
+      - name: Every code file is signed as Apple asks
+        if: env.CICADA_SIGN_MODE == 'developer-id'
+        run: python3 scripts/release/check_signed.py "$APP" --team "$CICADA_TEAM_ID"
       - name: Smoke test in a temp folder
-        run: scripts/release/smoke-test.sh "app/CicadaApp/.build/release/Cicada.app" 18000
-      - name: Notarization
-        run: |
-          # The Developer ID step of docs/RELEASING.md ("Adding a Developer ID and notarization later") needs the
-          # owner's Apple Developer account; until its secrets exist the app is ad hoc signed, as every release so far.
-          echo "::notice::Not notarized: no Developer ID secrets (MACOS_CERT_P12, NOTARY_KEY_ID). Ad hoc signed, as release.yml builds it."
+        run: scripts/release/smoke-test.sh "$APP" 18000
+      - name: Notarize and staple
+        if: env.CICADA_SIGN_MODE == 'developer-id'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: scripts/release/notarize.sh "$APP"
+      - name: Delete the signing keychain
+        if: always()
+        run: scripts/release/ci-signing.sh cleanup
       - name: Package and sign
         env:
           CICADA_UPDATE_SIGNING_KEY: ${{ secrets.CICADA_UPDATE_SIGNING_KEY }}
@@ -143,7 +161,7 @@ jobs:
           version="$(tr -d '[:space:]' < VERSION)"
           mkdir -p dist
           zip="dist/Cicada-$version-macos-arm64.zip"
-          ditto -c -k --keepParent "app/CicadaApp/.build/release/Cicada.app" "$zip"
+          ditto -c -k --keepParent "$APP" "$zip"
           sig="$(uv run --no-project --with cryptography python scripts/release/sign_update.py sign "$zip")"
           uv run --no-project --with cryptography python scripts/release/sign_update.py verify "$zip" "$sig"
           printf '%s\n' "$sig" > "$zip.sig"
