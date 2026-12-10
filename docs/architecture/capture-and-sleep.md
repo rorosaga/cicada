@@ -5483,6 +5483,18 @@ signed in, and `--bare` would move the call to an API key. `claude -p` is spawne
 (`agent_engine.complete` through `run_cli`), and `test_child_run_identity` fails if a spawn loses any of those flags
 or `CICADA_CAPTURE=off` / `CICADA_RECALL=off`, or gains a key.
 
+**No text attaches a local file (G277, 2026-12-11).** An agent CLI can treat `@<path>` in a prompt as "add this file", tools
+off or not, and much of what Cicada sends is someone else's words (a saved page, a message). Two guards, each at the one
+place its calls pass: `base.scrubbed_env` sets Claude Code's documented switches (`NO_FILE_MENTIONS_ENV`:
+`CLAUDE_CODE_DISABLE_ATTACHMENTS`, `CLAUDE_CODE_DISABLE_FILE_MENTIONS`) on every child, so Sleep, Ask, a picture's call and
+the research sessions (`harness_agent.session_env`, a paired computer's read included) are covered and the words go as
+written; `cli_engines.full_prompt` puts a word joiner after each `@` for Cursor, OpenCode, Grok and Antigravity, which have
+no switch, and `complete` takes it out of the reply, so a quote still matches its source word for word. Checked 2026-12-11
+on the requests themselves: Claude Code 2.1.345 attaches without the switch and not with it; Codex 0.166, OpenCode 2.3 and
+Antigravity 1.5 send a mention as plain text; Grok's published source attaches; Cursor's bundled tool adds only `--image`
+files. An API engine has no such step. `test_local_file_mentions.py` runs the real Claude, Codex and Antigravity tools
+where installed, against a server on this computer, so an update that changes this fails a test.
+
 **The engine's own runtime is never a page.** The `claude -p` CLI still tells the model its cwd, platform and shell despite `--system-prompt` (probed 2.1.x; `--exclude-dynamic-system-prompt-sections` is ignored with it), so the extraction prompt says that is not conversation content and Stage 2 drops, with a text-free debug line, any entity named for `$CICADA_HOME` or a path under it (`agent_engine.is_runtime_path`; the scratch dir is one).
 
 **The owner is never a page of a pronoun (G169).** One closed, language-aware list of self-reference spellings

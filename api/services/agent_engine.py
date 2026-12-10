@@ -6,7 +6,7 @@ argv, stdin marshalling from OpenAI-shaped messages, the envelope parse and
 its failure classification, the dual-access response shim, per-stage model and
 schema selection, the throttle circuit breaker, and the pre-flight probe.
 
-Three invariants, all load-bearing:
+Four invariants, all load-bearing:
 
 1. **The spawned engine can never write back into memory.** ``--safe-mode``
    disables CLAUDE.md, skills, plugins, hooks and MCP servers;
@@ -20,6 +20,8 @@ Three invariants, all load-bearing:
    processes (spec §4, verified 5.4x on a 58 KB prompt, 1-hour TTL), so the
    stable system text goes to ``--system-prompt`` (argv, constant for a whole
    cycle) and ``marshal_prompt`` NEVER reorders the caller's messages.
+4. **No text attaches a file.** The CLI adds the content of any local file a prompt names as ``@<path>``, even with
+   no tools; ``base.NO_FILE_MENTIONS_ENV`` turns that off for every child, so the words themselves stay as written.
 
 The core is synchronous. The async seam wraps it in ``asyncio.to_thread``
 rather than the other way around, because sync call sites (``dedup_sweep``,
