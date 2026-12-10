@@ -251,6 +251,13 @@ def override_note(kind: str) -> str | None:
     )
 
 
+#: Claude Code puts a local file's content into the prompt wherever the text says ``@<path>``, tools off or not, so words
+#: from a page or a chat could name a file of the person's and have it sent. Both documented switches
+#: (code.claude.com/docs/en/env-vars) ride every child: the first sends a mention as plain text; the second (2.1.299 and
+#: later) covers mentions alone, should the first ever narrow. The tools with no such switch: ``cli_engines.plain_mentions``.
+NO_FILE_MENTIONS_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
+
+
 def scrubbed_env(name: str | None = None) -> dict[str, str]:
     """The environment every CLI Cicada spawns runs under (R-E5).
 
@@ -259,13 +266,15 @@ def scrubbed_env(name: str | None = None) -> dict[str, str]:
     captured back into the bank as episodes (R8). ``CICADA_RECALL=off`` too
     (2026-10-23): capture and recall are separate switches now, and a spawn is
     silent on both — Sleep's own model calls must never get the person's memory
-    injected by a SessionStart or UserPromptSubmit hook. ``name`` is the binary's
+    injected by a SessionStart or UserPromptSubmit hook. :data:`NO_FILE_MENTIONS_ENV`
+    too: no text Cicada sends can make the CLI attach a local file. ``name`` is the binary's
     logical name (``argv[0]`` before resolution); a ``codex`` child also gets
     ``CODEX_HOME`` = Cicada's own home, so no call site can forget it.
     """
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV_KEYS}
     env["CICADA_CAPTURE"] = "off"
     env["CICADA_RECALL"] = "off"
+    env.update(NO_FILE_MENTIONS_ENV)
     # Review of #494: a harness Cicada spawns may still start the person's MCP servers (Cursor has no run-wide switch;
     # Grok always loads its own config.toml's). Cicada's own server, started under this marker, answers with no
     # instructions, no tools and no "agent reached Cicada" row (`mcp/server.py`).

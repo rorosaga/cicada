@@ -24,7 +24,9 @@ Rails, each one a test in ``test_cli_engines.py``:
    denied, no web search, no subagents and no plan mode.
 4. **Its own runs are never captured.** ``CICADA_CAPTURE=off`` and ``CICADA_RECALL=off`` ride every child; Cicada's
    Cursor and Gemini CLI hooks (and the Claude Code hooks Grok also runs) exit on them.
-5. **A plan limit is a pause.** Usage and rate-limit words map to ``EngineThrottled``, which trips the breaker and
+5. **No text attaches a file.** A prompt leaves with its ``@`` mentions made plain (``plain_mentions``), so words from a
+   page or a chat can't make a tool add a local file to the call.
+6. **A plan limit is a pause.** Usage and rate-limit words map to ``EngineThrottled``, which trips the breaker and
    pauses the drain with the tool's own sentence.
 
 **Antigravity (ruling 91, 2026-12-01).** Google's Antigravity Additional Terms, clause 6 as rewritten on 2026-12-01,
@@ -314,6 +316,24 @@ def opencode_env() -> dict[str, str]:
     return {**OPENCODE_ENV, "OPENCODE_CONFIG_CONTENT": json.dumps(content, separators=(",", ":"))}
 
 
+#: U+2060 WORD JOINER: no width, not whitespace, so it ends no word and is never the start of a path.
+_JOINER = "\u2060"
+_MENTION = re.compile(r"@(?=\S)")
+_JOINED = re.compile(r"@(?:\u2060|\\u2060)")   # as itself, or escaped inside a JSON reply
+
+
+def plain_mentions(text: str) -> str:
+    """``text`` with no ``@<path>`` a tool could read as "attach this file". Grok does that to any prompt, headless, before
+    its own ``Read`` denial and with no switch to turn it off (its ``prompt_parser``); the others here send the words as
+    they are today, and none has a switch either, so all of them get the guard. :func:`as_written` undoes it."""
+    return _MENTION.sub("@" + _JOINER, text)
+
+
+def as_written(reply: str | None) -> str | None:
+    """A reply without :func:`plain_mentions`' mark, so a quote in it still matches its source word for word."""
+    return _JOINED.sub("@", reply) if reply else reply
+
+
 def full_prompt(messages: list[dict], *, want_json: bool) -> str:
     """One text: Cicada's instructions, the no-tools line, then the request. None of these tools takes a
     replacement system prompt in print mode, so the instructions lead the message."""
@@ -321,7 +341,7 @@ def full_prompt(messages: list[dict], *, want_json: bool) -> str:
     instructions = system_prompt or DEFAULT_INSTRUCTIONS
     if want_json:
         instructions = f"{instructions}\n\n{agent_engine.JSON_ONLY_SUFFIX}"
-    return f"{instructions}\n\n{NO_TOOLS_LINE}\n\n---\n\n{body}"
+    return plain_mentions(f"{instructions}\n\n{NO_TOOLS_LINE}\n\n---\n\n{body}")
 
 
 def _check_model(model: str) -> None:
@@ -621,6 +641,7 @@ def complete(spec: EngineSpec, *, messages: list[dict], model: str, stage: str |
         _remove_tree(cwd)
     parsed = PARSERS[spec.mode](result.stdout)
     check(spec, result, parsed)
+    parsed.text = as_written(parsed.text)
     # The model this call was made with, when the tool reported none: an explicit `-m` is what ran.
     parsed.model = parsed.model or model or None
     return parsed
