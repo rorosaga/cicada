@@ -7,7 +7,7 @@
 # Credentials, one of:
 #   NOTARY_PROFILE                                    a keychain profile on a Mac ("cicada-notary")
 #   NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER_ID    the App Store Connect key, as CI holds it (the .p8 file's text)
-# NOTARY_TIMEOUT   how long to wait for Apple's answer (default 60m)
+# NOTARY_TIMEOUT   how long to wait for Apple's answer (default 240m: the first submission took 2 h 35 min)
 # NOTARY_LOG       where Apple's log is kept (default: notary-log.json beside the app)
 #
 # Exits 0 only for an app that is accepted, stapled and that Gatekeeper calls "Notarized Developer ID". 1: refused, with
@@ -24,7 +24,7 @@ APP="${1:?usage: notarize.sh <Cicada.app> [--resume <submission id>]}"
 APP="${APP%/}"
 ID=""
 if [ "${2:-}" = "--resume" ]; then ID="${3:?--resume needs the submission id}"; fi
-TIMEOUT="${NOTARY_TIMEOUT:-60m}"
+TIMEOUT="${NOTARY_TIMEOUT:-240m}"
 LOG="${NOTARY_LOG:-$(dirname "$APP")/notary-log.json}"
 
 die() { echo "✗ $*" >&2; exit 1; }
