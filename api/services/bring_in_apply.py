@@ -42,6 +42,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -804,6 +805,7 @@ def apply(a: Path, merge_id: str, *, folder: Path | None = None, ticks: dict[str
         raise
     _MINE.active = False
     _close_window()
+    _tidy(f)
     s = j["steps"]
     logger.info(f"bring_in: applied {merge_id}: {s['episodes']['created']} episodes, {s['pages']['created']} pages, "
                 f"{s['joins']['joined']} joins, window {j['windowSeconds']}s")
@@ -811,6 +813,13 @@ def apply(a: Path, merge_id: str, *, folder: Path | None = None, ticks: dict[str
 
 
 # --------------------------------------------------------------------------------------------------- abort and undo
+
+def _tidy(f: Path) -> None:
+    """Nothing after the apply reads the other memory's files again (the undo works from git and the journal), and a
+    hard delete would not reach them here: the checkout the plan read and the stores that came with it go."""
+    shutil.rmtree(f / "b", ignore_errors=True)       # only ever the plan's own checkout, never a bank it was given
+    (f / STORES_FILE).unlink(missing_ok=True)
+
 
 def _commits(j: dict) -> list[tuple[str, str]]:
     """``(sha, kind)`` of every commit the merge made, oldest first; kind ``join`` or ``step``."""
@@ -1025,6 +1034,7 @@ def _undo_commits(a: Path, j: dict, f: Path, *, reason: str) -> None:
     j["state"] = "aborted" if reason == "aborted" else "undone"
     j["endedAt"] = time.time()
     _save(f, j)
+    _tidy(f)
 
 
 def _sweep_uncommitted(a: Path, j: dict) -> None:
@@ -1108,6 +1118,7 @@ def resume_at_start() -> str | None:
             apply(bank, merge_id, folder=Path(j["folder"]))
             return "finished"
         _close_window()
+        _tidy(Path(j["folder"]))
         return "cleared"
     except Exception as exc:  # noqa: BLE001 - apply took back what it could; the window stays closed if it could not
         logger.warning(f"bring_in: the bring-in cut short could not be finished at start ({type(exc).__name__})")

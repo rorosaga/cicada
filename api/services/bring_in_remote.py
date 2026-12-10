@@ -32,6 +32,11 @@ UNDO_DAYS = 30
 #: What the apply's ``choices`` step carries (the plan's inventory lists more).
 CARRIED_CHOICES = frozenset({"_merge_rejected.yaml", "_redirects.yaml"})
 ASK_TIMEOUT_S = 120.0
+#: A plan nobody answered (the sheet's app or this backend ended): after this the other computer's memory is opened
+#: again and the plan removed.
+PLAN_KEPT_S = 12 * 3600.0
+#: The home keeps working while the review is open; a plan it outgrew is made again this many times, then refused.
+REPLANS = 3
 BUNDLE_TIMEOUT_S = 1800.0
 
 _LOCK = threading.Lock()
@@ -79,6 +84,11 @@ def _ok(status, answer, what: str) -> dict:
     if status is None:
         raise RemoteRefused("unreachable", f"The other computer did not answer while {what}; nothing was changed.",
                             503)
+    if status == 401:
+        # It no longer follows this home (it left the copy, or was paired again elsewhere): its registry does not hold
+        # this computer, so nothing it has is readable here.
+        raise RemoteRefused("not_following", "That computer no longer keeps a copy of this memory. Connect it again, "
+                                             "then bring its memory in.")
     if status >= 300:
         detail = answer.get("detail") if isinstance(answer, dict) else None
         code = answer.get("code") if isinstance(answer, dict) else None
@@ -113,7 +123,8 @@ def _start(kind: str, merge_id: str | None, target) -> None:
             code = getattr(exc, "code", type(exc).__name__)
             logger.warning(f"bring_in remote: {kind} {merge_id or ''} stopped ({code})")
             _set(running=False, state="failed", code=code, detail=str(exc) if hasattr(exc, "code") else
-                 "The bring-in stopped; nothing more was changed.", endedAt=time.time())
+                 "The bring-in stopped; nothing more was changed.", changed=getattr(exc, "changed", None),
+                 endedAt=time.time())
 
     threading.Thread(target=run, name=f"bring-in-{kind}", daemon=True).start()
 
@@ -139,6 +150,7 @@ def plan_from_device(a: Path, device_id: str) -> dict:
 
     a = Path(a)
     r = _row(a, device_id)
+    _settle_earlier(a, device_id)
     merge_id = bring_in.new_merge_id()
     folder = bring_in._private_dir(_folder(merge_id))   # noqa: SLF001
     name = r.get("name") or "the other computer"
@@ -166,6 +178,37 @@ def plan_from_device(a: Path, device_id: str) -> dict:
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return review(a, merge_id, p)
+
+
+def offer(a: Path, device_id: str) -> dict:
+    """Does that computer hold a memory of its own to bring in? ``{state: "ready" | "none" | "unreachable",
+    conversations}``: what the pairing step and the Edit sheet ask before they offer it. Changes nothing there."""
+    r = _row(Path(a), device_id)
+    status_, got = _ask(r, "GET", f"{SOURCE}/offer", timeout=10.0)
+    if status_ != 200 or not isinstance(got, dict):
+        return {"state": "unreachable", "conversations": 0}
+    n = int(got.get("conversations") or 0)
+    return {"state": "ready" if n else "none", "conversations": n}
+
+
+def _settle_earlier(a: Path, device_id: str) -> None:
+    """Before that computer is asked again: a finished bring-in it was never told of is told now (its memory is
+    already here), and a plan left unanswered is dropped. Refused when the first cannot be told."""
+    from api.services import bring_in, bring_in_apply
+
+    if not bring_in.root().is_dir():
+        return
+    for f in bring_in.root().iterdir():
+        src = _source(f.name) if bring_in.MERGE_ID_RE.match(f.name) else None
+        if not src or src.get("device") != device_id:
+            continue
+        j = bring_in_apply.journal(f.name)
+        if j is None:
+            shutil.rmtree(f, ignore_errors=True)
+        elif j.get("state") == "done" and not src.get("token_sent"):
+            if not _tell_done(a, f.name, src, _row(a, device_id)):
+                raise RemoteRefused("unreachable", "That computer's memory is already here, and it was not reached to "
+                                                   "be told. Try again when it is on.", 503)
 
 
 def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
@@ -241,13 +284,48 @@ def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = N
     r = _row(a, src["device"])
     _set(step="apply")
     try:
-        j = bring_in_apply.apply(a, merge_id, folder=_folder(merge_id), ticks=ticks, name=src.get("name"))
+        j = _apply_fresh(a, merge_id, src, ticks)
     except Exception:
-        _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
+        _tell_aborted(merge_id, src, r)
         raise
     _set(step="follow")
     followed = _tell_done(a, merge_id, src, r)
     return {"state": j.get("state"), "followed": followed}
+
+
+def _apply_fresh(a: Path, merge_id: str, src: dict, ticks: dict[str, str | None] | None) -> dict:
+    """Apply; when this memory moved on while the person read the review (a conversation captured, a question
+    answered), plan again from the same frozen source and apply that. The person's ticks stay: a pair they never saw
+    is never joined, one that is gone is dropped."""
+    from api.services import bring_in, bring_in_apply
+
+    f = _folder(merge_id)
+    for left in range(REPLANS, -1, -1):
+        try:
+            return bring_in_apply.apply(a, merge_id, folder=f, ticks=ticks, name=src.get("name"))
+        except bring_in_apply.ApplyRefused as exc:
+            if exc.code != "stale_plan" or not left:
+                raise
+        seen = bring_in_apply._read(f / bring_in.PLAN_FILE) or {}   # noqa: SLF001
+        ticks = {**{row["b"]: row.get("join_into") for row in seen["pages"]["rows"]}, **(ticks or {})}
+        p = bring_in.plan(a, f / "b", bank_id=seen["source"]["bankId"], expected_sha=seen["source"]["head"],
+                          merge_id=merge_id, folder=f)
+        offered = {(row["b"], pr["a"]) for row in p["pages"]["rows"] for pr in row.get("pairs") or ()}
+        ticks = {row["b"]: (ticks.get(row["b"]) if (row["b"], ticks.get(row["b"])) in offered else None)
+                 for row in p["pages"]["rows"] if row.get("b")}
+    raise AssertionError("unreachable")
+
+
+def _tell_aborted(merge_id: str, src: dict, r: dict) -> bool:
+    from api.services import bring_in
+
+    status_, _answer = _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
+    # A 404: it holds no seal for this bring-in any more, which is what was asked.
+    if status_ is None or (status_ >= 300 and status_ != 404):
+        return False
+    src["aborted_told"] = True
+    bring_in._write_private(_folder(merge_id) / SOURCE_FILE, src)   # noqa: SLF001
+    return True
 
 
 def _tell_done(a: Path, merge_id: str, src: dict, r: dict) -> bool:
@@ -282,10 +360,18 @@ def retry_pending(a: Path) -> int:
     told = 0
     for f in bring_in.root().iterdir():
         src = _source(f.name) if bring_in.MERGE_ID_RE.match(f.name) else None
-        j = bring_in_apply.journal(f.name) if src else None
-        if not j:
+        if not src:
             continue
+        j = bring_in_apply.journal(f.name)
         try:
+            if j is None:
+                if time.time() - f.stat().st_mtime > PLAN_KEPT_S:
+                    told += _tell_aborted(f.name, src, _row(Path(a), src["device"]))
+                    shutil.rmtree(f, ignore_errors=True)
+                continue
+            if j.get("state") == "aborted" and not src.get("aborted_told"):
+                told += _tell_aborted(f.name, src, _row(Path(a), src["device"]))
+                continue
             if j.get("state") == "done" and not src.get("token_sent"):
                 told += _tell_done(Path(a), f.name, src, _row(Path(a), src["device"]))
             elif j.get("state") == "undone" and j.get("sourceRestored") is False:

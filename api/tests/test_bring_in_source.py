@@ -99,7 +99,7 @@ def test_from_seal_on_every_writer_of_b_refuses_and_its_git_never_moves(two):
     bring_in_source.stores(b)
     assert _git(b, "show-ref") == refs and _git(b, "rev-parse", "HEAD") == sealed["sha"]
     with pytest.raises(bring_in_source.SourceRefused):
-        bring_in_source.seal(b, HOME_A, "another")                    # one bring-in at a time
+        bring_in_source.seal(b, {**HOME_A, "id": "cccccccc"}, "another")      # another home: refused
     bring_in_source.finish(b, "aborted")
     assert not replica_guard.blocks() and not home_move.writes_closed()
     markdown_parser.write(b / "entities" / "x.md", {"name": "x"}, "body")

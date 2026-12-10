@@ -820,7 +820,7 @@ point is offered back by the old home only if it returns. The remote connector's
 their episodes are offered like any other). Commits a lost home made that no device received are gone with it — the
 lag the person was shown.
 
-## Bringing in a second home (G132, ruling 109 — slices 1-3 built: the plan; apply, journal and undo; the seal and the stores)
+## Bringing in a second home (G132, ruling 109 — built: the plan; apply, journal and undo; the seal and the stores; the paired path)
 
 Two homes are two banks of **different bank ids** that hold one person: two computers set up on their own (pairing one
 to the other leaves its own bank inactive in `banks.yaml`), or a fresh server beside a Mac that already had a memory. A
@@ -907,7 +907,18 @@ A (the common case: two computers set up on their own, then paired), its own ear
 (`banks.yaml` `previous`), never the copy. That one is frozen by a mark (`$CICADA_HOME/sync/bring_in_source.json`),
 needs no seal (nothing writes an inactive bank) and no token, and B follows A throughout. Any failure before the apply
 tells B to unseal. B out of reach when the bring-in or its undo ends is told by the home's minute peer watch
-(`retry_pending`); a home until then stays sealed, admitting nothing. CLI: `cicada home bring-in-device <device>`, `bring-in-apply <id>`, `bring-in-undo <id>`.
+(`retry_pending`); a home until then stays sealed, admitting nothing. **The offer** (`GET /sync/bring-in/offer?device=`
+on A, `GET .../source/offer` on B) says `ready` with a count of conversations, `none`, or `unreachable`, so the app
+offers a bring-in only for a computer that has a memory of its own; it writes nothing on either side. **A plan that
+aged:** the home may keep writing while the person reviews. An apply the home moved under plans again (three times at
+most) and keeps the person's ticks; a pair they never saw is never joined. A plan nobody answered is dropped by the
+next plan, and after 12 hours B is told (`PLAN_KEPT_S`), so a computer never stays sealed for a review nobody
+finished; the same home may ask again over its own earlier seal, another home is refused `busy`. **Nothing is left
+outside a bank:** B's checkout and its stores leave the merge folder after an apply, an undo and a cancel
+(`bring_in_apply._tidy`), or a hard delete could not reach them (ruling 98). **The real run:**
+`python -m benchmarks.bring_in.two_homes <empty folder> [direct cut-short relay crashes]` starts two real backends on
+their own homes and ports with made-up banks, pairs them, and checks the whole path, `kill -9` at each of 15 points,
+B down at each end, and the relay, asking both every 100 ms who is a home. CLI: `cicada home bring-in-device <device>`, `bring-in-apply <id>`, `bring-in-undo <id>`.
 
 **Afterwards** B's own bank stays, marked `broughtIn`, for the 30-day undo; then `GET /sync/bring-in/kept` calls it
 `removable` and Devices offers to remove it (`POST /sync/bring-in/kept/<bank>/remove`: to the trash, as any bank;
