@@ -119,6 +119,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let ownerPhoto = SettingsRowID("ownerPhoto")
     static let ownerProfiles = SettingsRowID("ownerProfiles")
     // Privacy & data (Task 6)
+    /// G275: the app lock.
+    static let appLock = SettingsRowID("appLock")
     static let memoryLocation = SettingsRowID("memoryLocation")
     static let banks = SettingsRowID("banks")
     static let bankExport = SettingsRowID("bankExport")

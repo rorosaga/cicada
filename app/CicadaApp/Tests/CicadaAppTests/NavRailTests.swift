@@ -87,6 +87,10 @@ final class NavRailTests: XCTestCase {
         XCTAssertEqual(ShellChrome(settingsOpen: true).itemOpacity, 0)
         XCTAssertTrue(ShellChrome(settingsOpen: true).itemsDisabled)
         XCTAssertFalse(ShellChrome(settingsOpen: true).itemsHidden)
+        // G275 — locked, the titlebar keeps its height and shows none of its items.
+        XCTAssertEqual(ShellChrome(locked: true).itemOpacity, 0)
+        XCTAssertTrue(ShellChrome(locked: true).itemsDisabled)
+        XCTAssertTrue(ShellChrome(locked: true).itemsHidden)
     }
 
     func testTheRailIsGraphiteAndNeutral() throws {

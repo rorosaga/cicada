@@ -4953,3 +4953,31 @@ write of a launch and every 50th trim); a logo that went is fetched again when i
 **A saved post is drawn as a post (G249, owner 2026-11-30; DESIGN_RULES §9 2026-11-30).** The backend reads a save's episode once (`api/services/post_card.py`: the body's `**Field:**` lines and `## ` sections, the save's page for a stored picture and `media.channel`, `saved_why.reason_of` for the reason) and serves it as `EpisodeText.post` and, on a `GET /sleep/episodes` row, `EpisodePostBrief` (episodes-11). The app draws it: `PostCard` (`Views/Common/PostCard.swift`) in the Reader in place of the text unless a cited span is the focus, `PostCardCompact` in `EpisodeCard`; `PostPlatform` (`Models/PostCardModel.swift`) is the one table of what differs by site (name, noun, the button's words, whether its pictures stay there). A placeholder address (`site_later`, ruling 77e) is `placeholder: true` with `url: null`: the card says the link comes after the saved list is read, the row's footer says the same and its "Open in" menu item is withheld. `unsavedAt` (notch_posts, ruling 87) is drawn as one `Tag` ("Unsaved Nov 30", `PostCardText.unsaved`) on the card, a Sleep row (`/sleep/episodes`, episodes-12) and a Sources save card (`FeedListRow`).
 
 **Licence (G268, built off, unreleased).** A build made with `CICADA_LICENSING=1` carries `CicadaLicencePublicKey` (from `scripts/release/licence-public-key.txt`, or `CICADA_LICENCE_PUBLIC_KEY_FILE` for a test key), `CicadaBuildDate` and, when set, `CicadaBuyURL`; no other build has them, and without the key `LicenceModel` reads and writes nothing and `LicenceCard` renders nothing (no Settings search entry until it ships). A key is verified on the Mac (`LicenceKey`, CryptoKit Ed25519, like `UpdateVerifier`), kept in the login keychain (`KeychainLicenceStore`), and never sent anywhere. `LicenceStatus` is computed: trial (the build's `CicadaTrialDays`, 30 when unset, from the first licensing launch), trial ended, licensed, or not covered (the key's last day of updates is before the build day). No state locks, hides or blanks anything; what one should stop is the owner's open call. No price shows in the app.
+
+## The app lock (G275, owner 2026-12-10)
+
+Settings → Privacy & data → *Lock Cicada*, off by default (`cicada.appLock`). `AppLock` (`Support/AppLock.swift`) is the
+whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` runs every case with no prompt.
+
+- **Locks** at launch; on `com.apple.screenIsLocked`, the Mac's sleep and a switch to another user; after 15 minutes
+  with no hardware input (an agent's synthetic clicks don't count, and time before the last unlock doesn't either,
+  since Touch ID is not input); and two minutes after the window closes, so a reopened window's first frame is the lock.
+- **Opens** with `LAPolicy.deviceOwnerAuthentication`: Touch ID or Apple Watch, else the Mac's password. The prompt comes
+  up by itself once per lock, and only when Cicada is in front with its window showing. Dismissed or failed, the window
+  stays locked with *Unlock*. A yes to a prompt raised before the latest lock opens nothing.
+- **Nobody is shut out.** Turning it on asks first, so a Mac whose prompt doesn't work never gets a lock; with no password
+  on the Mac it can't be turned on, and opens by itself if the password is removed later. Turning it off asks too. The
+  last way out is `defaults delete com.rorosaga.cicada cicada.appLock` with Cicada closed: it is a lock on the window
+  against a person at the desk, never a boundary against a program running as them.
+- **The window is covered, never hidden.** `CicadaApp.launch` (the main window's `onAppear`) starts every capture reader
+  and the window's `.onChange`s drive them, so `AppLockGate` draws the content at zero opacity, inert and out of VoiceOver,
+  with the lock over it. A hidden or removed view would stop capture. A sheet, an alert or a popover is a window of its
+  own and runs no reader: `AppLockCovers` hides its content (the only thing that takes its words from VoiceOver) and lays
+  the same screen over it, including one that opens while locked, and swallows keys there (only ⌘Q, ⌘H, ⌘M, ⌘W and ⌘` pass; Return and Space ask to unlock), so a Return never
+  reaches a covered sheet's button. The titlebar keeps its height and shows none of its items (`ShellChrome.locked`).
+- **What keeps working while locked:** the backend, Sleep, the watchers and readers, the notch's panels, the menu bar, the
+  CLI, hooks, MCP and the API. `testOnlyTheWindowReadsTheLock` names the only files that may read it. The notch can
+  therefore still show the thing just saved.
+- **Verify copies never prompt.** Under a `com.rorosaga.cicada.verify.*` bundle id the answer is
+  `defaults write <id> cicada.verify.lockAnswer ok|noLock` (anything else refuses) and `cicada.verify.lockIdle <seconds>`
+  shortens the wait, so no password panel appears over the person's work.
