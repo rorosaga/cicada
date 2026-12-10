@@ -275,13 +275,59 @@ opens without **Open Anyway**. Steps below.
 
 ## When the Developer ID is active
 
-A plan, written 2026-12-09 while the owner's individual enrolment was still pending. Nothing in it is built: no script
-or workflow changes until step 6 below, so a Mac with no certificate keeps building ad hoc. Sources, all read on
-2026-12-09: Apple, [Create Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/),
+Written 2026-12-09 as a plan; built 2026-12-10 ("How it is built", below). Until the secrets and the Team ID exist, every
+release is ad hoc signed as before. Sources, all read on 2026-12-09 and 2026-12-10: Apple,
+[Create Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/),
 [Create a certificate signing request](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/),
+[Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime),
+[Resolving common notarization issues](https://developer.apple.com/documentation/security/resolving-common-notarization-issues),
 [Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow),
 [App Store Connect API keys](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/), and
-`xcrun notarytool submit --help` (Xcode 26).
+`xcrun notarytool submit --help` (Xcode 27).
+
+### The Team ID is one variable
+
+`CICADA_TEAM_ID`: a repository **variable** in CI, an environment variable on a Mac, and nowhere else. It is not a
+secret (every signature carries it), but nothing in the repo names it and nothing guesses it: a Mac can hold
+certificates and Xcode accounts of teams that are not Cicada's. `scripts/release/apple-team.sh` checks it, refuses the
+teams that must never sign Cicada (kept as hashes), and picks the certificate of that team only. It is used to:
+
+| Where | For what |
+|---|---|
+| `ci-signing.sh`, `notarized-app.sh` | pick the Developer ID Application certificate, by team |
+| `check_signed.py --team` | every code file is signed by that team |
+| `notarize.sh` | refuse before anything is sent to Apple |
+| cicada-app `scripts/testflight.sh` | the build setting and the export options, the same variable |
+
+### How it is built
+
+`release.yml` (and the app job of `downloads.yml`), in this order; each is a script that can be run and tested alone:
+
+1. **`ci-signing.sh setup`** reads the five secrets and the Team ID. All six: the certificate goes into a keychain made
+   for the run. None: ad hoc. **Some: the run fails and names what is missing**; there is no quiet fallback, because an
+   ad hoc release after a notarized one would drop every permission people gave the app.
+2. **`bundle.sh` → `sign-app.sh`** signs every Mach-O inside out with the hardened runtime and a timestamp: the app with
+   `Cicada.entitlements`, the executables inside it with `Cicada-helper.entitlements`.
+3. **`check_signed.py`** holds every code file to what Apple checks (signature, hardened runtime, timestamp, team, SDK,
+   no `get-task-allow`, entitlements, no code hidden in an archive), so most refusals are found before Apple is asked.
+4. **`smoke-test.sh`** runs the hardened backend.
+5. **`notarize.sh`** submits, waits up to 60 minutes, prints every line of Apple's log even when it passes, staples,
+   validates, and needs `spctl` to say "Notarized Developer ID". Refused: exit 1 with the reasons. Still in progress:
+   exit 75; the build and the log are kept as the run's `notary-…` artifact, and
+   `notarize.sh <that app> --resume <submission id>` finishes it without building again.
+6. The **stapled** app is zipped; the Ed25519 signature, `latest.json` and publishing are unchanged. The notes open with
+   `release-notes-header-notarized.md` for a notarized build, `release-notes-header.md` otherwise.
+
+**The rehearsal.** A push to `ci/release-dry-run` with no secrets set does all of this but step 5 with a certificate made
+on the runner and thrown away, and opens the hardened app. `scripts/release/notarized-app.sh --rehearse` is the same on
+a Mac, ad hoc, with no keychain. With the secrets set, the dry run is notarized for real and still publishes nothing.
+
+**On a Mac:** `CICADA_TEAM_ID=<the Team ID> scripts/release/notarized-app.sh` builds, signs with the login keychain's
+certificate, notarizes with the profile `cicada-notary` and writes `dist/Cicada-<v>.zip`. It publishes nothing.
+
+**Entitlements.** Under the hardened runtime macOS refuses Contacts, Calendar, Reminders, the camera and Apple events
+(Notes, Mail, the browser's page) to an app without the matching entitlement, and asks nothing. No developer or ad hoc build shows
+it. `test_release_signing.py` therefore pairs every usage description in `bundle.sh` with its entitlement.
 
 ### His steps (the Account Holder's clicks; keys stay in his keychain and GitHub)
 
@@ -313,7 +359,11 @@ or workflow changes until step 6 below, so a Mac with no certificate keeps build
    Keep the `.p8` outside every repo (`*.p8` is git-ignored in cicada-app; do the same here) and revoke the key from
    the same page if it ever leaks. If `notarytool` answers "forbidden" with Developer, regenerate with App Manager; we
    have not run it with his account yet.
-6. **Tell the orchestrator** the secrets are in. Nothing else of his.
+6. **Set the variable last:** `gh variable set CICADA_TEAM_ID --body "<the Team ID>"`. Until all six are set a release
+   run fails and says what is missing, so set them in one sitting.
+
+An App Store Connect key cannot make this certificate: on 2026-12-10 the API answered "This operation can only be
+performed by the Account Holder" to an Admin key. The request can be uploaded from any browser, a phone included.
 
 Why an API key and not a keychain profile (`notarytool store-credentials`) or his Apple ID: a keychain profile lives in
 one Mac's keychain, so CI cannot use it, and the Apple ID route needs an app-specific password of his personal account.
@@ -322,42 +372,18 @@ it carries no sign-in or two-factor prompt. For a one-off test on his Mac, `xcru
 "cicada-notary" --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>` puts the same key in his keychain; that is
 a keychain step, so only he runs it.
 
-### Our steps (after his)
+### What is left after the first notarized release
 
-1. **A throwaway proof first (a worker, on a branch):** `ci/release-dry-run` with the changes below, and read
-   `xcrun notarytool log <id>` even when it passes: Apple says to ("it might contain warnings").
-2. **`release.yml` and the app job of `downloads.yml`**, only when `secrets.MACOS_CERT_P12` is set (a fork's pull
-   request has no secrets and keeps building ad hoc):
-   - import: `security create-keychain`, `security import cert.p12 -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign`,
-     `security set-key-partition-list -S apple-tool:,apple: -s`, put it first in the search list; the identity string is
-     read back with `security find-identity` and exported as `CICADA_SIGN_IDENTITY`, so the legal name and Team ID
-     never appear in this public repo;
-   - `bundle.sh --release --with-backend` then signs inside out with the hardened runtime and a timestamp (already
-     what `sign-app.sh` does for a real identity), and `smoke-test.sh` runs the **hardened** app: it is the first test
-     that `Cicada.entitlements` is enough for CPython and ONNX Runtime;
-   - notarize between the smoke test and the zip: `ditto -c -k --keepParent Cicada.app notarize.zip`, then
-     `xcrun notarytool submit notarize.zip --key … --key-id … --issuer … --wait --timeout 60m`, then
-     `xcrun stapler staple Cicada.app`, then `xcrun stapler validate` and `spctl -a -vvv -t exec Cicada.app`;
-   - zip the **stapled** app, then the existing Ed25519 signature and `latest.json` steps run unchanged (they sign
-     the final bytes);
-   - delete the temporary keychain and the key file in an `if: always()` step; never `set -x` near them.
-3. **No quiet fallback.** If a secret is set and notarization fails, the run fails. Falling back to ad hoc would ship a
-   release whose designated requirement differs from the last one and drop every tester's grants without warning.
-4. **The headless macOS bundle** (`build-server-bundle.sh`) holds Mach-O files too (its own Python, extension
-   modules) and is signed by nobody today. Sign each with the same identity, hardened runtime and a headless
-   entitlements file (the app's two Python entitlements, without the camera one), submit a zip of the tree to
-   `notarytool`, and keep shipping the `.tar.gz`. Apple's page: the service issues a ticket for each nested file, and
-   a standalone binary cannot be stapled, so Gatekeeper finds the ticket online. That a quarantined `.tar.gz` then runs
-   is our inference; prove it once on a clean Mac with `xattr -w com.apple.quarantine "0081;00000000;Safari;"` on the
-   unpacked folder before saying so. Linux bundles are untouched.
-5. **Words and tests that say "not notarized":** `scripts/release/release-notes-header.md` and its test
-   (`api/tests/test_release_publish.py::test_the_notes_header_names_the_platform_and_the_unnotarized_first_open`),
-   the README paragraph and the "What testers run" and "Keeping macOS permissions" sections above, the
-   `Notarization` step of `downloads.yml`, `docs/architecture/headless.md` (the cask note: a Homebrew cask becomes
-   possible once the zip is notarized), and the website's download copy (a separate repo).
-6. **The in-app updater needs no change.** It checks the sha256, the Ed25519 signature and
-   `codesign --verify --strict --deep` (`UpdateInstaller.swift`), not who signed; a Developer ID copy passes all three.
-7. Add `Cicada.entitlements` changes only as the first `notarytool` log asks (the file's own comment).
+1. **The words that say "not notarized"**: the README, "What testers run" and "Keeping macOS permissions" above,
+   `install-release.sh`'s comment, `headless.md`, and the website's download copy (a separate repo).
+2. **The cask** in our own tap (step 7 of the sketch below).
+3. **The headless macOS bundle** (`build-server-bundle.sh`) holds Mach-O files signed by nobody. Sign each with the same
+   identity and `Cicada-helper.entitlements`, notarize a zip of the tree, keep shipping the `.tar.gz`. A standalone
+   binary cannot be stapled, so Gatekeeper finds the ticket online. Prove it once on a clean Mac with
+   `xattr -w com.apple.quarantine "0081;00000000;Safari;"` on the unpacked folder. It is published nowhere today.
+
+The in-app updater needs no change: it checks the sha256, the Ed25519 signature and `codesign --verify --strict --deep`
+(`UpdateInstaller.swift`), not who signed; a Developer ID copy passes all three.
 
 ### What changes for a user
 
@@ -405,8 +431,8 @@ Without a Developer ID, builds are signed ad hoc — inside out, never with `--d
 1. **Enrol** in the Apple Developer Program (99 USD/yr; an individual can; the legal name shows as the developer).
    As Account Holder, create a **Developer ID Application** certificate; export it as a `.p12`.
 2. **CI secrets:** `MACOS_CERT_P12` (base64 of the `.p12`), `MACOS_CERT_PASSWORD`, and for notarization an App Store
-   Connect API key: `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `NOTARY_KEY_P8` (base64).
-3. **Sign with it:** in `release.yml`, import the certificate into a temporary keychain (`security create-keychain`,
+   Connect API key: `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`, `NOTARY_KEY_P8` (the file's text).
+3. **Sign with it** (built; see "How it is built"): in `release.yml`, import the certificate into a temporary keychain (`security create-keychain`,
    `security import … -T /usr/bin/codesign`, `security set-key-partition-list`), and set
    `CICADA_SIGN_IDENTITY: "Developer ID Application: <Name> (<TEAMID>)"` on the build step. `sign-app.sh` then adds
    `--options runtime` (the hardened runtime) and `--timestamp` to every Mach-O, and `--entitlements
@@ -414,7 +440,8 @@ Without a Developer ID, builds are signed ad hoc — inside out, never with `--d
 4. **Entitlements** (`scripts/release/Cicada.entitlements`) start from what embedded Python needs:
    `com.apple.security.cs.allow-unsigned-executable-memory` (ctypes, onnxruntime) and
    `com.apple.security.cs.disable-library-validation` (the optional search model installs packages into
-   `~/.cicada/extras`, not signed by your Team ID). Remove the second if that download is ever dropped. Check them
+   `~/.cicada/extras`, not signed by your Team ID). Since 2026-12-10 both are in `Cicada-helper.entitlements`, and the
+   app's own file holds its permissions. Remove the second if that download is ever dropped. Check them
    against the first `notarytool` log; add `com.apple.security.cs.allow-jit` only if the log asks.
 5. **Notarize and staple** after signing, before zipping:
    ```sh
@@ -430,10 +457,12 @@ Without a Developer ID, builds are signed ad hoc — inside out, never with `--d
 7. Optionally a `.dmg` (`hdiutil create`, signed and notarized too) and a Homebrew cask — both only after signing,
    since Homebrew quarantines every cask download. The plan, in order (a backlog item; nothing is built until Apple
    confirms the Developer ID):
-   1. **A cask in our own tap** for the signed, notarized `.dmg`, as `Casks/cicada.rb` beside `Formula/cicada.rb` in
-      this repo, so `brew install --cask rorosaga/cicada/cicada` installs the app (the formula stays the backend, CLI
-      and MCP). The `url` is the release asset, the `sha256` is stamped by the release bump like the formula's tag
-      (`check_version.py` judges it), and `brew audit --cask --online` runs on the cask before it lands.
+   1. **A cask in our own tap**, `Casks/cicada.rb` beside `Formula/cicada.rb` in this repo, so
+      `brew install --cask rorosaga/cicada/cicada` installs the app (the formula stays the backend, CLI and MCP). It
+      downloads the notarized zip the website links; a `.dmg` would be a second file to sign and adds nothing here.
+      It is `version :latest` with `sha256 :no_check`: the tap is this repo's `main`, which is merged before CI has
+      built the zip, so no commit on `main` can hold that release's hash. What stands in for the hash is Apple's
+      signature, which Gatekeeper checks on the quarantined download. The app then updates itself.
    2. **homebrew-core and the official homebrew-cask** only once the notability bar is met. Homebrew's Package
       Acceptance Policy asks for 30 forks, 30 watchers or 75 stars; a self-submission by the repository owner asks
       for 90, 90 or 225. A repository under 30 days old is not eligible. Core also wants an immutable stable tag, and
