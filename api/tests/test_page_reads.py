@@ -8,6 +8,7 @@ import json
 import sqlite3
 import subprocess
 from datetime import date, timedelta
+import re
 from pathlib import Path
 
 import pytest
@@ -380,7 +381,7 @@ ALLOWED = {
     "api/services/telemetry.py": "the one choke point: counts a read it was told the memory of",
     "api/services/question_order.py": "the order's reader",
     "api/services/ask_service.py": "counts the pages an answer read",
-    "api/routers/banks.py": "wipes a deleted bank's counter",
+    "api/services/bank_trash.py": "wipes a deleted bank's counter",
     "api/services/hard_delete.py": "ruling 98: wipes the rows of pages a hard delete removed (`forget_pages`); never "
                                    "reads, counts or serves a count",
     "api/services/described_landing.py": "orders which held facts Sleep reads first (the pages read most), as the "
@@ -417,8 +418,8 @@ def test_no_route_tool_door_export_or_sync_module_can_serve_the_counter():
             except SyntaxError:
                 continue
     assert found <= set(ALLOWED), f"a new reader of the counter: {sorted(found - set(ALLOWED))}"
-    banks = (root / "api/routers/banks.py").read_text(encoding="utf-8")
-    assert "page_reads.forget_bank" in banks and "page_reads.table" not in banks
+    trash = (root / "api/services/bank_trash.py").read_text(encoding="utf-8")
+    assert set(re.findall(r"page_reads\.(\w+)", trash)) == {"forget_bank"}   # a trashed bank's counter is only forgotten
 
 
 def test_no_response_carries_a_counted_page_id(bank, monkeypatch):
