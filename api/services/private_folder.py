@@ -27,10 +27,10 @@ import stat
 import time
 from pathlib import Path
 
+from api.services import osproc
+
 logger = logging.getLogger(__name__)
 
-#: What everyone but the owner may do: nothing.
-OTHERS = 0o077
 #: After the caches are warm (``main._staged_warm``), so a start stays as quick as it was.
 START_DELAY_S = 45.0
 #: The walk rests this often, so a first pass over a large memory never crowds the backend out.
@@ -45,15 +45,14 @@ def _ours(path: Path) -> bool:
     if real == home or real in home.parents:
         return False
     st = os.stat(real)
-    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid()
+    return stat.S_ISDIR(st.st_mode) and osproc.mine(st)
 
 
 def _strip(path: str, st: os.stat_result) -> bool:
     """Take the others' bits off one entry. True when it changed."""
-    mode = stat.S_IMODE(st.st_mode)
-    if not mode & OTHERS or st.st_uid != os.geteuid():
+    if not osproc.others_can_read(st) or not osproc.mine(st):
         return False
-    os.chmod(path, mode & 0o700)
+    os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
     return True
 
 
@@ -64,7 +63,7 @@ def close(folder: Path) -> bool:
             return False
         real = os.path.realpath(folder)
         _strip(real, os.stat(real))
-        return not stat.S_IMODE(os.stat(real).st_mode) & OTHERS
+        return not osproc.others_can_read(os.stat(real))
     except FileNotFoundError:
         return False   # a copy that has not had its first download yet: it is closed as it is made
     except Exception as exc:  # noqa: BLE001 - whatever it is, a start goes on
