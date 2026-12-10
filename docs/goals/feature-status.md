@@ -11,7 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
-| [G277](memory-evolution.md#g277) | No text sent to an agent CLI can make it attach a local file: the switch on every Claude Code run, a guard on the prompt for the other tools | in review | TBD | 2026-12-11 |
+| [G277](memory-evolution.md#g277) | No text sent to an agent CLI can make it attach a local file: the switch on every Claude Code run, a guard on the prompt for the other tools | in review | #1391 | 2026-12-11 |
 | [G275](memory-evolution.md#g275) | With the app lock on, the Mac asks again before pairing, approving an app, a connection link, deleting for good, exporting or moving the memory, and showing phone numbers | merged | #1389 | 2026-12-10 |
 | [G275](memory-evolution.md#g275) | App lock on the Mac, off by default: Touch ID or the password at launch, screen lock, sleep and 15 minutes idle; the window only, capture and agents keep working | merged | #1386 | 2026-12-10 |
 | [G276](memory-evolution.md#g276) | The memory folder is readable by the person's account only: 700 and 600 at creation and at every start, which upgrades an older memory; git, hooks and agents see no change | merged | #1388 | 2026-12-10 |
