@@ -1,0 +1,384 @@
+"""Bringing a second home in over the paired transport (G132 slice "bring-in" 4 and 5, ruling 109).
+
+The home (A) runs it; the second home (B) only answers. Every request to B goes over the group's own path (direct, the
+door, or the relay: ``sync_transport``), carrying A's own device token; B checks it against its registry
+(``home_move.peer_caller``) and serves a bring-in only to the device it sealed for.
+
+    plan:   B seals (``POST /sync/bring-in/source/seal``), sends its bundle at the frozen sha and its stores; A plans
+            (read-only, no model). Anything wrong: B is told to unseal and nothing in A changed.
+    apply:  A applies through its own writers (``bring_in_apply.apply``), then tells B it is done; B follows A.
+    cancel: B unseals; the plan's folder is removed.
+    undo:   A takes the whole merge back (``bring_in_apply.undo``), then B is a home again from its kept bank
+            (``POST /sync/bring-in/source/restore``). B out of reach: A's undo stands and the restore is asked again.
+
+One job at a time, in a backend thread (Sleep's state is per process); ``status`` is what the review sheet and the
+History row read. Logs and telemetry carry ids, enums and counts only.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from loguru import logger
+
+SOURCE = "/sync/bring-in/source"
+SOURCE_FILE = "source.json"
+BUNDLE_FILE = "b.bundle"
+UNDO_DAYS = 30
+#: What the apply's ``choices`` step carries (the plan's inventory lists more).
+CARRIED_CHOICES = frozenset({"_merge_rejected.yaml", "_redirects.yaml"})
+ASK_TIMEOUT_S = 120.0
+BUNDLE_TIMEOUT_S = 1800.0
+
+_LOCK = threading.Lock()
+_JOB: dict = {}
+
+
+class RemoteRefused(Exception):
+    def __init__(self, code: str, sentence: str, status: int = 409):
+        super().__init__(sentence)
+        self.code = code
+        self.status = status
+
+
+# --------------------------------------------------------------------------------------------------- the transport
+
+def _row(a: Path, device_id: str) -> dict:
+    from api.services import home_move
+
+    r = home_move.row(home_move.registry_rows_for_door(a), device_id)
+    if r is None or r.get("revoked_at"):
+        raise RemoteRefused("not_paired", "That computer is not one of your devices; pair it first.", 404)
+    return r
+
+
+def _ask(r: dict, method: str, path: str, body: dict | None = None, *, to_file: Path | None = None,
+         timeout: float = ASK_TIMEOUT_S):
+    """``(status | None, body)`` from B: direct first, the relay as fallback; ``to_file`` streams a file."""
+    from api.services import home_move, sync_transport
+
+    token = home_move._own_token()   # noqa: SLF001
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json", "Content-Type": "application/json"}
+    if sync_transport._link() is not None and r.get("relay_ed"):   # noqa: SLF001
+        status, _h, answer = sync_transport.request(r.get("address"), method, path, body=data, headers=headers,
+                                                    timeout=timeout, to_file=to_file, to=r["relay_ed"])
+    elif r.get("address"):
+        status, _h, answer = sync_transport.direct(r["address"].rstrip("/"), method, path, body=data,
+                                                   headers=headers, timeout=timeout, to_file=to_file)
+    else:
+        return None, None
+    return status, answer
+
+
+def _ok(status, answer, what: str) -> dict:
+    if status is None:
+        raise RemoteRefused("unreachable", f"The other computer did not answer while {what}; nothing was changed.",
+                            503)
+    if status >= 300:
+        detail = answer.get("detail") if isinstance(answer, dict) else None
+        code = answer.get("code") if isinstance(answer, dict) else None
+        raise RemoteRefused(code or "refused", detail or f"The other computer refused while {what}.", status)
+    return answer if isinstance(answer, dict) else {}
+
+
+# --------------------------------------------------------------------------------------------------- the job
+
+def status() -> dict:
+    with _LOCK:
+        return dict(_JOB)
+
+
+def _set(**changes) -> None:
+    with _LOCK:
+        _JOB.update(changes)
+
+
+def _start(kind: str, merge_id: str | None, target) -> None:
+    with _LOCK:
+        if _JOB.get("running"):
+            raise RemoteRefused("busy", "A bring-in is already running.")
+        _JOB.clear()
+        _JOB.update({"kind": kind, "mergeId": merge_id, "running": True, "startedAt": time.time()})
+
+    def run() -> None:
+        try:
+            out = target()
+            _set(running=False, state="done", result=out, endedAt=time.time())
+        except Exception as exc:  # noqa: BLE001 - the sheet shows the sentence
+            code = getattr(exc, "code", type(exc).__name__)
+            logger.warning(f"bring_in remote: {kind} {merge_id or ''} stopped ({code})")
+            _set(running=False, state="failed", code=code, detail=str(exc) if hasattr(exc, "code") else
+                 "The bring-in stopped; nothing more was changed.", endedAt=time.time())
+
+    threading.Thread(target=run, name=f"bring-in-{kind}", daemon=True).start()
+
+
+def _folder(merge_id: str) -> Path:
+    from api.services import bring_in
+
+    return bring_in.root() / merge_id
+
+
+def _source(merge_id: str) -> dict | None:
+    try:
+        return json.loads((_folder(merge_id) / SOURCE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# --------------------------------------------------------------------------------------------------- plan
+
+def plan_from_device(a: Path, device_id: str) -> dict:
+    """B seals, sends its bundle and stores; A plans. Returns the review (``review``). B unsealed on any failure."""
+    from api.services import bring_in, bring_in_apply
+
+    a = Path(a)
+    r = _row(a, device_id)
+    merge_id = bring_in.new_merge_id()
+    folder = bring_in._private_dir(_folder(merge_id))   # noqa: SLF001
+    name = r.get("name") or "the other computer"
+    _set(step="seal")
+    sealed = _ok(*_ask(r, "POST", f"{SOURCE}/seal", {"mergeId": merge_id}), "closing its memory")
+    try:
+        bring_in._write_private(folder / SOURCE_FILE, {"device": device_id, "name": name, "sha": sealed.get("sha"),  # noqa: SLF001
+                                                       "bankId": sealed.get("bankId"),
+                                                       "follows": bool(sealed.get("follows"))})
+        _set(step="bundle")
+        status_, got = _ask(r, "GET", f"{SOURCE}/bundle?mergeId={merge_id}", to_file=folder / BUNDLE_FILE,
+                            timeout=BUNDLE_TIMEOUT_S)
+        if status_ != 200 or got is None:
+            _ok(status_, got if isinstance(got, dict) else None, "sending its memory")
+            raise RemoteRefused("bundle_unreadable", "The other memory arrived incomplete; nothing was changed.")
+        _set(step="stores")
+        stores = _ok(*_ask(r, "GET", f"{SOURCE}/stores?mergeId={merge_id}"), "sending its stores")
+        _set(step="plan")
+        p = bring_in.plan(a, folder / BUNDLE_FILE, bank_id=sealed.get("bankId"), expected_sha=sealed.get("sha"),
+                          merge_id=merge_id, folder=folder)
+        bring_in_apply.receive_stores(merge_id, stores, folder)
+        (folder / BUNDLE_FILE).unlink(missing_ok=True)
+    except BaseException:
+        _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return review(a, merge_id, p)
+
+
+def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
+    """What the review sheet shows (design 3): counts, the page pairs, nothing quoted from a conversation."""
+    from api.services import bring_in, bring_in_apply
+
+    f = _folder(merge_id)
+    p = p or bring_in_apply._read(f / bring_in.PLAN_FILE)   # noqa: SLF001
+    if p is None:
+        raise RemoteRefused("no_plan", "There is no plan to bring in; plan it first.", 404)
+    src = _source(merge_id) or {}
+    e, pg = p["episodes"]["counts"], p["pages"]["counts"]
+    b_dir = Path(p["source"].get("path") or f / "b")
+    pairs = [{"b": row["b"], "a": pr["a"], "ticked": bool(pr.get("ticked")), "why": pr.get("why"),
+              "type": row.get("type"), "bName": _name(b_dir, row["b"]), "aName": _name(a, pr["a"])}
+             for row in p["pages"]["rows"] if row.get("class") in (bring_in.SAME, bring_in.MAYBE)
+             for pr in row.get("pairs") or ()]
+    pairs.sort(key=lambda x: (not x["ticked"], x["bName"].lower()))
+    new_types: dict[str, int] = {}
+    for row in p["pages"]["rows"]:
+        if row.get("class") == "new":
+            new_types[row.get("type") or "page"] = new_types.get(row.get("type") or "page", 0) + 1
+    inv = p.get("inventory") or {}
+    return {
+        "mergeId": merge_id, "name": src.get("name") or "the other computer", "device": src.get("device"),
+        "conversations": {"new": e["new"], "already": e["already"] + e["continues"], "otherVersions": e["diverged"]},
+        "pairs": pairs, "newPages": new_types,
+        # Only the pairs kept apart and the redirects come over today (`bring_in_apply._step_choices`); every other
+        # choice stays on B, and the sheet says so rather than let the person believe it came.
+        "notCarried": {k: v for k, v in (inv.get("choices") or {}).items() if v and k not in CARRIED_CHOICES},
+        "deletes": {"deletedHere": e["deleted_here"],
+                    "deletedThereStillHere": len(p["episodes"]["deletedOnBStillHere"])},
+        "sleepReads": p["episodes"]["sleepReads"],
+        "journal": _journal_view(bring_in_apply.journal(merge_id)),
+    }
+
+
+_NAME = re.compile(r"^name:\s*(.+?)\s*$", re.M)
+
+
+def _name(bank: Path, page_id: str) -> str:
+    """A page's name from its front matter (the first 2 KB), else its id."""
+    try:
+        with open(bank / "entities" / f"{page_id}.md", encoding="utf-8", errors="replace") as fh:
+            m = _NAME.search(fh.read(2048).split("\n---", 1)[0])
+    except OSError:
+        return page_id
+    return m.group(1).strip("'\"") if m else page_id
+
+
+def _journal_view(j: dict | None) -> dict | None:
+    if not j:
+        return None
+    started = j.get("startedAt") or 0
+    view = {"state": j.get("state"), "steps": [s for s, v in (j.get("steps") or {}).items() if (v or {}).get("done")],
+            "finishedAt": j.get("finishedAt"), "sourceRestored": j.get("sourceRestored")}
+    if j.get("state") == "done" and j.get("finishedAt"):
+        view["undoUntil"] = j["finishedAt"] + UNDO_DAYS * 86400
+    view["startedAt"] = started
+    return view
+
+
+# --------------------------------------------------------------------------------------------------- apply, cancel
+
+def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = None) -> dict:
+    """A applies; then B is told it is done and follows A (a device token minted for it here)."""
+    from api.services import bring_in_apply, device_tokens
+
+    a = Path(a)
+    src = _source(merge_id)
+    if src is None:
+        raise RemoteRefused("no_plan", "There is no plan to bring in; plan it first.", 404)
+    r = _row(a, src["device"])
+    _set(step="apply")
+    try:
+        j = bring_in_apply.apply(a, merge_id, folder=_folder(merge_id), ticks=ticks, name=src.get("name"))
+    except Exception:
+        _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
+        raise
+    _set(step="follow")
+    followed = _tell_done(a, merge_id, src, r)
+    return {"state": j.get("state"), "followed": followed}
+
+
+def _tell_done(a: Path, merge_id: str, src: dict, r: dict) -> bool:
+    """B is told the bring-in is done (once): it follows A, with a token minted here if it was a home until now. B
+    out of reach stays sealed, admitting nothing, and is told again by :func:`retry_pending`."""
+    from api.services import bring_in, device_tokens
+
+    if src.get("token_sent"):
+        return True
+    device = None
+    token = None
+    if not src.get("follows"):      # a home until now: it follows this one from here, with its own token
+        device, token = device_tokens.store().create(src.get("name") or "Second computer")
+    status_, _answer = _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "done", "token": token})
+    if status_ is None or status_ >= 300:
+        if device is not None:
+            device_tokens.store().revoke(device.id)      # never left behind: the next try mints its own
+        logger.warning(f"bring_in remote: {merge_id} applied; the other computer was not reached to follow")
+        return False
+    src["token_sent"] = True
+    bring_in._write_private(_folder(merge_id) / SOURCE_FILE, src)   # noqa: SLF001
+    return True
+
+
+def retry_pending(a: Path) -> int:
+    """Every minute while this computer is the home (``home_move``'s peer watch): a computer that was out of reach is
+    told that its memory was brought in, or that the bring-in was undone. Returns how many were told."""
+    from api.services import bring_in, bring_in_apply
+
+    if status().get("running") or not bring_in.root().is_dir():
+        return 0
+    told = 0
+    for f in bring_in.root().iterdir():
+        src = _source(f.name) if bring_in.MERGE_ID_RE.match(f.name) else None
+        j = bring_in_apply.journal(f.name) if src else None
+        if not j:
+            continue
+        try:
+            if j.get("state") == "done" and not src.get("token_sent"):
+                told += _tell_done(Path(a), f.name, src, _row(Path(a), src["device"]))
+            elif j.get("state") == "undone" and j.get("sourceRestored") is False:
+                told += bool(retry_restore(Path(a), f.name)["sourceRestored"])
+        except RemoteRefused:
+            continue
+    return told
+
+
+def cancel(a: Path, merge_id: str) -> dict:
+    from api.services import bring_in_apply
+
+    j = bring_in_apply.journal(merge_id)
+    if j is not None and j.get("state") not in ("aborted",):
+        raise RemoteRefused("started", "This bring-in already began; undo it instead.")
+    src = _source(merge_id)
+    if src is not None:
+        try:
+            _ask(_row(Path(a), src["device"]), "POST", f"{SOURCE}/finish", {"mergeId": merge_id,
+                                                                           "outcome": "aborted"})
+        except RemoteRefused:
+            pass
+    shutil.rmtree(_folder(merge_id), ignore_errors=True)
+    return {"cancelled": True}
+
+
+# --------------------------------------------------------------------------------------------------- undo (slice 5)
+
+def undo_remote(a: Path, merge_id: str) -> dict:
+    """The whole merge taken back on A, then B a home again from its kept bank. A refused undo names the pages that
+    changed since (``changed``); B out of reach leaves A undone and the restore to ask again (``retry_restore``)."""
+    from api.services import bring_in_apply
+
+    a = Path(a)
+    j = bring_in_apply.journal(merge_id)
+    if j is None:
+        raise RemoteRefused("not_done", "There is no finished bring-in to undo.", 404)
+    if j.get("state") == "done":
+        if j.get("finishedAt") and time.time() > j["finishedAt"] + UNDO_DAYS * 86400:
+            raise RemoteRefused("too_late", f"A bring-in can be undone for {UNDO_DAYS} days; each join can still be "
+                                            "undone from its page.")
+        _set(step="undo")
+        j = bring_in_apply.undo(a, merge_id)
+    return retry_restore(a, merge_id)
+
+
+def retry_restore(a: Path, merge_id: str) -> dict:
+    from api.services import bring_in_apply
+
+    j = bring_in_apply.journal(merge_id) or {}
+    if j.get("state") != "undone":
+        raise RemoteRefused("not_undone", "The bring-in was not undone here.")
+    src = _source(merge_id) or {}
+    restored = False
+    if src.get("device"):
+        _set(step="restore")
+        try:
+            status_, _answer = _ask(_row(a, src["device"]), "POST", f"{SOURCE}/restore", {"mergeId": merge_id})
+            restored = status_ is not None and status_ < 300
+        except RemoteRefused:
+            restored = False
+    j["sourceRestored"] = restored
+    bring_in_apply._save(Path(j["folder"]), j)   # noqa: SLF001
+    return {"state": "undone", "sourceRestored": restored}
+
+
+def history_rows(limit: int = 20) -> list[dict]:
+    """The Sleep page's History rows: one per bring-in that finished, with its Undo while it lasts."""
+    from api.services import bring_in, bring_in_apply
+
+    root = bring_in.root()
+    if not root.is_dir():
+        return []
+    rows = []
+    for f in root.iterdir():
+        j = bring_in_apply.journal(f.name, f) if f.is_dir() else None
+        if not j or j.get("state") not in ("done", "undone"):
+            continue
+        view = _journal_view(j) or {}
+        rows.append({"mergeId": f.name, "name": j.get("name") or "the other computer", "state": j["state"],
+                     "at": j.get("finishedAt"), "undoUntil": view.get("undoUntil") if j["state"] == "done" else None,
+                     "sourceRestored": j.get("sourceRestored")})
+    rows.sort(key=lambda x: x.get("at") or 0, reverse=True)
+    return rows[:limit]
+
+
+def start(kind: str, a: Path, *, device: str | None = None, merge_id: str | None = None, ticks=None) -> dict:
+    if kind == "plan":
+        _start(kind, None, lambda: plan_from_device(a, device or ""))
+    elif kind == "apply":
+        _start(kind, merge_id, lambda: apply_remote(a, merge_id or "", ticks))
+    elif kind == "undo":
+        _start(kind, merge_id, lambda: undo_remote(a, merge_id or ""))
+    else:
+        raise RemoteRefused("unknown", "No such step.", 404)
+    return status()

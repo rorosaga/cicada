@@ -74,6 +74,10 @@ def root() -> Path:
     return cicada_home() / "merge"
 
 
+#: A merge id as :func:`new_merge_id` makes it (the routes take no other: it names a folder).
+MERGE_ID_RE = re.compile(r"^bi_\d{8}_[0-9a-f]{8}$")
+
+
 def new_merge_id() -> str:
     return f"bi_{datetime.now(timezone.utc).strftime('%Y%m%d')}_{secrets.token_hex(4)}"
 

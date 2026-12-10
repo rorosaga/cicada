@@ -73,6 +73,7 @@ from api.routers import (
     state,
     status,
     sync,
+    bring_in as bring_in_routes,
     sync_net as sync_net_routes,
     tools,
     traces,
@@ -622,6 +623,7 @@ app.include_router(maintenance.router, tags=["maintenance"])
 app.include_router(memory.router, tags=["memory"])
 app.include_router(connections.router, tags=["connections"])
 app.include_router(sync.router, tags=["sync"])
+app.include_router(bring_in_routes.router, tags=["sync"])
 app.include_router(sync_net_routes.router, tags=["sync"])
 app.include_router(consumption.router, tags=["consumption"])
 app.include_router(reading.router, tags=["reading"])

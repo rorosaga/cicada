@@ -1637,6 +1637,9 @@ def _peer_loop(memory_path: Path) -> None:
         try:
             if role(memory_path) == "home":
                 check_peers(memory_path)
+                from api.services import bring_in_remote
+
+                bring_in_remote.retry_pending(memory_path)
         except Exception as exc:  # noqa: BLE001
             logger.info(f"home move: peer check skipped ({type(exc).__name__})")
         _PEER_STOP.wait(PEER_EVERY_S)

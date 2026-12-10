@@ -514,6 +514,14 @@ ROWS: tuple[Row, ...] = (
     _app(("home", "bring-in"), "Plan bringing another memory (a bundle or a bank folder) into this one: what is new, "
          "already here, the same page, kept apart. --plan only for now; nothing is written.",
          (_p("source"), _f("plan", "bool"), _f("bank_id"), _f("sha")), via="bank"),
+    # G132 slice "bring-in" 4: the same steps the review sheet takes, through the home's routes (`/sync/bring-in`).
+    _app(("home", "bring-in-device"), "Plan bringing in the memory of another of your devices (by its name or id): "
+         "it closes its memory and sends it; nothing is written here yet.", (_p("device"),), via="backend",
+         mutates=True, person=True),
+    _app(("home", "bring-in-apply"), "Bring in a planned memory (its merge id); the other device then keeps a copy "
+         "of this one.", (_p("merge_id"),), via="backend", mutates=True, person=True),
+    _app(("home", "bring-in-undo"), "Take a bring-in back (30 days); the other device is a home again.",
+         (_p("merge_id"),), via="backend", mutates=True, person=True),
     # G212 (2026-10-22): a one-time code a new device trades once for its own token (`POST /pair`).
     _app(("device", "pair"), "Show a one-time code (and its QR payload) a new device trades for its own token "
          "(--kind capture for a phone, the default; full for a computer).",

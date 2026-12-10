@@ -68,6 +68,16 @@ ROUTES: dict[str, str] = {
     # computer's own act; a copy never takes another device's announcement.
     "POST /sync/home/move": FORWARD,
     "POST /sync/home/take-over": LOCAL,
+    # G132 bring-in: the home's own act (it mints the other computer a token), so a copy refuses; the source routes
+    # are answered by the computer they reach, whatever it is now (a restore reaches it once it follows the home).
+    "POST /sync/bring-in/plan": REFUSE,
+    "POST /sync/bring-in/{merge_id}/apply": REFUSE,
+    "POST /sync/bring-in/{merge_id}/cancel": REFUSE,
+    "POST /sync/bring-in/{merge_id}/undo": REFUSE,
+    "POST /sync/bring-in/kept/{name}/remove": LOCAL,   # this computer's own kept memory, moved to its trash
+    "POST /sync/bring-in/source/seal": LOCAL,
+    "POST /sync/bring-in/source/finish": LOCAL,
+    "POST /sync/bring-in/source/restore": LOCAL,
     "POST /sync/devices/me": REFUSE,
     "POST /sync/devices/me/keys": REFUSE,
     "POST /sync/devices/me/jobs": REFUSE,                    # G252: the home's job requests, never a copy's

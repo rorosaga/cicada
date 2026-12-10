@@ -356,6 +356,10 @@ PERSON_ARGV = {
     # G132 phase 2: moving the home and taking it over act as the person.
     "home move": ["home", "move", "bravo-laptop"],
     "home take-over": ["home", "take-over", "--yes", "--behind", "0"],
+    # G132 bring-in: bringing in, and taking back, another computer's memory act as the person.
+    "home bring-in-device": ["home", "bring-in-device", "bravo-laptop"],
+    "home bring-in-apply": ["home", "bring-in-apply", "bi_20261210_0000abcd"],
+    "home bring-in-undo": ["home", "bring-in-undo", "bi_20261210_0000abcd"],
     "agent add": ["agent", "add", "Texting Agent"],
     "setup": ["setup"],
     "agent revoke": ["agent", "revoke", "ab12cd34"],

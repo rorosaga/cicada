@@ -165,3 +165,28 @@ def purge(root: Path, only: set[str] | None = None, *, expired: bool = False, to
     if gone:
         logger.info(f"Emptied {gone} trashed bank{'s' if gone != 1 else ''}")
     return gone
+
+
+def trash(root: Path, name: str) -> Path:
+    """Move a bank into the trash (``bank_registry.trash_bank``, whose refusals pass through) with everything kept for
+    it outside the bank: its numbers wait beside it (ruling 55), its people directory and the counters, records and
+    headers derived from it go. Called by ``DELETE /banks/{name}`` and by a computer's own kept memory once it was
+    brought into another one (G132); each refuses in its own words."""
+    from api.services import (fading_offers, header_snapshot, lazy_articles, page_reads, people_directory,
+                              phone_numbers, saved_posts, source_edits)
+
+    # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
+    # bank, ruling 70) is named by it.
+    counter_id = bank_registry.bank_id(root, name)
+    held_path = bank_registry.bank_dir(root, name)
+    dst = bank_registry.trash_bank(root, name)
+    phone_numbers.park_for_trash(name, dst)
+    # Kept LinkedIn connections and Contacts' waiting cards live outside every bank: names never outlive their bank.
+    people_directory.forget(name)
+    page_reads.forget_bank(counter_id)        # which pages the person read is theirs: it goes with the bank
+    lazy_articles.forget_bank(counter_id)     # the Writer shadow's ids go with the bank too
+    source_edits.forget_bank(counter_id)      # G244: an agent's edit waiting for a sync goes with its bank
+    fading_offers.forget_bank(counter_id)     # ruling 86 (e): when a fading question was offered goes with its bank
+    saved_posts.forget(held_path)             # G246: the records derived from its files go with it
+    header_snapshot.forget(held_path)         # its parsed headers go with it
+    return dst

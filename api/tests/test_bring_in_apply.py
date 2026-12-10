@@ -189,6 +189,51 @@ def test_whole_undo_restores_the_tree_and_refuses_when_changed(pair):
     assert _git_dir_hash(b) == b_hash
 
 
+def test_whole_undo_is_one_commit_and_every_join_reads_undone(pair):
+    """The whole undo of an untouched merge is one exact commit (thousands of joins took 39 minutes one by one): it
+    names every commit it takes back, so each join reads as undone in its page's History."""
+    from api.services import page_join
+
+    a, _, _, _ = pair
+    pre_tree = bring_in_apply.tree_hash(a)
+    j = bring_in_apply.apply(a, "bi_test")
+    post_head = _git(a, "rev-parse", "HEAD")
+    out = bring_in_apply.undo(a, "bi_test")
+    assert out["undoneInOne"] is True
+    assert _git(a, "rev-list", "--count", f"{post_head}..HEAD") == "1"
+    assert bring_in_apply.tree_hash(a) == pre_tree
+    for loser, row in j["joins"].items():
+        assert page_join.undone(a, row["commit"])
+        assert page_join.latest(a, row["winner"]) is None
+
+
+def test_whole_undo_keeps_an_edit_made_between_joins(pair, monkeypatch):
+    """A commit not the merge's touched a file the merge wrote, between two joins: the one-commit undo would put the
+    file back over that edit, so the undo goes one commit at a time and the edit stays."""
+    from api.services import page_join
+
+    a, _, _, _ = pair
+    real = page_join.merge
+    seen: list[dict] = []
+
+    def merge(*args, **kw):
+        if len(seen) == 1:
+            red = a / "_redirects.yaml"
+            red.write_text(red.read_text(encoding="utf-8") + "  an-old-name: a-page-of-a\n", encoding="utf-8")
+            _git(a, "commit", "-q", "-m", "A redirect from the app", "--", "_redirects.yaml")
+        out = real(*args, **kw)
+        seen.append({"winner": args[2]})
+        return out
+
+    monkeypatch.setattr(page_join, "merge", merge)
+    j = bring_in_apply.apply(a, "bi_test")
+    assert len(seen) >= 2
+    out = bring_in_apply.undo(a, "bi_test")
+    assert out["state"] == "undone" and not out.get("undoneInOne")
+    assert "an-old-name: a-page-of-a" in (a / "_redirects.yaml").read_text(encoding="utf-8")
+    assert all(page_join.undone(a, row["commit"]) for row in j["joins"].values() if row.get("commit"))
+
+
 def test_the_window_closes_the_doors_but_not_to_the_merge(pair, monkeypatch):
     """During apply the doors answer ``home_merging`` and a guarded writer in another thread is refused; the merge's
     own thread writes. After it, the doors open."""

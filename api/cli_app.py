@@ -1902,6 +1902,57 @@ def cmd_home_bring_in(boot, args) -> Result:
     return Result(text=text, data=data, warnings=_warn(boot))
 
 
+def _bring_in_wait(boot, kind: str) -> dict:
+    """The bring-in job the backend runs, followed to its end (``GET /sync/bring-in``)."""
+    import time
+
+    while True:
+        job = call(boot, "GET", "/sync/bring-in")
+        if job.get("kind") == kind and not job.get("running"):
+            if job.get("state") == "failed":
+                raise Refusal("refused", job.get("detail") or "The bring-in stopped.", _warn(boot))
+            return job.get("result") or {}
+        time.sleep(2)
+
+
+def cmd_home_bring_in_device(boot, args) -> Result:
+    require_person("Bringing in another memory")
+    body = call(boot, "GET", "/sync/home")
+    wanted = args.device.strip()
+    devices = body.get("devices") or []
+    matches = [d for d in devices if d.get("id") == wanted] or [
+        d for d in devices if str(d.get("name") or "").casefold() == wanted.casefold()]
+    if len(matches) != 1:
+        raise Refusal("not_found", f"No one device of yours is called {wanted!r}. `cicada home status` lists them.",
+                      _warn(boot))
+    call(boot, "POST", "/sync/bring-in/plan", body={"device": matches[0]["id"]})
+    r = _bring_in_wait(boot, "plan")
+    c, d = r.get("conversations") or {}, r.get("deletes") or {}
+    ticked = sum(1 for x in r.get("pairs") or () if x.get("ticked"))
+    text = (f"{r.get('name')}'s memory, into this one: {c.get('new', 0)} new conversations, {c.get('already', 0)} "
+            f"already here, {c.get('otherVersions', 0)} kept as other versions; {ticked} pages the same as one here, "
+            f"{len(r.get('pairs') or ()) - ticked} that may be (not ticked); deleted here, stays deleted: "
+            f"{d.get('deletedHere', 0)}. Nothing was written yet: `cicada home bring-in-apply {r.get('mergeId')}`.")
+    return Result(text=text, data=r, warnings=_warn(boot))
+
+
+def cmd_home_bring_in_apply(boot, args) -> Result:
+    require_person("Bringing in another memory")
+    call(boot, "POST", f"/sync/bring-in/{args.merge_id}/apply", body={})
+    r = _bring_in_wait(boot, "apply")
+    text = "Brought in." + ("" if r.get("followed") else " The other computer was not reached; it is told again later.")
+    return Result(text=text, data=r, warnings=_warn(boot))
+
+
+def cmd_home_bring_in_undo(boot, args) -> Result:
+    require_person("Undoing a bring-in")
+    call(boot, "POST", f"/sync/bring-in/{args.merge_id}/undo")
+    r = _bring_in_wait(boot, "undo")
+    text = "Undone." + (" The other computer is a home again." if r.get("sourceRestored")
+                        else " The other computer was not reached; ask again once it is on.")
+    return Result(text=text, data=r, warnings=_warn(boot))
+
+
 def cmd_home_move(boot, args) -> Result:
     require_person("Moving your memory to another device")
     body = call(boot, "GET", "/sync/home")
@@ -2133,7 +2184,8 @@ COMMANDS = {
     "device pair": cmd_device_pair,
     "ui": cmd_ui,
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
-    "home bring-in": cmd_home_bring_in,
+    "home bring-in": cmd_home_bring_in, "home bring-in-device": cmd_home_bring_in_device,
+    "home bring-in-apply": cmd_home_bring_in_apply, "home bring-in-undo": cmd_home_bring_in_undo,
     "setup": cmd_setup,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,
 }

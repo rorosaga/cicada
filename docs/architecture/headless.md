@@ -856,7 +856,7 @@ lines + B's, never fewer. Every other tracked file of B is listed with the write
 (`_state.md`, hubs, `_index.md`), or as staying on B.
 
 **Apply** (`bring_in_apply.apply`, run by the home's backend: Sleep's state is its process's own, so only it can park
-Sleep; the review sheet's route and the CLI's `--apply` come with the sheet) writes the plan once, from the
+Sleep; reached through `POST /sync/bring-in/<id>/apply`, below) writes the plan once, from the
 folder the plan read at the sha it froze (a moved source or a moved home is refused: plan again). **The window:**
 `$CICADA_HOME/sync/merging.json` closes the doors first (`home_move.writes_closed`; the tool door answers 503
 `home_merging` with a sentence, an outbox sends it again afterwards; Sleep does not start; `write_admission.holding`
@@ -871,8 +871,10 @@ its own commit); **history** (`refs/cicada/merged/<bank id>` fetched through `gi
 `Brought in <name>'s memory` with `Cicada-Merged-From: <bank>@<sha>`). The journal (`merge/<id>/journal.json`, fsynced
 around each step) makes a crash resumable: a backend that starts with the window open finishes the merge, or takes it
 back, before the doors open; every step is idempotent (episodes and pages found again by `merged_from`). **Abort and
-undo** reverse the merge's commits newest first by new commits (`Undoes: <sha>`; a join through `page_join.undo`),
-never a reset, and delete the ref; the whole undo refuses before writing anything when a file the merge wrote changed
+undo** put every file the merge wrote back as it was before it, in one commit that names every commit it takes back
+(`Undoes: <sha>`, so each join reads as undone in its page's History); when a commit not the merge's also wrote one of
+those files meanwhile, they go one commit at a time instead (a join through `page_join.undo`), so that edit stays.
+Never a reset; the ref is deleted. The whole undo refuses before writing anything when a file the merge wrote changed
 since, naming those pages. Not carried yet: backlog items, design refs, site captures, source records, inbox answers,
 projects and pictures (listed in the plan's inventory).
 
@@ -891,8 +893,31 @@ off, a restart copies A); `finish(aborted)` unseals; `restore_home` makes B a ho
 whole undo. **Packs** carry `refs/cicada/merged/*` in a first copy and in the one pack whose range holds the closing
 commit (`Cicada-Merged-From`), and a copy's apply fetches them, so the next home after a move holds them too.
 
-**Next, one PR each:** the routes over the paired transport and the review sheet with the History row's Undo; then
-B re-promoted by the whole undo over the transport, and Devices' "Remove the old memory".
+**The routes** (`routers/bring_in.py`, `bring_in_remote`; slice 4). On A, master-only: `POST /sync/bring-in/plan
+{device}` (B seals, sends its bundle and stores; A plans; 202), `GET /sync/bring-in` (the running or last job, with its
+step), `GET /sync/bring-in/<id>` (the review: counts, the page pairs with both names, the deletes, and what is not carried yet),
+`POST .../<id>/apply {ticks}` (B page id to A page id or null; absent, the pre-ticked), `.../cancel`, `.../undo`, and
+`GET /sync/bring-in/history` (the Sleep page's History rows, each with `undoUntil` for 30 days). A copy refuses them.
+One job at a time, in a backend thread. On B, open paths that check the caller themselves (`home_move.peer_caller`,
+as `/sync/peer`) and serve a bring-in only to the device it sealed for: `POST /sync/bring-in/source/seal`,
+`GET .../source/bundle`, `GET .../source/stores`, `POST .../source/finish {outcome, token}` (done: B follows A with a
+device token A minted; aborted: B a home again), `POST .../source/restore` (after a whole undo). **Which memory B
+brings in** (`bring_in_source.source_path`): on a home, the one it serves; on a computer that already keeps a copy of
+A (the common case: two computers set up on their own, then paired), its own earlier bank, inactive since
+(`banks.yaml` `previous`), never the copy. That one is frozen by a mark (`$CICADA_HOME/sync/bring_in_source.json`),
+needs no seal (nothing writes an inactive bank) and no token, and B follows A throughout. Any failure before the apply
+tells B to unseal. B out of reach when the bring-in or its undo ends is told by the home's minute peer watch
+(`retry_pending`); a home until then stays sealed, admitting nothing. CLI: `cicada home bring-in-device <device>`, `bring-in-apply <id>`, `bring-in-undo <id>`.
+
+**Afterwards** B's own bank stays, marked `broughtIn`, for the 30-day undo; then `GET /sync/bring-in/kept` calls it
+`removable` and Devices offers to remove it (`POST /sync/bring-in/kept/<bank>/remove`: to the trash, as any bank;
+refused before the 30 days). A hard delete's rewrite of every ref, the kept history included, masks by B's carried key
+sets too (`delete_tombstone.settled_index`). Logs of the whole exchange carry ids and counts, never a name or a line
+(test 13, `test_bring_in_remote`).
+
+**In the app** (`BringInSheet`, `BringInHistoryRows`): Settings > Devices > a computer's Edit sheet > "Bring In…" opens
+the review (counts, the pairs ticked where surely the same); the Sleep page's History shows "Brought in <B>'s memory"
+with Undo while it lasts.
 **The 13 acceptance tests** (synthetic owner-scale pair, `benchmarks/bring_in/acceptance.py`): one writer; episodes;
 ledger; spans; joins; whole undo; crash at every journal step; vault; deletes hold; no model; downtime p95 ≤ 120 s;
 replicas fast-forward and moves carry the ref; privacy (ids and enums only).
