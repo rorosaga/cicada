@@ -91,6 +91,31 @@ def test_killing_a_tree_stops_the_child_and_what_it_started(tmp_path):
             time.sleep(0.05)
 
 
+@pytest.mark.parametrize("runs, exit_code, calls, raises", [
+    (True, 0, 1, False),
+    (True, 255, 1, False),      # "no running instance": one of the tree ended by itself during the kill, all are stopped
+    (False, 128, 0, True),      # nothing ran under the pid
+])
+def test_on_windows_a_tree_this_call_stopped_is_never_reported_as_not_running(monkeypatch, runs, exit_code, calls, raises):
+    state, asked = {"runs": runs}, []
+
+    def taskkill(argv, **_):
+        asked.append(argv)
+        state["runs"] = False
+        return subprocess.CompletedProcess(argv, exit_code)
+
+    monkeypatch.setattr(osproc, "WINDOWS", True)
+    monkeypatch.setattr(osproc, "_CREATE_NO_WINDOW", 0, raising=False)
+    monkeypatch.setattr(osproc, "alive", lambda pid: state["runs"])
+    monkeypatch.setattr(osproc.subprocess, "run", taskkill)
+    if raises:
+        with pytest.raises(ProcessLookupError):
+            osproc.kill_tree(4104)
+    else:
+        osproc.kill_tree(4104)
+    assert len(asked) == calls
+
+
 def test_a_tree_nobody_leads_is_a_lookup_error_and_pid_one_is_never_signalled():
     with pytest.raises(ProcessLookupError):
         osproc.kill_tree(1)
