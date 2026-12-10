@@ -126,6 +126,8 @@ struct DeviceStatusRow: Codable, Equatable, Identifiable {
     var keyBound: Bool?
     /// Review 2026-10-29 (additive): when its token was locked to its key.
     var keyBoundAt: String?
+    /// Ruling 111b (additive): a phone unused for 60 days, refused until it is paired again.
+    var lapsed: Bool?
     /// Owner 2026-12-04 (additive; nil from an older backend): the SF Symbol the person picked for this machine in its
     /// Edit sheet, or the backend's default for it (`DeviceIcon`).
     var icon: String?
@@ -141,7 +143,7 @@ struct DeviceStatusRow: Codable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt, icon
+        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt, lapsed, icon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -156,6 +158,7 @@ struct DeviceStatusRow: Codable, Equatable, Identifiable {
         kind = c.lenient(.kind)
         keyBound = c.lenient(.keyBound)
         keyBoundAt = c.lenient(.keyBoundAt)
+        lapsed = c.lenient(.lapsed)
         icon = c.lenient(.icon)
     }
     /// Written only to keep the last list for the Devices page's next open (`DevicesSettingsView.lastRows`).
@@ -167,6 +170,7 @@ struct DeviceStatusRow: Codable, Equatable, Identifiable {
         try c.encodeIfPresent(lastSeenAt, forKey: .lastSeenAt); try c.encode(queue, forKey: .queue)
         try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(keyBound, forKey: .keyBound)
         try c.encodeIfPresent(keyBoundAt, forKey: .keyBoundAt); try c.encodeIfPresent(icon, forKey: .icon)
+        try c.encodeIfPresent(lapsed, forKey: .lapsed)
     }
 }
 

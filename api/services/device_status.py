@@ -334,7 +334,8 @@ def snapshot(memory_path: Path, *, asking_device: str | None = None, now: dateti
                "how": sighting.get("how"), "lastSeenAt": _iso(last), "queue": counts.get(device.id, 0),
                "parked": parked.get(device.id, 0),
                # 2026-10-29: what it may do (`capture` = send captures only) and whether its token needs its key.
-               "lapsed": device.lapsed(), "kind": device.kind, "keyBound": device.key_bound, "keyBoundAt": device.key_bound_at,
+               "lapsed": device.active and device.lapsed(),
+               "kind": device.kind, "keyBound": device.key_bound, "keyBoundAt": device.key_bound_at,
                "catchUp": catching.get(device.id),
                "home": shared and device.id == group.get("home_id"), "keepsCopy": keeps, "behind": behind,
                "revoked": not device.active,

@@ -487,12 +487,25 @@ party: no relay, no account, no public port (the T3-Connect comparison is in the
   DEVICE_SELF_ROUTES`: any device token, about itself only; `NO_BANK_WRITE`) binds an unbound device once — the same key
   again is `changed: false`, another key 409 (a new key is a new pairing), the master token 400 — and may narrow it to
   capture-only. So an already-paired phone keeps working, reads "not yet key-bound", and upgrades by itself.
+  **Until then a phone only sends (ruling 111b, 2026-12-10).** A `capture` token with no key reaches
+  `auth.UNBOUND_PHONE_ROUTES` alone (save, note, file, book, and its own recent captures): a copy of it works anywhere,
+  so it reads no page and changes nothing. Every other route is the 403 phone apps already read as "not yet".
   **A `full` device is never key-bound yet** (review 2026-10-29): its hooks, MCP server and CLI share its one token and
   cannot sign, so binding it could only break that computer's capture. `/pair` with a proof that would mint `full`, and
   `/devices/me/key` on a `full` device without `narrow: "capture"`, answer 409 `{code: "full_device", detail}`; the code
   still waits and nothing changes. A token someone else bound first is a lockout only the person ends: the phone says
   so ("revoke <name> on your Mac, then pair again"), and after a pairing the Mac offers to revoke an older active row of
   the same name, behind Revoke's own confirmation.
+- **Face ID the home checks (ruling 111b).** `POST /devices/me/presence-key {jwk}` keeps the thumbprint of a second key
+  the phone's Secure Enclave uses only after Face ID or the passcode: a bound phone only, once (another key is 409, pair
+  again), never the phone's everyday key. From then on `auth.PRESENCE_ROUTES` (`POST /remote/oauth/approve`,
+  `POST /sources/github/connect`, `PUT /sleep/engine`) and a source's `authorize` need a `Cicada-Presence` header: the
+  `DPoP` shape signed by that key, plus `bh`, the body's sha256, so a yes to one request is no yes to another. Without
+  it: 403 with the reason in `Cicada-Presence-Error` (the enum above, or `wrong_body`). A phone whose app is older than
+  this sends no key and stays as it was; the device row's `faceIdChecked` says which.
+- **60 days unused, pair again (ruling 111b).** A `capture` device with no admitted request for
+  `device_tokens.UNUSED_PHONE_DAYS` is a 401 that says so; a refused try is not a use. Its rows carry `lapsed`. Never a
+  computer, whose hooks run with nobody there to pair it.
 - **A browser (G187).** `POST /pair` takes `browser: true` from the web UI: the device row is marked `browser` (on the
   wire `browser: true`, present only on a browser's row, and the `globe` icon unless the person chose one), it is otherwise a `full` device, and it opens no
   home-network door (a browser reaches this API only). A registry from before the column imports as not a browser.
