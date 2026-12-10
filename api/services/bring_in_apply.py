@@ -641,6 +641,15 @@ def _joined(a: Path, loser: str, winner: str) -> bool:
 def _step_joins(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict, ticks) -> dict:
     from api.services import page_join
 
+    from api.services import entity_merge
+
+    with entity_merge.reference_scan_cache():
+        return _joins(a, plan, merge_id, j, ticks)
+
+
+def _joins(a: Path, plan: dict, merge_id: str, j: dict, ticks) -> dict:
+    from api.services import page_join
+
     state = j.setdefault("joins", {})
     refused = 0
     for row in plan["pages"]["rows"]:
