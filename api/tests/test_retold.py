@@ -58,7 +58,7 @@ def test_a_claim_restated_later_is_still_held_before_the_restatement(bank):
     _commit(bank, "2026-11-01")
     _page(bank, _claim("Alpha uses Postgres", recorded_at="2026-11-20", source_episodes=["ep_a", "ep_b"]))
     _commit(bank, "2026-11-20")
-    ledger = held.Held(held.read(bank))
+    ledger = held.Held(list(held.read(bank)))
     found = ledger.search("Alpha uses Postgres", _at("2026-11-10"), episodes={"ep_b"}, session=None)
     assert [(c.text, c.first) for c in found] == [("Alpha uses Postgres", _at("2026-11-01"))]
     assert ledger.search("Alpha uses Postgres", _at("2026-10-30"), episodes={"ep_b"}, session=None) == []
@@ -70,7 +70,7 @@ def test_a_claim_removed_closed_or_from_the_same_conversation_is_not_held(bank):
     _commit(bank, "2026-11-01")
     _page(bank, _claim("Alpha uses Postgres", source_episodes=["ep_a"], valid_to="2026-11-05"))
     _commit(bank, "2026-11-05")
-    ledger = held.Held(held.read(bank))
+    ledger = held.Held(list(held.read(bank)))
 
     def texts(day, episodes):
         return sorted(c.text for c in ledger.search("Alpha uses Postgres Redis", _at(day), episodes=episodes, session=None))
@@ -86,6 +86,22 @@ def test_a_pages_older_claims_count_from_its_ledger(bank):
         json.dumps({"id": "c9", "text": "Alpha ships on Fridays", "subject": "alpha-project"}) + "\n")
     _commit(bank, "2026-11-01")
     assert [c.page for c in held.read(bank)] == ["alpha-project"]
+
+
+def test_a_page_still_in_yaml_reads_the_same_as_json_lines(bank):
+    entry = "- id: {}\n  text: {}\n  subject: alpha-project\n  source_episodes: [ep_a]\n"
+    page = bank / "entities" / "alpha-project.md"
+    page.parent.mkdir()
+    one, two = entry.format("c1", "Alpha uses Postgres"), entry.format("c2", "Alpha ships on Fridays")
+    page.write_text(f"# Alpha\n\n```claims\n{one}```\n")
+    _commit(bank, "2026-11-01")
+    page.write_text(f"# Alpha\n\n```claims\n{one}{two}```\n")
+    _commit(bank, "2026-11-02")
+    _page(bank, _claim("Alpha ships on Fridays", id="c2", source_episodes=["ep_a"]))
+    _commit(bank, "2026-11-03")
+    got = {c.id: (c.since, c.until, c.first) for c in held.read(bank)}
+    assert got == {"c1": (_at("2026-11-01"), _at("2026-11-03"), _at("2026-11-01")),
+                   "c2": (_at("2026-11-02"), None, _at("2026-11-02"))}
 
 
 def test_only_the_persons_own_messages_to_an_assistant_are_read(bank):

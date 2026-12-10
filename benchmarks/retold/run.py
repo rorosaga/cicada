@@ -265,10 +265,9 @@ def main(argv: list[str] | None = None) -> None:
             p.error("--bank is needed here")
         bank = check_bank(a.bank)
     if a.step == "held":
-        rows = held_mod.read(bank, progress=lambda m: print(m, flush=True))
-        held_mod.dump(rows, out / "held.jsonl")
+        n = held_mod.dump(held_mod.read(bank, progress=lambda m: print(m, flush=True)), out / "held.jsonl")
         (out / "touches.json").write_text(json.dumps(held_mod.episode_touches(bank)))
-        print(json.dumps({"stretches": len(rows), "claims": len({(r.page, r.id) for r in rows})}))
+        print(json.dumps({"stretches": n}))
     elif a.step == "turns":
         rows, count = turns_mod.read(bank, since=_day_start(a.since) if a.since else 0,
                                      until=_day_start(a.until) if a.until else None)

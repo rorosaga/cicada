@@ -9,15 +9,22 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import subprocess
+from array import array
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+from typing import Iterable, Iterator
 
 from api.services import claims as claims_mod, text_fold
 
 _NO_BLOB = "0" * 40
+_YAML_ENTRY = re.compile(rb"^(?=- )", re.M)
+_FENCE = re.compile(rb"^```claims[ \t]*\r?\n(?P<payload>.*?)^```[ \t]*\r?$", re.S | re.M)
+#: git keeps what it has read; a fresh reader this often keeps it small.
+_READER_LIFE = 10_000
 
 
 @dataclass
@@ -32,7 +39,6 @@ class Stretch:
     first: int = 0                       #: when this claim id first stood on this page
     sources: list[str] = field(default_factory=list)
     sessions: list[str] = field(default_factory=list)
-    closed: bool = False
     began: str | None = None
     ends: str | None = None
 
@@ -56,20 +62,50 @@ def versions(bank: Path, folder: str):
             yield now, path, None if blob == _NO_BLOB else blob
 
 
-def _claims_in(path: str, text: str) -> list:
-    if path.endswith(".claims.jsonl"):
-        text = "```claims\n" + text.rstrip("\n") + "\n```\n"
-    return claims_mod.parse_claims(text)
+def _changed_claims(raw: bytes, lines: dict[int, str | None]) -> tuple[list, set[str]]:
+    """``(claims to read, ids standing unchanged)`` of one version of a file. A page's claims are one JSON line each, or
+    one ``- `` entry each while it was still YAML, so only the entries its last version did not have are decoded and read
+    (a large page is megabytes, rewritten every night): ``lines`` (entry hash -> the open claim's id, ``None`` for one
+    that is closed) is brought up to date here. Entries that can't be read one by one are read together."""
+    m = _FENCE.search(raw)
+    payload = m["payload"] if m else b""
+    entries = payload.split(b"\n") if payload.lstrip().startswith(b"{") else _YAML_ENTRY.split(payload)
+    kept, fresh = {}, []
+    for e in entries:
+        if not e.strip():
+            continue
+        h = hash(e)
+        if h in lines:
+            kept[h] = lines[h]
+            continue
+        got = claims_mod.parse_claims(f"```claims\n{e.decode('utf-8', 'replace').rstrip()}\n```\n")
+        if not got:
+            lines.clear()
+            return claims_mod.parse_claims(raw.decode("utf-8", "replace")), set()
+        fresh += got
+        kept[h] = got[0].id if _open(got[0]) else None
+    lines.clear()
+    lines.update(kept)
+    return fresh, {i for i in kept.values() if i} - {c.id for c in fresh}
 
 
-def read(bank: Path, *, progress=None) -> list[Stretch]:
-    """Every stretch of every claim, from the bank's history. Reads git objects one at a time: memory stays small."""
+def _open(c) -> bool:
+    return not (claims_mod.current_window(c)[0] or claims_mod.is_record(c) or not c.text.strip())
+
+
+def read(bank: Path, *, progress=None) -> Iterator[Stretch]:
+    """Every stretch of every open claim, from the bank's history, each given out as it ends (the ones still standing
+    last), so a long history never sits in memory. A claim that was closed or withdrawn is not held from then on."""
     bank = Path(bank)
     live: dict[str, dict[str, Stretch]] = defaultdict(dict)   # file -> claim id -> its open stretch
     first: dict[tuple[str, str], int] = {}
     fence: dict[str, int] = {}
-    done: list[Stretch] = []
-    cat = _git(bank, "cat-file", "--batch")
+    lines: dict[str, dict[int, str | None]] = defaultdict(dict)
+
+    def reader() -> subprocess.Popen:
+        return _git(bank, "-c", "core.deltaBaseCacheLimit=16m", "cat-file", "--batch")
+
+    cat = reader()
     n = 0
     try:
         for when, path, blob in versions(bank, "entities"):
@@ -77,47 +113,56 @@ def read(bank: Path, *, progress=None) -> list[Stretch]:
                 continue
             n += 1
             if progress and n % 20_000 == 0:
-                progress(f"{n} page versions, {len(done)} stretches closed")
-            text = ""
+                progress(f"{n} page versions")
+            raw = b""
             if blob:
+                if n % _READER_LIFE == 0:
+                    cat.stdin.close()
+                    cat.wait()
+                    cat = reader()
                 cat.stdin.write(blob.encode() + b"\n")
                 cat.stdin.flush()
                 head = cat.stdout.readline().split()
                 if len(head) == 3:
-                    text = cat.stdout.read(int(head[2])).decode("utf-8", "replace")
+                    raw = cat.stdout.read(int(head[2]))
                     cat.stdout.read(1)
-            at = text.find("```claims") if path.endswith(".md") else 0
-            mark = hash(text[at:]) if at >= 0 else 0
+            at = raw.find(b"```claims") if path.endswith(".md") else 0
+            raw = raw[at:] if at >= 0 else b""
+            mark = hash(raw)
             if fence.get(path) == mark:      # the article changed, the claims did not
                 continue
             fence[path] = mark
             page = path[len("entities/"):].removesuffix(".claims.jsonl").removesuffix(".md")
-            open_now, seen = live[path], set()
-            for c in _claims_in(path, text) if text else []:
-                if claims_mod.is_record(c):
+            if path.endswith(".claims.jsonl"):
+                raw = b"```claims\n" + raw.rstrip(b"\n") + b"\n```\n"
+            open_now = live[path]
+            changed, seen = _changed_claims(raw, lines[path])
+            for c in changed:
+                if not _open(c):
                     continue
+                _closed, began, ends = claims_mod.current_window(c)
                 seen.add(c.id)
-                closed, began, ends = claims_mod.current_window(c)
                 new = Stretch(page=page, id=c.id, text=c.text, since=when, sources=sorted(set(c.source_episodes)),
-                              sessions=sorted({s for s in [c.session_id, *c.session_ids] if s}), closed=closed,
+                              sessions=sorted({s for s in [c.session_id, *c.session_ids] if s}),
                               began=began.isoformat() if began else None, ends=ends.isoformat() if ends else None)
                 new.first = first.setdefault((page, c.id), when)
                 old = open_now.get(c.id)
-                if old and (old.text, old.sources, old.sessions, old.closed, old.began, old.ends) == (
-                        new.text, new.sources, new.sessions, new.closed, new.began, new.ends):
+                if old and (old.text, old.sources, old.sessions, old.began, old.ends) == (
+                        new.text, new.sources, new.sessions, new.began, new.ends):
                     continue
                 if old:
                     old.until = when
-                    done.append(old)
+                    yield old
                 open_now[c.id] = new
             for gone in [k for k in open_now if k not in seen]:
                 old = open_now.pop(gone)
                 old.until = when
-                done.append(old)
+                yield old
     finally:
         cat.stdin.close()
         cat.wait()
-    return [s for s in done + [s for v in live.values() for s in v.values()] if not s.closed and s.text.strip()]
+    for standing in live.values():
+        yield from standing.values()
 
 
 def episode_touches(bank: Path) -> dict[str, list[int]]:
@@ -129,10 +174,12 @@ def episode_touches(bank: Path) -> dict[str, list[int]]:
     return out
 
 
-def dump(stretches: list[Stretch], path: Path) -> None:
+def dump(stretches: Iterable[Stretch], path: Path) -> int:
+    n = 0
     with open(path, "w", encoding="utf-8") as fh:
-        for s in stretches:
+        for n, s in enumerate(stretches, 1):
             fh.write(json.dumps(asdict(s), ensure_ascii=False) + "\n")
+    return n
 
 
 def load(path: Path) -> list[Stretch]:
@@ -145,16 +192,18 @@ class Held:
 
     def __init__(self, stretches: list[Stretch]) -> None:
         self.rows = stretches
-        self.terms = [text_fold.subject_terms(f"{s.page.replace('-', ' ')} {s.text}", spanish=True) for s in stretches]
-        self.postings: dict[str, list[int]] = defaultdict(list)
-        for i, terms in enumerate(self.terms):
+        self.sizes = array("I")
+        self.postings: dict[str, array] = defaultdict(lambda: array("I"))
+        for i, s in enumerate(stretches):
+            terms = text_fold.subject_terms(f"{s.page.replace('-', ' ')} {s.text}", spanish=True)
+            self.sizes.append(len(terms))
             for t in terms:
                 self.postings[t].append(i)
-        self.average = sum(map(len, self.terms)) / max(len(self.terms), 1) or 1.0
+        self.average = sum(self.sizes) / max(len(self.sizes), 1) or 1.0
 
     def at(self, i: int, when: int, *, day: date | None = None) -> bool:
         s = self.rows[i]
-        if s.closed or s.since >= when or (s.until is not None and s.until <= when):
+        if s.since >= when or (s.until is not None and s.until <= when):
             return False
         day = day or datetime.fromtimestamp(when).date()
         window = (False, date.fromisoformat(s.began) if s.began else None, date.fromisoformat(s.ends) if s.ends else None)
@@ -169,7 +218,7 @@ class Held:
             rows = self.postings.get(t, ())
             idf = math.log(1 + (total - len(rows) + 0.5) / (len(rows) + 0.5))
             for i in rows:
-                scores[i] += idf / (0.4 + 0.6 * len(self.terms[i]) / self.average + 1)
+                scores[i] += idf / (0.4 + 0.6 * self.sizes[i] / self.average + 1)
         out: list[Stretch] = []
         shown: set[tuple[str, str]] = set()
         for i in sorted(scores, key=lambda i: (-scores[i], i)):
