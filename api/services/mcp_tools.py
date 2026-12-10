@@ -5706,6 +5706,13 @@ def _join_locked(ctx: ToolContext, op: str, entity_id: str, payload: dict, reaso
             back = f" `{', '.join(out['restored'])}` is back." if out["restored"] else ""
             gone = f" `{', '.join(out['removed'])}` is gone again." if out["removed"] else ""
             return f"Undid the {out['kind']} on {entity_id} under {author}.{back}{gone}"
+        if op == "keep":
+            out = page_join.keep(memory_path, entity_id, payload["into"], author=author, trigger=ctx.trigger,
+                                 reason=reason, session=ctx.session_id or None, before=before)
+            if not out["kept"]:
+                return f"Nothing to change: `{entity_id}` is already part of {out['winner']}."
+            return (f"`{entity_id}` was already part of {out['winner']}; the person's yes is now kept, so the name "
+                    "does not start a page or a question again.")
         if op == "merge":
             out = page_join.merge(memory_path, entity_id, payload["into"], author=author, trigger=ctx.trigger,
                                   reason=reason, session=ctx.session_id or None, before=before)
@@ -5761,6 +5768,13 @@ def merge_pages(ctx: ToolContext, page: str, into: str, reason: str) -> str:
     if loser is None or winner is None:
         return Reply(f"No page named '{page if loser is None else into}'. Nothing changed. Use the page's id.",
                      code="not_found")
+    if loser == winner:   # the name was merged there before: its old id, so only their yes is left to keep
+        from api.services import page_editors, page_redirects
+
+        old = str(page or "").strip()
+        if page_redirects.resolve(memory_path, old) == winner and page_editors.is_trusted(ctx.author,
+                                                                                          remote=ctx.is_remote):
+            return _join_locked(ctx, "keep", old, {"into": winner}, clean)
     return _join_locked(ctx, "merge", loser, {"into": winner}, clean)
 
 
