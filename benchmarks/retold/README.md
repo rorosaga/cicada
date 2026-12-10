@@ -48,6 +48,11 @@ prints counts and nothing else.
 `sheet --verdict same --n 30` writes a random sample to read by hand, and `--verdict part` or `no` the statements it found
 no match for. A number is only worth steering by while the hand-read precision of `same` is known: report both together.
 
+**First reading (2026-12-10, one bank):** 28 of 30 random hits were right. Read against that, random samples of what it
+turned down held real re-tellings too, most of them among `near`, so the count is a careful lower bound that finds
+roughly half. Compare it with itself over time, never with another tool's count. Re-tellings are rare, so a single week
+says little: read four weeks together.
+
 ## What it can't see
 
 - Conversations Cicada never captured, and what an export leaves out until it is brought in.

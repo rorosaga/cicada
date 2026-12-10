@@ -9,6 +9,7 @@ match needs the id of a claim that was offered. An answer that fails its check i
 from __future__ import annotations
 
 import json
+from datetime import date
 
 TELLS = """You read messages a person typed to an AI assistant. List what each message TELLS the assistant that would \
 still be worth knowing in a different conversation weeks later: facts about the person, their life, people, projects, \
@@ -58,16 +59,19 @@ statement and "notes" empty unless the verdict is "same" or "changed".
 
 
 CHECK = """{owner} typed each MESSAGE below to an AI assistant that has a memory system. A first reader says the message \
-tells the STATEMENT, and that the NOTES, held in the memory at that moment, already said it. Check both, strictly.
+tells the STATEMENT, and that the NOTES, held in the memory at that moment, already said it. Check both, strictly: when you are not sure, answer false.
 
 1. "explains": does {owner} spend words to INFORM the assistant of the statement? True when a part of the message is \
-there so that the assistant knows it ("her name is X", "I don't use Codex", "I graduated last June", "always open one \
-PR per feature"), and could be left out if the assistant already knew. False when the message only uses the thing on the \
-way to something else ("clone it to my mac", "open a ticket in Linear", "fix the scroll in Ghostty"), asks about it, \
-decides something about the work at hand, or is text written for somebody else (a draft, a form, a post).
-2. "held": do the notes alone give the statement, with its own subject and value? False when they are about something \
-near it: the same project but another point, the same tool in another place, a plan instead of a fact, or a general note \
-where the statement is a particular.
+there so that the assistant knows it ("her name is X", "I don't use Codex", "remember the goal is Y", "always open one \
+PR per feature"), and could be left out if the assistant already knew. False when the message:
+   - only uses the thing on the way to something else ("clone it to my mac", "I see two accounts in my password manager"),
+   - asks about it, or decides something about the work at hand,
+   - reports the state of this moment, which no memory could have known ("I'm logged in now", "he is running in the next tab"),
+   - is text written for somebody else: a draft of an email, a form, a post. A sign: it addresses another reader.
+2. "held": do the notes alone give the statement, with its own subject and value? Compare the dates. False when:
+   - the note is about another one of the same kind: another trip, event, purchase or file, or an old one of many,
+   - it is the same project or tool but another point, a plan where the statement says it is done, or done where it is a plan,
+   - it is a general note where the statement is a particular, or the other way round.
 
 First write in "why" at most 15 words. Answer with JSON only:
 {{"answers": [{{"c": 1, "why": "...", "explains": true, "held": true}}]}} with one answer per case.
@@ -148,12 +152,16 @@ def read_held(reply: str, batch: list[dict]) -> list[dict]:
     return out
 
 
+def _day(when: int) -> str:
+    return date.fromtimestamp(when).isoformat()
+
+
 def check_prompt(owner: str, batch: list[dict]) -> str:
     parts = []
     for i, c in enumerate(batch, 1):
         before = f"(the assistant had just said: …{' '.join(c['before'].split())})\n" if c.get("before") else ""
-        notes = "\n".join(f"- [{n['page']}] {n['text']}" for n in c["notes"])
-        parts.append(f"=== CASE {i} ===\nMESSAGE:\n{before}{c['text']}\nSTATEMENT: {c['fact']}\n"
+        notes = "\n".join(f"- [{n['page']}, held since {_day(n['first'])}] {n['text']}" for n in c["notes"])
+        parts.append(f"=== CASE {i} ===\nMESSAGE ({_day(c['when'])}):\n{before}{c['text']}\nSTATEMENT: {c['fact']}\n"
                      f"(from the words: \"{c['quote']}\")\nNOTES:\n{notes}")
     return CHECK.format(owner=owner, cases="\n\n".join(parts))
 
