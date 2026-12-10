@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G132](memory-evolution.md#g132) | A page merge looks for the page's id in `graph_edges.yaml` before parsing it: at 45,000 relationships a merge went from 2.8 s to 0.18 s, so a bring-in's thousands of merges take minutes, not hours | merged | #1365 | 2026-12-10 |
 | [G270](memory-evolution.md#g270) | Ask's loop takes the value said on the later day as current and the earlier as history, never the earlier for detail or repetition: both LongMemEval_S targets right, LongMemEval_S 80 against 79 and LoCoMo-200 175 against 174 the same day | merged | #1363 | 2026-12-10 |
 | [G132](memory-evolution.md#g132) | Bringing in a second home, slice 6 (ruling 109): everything beside the pages comes too (backlog items, open questions, reminders, pictures, looks, site captures and maps, groups, the saved-links index, relationships, held names, preferences), each through its own store's `carry_in`; the undo takes out only the merge's part of a file daily use also writes; the review sheet says what comes and what stays | merged | #1364 | 2026-12-10 |
 | [G271](memory-evolution.md#g271) | Ask's loop reads conversation search hits as short dated lines, a turn already shown named not repeated: LoCoMo-200 prompt p95 19.8k against 29.2k characters and 14.5k against 16.2k tokens per right answer at level accuracy | merged | #1361 | 2026-12-10 |
