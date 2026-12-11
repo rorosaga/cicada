@@ -510,6 +510,9 @@ party: no relay, no account, no public port (the T3-Connect comparison is in the
   `DPoP` shape signed by that key, plus `bh`, the body's sha256, so a yes to one request is no yes to another. Without
   it: 403 with the reason in `Cicada-Presence-Error` (the enum above, or `wrong_body`). A phone whose app is older than
   this sends no key and stays as it was; the device row's `faceIdChecked` says which.
+  **The check is the same by every way in** (2026-12-11): a request the relay or the sealed door carried needs the header
+  too (its proof names no token, since none travels). Until then those two skipped it
+  (`test_phone_access`, every guarded route by every carrier).
 - **60 days unused, pair again (ruling 111b).** A `capture` device with no admitted request for
   `device_tokens.UNUSED_PHONE_DAYS` is a 401 that says so; a refused try is not a use. Its rows carry `lapsed`. Never a
   computer, whose hooks run with nobody there to pair it.

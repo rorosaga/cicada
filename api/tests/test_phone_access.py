@@ -133,3 +133,70 @@ def test_a_phone_unused_for_60_days_pairs_again_and_a_computer_never(server, kin
         assert got.status_code == status
         if status == 401:
             assert got.json()["detail"] == auth.LAPSED_TEXT and re.search("60 days.*paired again", auth.LAPSED_TEXT)
+
+
+#: Every way a phone's request reaches a route: its token over HTTPS, a relay frame, the sealed door's session.
+WAYS = ("token", "relay", "door")
+
+
+def _send(way, client, token, device_id, method, path, body, headers):
+    """``(status, presence error, body)``; the two carriers run the request exactly as they do for a real frame."""
+    import asyncio
+
+    from api import main
+    from api.services import sync_inprocess
+
+    headers = {"Content-Type": "application/json", **headers}
+    if way == "token":
+        got = client.request(method, path, headers={**_auth(token), **headers}, content=body)
+        return got.status_code, got.headers.get("cicada-presence-error"), got.text
+    who = {"sender": "a-relay-key"} if way == "relay" else {"sender": None, "door_device": device_id}
+    status, answered, raw, _file = asyncio.run(sync_inprocess.run_in_process(
+        main.app, device_id=device_id, method=method, path=path, query="", headers=headers, body=body, **who))
+    return status, answered.get("cicada-presence-error"), raw.decode()
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_no_way_in_skips_the_phones_face_id(server, way):  # noqa: F811
+    """Found 2026-12-11: a request the relay or the door carried was never asked for the person's yes."""
+    from api.services import sync_inprocess
+
+    client, master, _ = server
+    device, token = _pair(client, master, "Phone A")
+    face, body = _key(), b'{"engine": "nope"}'
+    guarded = sorted(auth.PRESENCE_ROUTES) + [("POST", "/sources/connectors/notion-api/authorize")]
+    before = _send(way, client, token, device["id"], "PUT", "/sleep/engine", body, {})
+    assert before[1] is None, "a phone with no Face ID key yet stays as it was"
+    _enrol(client, token, face)
+
+    def proof(method, path, **kw):
+        kw.setdefault("token", token if way == "token" else None)
+        kw.setdefault("body", body)
+        return {device_proof.PRESENCE_HEADER: device_proof.make_proof(face, method, f"{BASE}{path}", **kw)}
+
+    for method, path in guarded:
+        if way != "token" and sync_inprocess.denied(path):
+            assert _send(way, client, token, device["id"], method, path, body, {})[0] == 403, path
+            continue
+        status, why, text = _send(way, client, token, device["id"], method, path, body, {})
+        assert (status, why) == (403, "missing") and auth.PRESENCE_REFUSED in text, (way, method, path)
+    for why, headers in (("wrong_body", proof("PUT", "/sleep/engine", body=b'{"engine": "other"}')),
+                         ("wrong_request", proof("POST", "/sources/github/connect")),
+                         ("wrong_key", {device_proof.PRESENCE_HEADER: device_proof.make_proof(
+                             client.keys[token], "PUT", f"{BASE}/sleep/engine", token=token, body=body)})):
+        assert _send(way, client, token, device["id"], "PUT", "/sleep/engine", body, headers)[:2] == (403, why)
+    yes = proof("PUT", "/sleep/engine")
+    passed = _send(way, client, token, device["id"], "PUT", "/sleep/engine", body, yes)
+    assert passed[:2] == before[:2], "with the person's yes the route answers as it did"
+    assert _send(way, client, token, device["id"], "PUT", "/sleep/engine", body, yes)[:2] == (403, "replayed")
+
+
+def test_every_way_in_that_names_a_device_checks_for_the_person():
+    """A new carrier must come through the same check: each place that puts a device on the request asks first."""
+    import inspect
+
+    source = inspect.getsource(auth)
+    binds = [m.start() for m in re.finditer(r"request\.state\.device = device\b", source)]
+    assert len(binds) == 2
+    for at in binds:
+        assert "await check_presence(device," in source[at - 200:at]

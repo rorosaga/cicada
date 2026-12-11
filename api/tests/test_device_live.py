@@ -165,7 +165,7 @@ def test_a_relay_carried_request_is_heard(server):
 
     assert device_tokens.store().get(device["id"]) is not None
     try:
-        auth._admit_relay_device(_Req(), device["id"])
+        asyncio.run(auth._admit_relay_device(_Req(), device["id"]))
     finally:
         device_context.bind(None)   # the admission binds the device for its request; never leak it into later tests
     assert device_live.heard_at(device["id"]) is not None
