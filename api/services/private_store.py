@@ -338,9 +338,9 @@ _ROOT = str(Path(__file__).resolve().parents[2]) + _SEP
 _CODE = (_ROOT + "api" + _SEP, _ROOT + "mcp" + _SEP)
 _NOT_CODE = (_ROOT + "api" + _SEP + "tests" + _SEP, _ROOT + "api" + _SEP + ".venv" + _SEP)
 
-#: Cicada's own wrappers that every open passes through on some systems (``winmode`` wraps ``open`` on Windows): the
-#: caller is the frame below them.
-_PASS_THROUGH = frozenset({"api/services/winmode.py"})
+#: Cicada's own wrappers a call passes through on its way down (``winmode`` wraps ``open`` on Windows; ``folder_list``
+#: lists a folder for whoever asks, with ``os.scandir`` where the system has no bulk call): the caller is below them.
+_PASS_THROUGH = frozenset({"api/services/winmode.py", "api/services/folder_list.py"})
 
 _mode: str | None = None          # None (off), "note" (the app) or "raise" (tests)
 _installed = False

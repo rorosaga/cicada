@@ -165,6 +165,28 @@ def test_a_wrapper_every_open_passes_through_is_looked_past(memory):
     private_store.take_hits()
 
 
+def test_a_listing_asked_of_folder_list_is_the_askers(memory):
+    """`folder_list` walks with `os.scandir` where a system has no bulk call (Windows): the asker is the one seen."""
+    from api.services import folder_list
+
+    ep = memory / "episodes" / "ep_2026-12-11_001.md"
+    ep.write_text("x")
+    assert set(folder_list.walked(str(ep.parent), (".md",))) == {ep.name}   # a test asked
+    with pytest.raises(private_store.PrivateAccessError, match="_a_new_reader.py"):
+        _run_as("api/services/_a_new_reader.py", "folder_list.walked(str(folder), ('.md',))",
+                folder_list=folder_list, folder=ep.parent)
+    assert set(private_store.listing(ep.parent)) == {ep.name}
+    private_store.take_hits()
+
+
+def test_removing_a_whole_memory_is_not_reading_it(memory):
+    from api.services import osproc
+
+    (memory / "episodes" / "ep_2026-12-11_001.md").write_text("x")
+    _run_as("api/services/_a_new_reader.py", "osproc.rmtree(root)", osproc=osproc, root=memory)
+    assert not memory.exists() and private_store.take_hits() == []
+
+
 def test_a_swallowed_trip_is_still_seen(memory):
     ep = memory / "episodes" / "ep_2026-12-11_001.md"
     ep.write_text("x")
