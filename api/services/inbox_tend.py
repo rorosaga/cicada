@@ -1619,6 +1619,14 @@ def default_llm_fn(settings, *, sink: Callable[..., None] | None = None) -> Call
     return providers.resolve_llm_fn(settings, model=model, stage=STAGE, completion=litellm.completion, sink=sink)
 
 
+async def _off_loop(fn: Callable[..., Any], *args, **kwargs) -> Any:
+    """A judge or a record read (an ``async`` function here) on a worker thread, with a loop of its own for its one
+    engine call. Around that call each is searches over the whole record and page parses: on the backend's loop, an
+    inbox of 400 questions held every request for most of three minutes (2026-12-11). The caller still awaits one at a
+    time, so nothing is decided in another order."""
+    return await asyncio.to_thread(lambda: asyncio.run(fn(*args, **kwargs)))
+
+
 async def _ask(llm_fn: Callable[..., Any], prompt: str) -> tuple[dict, str | None]:
     from api.services import json_parse
 
@@ -3104,7 +3112,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             resp = llm_fn(*args, **kwargs)
             verdicts.append(json_parse.parse_json_object_or(_content(resp), {}))
             return resp
-    for path, _fm, _body in pending(memory_path):
+    for path, _fm, _body in await asyncio.to_thread(pending, memory_path):
         if kinds is not None and str(_fm.get("kind") or "") not in kinds:
             continue
         if limit is not None and seen >= limit:
@@ -3123,19 +3131,19 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
         verdicts.clear()
         fm, body = dict(parsed.frontmatter), parsed.body
         kind = str(fm.get("kind") or "")
-        d, why = policy(memory_path, path, fm, today=today)
+        d, why = await asyncio.to_thread(policy, memory_path, path, fm, today=today)
         if d is None and why == "needs_judge" and kind in JUDGED_KINDS:
             # A capped drain (Sleep's) skips what the judge already read and found unclear while nothing it read has
             # changed, so its few judgements move on through the inbox (G113, 2026-12-06: six October questions took the
             # whole cap of every drain and 376 others were never judged). The person's tidy (no cap) judges every one.
-            mark = _judge_mark(memory_path, fm, fingerprint) if judge_cap is not None else ""
+            mark = await asyncio.to_thread(_judge_mark, memory_path, fm, fingerprint) if judge_cap is not None else ""
             if mark and _judged_already(judge_seen, path.stem, mark):
                 why = "judged_already"
             elif judge and llm_fn is not None and (judge_cap is None or judged < judge_cap):
                 judged += 1
                 report.judged += 1
                 try:
-                    d, why = await judge_item(memory_path, path, fm, body, call_fn)
+                    d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
                 except Exception as exc:  # noqa: BLE001
                     paused = _plan_paused(exc)
                     if paused:
@@ -3151,7 +3159,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 report.stopped = "sleep_running"
                 break
             try:
-                found, rwhy = await read_record_answer(memory_path, path, fm, call_fn)
+                found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
             except Exception as exc:  # noqa: BLE001
                 paused = _plan_paused(exc)
                 if paused:
@@ -3195,13 +3203,15 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
     """Move 1: questions the batch's conversations touched, answered only by the person's own located words."""
     if llm_fn is None:
         return
-    items = pending(memory_path)
-    for path, fm, eid, lines in touched(memory_path, episodes, items)[:max(0, cap)]:
+
+    def _touched():
+        return touched(memory_path, episodes, pending(memory_path))[:max(0, cap)]
+    for path, fm, eid, lines in await asyncio.to_thread(_touched):
         kind = str(fm.get("kind") or "")
         report.read += 1
         try:
             fingerprint = path.read_bytes()
-            d, why = await read_answer(memory_path, path, fm, eid, lines, llm_fn)
+            d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
         except Exception as exc:  # noqa: BLE001
             paused = _plan_paused(exc)
             if paused:

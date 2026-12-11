@@ -115,8 +115,12 @@ async def resolve_and_prune(
     changes: list[dict] = list(resolved)
     # A link in new text is written under the page's own name (`link_names`): before any call reads the text, so the
     # article writer and the fact union all see one spelling of one page.
-    names = link_names.Names(existing)
-    linked = link_names.rewrite_changes(resolved, names)
+    # On a worker thread, like everything here that grows with the bank or with one page (2026-12-11, G238).
+    def _own_names():
+        names = link_names.Names(existing)
+        return names, link_names.rewrite_changes(resolved, names)
+
+    names, linked = await asyncio.to_thread(_own_names)
     if linked:
         logger.info(f"Stage 3: {linked} link(s) in new text written under the page's own name")
     # G194 A1: the day the synthesis prompt calls today — the decay pass's reference day below.
@@ -334,9 +338,19 @@ async def resolve_and_prune(
         # A memory export entry is no mention (`episode_time`): it settles nothing.
         if decay and not change.get("untimed"):
             change["settle"] = params
+    if decay:
+        changes.extend(await asyncio.to_thread(_decay_pass, existing, referenced_ids, settings, params, now))
+    return changes
+
+
+def _decay_pass(existing: list[dict], referenced_ids: set[str], settings: Settings, params: dict,
+                now: datetime) -> list[dict]:
+    """The decay of every page this cycle did not reference, as changes in the pages' order: reads only."""
+    changes: list[dict] = []
+    alpha, floor, tuning = params["alpha"], params["floor"], params["tuning"]
     # A memory export entry is no week a page came up in (`episode_time`), here as on the card.
-    untimed = episode_time.untimed_ids(getattr(settings, "memory_path", None)) if decay else frozenset()
-    decay_candidates = [e for e in existing if e["id"] not in referenced_ids] if decay else []
+    untimed = episode_time.untimed_ids(getattr(settings, "memory_path", None))
+    decay_candidates = [e for e in existing if e["id"] not in referenced_ids]
     decay_progress = tqdm(
         total=len(decay_candidates),
         desc="Stage 3: decay",
@@ -347,7 +361,7 @@ async def resolve_and_prune(
         disable=len(decay_candidates) == 0,
     )
     faded_by_age = 0
-    for entity_data in (existing if decay else ()):
+    for entity_data in existing:
         entity_id = entity_data["id"]
         if entity_id in referenced_ids:
             continue
@@ -491,7 +505,8 @@ async def _fold_facts(updates: list[dict], existing_by_id: dict[str, dict], judg
         owner = owner_identity.owner_name(getattr(settings, "memory_path", None), settings)
     except Exception:  # noqa: BLE001 - a missing owner costs the owner's name in the allowed words, never the step
         owner = None
-    wanted = fact_fold.asks(updates, existing_by_id, names=names, owner=owner)
+    # Each new fact is held against every Key Fact its page has: seconds for a page of 12,500 (G238).
+    wanted = await asyncio.to_thread(fact_fold.asks, updates, existing_by_id, names=names, owner=owner)
     if not wanted:
         return
 

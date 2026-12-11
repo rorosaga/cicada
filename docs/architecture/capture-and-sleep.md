@@ -3558,6 +3558,18 @@ for word and more takes over its source rows (`section_provenance.merge_selected
 mention with the interpreter lock held, so the backend answered little else. `fact_policy.Extended` looks each possible
 beginning up instead (the rule itself still decides): 82 s → 6.5 s for that page's whole write, the file byte-identical.
 
+**Inbox tending and the book read work off the event loop (2026-12-11, G238).** `inbox_tend`'s rules, its searches over
+the whole record and the reading around each judge call, and `book_why`'s look through every page, ran on the backend's own
+loop: with 400 open questions every request waited behind them for most of three minutes. Each now runs in a worker thread,
+awaited one at a time, so questions are decided in the same order as before. `alias_collisions.pairs` lists the pages once
+a read, not once an alias.
+
+**Stage 3 does too, and `/healthz` keeps its counts (2026-12-11, G238).** The fact fold's questions (`fact_fold.asks`, each
+new fact against every Key Fact its page has), the links rewritten to each page's own name and the decay pass run in worker
+threads, with the same changes in the same order; the model client is imported on one before Stage 1
+(`sleep_cycle._load_model_client`), never on a plan's engine. `/healthz` counts pages and conversations again
+only after their folder changed: listing every name on every ask was 92% of its time beside Sleep's threads. `benchmarks/scale/loop_stall.py` shows what the loop and `/healthz` were doing, step by step.
+
 **Stage 5.56 reads only the claims that changed (2026-12-07, G171).** The claim pipeline reconciles a batch against every page's claims, and parsed every page again for it in every batch, then turned every claim into a dict twice to find the pages it changed: ~21 s of each batch of the owner's 6 Dec night (33 batches, 10,700 pages, 27k claims). Each page's parsed claims are now kept per version of the page (`claim_reads`, keyed on the page's `(st_ino, st_mtime_ns, st_size)` and its claims ledger's stamp), and each caller gets its own copy (a pickle round trip), since Stage 3 edits what it is handed. The question refresh (`claims_on_demand`) and the revision readers go through the same store. The write-back skips a page whose claims still pickle to the bytes they were read from, and compares the rest as before. The reconciler still sees every page, decay included, so its output is a full read's. As for the tail, the first batch of every drain and a plain cycle read every page afresh (`claim_reads.full_read`). Process-local only: a restart costs one full read. On a copy of the owner's bank (old code against new, five batches, the last with decay) every count, nudge and audit entry, and every page and inbox file, came out identical; a warm batch's 5.56 went 6.7 s → 3.4 s, its claim load 5.1 s → 0.45 s.
 
 **Stage 5.56's decay batch writes only the pages a reader would see change (2026-12-07, G171).** The drain's decay batch

@@ -192,7 +192,15 @@ def pairs(memory_path: Path) -> list[Pair]:
     with a person or the owner's page on either side carries ``skip`` and is never read. Reads cached headers only."""
     from api.services import bank_index
 
-    memory_path = Path(memory_path)
+    # One listing of the folder for the whole read. Each alias looked up listed it again: 573 s for a bank of 14,800
+    # files beside a busy backend (2026-12-11).
+    with bank_index.shared_scans():
+        return _pairs(Path(memory_path))
+
+
+def _pairs(memory_path: Path) -> list[Pair]:
+    from api.services import bank_index
+
     entries = [(f.stem, f.frontmatter or {}) for f in bank_index.files(memory_path, "entities")
                if str((f.frontmatter or {}).get("status") or "active") not in ("archived", "dropped")]
     fms = dict(entries)

@@ -94,10 +94,21 @@ _STOPS = ("AuthenticationError", "RateLimitError", "EngineUnavailable", "EngineT
           "EngineOverage", "EngineModelNotFound")
 
 
+def _record(path: Path, why: str, today: str) -> bool:
+    """The page read again (it may have changed during the call) and written in one go, with nothing awaited between."""
+    fresh = markdown_parser.parse(path)
+    book = dict(fresh.frontmatter.get("book") or {})
+    if book.get("why_at") or book.get("title_match_declined"):
+        return False
+    book["why"], book["why_at"] = why, today
+    markdown_parser.write(path, {**fresh.frontmatter, "book": book}, fresh.body)
+    return True
+
+
 async def run(memory_path: Path, settings: Any, *, llm_fn: Callable[..., Any] | None = None, today: str,
               limit: int = PER_RUN, user_triggered: bool = False) -> list[str]:
     """Read each candidate's description once; return the written paths. Never raises."""
-    todo = candidates(memory_path, limit=limit)
+    todo = await asyncio.to_thread(candidates, memory_path, limit=limit)   # every page's header: off the loop
     if not todo:
         return []
     try:
@@ -113,20 +124,15 @@ async def run(memory_path: Path, settings: Any, *, llm_fn: Callable[..., Any] | 
     for c in todo:
         path = Path(c["path"])
         try:
-            parsed = markdown_parser.parse(path)
+            parsed = await asyncio.to_thread(markdown_parser.parse, path)
             desc = _description(parsed.body)
             if not desc:
                 continue
             resp = await llm_fn(messages=[{"role": "user", "content": prompt(c["title"], c["authors"], desc)}],
                                 max_tokens=MAX_TOKENS, temperature=0)
             why = clean(resp.choices[0].message.content)
-            fresh = markdown_parser.parse(path)   # the page may have changed during the call
-            book = dict(fresh.frontmatter.get("book") or {})
-            if not why or book.get("why_at") or book.get("title_match_declined"):
-                continue
-            book["why"], book["why_at"] = why, today
-            markdown_parser.write(path, {**fresh.frontmatter, "book": book}, fresh.body)
-            paths.append(f"entities/{path.name}")
+            if why and await asyncio.to_thread(_record, path, why, today):
+                paths.append(f"entities/{path.name}")
         except Exception as exc:  # noqa: BLE001 - one book never stops the rest
             if type(exc).__name__ in _STOPS:
                 logger.warning(f"Book reads stopped: {type(exc).__name__}")

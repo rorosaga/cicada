@@ -15,6 +15,16 @@ api/.venv/bin/python -m benchmarks.scale.sweep_mcp --bank $S/run                
 api/.venv/bin/python -m benchmarks.scale.profile_route --bank $S/run /state /graph          # cProfile one route
 ```
 
+What the backend answers while Sleep runs (2026-12-11), on a bank of the owner's size **and shape** (`owner_shape`: without
+its edges, provenance and 12,500 Key Facts a page write took 2 s instead of 80) —
+
+```sh
+api/.venv/bin/python -m benchmarks.scale.owner_scale --bank $S/bank --pages 4150 --saved 10700 --episodes 5580 \
+    --processed 5500 --inbox 400 --commits 20
+api/.venv/bin/python -m benchmarks.scale.owner_shape --bank $S/bank                                    # ~15 s
+cp -R $S/bank $S/run && api/.venv/bin/python -m benchmarks.scale.loop_stall --bank $S/run --drain 1 --json $S/out.json
+```
+
 The owner page as measured on 2026-10-14 (real values redacted): ~5,900 activity claims (~740-880 characters a line),
 2,024 Related lines, hundreds of Sleep commits —
 

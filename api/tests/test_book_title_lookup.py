@@ -434,3 +434,30 @@ def test_with_fetches_off_google_is_not_asked_either(google, monkeypatch):
     _sync(c, _ab_book("A2", "Quiet Engines", "Bea Sample"))
     _run(memory)
     assert calls == []
+
+
+def test_the_book_read_scans_and_writes_pages_off_the_loop(env, monkeypatch):
+    """2026-12-11: its look through every page's header held the event loop for 2.9 s on a 14,800-page bank."""
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from api.services import book_why, markdown_parser
+    c, memory, calls, docs = env
+    docs += [_doc("OL9W", "Quiet Engines", ["Bea Sample"])]
+    _sync(c, _ab_book("A2", "Quiet Engines", "Bea Sample"))
+    _run(memory)
+    seen: dict[str, set[int]] = {}
+    for module, name in ((book_why, "candidates"), (markdown_parser, "parse"), (markdown_parser, "write")):
+        real = getattr(module, name)
+
+        def spy(*a, _real=real, _name=name, **k):
+            seen.setdefault(_name, set()).add(threading.get_ident())
+            return _real(*a, **k)
+        monkeypatch.setattr(module, name, spy)
+
+    async def llm(**_k):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="A study of machines that learn."))])
+    assert asyncio.run(book_why.run(memory, None, llm_fn=llm, today="2026-11-06")) == ["entities/quiet-engines.md"]
+    assert set(seen) == {"candidates", "parse", "write"}
+    assert all(threading.get_ident() not in idents for idents in seen.values())

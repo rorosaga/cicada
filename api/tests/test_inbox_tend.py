@@ -1746,3 +1746,26 @@ def test_one_signal_or_a_person_who_said_no_is_never_settled(memory):
     assert _decide(memory, "inbox-002") == (None, "person")
     merge_rejections.add_rejected(memory, "tom", "tomas")
     assert _decide(memory, "inbox-001") == (None, "person")
+
+
+def test_tending_searches_and_parses_off_the_backends_loop(memory, monkeypatch):
+    """2026-12-11: the rules, the judge's reading and the record search ran on the event loop, and an inbox of 400
+    questions held every request for most of three minutes."""
+    import threading
+
+    _tool_conflict(memory)
+    ep = _episode(memory, "ep_2026-10-02_001", "User: Tool A is the new one, I use it daily.\n")
+    _commit(memory)
+    seen: dict[str, set[int]] = {}
+    for name in ("pending", "policy", "touched", "_judge_mark", "judge_item", "record_lines", "label_lines", "_page"):
+        real = getattr(inbox_tend, name)
+
+        def spy(*a, _real=real, _name=name, **k):
+            seen.setdefault(_name, set()).add(threading.get_ident())
+            return _real(*a, **k)
+        monkeypatch.setattr(inbox_tend, name, spy)
+    run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=True,
+                        llm_fn=_fake({"verdict": "unsure", "confidence": 0.2})))
+    assert {"pending", "policy", "touched"} <= set(seen)
+    on_loop = sorted(n for n, idents in seen.items() if threading.get_ident() in idents)
+    assert on_loop == [], f"ran on the event loop: {on_loop}"

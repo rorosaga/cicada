@@ -24,6 +24,8 @@ bank is active.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -85,3 +87,31 @@ def test_healthz_root_is_stable_across_a_bank_switch(home):
 
     assert first["memoryRoot"] == second["memoryRoot"] == str(home)
     assert first["memoryPath"] != second["memoryPath"]
+
+
+def test_healthz_counts_a_folder_again_only_after_it_changed(tmp_path, monkeypatch):
+    """Listing a 31,000-file bank on every ask took 92% of `/healthz`'s time beside Sleep's threads."""
+    from api.routers import status
+    from api.services import folder_list
+
+    real, listed = folder_list.listed, []
+    monkeypatch.setattr(folder_list, "listed", lambda d, ends: listed.append(d) or real(d, ends))
+    folder = tmp_path / "entities"
+    folder.mkdir()
+
+    def aged():   # the folder as it is once it has been still for a while
+        at = folder.stat().st_mtime_ns - 60_000_000_000
+        os.utime(folder, ns=(at, at))
+
+    for name in ("a.md", "b.md", "c.txt"):
+        (folder / name).write_text("x")
+    assert status._count_md(folder) == 2 and status._count_md(folder) == 2
+    assert len(listed) == 2   # just changed: answered, never remembered
+    aged()
+    assert [status._count_md(folder) for _ in range(5)] == [2] * 5
+    assert len(listed) == 3
+    (folder / "d.md").write_text("x")
+    assert status._count_md(folder) == 3
+    (folder / "a.md").unlink()
+    assert status._count_md(folder) == 2
+    assert status._count_md(tmp_path / "missing") == 0

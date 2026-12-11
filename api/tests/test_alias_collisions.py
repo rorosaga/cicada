@@ -549,3 +549,15 @@ def test_the_dry_run_says_a_held_question_is_left_and_a_doubt_closes_nothing(ban
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("ALIAS ")]
     assert any(ln.startswith("ALIAS solstice solstice-co") and " skip person_holds questions: inbox-" in ln for ln in lines)
     assert not any("alias_doubt" in ln and "questions:" in ln for ln in lines)
+
+
+def test_the_pairs_are_read_from_one_listing_however_many_aliases(bank, monkeypatch):
+    """It listed the folder once an alias: 573 s of one Sleep on a bank of 14,800 files (2026-12-11)."""
+    for n in range(40):
+        _page(bank, f"thing-{n}", f"Thing {n}", aliases=[f"Thing {n} kit", f"Thing {n + 1}"])
+    walks = []
+    real = bank_index._scan_shared
+    monkeypatch.setattr(bank_index, "_scan_shared", lambda d: walks.append(Path(d).name) or real(d))
+    found = alias_collisions.pairs(bank)
+    assert walks == ["entities"]
+    assert sum(p.a.startswith("thing-") for p in found) == 39

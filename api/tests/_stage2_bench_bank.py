@@ -9,7 +9,7 @@ import random
 from pathlib import Path
 
 from api.services import claims as claims_mod
-from api.services import markdown_parser, pending_store, predicates
+from api.services import markdown_parser, pending_store, predicates, section_provenance
 
 GIVEN = [f"{a}{b}" for a in ("Al", "Be", "Ca", "Do", "El", "Fa", "Go", "Ha", "Ir", "Jo", "Ka", "Lu", "Mi", "No")
          for b in ("na", "ro", "mi", "lo", "ta", "vi")]
@@ -48,6 +48,27 @@ def _claim(slug: str, name: str, n: int, episode: str) -> claims_mod.Claim:
                             confidence=0.7)
 
 
+#: The page nearly every conversation is about, with the owner's own page's count of Key Facts (2026-12-11), each with
+#: its source: what one mention costs Stage 5 grows with them.
+HUB, HUB_FACTS = "Hub Fixture", 12_500
+
+
+def _hub(memory: Path, rng: random.Random, episodes: int) -> None:
+    facts = "".join(f"- {rng.choice(WORD).title()} {rng.choice(WORD)} was set beside {rng.choice(WORD)} in build {n}.\n"
+                    for n in range(HUB_FACTS))
+    body = f"## Summary\n\n{HUB} is a synthetic fixture page.\n\n## Key Facts\n\n{facts}"
+    rows = {}
+    for n, item in enumerate(section_provenance.scan(body)["key_facts"]):
+        cited = claims_mod.Evidence(episode=_episode_id(n % episodes), hash=f"{n % episodes:012x}", start=n, end=n + 40,
+                                    kind="user")
+        rows[item.key] = (item.text_hash, [cited])
+    fm = {"name": HUB, "type": "concept", "status": "active", "confidence": 0.9, "created": "2026-01-01",
+          "last_referenced": "2026-09-01", "decay_rate": 0.02, "source_episodes": [_episode_id(n) for n in range(2000)],
+          "tags": ["fixture"], "version": 2, "layout_version": 2, "aliases": [],
+          "section_provenance": section_provenance.encode({"key_facts": rows})}
+    markdown_parser.write(memory / "entities" / f"{_slug(HUB)}.md", fm, body)
+
+
 def build(memory: Path, *, pages: int = 8500, episodes: int = 9500, claims: int = 21000, pending: int = 5574,
           seed: int = 7) -> Path:
     """Write the bank under ``memory`` and return it."""
@@ -72,6 +93,7 @@ def build(memory: Path, *, pages: int = 8500, episodes: int = 9500, claims: int 
                 + "- a placeholder note about the fixture\n" * 8)
         body = claims_mod.write_claims(body, [_claim(slug, name, c, sources[0]) for c in range(count)])
         markdown_parser.write(memory / "entities" / f"{slug}.md", fm, body)
+    _hub(memory, rng, episodes)
     for i in range(episodes):
         eid = _episode_id(i)
         named = [page_name(rng.randrange(pages))[0] for _ in range(6)]

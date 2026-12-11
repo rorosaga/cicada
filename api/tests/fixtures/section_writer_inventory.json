@@ -2105,7 +2105,7 @@
   ],
   "services/book_why.py": [
     {
-      "function": "run",
+      "function": "_record",
       "method": "write",
       "frontmatter": "{**fresh.frontmatter, 'book': book}",
       "disposition": "preserve_frontmatter_guarded"

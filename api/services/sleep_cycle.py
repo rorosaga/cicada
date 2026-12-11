@@ -972,6 +972,16 @@ def _engine_label(settings: Settings) -> str:
     return engine_select.engine_label(settings)
 
 
+async def _load_model_client(settings) -> None:
+    """The model client's import is about a second of the interpreter, once a process: on a worker thread before Stage
+    1, or the first stage to want it imports it on the event loop (G238). A plan's engine never loads it."""
+    from api.services import engine_select, price_supplement
+
+    if engine_select.no_engine(settings) or str(getattr(settings, "llm_mode", "") or "").lower() in engine_select.CLI_MODES:
+        return
+    await asyncio.to_thread(price_supplement.load_litellm)
+
+
 def _requeue_note(requeued: int, breaker: str | None) -> str:
     """R-E12: when a plan stop is why episodes stayed queued, the completion
     sentence says so in the plan's own words — "re-run to continue" was true
@@ -4026,6 +4036,7 @@ async def _run_stages(
         f"Sleep cycle {cycle_id} started, engine: {_state.last_engine}, "
         f"model: {engine_select.author_model(settings)}"
     )
+    await _load_model_client(settings)
 
     # Sleep control — safe point: nothing has touched disk or spawned a
     # subprocess yet, so a cancel requested any time before this (including
