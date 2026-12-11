@@ -94,6 +94,7 @@ from api.services.providers import warm_query_embedder
 from api.services.auth import auth_enabled, get_token, require_token
 from api.services.bank_migrations import run_bank_migrations
 from api.services.connections import sealed_keys
+from api.services import private_store
 from api.version import __version__
 
 # --- Logging setup ---
@@ -253,6 +254,15 @@ async def lifespan(app: FastAPI):
     from api.services import memory_place
 
     memory_place.refuse_live(get_settings().memory_root)
+    # G281 slice 1: a memory in a format this Cicada doesn't know is never read nor written; every request but /healthz
+    # is answered with why (`private_store.refusal`, `MemoryRefused`). Before anything below reads or writes it.
+    if not private_store.armed():
+        private_store.install("note")   # a conversation reached outside the door is noted, by file and line
+    app.state.memory_refused = private_store.refusal(get_settings().memory_path)
+    if app.state.memory_refused:
+        logger.error(app.state.memory_refused)
+        yield
+        return
     # G273: this backend's own log file (launchd's or the app's) keeps its last 2 MB once past 20 MB.
     from api.services import agent_wiring, diagnostics, log_trim
     from api.services.auth import cicada_home
@@ -582,6 +592,30 @@ async def keys_sealed(_request: Request, exc: Exception) -> JSONResponse:
     """G281: a key that could not be saved, or a switch that did not happen, in the sentence the store gave."""
     return JSONResponse(status_code=409, content={"code": "keys_sealed", "detail": str(exc)})
 
+
+@app.exception_handler(private_store.UnknownFormat)
+async def memory_format(_request: Request, exc: Exception) -> JSONResponse:
+    """G281 slice 1: a memory this Cicada can't read is never read as empty; the sentence the door gave."""
+    return JSONResponse(status_code=409, content={"code": private_store.UnknownFormat.code, "detail": str(exc)})
+
+
+class MemoryRefused:
+    """G281 slice 1: a backend that started on a memory it can't read answers every request but ``/healthz`` with
+    why, pages too: nothing in that memory is read or written by this version."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        words = getattr(scope["app"].state, "memory_refused", None) if scope["type"] == "http" else None
+        if words and scope.get("path") != "/healthz":
+            body = {"code": private_store.UnknownFormat.code, "detail": words}
+            await JSONResponse(status_code=409, content=body)(scope, receive, send)
+            return
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(MemoryRefused)
 
 # Backend hunt (2026-10-16): a path segment longer than any file name is a 404, and the two routes that took a whole
 # body before bounding it refuse one past their ceiling as it arrives (`request_limits`).
