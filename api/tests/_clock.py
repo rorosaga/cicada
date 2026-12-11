@@ -115,7 +115,8 @@ def install(monkeypatch, now: _dt.datetime | str = PINNED_NOW):
         if module is None or module is _dt or getattr(module, "__file__", None) == __file__:
             continue
         try:
-            held = [(k, v) for k, v in vars(module).items() if v is _REAL_DATE or v is _REAL_DATETIME]
+            # A copy first: a background thread may still be importing this module, and adds names to it as it goes.
+            held = [(k, v) for k, v in list(vars(module).items()) if v is _REAL_DATE or v is _REAL_DATETIME]
         except TypeError:
             continue
         for key, value in held:
