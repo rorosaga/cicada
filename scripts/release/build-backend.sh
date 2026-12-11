@@ -183,7 +183,7 @@ step "Checking the assembled backend…"
 CHECK_HOME="$(mktemp -d)"
 CICADA_HOME="$CHECK_HOME/home" CICADA_MEMORY_PATH="$CHECK_HOME/bank" CICADA_CAPTURE=off \
   "$OUT/bin/cicada-python" - <<'PYCHECK' || die "the assembled backend does not import"
-import api.main, sqlite_vec, onnxruntime, tokenizers, certifi, pypdfium2, resvg_py  # noqa: F401
+import api.main, sqlite_vec, onnxruntime, tokenizers, certifi, pypdfium2, pyrage, resvg_py  # noqa: F401
 from api.version import __version__
 print(f"    imports ok · version {__version__}")
 # Telegram's client loads with its AES as the release carries it: cryptg's wheel, pyaes as source (#504 review B5).

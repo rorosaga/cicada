@@ -109,6 +109,7 @@ ROUTES: dict[str, str] = {
     "POST /banks/order": REFUSE,
     "POST /banks/{name}/activate": REFUSE,
     "POST /banks/{name}/duplicate": REFUSE,
+    "POST /banks/{name}/export": LOCAL,          # reads this computer's copy, as the plain export (a GET) does
     "POST /banks/{name}/import": REFUSE,
     "POST /banks/{name}/rename": REFUSE,
     # --- maintenance runs belong to the home (they rewrite many pages) ------------------------------------------------

@@ -55,6 +55,7 @@ NAMED_TARGET = frozenset({
     ("POST", "/banks"),
     ("POST", "/banks/{name}/duplicate"),
     ("POST", "/banks/{name}/rename"),
+    ("POST", "/banks/{name}/export"),
     ("POST", "/banks/{name}/import"),
     ("DELETE", "/banks/{name}"),
 })

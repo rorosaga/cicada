@@ -22,6 +22,18 @@ staged file, `FileExistsError` if the name is taken) — what new episodes use (
 duplicating (`duplicate_bank`) a bank never follow or copy a symlink, at any depth and whatever it points at, so a
 link inside a bank can never pull a file from outside it into an archive or a copy.
 
+**An export, plain or password-protected** (ruling 111d, G279; `api/services/sealed_export.py`). `POST /banks/{name}/export
+{"password"}` answers the same zip as `GET` does, inside an `age` file (`.zip.age`): age v1's own password mode (scrypt, then
+ChaCha20-Poly1305), through `pyrage`, pinned by hash. Any `age` program opens it, with no Cicada: `age -d -o memory.zip
+cicada-<bank>.zip.age`. The password is 12 characters or more, read by a child process on its standard input, never in
+an argument, a log or an answer, and nothing keeps it: lose it and nobody opens the file. The route answers this computer
+only. The file is opened again and compared before it is handed over, and the plain zip is deleted whatever happens. The
+library works in memory: 2.1 GB for a 317 MB zip, 3.4 GB for 1 GB, over which it is refused in words. **What both kinds
+hold is the same, and the app says it:** the pages, the conversations and the whole git history, so a conversation deleted
+in the last 30 days is still in that history until Recently Deleted is emptied; hidden numbers are out, because the bank
+holds tokens and the vault is outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
+it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
+
 **The memory folder is the person's alone** (G276, owner 2026-12-10; `api/services/private_folder.py`): folders 700,
 files 600. Made with the system's defaults it was 755 and 644, so any other account on the computer could read it. The top
 folder is shut when a memory is made (`scaffold_bank`, `duplicate_bank`, a copy's `bootstrap_from_bundle_sync`,

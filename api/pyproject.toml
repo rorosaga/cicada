@@ -24,6 +24,9 @@ dependencies = [
     # G132 phase 3a: the relay's end-to-end layer (services/relay_e2e.py, relay_pairing.py): Ed25519 signatures,
     # XChaCha20-Poly1305 frames, sealed-box key wraps, Argon2id for the typed-code slot. Pinned (libsodium 1.0.22).
     "pynacl==1.6.2",
+    # The password-protected export (services/sealed_export.py, ruling 111d): the age format, scrypt for the password.
+    # MIT, the binding of rage; wheels for every platform Cicada runs on. Source read 2026-12-11.
+    "pyrage==1.4.0",
     "pyyaml>=6.0.3",
     # `cicada setup` (G213, owner 2026-10-22): the spinner, checklist and prompts. Imported only by that command.
     "questionary>=2.0",

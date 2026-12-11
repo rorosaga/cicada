@@ -4471,7 +4471,7 @@ A whole row moves to DONE only after its remaining implementation and required a
     moving the memory, and turning the lock off. **d — Encryption at rest, in stages, offered and never turned on by
     itself:** first the pieces with no key to lose (the phone's cache, an encrypted export, the home's key in the phone's
     pairing code), then one key per memory with a recovery code proven before anything is sealed, for conversations,
-    hidden numbers, provider keys and the search index; pages stay plain unless the person asks. Nothing of d is built.
+    hidden numbers, provider keys and the search index; pages stay plain unless the person asks. Built of d: the encrypted export (G279).
     **Revisit** a's default if people ask why their lock was off; d if a stage can't recover a memory after losing the Mac.
 112. **An agent's decision comes up in a chat only when the chat is about it (owner, 2026-12-11 ~02:15, via main and the orchestrator; G253, G115; amends ruling 92 (b)).**
     A personal chat in a connected app ended with an unrelated question about Cicada's own upkeep. Nothing had gone

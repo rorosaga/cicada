@@ -180,3 +180,22 @@ def test_a_trashed_bank_takes_its_kept_linkedin_connections_and_a_rename_carries
     assert client.delete("/banks/moved").status_code == 200
     assert not linkedin_people.directory_path("moved").parent.exists()
     config.get_settings.cache_clear()
+
+
+def test_an_export_is_still_a_git_repository_after_its_refs_were_packed(tmp_path):
+    """Found 2026-12-11: `git gc` (git's own, or an emptied Recently Deleted) leaves `.git/refs` with no file in it; the
+    zip dropped the empty folder, so the exported history opened as "not a git repository"."""
+
+    root = _root(tmp_path)
+    there = root / "banks" / "scratch"
+    git = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t"]
+    if not (there / ".git").exists():
+        subprocess.run([*git, "init", "-q"], cwd=there, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=there, check=True)
+    subprocess.run([*git, "commit", "-qm", "synthetic", "--allow-empty"], cwd=there, check=True)
+    subprocess.run([*git, "gc", "-q"], cwd=there, check=True)
+    out = bank_registry.export_zip(root, "scratch", tmp_path / "exports")
+    with zipfile.ZipFile(out) as zf:
+        zf.extractall(tmp_path / "elsewhere")
+    log = subprocess.run(["git", "log", "--oneline"], cwd=tmp_path / "elsewhere" / "scratch", capture_output=True, text=True)
+    assert log.returncode == 0 and "synthetic" in log.stdout, log.stderr

@@ -11,6 +11,8 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G279](memory-evolution.md#g279) | Stage 1 of ruling 111d: an export can be password-protected (`.zip.age`, opens with any `age` program), offered beside the plain zip in Settings › Privacy. Says what both kinds hold. Also fixes a plain export whose history git could not open after `git gc`. Applies DR-5, DR-33. | merged | #1415 | 2026-12-11 |
+| [G212](memory-evolution.md#g212) | A phone's Face ID is checked however its request came: over the relay or the sealed door it was skipped | merged | #1413 | 2026-12-11 |
 | [G113](memory-evolution.md#g113) | Every kind of question has a place in the order: an agent's open decision leads every list (it fell back to its stored priority, with a warning at every read) | merged | #1409 | 2026-12-11 |
 | [G253](memory-evolution.md#g253) | An agent's question with no options is shown (it was saved with a word the inbox refuses); no writer can save a question the inbox cannot show (`inbox_shape`), and one that cannot be read is counted in the Inbox | merged | #1411 | 2026-12-11 |
 | [G238](memory-evolution.md#g238) | A lookup takes the word index's rows in one step instead of one by one, so recalls that arrive together no longer wait for each other at every row | merged | #1406 | 2026-12-11 |

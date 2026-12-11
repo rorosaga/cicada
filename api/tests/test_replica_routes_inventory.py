@@ -29,8 +29,11 @@ def test_the_classes_follow_their_rules():
     # a copy reaches its home through it.
     own_node = {"POST /devices/tailnet/on", "POST /devices/tailnet/off", "POST /devices/tailnet/logout",
                 "PUT /devices/tailnet/hostname"}
+    # The password-protected export reads this computer's own copy, as the plain one (a GET) does: a POST only so the
+    # password is never in an address. It writes nothing to any bank.
+    reads_here = {"POST /banks/{name}/export"}
     for key, cls in r.items():
-        if key in own_node:
+        if key in own_node | reads_here:
             assert cls == replica_routes.LOCAL, key
         elif key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
             assert cls == replica_routes.REFUSE, key

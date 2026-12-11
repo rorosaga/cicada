@@ -22,6 +22,8 @@ python-multipart>=0.0.24
 # resvg's Rust renderer, no script engine and no network code.
 resvg-py>=0.5.0
 pyyaml>=6.0.3
+# The password-protected export (api/services/sealed_export.py, ruling 111d): the age format, its Rust reading and writing.
+pyrage==1.4.0
 # G132 phase 3a: the relay's end-to-end layer and its device-side websocket (api/services/sync_relay_*.py). Inert until
 # phase 3b wires them; pinned to the developer lock.
 pynacl==1.6.2
