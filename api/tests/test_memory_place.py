@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from api.services import (bank_registry, continuity_sessions, delete_tombstone, embedding_models, header_snapshot,
-                          memory_place, recently_deleted, sleep_local, source_edits, sync_publish)
+                          memory_place, recently_deleted, saved_join, sleep_local, source_edits, sync_publish)
 from api.services.connectors import tier2
 
 
@@ -56,6 +56,7 @@ def test_everything_follows_a_memory_that_moved(root, home, tmp_path):
     bank = bank_registry.bank_dir(root, "alpha")
     _fill(bank, "kept")
     embedding_models.set_bank_choice(bank, "a-model")
+    since = saved_join.since_for(bank, "2026-01-02T00:00:00Z")
     snapshot = header_snapshot.path_for(bank)
     snapshot.parent.mkdir(parents=True)
     snapshot.write_bytes(b"headers")
@@ -65,9 +66,10 @@ def test_everything_follows_a_memory_that_moved(root, home, tmp_path):
     root.rename(new)
     moved = bank_registry.bank_dir(new, "alpha")
     assert _held(moved) == {}                       # the bug: nothing Cicada kept was found at the new place
-    assert memory_place.at_start(new) == len(_stores(moved)) + 1
+    assert memory_place.at_start(new) == len(_stores(moved)) + 2
     assert set(_held(moved).values()) == {"kept"} and len(_held(moved)) == len(_stores(moved))
     assert embedding_models.bank_choice(moved) == "a-model"
+    assert saved_join.since_for(moved, "2026-05-05T00:00:00Z") == since
     assert not snapshot.exists()
     assert memory_place.at_start(new) == 0          # once
     root.parent.mkdir(exist_ok=True)

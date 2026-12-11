@@ -92,16 +92,22 @@ def _read(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _carry_model_choice(old: str, new: str, home: Path) -> int:
-    """The bank's chosen search model is keyed by the whole path, in one file: without it the next start would put the
-    default model back and embed the whole memory again."""
-    path = home / "embedding-models.json"
-    data = _read(path)
-    if old not in data:
-        return 0
-    data[new] = data.pop(old)
-    _write(path, data)
-    return 1
+def _carry_keys(old: str, new: str, renames: list[tuple[re.Pattern, str]], home: Path) -> int:
+    """The files at the top of the home that hold every bank's entry in one object, keyed by the whole path or by the same
+    hashed name: the chosen search model (without it the next start would put the default back and embed the whole memory
+    again), when the saves were first joined."""
+    count = 0
+    for path in sorted(home.glob("*.json")):
+        if path.name == RECORD or path.is_symlink():
+            continue
+        data = _read(path)
+        keys = {key: new if key == old else _new_name(key, renames) for key in data}
+        if not any(keys.values()):
+            continue
+        fresh = {key: value for key, value in data.items() if key not in keys.values()}   # the older entry wins
+        _write(path, {keys.get(key) or key: value for key, value in fresh.items()})
+        count += sum(1 for to in keys.values() if to)
+    return count
 
 
 def carry(old: Path | str, new: Path | str, home: Path | None = None) -> int:
@@ -134,9 +140,9 @@ def carry(old: Path | str, new: Path | str, home: Path | None = None) -> int:
     digest = hashlib.sha256(was.encode("utf-8", "surrogateescape")).hexdigest()[:24]
     (home / "cache" / header_snapshot.DIRNAME / f"{digest}.pickle").unlink(missing_ok=True)
     try:
-        moved += _carry_model_choice(was, now, home)
+        moved += _carry_keys(was, now, renames, home)
     except OSError as exc:
-        logger.warning(f"memory place: the search model choice stayed behind ({type(exc).__name__})")
+        logger.warning(f"memory place: an entry kept by path stayed behind ({type(exc).__name__})")
     return moved
 
 
