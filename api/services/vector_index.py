@@ -673,8 +673,9 @@ class SqliteVecIndexer:
             try:
                 qvec = self._query_vector(query, kind)
             except Exception as exc:  # noqa: BLE001
-                # The exception class only: a provider's error can echo its input (K9).
-                logger.debug(f"vector search embed failed ({kind}): {type(exc).__name__}")
+                from api.services import embedding_health
+
+                embedding_health.say_leg_lost(kind, exc)
                 return []
         cur = conn.execute(
             f"SELECT v.rowid, v.distance, m.text, m.metadata "

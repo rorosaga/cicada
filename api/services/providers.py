@@ -59,9 +59,9 @@ def _default_sentence_transformer_factory():
     a release app has no torch (G182), and a bank on the bundled ONNX model must
     never need the import."""
     def factory(*args, **kwargs):
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        return SentenceTransformer(*args, **kwargs)
+        return coreml_embedder.import_sentence_transformer()(*args, **kwargs)
 
     return factory
 
@@ -1128,9 +1128,9 @@ def resolve_embed_fn(
 
     # Local sentence-transformers (default: google/embeddinggemma-300m).
     if sentence_transformer_factory is None:
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        sentence_transformer_factory = SentenceTransformer
+        sentence_transformer_factory = coreml_embedder.import_sentence_transformer()
     st_model = _load_st(sentence_transformer_factory, _local_source(model))
 
     def _local_embed(texts: list[str], *, is_query: bool = False) -> np.ndarray:
@@ -1283,9 +1283,9 @@ def resolve_embed_fn_for_model(
 
     # Local sentence-transformers (the recorded id is the ST model name).
     if sentence_transformer_factory is None:
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        sentence_transformer_factory = SentenceTransformer
+        sentence_transformer_factory = coreml_embedder.import_sentence_transformer()
     st_model = _load_st(sentence_transformer_factory, _local_source(mid))
 
     def _local_for_model(texts: list[str], *, is_query: bool = False) -> np.ndarray:

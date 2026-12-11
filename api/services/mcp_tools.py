@@ -6374,7 +6374,10 @@ def _vector_search_entities(memory_path: Path, query: str, top_k: int) -> list[d
     try:
         indexer = SqliteVecIndexer(memory_path)
         results = indexer.search_entities(query, top_k=top_k)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — a leg, never the reason recall fails
+        from api.services import embedding_health
+
+        embedding_health.say_leg_lost("entities", exc)
         return []
 
     out: list[dict] = []
@@ -6463,7 +6466,10 @@ def _vector_search_episodes(memory_path: Path, query: str, top_k: int) -> list[d
     try:
         indexer = SqliteVecIndexer(memory_path)
         return indexer.search_episodes(query, top_k=top_k)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — a leg, never the reason recall fails
+        from api.services import embedding_health
+
+        embedding_health.say_leg_lost("episodes", exc)
         return []
 
 
