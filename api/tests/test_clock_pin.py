@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import ast
 import datetime
+import sys
+import threading
 import time
+import types
 from datetime import date
 from datetime import datetime as dt_cls
 from pathlib import Path
@@ -133,9 +136,41 @@ def test_the_env_clock_pins_an_unpinned_test(request):
 def test_the_environment_clock_sets_the_day_for_a_whole_run(instant):
     import os
     import subprocess
-    import sys
 
     env = {**os.environ, "CICADA_TEST_NOW": instant, "CICADA_CLOCK_PROBE": "1"}
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                           f"{__file__}::test_the_env_clock_pins_an_unpinned_test"], env=env, capture_output=True, text=True)
     assert out.returncode == 0 and "1 passed" in out.stdout, out.stdout[-600:]
+
+
+def test_a_module_still_being_imported_on_another_thread_never_breaks_the_pin(monkeypatch):
+    """Dev CI, 2026-12-11: ``dictionary changed size during iteration``, in the setup of a test that had nothing to do
+    with it. A background import was adding names to its module while the pin looked through them."""
+    module = types.ModuleType("still_importing")
+    vars(module).update({f"name_{i}": i for i in range(50_000)}, datetime=_clock._REAL_DATETIME)   # noqa: SLF001
+    monkeypatch.setitem(sys.modules, "still_importing", module)
+    stop = threading.Event()
+
+    def importing():
+        n = 0
+        while not stop.is_set():
+            setattr(module, f"late_{n % 1000}", n)
+            if n % 1000 == 999:
+                for i in range(1000):
+                    delattr(module, f"late_{i}")
+            n += 1
+
+    thread = threading.Thread(target=importing, daemon=True)
+    every = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)
+    thread.start()
+    try:
+        for _ in range(5):
+            with monkeypatch.context() as patch:
+                _clock.install(patch)
+                assert isinstance(module.datetime, _clock._Proxy)   # noqa: SLF001
+            assert module.datetime is _clock._REAL_DATETIME          # noqa: SLF001
+    finally:
+        stop.set()
+        thread.join()
+        sys.setswitchinterval(every)
