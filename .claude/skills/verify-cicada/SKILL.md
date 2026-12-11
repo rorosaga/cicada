@@ -34,6 +34,10 @@ Never drive, query, POST to or kill the person's own install: their app (`~/Appl
 `mcp__cicada__*` tools of your own session: they are wired to the person's bank. `cv` refuses ports 8000 and 8765 and
 kills only pids it recorded whose command line still carries the marker it recorded.
 
+`cv` also refuses a run whose memory, banks or homes lead outside the run dir, and a backend on a scratch home refuses to
+start on the account's own memory (`memory_place.refuse_live`). To use a copy of a bank, copy `banks/<name>` itself: the old
+place of a memory that was moved is a link, and `cp -R` copies the link, so that "copy" is the live memory.
+
 | Surface | How a run is kept apart | What still touches the real account |
 |---|---|---|
 | Backend | `HOME`, `CICADA_HOME`, `CICADA_MEMORY_PATH`, `CICADA_PORT`, `CICADA_REMOTE_PORT` all scratch; `LITELLM_MODE=PRODUCTION` so no `.env` is walked into; commits as `Verify Run <verify@example.invalid>`; the owner named `Verify Person` (`--no-owner` skips that); a clean env (only `PATH`, `TMPDIR`, locale and `USER` pass through; never `CLAUDE_CODE_OAUTH_TOKEN`, see below); refuses a checkout with an `api/.env` | nothing |

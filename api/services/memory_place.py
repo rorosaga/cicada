@@ -184,3 +184,60 @@ def at_start(root: Path, home: Path | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - whatever it is, a start goes on
         logger.warning(f"memory place: not checked ({type(exc).__name__})")
         return 0
+
+
+# --- a scratch run on the person's own memory ---------------------------------------------------------------------------
+
+
+class LiveMemory(RuntimeError):
+    """A test or demo run was pointed at the memory this account really uses."""
+
+
+def _account_home() -> Path | None:
+    """This account's own home, whatever ``HOME`` says; None where the system does not tell (Windows)."""
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, AttributeError):
+        return None
+
+
+def _within(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _scratch(home: Path, account: Path) -> bool:
+    """Whether this process runs on a home made for a test: ``HOME`` is not the account's, or Cicada's home is in a
+    temporary folder. A person who keeps ``CICADA_HOME`` somewhere else on purpose is neither."""
+    if _real(Path.home()) != _real(account):
+        return True
+    return any(_within(_real(home), _real(t)) for t in {tempfile.gettempdir(), "/tmp", "/var/folders", "/var/tmp"})
+
+
+def refuse_live(root: Path, home: Path | None = None) -> None:
+    """Raise :class:`LiveMemory` when a run on a scratch home would open the account's own memory. A link is how it
+    happens: copying the old place of a moved memory copies the link there, so the "copy" IS the memory. Where that memory
+    is comes from the account's own :data:`RECORD`; with none there is nothing to protect, and nothing is refused."""
+    from api.services import bank_registry
+    from api.services.auth import cicada_home
+
+    account = _account_home()
+    home = Path(home) if home is not None else cicada_home()
+    if account is None or not _scratch(home, account):
+        return
+    own = account / ".cicada"
+    if _real(own) == _real(home):
+        return
+    live = [p for p in _read(own / RECORD).values() if isinstance(p, str) and p]
+    if not live:
+        return
+    try:
+        banks = [bank_registry.bank_dir(root, name) for name in bank_registry.load_registry(root).get("banks") or {}]
+    except Exception:  # noqa: BLE001 - an unreadable registry: the root itself is still checked
+        banks = []
+    for here in {_real(p) for p in (root, *banks)}:
+        if any(_within(here, p) or _within(p, here) for p in live):
+            raise LiveMemory("This is a test run (its home is a scratch folder), but its memory folder leads to the memory "
+                             "this account really uses, perhaps through a link. Nothing was opened. Copy a bank's own "
+                             "folder instead.")

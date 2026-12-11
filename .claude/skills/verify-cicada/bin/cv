@@ -147,8 +147,25 @@ def run_dir(args) -> Path:
     return path
 
 
+def contained(run: dict) -> None:
+    """The run's memory, its banks and its homes really are in the run dir. A link is how they would not be: a copy of
+    the person's old memory path copies the link left there, and the "copy" is their live memory."""
+    if not run.get("run_dir") or "CICADA_MEMORY_PATH" not in run["env"]:
+        return   # `selftest`'s stand-in run: it starts nothing on a memory
+    rdir = Path(run["run_dir"]).resolve()
+    memory = Path(run["env"]["CICADA_MEMORY_PATH"])
+    banks = memory / "banks"
+    for path in (memory, Path(run["env"]["CICADA_HOME"]), Path(run["env"]["HOME"]),
+                 *(banks.iterdir() if banks.is_dir() else ())):
+        if not path.resolve().is_relative_to(rdir):
+            die(f"{path} leads outside this run (a link?): it could be the person's own memory. Copy the bank's folder "
+                "itself into the run")
+
+
 def load(args) -> dict:
-    return json.loads((run_dir(args) / "run.json").read_text())
+    run = json.loads((run_dir(args) / "run.json").read_text())
+    contained(run)
+    return run
 
 
 def save(run: dict) -> None:
@@ -203,6 +220,7 @@ def mask_plan_token(rdir: Path, evid: Path) -> int:
 def env_for(run: dict, *, extra: dict | None = None) -> dict:
     """The one environment every process of a run gets. Nothing from the caller's shell leaks through except PATH,
     the temp dir, the locale and the user name; never the plan token (see PLAN_TOKEN_VAR)."""
+    contained(run)
     base = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "LC_ALL", "TERM", "USER", "LOGNAME")
             if k in os.environ}
     base.update(run["env"])

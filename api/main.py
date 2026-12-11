@@ -246,6 +246,10 @@ async def lifespan(app: FastAPI):
     from api.services import gc_tuning
 
     gc_tuning.spread_full_collections()
+    # G278: a run on a scratch home never opens the account's own memory. Before anything is written.
+    from api.services import memory_place
+
+    memory_place.refuse_live(get_settings().memory_root)
     # G273: this backend's own log file (launchd's or the app's) keeps its last 2 MB once past 20 MB.
     from api.services import agent_wiring, diagnostics, log_trim
     from api.services.auth import cicada_home
@@ -270,8 +274,6 @@ async def lifespan(app: FastAPI):
 
     # G278: a memory whose folder moved since the last start keeps what Cicada keeps beside it (what was deleted, what
     # each device was sent, where each source was read up to). Before anything below reads or writes one of those.
-    from api.services import memory_place
-
     memory_place.at_start(settings.memory_root)
 
     # G132 phase 2: a hand-off cut short is finished (or a move that never committed its record undone) before this
