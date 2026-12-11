@@ -41,7 +41,8 @@ def home_and_phone(tmp_path, monkeypatch):
         # Nothing shared yet: no door.
         assert home.call("GET", "/sync/discovery")[0] == 404
         status, made = home.call("POST", "/devices/pairing", {"kind": "capture"})
-        assert status == 201 and made["qr"] == {"v": 1, "url": made["qr"]["url"], "code": made["code"]}
+        assert status == 201 and made["qr"] == {"v": 1, "url": made["qr"]["url"], "code": made["code"],
+                                                  "home": made["qr"]["home"]} and len(made["qr"]["home"]) == 43
         door = made["door"]
         assert door and door["home"] and door["key"] and door["pair"] and door["port"], made
         assert door["lan"] == [] and door["tailnet"] == []           # the suite's door is on loopback only

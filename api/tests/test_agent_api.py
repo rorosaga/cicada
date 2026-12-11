@@ -255,7 +255,7 @@ def test_a_pairing_code_is_shown_once_spent_once_and_mints_a_device(server):
                        headers=_auth(master))
     assert made.status_code == 201
     code, qr = made.json()["code"], made.json()["qr"]
-    assert qr == {"v": 1, "url": "https://cicada.example.ts.net", "code": code} and len(code) == 9
+    assert qr == {"v": 1, "url": "https://cicada.example.ts.net", "code": code, "home": qr["home"]} and len(code) == 9
     pairing_id = made.json()["pairing"]["id"]
     assert client.get(f"/devices/pairing/{pairing_id}", headers=_auth(master)).json()["pairing"]["state"] == "waiting"
     # A phone types it however it likes: lower case, no dash.

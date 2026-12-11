@@ -12,6 +12,8 @@ final class PairingQRTests: XCTestCase {
         #"{"code":"ABCD-EFGH","url":"https://cicada-mac.tail1a2b3c.ts.net","v":1}"#,
         #"{"code":"ABCD-EFGH","url":"https://cicada-server-2.a-rather-long-tailnet-name.ts.net","v":1}"#,
         #"{"code":"ABCD-EFGH","url":null,"v":1}"#,
+        // G279: with the home's key, at the longest address.
+        #"{"code":"ABCD-EFGH","home":"q7X0n4bT9sVbLw2Zr8Kp1Dm5Hc6Fy3Gj0Ue-Ao_Ni7M","url":"https://cicada-server-2.a-rather-long-tailnet-name.ts.net","v":1}"#,
     ]
 
     func testTheHeadIsTheMenuBarSprite() throws {

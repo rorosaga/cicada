@@ -53,6 +53,9 @@ ROUTES: dict[str, str] = {
     "POST /devices/tailnet/logout": LOCAL,
     "PUT /devices/tailnet/hostname": LOCAL,
     "POST /pair": REFUSE,
+    "POST /door/keys": REFUSE,                # G279: a phone's sealed link is with its home
+    "POST /door/hello": REFUSE,
+    "POST /door/frames/{session}": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,
     "POST /remote/connectors/{connector_id}/rotate": REFUSE,

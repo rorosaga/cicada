@@ -104,6 +104,9 @@ async def on_revoke(device) -> None:
     if door is not None and door.SERVER is not None:
         door.SERVER.lookup.forget()
         door.SERVER.close_device(device.id)          # its open sessions and its watch end now, not at their timeout
+    carried = sys.modules.get("api.services.carried_door")
+    if carried is not None and carried.CARRIED is not None:
+        carried.CARRIED.forget(device.id)
 
     link = sync_transport._link()   # noqa: SLF001
     if link is None or not link.is_home or not getattr(device, "relay_ed", None):

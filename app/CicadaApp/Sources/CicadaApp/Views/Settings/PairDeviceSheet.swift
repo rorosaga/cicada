@@ -170,7 +170,7 @@ struct PairDeviceSheet: View {
 
 /// The QR's payload and address rule, pure (tested).
 enum PairingPayload {
-    /// Compact JSON `{"v":1,"url":…,"code":…}` with sorted keys, so the same code always draws the same QR.
+    /// Compact JSON `{"v":1,"url":…,"code":…,"home":…}` with sorted keys, so the same code always draws the same QR.
     static func json(_ qr: PairingQR) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

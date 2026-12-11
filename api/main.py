@@ -41,6 +41,7 @@ from api.routers import (
     decisions as decisions_routes,
     design,
     devices,
+    door,
     diagnostics,
     embeddings,
     explore,
@@ -651,6 +652,7 @@ app.include_router(explore.router, tags=["explore"])
 app.include_router(export_requests.router, tags=["export-requests"])
 app.include_router(embeddings.router, tags=["embeddings"])
 app.include_router(devices.router, tags=["devices"])
+app.include_router(door.router, tags=["devices"])   # G279: the sealed door inside HTTPS, for a paired phone
 app.include_router(diagnostics.router, tags=["diagnostics"])
 app.include_router(tools.router, tags=["tools"])
 app.include_router(agent_api.router, tags=["agent-api"])

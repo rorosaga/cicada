@@ -1171,6 +1171,10 @@ shares a memory — it publishes its log, it is a copy, or a device is paired wi
 demo, `CICADA_SYNC_DOOR=off` to keep it shut. It is **a sealed-frame endpoint only: never the HTTP API, never a token,
 never a bank path**. The backend's HTTP API still binds `127.0.0.1`.
 
+- **Also carried inside HTTPS, for a phone (G279, 2026-12-11; `carried_door`).** A phone reaches its home by one HTTPS
+  address, often through a node that forwards only that. Three open posts carry this same handshake and these same frames
+  there, so the phone checks the home's key (it is in the pairing QR) with no new port and no second protocol. What bounds
+  it, and both version mixes: `api.md`, "The home's key in the QR".
 - **TCP, decided (ruling 51f, owner 2026-11-04).** The door's carrier stays TCP (owner 2026-11-04: "if you find TCP
   working better than UDP, then let's go for TCP"); a UDP door is parked in #590 (draft) after three security-review
   rounds each found a new availability bug in its hand-rolled reliable channel — unbounded reassembly memory, quadratic

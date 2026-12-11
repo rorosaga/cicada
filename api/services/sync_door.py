@@ -551,11 +551,14 @@ def server_open(hello: bytes, door_priv, door_pub: bytes, lookup, sign, replays:
     signed = HELLO_DOMAIN + door_pub + e_c + struct.pack(">Q", ts)
     if not device_key.verify(jwk, signed, _b64e(sig)):
         return None
-    device = lookup(jwk)
-    if device is None and pairing is not None and tag != b"\0" * 32:
+    device = None
+    if pairing is not None and tag != b"\0" * 32:
         import hmac
 
+        # A code comes first, whoever shows it: a phone this home knows (or removed) may be paired again.
         device = pairing(lambda secret: hmac.compare_digest(_pair_tag(secret, e_c, ts, xy), tag), jwk)
+    if device is None:
+        device = lookup(jwk)
     if device is None:
         return None
     if not replays.spend(e_c, t):
@@ -938,19 +941,25 @@ class Server:
                 return
             if kind != b"Q" or len(data) > MAX_HEAD:
                 raise ValueError("unexpected")
-            req = json.loads(data)
-            body = bytearray()
-            while True:
-                k, d = await self._read(reader, inn, 30.0)
-                if k == b"E":
-                    break
-                if k != b"B" or len(body) + len(d) > MAX_REQUEST_BODY:
-                    raise ValueError("body")
-                body += d
+            req, body = await self._request(reader, inn, data)
             if device.kind == "pairing":
-                await self._pair(writer, out, device, req, bytes(body))
+                await self._pair(writer, out, device, req, body)
                 return
-            await self._serve(writer, out, device, req, bytes(body))
+            await self._serve(writer, out, device, req, body)
+
+    async def _request(self, reader, inn: Sealer, head: bytes) -> tuple[dict, bytes]:
+        """The request whose head frame is ``head``, its body read to the end frame and to the size limit."""
+        req = json.loads(head)
+        if not isinstance(req, dict):
+            raise ValueError("head")
+        body = bytearray()
+        while True:
+            k, d = await self._read(reader, inn, 30.0)
+            if k == b"E":
+                return req, bytes(body)
+            if k != b"B" or len(body) + len(d) > MAX_REQUEST_BODY:
+                raise ValueError("body")
+            body += d
 
     async def _pair(self, writer, out: Sealer, device: Peer, req: dict, body: bytes) -> None:
         """The one request a pairing session may make: ``POST /pair`` with the code — redeemed bound to the key the

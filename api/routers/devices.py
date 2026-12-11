@@ -13,6 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from loguru import logger
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -209,9 +210,21 @@ def _pair_url(raw: str | None) -> str | None:
     return value
 
 
+def _home_key() -> str | None:
+    from api.services import carried_door
+
+    try:
+        return carried_door.home_fingerprint()
+    except Exception as exc:  # noqa: BLE001 - a pairing without it is the pairing of before
+        logger.warning(f"pairing: the home's key could not be read ({type(exc).__name__})")
+        return None
+
+
 @router.post("/devices/pairing", status_code=201)
 async def create_pairing(req: PairingCreateRequest, request: Request, settings: Settings = Depends(get_settings)):
-    """A one-time code. ``qr`` stays exactly ``{v: 1, url, code}`` (the phone app decodes it). With no ``url`` given,
+    """A one-time code. ``qr`` is ``{v: 1, url, code, home}``: ``home`` (G279, ``carried_door``) names this home's keys, so
+    the phone that scans it can tell this home from another at the same address; a phone app from before it ignores it, and
+    a home that can't read its keys leaves it out. With no ``url`` given,
     the backend fills it with Cicada's own tailnet node's HTTPS address when the node serves (ruling 51g,
     ``tailnet_node``), else with this machine's tailnet address for the backend's port when — and only when — the
     person's own ``tailscale serve`` already proves one (``reach.tailnet_backend``: one bounded, read-only ServeConfig
@@ -261,8 +274,13 @@ async def create_pairing(req: PairingCreateRequest, request: Request, settings: 
         await sync_net.ensure_door(request.app, settings.memory_path, shared=await run_in_threadpool(
             sync_net.may_open_door, settings.memory_path))
         door = await run_in_threadpool(sync_net.pairing_door, pairing.id)
+    home = await run_in_threadpool(_home_key)
+    if home:
+        from api.services import carried_door
+
+        carried_door.get(request.app, settings.memory_path).expect(pairing.id, code)
     return {"pairing": pairing.wire(), "code": code, "kind": pairing.kind, "reach": reach_info,
-            "qr": {"v": 1, "url": url, "code": code}, "door": door}
+            "qr": {"v": 1, "url": url, "code": code, **({"home": home} if home else {})}, "door": door}
 
 
 @router.get("/devices/pairing/{pairing_id}")
@@ -421,7 +439,8 @@ async def report_self(body: SelfReport, request: Request):
         kept["build"] = await run_in_threadpool(device_builds.record, device.id, body.build)
     if body.unsent is not None:
         kept["unsent"] = await run_in_threadpool(device_unsent.record, device.id, body.unsent)
-    return {"ok": True, "kept": kept}
+    # G279: pairing again here makes the phone check this home's key; the phone tells its person once.
+    return {"ok": True, "kept": kept, "homeKey": True}
 
 
 UPDATE_REFUSED = "update_not_possible"

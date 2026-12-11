@@ -55,7 +55,7 @@ def test_a_phone_pairs_as_capture_only_by_default_and_reaches_only_its_routes(se
     client, master, _ = server
     made, device, token = _pair(client, master)
     assert made["kind"] == "capture" and device["kind"] == "capture"
-    assert set(made["qr"]) == {"v", "url", "code"}          # the payload the phone app decodes, unchanged
+    assert set(made["qr"]) == {"v", "url", "code", "home"}          # what the phone app decodes; `home` is G279's
     for method, path in (("GET", "/graph"), ("GET", "/devices"), ("GET", "/devices/status"), ("GET", "/status"),
                          ("POST", "/tools/call"), ("POST", "/ask"), ("GET", "/agent-api/tokens")):
         assert client.request(method, path, headers=_auth(token), json={}).status_code == 403, path
