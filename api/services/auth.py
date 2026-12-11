@@ -405,8 +405,9 @@ def presence_route(method: str, path: str) -> bool:
         method == "POST" and path.endswith("/authorize") and _phone_source_route(method, path))
 
 
-async def check_presence(device, token: str, request: Request) -> None:
-    """403 unless this request carries the phone's Face ID proof. A phone that has not sent its Face ID key yet (an app
+async def check_presence(device, token: str | None, request: Request) -> None:
+    """403 unless this request carries the phone's Face ID proof, by whichever way it came in: ``token`` is None for a
+    request the relay or the door carried, which brings no token for the proof to name. A phone that has not sent its Face ID key yet (an app
     from before it) is let through on its own device key, as it was: it sends the key the first time an updated app
     opens, and from then on can never go back."""
     expected = getattr(device, "presence_thumbprint", None)
@@ -457,10 +458,11 @@ def _refusal(device, method: str, path: str, *, proven: bool) -> str | None:
     return None
 
 
-def _admit_relay_device(request: Request, device_id: str) -> None:
+async def _admit_relay_device(request: Request, device_id: str) -> None:
     """A request a relay frame carried (G132 phase 3b): the device is the one whose relay key signed the frame, looked
     up again here (a revoke between the frame and this request is a 401), and held to every rule a device token is —
-    the master-only paths, a capture device's routes. The frame's signature stands in for a bound key's proof."""
+    the master-only paths, a capture device's routes, the person's Face ID (ruling 111b). The frame's signature stands
+    in for a bound key's proof, never for the person's yes. The door's requests come here too (``sync_door``)."""
     from api.services import device_context, device_tokens
 
     try:
@@ -473,6 +475,7 @@ def _admit_relay_device(request: Request, device_id: str) -> None:
     refused = _refusal(device, request.method, request.url.path, proven=True)
     if refused:
         raise HTTPException(status_code=403, detail=refused)
+    await check_presence(device, None, request)
     request.state.device = device
     device_context.bind(device.id)
     try:
@@ -524,7 +527,7 @@ async def require_token(
         return
     relay_device = request.scope.get(RELAY_DEVICE_SCOPE)
     if relay_device is not None:
-        _admit_relay_device(request, relay_device)
+        await _admit_relay_device(request, relay_device)
         return
     supplied = credential(authorization)
     if supplied and secrets.compare_digest(supplied.encode("utf-8"), get_token().encode("utf-8")):

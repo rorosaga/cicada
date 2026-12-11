@@ -18,8 +18,9 @@ import secrets
 from pathlib import Path
 
 #: Headers a carried request keeps (never ``Authorization``) and an answer brings back.
-REQUEST_HEADERS = ("content-type", "idempotency-key", "x-cicada-bank-id", "accept")
-ANSWER_HEADERS = ("content-type", "x-cicada-seq", "x-cicada-head", "x-cicada-bank-id", "x-cicada-build-ms")
+REQUEST_HEADERS = ("content-type", "idempotency-key", "x-cicada-bank-id", "accept", "cicada-presence")
+ANSWER_HEADERS = ("content-type", "x-cicada-seq", "x-cicada-head", "x-cicada-bank-id", "x-cicada-build-ms",
+                  "cicada-presence-error")
 #: Paths a carried request may never reach: pairing, the relay's own settings and the remote connector are the
 #: person's, on their screen.
 DENIED_PREFIXES = ("/sync/relay", "/pair", "/devices/pairing", "/remote")
