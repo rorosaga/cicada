@@ -102,6 +102,9 @@ _DECIMAL = re.compile(r"^\s*-?(\d{1,15}(\.\d*)?|\.\d+)\s*$")
 #: the door checks only that it is a list of objects, so one bad row never refuses the rest (fix round, #419).
 ROWS_CHECKED_BY_BODY = frozenset({("cicada_refresh_claim", "release"), ("cicada_video_claim", "release"),
                                   ("cicada_explore_claim", "release")})
+#: Strings whose advertised values the body reads leniently (a chat role, a person's name), so every door, the command
+#: line included, answers alike: the door checks only that it is a string (`conversation_search.speaker_filter`).
+VALUES_READ_BY_BODY = frozenset({("cicada_search_conversations", "speaker")})
 _SHOWN = 40
 
 
@@ -236,6 +239,8 @@ def _object(schema: dict, value: dict, where: str, out: Checked, *, top: bool, t
         spec = props[key]
         if top and (tool, key) in ROWS_CHECKED_BY_BODY:
             spec = {"type": "array", "items": {"type": "object"}}
+        elif top and (tool, key) in VALUES_READ_BY_BODY:
+            spec = {"type": "string"}
         kept[key] = _value(spec, item, f"{prefix}{key}", out)
     for key in sorted(required):
         if kept.get(key) is None:
