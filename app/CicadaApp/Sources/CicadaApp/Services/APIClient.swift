@@ -4435,9 +4435,13 @@ actor APIClient {
     /// `GET /banks/{name}/export` downloaded to a temporary file the caller
     /// moves to where the person chose (R-O20). A large bank with its history
     /// can take a while, hence the long timeout.
-    func exportBank(name: String) async throws -> URL {
-        var request = makeRequest("/banks/\(encodedBank(name))/export", method: "GET", json: false)
-        request.timeoutInterval = 300
+    /// With a `password`, `POST` of the same path: the zip inside an `age` file. The password rides this one request's
+    /// body to this Mac's own backend and nothing else keeps it; a backend on another computer refuses it.
+    func exportBank(name: String, password: String? = nil) async throws -> URL {
+        var request = makeRequest("/banks/\(encodedBank(name))/export", method: password == nil ? "GET" : "POST",
+                                  json: password != nil)
+        if let password { request.httpBody = try JSONSerialization.data(withJSONObject: ["password": password]) }
+        request.timeoutInterval = password == nil ? 300 : 900
         let (tmp, response) = try await session.download(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }
         guard (200...299).contains(http.statusCode) else {
@@ -4448,7 +4452,7 @@ actor APIClient {
         }
         // URLSession deletes its download file when this call returns, so it
         // is moved somewhere this process owns first.
-        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("cicada-export-\(UUID().uuidString).zip")
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("cicada-export-\(UUID().uuidString)")
         try FileManager.default.moveItem(at: tmp, to: kept)
         return kept
     }

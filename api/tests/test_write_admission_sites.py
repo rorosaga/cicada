@@ -511,6 +511,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /banks/leave-demo": (BANKS, None),
     # Ruling 45: a Claude export's projects make or match pages, inside their own admission.
     "POST /banks/{name}/import": (PER_WRITE, "api.services.provider_projects.after_import"),
+    "POST /banks/{name}/export": (OUTSIDE, None),     # ruling 111d: a file in $CICADA_HOME/exports, the bank only read
     "PUT /settings/owner": (ADMITTED, None),
     "PUT /settings/editors": (OUTSIDE, None),         # G198: $CICADA_HOME/editors.json, never the bank
     # Ruling 84 (2026-11-26): $CICADA_HOME/agent_folders.json, never the bank

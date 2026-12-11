@@ -1016,7 +1016,7 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
     # cleanup, and every archive is a full copy of a bank: sweep any left over
     # from more than an hour ago before writing a new one.
     cutoff = time.time() - _EXPORT_MAX_AGE_S
-    for stale in dest_dir.glob("cicada-*.zip"):
+    for stale in dest_dir.glob("cicada-*.zip*"):   # a password-protected one too (`sealed_export`)
         try:
             if stale.stat().st_mtime < cutoff:
                 stale.unlink()
@@ -1039,6 +1039,10 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
                 if not (here / d).is_symlink()
                 and not (at_top and (d == TRASH_DIRNAME or d in DERIVED_ARTIFACTS or (in_place and d in _ROOT_ONLY)))
             ]
+            # An empty folder travels too: `git gc` (an emptied Recently Deleted runs it) leaves `.git/refs` empty, and
+            # without that folder git says the whole history is not a repository.
+            if not filenames and not dirnames and not at_top:
+                zf.write(here, arcname=str(Path(name) / rel) + "/")
             for fn in filenames:
                 full = here / fn
                 if full.is_symlink():

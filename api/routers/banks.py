@@ -271,20 +271,56 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
     """Zip a bank for the person to keep (G139, R-O20). 409 while a Sleep cycle
     runs: a copy taken mid-cycle could hold a half-written page. The archive
     lives in `$CICADA_HOME/exports/` only for the length of the response."""
+    path = await _export_zip(name, settings)
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=path.name,
+        background=BackgroundTask(path.unlink, missing_ok=True),
+    )
+
+
+async def _export_zip(name: str, settings: Settings):
     from api.services import sleep_cycle
     from api.services.auth import cicada_home
 
     if sleep_cycle.get_sleep_state().status == "running":
         raise HTTPException(409, "A Sleep cycle is running. Export when it finishes.")
     try:
-        path = await run_in_threadpool(
+        return await run_in_threadpool(
             bank_registry.export_zip, settings.memory_root, name, cicada_home() / "exports"
         )
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
+
+
+@router.post("/banks/{name}/export")
+async def export_bank_sealed(name: str, request: Request, settings: Settings = Depends(get_settings)):
+    """The same zip as a password-protected ``age`` file (ruling 111d, ``sealed_export``): ``{"password": "…"}`` in,
+    the ``.zip.age`` out. The password is asked for on this computer only: a request from another device is 403, so it
+    never crosses a network. The body is read by hand, because a model's 422 answer repeats what it was sent."""
+    from api.services import agent_seen, sealed_export
+    from api.services.auth import request_device
+
+    device = request_device(request)
+    if device is not None or agent_seen.how_from_request(
+            peer=request.client.host if request.client else None, headers=request.headers, device=False) != "local":
+        raise HTTPException(403, "Make a password-protected export on the computer that keeps this memory.")
+    try:
+        body = await request.json()
+        password = sealed_export.clean_password(body.get("password") if isinstance(body, dict) else None)
+    except sealed_export.SealError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ValueError:
+        raise HTTPException(400, sealed_export.TOO_SHORT) from None
+    plain = await _export_zip(name, settings)
+    try:
+        path = await run_in_threadpool(sealed_export.seal, plain, password)
+    except sealed_export.SealError as exc:
+        raise HTTPException(500 if str(exc) == sealed_export.FAILED else 409, str(exc)) from None
     return FileResponse(
         path,
-        media_type="application/zip",
+        media_type="application/octet-stream",
         filename=path.name,
         background=BackgroundTask(path.unlink, missing_ok=True),
     )

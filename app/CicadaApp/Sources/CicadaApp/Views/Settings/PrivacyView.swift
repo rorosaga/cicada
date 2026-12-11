@@ -22,6 +22,8 @@ struct PrivacyView: View {
     @State private var memoryRoot: String?
     @State private var remoteLine: String?
     @State private var pendingDelete: MemoryBank?
+    @State private var pendingExport: MemoryBank?
+    @State private var chosenExport: (() -> Void)?
     @State private var confirmRemoveKeys = false
     @State private var exporting: String?
     @State private var exportNote: String?
@@ -81,7 +83,7 @@ struct PrivacyView: View {
                 SettingsDivider()
                 SettingsRow(.bankExport, title: Copy.bankExportTitle, detail: exporting ?? exportNote) {
                     Menu(Copy.exportMenu) {
-                        ForEach(banks) { bank in Button(bank.name) { export(bank) } }
+                        ForEach(banks) { bank in Button(bank.name) { pendingExport = bank } }
                     }
                     .fixedSize()
                     .disabled(exporting != nil || banks.isEmpty)
@@ -157,6 +159,13 @@ struct PrivacyView: View {
             }
         }
         .task { await load() }
+        // The save panel waits until the sheet has gone: it is modal, and would hold the closing sheet on screen.
+        .sheet(item: $pendingExport, onDismiss: { let go = chosenExport; chosenExport = nil; go?() }) { bank in
+            BankExportSheet(bank: bank) { pendingExport = nil } onExport: { password in
+                chosenExport = { export(bank, password: password) }
+                pendingExport = nil
+            }
+        }
         .sheet(item: $pendingDelete) { bank in
             BankDeleteSheet(bank: bank) { pendingDelete = nil } onDelete: { trash(bank) }
         }
@@ -214,11 +223,11 @@ struct PrivacyView: View {
         }
     }
 
-    /// R-O20: choose where it goes first, so a cancel costs nothing.
-    private func export(_ bank: MemoryBank) {
+    /// R-O20: choose where it goes first, so a cancel costs nothing. Ruling 111d: with a password, the same zip sealed.
+    private func export(_ bank: MemoryBank, password: String?) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "cicada-\(bank.name).zip"
-        panel.allowedContentTypes = [.zip]
+        panel.nameFieldStringValue = BankExport.fileName(bank.name, sealed: password != nil)
+        panel.allowedContentTypes = [password == nil ? .zip : UTType(filenameExtension: "age") ?? .data]
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         Task { @MainActor in
             guard await AppLock.shared.confirm(Copy.AppLock.exportReason) else { return }
@@ -226,7 +235,7 @@ struct PrivacyView: View {
             exportNote = nil
             defer { exporting = nil }
             do {
-                let tmp = try await APIClient.shared.exportBank(name: bank.name)
+                let tmp = try await APIClient.shared.exportBank(name: bank.name, password: password)
                 // The save panel already asked "Replace?" for an existing file.
                 if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
                 try FileManager.default.moveItem(at: tmp, to: destination)

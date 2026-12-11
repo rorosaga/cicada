@@ -271,6 +271,20 @@ extension Copy {
         + "menu in the search bar."
     public static let bankExportTitle = "Export a bank"
     public static let bankExportDetail = "A zip of the bank's pages and full history. You choose where it goes."
+    /// Ruling 111d: the password-protected file beside the plain one, off until asked for.
+    public enum BankExport {
+        public static func title(_ name: String) -> String { "Export \u{201C}\(name)\u{201D}" }
+        public static let contents = "A zip of its pages, conversations and full history. Conversations deleted in the "
+            + "last 30 days are still in that history. Hidden phone numbers are left out."
+        public static let protect = "Protect with a password"
+        public static let password = "Password"
+        public static let again = "Password again"
+        public static let warning = "If you lose this password, nobody can open this file. Cicada doesn't keep it."
+        public static let opensWith = "Opens with age, a free tool for Mac, Windows and Linux. No Cicada needed."
+        public static func tooShort(_ n: Int) -> String { "Use at least \(n) characters." }
+        public static let different = "The two passwords are different."
+        public static let export = "Export"
+    }
     public static let bankDeleteTitle = "Delete a bank"
     public static let bankDeleteDetail = "The bank you're using, and the one that is your memory folder itself, can't be deleted here."
     public static func bankDeleteSheetBody(_ name: String) -> String {
