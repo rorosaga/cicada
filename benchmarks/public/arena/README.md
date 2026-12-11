@@ -63,6 +63,15 @@ api/.venv/bin/python -m benchmarks.public.run run --cache <cache> --dataset loco
 mem0's intake model defaults to the run's `--sleep-model` (`--arena-ingest-model` changes it); its calls are counted in
 `<unit>/arena/mem0/llm_calls.jsonl` and summed in `ingest.json`.
 
+## Every system is ready before its first question
+
+Each system's intake and start-up finish before a unit's first answer. Since 11 December 2026 that includes Cicada's
+search model: the running app keeps it loaded, and a unit, which is a fresh process, now loads it first. Before that, a
+busy machine could leave Cicada's first answers without meaning search.
+
+This changed the conditions of the test, so no system's scores from before the change are compared with scores from
+after it. Say both things wherever a result is published.
+
 ## What is not here
 
 - Zep and Graphiti: Zep is a hosted service; Graphiti needs a graph database and about ten model calls per episode at
