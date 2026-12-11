@@ -10,6 +10,11 @@ test_crucial_tier.py
 ## Tests: the wall clock is pinned where a test says "today" (2026-12-06 midnight failures: import-time date reads)
 test_clock_pin.py
 
+## A folder's listing is whole and exact, and never waits for the interpreter lock once a file (2026-12-11)
+test_folder_list.py::test_the_listing_is_the_walks_names_times_sizes_and_order
+test_folder_list.py::test_a_bulk_answer_in_doubt_is_dropped_whole_and_the_folder_walked
+test_folder_list.py::test_beside_a_busy_thread_a_listing_does_not_wait_once_a_file
+
 ## Capture: no LLM at capture time
 test_capture_needs_no_model.py
 test_capture_hook.py::test_cicada_cli_spawns_carry_capture_off
