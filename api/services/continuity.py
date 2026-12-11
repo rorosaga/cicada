@@ -86,6 +86,8 @@ class Snapshot:
 
 
 _MEMO: dict[str, dict[str, list]] = {}
+#: Banks whose in-memory index is newer than its file: a session start never waits for that write.
+_UNSAVED: set[str] = set()
 _MEMO_LOCK = threading.Lock()
 
 
@@ -261,14 +263,20 @@ def _persist(memory_path: Path, entries: dict[str, list], bank_paths) -> None:
 
 
 def refresh_index(memory_path: Path, *, bank_paths, deadline: float | None,
-                  allow_full_parse: int = 0) -> Snapshot:
+                  allow_full_parse: int = 0, quick: bool = False, persist: bool = True) -> Snapshot:
     """Bring the index up to date with the episodes directory, newest files
     first, until ``deadline`` (a ``time.monotonic()`` value; ``None`` = no
     limit). Files not reached and unreadable heads make the snapshot
     incomplete. ``allow_full_parse`` (the stdio tool only) fully parses that
-    many unreadable heads."""
+    many unreadable heads.
+
+    ``quick`` (a session start, G274): every name is listed, but a file already read and found to be no session is not
+    looked at again (an episode file is never replaced, and no note becomes a session). On one memory that is 630 files
+    to check instead of 16,267, and the machine forgets files it has not touched: a walk of 40 ms took 400 and more.
+    ``persist=False``: a change stays in memory until the next call that may write (:data:`_UNSAVED`)."""
     memory_path = Path(memory_path)
     episodes = memory_path / "episodes"
+    key = os.path.realpath(memory_path)
     old, rebuild = _load(memory_path, bank_paths)
     entries: dict[str, list] = {}
     pending = 0
@@ -280,6 +288,9 @@ def refresh_index(memory_path: Path, *, bank_paths, deadline: float | None,
                     continue
                 try:
                     if not e.is_file(follow_symlinks=False):
+                        continue
+                    if quick and e.name in old and old[e.name][2] is None:
+                        entries[e.name] = old[e.name]
                         continue
                     st = e.stat(follow_symlinks=False)
                 except FileNotFoundError:
@@ -319,9 +330,14 @@ def refresh_index(memory_path: Path, *, bank_paths, deadline: float | None,
             parsed += 1
             entry[2] = _full_row(episodes / name)
     unreadable = sum(1 for e in entries.values() if e[2] == UNREADABLE)
-    if entries != old or rebuild:
+    changed = entries != old or rebuild
+    if changed:
         with _MEMO_LOCK:
-            _MEMO[os.path.realpath(memory_path)] = dict(entries)
+            _MEMO[key] = dict(entries)
+            _UNSAVED.add(key)
+    if persist and (changed or key in _UNSAVED):
+        with _MEMO_LOCK:
+            _UNSAVED.discard(key)
         _persist(memory_path, entries, bank_paths)
     rows = {name: e[2] for name, e in entries.items() if isinstance(e[2], dict)}
     return Snapshot(rows, complete=pending == 0 and unreadable == 0, unreadable=unreadable)
@@ -331,6 +347,7 @@ def reset() -> None:
     """Forget every in-memory index (tests)."""
     with _MEMO_LOCK:
         _MEMO.clear()
+        _UNSAVED.clear()
 
 
 # --- selection ---------------------------------------------------------------
@@ -830,6 +847,44 @@ def call(session: str, spelling: Spelling = MCP) -> str:
     return spelling.call(session, None)
 
 
+def keep_ready(memory_path: Path, *, bank_paths) -> None:
+    """Bring the session list up to date while nothing waits for it, so a session start finds only what is new."""
+    refresh_index(memory_path, bank_paths=bank_paths, deadline=None, quick=True)
+
+
+def _still(memory_path: Path, name: str, row: dict) -> bool:
+    """The file says what the index says of it: whose session, and in which folder (its head only)."""
+    found = read_head(memory_path / "episodes" / name)
+    return isinstance(found, dict) and all(
+        found.get(k) == row.get(k) for k in ("id", "session_id", "harness", "cwd_hash"))
+
+
+def pointer(memory_path: Path, *, bank_paths, session_id: str | None, cwd: str | None, deadline: float | None,
+            kept: bool = False, now: datetime | None = None) -> WorkingContext | None:
+    """What a session start's pointer needs and no more: which session, never its text (:func:`assemble` parses the
+    whole conversation, up to 600 KB). ``kept``: answered from the list as it was last read, without looking at the
+    directory; None when there is none, and never ``complete``, so the pointer says the search was not. No session is named
+    whose file is gone or says otherwise (:func:`_still`)."""
+    memory_path = Path(memory_path)
+    now = now or datetime.now(timezone.utc)
+    if kept:
+        with _MEMO_LOCK:
+            entries = _MEMO.get(os.path.realpath(memory_path))
+        if not entries:
+            return None
+        snap = Snapshot({n: e[2] for n, e in entries.items() if isinstance(e[2], dict)}, complete=False)
+    else:
+        snap = refresh_index(memory_path, bank_paths=bank_paths, deadline=deadline, quick=True, persist=False)
+    registry = continuity_sessions.all_rows(memory_path, bank_paths=bank_paths, now=now)
+    workspace = _caller_workspace(registry, cwd, now)
+    sel = select(snap, registry, cwd=cwd, exclude_session=session_id, workspace=workspace)
+    if not all(_still(memory_path, *named) for named in ((sel.chosen,) if sel.chosen else sel.listed)):
+        if kept:
+            return None
+        sel, snap.complete = Selection("none", None, reason="changed"), False
+    return WorkingContext(memory_path, sel, snap.complete, listed=list(sel.listed), now=now, workspace=workspace)
+
+
 def startup_block(ctx: WorkingContext, *, max_chars: int) -> tuple[str, str]:
     """A light pointer only; captured requests/replies stay behind the read.
 
@@ -846,11 +901,11 @@ def startup_block(ctx: WorkingContext, *, max_chars: int) -> tuple[str, str]:
             text = (f"### {heading}\nSeveral histories match. For questions about previous work, "
                     "`cicada_continue()` lists the choices. Workspace state not checked.")
         return (text, "ambiguous") if len(text) <= limit else ("", "none")
-    if ctx.chosen is None:
+    if ctx.selection.chosen is None:
         return "", "none"
     heading = "Earlier work in this checkout" if ctx.selection.reason == "same_checkout" else "Where the last session in this folder stopped"
     text = (f"### {heading}\nFor questions about previous work, "
-            f"captured history: {call(ctx.chosen.episode_id)}. Workspace state not checked.")
+            f"captured history: {call(ctx.selection.chosen[1]['id'])}. Workspace state not checked.")
     if not ctx.complete:
         text += " Search incomplete."
     return (text, "pointer") if len(text) <= limit else ("", "none")

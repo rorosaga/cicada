@@ -165,7 +165,7 @@ def warm_up(memory_root: Path) -> None:
         with search_index.serving_as_is():
             hook_recall.prompt_context(target.path, "warm up the recall process", deadline=None)
         # G274: a session's start too. Its modules were first read in by the first start after every update.
-        hook_recall.offer_primer(target.path, "claude-code")
+        hook_recall.keep_start_ready(Path(memory_root), target.path)
         question_meaning.warm(target.path)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"hook server: warm-up skipped ({type(exc).__name__})")
@@ -184,7 +184,7 @@ def keep_warm(memory_root: Path) -> None:
         try:
             with search_index.deferring_catch_up(), search_index.serving_as_is():
                 hook_recall.prompt_context(target.path, "keep the recall process warm", deadline=None)
-                hook_recall.offer_primer(target.path, "claude-code")
+                hook_recall.keep_start_ready(Path(memory_root), target.path)
         finally:
             ANSWER_BY.reset(token)
     except Exception as exc:  # noqa: BLE001

@@ -1,12 +1,12 @@
 """G110 slice 1a T4: the WHOLE SessionStart route's latency (critique finding 19).
 
 Drives the real `POST /capture/hook-context` (SessionStart, `source: clear`)
-through TestClient over a synthetic bank shaped like the critic's: 1,500
+through TestClient over a synthetic bank shaped like a real one (G274): 16,000
 episodes — 300 Stop-hook sessions with 500-entry sidecars, 30 of them with
 ~3.6 KB folder paths, 50 with heads over 16 KB — with agent reading on and
 registry rows present. Reports server-side `latencyMs` (run with `-s`).
 
-* cold — no index file, no in-memory index, no handshake cache: p95 ≤ 600 ms;
+* cold — the index only on disk, no in-memory index, no handshake cache: p95 ≤ 600 ms;
 * warm — the same call again: p95 ≤ 250 ms;
 * near the deadline — assembly slowed to 750 ms and the registry lock held:
   the answer stays within the 800 ms budget (+50 ms). That it carries no partial note is asserted in the default
@@ -53,7 +53,7 @@ def big(tmp_path_factory):
         cwd = long_dir if n <= 30 else (CWD if n == 300 else f"/home/example/p{n % 40}")
         extra = {"zz_note": "x" * 17_000} if 31 <= n <= 80 else None
         write_session(memory, n, turns, cwd=cwd, start=-1000 + n, step=0.01, extra_meta=extra)
-    for i in range(1200):
+    for i in range(15_700):
         write_other_episode(memory, i)
     return {"root": root, "memory": memory, "home": root / "home"}
 
@@ -76,10 +76,10 @@ def _start(client, i):
 
 
 def _cold(big):
+    """A process that has read nothing yet, beside the index the last one wrote (the recall process builds a missing
+    one as it warms up: ~0.8 s for 16,000 heads, which no start waits for)."""
+    continuity.keep_ready(big["memory"], bank_paths=(big["memory"],))
     continuity.reset()
-    target = continuity.index_path(big["memory"], (big["memory"],))
-    if target is not None:
-        target.unlink(missing_ok=True)
     shutil.rmtree(big["home"] / "handshake", ignore_errors=True)
 
 
@@ -109,13 +109,13 @@ def test_the_whole_route_cold_and_warm(client, big):
 
 
 def test_near_the_deadline_with_a_held_lock_the_answer_is_on_time(client, big, monkeypatch):
-    real = continuity.assemble
+    real = continuity.refresh_index
 
     def slow(*a, **k):
         time.sleep(0.75)
         return real(*a, **k)
 
-    monkeypatch.setattr(continuity, "assemble", slow)
+    monkeypatch.setattr(continuity, "refresh_index", slow)
     home = continuity_sessions.continuity_home((big["memory"],))
     lock = home / f"{continuity_sessions.bank_file_id(big['memory'])}.lock"
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
