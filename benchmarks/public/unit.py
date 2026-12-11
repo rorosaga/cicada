@@ -56,6 +56,25 @@ def stop_exit(leg: dict, *, paused: bool) -> int | None:
     return None
 
 
+def load_search_model(bank: Path) -> float:
+    """Load the bank's query embedder now and wait for it; the seconds it took.
+
+    A unit is a fresh process, and a search gives a model that is still loading a few seconds before it answers on
+    words alone. The running app holds the model loaded, and every other system in a run is ready before its first
+    question, so on a busy machine only Cicada's first answers lost their vectors."""
+    from api.services import coreml_embedder, providers
+
+    started = time.perf_counter()
+    wait, coreml_embedder.QUERY_LOAD_WAIT_S = coreml_embedder.QUERY_LOAD_WAIT_S, 300.0
+    try:
+        embed = providers.resolve_embed_fn(memory_path=bank)[0]
+        for words in (3, 34, 50):   # one query per length the model has a loaded function for
+            embed(["word " * words], is_query=True)
+    finally:
+        coreml_embedder.QUERY_LOAD_WAIT_S = wait
+    return round(time.perf_counter() - started, 2)
+
+
 def answers_to_do(questions: list[dict], paths: list[str], rows: dict[str, dict]) -> list[tuple[dict, str]]:
     """Every (question, path) with no answer yet or whose last answer failed: a failure is retried on every run."""
     return [(q, p) for q in questions for p in paths
@@ -410,6 +429,7 @@ async def run_unit(job: dict) -> int:
         from api.services import search_index
 
         search_index.ensure_fresh(bank, wait=True)   # what the running backend keeps fresh; never a half-built index
+        state["search_model_seconds"] = load_search_model(bank)   # as in the running app: in memory before the first question
     prompts = Checkpoint(out / "prompts.jsonl")
     if "doors" in paths:
         # What each door hands an agent, with no model call: the words reaching it, per question.
