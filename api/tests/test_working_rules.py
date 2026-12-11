@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import stat
 import subprocess
 
 import pytest
@@ -14,6 +13,7 @@ from fastapi.testclient import TestClient
 from api import config, main
 from api.services import bank_index, demo_guard, engine_errors, handshake, hook_recall, markdown_parser, state_dictionary
 from api.services import working_rules as wr
+from api.tests._modes import has_mode
 
 HOME_FOLDER = "-Users-example"
 DAY = "2026-11-20"
@@ -185,7 +185,7 @@ def test_the_store_is_private_and_its_words_scrubbed(bank):
     note(bank, 1, f"everywhere: Use token {token} for deploys")
     engine = Engine()
     tail(bank, engine)
-    assert stat.S_IMODE(wr.store_path(bank).stat().st_mode) == 0o600
+    assert has_mode(wr.store_path(bank), 0o600)
     assert token not in wr.store_path(bank).read_text() and not any(token in p for p in engine.prompts)
 
 

@@ -10,6 +10,7 @@ from api import config, main
 from api.services import agent_memory_notes as amn
 from api.services import bank_index, hook_recall, recall_text
 from api.services import working_rules as wr
+from api.tests._modes import has_mode
 
 HOME_FOLDER, ALPHA = "-Users-example", "-Users-example-code-alpha-project"
 CWD = "/Users/example/code/alpha-project"
@@ -130,4 +131,4 @@ def test_the_file_is_kept_short_and_private(bank):
     wr.learned(bank, [{"id": f"ep_{i}", "line": f"rule {i}"} for i in range(60)])
     wr.learned(bank, [{"id": "ep_x", "line": "one more"}])
     assert len(wr.fresh(bank)) == wr.FRESH_KEPT + 1
-    assert wr.fresh_path(bank).stat().st_mode & 0o077 == 0
+    assert has_mode(wr.fresh_path(bank), 0o600)
