@@ -564,3 +564,20 @@ def test_the_search_model_is_waited_for_before_the_first_question(monkeypatch, t
     with pytest.raises(RuntimeError):
         unit.load_search_model(tmp_path)
     assert coreml_embedder.QUERY_LOAD_WAIT_S == shipped   # a question still gets the shipped wait, even after a failure
+
+
+def test_each_call_records_who_answered_it_and_which_program(tmp_path, monkeypatch):
+    """A model's name can hide a change behind it, so what the plan's program reports is kept with every run."""
+    from api.services.connections import base
+    from benchmarks.public import agent_loop
+
+    program = tmp_path / "2.1.345"
+    program.write_text("")
+    (tmp_path / "claude").symlink_to(program)
+    monkeypatch.setattr(base, "resolve_binary", lambda name: str(tmp_path / name))
+    row = agent_loop.served({"usage": {"service_tier": "standard", "speed": "standard", "input_tokens": 3},
+                             "modelUsage": {"model-a": {"canonicalModel": "model-a-1", "outputTokens": 5}}})
+    assert row["models"]["model-a"]["canonicalModel"] == "model-a-1" and "outputTokens" not in row["models"]["model-a"]
+    assert (row["service_tier"], row["program"]) == ("standard", "2.1.345")
+    monkeypatch.setattr(base, "resolve_binary", lambda name: None)
+    assert agent_loop.served({}) == {"models": {}, "service_tier": None, "speed": None, "inference_geo": None, "program": None}

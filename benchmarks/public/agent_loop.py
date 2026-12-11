@@ -45,6 +45,20 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
                   "cicada_ask"),
 }
 LOOP_PATHS = tuple(TOOLSETS)
+
+
+def served(envelope: dict) -> dict:
+    """What the plan's program says answered one call, and which copy of the program it was.
+
+    A model's name can stay the same while what is served behind it changes, so this is a record, not proof that
+    nothing changed: the habits of two runs (how many look-ups a question gets) are compared for that."""
+    from api.services.connections import base
+
+    usage, found = envelope.get("usage") or {}, base.resolve_binary("claude")
+    return {"models": {name: {k: (m or {}).get(k) for k in ("canonicalModel", "contextWindow", "maxOutputTokens", "provider")}
+                       for name, m in (envelope.get("modelUsage") or {}).items()},
+            **{k: usage.get(k) for k in ("service_tier", "speed", "inference_geo")},
+            "program": os.path.basename(os.path.realpath(found)) if found else None}
 _DOORS = itertools.count(1)
 SERVER_NAME = "cicada"
 
@@ -298,6 +312,7 @@ def run_loop(door: Door, *, question: str, today: str, path: str, model: str, ca
         "usage": {k: int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens",
                                                        "cache_read_input_tokens", "output_tokens")},
         "model_usage": env_.get("modelUsage"),
+        "engine": served(env_),
         "tool_calls": sum(1 for c in calls if not c.get("refused_cap")),
         "tool_calls_refused": sum(1 for c in calls if c.get("refused_cap")),
         "tool_uses_seen": parsed["tool_uses"],
