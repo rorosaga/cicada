@@ -1945,6 +1945,12 @@ that episode in place — same file and id, re-queued, `evidence_kind` and `hook
 `upgraded_by` stamped — instead of adding a second copy. Two candidates, a short first message, another app or a date
 too far apart upgrade nothing (a second episode, as before). A later relay into an upgraded conversation stays in that
 one episode, marked as relayed (ruling 58, below).
+**A chat Cicada joins midway (2026-12-11).** A model first calls when Cicada comes up, so such a chat used to start at
+its middle, and its export, matched on the first message alone, became a second copy. The first call now carries
+`earlier` (`[{speaker, text}]`, what was said before its two turns, kept only when that call starts the episode), and an
+export matches a relay on **any** of its person turns said within two days of the relay's start (`relay_for`, as
+`window_for` does), so a model that sends no `earlier` is still upgraded in place. **What a relay never holds: the last
+reply.** It travels with the next message, and a chat has no end event; the window reader (ruling 96) and the export do.
 
 **The Claude app's window, read by the Mac app (ruling 96, owner 2026-12-03: "i would favor the window reader if
 possible, and first i would support the website reader, if the desktop apps are not possible. exports should be a one

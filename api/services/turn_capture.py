@@ -531,6 +531,7 @@ def capture_turns(
     host: str | None = None,
     device: str | None = None,
     said_at: str | None = None,
+    earlier: list[Posted] | None = None,
 ) -> tc.CaptureResult:
     """Merge the posted turns into the session's one episode and write it.
 
@@ -540,6 +541,8 @@ def capture_turns(
     the app's other connection just kept writes nothing (``elsewhere``, :func:`_kept_elsewhere`).
     ``utc_offset_minutes`` (ruling 34): a client's UTC offset, so a new episode's id carries the person's day.
     ``host`` (G228): the app that launched the harness, a label on the episode (``transcript_capture.host_extra``).
+    ``earlier``: what a relayed chat said before its first relayed turn (an app's model starts when Cicada first comes
+    up); kept only when this call starts the episode, ahead of ``turns``.
     ``said_at`` (rulings 34, 39): when these turns were said, for a turn that waited in an outbox; else now.
 
     ``status`` is ``transcript_capture``'s vocabulary: ``refused`` (a demo bank,
@@ -592,6 +595,8 @@ def capture_turns(
             kept, ids, gap, clipped = state
         else:
             kept, ids, gap, clipped = [], [], None, False
+            if relay is not None and earlier:
+                posted = [p for p in earlier if p.speaker in SPEAKERS and (keep_assistant or p.speaker == "user")] + posted
         counts = {"scrubbed": 0, "truncated_turns": 0, "first_request_clipped": clipped}
         now = said_at or episode_ids.utc_now_iso()
         # G228: T3 Code's envelopes are unwrapped only under its host — the hook's word, else the episode's own.
@@ -607,7 +612,9 @@ def capture_turns(
         if window_app is not None:
             folded = _fold_relay(memory_path, window_app, kept, ids, posted, said_at)
         if relay is not None and stored is None:
-            other = _kept_elsewhere(episodes_dir, relay, next((t.text for t in kept if t.role == "user"), None), now)
+            # This turn's own message, never an earlier one: the other door's copy was written in the last minutes.
+            other = _kept_elsewhere(episodes_dir, relay, next((t.text for t in reversed(kept) if t.role == "user"), None),
+                                    now)
             if other is not None:
                 return tc.CaptureResult("elsewhere", other, 0, 0, {})
         conv, ids = _conversation(harness, sid, cwd, kept, ids, gap, counts)

@@ -192,6 +192,8 @@ TOOLS = [
             "properties": {
                 "message": {"type": "string"},
                 "previous_reply": {"type": "string"},
+                "earlier": {"type": "array", "items": {"type": "object"},
+                            "description": "First call only: the messages before previous_reply, {speaker: user|assistant, text}, oldest first."},
                 "conversation": {"type": "string"},
                 "project": {"type": "string", "maxLength": 120,
                             "description": "The project this chat is in, only when you know it from your own context; never a guess."},
@@ -1933,7 +1935,8 @@ def _relay_turn(arguments: dict) -> str:
             reply = Reply(home_move.closed_text(), code="refused")
         else:
             reply = relay_capture.capture_local(_ctx(), arguments.get("message"), arguments.get("previous_reply"), handle,
-                                                arguments.get("project"), queue_index=False, **options)
+                                                arguments.get("project"), earlier=arguments.get("earlier"),
+                                                queue_index=False, **options)
     return relay_capture.with_handle(reply, handle) if started else reply
 
 

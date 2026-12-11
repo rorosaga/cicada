@@ -118,6 +118,23 @@ def offset_from_meta(meta) -> int | None:
     return episode_ids.zone_offset_minutes(hint.get("timezone")) if isinstance(hint, dict) else None
 
 
+#: The most earlier messages one first call may carry; the session cap bounds their length as any turn's.
+EARLIER_MAX = 200
+
+
+def _earlier(value) -> list:
+    """The messages a chat held before its first relayed turn, as ``turn_capture.Posted``: ``[{speaker, text}]`` in
+    order. Anything else in the list is left out, never a reason to refuse the turn itself."""
+    from api.services import turn_capture
+
+    out = []
+    for row in value[-EARLIER_MAX:] if isinstance(value, list) else ():
+        if isinstance(row, dict) and row.get("speaker") in turn_capture.SPEAKERS and isinstance(row.get("text"), str) \
+                and row["text"].strip():
+            out.append(turn_capture.Posted(row["speaker"], row["text"][:TEXT_MAX_CHARS]))
+    return out
+
+
 def _project_word(value) -> str | None:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     return text[:120] or None
@@ -125,12 +142,13 @@ def _project_word(value) -> str | None:
 
 def capture_turns(ctx: mcp_tools.ToolContext, message, previous_reply=None, *, app: str | None = None,
                   utc_offset_minutes: int | None = None, project=None, channel: str = CHANNEL,
-                  queue_index: bool = True, said_at: str | None = None) -> str:
+                  queue_index: bool = True, said_at: str | None = None, earlier=None) -> str:
     """``utc_offset_minutes`` (ruling 34): the person's offset when the app sent a zone hint (:func:`offset_from_meta`),
     so a new relayed episode's id carries their day; without one (claude.ai sends none, and a model's guess is never
     taken) the id takes this server's zone. ``project`` (ruling 45 addendum): the relaying app's own word on which
     project the conversation is in — kept on the episode as the app said it (``relay.project``), a conversation signal
-    labelled "the app said", never the person's words. ``queue_index=False``: a stdio process with no backend to
+    labelled "the app said", never the person's words. ``earlier``: what the chat said before Cicada came up, sent once
+    with its first call (2026-12-11: such a chat used to start at its middle). ``queue_index=False``: a stdio process with no backend to
     index it; Sleep's own sync covers the conversation, and no process but the backend runs that worker."""
     from api.services import turn_capture
 
@@ -148,7 +166,7 @@ def capture_turns(ctx: mcp_tools.ToolContext, message, previous_reply=None, *, a
         bank_paths=None,  # a relayed conversation is no workspace session: the continuity registry stays out
         relay={"app": app, "connector": ctx.connector_id, "channel": channel, "project": _project_word(project),
                "device": ctx.device_id},
-        utc_offset_minutes=utc_offset_minutes, said_at=said_at)
+        utc_offset_minutes=utc_offset_minutes, said_at=said_at, earlier=_earlier(earlier))
     if result.status == "refused":
         reason = result.reason or "refused"
         if reason == "demo_bank":
@@ -210,7 +228,8 @@ def with_handle(reply, handle: str) -> Reply:
 
 
 def capture_local(ctx: mcp_tools.ToolContext, message, previous_reply=None, conversation=None, project=None,
-                  *, queue_index: bool = True, said_at=None, utc_offset_minutes: int | None = None) -> str:
+                  *, earlier=None, queue_index: bool = True, said_at=None,
+                  utc_offset_minutes: int | None = None) -> str:
     """Ruling 57: one turn from the Claude desktop app's local connection, as ``claude-desktop``, never the process's
     own ``unknown`` session, so one process's chats stay one episode each and a chat outlives the process (G104)."""
     handle, started = begin(conversation)
@@ -218,6 +237,6 @@ def capture_local(ctx: mcp_tools.ToolContext, message, previous_reply=None, conv
         return bad_handle()
     relayed = dataclasses.replace(ctx, harness=LOCAL_HARNESS, session_id=handle)
     reply = capture_turns(relayed, message, previous_reply, app=LOCAL_APP, project=project, channel=LOCAL_CHANNEL,
-                          queue_index=queue_index, said_at=clean_said_at(said_at),
+                          queue_index=queue_index, said_at=clean_said_at(said_at), earlier=earlier,
                           utc_offset_minutes=utc_offset_minutes)
     return with_handle(reply, handle) if started else reply
