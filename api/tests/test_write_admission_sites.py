@@ -777,6 +777,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PATCH /design/{ref_id}": (ADMITTED, None),          # the person's own words on a look   # a look onto a page: the record and both pages' sections
     "POST /design/search": (OUTSIDE, None),           # the derived index in $CICADA_HOME only
     # G260 S5: his groups of saves, `groups/` in the bank, one writer (`saved_groups`), committed alone as the person.
+    "PUT /memory/rules/{rule_id}": (ADMITTED, None),      # G274: the person's line in `_preferences.md`
+    "DELETE /memory/rules/{rule_id}": (ADMITTED, None),
     "POST /saved/groups": (ADMITTED, None),
     "PATCH /saved/groups/{group_id}": (ADMITTED, None),
     "POST /saved/groups/{group_id}/merge": (ADMITTED, None),

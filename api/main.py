@@ -63,6 +63,7 @@ from api.routers import (
     projects,
     reading,
     remote,
+    rules,
     search,
     settings as settings_router,
     skills,
@@ -623,6 +624,7 @@ app.include_router(agent_methods.router, tags=["agent-methods"])
 app.include_router(sources.router, tags=["sources"])
 app.include_router(save_keep.router, tags=["sources"])
 app.include_router(saved_groups.router, tags=["sources"])
+app.include_router(rules.router, tags=["memory"])
 app.include_router(state.router, tags=["state"])
 app.include_router(banks.router, tags=["banks"])
 app.include_router(settings_router.router, tags=["settings"])

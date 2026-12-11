@@ -334,6 +334,8 @@ ROUTES: dict[str, str] = {
     "POST /sources/saved-why": FORWARD,
     "POST /saved/find": FORWARD,   # G260 S8: a read, but the picture index is the home's (derived, never copied)
     "POST /sources/saved/tiles": FORWARD,   # G260 S1: the home keeps the previews
+    "PUT /memory/rules/{rule_id}": FORWARD,      # G274: the list is kept by the home, the person's block in its bank
+    "DELETE /memory/rules/{rule_id}": FORWARD,   # G274
     "POST /saved/groups": FORWARD,   # G260 S5: his groups are files in the home's bank
     "PATCH /saved/groups/{group_id}": FORWARD,   # G260 S5: his groups are files in the home's bank
     "POST /saved/groups/{group_id}/merge": FORWARD,   # G260 S5: his groups are files in the home's bank
@@ -416,7 +418,7 @@ ROUTES: dict[str, str] = {
 
 #: GETs a replica answers from the home (Sleep's own status — §3a: the home's run, not this copy's idle one).
 #: Caffeinate's status is not one: a copy answers it itself, "set on the main machine" (``keep_awake.snapshot``).
-GET_FROM_HOME = frozenset({"GET /sleep/status", "GET /recently-deleted"})
+GET_FROM_HOME = frozenset({"GET /sleep/status", "GET /recently-deleted", "GET /memory/rules"})
 
 
 def classify(method: str, path_template: str) -> str | None:

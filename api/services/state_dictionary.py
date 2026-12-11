@@ -278,10 +278,16 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
         tags = {str(t).strip().lower() for t in raw_tags} if isinstance(raw_tags, list) else set()
         rows.append((0 if tags & WORKING_TAGS else 1, -_confidence(fm), f.stem, f))
     rows.sort(key=lambda r: r[:3])
-    # Ruling 43 (2026-10-29): an agent's own note typed `user`/`feedback` is a candidate too — after the skills tagged
-    # as working agreements, before the rest: it says how the person works with agents, an untagged Stage-4 skill
-    # what they do.
+    # Ruling 43 (2026-10-29), G274 (2026-12-11): what agents noted about working with the person, after the skills tagged
+    # as working agreements: a note Sleep has not read yet that belongs to no project. The rules it has read are not in
+    # this file: the primer reads them from their own store (``handshake.with_rules``), since this one is committed and a
+    # rule of several notes would outlive the deletion of one. An untagged Stage-4 skill says what the person does, not how to work with them, so it only fills
+    # a row when there are none of these.
+    from api.services import working_rules
+
     notes = _agent_note_rows(memory_path, min(AGENT_NOTE_PREFERENCES, max(0, n)))
+    if notes or working_rules.rules(memory_path):
+        rows = [r for r in rows if r[0] == 0]
     budget = max(0, n) - len(notes)
     kept, stale = [], []
     for r in rows:
@@ -305,10 +311,7 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
     return [row for tag, row in kept if tag == 0] + notes + [row for tag, row in kept if tag != 0]
 
 
-#: The note types an agent's own memory notes declare (Claude Code: user, feedback, project, reference) that say how
-#: the person works with agents — candidates for "How to work with me" (ruling 43, 2026-10-29).
-AGENT_NOTE_TYPES = frozenset({"feedback", "user"})
-#: The most rows of "How to work with me" agent notes may take.
+#: The most rows of "How to work with me" notes Sleep has not read may take.
 AGENT_NOTE_PREFERENCES = 2
 #: How an agent note's row is marked wherever it is shown: the agent's words, never the person's, and by name (ruling
 #: 106): "Claude Code's note", "an unknown agent's note" when the episode names no harness.
@@ -319,21 +322,25 @@ def agent_note_mark(row: dict) -> str:
 
 
 def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
-    """At most ``n`` of an agent's own memory notes typed ``feedback`` or ``user`` (``agent_memory_notes``; ruling 43),
-    ``feedback`` first (guidance on how to work — what the row is for; a ``user`` note is often who the person is),
-    each newest first, as "How to work with me" rows marked :func:`agent_note_mark` — an agent's summary of how the person works with it, still its
-    words (``evidence_kind: assistant``), never theirs. A deleted note (tombstoned) never rides. The row is a cursor:
-    the note's episode id and its own one-line description, never its body."""
+    """At most ``n`` of an agent's own memory notes (``agent_memory_notes``; ruling 43) that may hold a rule and that
+    Sleep has not read yet, newest first, as "How to work with me" rows marked :func:`agent_note_mark` — an agent's
+    summary, still its words (``evidence_kind: assistant``), never the person's. Only one written in the person's home
+    folder: a note of a project is never shown to another's session on a guess (G274). Once Sleep has read it, it is in
+    the rules or in no row (``working_rules``). A deleted note (tombstoned) never rides. The row is a cursor: the note's
+    episode id and its own one-line description, never its body."""
+    from api.services import working_rules
+
     if n <= 0:
         return []
-    rows = []
+    rows, read = [], None
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter or {}
-        memo = fm.get("agent_memory")
-        if fm.get("source") != "agent-memory" or not isinstance(memo, dict) or fm.get("source_deleted_at"):
+        if not working_rules._is_note(fm) or not working_rules.everywhere_folder(fm["agent_memory"].get("project")):
             continue
-        if str(memo.get("type") or "").strip().lower() not in AGENT_NOTE_TYPES:
+        read = working_rules.read_ids(memory_path) if read is None else read
+        if str(fm.get("id") or f.stem) in read:
             continue
+        memo = fm["agent_memory"]
         # Scrubbed at read too (review of #560): a bank written before the stager scrubbed extras holds them raw, and
         # this row reaches every primer and `_state.md`.
         title = episode_scrub.scrub(str(fm.get("title") or "").removeprefix("Agent memory: ").strip())[0]
@@ -342,12 +349,11 @@ def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
             continue
         if len(line) > ONE_LINER_LIMIT:
             line = line[: ONE_LINER_LIMIT - 1].rsplit(" ", 1)[0] + "…"
-        kind = str(memo.get("type") or "").strip().lower()
-        rows.append((kind == "feedback", str(fm.get("timestamp") or ""), f.stem,
+        rows.append((str(fm.get("timestamp") or ""), f.stem,
                      {"id": str(fm.get("id") or f.stem), "name": title or f.stem, "one_liner": line,
                       "agent_note": True, "agent": agent_name.name(fm.get("harness"))}))
-    rows.sort(key=lambda r: r[:3], reverse=True)
-    return [r[3] for r in rows[:n]]
+    rows.sort(key=lambda r: r[:2], reverse=True)
+    return [r[2] for r in rows[:n]]
 
 
 def _standing(memory_path: Path, n: int) -> list[dict]:

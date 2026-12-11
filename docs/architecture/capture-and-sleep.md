@@ -1851,11 +1851,21 @@ curated summaries, often a cleaner record than the raw turns. The transcripts be
   note with neither counts as none — so a session and its notes, two notes of one session, or a note and its index
   never make two. `heard_in` keeps the raw episode ids: they are the page's source credits.
 - **The note's `type` (2026-10-29).** Claude Code types each note `user`, `feedback`, `project` or `reference`;
-  `feedback` (guidance on how to work) and `user` (who the person is) notes are candidates for the handshake's *How to
-  work with me* — at most two rows, `feedback` first, newest first, never a tombstoned note — each shown as the
-  agent's ("… (Claude Code's note, `ep_…`)", by the note's harness, ruling 106), never the person's words; the row is the note's episode id and its own
-  description (`state_dictionary._agent_note_rows`, `storage.md`). `project` and `reference` notes are read by Sleep as
-  before and never ride the handshake.
+  a `feedback` note (guidance on how to work) or an untyped one may hold a standing rule; `user` (who the person is),
+  `project` and `reference` notes are read by Sleep as before and never ride the handshake.
+- **The standing rules (G274 goal 2, 2026-12-11; `working_rules.run_tail`, Sleep's tail after the Look readings).**
+  Counted on recorded conversations, a quarter of what the person told an assistant twice was a rule some note already
+  held, most often written in another project's folder; the handshake took the two newest notes of any project, so a
+  rule about one game reached every session and the rule they were about to repeat reached 2 of 16. Sleep now asks the
+  person's engine two things, only about notes that changed: whether a note holds in any folder or only for that work
+  (in doubt, only that work), and which of those answer the same question, the later day winning. Beside them it shows
+  what the person said in their own words since (claims resting on their turns that name the same tool or model) and the
+  rules they wrote or removed, which win. The answer is checked by code: a rule the answer lost stays as it was, one
+  used twice counts once, and one is dropped only when the person's words were there to say so. Batches of 12 notes, at
+  most 12 a night; a plan limit keeps what was read. Nothing changed, nothing is asked: on one real bank a note changed
+  on 15 of the last 30 nights, and such a night costs about $0.04 at the API's price, the first one about $0.09. No page and no claim is written.
+  Until Sleep has read a note it is shown only if it was written in the person's home folder, where it can belong to no
+  project. The store and the person's own word: `storage.md`, "The standing rules".
 - **The index.** `MEMORY.md` is mostly one link per note, each captured on its own; a line that links to a note file
   is dropped (its note says it, or the note was deleted and the pointer is stale), and an index with nothing else is no
   episode.

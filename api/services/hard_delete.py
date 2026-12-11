@@ -492,6 +492,9 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         from api.services.id_utils import sanitize_id
 
         judge_log.forget_pages(memory_path, pages | {sanitize_id(n) for n in names})
+        from api.services import working_rules
+
+        working_rules.forget(memory_path, episodes)
 
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.

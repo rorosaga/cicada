@@ -1371,6 +1371,31 @@ def cmd_numbers_new_vault(boot, args) -> Result:
     return Result(text="A new private number file was started; the old one was kept aside.", data=saved, warnings=_warn(boot))
 
 
+def _rule_line(r: dict) -> str:
+    where = ("your words" if r["own"] else f"{r['agent'] or 'an unknown agent'}'s notes: {', '.join(r['notes'])}")
+    return f"{r['id']}  {r['rule']}\n        {r['day'] or 'no date'}, {where}" + ("" if r["shown"] else ", not shown: no room")
+
+
+def cmd_rules_list(boot, args) -> Result:
+    data = call(boot, "GET", "/memory/rules")
+    text = "\n".join(_rule_line(r) for r in data["rules"])
+    return Result(text=text or "No standing rules yet. Sleep makes them from the notes your agents keep.", data=data,
+                  warnings=_warn(boot))
+
+
+def cmd_rules_change(boot, args) -> Result:
+    require_person("Rewording a rule")
+    saved = call(boot, "PUT", f"/memory/rules/{quote(args.rule, safe='')}", body={"rule": args.text})
+    return Result(text=f"Was: {saved['was']}\nNow, in your words: {saved['rule']}", data=saved, warnings=_warn(boot))
+
+
+def cmd_rules_remove(boot, args) -> Result:
+    require_person("Removing a rule")
+    saved = call(boot, "DELETE", f"/memory/rules/{quote(args.rule, safe='')}")
+    return Result(text=f"Removed: {saved['was']}\nNo session is shown it, and the same notes never make it again.",
+                  data=saved, warnings=_warn(boot))
+
+
 def cmd_settings_owner(boot, args) -> Result:
     owner = call(boot, "GET", "/settings/owner")
     if args.name is None and args.handle is None and args.email is None:
@@ -2204,7 +2229,9 @@ COMMANDS = {
     "connector disconnect": cmd_connector_disconnect, "connector sync": cmd_connector_sync,
     "funnel status": cmd_funnel_status, "funnel on": cmd_funnel_on, "funnel off": cmd_funnel_off,
     "github connect": cmd_github_connect, "github access": cmd_github_access, "jobs status": cmd_jobs_status, "jobs on": cmd_jobs_on, "jobs off": cmd_jobs_off, "github repos": cmd_github_repos, "github project": cmd_github_project,
-    "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner, "agent folders": cmd_agent_folders, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
+    "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner,
+    "rules list": cmd_rules_list, "rules change": cmd_rules_change, "rules remove": cmd_rules_remove,
+    "agent folders": cmd_agent_folders, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
     "picture set": cmd_picture_set, "picture initials": cmd_picture_initials, "picture clear": cmd_picture_clear,
     "bank list": cmd_bank_list, "bank use": cmd_bank_use, "bank create": cmd_bank_create,
     "bank rename": cmd_bank_rename, "bank delete": cmd_bank_delete,

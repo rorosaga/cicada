@@ -2079,6 +2079,31 @@ async def _look_read_safely(memory_path: Path, settings: Settings, *, user_trigg
         await asyncio.to_thread(web_lookup.restore, memory_path, report)
 
 
+async def _working_rules_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
+    """G274 (goal 2): the rules the person gave assistants, as they hold now (`working_rules.run_tail`): the notes agents
+    keep are read for the ones that hold in any folder and put together, on the person's own engine, only when one
+    changed. Kept outside the bank; no page is written. Counts only in the log. Never raises."""
+    from api.services import agent_engine, web_lookup, working_rules
+
+    cycle_id = _state.cycle_id
+    drain = _state.drain
+    batch_id = f"{cycle_id}-rules" if (cycle_id and drain is not None) else cycle_id
+    try:
+        if drain is not None and batch_id:
+            sleep_drain.register_batch(batch_id, drain)
+        with agent_engine.use_scope(web_lookup.scope_name(batch_id)):
+            report = await working_rules.run_tail(memory_path, settings, user_triggered=user_triggered)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"Working rules failed: {type(exc).__name__}")
+        return
+    finally:
+        if drain is not None and batch_id:
+            sleep_drain.unregister_batch(batch_id)
+    if report.calls or report.reason:
+        logger.info(f"Working rules: {report.notes} notes, {report.read} read, {report.left} left, {report.rules} rules, "
+                    f"{report.calls} calls" + (f" ({report.reason})" if report.reason else ""))
+
+
 async def _group_suggest_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
     """G260 S6: Sleep suggests groups for his saves when enough have piled up with none of his groups, or when he asked
     (`group_suggest`): a cluster-stratified sample read in his words, on the person's engine (a scheduled run on a plan
@@ -2385,6 +2410,8 @@ async def _run_engine_independent_tail(
             await _media_read_safely(memory_path, settings, user_triggered=user_triggered)
             # G196 (owner 2026-12-05): a saved look read once for why it works and what it says.
             await _look_read_safely(memory_path, settings, user_triggered=user_triggered)
+            # G274: the person's standing rules, from what agents noted; only when a note changed.
+            await _working_rules_safely(memory_path, settings, user_triggered=user_triggered)
             # G260 S6: groups for his saves suggested in his words; a suggestion, never a write to his groups.
             await _group_suggest_safely(memory_path, settings, user_triggered=user_triggered)
         # G260 S7: his saves sorted into the groups he accepted. The local vote needs no model, so it runs on every exit;

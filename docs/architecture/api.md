@@ -1013,6 +1013,13 @@ technique?}`, `PATCH /saved/groups/{id}` `{name}`, `POST /saved/groups/{id}/merg
 group}` (null takes them out), `POST /saved/groups/undo` `{op?}`. Each answers `op`, `action` and the new `undo`. The
 store is `storage.md`'s *His groups of saves*.
 
+**The standing rules (G274).** `GET /memory/rules` → `{rules: [{id, rule, day, agent, notes, own, shown}]}` in the order
+a session is shown them (`shown`: within the primer's ten). `PUT /memory/rules/{id}` `{rule}` puts one in the person's
+words, `DELETE /memory/rules/{id}` removes it; both answer `{was, rule}`, write the person's block inside write
+admission (409 while Sleep holds the pages, or on a demo), and 422 on an id that is gone or words that are no rule. An
+id is of the rule's words, so it changes when they do. The CLI is `cicada rules list`, `rules change <id> "<words>"` and
+`rules remove <id>`, the last two refused from an agent's shell.
+
 **Sleep's suggested groups (G260 S6).** `GET /saved/groups/suggestion` → `{suggestion: {id, made, basis, total, groups:
 [{key, name, description, count, examples: [{id, title}]}]} | null, asked}` (ETag'd on `group_suggest.stamp`; nothing in it is
 his until accepted). `POST /saved/groups/suggestion/ask` sets Sleep's *look again* flag (no model runs here), `POST
