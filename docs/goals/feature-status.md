@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G113](memory-evolution.md#g113) | Every kind of question has a place in the order: an agent's open decision leads every list (it fell back to its stored priority, with a warning at every read) | merged | #1409 | 2026-12-11 |
 | [G238](memory-evolution.md#g238) | A lookup takes the word index's rows in one step instead of one by one, so recalls that arrive together no longer wait for each other at every row | merged | #1406 | 2026-12-11 |
 | [G136](memory-evolution.md#g136) | The first recall after a start no longer loses its search by meaning when two calls load the search model at once, and a search that goes on without it says so in the log | merged | #1408 | 2026-12-11 |
 | [G149](memory-evolution.md#g149) | A recall that shows a very large page no longer searches the whole page once per fact: repeats are folded from an index, the same lines as before | merged | #1403 | 2026-12-11 |
