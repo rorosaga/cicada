@@ -1510,6 +1510,8 @@ same way.
   question rides a session's notes at most once in 12 hours and a session gets at most three (`hook_recall.ASKED`,
   recorded only when the note reached the session in budget). **Recall leads with a decision (g):** the soonest open
   agent's decision **about the recall's own query** that this conversation has not been shown, once per conversation.
+- **A date the person must act by (2026-12-11).** Every contract says to offer a reminder once when one comes up, and to
+  make it (`cicada_remind`) only on their yes: ruling 108 stands, the person's word makes a reminder, never an agent's.
 - **A decision comes up only on its own topic (ruling 112, 2026-12-11).** Three doors used to hand an agent the soonest
   decision whatever the person was talking about: the primer's Now line, `mode="ask"` and every recall. The line now
   says how many wait in the app's inbox and asks for none to be raised; the other two pass a decision only when

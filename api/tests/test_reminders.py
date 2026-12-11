@@ -394,3 +394,16 @@ def test_a_paired_phone_reaches_the_list_and_its_three_taps_and_nothing_more():
     assert not auth.capture_route("POST", "/reminders")
     assert not auth.capture_route("POST", "/reminders/R12/delete")
     assert not auth.capture_route("POST", "/reminders/../done")
+
+
+def test_every_contract_offers_a_reminder_and_makes_one_only_on_a_yes():
+    """2026-12-11: no contract named `cicada_remind`, so an assistant told a hard date never offered one (ruling 108:
+    the person's word makes it)."""
+    from api.remote import catalog
+    from api.services import handshake
+
+    assert "offer a reminder once (`cicada_remind` on a yes)" in handshake.contract()
+    assert "offer once, then `cicada_remind`" in handshake.short_contract()
+    held = catalog.tool_names_for(frozenset({"read", "record"}))
+    assert "only on their yes, `cicada_remind(" in handshake._remote_contract(held)
+    assert "remind" not in handshake._remote_contract(catalog.tool_names_for(frozenset({"read"})))

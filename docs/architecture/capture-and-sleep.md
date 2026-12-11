@@ -1945,6 +1945,9 @@ that episode in place — same file and id, re-queued, `evidence_kind` and `hook
 `upgraded_by` stamped — instead of adding a second copy. Two candidates, a short first message, another app or a date
 too far apart upgrade nothing (a second episode, as before). A later relay into an upgraded conversation stays in that
 one episode, marked as relayed (ruling 58, below).
+**A date the person must act by is a value on them (2026-12-11).** A permit's filing window or a lease's deadline used to
+land on the office or firm named beside it, often a name with no page, so nothing showed it. Stage 1 now writes one value
+per date (opens, deadline, ends) on the person's own page, whoever read it out; a project's dates stay on the project.
 **Who speaks in a relay (2026-12-11).** The whole episode is declared `assistant`, so Stage 1 is told which lines are the
 person's and which the app's (`relay_note`: advice, plans and options are the app's own), and a claim resting only on
 the app's lines is `external:<harness>` (`relay_observer`, by the line's own marker). Ruling 32 stands: the person's
