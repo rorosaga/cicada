@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G281](memory-evolution.md#g281) | Stage 2, slice 1 (first PR): one door for conversations (`private_store`), a tripwire on any other way in, and a memory in a format this Cicada doesn't know refused in words, never read as empty. Nothing sealed; invisible to a person | merged | #PR | 2026-12-12 |
 | [G281](memory-evolution.md#g281) | Stage 2 of ruling 111d, slice 3: the saved keys can be sealed to this Mac's Secure Enclave (Settings › Privacy, off by default); keys that can't be opened are said on their card and stop the run in words, never replaced | merged | #1431 | 2026-12-11 |
 | [G278](memory-evolution.md#g278) | The memory-place tests set Windows' home too, and one holds the rule there: a person's own backend is never refused | merged | #1425 | 2026-12-11 |
 | [G279](memory-evolution.md#g279) | A password-protected export never writes the plain zip to disk: it goes straight into the sealing process, so nothing can leave it behind (a file held open on Windows, a crash) | merged | #1422 | 2026-12-11 |

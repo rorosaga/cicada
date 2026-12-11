@@ -21,7 +21,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import folder_list, header_snapshot, markdown_parser
+from api.services import header_snapshot, markdown_parser, private_store
 from api.services.fresh_flight import FreshFlight
 
 parse_count = 0
@@ -69,7 +69,7 @@ class IndexedFile:
         time (2026-10-16 perf: a cold ``GET /graph`` parsed every page's frontmatter twice, ~0.9 s of 4.6 s at 4,701
         pages); a file that moved since it was listed is parsed whole, as before."""
         try:
-            content = self.path.read_text(encoding="utf-8")
+            content = private_store.read_text(self.path)
             st = os.stat(self.path)
         except OSError:
             return markdown_parser.parse(self.path).body
@@ -81,7 +81,7 @@ class IndexedFile:
         """``frontmatter`` with the page's ``section_provenance``, which the cached header leaves out: read from the
         file when it has one (a copy; the cached header stays lean), else ``frontmatter`` itself."""
         try:
-            content = self.path.read_text(encoding="utf-8")
+            content = private_store.read_text(self.path)
         except OSError:
             content = ""
         split = markdown_parser.split_frontmatter(content)
@@ -259,7 +259,7 @@ def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     ledgers: dict[str, tuple[int, int]] = {}
     try:
-        for name, stamp in folder_list.listed(str(directory), (".md", LEDGER_SUFFIX)).items():
+        for name, stamp in private_store.listing(directory, (".md", LEDGER_SUFFIX)).items():
             (out if name.endswith(".md") else ledgers)[name] = stamp
     except OSError:
         # Missing, a plain file, unreadable: an empty listing, never a raise into

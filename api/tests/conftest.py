@@ -139,6 +139,13 @@ from api.services import markdown_parser as _markdown_parser
 
 _markdown_parser.LEAN_GUARD = True
 
+# G281 stage 2, slice 1: a conversation reached outside `private_store` raises in the suite, and the test that did it
+# fails even when the code swallowed the error (`_conversations_through_the_door`). Files still moving to the door are on
+# `private_direct.STILL_DIRECT`.
+from api.services import private_store as _private_store
+
+_private_store.install("raise")
+
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any
 # module builds `Settings` or imports the backend's entry. A test that wants it turns it back on for itself.
 from api import settings_file as _settings_file
@@ -259,6 +266,16 @@ def _default_cicada_home(tmp_path, monkeypatch):
     setup and simply overwrites this default.
     """
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "_default_cicada_home"))
+
+
+@pytest.fixture(autouse=True)
+def _conversations_through_the_door():
+    """G281: a test whose code opened, listed or moved a conversation without `private_store` fails, with each place."""
+    _private_store.take_hits()
+    _private_store.forget_checks()
+    yield
+    hits = _private_store.take_hits()
+    assert not hits, f"conversations reached outside private_store: {sorted(set(hits))}"
 
 
 @pytest.fixture(autouse=True)

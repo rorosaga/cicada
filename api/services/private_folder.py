@@ -27,7 +27,7 @@ import stat
 import time
 from pathlib import Path
 
-from api.services import osproc
+from api.services import osproc, private_store
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,7 @@ def close(folder: Path) -> bool:
         return False
 
 
+@private_store.raw("a mode, never what a file says")
 def tighten(folder: Path) -> int:
     """:func:`close`, then every folder and file inside. How many entries changed (0 when there was nothing to do)."""
     if not close(folder):   # not ours, or a file system that keeps no modes: the walk would change nothing

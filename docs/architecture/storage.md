@@ -35,6 +35,19 @@ in the last 30 days is still in that history until Recently Deleted is emptied; 
 holds tokens and the vault is outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
 it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
 
+**One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
+of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
+the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by
+position, sync by hash, revisions), whatever is stored there. A memory may name its format in `_format.json`; none means
+format 1, plain. One this Cicada does not know, or an `episodes` that is not a folder (the sealed layout), is refused in
+words by every door call (`UnknownFormat`, 409 `memory_format`), never read as empty: a backend that starts on it answers
+every request but `/healthz` with why and writes nothing, and a switch to it is refused. A tripwire (an audit hook) sees
+any open, listing, rename or removal inside the folder that did not come through the door: in tests it raises and fails
+the test even when the code swallowed it; in the app it is logged once per place, by file and line. Files not moved yet
+are on `private_direct.STILL_DIRECT`, which only shrinks (`test_private_store_lint`); code that moves a memory's bytes
+without reading them (a size, a mode) walks it inside `private_store.raw`. Git and SQLite are out of the hook's sight and
+go through one function each as they move.
+
 **The memory folder is the person's alone** (G276, owner 2026-12-10; `api/services/private_folder.py`): folders 700,
 files 600. Made with the system's defaults it was 755 and 644, so any other account on the computer could read it. The top
 folder is shut when a memory is made (`scaffold_bank`, `duplicate_bank`, a copy's `bootstrap_from_bundle_sync`,
