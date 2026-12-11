@@ -195,11 +195,13 @@ class LiveMemory(RuntimeError):
 
 def _account_home() -> Path | None:
     """This account's own home, whatever ``HOME`` says; None where the system does not tell (Windows)."""
+    from api.services import osproc
+
     try:
         import pwd
 
-        return Path(pwd.getpwuid(os.getuid()).pw_dir)
-    except (ImportError, KeyError, AttributeError):
+        return Path(pwd.getpwuid(osproc.uid()).pw_dir)
+    except (ImportError, KeyError):
         return None
 
 
