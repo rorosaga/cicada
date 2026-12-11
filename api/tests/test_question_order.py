@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from api.models.schemas import InboxKind
 from api.tests import _clock
 from api.services import (bank_index, bank_registry, inbox_service, markdown_parser, page_reads, page_use,
                           pending_store, question_order)
@@ -1241,3 +1242,29 @@ def test_said_lately_halves_a_conversation_every_two_weeks():
     assert page_use.said_lately([today], today) == pytest.approx(1.0)
     assert page_use.said_lately([today - timedelta(days=14)], today) == pytest.approx(0.5)
     assert page_use.said_lately([today + timedelta(days=3)], today) == pytest.approx(1.0)
+
+
+# --- every kind has a formula (2026-12-11) -----------------------------------
+
+#: Cards served above the questions from outside the bank (`inbox_service.top_items`): never files, never scored.
+_NEVER_A_FILE = {"agent_request", "group_suggestion", "group_question"}
+
+
+@pytest.mark.parametrize("kind", sorted(k.value for k in InboxKind if k.value not in _NEVER_A_FILE))
+def test_every_kind_of_question_has_its_own_score(tmp_path, kind):
+    """A kind with no formula falls back to its stored priority: open decisions did, unseen, for ten days."""
+    (tmp_path / "entities").mkdir()
+    question_order.Tables(tmp_path, reads=False).parts({"kind": kind, "entity_id": "alpha-project", "options": []})
+
+
+def test_an_agents_decision_leads_and_an_unknown_kind_is_said_once(tmp_path, monkeypatch):
+    (tmp_path / "entities").mkdir()
+    rows = [("inbox-001", {"kind": "sensitive"}), ("inbox-002", {"kind": "followup", "entity_id": "alpha-project"}),
+            ("inbox-003", {"kind": "decision", "priority": 1.0})]
+    assert question_order.ranked(tmp_path, rows, reads=False)[0] == "inbox-003"
+    said: list[str] = []
+    monkeypatch.setattr(question_order, "_UNSCORED_SAID", set())
+    monkeypatch.setattr(question_order.logger, "warning", said.append)
+    tables = question_order.Tables(tmp_path, reads=False)
+    assert [tables.score({"kind": "a_new_kind", "priority": 0.4}) for _ in range(3)] == [0.4] * 3
+    assert len(said) == 1 and "a_new_kind" in said[0]

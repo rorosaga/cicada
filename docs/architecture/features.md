@@ -448,6 +448,11 @@ orders are computed without the counter (`reads=False`). `test_question_order_ga
 for a sort or pick keyed on a question's raw priority and fails on a new one; its allowlist names the five fallbacks
 (each with its reason) and fails when one stops existing.
 
+**Every kind has a formula (2026-12-11).** An agent's open decision had none, so each read of the order scored it by its
+stored priority with a warning: 9,600 lines in a morning. It takes a fixed place above every scored question
+(`DECISION_SCORE`), as the Inbox already lists it; `test_question_order.py` fails when a kind that can be a file has no
+formula, and a question that cannot be scored is logged once per kind.
+
 **What the hook and recall paths cost** (synthetic 8,000-page bank, 25 conflicts on an 8,000-claim owner page, three runs
 each; old = the previous commit's priority sort): the hook's pick among 27 candidates 7.4–7.5 ms before and 8.7–9.1 ms
 after, warm; 8 ms before and 67–69 ms after when the order's tables are cold in a running backend (the pages already

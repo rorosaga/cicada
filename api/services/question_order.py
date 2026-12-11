@@ -103,6 +103,9 @@ RECENT_DAYS = 14.0
 #: ``sensitive`` holds have no reach in pages; they sit on the formula's own scale (it runs ~0.01 to ~6), above a typical
 #: question and below a very large merge. The app draws them as a top card whatever their place here.
 SENSITIVE_SCORE = 3.0
+#: An agent's open decision (G253): an agent waits on it and it ends, so it sits above every question the formula can
+#: score. The Inbox lists decisions first by their end; this is the same place for every other list.
+DECISION_SCORE = 10.0
 #: A fact said long ago still asks a little: the fade never goes below this (judgment, like the rest).
 FADE_FLOOR = 0.05
 #: How much more the page said most lately asks than a quiet one (owner, 2026-11-06). Judgment, with the table in
@@ -381,6 +384,9 @@ class Tables:
             # G251: a live chat is only worth following while it is live, so the ask sits with the sensitive review.
             parts.fixed = SENSITIVE_SCORE
             return parts
+        if kind == "decision":
+            parts.fixed = DECISION_SCORE
+            return parts
         if asks == "sources":
             rows = [r for r in _list(fm.get("rows")) if isinstance(r, dict)]
             parts.p, parts.stake, parts.reach, parts.n = P["sources"], 0.5, max(1, len(rows)), 0
@@ -587,6 +593,13 @@ class Tables:
 
     # ---- the score
 
+    @staticmethod
+    def _unscored(kind: str, exc: Exception) -> None:
+        said = (kind, type(exc).__name__)
+        if said not in _UNSCORED_SAID:
+            _UNSCORED_SAID.add(said)
+            logger.warning(f"question order: a {kind or 'kindless'} question is scored by its priority ({said[1]})")
+
     def seen(self, parts: Parts) -> float:
         if parts.reach and parts.pages and self.owner() in parts.pages:
             return min(float(SHOWN), float(parts.reach))   # the person's own facts are never diluted by their page's size
@@ -603,8 +616,13 @@ class Tables:
                     * math.sqrt(max(0.0, self.seen(parts))) * self.freshness(parts) * self.recency(parts)
                     * self.lift(parts))
         except Exception as exc:  # noqa: BLE001 - one bad item never costs the list
-            logger.warning(f"question order: item scored by its priority ({type(exc).__name__})")
+            self._unscored(str(fm.get("kind") or fm.get("type") or ""), exc)
             return max(0.0, min(1.0, _f(fm.get("priority"), 0.0)))
+
+
+#: (kind, error) already said in the log: the order is read all day, and one kind with no formula was 9,600 lines in a
+#: morning (2026-12-11).
+_UNSCORED_SAID: set[tuple[str, str]] = set()
 
 
 def _required_input(fm: dict, kind: str) -> str:
