@@ -109,3 +109,51 @@ def test_a_busy_backend_is_called_busy(monkeypatch):
         cli_app._confirm_root(boot)
     silent.close()
     assert refused.value.code == "root_unverified" and "busy" in str(refused.value)
+
+
+# --- the rest of what a person types (owner 2026-12-11) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stamp, said", [
+    ("2026-12-11T01:19:00+00:00", "today 02:19"),
+    ("2026-12-10T20:40:00Z", "yesterday 21:40"),
+    ("2026-12-04T17:05:00+00:00", "4 Dec 18:05"),
+    ("2025-12-04T17:05:00+00:00", "4 Dec 2025"),
+    ("not a time", "not a time"),
+])
+def test_a_stored_time_is_said_on_this_computers_clock(stamp, said):
+    from datetime import datetime, timezone
+
+    assert cli_pair.when(stamp, now=datetime(2026, 12, 11, 1, 30, tzinfo=timezone.utc)) == said
+
+
+def test_every_group_typed_alone_says_its_commands_and_never_crashes(capsys):
+    """`cicada device` (and 25 others) ended in a traceback: `KeyError: 'device'`."""
+    from api import cli
+    from api.services import cli_map
+
+    groups = {r.command[0] for r in cli_map.exposed() if len(r.command) == 2}
+    assert groups == set(cli_map.GROUP_ABOUT)
+    for group in sorted(groups - set(cli.COMMANDS)):
+        assert cli.main([group]) == 2, group
+        said = capsys.readouterr().err
+        assert all(f"cicada {group} {r.command[1]}" in said for r in cli_map.group_verbs(group)), said
+
+
+def test_a_mistyped_command_gets_the_one_meant_not_all_of_them(capsys):
+    from api import cli
+
+    assert cli.main(["devise", "list"]) == 2
+    said = capsys.readouterr().err
+    assert "did you mean device" in said and "recall" not in said
+    assert cli.main(["pair"]) == 2 and "did you mean device pair?" in capsys.readouterr().err
+    assert cli.main(["inbox", "list"]) == 2
+    assert "there is: all, answer" in capsys.readouterr().err
+
+
+def test_help_says_what_a_group_is_for(capsys):
+    from api import cli
+
+    assert cli.main(["--help"]) == 0
+    flat = " ".join(capsys.readouterr().out.split())
+    assert "Your phone and other computers: add, list, revoke, pair" in flat and "device commands" not in flat

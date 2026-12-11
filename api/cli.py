@@ -34,6 +34,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, field
@@ -435,9 +436,10 @@ def cmd_commands(boot: Boot | None, args) -> Result:
     app = [c for c in catalog if c["command"] in app_names]
     later = [c for c in catalog if not c["exposed"]]
     width = max(len(c["command"]) for c in catalog) + 2
+    tools = max(len(c["mirrors"] or "") for c in catalog) + 2
 
     def line(c):
-        return f"  {c['command']:<{width}}{(c['mirrors'] or '(CLI only)'):<26}{c['summary']}"
+        return f"  {c['command']:<{width}}{(c['mirrors'] or '(CLI only)'):<{tools}}{c['summary']}"
 
     def app_line(c):
         marks = ", ".join(m for m, on in (("needs the app's backend", c["via"] == "backend"),
@@ -822,9 +824,40 @@ _NO_BOOT = {"commands", "skill status", "skill setup", "skill remove", "skill sh
 
 # --- parsing ------------------------------------------------------------------------------------
 
+#: Words people try that no spelling leads to a command from.
+_MEANT = {"doctor": "status", "login": "setup", "pair": "device pair", "start": "setup"}
+
+
+def _unknown_word(message: str) -> str | None:
+    """argparse names every choice it has (some forty); a person needs the one they meant."""
+    import difflib
+    import re
+
+    found = re.match(r"argument (COMMAND|VERB): invalid choice: '(.*)' \(choose from (.*)\)$", message, re.S)
+    if not found:
+        return None
+    kind, word, choices = found[1], found[2], [c.strip().strip("'") for c in found[3].split(",")]
+    if kind == "VERB":
+        return f"no '{word}' here; there is: {', '.join(choices)}"
+    near = [_MEANT[word]] if word in _MEANT else difflib.get_close_matches(word.split(" ")[0], choices, n=3, cutoff=0.7)
+    return f"no command '{word}'" + (f"; did you mean {' or '.join(near)}?" if near else "")
+
+
+def _group_text(group: str) -> str:
+    """A group typed with no verb: what it holds, one line each, within a phone's terminal."""
+    from api.cli_pair import wrap
+
+    columns = shutil.get_terminal_size((80, 24)).columns
+    lines = [f"`cicada {group}` needs one more word. {cli_map.GROUP_ABOUT.get(group, group.capitalize())}:"]
+    for row in cli_map.group_verbs(group):
+        lines += [f"  cicada {' '.join(row.command)}",
+                  wrap(row.summary, columns, indent="      ", limit=76)]
+    return "\n".join(lines)
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise UsageError(message)
+        raise UsageError(_unknown_word(message) or message)
 
     def exit(self, status=0, message=None):
         if status:
@@ -881,7 +914,8 @@ def _add_arguments(sub: argparse.ArgumentParser, row: cli_map.Row) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="cicada", allow_abbrev=False,
                      description="Cicada's memory from a shell: the same memory as the MCP tools. "
-                                 "`cicada commands` lists every command and the tool it mirrors.")
+                                 "`cicada commands` lists every command and the tool it mirrors.",
+                     epilog="Start with: `cicada status`, `cicada setup`, `cicada device pair`, `cicada ui`.")
     _globals(parser, top=True)
     parser.add_argument("--version", action="store_true", help="Print the version.")
     subs = parser.add_subparsers(dest="command", metavar="COMMAND", parser_class=_Parser)
@@ -892,7 +926,7 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             group, verb = row.command
             if group not in groups:
-                words = cli_map.GROUP_HELP.get(group, f"{group} commands")
+                words = cli_map.group_help(group)
                 gp = subs.add_parser(group, help=words, description=words, allow_abbrev=False)
                 _globals(gp, top=False)
                 groups[group] = gp.add_subparsers(dest="verb", metavar="VERB", parser_class=_Parser)
@@ -1028,6 +1062,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.command:
             raise UsageError("a command is required (try `cicada --help`)")
         command = " ".join(w for w in (args.command, getattr(args, "verb", None)) if w)
+        if command not in COMMANDS and cli_map.group_verbs(command):
+            raise UsageError(_group_text(command))
         _validate(command, args)
     except UsageError as exc:
         if as_json:

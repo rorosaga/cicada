@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G180](memory-evolution.md#g180) | What people type in a terminal: a group typed alone (`cicada device`, `cicada sleep`, 24 more) lists its commands instead of a traceback, help says what each group is for, a mistyped command gets the one meant, and times are on this computer's clock | PR #TBD3 | #TBD3 | 2026-12-11 |
 | [G212](memory-evolution.md#g212) | `cicada device pair` for a person: a QR in the terminal, the address and code alone on their lines, a local time, what the phone can do as a list, within 50 columns; `--json` unchanged; a Cicada busy with Sleep is waited for and called busy | PR #1395 | #1395 | 2026-12-11 |
 | [G132](memory-evolution.md#g132) | Pairing gives out only an address that answered: Cicada's Tailscale node asks for its certificate itself, says `available` after a real handshake and keeps the certificate's error; pairing falls back to the person's own served address and says why | merged | #1393 | 2026-12-11 |
 | [G277](memory-evolution.md#g277) | No text sent to Claude Code can run one of its commands: a text that starts with a slash was run as `/context` or `/init`; the flag on every run and a newline before such a text | PR #1392 | #1392 | 2026-12-11 |

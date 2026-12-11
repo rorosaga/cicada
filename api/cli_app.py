@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from api.cli_pair import when
 from api.cli_types import Refusal, Result, UsageError
 
 HTTP_TIMEOUT_S = 30.0
@@ -866,7 +867,7 @@ def _model_text(model: dict) -> list[str]:
 def cmd_index_status(boot, args) -> Result:
     index = call(boot, "GET", "/maintenance/search-index")
     model = call(boot, "GET", "/embeddings")
-    lines = [f"Word index: {index.get('state', '?')}" + (f", built {index['builtAt']}" if index.get("builtAt") else "")]
+    lines = [f"Word index: {index.get('state', '?')}" + (f", built {when(index['builtAt'])}" if index.get("builtAt") else "")]
     lines += _model_text(model)
     choices = [m.get("id") for m in model.get("models", []) or [] if isinstance(m, dict)]
     if choices:
@@ -1148,7 +1149,7 @@ def cmd_github_project(boot, args) -> Result:
 
 def _connector_line(c: dict) -> str:
     state = "connected" if c.get("connected") else "not connected"
-    tail = f", last sync {c['lastSync']}" if c.get("lastSync") else ""
+    tail = f", last sync {when(c['lastSync'])}" if c.get("lastSync") else ""
     error = f"\n    {c['lastError']}" if c.get("lastError") else ""
     reads = f"\n    {c['reads']}" if c.get("reads") else ""
     return f"{c.get('id')}: {c.get('label')}, {state}{tail}{error}{reads}"
@@ -1820,8 +1821,8 @@ def cmd_skills_publish(boot, args) -> Result:
 # --- the person's devices (G181 phase 2, owner ruling 1) ------------------------------------------------------------
 
 def _device_line(d: dict) -> str:
-    state = "active" if d.get("active") else f"revoked {d.get('revokedAt') or ''}".rstrip()
-    used = f", last used {d['lastUsedAt']}" if d.get("lastUsedAt") else ""
+    state = "active" if d.get("active") else f"revoked {when(d['revokedAt']) if d.get('revokedAt') else ''}".rstrip()
+    used = f", last used {when(d['lastUsedAt'])}" if d.get("lastUsedAt") else ""
     return f"{d.get('id')}  {d.get('name')}  ({state}{used})"
 
 
@@ -2076,9 +2077,9 @@ def cmd_ui(boot, args) -> Result:
 
 
 def _agent_line(t: dict) -> str:
-    used = f", last used {t['lastUsedAt']}" if t.get("lastUsedAt") else ""
+    used = f", last used {when(t['lastUsedAt'])}" if t.get("lastUsedAt") else ""
     return (f"{t.get('id')}  {t.get('name')}  [{','.join(t.get('scopes') or [])}]  "
-            f"({t.get('state')}, until {t.get('expiresAt')}{used})")
+            f"({t.get('state')}, until {when(t.get('expiresAt'))}{used})")
 
 
 def cmd_agent_add(boot, args) -> Result:
@@ -2094,7 +2095,7 @@ def cmd_agent_add(boot, args) -> Result:
     agent = answer.get("agent") or {}
     text = "\n".join([
         f"Agent '{agent.get('name')}' ({agent.get('id')}), {', '.join(agent.get('scopes') or [])}, until "
-        f"{agent.get('expiresAt')}. Give it this, once. Cicada keeps only the token's hash:",
+        f"{when(agent.get('expiresAt'))}. Give it this, once. Cicada keeps only the token's hash:",
         "",
         answer.get("prompt") or "",
         "",

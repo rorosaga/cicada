@@ -54,8 +54,22 @@ def qr(payload: dict, columns: int) -> str | None:
         for i in range(0, len(rows), 2))
 
 
-def wrap(text: str, columns: int, indent: str = "", first: str | None = None) -> str:
-    return textwrap.fill(text, width=max(24, min(WIDTH, columns)), initial_indent=indent if first is None else first,
+def when(stamp, now: datetime | None = None) -> str:
+    """A stored time as a person says it, on this computer's clock: "today 02:19", "yesterday 21:40", "4 Dec 18:05",
+    "4 Dec 2025". What is not a time comes back as it was."""
+    try:
+        at = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return str(stamp)
+    now = (now or datetime.now()).astimezone()
+    days = (now.date() - at.date()).days
+    if days in (0, 1, -1):
+        return f"{ {0: 'today', 1: 'yesterday', -1: 'tomorrow'}[days]} {at:%H:%M}"
+    return f"{at.day} {at:%b} {at:%H:%M}" if at.year == now.year else f"{at.day} {at:%b %Y}"
+
+
+def wrap(text: str, columns: int, indent: str = "", first: str | None = None, limit: int = WIDTH) -> str:
+    return textwrap.fill(text, width=max(24, min(limit, columns)), initial_indent=indent if first is None else first,
                          subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
