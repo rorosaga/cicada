@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G279](memory-evolution.md#g279) | A password-protected export never writes the plain zip to disk: it goes straight into the sealing process, so nothing can leave it behind (a file held open on Windows, a crash) | merged | #1422 | 2026-12-11 |
 | [G279](memory-evolution.md#g279) | The pairing QR names the home's key, and the sealed door is carried inside HTTPS for a phone that checks it; a removed phone, and only it, is told it was removed. A phone that scans a new code stays one device and loses nothing. The phone app's half is cicada-app's (#59 and the next) | merged | #1417 | 2026-12-11 |
 | [G279](memory-evolution.md#g279) | Stage 1 of ruling 111d: an export can be password-protected (`.zip.age`, opens with any `age` program), offered beside the plain zip in Settings › Privacy. Says what both kinds hold. Also fixes a plain export whose history git could not open after `git gc`. Applies DR-5, DR-33. | merged | #1415 | 2026-12-11 |
 | [G212](memory-evolution.md#g212) | A phone's Face ID is checked however its request came: over the relay or the sealed door it was skipped | merged | #1413 | 2026-12-11 |

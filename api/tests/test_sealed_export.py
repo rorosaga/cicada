@@ -1,10 +1,12 @@
 """Ruling 111d, stage 1: the password-protected export. What a person could lose, and why they can't: a file that does
 not open (it is opened and compared before it is handed over), a password that leaks (never in a log, an argument, an
-answer or a file), and the plain zip left behind (gone whatever happens)."""
+answer or a file), and a plain zip left behind (it is never on disk)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
+import os
 import subprocess
 import sys
 import zipfile
@@ -24,7 +26,7 @@ PASSWORD = "placeholder pass phrase é 1"
 
 
 def _files(folder: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*"))
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*"))
             if p.is_file() and not p.is_symlink()}
 
 
@@ -62,8 +64,8 @@ def test_the_password_is_never_answered_logged_or_put_in_an_argument(tmp_path, m
     sink = logger.add(lines.append, level=0)
     caplog.set_level(logging.DEBUG)
     ran: list[tuple] = []
-    real = subprocess.run
-    monkeypatch.setattr(sealed_export.subprocess, "run", lambda *a, **k: ran.append((a, k)) or real(*a, **k))
+    real = subprocess.Popen
+    monkeypatch.setattr(sealed_export.subprocess, "Popen", lambda *a, **k: ran.append((a, k)) or real(*a, **k))
     try:
         assert client.post("/banks/scratch/export", json={"password": PASSWORD}).status_code == 200
         for bad in ("secret-1", "two\nlines of text", "x" * 2000):
@@ -76,8 +78,8 @@ def test_the_password_is_never_answered_logged_or_put_in_an_argument(tmp_path, m
         logger.remove(sink)
     said = "".join(lines) + caplog.text
     assert PASSWORD not in said and "secret-1" not in said
-    (args, kwargs), = ran
-    assert PASSWORD not in repr(args) and "env" not in kwargs and kwargs["input"] == PASSWORD.encode()
+    (args, kwargs), = [(a, k) for a, k in ran if "sealed_export.py" in repr(a)]
+    assert PASSWORD not in repr(args) and PASSWORD not in repr(kwargs) and "env" not in kwargs
     config.get_settings.cache_clear()
 
 
@@ -93,35 +95,100 @@ def test_the_password_is_asked_for_on_this_computer_only(tmp_path, monkeypatch):
     config.get_settings.cache_clear()
 
 
+def _program(tmp_path, monkeypatch, body: str) -> None:
+    """A stand-in for the child: it writes half a file where the export goes, then does ``body``."""
+    script = tmp_path / "child.py"
+    script.write_text("import sys\nopen(sys.argv[1], 'wb').write(b'half a file')\n" + body)
+    monkeypatch.setattr(sealed_export, "__file__", str(script))
+
+
 def test_a_failure_says_so_and_leaves_nothing_behind(tmp_path, monkeypatch):
     client, _ = _client(tmp_path, monkeypatch)
-    for code, status, words in ((1, 500, sealed_export.FAILED), (4, 409, sealed_export.MISSING),
-                                (3, 409, sealed_export.TOO_BIG)):
-        def run(argv, **_k):
-            Path(argv[-1]).write_bytes(b"half a file")
-            return SimpleNamespace(returncode=code)
-
-        monkeypatch.setattr(sealed_export.subprocess, "run", run)
-        resp = client.post("/banks/scratch/export", json={"password": PASSWORD})
-        assert (resp.status_code, resp.json()["detail"]) == (status, words)
+    ask = lambda: client.post("/banks/scratch/export", json={"password": PASSWORD})  # noqa: E731
+    read = "sys.stdin.buffer.read()\n"
+    for body, status, words in (
+            (read + "sys.exit(1)", 500, sealed_export.FAILED), (read + "sys.exit(4)", 409, sealed_export.MISSING),
+            ("sys.exit(4)", 409, sealed_export.MISSING),                  # gone before it was sent anything
+            (read, 500, sealed_export.FAILED),                            # says nothing of what the file holds
+            (read + "print('0' * 64)", 500, sealed_export.FAILED)):       # holds something else, or not all of it
+        _program(tmp_path, monkeypatch, body)
+        resp = ask()
+        assert (resp.status_code, resp.json()["detail"]) == (status, words), body
         assert not _exports(tmp_path)
+    monkeypatch.setattr(sealed_export, "MAX_BYTES", 100)
+    resp = ask()
+    assert (resp.status_code, resp.json()["detail"]) == (409, sealed_export.TOO_BIG) and not _exports(tmp_path)
     monkeypatch.setattr(sleep_cycle, "get_sleep_state", lambda: SimpleNamespace(status="running"))
-    assert client.post("/banks/scratch/export", json={"password": PASSWORD}).status_code == 409
+    assert ask().status_code == 409
     config.get_settings.cache_clear()
 
 
-def test_a_file_that_does_not_open_or_costs_too_little_is_never_handed_over(tmp_path, monkeypatch):
-    plain = tmp_path / "a.zip"
-    plain.write_bytes(b"zip bytes")
-    monkeypatch.setattr(sealed_export.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(PASSWORD.encode())))
+def test_the_plain_zip_is_never_on_disk(tmp_path, monkeypatch):
+    """Not while it is made, and not after a stop in the middle: there is nothing to delete, so nothing a Windows
+    program holding a file open could keep there."""
+    import tempfile
+
+    from api.services import bank_registry
+
+    client, root = _client(tmp_path, monkeypatch)
+    (tmp_path / "temp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    (root / "banks" / "scratch" / "entities" / "big.md").write_bytes(os.urandom(3_000_000))
+    real, seen = bank_registry.write_zip, []
+
+    def zips() -> list[Path]:
+        return [p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes()[:2] == b"PK"]
+
+    def watched(root_, name, out):
+        class Out:
+            def write(self, data):
+                done = out.write(data)
+                if len(data) > 1000:
+                    seen.append(zips())
+                return done
+
+            def flush(self):
+                out.flush()
+        real(root_, name, Out())
+        seen.append(zips())
+
+    monkeypatch.setattr(bank_registry, "write_zip", watched)
+    assert client.post("/banks/scratch/export", json={"password": PASSWORD}).status_code == 200
+    assert len(seen) > 2 and not any(seen) and not zips()
+
+    def stops(root_, name, out):
+        real(root_, name, out)                      # a whole zip went, and then a page could not be read
+        raise PermissionError("held open")
+
+    monkeypatch.setattr(bank_registry, "write_zip", stops)
+    resp = client.post("/banks/scratch/export", json={"password": PASSWORD})
+    assert (resp.status_code, resp.json()["detail"]) == (500, sealed_export.FAILED)
+    assert not zips() and not _exports(tmp_path)
+    # The plain export, stopped the same way, leaves no half of itself either.
+    with pytest.raises(PermissionError):
+        bank_registry.export_zip(root, "scratch", tmp_path / "plain")
+    assert not list((tmp_path / "plain").iterdir())
+    config.get_settings.cache_clear()
+
+
+def test_a_file_that_does_not_open_or_costs_too_little_is_never_handed_over(tmp_path, monkeypatch, capsys):
+    def sent():
+        monkeypatch.setattr(sealed_export.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(PASSWORD.encode() + b"\nzip\nbytes")))
+
+    sent()
+    assert sealed_export._child(str(tmp_path / "a.age")) == 0                      # noqa: SLF001
+    assert capsys.readouterr().out == hashlib.sha256(b"zip\nbytes").hexdigest()
+    assert pyrage.passphrase.decrypt((tmp_path / "a.age").read_bytes(), PASSWORD) == b"zip\nbytes"
+    sent()
     monkeypatch.setattr(pyrage.passphrase, "decrypt", lambda data, secret: b"other bytes")
-    assert sealed_export._child(str(plain), str(tmp_path / "a.zip.age")) == 1      # noqa: SLF001
+    sealed_export._child(str(tmp_path / "b.age"))                                  # noqa: SLF001
+    assert capsys.readouterr().out == hashlib.sha256(b"other bytes").hexdigest(), "which the parent compares"
     cheap = []
     monkeypatch.setattr(pyrage.passphrase, "encrypt",
                         lambda data, secret: cheap.append(1) or b"age-encryption.org/v1\n-> scrypt c2FsdA 12\nx\n")
-    monkeypatch.setattr(sealed_export.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(PASSWORD.encode())))
-    assert sealed_export._child(str(plain), str(tmp_path / "b.zip.age")) == 1      # noqa: SLF001
-    assert len(cheap) == sealed_export.ATTEMPTS and not (tmp_path / "b.zip.age").exists()
+    sent()
+    assert sealed_export._child(str(tmp_path / "c.age")) == 1                      # noqa: SLF001
+    assert len(cheap) == sealed_export.ATTEMPTS and not (tmp_path / "c.age").exists()
 
 
 def test_accents_are_one_password_however_they_were_typed():
@@ -143,12 +210,14 @@ def test_the_protected_file_holds_what_the_plain_one_holds_deleted_words_and_num
     neither. A hidden number's digits are in neither: the bank holds a token."""
     import shutil
 
+    from _modes import rmtree
+
     from api.services import bank_index, hard_delete, phone_numbers, recently_deleted
 
     client, root = _client(tmp_path, monkeypatch)
     home = tmp_path / "_default_cicada_home"
     there = root / "banks" / "scratch"
-    shutil.rmtree(there)
+    rmtree(there)                                   # git's objects are read-only, which Windows won't delete
     shutil.copytree(bank, there)
     phone_numbers.set_enabled(True)
     token = next(iter(phone_numbers.mint_many(there, ["+1 202 555 0143"]).values()))
@@ -175,7 +244,8 @@ def test_the_protected_file_holds_what_the_plain_one_holds_deleted_words_and_num
 
     entry = recently_deleted.delete(there, [GONE], forget=True)["entry"]
     files, held = both("before")
-    assert b"zorblex" in held and not any(b"zorblex" in v.lower() for k, v in files.items() if not k.startswith(".git/"))
+    assert b"zorblex" in held, "Restore needs it, in the history"
+    assert [k for k, v in files.items() if b"zorblex" in v.lower() and not k.startswith(".git/")] == []
     vault = next(home.rglob(phone_numbers.VAULT_FILE))
     assert b"0143" in vault.read_bytes(), "the digits are kept, outside the bank"
     assert b"0143" not in held and b"bob-example" in held
