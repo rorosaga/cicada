@@ -533,3 +533,31 @@ def test_a_kept_pointer_survives_new_turns_in_the_same_session(bank):
     write_session(bank, 1, [("user", "a"), ("assistant", "b"), ("user", "c"), ("assistant", "d")])
     ctx = _point(bank, kept=True)
     assert _names(ctx) == ("latest", "ep_2026-09-03_001") and not ctx.complete
+
+
+@pytest.mark.parametrize("kept", [False, True])
+@pytest.mark.parametrize("sessions", [1, 2])
+def test_a_conversation_deleted_since_the_list_was_made_is_never_named(bank, monkeypatch, kept, sessions):
+    """The person's own Delete leaves a file with who and when. One alone, or one of two offered as a choice."""
+    from api.services import episode_delete, git_service, sensitive_flags
+
+    for n in range(1, sessions + 1):
+        write_session(bank, n, [("user", "a"), ("assistant", "b")], start=n)
+    _refresh(bank)
+    monkeypatch.setattr(sensitive_flags, "keep_older", lambda *a, **k: None)
+    monkeypatch.setattr(git_service, "commit_touched_sync", lambda *a, **k: None)
+    assert "ep_2026-09-03_001" in continuity.startup_block(_point(bank, kept=True), max_chars=240)[0]
+    assert episode_delete.delete(bank, ["ep_2026-09-03_001"])["deleted"] == 1
+    assert (bank / "episodes" / "ep_2026-09-03_001.md").is_file()
+    ctx = _point(bank, kept=kept)
+    assert ctx is None or "ep_2026-09-03_001" not in continuity.startup_block(ctx, max_chars=240)[0]
+    if not kept and sessions == 2:
+        assert _names(ctx) == ("latest", "ep_2026-09-03_002")
+
+
+def test_the_kept_list_and_its_pointer_hold_no_word_of_a_conversation(bank):
+    """So words held back or taken out since (G235) can not come back through it: it has ids, hashes and times."""
+    write_session(bank, 1, [("user", "marigold password"), ("assistant", "marigold reply")])
+    continuity.keep_ready(bank, bank_paths=(bank,))
+    held = json.dumps(continuity._MEMO) + continuity.index_path(bank, (bank,)).read_text(encoding="utf-8")
+    assert "marigold" not in held and "marigold" not in continuity.startup_block(_point(bank, kept=True), max_chars=240)[0]
