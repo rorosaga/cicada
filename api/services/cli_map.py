@@ -523,8 +523,8 @@ ROWS: tuple[Row, ...] = (
     _app(("home", "bring-in-undo"), "Take a bring-in back (30 days); the other device is a home again.",
          (_p("merge_id"),), via="backend", mutates=True, person=True),
     # G212 (2026-10-22): a one-time code a new device trades once for its own token (`POST /pair`).
-    _app(("device", "pair"), "Show a one-time code (and its QR payload) a new device trades for its own token "
-         "(--kind capture for a phone, the default; full for a computer).",
+    _app(("device", "pair"), "Pair a phone or another computer: a QR to scan, or an address and a one-time code "
+         "to type (--kind capture for a phone, the default; full for a computer).",
          (_f("url"), _f("kind")), via="backend", mutates=True, person=True),
     # G187 (2026-12-09): the web UI — chat, search and pages in a browser — and the one-time code that browser types.
     _app(("ui",), "The web UI's address (chat, search and pages in a browser) and a one-time code to type there.",
@@ -542,11 +542,44 @@ ROWS: tuple[Row, ...] = (
 )
 
 
-#: A command group's one-line help in `cicada --help`, where `<group> commands` would not tell two groups apart.
-GROUP_HELP = {
-    "skill": "Cicada's own skill in your agents: status, setup, remove, show",
-    "skills": "Every agent skill on this Mac (the Skills page): list, add, update, on, off…",
+#: What a command group is about, in `cicada --help` and when its name is typed alone; its verbs follow it.
+GROUP_ABOUT = {
+    "agent": "Personal agents that use Cicada over HTTP",
+    "bank": "Your memories",
+    "connector": "Sources Cicada reads with your sign-in",
+    "conversation": "Your stored conversations",
+    "coverage": "How complete pictures and sources are",
+    "device": "Your phone and other computers",
+    "engine": "The models Cicada can use",
+    "feed": "Feeds Cicada follows",
+    "funnel": "The public address for cloud AI apps",
+    "github": "Your GitHub repositories",
+    "home": "Which computer keeps the memory",
+    "inbox": "Questions waiting for you",
+    "index": "The search index",
+    "jobs": "Cicada's background work",
+    "linkedin": "Your LinkedIn connections",
+    "maintenance": "Upkeep of the memory folder",
+    "numbers": "Phone numbers, kept outside the pages",
+    "page": "One page: its history, how it fades, merge and split",
+    "picture": "A page's picture",
+    "projects": "Your projects",
+    "read": "Cicada's daily reading, for your own schedule",
+    "saved": "Pictures of what you saved",
+    "settings": "Your name and profile",
+    "skill": "Cicada's own skill in your agents",
+    "skills": "Every agent skill on this computer (the Skills page)",
+    "sleep": "Sleep, which turns conversations into pages",
 }
+
+
+def group_verbs(group: str) -> list[Row]:
+    return [r for r in exposed() if len(r.command) == 2 and r.command[0] == group]
+
+
+def group_help(group: str) -> str:
+    """"Your phone and other computers: add, list, revoke, pair"."""
+    return f"{GROUP_ABOUT.get(group, group.capitalize())}: {', '.join(r.command[1] for r in group_verbs(group))}"
 
 
 class Placeholder(str):
