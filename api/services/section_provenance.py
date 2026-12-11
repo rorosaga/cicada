@@ -337,6 +337,7 @@ def merge_selected(base: dict, incoming: dict, selected: dict, *, split: bool = 
             key = entity_body._normalize_fact(record['text'])
             for ev in record['evidence']:
                 orientations.setdefault(key, {}).setdefault(tuple(sorted(ev.items())), ev)
+    extended = fact_policy.Extended(by_text)
     records = {}
     for field in ('summary', 'description', 'key_facts'):
         values = selected.get(field) or []
@@ -350,9 +351,9 @@ def merge_selected(base: dict, incoming: dict, selected: dict, *, split: bool = 
                 rows = dict(by_text.get(text) or {})
                 if field == 'key_facts':
                     # A fact folded into this one (`fact_policy.extends`) brings its source rows with it.
-                    for other, other_rows in by_text.items():
-                        if other != text and fact_policy.extends(text, other):
-                            for key, ev in other_rows.items():
+                    for other in extended.by(text):
+                        if other != text:
+                            for key, ev in by_text[other].items():
                                 rows.setdefault(key, ev)
                     # ... and so does a fact the judge found this one already says (`fact_fold`).
                     for other, holder in (incoming.get(FOLDS) or {}).items():

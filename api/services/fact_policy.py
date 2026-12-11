@@ -360,6 +360,33 @@ def extends(longer: str, shorter: str) -> bool:
     return any(head.startswith(a) and _CLAUSE.match(head[len(a):]) for head in heads)
 
 
+class Extended:
+    """The ones of ``texts`` a longer text :func:`extends`, found by lookup. Asked of every pair, a page of 12,500 Key
+    Facts took 157 million calls and 80 s to write, the interpreter lock held throughout (2026-12-11): an extended text
+    ends where a clause begins in the longer one, so only those few beginnings can be it."""
+
+    def __init__(self, texts) -> None:
+        self._at: dict[str, list[tuple[int, str]]] = {}
+        for i, text in enumerate(texts):
+            surface = _surface(text)
+            if surface:
+                self._at.setdefault(surface, []).append((i, text))
+
+    def by(self, longer: str) -> list[str]:
+        """Every text ``longer`` extends, in the order they were given."""
+        whole = _surface(longer)
+        undated = _undated(whole)
+        found: dict[int, str] = {}
+        for head in {whole, undated}:
+            for end in range(1, len(head)):
+                if head[end] not in ",;:.!? " or not _CLAUSE.match(head[end:]):
+                    continue
+                for i, text in self._at.get(head[:end], ()):
+                    if extends(longer, text):   # the rule itself decides (a dated text never folds into an undated one)
+                        found[i] = text
+        return [found[i] for i in sorted(found)]
+
+
 def fold_extensions(existing: list[str], incoming: list[str], *, extend_existing: bool = True
                     ) -> tuple[list[str], dict[str, str]]:
     """``existing`` then ``incoming``, an item that another one :func:`extends` folded into it.
