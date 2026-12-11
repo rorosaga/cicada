@@ -51,6 +51,7 @@ import contextvars
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -338,8 +339,8 @@ def _candidates(memory_path: Path, max_per_cycle: int, *, min_len: int = 120,
     """Media pages needing IN-CYCLE enrichment: type==media, not an excluded
     host (``_excluded_media``), not junk (``classify_page`` — G86: a cookie
     banner must never be summarized), not already attempted, and — for a page
-    that would need a fetch — not inside the ``retry_days`` backoff a failed or
-    blocked fetch stamped (the tail backfill stamps ``fetch_status`` only, so
+    that would need a fetch — not on a site :class:`SiteRecord` holds, nor inside
+    the ``retry_days`` backoff a failed fetch stamped, a refused one for good (the tail backfill stamps ``fetch_status`` only, so
     the ``enrichment_attempted`` gate alone never sees it). Capped at
     ``max_per_cycle`` (most recent first). The whole-bank pass (:data:`READ_SAVED_PAGES`)
     over pages this one never reaches is ``backfill`` below.
@@ -354,12 +355,16 @@ def _candidates(memory_path: Path, max_per_cycle: int, *, min_len: int = 120,
     if not entities_dir.exists():
         return []
     out: list[tuple[str, Path, bool]] = []
+    sites = SiteRecord(date.today(), retry_days)
+    links: dict[Path, str] = {}
     for fp in entities_dir.glob("media-*.md"):
         try:
             parsed = markdown_parser.parse(fp)
         except Exception:
             continue
         fm = parsed.frontmatter or {}
+        if fm.get("type") == "media":
+            sites.page(fm)
         if fm.get("type") != "media" or fm.get("enrichment_attempted"):
             continue
         if lean_page(memory_path, fm):
@@ -381,7 +386,9 @@ def _candidates(memory_path: Path, max_per_cycle: int, *, min_len: int = 120,
         # A reuse page needs no network; a page that would be fetched honours the 30-day backoff.
         if not reuse and _in_fetch_backoff(fm, date.today(), retry_days):
             continue
+        links[fp] = url
         out.append((_newest_first(fm), fp, reuse))
+    out = [t for t in out if t[2] or not sites.held(links[t[1]])]
     out.sort(key=lambda t: t[0], reverse=True)
     if scour_floor <= 0:
         return [fp for _, fp, _ in out[:max_per_cycle]]
@@ -920,6 +927,8 @@ class _Scan:
     fetch: list[_Candidate] = field(default_factory=list)        # §2b — needs fetch + summary
     backoff: int = 0                                             # failed < retry_days ago; not selectable yet
     reason: list[_Candidate] = field(default_factory=list)       # described, then given a reason: read once for it
+    held: int = 0                                                # never asked, or not now: their site (`SiteRecord`)
+    sites: "SiteRecord | None" = None
 
 
 def _saved_sort_key(fm: dict) -> str:
@@ -930,14 +939,80 @@ def _saved_sort_key(fm: dict) -> str:
 
 
 def _in_fetch_backoff(fm: dict, today: date, retry_days: int) -> bool:
+    """Whether this page is not asked for now: a page whose site refused it is never asked for again (the ToS rail;
+    the person's own agent may still read it, ``reading_walls``), any other failure waits ``retry_days``."""
     status = str(fm.get("fetch_status") or "")
     if not status or status == "ok":
         return False
+    if status == "blocked":
+        return True
     try:
         attempted = date.fromisoformat(str(fm.get("fetch_attempted_at") or "")[:10])
     except ValueError:
         return False
     return (today - attempted).days < retry_days
+
+
+#: Pages of one site that came with no words (it draws them in the browser) before the rest of that site waits too.
+EMPTY_TRIES = 3
+
+
+class SiteRecord:
+    """What each site answered, read from the stamps on its pages (``fetch_status``), so nothing else is stored.
+
+    Found live, 2026-12-11: a night's twenty reads were twenty pages of one site that sends no words without a browser,
+    and the next nights held forty more of them; another site had refused 228 pages, one by one. So a site is not asked
+    again while:
+
+    * it refused more pages than it let Cicada read. One refusal is enough for a site never read; measured on a real
+      memory, 62 of the 65 sites that refused a page never let one be read;
+    * :data:`EMPTY_TRIES` of its pages came empty within the retry window, and more than were read. A few are tried again
+      when those grow old, so a site that changes is read again;
+    * it said "too many requests" during this run.
+    """
+
+    def __init__(self, today: date, retry_days: int) -> None:
+        self.today, self.retry_days = today, retry_days
+        self._read: Counter = Counter()
+        self._refused: Counter = Counter()
+        self._empty: Counter = Counter()
+        self._busy: set[str] = set()
+
+    @staticmethod
+    def site(url: str) -> str:
+        return (urlparse(url or "").hostname or "").lower().removeprefix("www.")
+
+    def page(self, fm: dict) -> None:
+        """Count one page's stamp."""
+        status = str(fm.get("fetch_status") or "")
+        if not status:
+            return
+        media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
+        if status != "failed:empty_body" or _in_fetch_backoff(fm, self.today, self.retry_days):
+            self._count(self.site(str(media.get("url") or "")), status)
+
+    def answered(self, url: str, status: str) -> None:
+        """Count what a site answered during this run."""
+        site = self.site(url)
+        self._count(site, status)
+        if status == "failed:http_429":
+            self._busy.add(site)
+
+    def _count(self, site: str, status: str) -> None:
+        if status in ("ok", "failed:no_summary"):   # it sent words; a model made nothing of them
+            self._read[site] += 1
+        elif status == "blocked":
+            self._refused[site] += 1
+        elif status == "failed:empty_body":
+            self._empty[site] += 1
+
+    def held(self, url: str) -> bool:
+        site = self.site(url)
+        if not site:
+            return False
+        read = self._read[site]
+        return (site in self._busy or self._refused[site] > read
+                or (self._empty[site] >= EMPTY_TRIES and self._empty[site] > read))
 
 
 def fetch_floor(settings, cap: int) -> int:
@@ -967,7 +1042,8 @@ def scan_backfill(memory_path: Path, settings, *, today: date | None = None) -> 
     today = today or date.today()
     min_len = int(getattr(settings, "link_enrich_min_desc_len", 120) or 120)
     retry_days = int(getattr(settings, "link_enrich_fetch_retry_days", 30) or 30)
-    scan = _Scan()
+    sites = SiteRecord(today, retry_days)
+    scan = _Scan(sites=sites)
     entities_dir = Path(memory_path) / "entities"
     if not entities_dir.exists():
         return scan
@@ -977,6 +1053,8 @@ def scan_backfill(memory_path: Path, settings, *, today: date | None = None) -> 
         except Exception:
             continue
         fm = parsed.frontmatter or {}
+        if fm.get("type") == "media":
+            sites.page(fm)
         if fm.get("type") != "media" or fm.get("enrichment_status") == "junk":
             continue
         if lean_page(memory_path, fm):
@@ -1022,6 +1100,10 @@ def scan_backfill(memory_path: Path, settings, *, today: date | None = None) -> 
             scan.backoff += 1
         else:
             scan.fetch.append(cand)
+    asked = len(scan.fetch) + len(scan.reason)
+    scan.fetch = [c for c in scan.fetch if not sites.held(c.url)]
+    scan.reason = [c for c in scan.reason if not sites.held(c.url)]
+    scan.held = asked - len(scan.fetch) - len(scan.reason)
     for tier in (scan.reuse, scan.fetch, scan.reason):
         tier.sort(key=lambda c: (c.sort_key, c.media_id), reverse=READ_SAVED_PAGES)   # newest saves first (ruling 80)
     return scan
@@ -1095,6 +1177,8 @@ class BackfillReport:
     remaining: int = 0
     remaining_recon: int = 0
     deferred: int = 0
+    held: int = 0
+    answers: Counter = field(default_factory=Counter)   # what the pages that were not read answered (a status, no link)
     llm_calls: int = 0
     judge_calls: int = 0
     engine_aborted: str | None = None
@@ -1106,7 +1190,7 @@ class BackfillReport:
         return {
             k: getattr(self, k) for k in (
                 "selected", "reused", "summarized", "fetched", "failed", "skipped", "reread",
-                "extracted", "related", "remaining", "remaining_recon", "deferred",
+                "extracted", "related", "remaining", "remaining_recon", "deferred", "held",
                 "llm_calls", "engine_aborted", "commit",
             )
         }
@@ -1259,14 +1343,17 @@ async def backfill(
     model = str(getattr(settings, "litellm_model", "") or "unknown")
     if engine in engine_select.PLAN_ENGINES:
         model = engine_select.author_model(settings)
-    for cand in scan.fetch[: max(0, cap - report.selected)]:
-        if summarize_fn is None or fetch_fn is None or report.engine_aborted:
+    for cand in scan.fetch:
+        if summarize_fn is None or fetch_fn is None or report.engine_aborted or report.selected >= cap:
             break
+        if scan.sites.held(cand.url):
+            continue    # its site answered for it during this run: the slot goes to another site's page
         report.selected += 1
         try:
             result = await fetch_fn(cand.url, settings)
         except Exception as e:
             result = FetchResult(f"failed:{type(e).__name__}")
+        scan.sites.answered(cand.url, result.status)
         _stamp(cand.path, fetch_status=result.status, fetch_attempted_at=today_s)
         # Honest manifest: a fetch stamp is not an enrichment. `_describe` adds
         # the `enriched` line only once a claim actually lands. The status
@@ -1277,6 +1364,7 @@ async def backfill(
                        f"entities/{cand.media_id}.md: fetch {result.status} (source: {cand.episode or 'n/a'}, trigger: sleep/link_enrichment)")
         if result.status != "ok" or not result.text:
             report.failed += 1
+            report.answers[result.status] += 1
             continue
         report.fetched += 1
         token = _SAVED_WHY.set(cand.why or None)
@@ -1312,6 +1400,7 @@ async def backfill(
         if len(summary) < MIN_SUMMARY_CHARS:
             _stamp(cand.path, fetch_status="failed:no_summary")
             report.failed += 1
+            report.answers["failed:no_summary"] += 1
             continue
         parsed = markdown_parser.parse(cand.path)
         parsed.frontmatter["description_source"] = "summary"
@@ -1323,12 +1412,14 @@ async def backfill(
             report.failed += 1
 
     # Vision item 1: a described page the person later gave a reason for is read once for it.
-    for cand in scan.reason[: max(0, cap - report.selected)]:
-        if summarize_fn is None or fetch_fn is None or report.engine_aborted:
+    for cand in scan.reason:
+        if summarize_fn is None or fetch_fn is None or report.engine_aborted or report.selected >= cap:
             break
+        if scan.sites.held(cand.url):
+            continue
         report.selected += 1
         outcome = await _read_for_reason(memory_path, cand, settings, report, summarize_fn=summarize_fn,
-                                         fetch_fn=fetch_fn, model=model, today_s=today_s)
+                                         fetch_fn=fetch_fn, model=model, today_s=today_s, sites=scan.sites)
         if outcome == "engine":
             report.selected -= 1
             break
@@ -1344,20 +1435,21 @@ async def backfill(
 
     after = scan_backfill(memory_path, settings, today=today)
     report.remaining = len(after.reuse) + len(after.fetch)
-    report.deferred = after.backoff
+    report.deferred, report.held = after.backoff, after.held
     if commit:
         report.commit = await _commit_backfill(memory_path, settings, report, engine=engine, models_before=models_before)
     write_progress_marker(memory_path, report)
     logger.info(
         f"Link backfill: selected={report.selected} reused={report.reused} fetched={report.fetched} "
         f"summarized={report.summarized} failed={report.failed} skipped={report.skipped} "
-        f"related={report.related} remaining={report.remaining}"
+        f"related={report.related} remaining={report.remaining} deferred={report.deferred} held={report.held}"
+        + (f" ({', '.join(f'{k} {n}' for k, n in report.answers.most_common())})" if report.answers else "")
     )
     return report
 
 
 async def _read_for_reason(memory_path: Path, cand: _Candidate, settings, report: BackfillReport, *, summarize_fn,
-                           fetch_fn, model: str, today_s: str) -> str:
+                           fetch_fn, model: str, today_s: str, sites: SiteRecord) -> str:
     """Read one described page again for the person's reason (see the module docstring): ``ok``, ``failed`` or
     ``engine`` (the engine cannot work — the page stays a candidate, unstamped). Stamped ``read_for`` otherwise, so a
     reason costs one read whatever the page answered."""
@@ -1366,6 +1458,9 @@ async def _read_for_reason(memory_path: Path, cand: _Candidate, settings, report
         result = await fetch_fn(cand.url, settings)
     except Exception as e:
         result = FetchResult(f"failed:{type(e).__name__}")
+    sites.answered(cand.url, result.status)
+    if result.status != "ok":
+        report.answers[result.status] += 1
     _stamp(cand.path, **{READ_FOR_KEY: cand.why_key}, fetch_status=result.status, fetch_attempted_at=today_s)
     report.touched(rel, f"{rel}: read for its reason, fetch {result.status} (source: {cand.episode or 'n/a'}, "
                         "trigger: sleep/link_enrichment)")

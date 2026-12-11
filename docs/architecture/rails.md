@@ -459,7 +459,8 @@ work, update both.
 - **Study room weather (G176):** its own opt-out app gate reads only public city weather while the room is visible (`network.md`).
 - **The ToS rail — not negotiable.** A fetched page is 4 s / ≤ 512 KB / no cookies / never behind auth. Consent
   interstitials and login walls are classified and retired **without a byte fetched**. **A block is never retried with
-  different headers.** No scraping behind authentication, ever. **One dated exception (2026-10-09):** a person's
+  different headers**, and link enrichment never asks a refused page again (2026-12-11, `link_enrichment.SiteRecord`).
+  No scraping behind authentication, ever. **One dated exception (2026-10-09):** a person's
   photo through unavatar.io from an X, Instagram or LinkedIn link already on their page, behind its own gate — **on by
   default since ruling 36 D5 (2026-10-22)**, shipped with sources on people (G61); `off` still closes it.
   **Ruling 47 tier 2 (2026-10-28):** an official API or sanctioned connector the person connected, for ingestion, is not

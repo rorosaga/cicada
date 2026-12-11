@@ -320,8 +320,9 @@ class Settings(BaseSettings):
     link_enrich_fetch_min_per_cycle: int | None = None   # CICADA_LINK_ENRICH_FETCH_MIN_PER_CYCLE
     # A failed/blocked page fetch is recorded on the page (`fetch_status`,
     # `fetch_attempted_at`) and not retried before this many days — so a
-    # dead link costs one fetch a month, not one a night, and a block is
-    # never hammered (G102 ToS rail).
+    # dead link costs one fetch a month, not one a night. A page its site
+    # refused is never asked for again, nor is the rest of a site that
+    # refuses (`link_enrichment.SiteRecord`, the ToS rail).
     link_enrich_fetch_retry_days: int = 30     # CICADA_LINK_ENRICH_FETCH_RETRY_DAYS
     # G102 recon: links per Stage-1 extraction call (8 x ~400 tokens of
     # title+description under the ~1.1k-token prompt stays a small call),

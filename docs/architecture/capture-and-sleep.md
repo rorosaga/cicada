@@ -1634,7 +1634,13 @@ the folder, and `covers` claims from the title's own words. Recall found the sam
   R2), and a page only saves made, which has no last mention, is ordered by its save's day in the in-cycle pass.
   **One line turns it off:** `link_enrichment.READ_SAVED_PAGES = False` makes a page every save of which has no words of the
   person's and no `read_asked` lean whatever its read state (never fetched, described or related) and puts the backfill back
-  to oldest-imported first.
+  to oldest-imported first. **What a site answered decides whether it is asked again (2026-12-11,
+  `link_enrichment.SiteRecord`, read from the pages' own `fetch_status`; both passes):** a page its site refused
+  (`blocked`) is never asked for again (it used to come back after 30 days), and neither is the rest of a site that refused
+  more pages than it let Cicada read; a site whose pages come without words (it draws them in the browser) gets three tries,
+  then waits `link_enrich_fetch_retry_days`; "too many requests" ends that site for the run. A page left out takes no slot
+  of the cap, so a night goes to the sites that answer. The person's own agent may still read a refused page
+  (`reading_walls`). The log line and `enrich-links` say how many were `held` and what the failed ones answered.
 - **What is kept: enough to come up, `saved_lookup`.** Title, link, site, date and the page's own description when one is
   already held (no fetch), found by the indexes every episode and page already has: the FTS `med` table, a tab group's
   passages (`meta.saved_no_page`), the entity vectors. Rarity decides, as in the hook's topic leg: a word held by more than 3%
