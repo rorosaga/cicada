@@ -249,6 +249,45 @@ def test_the_whole_note_is_measured_and_degrades_in_order(room, reading, expecte
     assert rendering == expected and kept == reading_kept
 
 
+def _crowded(rows: int) -> dict:
+    """A state whose primer fills the rail whatever gives way first."""
+    long = "a long title that takes its share of the room "
+    return {"bank": "b", "owner": "ana", "owner_one_liner": long * 3, "projects_started": rows,
+            "preferences": [{"id": f"skill-{i}", "name": f"Skill {i}", "one_liner": long * 2} for i in range(5)],
+            "projects": [{"id": f"project-{i}", "name": f"Project {i} {long}", "one_liner": long, "backlog_open": 3,
+                          "next": {"name": long, "date": "2027-01-01"},
+                          "repos": [{"name": long, "path": "/x/y", "branch": "dev", "dirty": False}]}
+                         for i in range(rows)]}
+
+
+@pytest.mark.parametrize("variant", ["claude-code", "codex", "antigravity", "generic"])
+@pytest.mark.parametrize("rows", range(1, 12))
+def test_the_primer_leaves_room_for_the_header_and_the_pointer_it_goes_out_with(rows, variant):
+    """G274: about 190 of 470 notes on one machine held one line saying the primer did not fit."""
+    for reserve, pointer in ((hook_recall.HEADER_RESERVE, None),
+                             (hook_recall.CONTINUITY_RESERVE,
+                              lambda room: ("B" * continuity.POINTER_CHARS, "pointer")
+                              if room >= continuity.POINTER_CHARS else ("", "none"))):
+        primer = handshake.build(_crowded(rows), variant=variant, bank="b", tz="Europe/Madrid", reading=True,
+                                 max_tokens=handshake.MAX_TOKENS - reserve)
+        text, rendering, _kept = recall_text.compose_note(HEADER, primer, block_for=pointer,
+                                                          max_tokens=handshake.MAX_TOKENS)
+        assert recall_text.PRIMER_FALLBACK not in text and "`project-0`" in text
+        assert len(text) // 4 <= handshake.MAX_TOKENS and (pointer is None or rendering == "pointer")
+
+
+@pytest.mark.parametrize("rows", range(1, 12))
+def test_a_start_on_a_crowded_bank_gets_the_primer(client, bank, monkeypatch, rows):  # noqa: F811
+    from api.services import state_dictionary
+
+    monkeypatch.setattr(state_dictionary, "read_state", lambda *a, **k: _crowded(rows))
+    write_session(bank, 1, A_TURNS)
+    for source in ("startup", "resume"):
+        data = _start(client, source=source)
+        assert recall_text.PRIMER_FALLBACK not in data["additionalContext"], source
+        assert "`project-0`" in data["additionalContext"]
+
+
 def test_an_oversized_primer_falls_back_to_a_pointer_note():
     text, rendering, kept = recall_text.compose_note(recall_text.PRIMER_HEADER, "P" * 9000, block_for=_block_for,
                                                      reading="R", max_tokens=handshake.MAX_TOKENS)

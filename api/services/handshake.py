@@ -753,10 +753,17 @@ def _assemble(state: dict | None, variant: str, bank: str, tz: str | None = None
                         capabilities])
 
 
+#: The most a SessionStart note holds beside the primer: its header (33 tokens) and a pointer to the last session
+#: (`continuity.POINTER_CHARS`). Past the rail `recall_text.compose_note` sends one line in the primer's place.
+POINTER_ROOM = 96
+
+
 def _fit(assemble, state: dict | None, max_tokens: int = MAX_TOKENS) -> str:
     text = assemble(state)
     if len(text) // 4 <= max_tokens or state is None:
         return text
+    # What the text may never pass: the rail, less what the SessionStart note puts around it (POINTER_ROOM at most).
+    limit = MAX_TOKENS if max_tokens >= MAX_TOKENS else max(max_tokens, MAX_TOKENS - POINTER_ROOM)
     slim = dict(state)
     # G140 Q-R13: current rows before standing ones, the working agreements
     # last — the most useful tokens per line (Instinct's "autonomy
@@ -778,25 +785,25 @@ def _fit(assemble, state: dict | None, max_tokens: int = MAX_TOKENS) -> str:
     slim["preferences"] = [{**p, "one_liner": ""} for p in slim.get("preferences", []) or []]
     text = assemble(slim)
     # Review of #604 (2026-11-04): seven long titles with a repo each and reading on overflowed at 1,818 against the rail.
-    # What is left to give answers to the rail itself, never a caller's lower aim: a SessionStart reserve is the whole
-    # note's to settle (`recall_text.compose_note`), and these rows are worth more to it than a pointer's room. Least
+    # What is left to give answers to that limit, never a caller's lower aim: these rows are worth more than spare room
+    # beside the pointer, but not more than the primer itself, which a note past the rail loses whole (G274). Least
     # useful first; a project's own row last, and its first row never (R10).
-    if len(text) // 4 <= MAX_TOKENS:
+    if len(text) // 4 <= limit:
         return text
     slim["projects"] = [{k: v for k, v in p.items() if k not in ("next", "backlog_open")}
                         for p in slim.get("projects", []) or []]
     text = assemble(slim)
-    if len(text) // 4 <= MAX_TOKENS:
+    if len(text) // 4 <= limit:
         return text
     slim["projects"] = [{**p, "repos": []} for p in slim.get("projects", []) or []]
     text = assemble(slim)
-    if len(text) // 4 <= MAX_TOKENS:
+    if len(text) // 4 <= limit:
         return text
     slim["preferences"] = []
     text = assemble(slim)
     projects = list(slim.get("projects") or [])
     total = len(projects)
-    while len(text) // 4 > MAX_TOKENS and len(projects) > 1:
+    while len(text) // 4 > limit and len(projects) > 1:
         projects.pop()
         slim["projects"] = projects
         slim["projects_left_out"] = total - len(projects)
