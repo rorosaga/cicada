@@ -1512,6 +1512,15 @@ same way.
   report say how the last 7 days' starts went, per agent: how many got the whole note, how many went without the
   pointer, how many got a line with no primer and how many got nothing (`hook_recall.session_starts`, counts from the
   ledger's enums, never the note).
+- **A rule learned while a session runs is said to it once (G274 goal 2, 2026-12-11).** A note an agent writes in one
+  conversation reached no session already running: the person said the same rule again eight minutes later. When a note
+  that may hold a rule is captured (`agent_memory_notes.ingest`, written within the hour, its line new), its one line is
+  kept beside the standing rules (`working_rules.learned`, 48 hours, 0600), and the next prompt of each other session
+  carries the newest one it has not heard (`hook_recall.rule_news`), marked as that agent's note. No model and no bank
+  walk. Only a note from the person's home folder or from the session's own folder is said: whether another project's
+  rule holds everywhere is Sleep's to judge. A rule the person rewords (`cicada rules change`) reaches running sessions
+  the same way. It is the first part ready, so it goes out when the page note runs late, and it stays inside the 400
+  tokens: with no room it waits for the next message. Which session was told is process-local.
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not
