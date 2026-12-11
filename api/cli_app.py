@@ -41,7 +41,7 @@ JOB_POLL_S = 1.0
 JOB_WAIT_MAX_S = 3600.0
 #: A write to the backend needs `/healthz` to confirm this command's memory root. The bootstrap asks for 1 s; a
 #: backend that did not answer in time is asked once more, this long, before the write is refused.
-CONFIRM_TIMEOUT_S = 5.0
+CONFIRM_TIMEOUT_S = 25.0
 #: Shell variables only a harness sets in the commands it runs: an agent's shell even when it names no session.
 AGENT_SHELL_ENV = (("CODEX_THREAD_ID", "codex"), ("CODEX_SESSION_ID", "codex"), ("CODEX_SANDBOX", "codex"))
 
@@ -94,10 +94,14 @@ def probe_backend(url: str, root, timeout: float, *, bank_id: str | None = None)
     except urllib.error.HTTPError:
         return {"state": "unverified"}
     except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            return {"state": "unverified", "busy": True}
         return {"state": "backend_down" if isinstance(exc.reason, ConnectionRefusedError) else "unverified"}
     except ConnectionRefusedError:
         return {"state": "backend_down"}
-    except (TimeoutError, socket.timeout, OSError, ValueError):
+    except (TimeoutError, socket.timeout):
+        return {"state": "unverified", "busy": True}
+    except (OSError, ValueError):
         return {"state": "unverified"}
     ids = body.get("bankIds") if isinstance(body, dict) else None
     ids = [i for i in ids if isinstance(i, str) and i] if isinstance(ids, list) else []
@@ -156,10 +160,12 @@ def client_probe(base: str, timeout: float = 2.0):
     except urllib.error.URLError as exc:
         down = isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror, OSError)) and not isinstance(
             exc.reason, (TimeoutError, socket.timeout))
-        return {"state": "backend_down" if down else "unverified"}, None
+        return ({"state": "backend_down"} if down else {"state": "unverified", "busy": True}), None
     except (ConnectionRefusedError, socket.gaierror):
         return {"state": "backend_down"}, None
-    except (TimeoutError, socket.timeout, OSError, ValueError):
+    except (TimeoutError, socket.timeout):
+        return {"state": "unverified", "busy": True}, None
+    except (OSError, ValueError):
         return {"state": "unverified"}, None
     out = {"state": "unverified"}
     if isinstance(health, dict) and isinstance(health.get("version"), str):
@@ -192,10 +198,13 @@ UNVERIFIED_TEXT = ("The app's backend did not confirm which memory folder it ser
                    "check `cicada status`, or try again.")
 
 
+BUSY_TEXT = "Cicada is busy right now and did not answer in time. Nothing was changed. Try again in a minute."
+
+
 def _confirm_root(boot) -> None:
     """A write goes only to a backend that confirmed it serves this command's memory root (ruling 21's split-brain
     guard: the backend checks the bank's NAME, and a fresh root's bank is `default` too). An unverified probe is asked
-    once more with a longer timeout; anything but `confirmed` then refuses, its warnings kept."""
+    once more with a timeout a Sleep in full swing still answers within; anything but `confirmed` then refuses, its warnings kept."""
     if boot.probe.get("state") == "unverified":
         if getattr(boot, "client", False):
             boot.probe, pin = client_probe(boot.backend_url, CONFIRM_TIMEOUT_S)
@@ -211,7 +220,7 @@ def _confirm_root(boot) -> None:
         raise Refusal("backend_down", down_text())
     if state == "mismatch":
         raise Refusal("root_mismatch", MISMATCH_TEXT, _warn(boot))
-    raise Refusal("root_unverified", UNVERIFIED_TEXT, _warn(boot) or ["root_unverified"])
+    raise Refusal("root_unverified", BUSY_TEXT if boot.probe.get("busy") else UNVERIFIED_TEXT, _warn(boot) or ["root_unverified"])
 
 
 DOWN_TEXT = ("The app's backend is not running, and this command acts on it. Open Cicada (or start its backend) "
@@ -2009,7 +2018,12 @@ def cmd_home_take_over(boot, args) -> Result:
                        "moment.", data={**answer, "preview": preview}, warnings=_warn(boot))
 
 
+def _as_json(args) -> bool:
+    return bool(getattr(args, "json", False)) or getattr(args, "format", "text") == "json"
+
+
 def cmd_device_pair(boot, args) -> Result:
+    """For a person, `cli_pair.card`; with `--json` the envelope as it always was, its text included (scripts read it)."""
     from api.services.device_tokens import phone_can
 
     require_person("Making a pairing code")
@@ -2017,6 +2031,10 @@ def cmd_device_pair(boot, args) -> Result:
     if getattr(args, "kind", None):
         body["kind"] = args.kind
     answer = call(boot, "POST", "/devices/pairing", body=body, bank_header=False)
+    if not _as_json(args):
+        from api import cli_pair
+
+        return Result(text=cli_pair.card(answer), data=answer, warnings=_warn(boot))
     code, pairing = answer.get("code") or "", answer.get("pairing") or {}
     qr = json.dumps(answer.get("qr") or {}, separators=(",", ":"))
     text = "\n".join([
@@ -2042,6 +2060,13 @@ def cmd_ui(boot, args) -> Result:
     # terminal makes the address a link the person opens.
     address = boot.backend_url.rstrip("/") + "/ui/"
     pretty = f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
+    if not _as_json(args):
+        from api import cli_pair
+
+        text = "\n".join(["", "Open", address, "", "Type this code there", pretty, "",
+                          cli_pair.wrap(f"Works once, {cli_pair.until(pairing)}. A browser you already paired needs "
+                                        "no code.", cli_pair.WIDTH), ""])
+        return Result(text=text, data={"url": address, "code": code, "pairing": pairing}, warnings=_warn(boot))
     text = "\n".join([
         f"Open {address}",
         f"Type this code there: {pretty}   (works once, until {pairing.get('expiresAt')})",

@@ -15,6 +15,9 @@ class Scripted(cli_setup.Ui):
     def say(self, text=""):
         self.said.append(cli_setup._plain(text))
 
+    def show(self, text):
+        self.said.append(text)
+
     def confirm(self, question, default=True):
         return self.answers.pop(0) if self.interactive else default
 

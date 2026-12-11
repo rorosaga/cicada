@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G212](memory-evolution.md#g212) | `cicada device pair` for a person: a QR in the terminal, the address and code alone on their lines, a local time, what the phone can do as a list, within 50 columns; `--json` unchanged; a Cicada busy with Sleep is waited for and called busy | PR #TBD2 | #TBD2 | 2026-12-11 |
 | [G132](memory-evolution.md#g132) | Pairing gives out only an address that answered: Cicada's Tailscale node asks for its certificate itself, says `available` after a real handshake and keeps the certificate's error; pairing falls back to the person's own served address and says why | PR #1393 | #1393 | 2026-12-11 |
 | [G277](memory-evolution.md#g277) | No text sent to Claude Code can run one of its commands: a text that starts with a slash was run as `/context` or `/init`; the flag on every run and a newline before such a text | PR #1392 | #1392 | 2026-12-11 |
 | [G277](memory-evolution.md#g277) | No text sent to an agent CLI can make it attach a local file: the switch on every Claude Code run, a guard on the prompt for the other tools | merged | #1391 | 2026-12-11 |
