@@ -5495,6 +5495,16 @@ Antigravity 1.5 send a mention as plain text; Grok's published source attaches; 
 files. An API engine has no such step. `test_local_file_mentions.py` runs the real Claude, Codex and Antigravity tools
 where installed, against a server on this computer, so an update that changes this fails a test.
 
+**No text runs a command either (G277, 2026-12-11).** Claude Code reads a prompt that starts with `/` (`/context`, `/init`)
+as one of its own commands and runs it with no model call; there is no environment switch for that (checked 2.1.345). So
+`--disable-slash-commands` rides every `claude -p` child (`agent_engine.PINNED_FLAGS`, `harness_agent.build_argv`, and
+`base.guard_claude_print`, which `run_cli` and `run_cli_sync` apply to any other caller), and a text that starts with a
+slash gets a newline first (`base.plain_slash`: the picture call's words, a research session's question, a plain stdin):
+the flag alone makes the CLI answer "isn't available" and read nothing, which would be a lost question. Codex sends a
+leading slash as words (0.166); Cursor, OpenCode, Grok and Antigravity lead with Cicada's own instructions, and
+Antigravity has the same flag already. `test_slash_commands_off.py` runs the real Claude Code against a server on this
+computer, so an update that changes this fails a test.
+
 **The engine's own runtime is never a page.** The `claude -p` CLI still tells the model its cwd, platform and shell despite `--system-prompt` (probed 2.1.x; `--exclude-dynamic-system-prompt-sections` is ignored with it), so the extraction prompt says that is not conversation content and Stage 2 drops, with a text-free debug line, any entity named for `$CICADA_HOME` or a path under it (`agent_engine.is_runtime_path`; the scratch dir is one).
 
 **The owner is never a page of a pronoun (G169).** One closed, language-aware list of self-reference spellings
