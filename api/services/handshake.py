@@ -36,7 +36,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from loguru import logger
@@ -674,8 +674,14 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     if tz_line:
         standing.append(tz_line)
     prefs = (state.get("preferences") or []) if personal else []
+    rules = (state.get("rules") or []) if personal else []
     if prefs:
         standing.append("- How to work with me: " + "; ".join(_preference(p) for p in prefs))
+    if rules:
+        # G274: one mark for the row, not one per rule: ten would cost two rules. `cicada rules list` names each one's
+        # notes; here it has its day, or that the person wrote it.
+        standing.append(f"- Their standing rules, in any project ({_rules_mark(rules)}; what they say now wins):")
+        standing += [f"  - {r['rule']} ({'their words' if r.get('own') else _short_day(r['day'])})" for r in rules]
     lasting = (state.get("standing") or []) if personal else []
     if lasting:
         standing.append("- Long-standing: " + "; ".join(f"`{s['id']}` {s['name']}" for s in lasting))
@@ -731,6 +737,21 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
     return "\n".join(lines)
 
 
+def _rules_mark(rules: list[dict]) -> str:
+    """Whose record the rules are, by name (ruling 106): "from Claude Code's notes"."""
+    names = list(dict.fromkeys(r.get("agent") or agent_name.UNKNOWN for r in rules if not r.get("own")))
+    return "from " + " and ".join(agent_name.possessive(n) for n in names) + " notes" if names else "written by them"
+
+
+def _short_day(day: str) -> str:
+    """"14 Oct", with the year when it is another one."""
+    try:
+        d = date.fromisoformat(day)
+    except ValueError:
+        return "no date"
+    return f"{d.day} {d:%b}" + ("" if d.year == date.today().year else f" {d.year}")
+
+
 def _preference(p: dict) -> str:
     """One "How to work with me" entry. An agent's own memory note (ruling 43, 2026-10-29) says whose words it is and
     where it came from: an agent's summary of the person, never theirs."""
@@ -758,6 +779,25 @@ def _assemble(state: dict | None, variant: str, bank: str, tz: str | None = None
 POINTER_ROOM = 96
 
 
+#: The most standing rules the primer shows, and how many stay when it must shrink.
+RULES_SHOWN = 10
+RULES_FLOOR = 6
+
+
+def with_rules(state: dict | None, memory_path: Path) -> dict | None:
+    """The state with the person's standing rules as they hold now (``working_rules``), read from their own store: the
+    6 KiB cursor file has no room for them, and a hard delete must take one away at once."""
+    from api.services import working_rules
+
+    if state is None:
+        return None
+    try:
+        return {**state, "rules": working_rules.rules(Path(memory_path))[:RULES_SHOWN]}
+    except Exception as exc:  # noqa: BLE001 — a row never costs the primer
+        logger.debug(f"standing rules skipped: {type(exc).__name__}")
+        return state
+
+
 def _fit(assemble, state: dict | None, max_tokens: int = MAX_TOKENS) -> str:
     text = assemble(state)
     if len(text) // 4 <= max_tokens or state is None:
@@ -782,7 +822,24 @@ def _fit(assemble, state: dict | None, max_tokens: int = MAX_TOKENS) -> str:
     text = assemble(slim)
     if len(text) // 4 <= max_tokens:
         return text
-    slim["preferences"] = [{**p, "one_liner": ""} for p in slim.get("preferences", []) or []]
+    # G274: the recent pages that are no started project give way to the standing rules: by now they are bare names, and a
+    # prompt that says one gets its page (the hook). Projects the person started stay.
+    started = slim.get("projects_started")
+    if slim.get("rules") and started and len(slim["projects"]) > started:
+        slim["projects"] = slim["projects"][:started]
+        text = assemble(slim)
+        if len(text) // 4 <= max_tokens:
+            return text
+    # Then the last of the rules go, down to the first few. An agent's note keeps its line: cut to its name
+    # ("plan-usage") it told the session nothing.
+    rules = list(slim.get("rules") or [])
+    while len(rules) > RULES_FLOOR and len(text) // 4 > limit:
+        rules.pop()
+        slim["rules"] = rules
+        text = assemble(slim)
+    if len(text) // 4 <= max_tokens:
+        return text
+    slim["preferences"] = [p if p.get("agent_note") else {**p, "one_liner": ""} for p in slim.get("preferences", []) or []]
     text = assemble(slim)
     # Review of #604 (2026-11-04): seven long titles with a repo each and reading on overflowed at 1,818 against the rail.
     # What is left to give answers to that limit, never a caller's lower aim: these rows are worth more than spare room
@@ -801,6 +858,10 @@ def _fit(assemble, state: dict | None, max_tokens: int = MAX_TOKENS) -> str:
         return text
     slim["preferences"] = []
     text = assemble(slim)
+    while rules and len(text) // 4 > limit:   # one at a time: cleared at once, a line too many cost all of them
+        rules.pop()
+        slim["rules"] = rules
+        text = assemble(slim)
     projects = list(slim.get("projects") or [])
     total = len(projects)
     while len(text) // 4 > limit and len(projects) > 1:
@@ -1016,7 +1077,10 @@ def load_or_build(
             state = {**state, "decisions_open": len(decisions.open_decisions(memory_path))}
         except Exception as exc:  # noqa: BLE001 — a count never costs the primer
             logger.debug(f"decisions count skipped: {type(exc).__name__}")
+    state = with_rules(state, memory_path)
     eng = (state or {}).get("engine") or {}
+    rules_text = "\0".join(f"{r['rule']}\0{r['day']}\0{r.get('own')}" for r in (state or {}).get("rules") or [])
+    reading_key += ":w" + hashlib.sha256(rules_text.encode("utf-8")).hexdigest()[:6]
     reading_key += ":" + hashlib.sha256(f"{eng.get('engine')}\0{eng.get('model')}".encode("utf-8")).hexdigest()[:6]
     reading_key += f":d{(state or {}).get('decisions_open') or 0}"
     if variant == REMOTE_VARIANT:

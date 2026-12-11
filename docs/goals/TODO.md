@@ -3075,6 +3075,9 @@ A whole row moves to DONE only after its remaining implementation and required a
     note with no session counts as none — a session and its notes, two notes of one session, or a note and its index
     never make two (review of #487). **Revisit** if a note-derived claim ever closes one resting on the person's own
     words.
+    **Amended by G274 (2026-12-11):** which notes reach "How to work with me" is no longer the two newest of any
+    project. Sleep reads each note once and keeps the rules that hold in any folder; a rule of one project is not shown
+    to another's session, and the person rewords or removes one with `cicada rules`.
 44. **The internet adds context to public things, and every page says why it matters to the person (owner,
     2026-10-27; G121; amends rulings 27 and 40; branch `feat/web-context`).** The owner's words: "looking up public
     figures not only them but companies, programs, anything really i think internet can add a lot of useful context,

@@ -434,6 +434,13 @@ ROWS: tuple[Row, ...] = (
          (_f("state"),), via="backend", mutates=True, person=True),
     _app(("numbers", "new-vault"), "Start a new private number file when the one you have can't be used; the old one is "
                                    "kept aside. Refused while yours works.", via="backend", mutates=True, person=True),
+    # G274: the standing rules every session is shown, from the agents' notes and the person's own block.
+    _app(("rules", "list"), "The rules every agent's session starts with, each with its day and the notes it comes from.",
+         via="backend"),
+    _app(("rules", "change"), "Put a rule in your own words, by the id `rules list` gives it.",
+         (_p("rule"), _p("text")), via="backend", mutates=True, person=True),
+    _app(("rules", "remove"), "Take a rule away, by its id; the same notes never make it again.", (_p("rule"),),
+         via="backend", mutates=True, person=True),
     _app(("settings", "owner"), "Who the person is (--name, --handle, --email change it).",
          (_f("name"), _f("handle"), _f("email")), via="backend", mutates=True, person=True),
     # Ruling 84 (2026-11-26): the folders Cicada's own agent may read. Readable here; the person's switches are the app's.
@@ -566,6 +573,7 @@ GROUP_ABOUT = {
     "picture": "A page's picture",
     "projects": "Your projects",
     "read": "Cicada's daily reading, for your own schedule",
+    "rules": "The standing rules your agents start with",
     "saved": "Pictures of what you saved",
     "settings": "Your name and profile",
     "skill": "Cicada's own skill in your agents",

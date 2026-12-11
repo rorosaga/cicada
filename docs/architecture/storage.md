@@ -2732,6 +2732,24 @@ drops a project. **v4 (G150)** adds `backlog_open` (items open or doing) to a pr
 `backlog` joins the input components; the primer's Current row says "backlog: n open" under the same gate as
 `now`/`next`. Contract item 3 names the backlog tools (CONTRACT_VERSION 8 with G149's item 8; each branch alone had taken 7).
 
+**The standing rules (G274 goal 2, 2026-12-11; `api/services/working_rules.py`).** How the person wants every assistant
+to work, as it holds now, put together by Sleep from the notes agents keep (`capture-and-sleep.md`, "The note's
+`type`"). Kept outside the bank, in `$CICADA_HOME/working-rules/<bank id>.json` (0600), since it is an agent's record
+in an agent's words and derived: per note a digest and its answer, and per rule its words, the notes it rests on, the
+newest one's day and the agent. `rules()` is read at every primer build: a rule whose notes are all gone is left out at
+once, and a hard delete takes it out of the file (`forget`). None of it is in `_state.md`, which is committed.
+**The person's own word** is in the bank: `_preferences.md`, their block, which Sleep reads and never writes. Each line
+that is no heading or comment is a rule in their words, shown first. `cicada rules change` adds one, naming in a comment
+the notes it stands in for; `cicada rules remove` leaves only such a comment; a note named there never makes a rule
+again, and a later note that says the same thing is dropped when the rules are put together. Taking the comment out
+lifts it. Each change is one commit of that file as the person. Bringing in another memory carries the block.
+A copy of the memory on another computer has the block but not the list, which the home keeps: there `cicada rules` asks
+the home, and a session's primer shows only the person's own rules.
+In the primer: up to 10 rules, one line each with its day ("14 Oct") or "their words", read live (`with_rules`) and part
+of the cache key. The primer has no more room than before, so something else gives way: the two newest notes of any project and
+the untagged skills (above), then the recent pages that are no started project. After those the rules themselves go from
+the end, to six (`handshake.RULES_SHOWN`, `RULES_FLOOR`), and below six only once the projects' dates and folders went.
+
 **The handshake** (`api/services/handshake.py`) turns `_state.md` + a fixed contract into ≤ 1,800
 tokens of primer: what Cicada is, a per-harness prelude (the contract never varies), the contract
 itself, the now-view, and capability notes. The now-view is **Standing** — the person's page and
@@ -2742,11 +2760,12 @@ on, open on the newest day its summary cites and closed after it, whose object t
 ending closes (`skill_staleness.endable`: the seed's endings, `also_ends`, `dependents`); no model call, each page's
 claims parsed once per rebuild, and the page itself is unchanged — never below three rows
 (`state_dictionary.PREFERENCE_FLOOR`): the least stale fill up to it, marked "(may be out of date)"; since 2026-10-29
-also at most two of an agent's own memory notes typed `feedback` or `user` (ruling 43), after the skills tagged as
-working agreements and before the rest — `_fit` trims the list from its end under the 6 KiB cap, so the order is also
-what survives — each rendered "… (Claude Code's note, `ep_…`)" (the note's harness by name, ruling 106): the agent's words, never the person's; on a read-only
+also at most two of an agent's own memory notes (ruling 43), after the skills tagged as working agreements: since
+G274 only one typed `feedback` (or untyped), written in the person's home folder and not read by Sleep yet, and while
+there is one, or a standing rule, the untagged skills stay out — `_fit` trims the list from its end under the 6 KiB cap,
+so the order is also what survives — each rendered "… (Claude Code's note, `ep_…`)" (the note's harness by name, ruling 106): the agent's words, never the person's; on a read-only
 copy of the owner's bank the row went from 3 skill one-liners to 2 working agreements an agent had noted plus 2
-skills, primer 1,643 → 1,690 tokens), long-standing
+skills, primer 1,643 → 1,690 tokens), *their standing rules* (below), long-standing
 durable/evergreen pages — then **Current** — projects, each project with its `now`/`next` (G141),
 pages in focus in the last 14 days, people, recent conversations (G140, schema v2). A test holds R12 for every argument either primer names, for
 every remote scope set. Contract item 3 names `cicada_note_progress` (G141 PJ-3a; remotely only when the

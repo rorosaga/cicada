@@ -427,32 +427,38 @@ def _how_to_work(bank, n=5):
     return rows, line
 
 
-def test_feedback_and_user_notes_are_how_to_work_with_me_candidates_in_the_agents_words(bank):
+HOME_FOLDER = "-Users-example"
+
+
+def test_an_unread_note_written_in_the_home_folder_is_how_to_work_with_me_in_the_agents_words(bank):
+    """G274: until Sleep has read a note, only one that belongs to no project is shown: the two newest of any project
+    told every session a rule about somebody's game."""
     _ingest(bank, [
-        _post("squash.md", _typed("squash", "feedback", "Squash-merge every PR into dev")),
-        _post("role.md", _typed("role", "user", "Works as a placeholder researcher", modified="2026-10-22T09:00:00Z")),
-        _post("alpha.md", _typed("alpha", "project", "alpha-project status")),
-        _post("ref.md", _typed("ref", "reference", "Where the alpha docs live")),
+        _post("squash.md", _typed("squash", "feedback", "Squash-merge every PR"), project=HOME_FOLDER),
+        _post("role.md", _typed("role", "user", "Works as a placeholder researcher"), project=HOME_FOLDER),
+        _post("alpha.md", _typed("alpha", "feedback", "alpha-project only ships on Fridays",
+                                 modified="2026-10-22T09:00:00Z")),
     ])
     rows, line = _how_to_work(bank)
-    assert [r["one_liner"] for r in rows] == ["Squash-merge every PR into dev", "Works as a placeholder researcher"], \
-        "feedback first (how to work), then user; project and reference notes never"
-    assert all(r["agent_note"] and r["id"].startswith("ep_") for r in rows)
-    assert "Squash-merge every PR into dev (Claude Code's note, `ep_" in line, "said as the agent's, with where from"
+    assert [r["one_liner"] for r in rows] == ["Squash-merge every PR"]
+    assert rows[0]["agent_note"] and rows[0]["id"].startswith("ep_")
+    assert "Squash-merge every PR (Claude Code's note, `ep_" in line, "said as the agent's, with where from"
 
 
-def test_agent_notes_take_at_most_two_rows_between_tagged_and_other_skills(bank):
+def test_agent_notes_take_at_most_two_rows_and_an_untagged_skill_only_fills_a_row_with_none(bank):
     from _synthetic_bank import _entity
 
     _entity(bank, "ask-first", type="skill", decay_class="durable", confidence=0.4, tags=["autonomy"])
     for i in range(4):
         _entity(bank, f"skill-{i}", type="skill", decay_class="durable", confidence=0.5 + i / 10)
-    _ingest(bank, [_post(f"fb-{i}.md", _typed(f"fb-{i}", "feedback", f"Feedback {i}",
-                                             modified=f"2026-10-2{i}T10:00:00Z")) for i in range(3)])
     rows, _line = _how_to_work(bank)
-    assert [r["id"] for r in rows][:1] == ["ask-first"]
-    assert [r["one_liner"] for r in rows[1:3]] == ["Feedback 2", "Feedback 1"], "newest first, two at most"
-    assert [r["id"] for r in rows[3:]] == ["skill-3", "skill-2"]
+    assert [r["id"] for r in rows] == ["ask-first", "skill-3", "skill-2", "skill-1", "skill-0"]
+    _ingest(bank, [_post(f"fb-{i}.md", _typed(f"fb-{i}", "feedback", f"Feedback {i}",
+                                             modified=f"2026-10-2{i}T10:00:00Z"), project=HOME_FOLDER)
+                   for i in range(3)])
+    rows, _line = _how_to_work(bank)
+    assert [r["one_liner"] or r["id"] for r in rows][1:] == ["Feedback 2", "Feedback 1"], "newest first, two at most"
+    assert rows[0]["id"] == "ask-first"
 
 
 def test_a_deleted_note_leaves_how_to_work_with_me(bank):
@@ -470,7 +476,8 @@ def test_a_secret_in_a_notes_head_never_reaches_the_frontmatter_the_primer_or_st
     from api.services import handshake, state_dictionary
 
     monkeypatch.setenv("CICADA_HOME", str(bank.parent / "home"))
-    _ingest(bank, [_post("deploy.md", _typed(f"deploy {TOKEN}", "feedback", f"Use token {TOKEN} for deploys"))])
+    _ingest(bank, [_post("deploy.md", _typed(f"deploy {TOKEN}", "feedback", f"Use token {TOKEN} for deploys"),
+                         project=HOME_FOLDER)])
     [ep] = _episodes(bank).values()
     raw = (bank / "episodes" / f"{ep.frontmatter['id']}.md").read_text(encoding="utf-8")
     assert TOKEN not in raw, "body, title and agent_memory.description all scrubbed by the real writer"
@@ -488,7 +495,7 @@ def test_a_secret_stored_raw_before_the_scrub_is_scrubbed_at_read(bank):
     markdown_parser.write(bank / "episodes" / "ep_2026-10-21_001.md",
                           {"id": "ep_2026-10-21_001", "source": "agent-memory", "title": f"Agent memory: {TOKEN}",
                            "timestamp": "2026-10-21T10:00:00+00:00", "processed": True, "evidence_kind": "assistant",
-                           "agent_memory": {"type": "feedback", "description": f"Use token {TOKEN} for deploys"}},
+                           "agent_memory": {"type": "feedback", "project": HOME_FOLDER, "description": f"Use token {TOKEN} for deploys"}},
                           "assistant: x\n")
     rows, line = _how_to_work(bank)
     assert rows and TOKEN not in str(rows) and TOKEN not in line
