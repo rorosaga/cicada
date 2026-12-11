@@ -1500,15 +1500,18 @@ same way.
   again instead of the fixed text: under the same load it held the interpreter while the next prompt came and pushed
   notes to 445-513 ms.
 - **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
-  session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked the captured conversations for where
-  the last session in that folder stopped, and a late walk lost the primer too. The primer (a cached read, 7-9 ms on a
-  copy of that bank, the walk ~120 ms on a quiet machine and 4 s in a cold process) is now built first and kept as the
-  note's ready part (`hook_recall.Ready`); past the 800 ms the session gets it without the pointer (`continuity:
-  deadline`), and `cicada_continue` still has the pointer. It comes before the session registry too, and the recall
-  process reads it once when it starts and while it idles, so the first start after an update does not pay for it.
-  `cicada status` and the problem report say how the last 7 days' starts went, per agent: how many got the whole note,
-  how many went without the pointer and how many got nothing (`hook_recall.session_starts`, counts from the ledger's
-  enums, never the note).
+  session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked
+  the captured conversations for where the last session in that folder stopped, and a late walk lost the primer too.
+  The primer (a cached read, 7-9 ms on a copy of that bank, the walk ~120 ms on a quiet machine and 4 s in a cold
+  process) is now built first and kept as the note's ready part (`hook_recall.Ready`); past the 800 ms the session
+  gets it without the pointer (`continuity: deadline`), and `cicada_continue` still has the pointer. It comes before
+  the session registry too, and the recall process reads it once when it starts and while it idles, so the first start
+  after an update does not pay for it. The primer is also fitted to what the note leaves it: its header and, when
+  there is one, the pointer (`HEADER_RESERVE`, `handshake.POINTER_ROOM`). Fitted to the whole 1,800 it went over with
+  them and was swapped for one line, in about 190 of the 470 starts that got a note. `cicada status` and the problem
+  report say how the last 7 days' starts went, per agent: how many got the whole note, how many went without the
+  pointer, how many got a line with no primer and how many got nothing (`hook_recall.session_starts`, counts from the
+  ledger's enums, never the note).
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not

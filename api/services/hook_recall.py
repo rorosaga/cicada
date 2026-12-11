@@ -117,6 +117,9 @@ CONTINUITY_SOURCES = ("startup", "clear")
 SESSION_SOURCES = ("startup", "resume", "clear", "compact", "fork")
 #: Tokens the primer leaves free when a block will ride beside it.
 CONTINUITY_RESERVE = 300
+#: What the note's own header takes of the same rail. Fitted to all of it, the primer and its header came to 1,827 and the
+#: session got one line saying the primer did not fit: about 190 of the 470 starts that got a note (G274, 2026-12-11).
+HEADER_RESERVE = len(recall_text.PRIMER_HEADER) // 4 + 2
 #: The registry's slice of a request's deadline; the time kept after assembly
 #: for composition; the least left for the post-assembly `continues` write.
 REGISTRY_SLICE_S = 0.05
@@ -1304,7 +1307,7 @@ def _slice(deadline: float, seconds: float) -> float:
 def offer_primer(memory_path: Path, harness: str) -> str:
     """The primer, whole, kept as this request's ready note (:class:`Ready`) before anything else is looked up."""
     variant = harness if harness in handshake.VARIANTS else "generic"
-    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
+    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant, reserve=HEADER_RESERVE)
     _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer", continuity="deadline"))
     return text
 
@@ -1426,8 +1429,9 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
 
 def session_starts(days: int = 7, *, today=None) -> dict:
     """How the last ``days`` days' session starts went, per harness, from the ledger's enums: ``{harness: {"starts",
-    "empty", "late"}}``. ``empty``: the session got nothing. ``late``: it got the primer, but not where the last session
-    in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
+    "empty", "bare", "late"}}``. ``empty``: the session got nothing. ``bare``: a note with no primer in it, only a line
+    saying so (told by its size: a primer is never under 400 tokens). ``late``: it got the primer, but not where the last
+    session in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
     the starts on one machine were empty, and nothing anywhere said so."""
     from datetime import date, timedelta
 
@@ -1437,10 +1441,13 @@ def session_starts(days: int = 7, *, today=None) -> dict:
         refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
         if refs.get("event") != "session_start" or refs.get("reason") == "no_bank":
             continue
-        row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "late": 0})
+        row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "bare": 0, "late": 0})
         row["starts"] += 1
         row["empty"] += refs.get("reason") in ("timeout", "error")
-        row["late"] += refs.get("reason") == "primer" and refs.get("continuity") in ("deadline", "error")
+        got = refs.get("reason") == "primer"
+        bare = got and refs.get("tokens") != ">400"
+        row["bare"] += bare
+        row["late"] += got and not bare and refs.get("continuity") in ("deadline", "error")
     return out
 
 
@@ -1450,9 +1457,10 @@ def session_start_lines(days: int = 7, *, today=None) -> list[str]:
 
     lines = []
     for harness, n in sorted(session_starts(days, today=today).items()):
-        whole = n["starts"] - n["empty"] - n["late"]
+        whole = n["starts"] - n["empty"] - n["bare"] - n["late"]
         lines.append(f"Session starts, last {days} days, {agent_name.name(harness)}: {n['starts']}, {whole} with the "
-                     f"whole note, {n['late']} without where the last one stopped, {n['empty']} with nothing")
+                     f"whole note, {n['late']} without where the last one stopped, {n['bare']} with a line but no primer, "
+                     f"{n['empty']} with nothing")
     return lines
 
 
