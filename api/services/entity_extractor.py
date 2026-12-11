@@ -280,6 +280,11 @@ states as true at the time; when it states two for the same thing, the later one
 - A SCHEDULED DATE IS A VALUE: when something is set for a day ahead ("my review is in two weeks", "the move is on the
   12th"), write it as "<what> date": "YYYY-MM-DD", resolved from the conversation's date as TIME says, on the thing
   scheduled. When the day is unclear, write the month and year ("2026-12"), never a guess.
+- A DATE THE USER MUST ACT BY IN THEIR OWN AFFAIRS IS A VALUE ON THE USER (2026-12-11): a permit, a lease, a filing, an
+  enrolment, a renewal. One value for each date the conversation gives, the day something opens, its deadline and the
+  day it ends ("<thing> window opens", "<thing> deadline", "<thing> ends": "YYYY-MM-DD"), on the user and never on the
+  office, landlord, lawyer or firm involved. It counts whoever read the date out of a document. A date of a project or
+  task of theirs stays on that project.
 - STANDING FACTS ARE VALUES TOO (2026-11-23). What a person is or has that holds until it changes, and a later
   conversation could confirm or replace, is a value on whoever it is about, though it links to no other entity: a diet,
   an allergy, a first language, a condition they manage, a rule they live by, a job title ("job title": "<title> at
