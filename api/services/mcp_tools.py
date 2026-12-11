@@ -2848,7 +2848,8 @@ def _recall(ctx: ToolContext, query: str) -> str:
         )
 
     # Ruling 92 + 86 (g): an app with no hook learns what waits on the person here, once per conversation.
-    if (lead := _recall_decision_lead(ctx, memory_path)) is not None:
+    # Ruling 112: only one this recall is about.
+    if (lead := _recall_decision_lead(ctx, memory_path, query)) is not None:
         output_parts.append(lead)
 
     # === Sources 1+2+3: semantic, lexical and claims, rank-fused (G140 Q-R1) ===
@@ -7856,7 +7857,7 @@ def check_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = 
     """
     mode = str(mode or "list").strip().lower()
     if mode == "ask":
-        return _with_decision_lead(ctx, ask_nudges(ctx, topic, entity_ids))
+        return _with_decision_lead(ctx, topic, ask_nudges(ctx, topic, entity_ids))
     if mode == "catchup":
         return catchup_nudges(ctx)
     if mode == "decisions":
@@ -7974,15 +7975,26 @@ _RECALL_DECISIONS: "OrderedDict[str, dict[str, float]]" = __import__("collection
 RECALL_DECISION_TTL_S = 12 * 3600.0
 
 
-def _recall_decision_lead(ctx: ToolContext, memory_path: Path) -> str | None:
-    """One line on the soonest open decision this conversation has not been shown, or None."""
+def _decisions_about(ctx: ToolContext, memory_path: Path, topic: str | None, *, load: bool = False) -> list[dict]:
+    """The open decisions about ``topic`` that this conversation has not let pass, the soonest to end first (ruling 112:
+    an agent's decision comes up only where the person is talking about its subject). ``load``: see
+    ``question_meaning.margins``."""
+    from api.services import decisions, inbox_ask_gate, question_meaning
+
+    skipped = getattr(ctx, "skipped_inbox_ids", None) or set()
+    rows = [r for r in decisions.open_decisions(memory_path) if r["id"] not in skipped]
+    if not rows or not str(topic or "").strip():
+        return []
+    meaning = question_meaning.margins(memory_path, str(topic), load=load) or {}
+    return [r for r in rows if inbox_ask_gate.decision_relevant(r.get("question"), topic, margin=meaning.get(r["id"]))]
+
+
+def _recall_decision_lead(ctx: ToolContext, memory_path: Path, query: str | None) -> str | None:
+    """One line on the soonest open decision about ``query`` this conversation has not been shown, or None."""
     import time
 
-    from api.services import decisions
-
     try:
-        skipped = getattr(ctx, "skipped_inbox_ids", None) or set()
-        rows = [r for r in decisions.open_decisions(memory_path) if r["id"] not in skipped]
+        rows = _decisions_about(ctx, memory_path, query)
     except Exception:  # noqa: BLE001 — recall still answers
         return None
     key = getattr(ctx, "session_id", "") or ""
@@ -8005,21 +8017,21 @@ def _recall_decision_lead(ctx: ToolContext, memory_path: Path) -> str | None:
     available = getattr(ctx, "available", None)
     record = (f' Record their answer with cicada_resolve_inbox(id="{r["id"]}", option_key or answer).'
               if available is None or "cicada_resolve_inbox" in available else "")
-    return (f"**A decision waits on the person** (raise it once their request is handled, in your own words): "
+    return (f"**A decision about this waits on the person** (raise it once their request is handled, if it fits, in "
+            f"your own words): "
             f"`{r['id']}` from {asker}, {_hours_words(r.get('hoursLeft'))}: {r['question']}"
             + (f" Answers: {opts}." if opts else "") + record)
 
 
-def _with_decision_lead(ctx: ToolContext, rest: "Reply | str") -> "Reply | str":
-    """Owner 2026-12-01, "agent lead first": an agent's open decision is raised by whichever agent the person talks to,
-    whatever the topic. ``mode="ask"`` leads with the one that ends soonest and this conversation has not let pass
+def _with_decision_lead(ctx: ToolContext, topic: str | None, rest: "Reply | str") -> "Reply | str":
+    """Owner 2026-12-01, "when I talk to ChatGPT about cicada, it can see that this is open": an agent's open decision
+    is raised by whichever agent the person talks to about its subject (ruling 112; it used to lead whatever the topic).
+    ``mode="ask"`` leads with the one on the topic that ends soonest and this conversation has not let pass
     (``skip=true`` hides it for the session), then the questions about what they are discussing."""
-    from api.services import decisions
-
     if isinstance(rest, Reply) and rest.code not in (None, "ok"):
         return rest    # a refusal stays the refusal it is
     try:
-        rows = [r for r in decisions.open_decisions(ctx.memory_path()) if r["id"] not in ctx.skipped_inbox_ids]
+        rows = _decisions_about(ctx, ctx.memory_path(), topic, load=True)
     except Exception:  # noqa: BLE001 — the questions still answer without it
         return rest
     if not rows:
@@ -8030,9 +8042,9 @@ def _with_decision_lead(ctx: ToolContext, rest: "Reply | str") -> "Reply | str":
     opts = "; ".join(f"{o['label']} (option_key={o['key']})" + (", recommended" if o["key"] == r.get("recommended") else "")
                      for o in r.get("options") or [])
     how = "option_key or answer"   # a decision takes the person's words on every door
-    more = f" ({len(rows) - 1} more: mode=\"decisions\")" if len(rows) > 1 else ""
+    more = f" ({len(rows) - 1} more about this: mode=\"decisions\")" if len(rows) > 1 else ""
     segments: list[tuple[str, str]] = [
-        ("own", f"A decision waits on the person{more}. Raise it in this conversation once their request is handled, "
+        ("own", f"A decision about this waits on the person{more}. Raise it once their request is handled, if it fits, "
                 "in your own words, with its options and the recommendation; they may answer in their own words. "
                 f"Record it with cicada_resolve_inbox(id=\"{r['id']}\", {how}, quote=<their exact words>), or "
                 "skip=true if they let it pass.\n"),
@@ -8057,7 +8069,7 @@ def decisions_block(ctx: ToolContext) -> "Reply | str":
     segments: list[tuple[str, str]] = []
     if rows:
         segments.append(("own", f"{len(rows)} decision{'s' if len(rows) != 1 else ''} wait on the person. Bring one "
-                                "up when it fits, in your own words; record what they say with "
+                                "up only when they ask or are talking about it, in your own words; record what they say with "
                                 "cicada_resolve_inbox(id, option_key or answer, quote=<their exact words>)."))
     for r in rows:
         who = r.get("askedBy", {})

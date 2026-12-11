@@ -4473,6 +4473,15 @@ A whole row moves to DONE only after its remaining implementation and required a
     pairing code), then one key per memory with a recovery code proven before anything is sealed, for conversations,
     hidden numbers, provider keys and the search index; pages stay plain unless the person asks. Nothing of d is built.
     **Revisit** a's default if people ask why their lock was off; d if a stage can't recover a memory after losing the Mac.
+112. **An agent's decision comes up in a chat only when the chat is about it (owner, 2026-12-11 ~02:15, via main and the orchestrator; G253, G115; amends ruling 92 (b)).**
+    A personal chat in a connected app ended with an unrelated question about Cicada's own upkeep. Nothing had gone
+    wrong: ruling 92 (b) had every primer ask for "the soonest to end" and `mode="ask"` lead with it "whatever the
+    topic", and recall opened with another. **Decided:** a decision is raised only where the person is talking about its
+    subject, as every other question is; upkeep waits in the app's inbox, and any agent lists them all when asked. This is
+    what he first asked for on 2026-12-01 ("when I talk to ChatGPT about cicada, it can see that this is open"). Ruling
+    92's other parts stand. *My reading, marked as mine:* the primer keeps the count and where they wait, so an agent can
+    answer "does anything need me?", and naming Cicada is not by itself a topic. Built: `mcp.md`, "A decision comes up
+    only on its own topic". *Revisit when:* a decision expires unseen that a chat could have settled.
    His words: "a delusional metric... like 10x". (1) On the public arena: wrong answers to about 1% on LoCoMo and 1-2% on
    LongMemEval, about 2k tokens per right answer, p95 about 2 s, under 2 answers per 100 flipping between runs. (2) For the
    person: 10x fewer times they re-explain to any assistant something Cicada already held, counted from conversations

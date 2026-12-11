@@ -1509,7 +1509,12 @@ same way.
   first time a question qualifies the note carries the plain line and the card is ready for the next. **Never nag (f):** a
   question rides a session's notes at most once in 12 hours and a session gets at most three (`hook_recall.ASKED`,
   recorded only when the note reached the session in budget). **Recall leads with a decision (g):** the soonest open
-  agent's decision this conversation has not been shown, once per conversation.
+  agent's decision **about the recall's own query** that this conversation has not been shown, once per conversation.
+- **A decision comes up only on its own topic (ruling 112, 2026-12-11).** Three doors used to hand an agent the soonest
+  decision whatever the person was talking about: the primer's Now line, `mode="ask"` and every recall. The line now
+  says how many wait in the app's inbox and asks for none to be raised; the other two pass a decision only when
+  `inbox_ask_gate.decision_relevant` says the topic is its subject: the search model's margin (`question_meaning.MARGIN`),
+  else two shared subject words, Cicada's own name never one. `mode="decisions"` still lists them all when the person asks.
 - **Lines about the message, or none (2026-10-27).** A trace showed a city named in a message about a job carrying
   a line about a stranger's company and, in another trace, an unrelated 2025 line; the note took a
   page's newest two claims whatever the message said. Now a claim rides only when it shares two subject words with

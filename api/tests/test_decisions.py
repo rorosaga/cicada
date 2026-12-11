@@ -195,34 +195,60 @@ def test_the_now_line_counts_open_decisions_on_every_door():
 
     state = {"generated_at": "2026-12-01T10:00:00+00:00", "decisions_open": 2}
     local = handshake._now_block(state, "default")
-    assert "2 decisions from agents wait on the person (`cicada_check_nudges(mode=\"decisions\")`): raise" in local
+    assert "2 decisions from agents wait on the person in the app's inbox (`cicada_check_nudges(mode=\"decisions\")`). " \
+           "Never bring one up unless they ask or are talking about it." in local
     remote = handshake._now_block(state, "default", remote=True, decisions_tool=False)
-    assert "2 decisions from agents wait on the person: raise" in remote and "cicada_check_nudges" not in remote
+    assert "2 decisions from agents wait on the person in the app's inbox. Never" in remote
+    assert "cicada_check_nudges" not in remote
+    for text in (local, remote):     # ruling 112: no door asks an agent to raise one whatever the topic
+        assert "raise" not in text and "soonest" not in text
     assert "decision" not in handshake._now_block({**state, "decisions_open": 0}, "default")
 
 
-def test_ask_mode_leads_with_a_decision_whatever_the_topic(bank, monkeypatch):
-    """Owner 2026-12-01, "agent lead first": any agent raises it, then the questions about the topic."""
+def test_ask_mode_leads_with_a_decision_only_on_its_own_topic(bank, monkeypatch):
+    """Ruling 112 (owner 2026-12-11): a chat about something else never ends in an agent's upkeep question; a chat about
+    the decision's subject still hears it, from any agent."""
     monkeypatch.setattr(mcp_tools.ToolContext, "sleep_running", lambda self: False)
     asker = _ctx(bank)
     item = str(mcp_tools.ask_decision(asker, "Merge the notch PR now?", ["Yes", "Wait"], "Yes")).split("`")[1]
     other = _ctx(bank, "ses-other")
-    said = str(mcp_tools.check_nudges(other, "the weather in alpha-town", mode="ask"))
-    assert said.startswith("A decision waits on the person") and f"`{item}`" in said and "Yes (option_key=a), recommended" in said
-    assert "Ask nothing" in said    # no question about the weather itself
+    off = str(mcp_tools.check_nudges(other, "my lease ends in March and I feel lost", mode="ask"))
+    assert item not in off and off.startswith("No open question")
+    said = str(mcp_tools.check_nudges(other, "should we merge the notch PR today", mode="ask"))
+    assert said.startswith("A decision about this waits on the person") and f"`{item}`" in said
+    assert "Yes (option_key=a), recommended" in said and "Ask nothing" in said    # no question of Sleep's on it
     assert str(mcp_tools.resolve_inbox(other, item, None, None, False, None, skip=True)).startswith("Skipped")
-    assert "A decision waits" not in str(mcp_tools.check_nudges(other, "the weather", mode="ask"))
+    assert item not in str(mcp_tools.check_nudges(other, "should we merge the notch PR today", mode="ask"))
     refusal = mcp_tools.check_nudges(other, "", mode="ask")
-    assert "A decision waits" not in str(refusal)
+    assert item not in str(refusal)
+    assert f"`{item}`" in str(mcp_tools.check_nudges(_ctx(bank, "ses-asks"), None, mode="decisions"))   # when they ask
+
+
+TOPIC = "merging the notch PR"
+
+
+def test_a_decision_is_on_topic_by_meaning_or_by_its_own_words():
+    from api.services import inbox_ask_gate, question_meaning
+
+    q = "Sleep reads about 100 saved posts a night. Keep Cicada at that pace?"
+    on = inbox_ask_gate.decision_relevant
+    assert on(q, "how fast does Sleep get through my saved posts?")
+    assert not on(q, "Use Cicada to read what you know about my lease")      # naming the memory is no topic
+    assert not on(q, "") and not on("", "anything at all")
+    # The search model's answer wins over the words, both ways.
+    assert not on(q, "how fast does Sleep get through my saved posts?", margin=question_meaning.MARGIN - 0.01)
+    assert on(q, "that backlog of things I kept", margin=question_meaning.MARGIN)
 
 
 def test_recall_leads_with_a_decision_once_per_conversation(bank, monkeypatch):
-    """Ruling 86 (g): an app with no hook learns what waits on the person from recall, once per conversation."""
+    """Ruling 86 (g): an app with no hook learns what waits on the person from recall, once per conversation, and only
+    from a recall about it (ruling 112)."""
     monkeypatch.setattr(mcp_tools.ToolContext, "sleep_running", lambda self: False)
     mcp_tools._RECALL_DECISIONS.clear()
     item = str(mcp_tools.ask_decision(_ctx(bank), "Merge the notch PR now?", ["Yes", "Wait"], "Yes")).split("`")[1]
     other = _ctx(bank, "ses-other")
-    lead = mcp_tools._recall_decision_lead(other, bank)
+    assert mcp_tools._recall_decision_lead(other, bank, "the lease renewal") is None
+    lead = mcp_tools._recall_decision_lead(other, bank, TOPIC)
     assert lead and f"`{item}`" in lead and "Yes (option_key=a), recommended" in lead
-    assert mcp_tools._recall_decision_lead(other, bank) is None                 # shown once to this conversation
-    assert mcp_tools._recall_decision_lead(_ctx(bank, "ses-third"), bank) is not None
+    assert mcp_tools._recall_decision_lead(other, bank, TOPIC) is None           # shown once to this conversation
+    assert mcp_tools._recall_decision_lead(_ctx(bank, "ses-third"), bank, TOPIC) is not None

@@ -361,7 +361,7 @@ work, update both.
   (`features.md`, "The order is the expected change in what gets read"; `storage.md`, "Page-read counter").
 - **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words; an
   answer only with the person's words, never guessed; the whole inbox on request.
-  **Ruling 92:** agents' decisions lead and expire; any door answers; Home does not draw them and its badge does not count them: it counts Sleep's questions (2026-12-05).
+  **Rulings 92, 112:** an agent's decision comes up only where the person is talking about it, and expires; any door answers; Home does not draw them and its badge does not count them: it counts Sleep's questions (2026-12-05).
 - **The CLI (G180, ruling 21)** is a second door onto the same bodies: in-process from one bootstrap that reads no
   `.env` (`--bank` asserts, never selects), names from one
   tested CLI↔MCP table (`cli_map`), one JSON envelope (`mcp.md`). **Ruling 21a (owner,

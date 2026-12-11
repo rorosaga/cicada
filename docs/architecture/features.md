@@ -1009,10 +1009,10 @@ An agent's question to the person, waiting on them for a short time. It is an in
   still open from the same conversation is that one. A recommendation with no list is the one option offered.
 - **Where it shows.** First in `GET /inbox`, the soonest to end first (above Sleep's questions; `InboxItem.decision`
   carries `decisions.wire`); `GET /decisions` (`{open, closed}`); `cicada_check_nudges(mode="decisions")`, which also
-  tells the asking conversation what became of its own. **Agent-led first (ruling 92):** one line on every primer's Now
-  block counts them and tells the agent to raise the soonest to end (the live count is part of the handshake's cache
-  key), and `cicada_check_nudges(mode="ask")` leads with that one whatever the topic (`skip=true` lets it pass for the
-  session). In the app they are cards on Home and above the Inbox's questions, and the rail's badge counts only them.
+  tells the asking conversation what became of its own. **Agent-led, on its own topic (rulings 92, 112):** one line on every
+  primer's Now block counts them and says where they wait (the live count is part of the handshake's cache key), and
+  `cicada_check_nudges(mode="ask")` and recall lead with the soonest one the person is talking about, never one about
+  something else (`skip=true` lets it pass for the session). In the app they are cards on Home and above the Inbox's questions, and the rail's badge counts only them.
 - **Answer.** `POST /inbox/{id}/resolve` with an option and/or the person's words. In the app the words are the
   person's own; from an agent (`via: agent`) they are the agent's account (`relayed_by`), never the person's verbatim.
   The record moves to `inbox/decided/<id>.md` (`outcome: answered`, `answer`), and one episode (`source: decision`,
