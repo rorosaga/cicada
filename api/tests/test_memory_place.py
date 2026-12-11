@@ -165,3 +165,60 @@ def test_a_new_memory_is_noted_in_its_first_run(tmp_path, home, monkeypatch):
     finally:
         config.get_settings.cache_clear()
     assert list(json.loads((home / memory_place.RECORD).read_text()).values()) == [str(root.resolve())]
+
+
+# --- a scratch run never opens the account's own memory ---
+
+
+@pytest.fixture
+def account(tmp_path, monkeypatch, root) -> Path:
+    """An account whose own Cicada knows ``root`` as its memory, and this process on a scratch home."""
+    folder = tmp_path / "account"
+    (folder / ".cicada").mkdir(parents=True)
+    memory_place.at_start(root, folder / ".cicada")
+    monkeypatch.setattr(memory_place, "_account_home", lambda: folder)
+    monkeypatch.setenv("HOME", str(tmp_path / "scratch"))
+    return folder
+
+
+def test_a_scratch_run_refuses_the_real_memory_by_path_or_link(account, root, tmp_path):
+    link = tmp_path / "copy"
+    link.symlink_to(root)                           # what `cp -R <old place>` leaves
+    one_bank = tmp_path / "other" / "banks"
+    one_bank.mkdir(parents=True)
+    (one_bank / "alpha").symlink_to(bank_registry.bank_dir(root, "alpha"))
+    shutil.copy(root / "banks.yaml", one_bank.parent / "banks.yaml")
+    for memory in (root, link, one_bank.parent, bank_registry.bank_dir(root, "alpha")):
+        with pytest.raises(memory_place.LiveMemory):
+            memory_place.refuse_live(memory)
+
+
+def test_a_scratch_run_on_a_real_copy_is_fine(account, root, tmp_path):
+    shutil.copytree(root, tmp_path / "copy")
+    memory_place.refuse_live(tmp_path / "copy")
+    memory_place.refuse_live(tmp_path / "new")
+
+
+def test_the_accounts_own_backend_is_never_refused(account, root, tmp_path, monkeypatch):
+    memory_place.refuse_live(root, account / ".cicada")
+    monkeypatch.setenv("HOME", str(account))        # a person who keeps Cicada's home elsewhere on purpose
+    monkeypatch.setattr(memory_place.tempfile, "gettempdir", lambda: str(tmp_path / "nowhere"))
+    monkeypatch.setattr(memory_place, "_within", lambda p, f, real=memory_place._within:
+                        real(p, f) and not f.endswith(("/tmp", "/var/folders", "/var/tmp")))
+    memory_place.refuse_live(root, tmp_path / "elsewhere")
+
+
+def test_a_backend_does_not_start_on_it(account, root, home, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api import config, main
+
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(root))
+    config.get_settings.cache_clear()
+    before = sorted(p.as_posix() for p in root.rglob("*"))
+    try:
+        with pytest.raises(memory_place.LiveMemory), TestClient(main.app):
+            pass
+    finally:
+        config.get_settings.cache_clear()
+    assert sorted(p.as_posix() for p in root.rglob("*")) == before

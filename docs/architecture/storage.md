@@ -58,7 +58,9 @@ a list, so a store added later follows if it keeps one of these name shapes: `<b
 bank, its state stays there. Something already written under the new name is set aside as `.aside<n>`, never deleted. To
 move a memory by hand: stop the backend, move the folder, point `CICADA_MEMORY_PATH` (`api/.env`, the launchd plist or
 systemd unit, each agent's MCP entry) at the new one, start. A link at the old place keeps programs that started earlier on
-the same files, since every store resolves it.
+the same files, since every store resolves it. Such a link is also a trap: copying the old place copies the link.
+So a backend whose home is a scratch one (`HOME` is not the account's, or `CICADA_HOME` is in a temporary folder) refuses to
+start on a memory the account's own `memory_places.json` lists (`memory_place.refuse_live`).
 
 **An episode's two dates** (TODO ruling 39, owner 2026-10-24). `timestamp` is the item's own date where its source
 gives one (published, created, sent, saved, happened) and `received_at` is when Cicada received it, aware UTC, written
