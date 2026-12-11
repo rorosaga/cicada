@@ -146,3 +146,22 @@ def test_a_bank_with_no_id_is_found_by_its_path_digest(home, tmp_path, monkeypat
 def test_an_unreadable_home_never_stops_a_start(root, home, monkeypatch):
     monkeypatch.setattr(memory_place, "_write", lambda *_a: (_ for _ in ()).throw(OSError("full disk")))
     assert memory_place.at_start(root) == 0
+
+
+def test_a_new_memory_is_noted_in_its_first_run(tmp_path, home, monkeypatch):
+    """Its bank gets an id only during the first start: without a second look, a move before the next start carried
+    nothing (found in a rehearsal of a real move)."""
+    from fastapi.testclient import TestClient
+
+    from api import config, main
+
+    root = tmp_path / "fresh"
+    root.mkdir()
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(root))
+    config.get_settings.cache_clear()
+    try:
+        with TestClient(main.app):
+            pass
+    finally:
+        config.get_settings.cache_clear()
+    assert list(json.loads((home / memory_place.RECORD).read_text()).values()) == [str(root.resolve())]

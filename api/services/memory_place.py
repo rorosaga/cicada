@@ -7,7 +7,7 @@ deleted and must not come back (``tombstones/``, ``recently_deleted/``), what th
 The hash keeps two banks of one name apart. It also meant that moving the folder, or renaming the bank, left all of it
 behind with nothing said: a deleted conversation could be captured again.
 
-* :func:`at_start` runs first thing at every start. It notes where each bank is (``memory_places.json``: bank id to
+* :func:`at_start` runs first thing at every start (and once a new bank has its id, and when one is opened). It notes where each bank is (``memory_places.json``: bank id to
   folder) and, when a bank is somewhere else than last time and no longer where it was, calls :func:`carry`.
   **A copy is not a move:** while the old folder still holds that bank, its state stays with it.
 * :func:`carry` renames each entry to the new folder's hash. It finds them by that hash in the name, never from a list

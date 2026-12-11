@@ -363,6 +363,7 @@ async def lifespan(app: FastAPI):
     # path). Resolution is unchanged; never raises into boot. After the scaffold, so a legacy root's fresh git repo
     # already exists to keep banks.yaml out of the bank's history.
     bank_registry.ensure_bank_ids(settings.memory_root)
+    memory_place.at_start(settings.memory_root)   # G278: a bank that had no id until now is noted too
 
     # The one-shot per-bank migrations (legacy nudges -> inbox/, duplicate open
     # question collapse, decay-class backfill). Each is marker-guarded and never
