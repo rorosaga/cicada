@@ -77,8 +77,8 @@ def bank(tmp_path, monkeypatch) -> Path:
         + json.dumps({"name": "Path", "type": "place", "source_episode": GONE,
                       "heard_in": [{"episode": OTHER}]}) + "\n"
         + json.dumps({"name": "Tea", "type": "concept", "source_episode": OTHER}) + "\n")
-    markdown_parser.write(b / "inbox" / "inbox-001.md", {"kind": "name", "entity_id": "zorblex"}, "Which Zorblex?")
-    markdown_parser.write(b / "inbox" / "inbox-002.md", {"kind": "name", "entity_id": "garden-beds"}, "Which beds?")
+    markdown_parser.write(b / "inbox" / "inbox-001.md", {"kind": "clarification", "entity_id": "zorblex"}, "Which Zorblex?")
+    markdown_parser.write(b / "inbox" / "inbox-002.md", {"kind": "clarification", "entity_id": "garden-beds"}, "Which beds?")
     _git(b, "add", "-A")
     _git(b, "commit", "-qm", "start")
     bank_index.invalidate()

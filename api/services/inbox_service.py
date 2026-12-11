@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from api.config import Settings
 from api.models.schemas import InboxCause, InboxCheck, InboxCheckFinding, InboxItem, InboxOption, InboxResolveRequest
@@ -30,6 +31,7 @@ from api.services import (
     inbox_context,
     inbox_questions,
     inbox_review,
+    inbox_shape,
     markdown_parser,
     pair_evidence,
     phone_numbers,
@@ -125,7 +127,7 @@ def _item_from_file(
             claim = next((c for e, c in fold_claims(fm) if e == anchor), None)
             fm = {**fm, "entity_id": anchor, "entity_name": name, "claim_id": claim,
                   "title": f"Confirm a predicate fold for {name}"}
-    required_input = str(fm.get("required_input", "") or _required_input_for(kind))
+    required_input = inbox_shape.required_input(fm, _required_input_for(kind))
     now = today or str(date.today())
     entity_id = str(fm.get("entity_id", "") or "")
     raw_options = inbox_questions.normalize_options(fm.get("options"))
@@ -682,6 +684,8 @@ def _served_counts_walk(memory_path: Path, today: str) -> tuple[int, dict[str, i
             items = top_items(memory_path) + load_inbox(memory_path)
             return len(items), dict(Counter(i.kind.value for i in items))
         kind = str(fm["kind"])
+        if kind not in inbox_shape.kinds():
+            continue    # `load_inbox` cannot show it: counted apart (`unreadable`)
         if _hidden(
             memory_path, kind=_hiding_kind(kind, fm.get("asks")), entity_id=_fold_anchor(memory_path, fm),
             remind_after=_opt_str(fm.get("remind_after")), today=today,
@@ -738,9 +742,10 @@ def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[Inb
 
     Two defensive filters (G98) apply regardless of ``include_deferred``, and
     filter at read only — nothing is deleted on disk:
-    - an item that fails to parse is skipped with a logged warning naming the
-      file (previously a bare ``except: continue`` made it invisible forever,
-      e.g. ``inbox-3747.md``'s unquoted colon in ``uncertainty_type``);
+    - an item that cannot be read is left out, counted (:func:`unreadable`, which the
+      Inbox shows) and logged once per version of the file, naming it (previously a bare
+      ``except: continue`` made it invisible forever, e.g. ``inbox-3747.md``'s unquoted
+      colon in ``uncertainty_type``);
     - an item whose subject is ``archived``/``dropped`` is skipped for every
       kind; an item whose ``entity_id`` resolves to no file at all is skipped
       for ``conflict``/``merge_suggestion``/``decay`` (only ever generated
@@ -837,11 +842,14 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
     scores: dict[str, float] = {}
     families: dict[str, str | None] = {}
     items: list[InboxItem] = []
+    unread: list[dict] = []
     for filepath in sorted(inbox_dir.glob("inbox-*.md")):
         try:
             item = _item_from_file(filepath, today=today, context=context, order=order, scores=scores, families=families)
+        except FileNotFoundError:
+            continue    # answered or closed since the listing
         except Exception as exc:
-            logger.warning(f"skipping unparseable inbox item {filepath.name}: {exc}")
+            unread.append({"id": filepath.stem, "reason": _cannot_read(filepath, exc)})
             continue
         if item.kind.value == "decision" and item.decision and item.decision.get("state") != "open":
             continue    # past its expiry: the hourly `decisions.tend` moves it out
@@ -851,6 +859,8 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
         ):
             continue
         items.append(item)
+    with _BUILT_LOCK:
+        _UNREAD[str(memory_path)] = unread
     # Pending first, then the expected change in what gets read (`question_order`, ruling 70), then newest; a tie
     # keeps the file order (ids ascend), as the stable sort does.
     # Owner 2026-12-01: an agent's open decision sits above every other question (an agent waits on it, and it ends),
@@ -873,6 +883,38 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
     except Exception as exc:  # noqa: BLE001 — a derived field never costs the inbox
         logger.warning(f"same-person chains skipped: {type(exc).__name__}")
     return items
+
+
+#: bank -> the open questions its last build could not read: ``{id, reason}``, never a word of them.
+_UNREAD: dict[str, list[dict]] = {}
+#: (file, its stamp) already said in the log: a broken file is one line, not one per read (4,000 in a morning, 2026-12-11).
+_UNREAD_SAID: set[tuple] = set()
+
+
+def _cannot_read(filepath: Path, exc: Exception) -> str:
+    """Why a question cannot be shown: ``value:<field>`` for a value the inbox does not know, else ``format``. Logged once
+    per version of the file, by its name and the field: what it says stays out of the log."""
+    reason = "format"
+    if isinstance(exc, ValidationError):
+        fields = sorted({str(e["loc"][0]) for e in exc.errors() if e.get("loc")})
+        reason = "value:" + ",".join(fields)
+    try:
+        st = filepath.stat()
+        said = (str(filepath), st.st_mtime_ns, st.st_size)
+    except OSError:
+        said = (str(filepath),)
+    if said not in _UNREAD_SAID:
+        _UNREAD_SAID.add(said)
+        logger.warning(f"inbox question {filepath.name} can't be shown ({reason}, {type(exc).__name__})")
+    return reason
+
+
+def unreadable(memory_path: Path) -> list[dict]:
+    """The open questions the inbox holds and cannot show, ``[{id, reason}]``: what :func:`load_inbox` left out, counted
+    where the person sees it (``GET /inbox/unreadable``) instead of only in a log."""
+    load_inbox(memory_path)
+    with _BUILT_LOCK:
+        return [dict(row) for row in _UNREAD.get(str(memory_path), [])]
 
 
 def _mark_chains(memory_path: Path, items: list[InboxItem], context) -> None:

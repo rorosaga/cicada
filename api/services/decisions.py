@@ -136,6 +136,7 @@ def ask(memory_path: Path, *, question: str, options: list | None = None, recomm
         now: datetime | None = None) -> tuple[str, bool]:
     """Write one open decision; ``(inbox path relative to the bank, created)``. The same question still open from the
     same conversation (session or ``ref``) is that one, not a second (``created`` False). Raises :class:`DecisionError`."""
+    from api.models.schemas import RequiredInput
     from api.services import inbox_service, markdown_parser
 
     memory_path = Path(memory_path)
@@ -170,7 +171,8 @@ def ask(memory_path: Path, *, question: str, options: list | None = None, recomm
                 who.get("session_id") and (fm.get("asked_by") or {}).get("session_id") == who["session_id"])
             if mine and _same_question(str(fm.get("question") or ""), question):
                 return _rel(path, memory_path), False
-        fm = {"kind": KIND, "required_input": "choice" if opts else "text", "status": "pending", "priority": 1.0,
+        needs = RequiredInput.choice if opts else RequiredInput.freetext
+        fm = {"kind": KIND, "required_input": needs.value, "status": "pending", "priority": 1.0,
               "title": question, "question": question, "options": opts, "allow_other": True, "allow_defer": False,
               "created_date": now.date().isoformat(), "asked_at": _iso(now),
               "expires_at": _iso(now + timedelta(hours=hours)), "asked_by": who,

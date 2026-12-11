@@ -28,6 +28,8 @@ struct InboxPage: View {
     @State private var listHidden = false
     /// Owner ruling 2026-10-16 — "Settled by a check", in memory (not a Store domain).
     @State private var settled = SettledChecks()
+    /// Questions the inbox holds and cannot show, said as a number under the rest: none may vanish (2026-12-11).
+    @State private var unreadable = 0
 
     var body: some View {
         Group {
@@ -54,14 +56,35 @@ struct InboxPage: View {
         .onChange(of: viewModel.items.map(\.id)) { _, _ in
             viewModel.reconcile()
             viewModel.reconcileReview()
-            Task { await settled.load() }   // a run may have settled some; an undo brought one back
+            Task { await loadBelow() }   // a run may have settled some; an undo brought one back
         }
         // Per memory: a switch reloads it even when the two memories' question ids happen to match (`inbox-001`…).
-        .task(id: store.bank) { await settled.load() }
+        .task(id: store.bank) {
+            unreadable = 0
+            await loadBelow()
+        }
+    }
+
+    /// What sits under the questions. A failed read keeps what was shown (DR-43).
+    private func loadBelow() async {
+        await settled.load()
+        let reading = store.bank
+        if let fresh = try? await APIClient.shared.fetchUnreadableQuestions(), store.bank == reading {
+            unreadable = fresh.count
+        }
     }
 
     private var settledSection: some View {
-        SettledChecksSection(model: settled) { await viewModel.loadInbox() }
+        VStack(alignment: .leading, spacing: 0) {
+            if unreadable > 0 {
+                Text(Copy.Inbox.unreadable(unreadable))
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, CicadaTheme.spacingMD)
+            }
+            SettledChecksSection(model: settled) { await viewModel.loadInbox() }
+        }
     }
 
     private var columns: some View {

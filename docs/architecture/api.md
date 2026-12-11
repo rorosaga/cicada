@@ -399,6 +399,9 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
   `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
   /sleep/engine/models/refresh`, `/status`.
+- **`GET /inbox/unreadable`** (2026-12-11): `{count, items: [{id, reason}]}`, the open questions whose file the inbox cannot
+  show (`reason`: `format`, or `value:<field>`), never a word of them. On demand, like `GET /inbox/settled`: no ETag, no
+  Store domain. The app says the number under the Inbox's questions (`features.md`, "Open decisions").
 - **`GET /inbox/catchup/queue`** (any token; a phone's since 2026-12-06, phone parity slice 4, owner D2): the questions Cicada
   asks in a sentence, in the served order (`question_order`, the most used pages first), with the one-tap answers under
   each — `{total, pages, items: [{itemId, kind, variant, entityId, entityName, line, reason, onPage, options: [{key,
