@@ -48,6 +48,9 @@ final class ConnectionModelTests: XCTestCase {
     func testThePairingPayloadIsCompactSortedJSONAndTheQRDraws() {
         let json = PairingPayload.json(PairingQR(v: 1, url: nil, code: "ABCD-EFGH"))
         XCTAssertEqual(json, #"{"code":"ABCD-EFGH","v":1}"#)
+        // G279: the home's key travels when the home sends one; an older home's QR is the one of before.
+        let keyed = try? JSONDecoder().decode(PairingQR.self, from: Data(#"{"v":1,"url":null,"code":"A","home":"k"}"#.utf8))
+        XCTAssertEqual(keyed.map(PairingPayload.json), #"{"code":"A","home":"k","v":1}"#)
         XCTAssertNotNil(PairingQRImage.image(json))
         XCTAssertEqual(PairingPayload.address("https://studio.example.ts.net/"), "https://studio.example.ts.net")
         XCTAssertNil(PairingPayload.address("http://192.168.1.4:8000"), "plain http only to this machine")

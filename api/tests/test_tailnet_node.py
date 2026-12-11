@@ -233,7 +233,7 @@ def test_the_pairing_qr_carries_the_nodes_address_in_the_same_shape(server, fake
     _state(fake, state="running", https="available", dnsName="cicada-mac.example.ts.net",
            url="https://cicada-mac.example.ts.net")
     made = client.post("/devices/pairing", json={}, headers=auth).json()
-    assert set(made["qr"]) == {"v", "url", "code"} and made["qr"]["v"] == 1
+    assert set(made["qr"]) == {"v", "url", "code", "home"} and made["qr"]["v"] == 1
     assert made["qr"]["url"] == "https://cicada-mac.example.ts.net"
     assert made["reach"]["via"] == "node"
     # A paired device never turns the node on or off: `/devices` is the master token's alone.

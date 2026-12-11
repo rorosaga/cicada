@@ -74,6 +74,10 @@ NO_BANK_WRITE = frozenset({
     ("POST", "/devices/pairing"),
     ("DELETE", "/devices/pairing/{pairing_id}"),
     ("POST", "/pair"),
+    # G279: the sealed door's posts; the request inside one is bound on its own.
+    ("POST", "/door/keys"),
+    ("POST", "/door/hello"),
+    ("POST", "/door/frames/{session}"),
     # 2026-10-29: a device binding its own key — $CICADA_HOME's devices.db too.
     ("POST", "/devices/me/key"),
     # 2026-11-30: a device says what it runs and holds — `$CICADA_HOME/sync`, never a bank.

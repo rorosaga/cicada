@@ -70,6 +70,10 @@ _STATIC_OPEN_PATHS = frozenset({
     # G132 phase 3b: a device proves who it is before another trusts an address it found on the LAN — a fresh nonce,
     # signed by its registered key. Answers a signature and a device id only, never a name or a token.
     "/sync/hello",
+    # G279: the sealed door inside this same HTTPS address. Its handshake is the credential (`carried_door`), and a
+    # caller that fails it learns nothing `/healthz` does not say.
+    "/door/keys",
+    "/door/hello",
 })
 
 
@@ -119,7 +123,9 @@ class _OpenPaths:
                 # G213: the agent API checks its own bearer — a connector token, never this one (`routers/agent_api`).
                 or path.startswith("/v1/")
                 # G187: the web UI's own files — code, never memory; every read it makes sends its device token.
-                or path == "/ui" or path.startswith("/ui/"))
+                or path == "/ui" or path.startswith("/ui/")
+                # G279: a sealed session's frames; a session that is not open is a 404 before a byte is read.
+                or path.startswith("/door/frames/"))
 
 
 _OPEN_PATHS = _OpenPaths()
@@ -434,6 +440,18 @@ def _refuse_lapsed(device) -> None:
         raise HTTPException(status_code=401, detail=LAPSED_TEXT)
 
 
+#: G279: said only to the device itself (its own token, or its own key over a carrier): the person removed it, so a phone
+#: may delete what it keeps. Any other refusal says nothing like it, and a phone keeps everything.
+REMOVED_HEADERS = {"Cicada-Device": "removed"}
+
+
+def _not_admitted(device=None) -> HTTPException:
+    """One 401 for every caller; ``device``: the removed row this caller proved to be."""
+    removed = device is not None and bool(device.revoked_at)
+    return HTTPException(status_code=401, detail="missing or invalid bearer token",
+                         headers=dict(REMOVED_HEADERS) if removed else None)
+
+
 def _master_only(path: str, method: str = "GET") -> bool:
     if (method.upper(), path) in _DEVICE_READABLE:
         return False
@@ -470,7 +488,7 @@ async def _admit_relay_device(request: Request, device_id: str) -> None:
     except Exception:  # noqa: BLE001 — fail closed
         device = None
     if device is None or not device.active:
-        raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+        raise _not_admitted(device)
     _refuse_lapsed(device)
     refused = _refusal(device, request.method, request.url.path, proven=True)
     if refused:
@@ -541,7 +559,11 @@ async def require_token(
         except Exception:  # noqa: BLE001 - an unreadable store admits no device (fail closed)
             device = None
     if device is None:
-        raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+        try:
+            removed = device_tokens.store().removed(supplied) if device_tokens.looks_like(supplied) else None
+        except Exception:  # noqa: BLE001 - unreadable: say nothing more
+            removed = None
+        raise _not_admitted(removed)
     # 2026-10-29: a key-bound token is checked against its proof before anything else is said about it (a copied
     # bound token learns nothing from a 403 either).
     request.state.device_jkt = check_proof(device, supplied, request)

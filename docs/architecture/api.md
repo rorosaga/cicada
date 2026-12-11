@@ -272,7 +272,8 @@ spent by the first redeem in the statement that checks it, is kept only as its s
 `pairings`), and at most five wait at once (409 past that). Unknown, used, cancelled and expired codes are one 404;
 `/pair` answers at most ten a minute (429). `GET /devices/pairing/{id}` says `waiting | paired | cancelled | expired`
 (and the device once paired, so the app closes its QR); `DELETE /devices/pairing/{id}` cancels. All outside every
-bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three keys and `v: 1`, the code's alphabet and
+bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s keys (`v`, `url`, `code`, and `home` since G279, which
+a phone app from before it ignores) and `v: 1`, the code's alphabet and
 `XXXX-XXXX` spelling, `state`'s four words; not stable — the 10-minute life, the five-code cap, the rate.
 
 **A phone is capture-only; the QR knows this machine's tailnet name (G212, owner 2026-10-22).** (TODO ruling 51,
@@ -300,7 +301,29 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
-- **The QR's `url`.** `qr` is still exactly `{v: 1, url, code}`. With no `url` in the request the backend fills it from
+- **The home's key in the QR, and the sealed door inside HTTPS (G279, ruling 111d; `carried_door`).** `qr.home` is 43
+  letters: the base64url sha256 of `"cicada-home-key-v1\0"`, the door's X25519 key and the home's P-256 signing key (x, y).
+  A phone that reads it checks that the computer at `url` holds those keys before it sends the code, and from then on
+  talks to it through the door of `network.md` ("The door"): same handshake, same frames, carried by three open posts.
+  `POST /door/keys {home}` answers `{v, key, sign}` to whoever names the right fingerprint, else 404. `POST /door/hello`
+  takes the hello's bytes and answers a 16-byte session id and the reply. `POST /door/frames/<session id in hex>` takes one
+  request's frames (`Q B* E`) and streams the answer's (`S B* E`); anything that does not open is a 404 and ends the session.
+  The pairing hello's tag is an HMAC keyed by `HKDF(code, "cicada-door-code-v1")`, and the code itself goes only inside. The phone
+  gets its id and no token. **Before a caller is known** every refusal is one 404 (429 when limited) that says less than
+  `/healthz`: the hello is read to its fixed length in 3 s, 32 at once; a failed handshake costs its source three of ten
+  tokens (one back every 2 s), a good one nothing, and all failures together 3,000 a minute, because behind Cicada's own
+  node a caller can name any source; a guessed code spends `/pair`'s ten a minute. Sessions: 128, 8 a device, 2 minutes
+  idle, an hour at most, in memory. It is open whenever the backend is, adds no port, and needs no setting.
+  **Both ways round:** a phone app from before reads `v`, `url` and `code` and posts to `/pair` as ever; a home from before
+  sends no `home` and a newer app pairs as today. `POST /devices/me/report` answers `homeKey: true`, so a phone paired the
+  old way can tell its person once that pairing again makes the link stronger. **Pairing again in place:** a hello that
+  proves a code is a pairing even from a phone the home knows, and one that holds its row's key keeps that row (its name
+  and last use renewed, what it held before still good, in case the answer never reaches it). **Typing the address and the code** carries
+  no key: that pairing rests on the address's certificate, Tailscale's word on which computer holds the name, and a code
+  that works once in ten minutes; it does not prove the home.
+- **A removed device is told so (G279).** A 401 to the removed device itself (its very token, or its own key over a carrier)
+  carries `Cicada-Device: removed`; no other refusal does, 60 days unused included. A phone deletes what it keeps only on that.
+- **The QR's `url`.** With no `url` in the request the backend fills it from
   the person's own `tailscale serve` of the backend port: one bounded (2 s), read-only `tailscale funnel status
   --json` — the same ServeConfig read `GET /remote/status` already makes, no new command, no LocalAPI socket
   (`reach.tailnet_backend`). The ServeConfig is the only local answer that proves an address reaches the backend; the

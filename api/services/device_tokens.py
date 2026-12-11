@@ -467,6 +467,15 @@ class DeviceStore:
     def verify(self, token: str | None) -> Device | None:
         """The active device a token belongs to, else None — malformed, unknown, a wrong secret for a real id and a
         revoked device all answer None (the gate says nothing more to a stranger)."""
+        device = self._holder(token)
+        return device if device is not None and device.active else None
+
+    def removed(self, token: str | None) -> Device | None:
+        """The removed device this very token was issued to, else None (G279: only its holder is told)."""
+        device = self._holder(token)
+        return device if device is not None and device.revoked_at else None
+
+    def _holder(self, token: str | None) -> Device | None:
         match = TOKEN_RE.match(token or "")
         if not match:
             return None
@@ -475,8 +484,7 @@ class DeviceStore:
             row = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
         if row is None or not hmac.compare_digest(row["token_hash"], _hash(secret)):
             return None
-        device = _row(row)
-        return device if device.active else None
+        return _row(row)
 
     def touch(self, device_id: str) -> None:
         """Record a use, at most once a minute per device (never on the request's critical path for long)."""
@@ -606,7 +614,11 @@ class DeviceStore:
         ``key_thumbprint`` (2026-10-29): the redeem carried a proof of the device's own key, so the token is born
         key-bound. ``kind``: what the device asks to be — it may only **narrow** the code (a phone asking for
         ``capture`` on a computer's code gets a capture token), never widen it. ``browser`` (G187): the web UI's own
-        redeem; the device row says it is a browser."""
+        redeem; the device row says it is a browser.
+
+        Over the sealed door (``pairing_id``, which hands out no token), a phone that holds its key already and pairs
+        again keeps its row: one phone is one row, removing it removes all of it, and whatever the phone held before
+        goes on working if it never hears this answer."""
         clean = clean_name(name)
         if kind is not None and kind not in KINDS:
             raise ValueError("kind must be 'capture' or 'full'")
@@ -631,18 +643,25 @@ class DeviceStore:
                 kind = "capture"
             if key_thumbprint and kind == "full":
                 raise FullDeviceKey()   # raised inside the transaction: the code is not spent
-            secret = secrets.token_urlsafe(32)
-            while True:
-                device_id = "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
-                if db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is None:
-                    break
-            bound_at = _now() if key_thumbprint else None
-            db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at, "
-                       "browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at,
-                        1 if browser else 0))
+            known = db.execute(
+                "SELECT id FROM devices WHERE key_thumbprint=? AND kind='capture' AND revoked_at IS NULL "
+                "ORDER BY created_at LIMIT 1", (key_thumbprint,)).fetchone() if pairing_id and key_thumbprint else None
+            secret = None if known else secrets.token_urlsafe(32)
+            if known:
+                device_id = known["id"]
+                db.execute("UPDATE devices SET name=?, last_used_at=? WHERE id=?", (clean, _now(), device_id))
+            else:
+                while True:
+                    device_id = "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
+                    if db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is None:
+                        break
+                bound_at = _now() if key_thumbprint else None
+                db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at, "
+                           "browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at,
+                            1 if browser else 0))
             db.execute("UPDATE pairings SET device_id=? WHERE id=?", (device_id, row["id"]))
-        return self.get(device_id), f"{PREFIX}{device_id}_{secret}"
+        return self.get(device_id), f"{PREFIX}{device_id}_{secret}" if secret else ""
 
 
 class FullDeviceKey(ValueError):

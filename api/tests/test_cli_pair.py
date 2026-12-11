@@ -72,6 +72,9 @@ def test_the_qr_is_dark_on_light_and_carries_exactly_the_payload():
         got.append([c in "▄█" for c in row])
     matrix = [[bool(v) for v in row] for row in want.matrix_iter(border=4)]
     assert got[:len(matrix)] == matrix
+    # G279: the home's key and a long address still fit a 50-column terminal.
+    home = {"v": 1, "url": "https://cicada-server-2.a-rather-long-name.ts.net", "code": "ABCD-EFGH", "home": "q7X0n4bT9sVbLw2Zr8Kp1Dm5Hc6Fy3Gj0Ue-Ao_Ni7M"}
+    assert max(len(r) for r in _bare(cli_pair.qr(home, 50)).splitlines()) <= 50
     assert cli_pair.qr(_answer()["qr"], 20) is None          # too narrow: the address and code still say it all
 
 

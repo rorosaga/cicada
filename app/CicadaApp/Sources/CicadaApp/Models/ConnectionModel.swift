@@ -320,6 +320,9 @@ struct PairingQR: Codable, Equatable {
     var v: Int
     var url: String?
     var code: String
+    /// G279: names this home's keys, so the phone that scans it can tell this home from another at that address. Absent
+    /// from a home older than that, and then left out of the QR.
+    var home: String?
 }
 
 struct PairingState: Decodable, Equatable {
