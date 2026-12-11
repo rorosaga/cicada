@@ -152,7 +152,7 @@ def _eventually(check, within=3.0):
     return check()
 
 
-def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
+def test_a_slow_registry_costs_the_pointer_never_the_primer_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
     """The behaviour the bench test above times, on a shortened budget so the default run stays fast (#353 note)."""
     real = continuity_sessions._write
 
@@ -163,7 +163,7 @@ def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, 
     monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.15)
     monkeypatch.setattr(continuity_sessions, "_write", slow)
     data = _start(client)
-    assert data["reason"] == "timeout" and data["additionalContext"] is None
+    assert data["reason"] == "primer" and data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
     assert _eventually(lambda: (_row(bank) or {}).get("started_at")), "the late write lands, monotonically"
 
 
@@ -192,7 +192,7 @@ def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_
 
     primer, _meta = handshake.load_or_build(bank, variant="claude-code")
     assert data["reason"] == "primer"
-    assert data["additionalContext"] == f"{hook_recall.recall_text.PRIMER_HEADER}\n\n{primer}"
+    assert data["additionalContext"] == f"{recall_text.PRIMER_HEADER}\n\n{primer}"
 
 
 def test_the_capture_bank_is_resolved_once_per_request(client, bank, monkeypatch):  # noqa: F811

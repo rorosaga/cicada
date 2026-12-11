@@ -261,10 +261,10 @@ def recent_errors(lines: list[str], limit: int = RECENT_ERRORS) -> list[str]:
 
 def build(*, version: str, engine_mode: str, sources_on: Iterable[str], bank_count: int, bank_names: Iterable[str],
           home: str | os.PathLike | None, dirs: Iterable[Path], lines: int = DEFAULT_LINES,
-          names: Iterable[str] = (), keep: Iterable[str] = ()) -> str:
+          names: Iterable[str] = (), keep: Iterable[str] = (), session_starts: Iterable[str] = ()) -> str:
     """The backend half of the report, as plain text (the app adds its own lines on top). ``names`` are the bank's
     known page ids, names and aliases (:func:`bank_names_known`); ``keep`` the ids a report may name (channels,
-    agents)."""
+    agents). ``session_starts`` are `hook_recall.session_start_lines`: counts per agent."""
     lines = max(1, min(int(lines), MAX_LINES))
     dirs = list(dirs)
     on = sorted({str(s) for s in sources_on if s})
@@ -287,6 +287,7 @@ def build(*, version: str, engine_mode: str, sources_on: Iterable[str], bank_cou
         f"Engine mode: {engine_mode or 'unknown'}",
         f"Sources on: {', '.join(on) if on else 'none'}",
         f"Memories (banks): {bank_count}",
+        *session_starts,
         "",
         f"Recent warnings and errors ({len(errors)}):",
         *(errors or ["(none)"]),

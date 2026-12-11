@@ -1301,8 +1301,16 @@ def _slice(deadline: float, seconds: float) -> float:
     return min(deadline, time.monotonic() + seconds)
 
 
+def offer_primer(memory_path: Path, harness: str) -> str:
+    """The primer, whole, kept as this request's ready note (:class:`Ready`) before anything else is looked up."""
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
+    _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer", continuity="deadline"))
+    return text
+
+
 def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd: str | None, source: str | None,
-                       bank_paths, deadline: float) -> Injection:
+                       bank_paths, deadline: float, plain: str | None = None) -> Injection:
     """The whole SessionStart note (G110 slice 1a, plan C4): the primer, where
     the last session in this folder stopped, and the reading sentence — one
     compositor, measured as the final string, inside ``handshake.MAX_TOKENS``.
@@ -1316,8 +1324,7 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     where the last session stopped walks every captured conversation. Built last, a late walk took the primer with it:
     708 of 1,178 session starts on one machine got nothing."""
     variant = harness if harness in handshake.VARIANTS else "generic"
-    plain, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
-    _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{plain}", (), "primer", continuity="deadline"))
+    plain = offer_primer(memory_path, harness) if plain is None else plain
     ctx, state = None, "skipped_source"
     if source in CONTINUITY_SOURCES and cwd:
         try:
@@ -1385,19 +1392,20 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     if event == "session_start":
         RECENT.reset(session_id)
         READING_SEEN.remember(session_id, 0, 0, ())
+        ready_token = _READY.set(ready)
+        try:
+            plain = offer_primer(target.path, harness)
+        finally:
+            _READY.reset(ready_token)
         events = {"started_at": start, **workspace_event}
         if cwd:
             events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
         registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
                                              session_id=session_id, events=events,
                                              deadline=_slice(deadline, REGISTRY_SLICE_S))
-        ready_token = _READY.set(ready)
-        try:
-            note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
-                                      source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                      deadline=deadline)
-        finally:
-            _READY.reset(ready_token)
+        note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
+                                  source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
+                                  deadline=deadline, plain=plain)
         return replace(note, registry=registry), target.name
     registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
                                          events={"last_prompt_at": start, **workspace_event},
@@ -1414,6 +1422,38 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
         _ASKED_SKIP.reset(token)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
+
+
+def session_starts(days: int = 7, *, today=None) -> dict:
+    """How the last ``days`` days' session starts went, per harness, from the ledger's enums: ``{harness: {"starts",
+    "empty", "late"}}``. ``empty``: the session got nothing. ``late``: it got the primer, but not where the last session
+    in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
+    the starts on one machine were empty, and nothing anywhere said so."""
+    from datetime import date, timedelta
+
+    today = today or date.today()
+    out: dict[str, dict[str, int]] = {}
+    for e in telemetry.read_events(today - timedelta(days=days - 1), today):
+        refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
+        if refs.get("event") != "session_start" or refs.get("reason") == "no_bank":
+            continue
+        row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "late": 0})
+        row["starts"] += 1
+        row["empty"] += refs.get("reason") in ("timeout", "error")
+        row["late"] += refs.get("reason") == "primer" and refs.get("continuity") in ("deadline", "error")
+    return out
+
+
+def session_start_lines(days: int = 7, *, today=None) -> list[str]:
+    """One line per harness for a person to read; none when no session started."""
+    from api.services import agent_name
+
+    lines = []
+    for harness, n in sorted(session_starts(days, today=today).items()):
+        whole = n["starts"] - n["empty"] - n["late"]
+        lines.append(f"Session starts, last {days} days, {agent_name.name(harness)}: {n['starts']}, {whole} with the "
+                     f"whole note, {n['late']} without where the last one stopped, {n['empty']} with nothing")
+    return lines
 
 
 LATENCY_BUCKETS = ((50, "<50"), (100, "50-100"), (200, "100-200"), (300, "200-300"))
