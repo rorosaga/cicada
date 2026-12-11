@@ -11,8 +11,8 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
-| [G149](memory-evolution.md#g149) | A recall that shows a very large page no longer searches the whole page once per fact: repeats are folded from an index, the same lines as before | PR #TBD | #TBD | 2026-12-11 |
-| [G238](memory-evolution.md#g238) | Big folders are listed in bulk on macOS and Linux, so a busy thread no longer turns a 60 ms listing into 20 s: lookups that arrive together, captures and every poll stop waiting on folder walks | PR #1402 | #1402 | 2026-12-11 |
+| [G149](memory-evolution.md#g149) | A recall that shows a very large page no longer searches the whole page once per fact: repeats are folded from an index, the same lines as before | merged | #1403 | 2026-12-11 |
+| [G238](memory-evolution.md#g238) | Big folders are listed in bulk on macOS and Linux, so a busy thread no longer turns a 60 ms listing into 20 s: lookups that arrive together, captures and every poll stop waiting on folder walks | merged | #1402 | 2026-12-11 |
 | [G180](memory-evolution.md#g180) | What people type in a terminal: a group typed alone (`cicada device`, `cicada sleep`, 24 more) lists its commands instead of a traceback, help says what each group is for, a mistyped command gets the one meant, and times are on this computer's clock | PR #1397 | #1397 | 2026-12-11 |
 | [G212](memory-evolution.md#g212) | `cicada device pair` for a person: a QR in the terminal, the address and code alone on their lines, a local time, what the phone can do as a list, within 50 columns; `--json` unchanged; a Cicada busy with Sleep is waited for and called busy | merged | #1395 | 2026-12-11 |
 | [G132](memory-evolution.md#g132) | Pairing gives out only an address that answered: Cicada's Tailscale node asks for its certificate itself, says `available` after a real handshake and keeps the certificate's error; pairing falls back to the person's own served address and says why | merged | #1393 | 2026-12-11 |
