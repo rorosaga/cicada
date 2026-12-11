@@ -77,7 +77,7 @@ enum SettingsIndex {
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
         .devicesList, .tailscale, .memoryHome, .devicesConnection, .offMacBackup, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
         .appLock, .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
-        .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
+        .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .sealKeys, .remoteAccess, .transcripts,
         .agentNotes, .agentReadFolders, .permissions,
         .storageTotal, .storageRecentlyDeleted,
     ]
@@ -219,6 +219,8 @@ enum SettingsIndex {
         SettingsEntry(.outboundLogos, .privacy, Copy.outboundLogosTitle, keywords: ["logos", "icons", "network"]),
         SettingsEntry(.telemetry, .privacy, Copy.telemetryTitle, keywords: ["telemetry", "analytics", "tracking", "ledger"]),
         SettingsEntry(.credentials, .privacy, Copy.credentialsTitle, keywords: ["api keys", "secrets", "remove keys"]),
+        SettingsEntry(.sealKeys, .privacy, Copy.SealedKeys.title, keywords: ["seal", "encrypt", "secure enclave", "api keys"],
+                      anchor: .credentials),
         SettingsEntry(.remoteAccess, .privacy, Copy.remoteAccessTitle, keywords: ["remote", "outside", "from anywhere"]),
         SettingsEntry(.transcripts, .privacy, Copy.transcriptsTitle, keywords: ["transcripts", "conversations", "claude code"]),
         SettingsEntry(.agentNotes, .privacy, Copy.agentNotesTitle, keywords: ["memory notes", "agent notes", "claude code"]),

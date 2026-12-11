@@ -9,7 +9,7 @@ ABLATIONS ?= default promotion_1 promotion_3 decay_aggressive decay_loose
 
 INSTALL_FLAGS ?=
 
-.PHONY: help tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
+.PHONY: help enclave tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
 
 help:
 	@printf '%s\n' \
@@ -65,6 +65,10 @@ install:
 # against origin/dev: the tests that use a changed function, its callers', the routes and files it names, the gates.
 # pytest runs on up to 4 processes with a 300 s timeout per test, so a hang names its test; `SLOW=1` adds `slow`,
 # `BENCH=1` runs the chosen files' `bench` tests afterwards, one at a time with 900 s each.
+# The helper that keeps the saved keys behind this Mac's Secure Enclave (G281), found by `connections/enclave.py`.
+enclave:
+	mkdir -p enclave/bin && xcrun swiftc -O -target arm64-apple-macos14 -o enclave/bin/cicada-enclave enclave/main.swift
+
 # Cicada's embedded Tailscale node (ruling 51g): tailnet/bin/cicada-tailnet, found by the backend's tailnet_node.
 # Ruling 51g: log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
 TAILNET_TAGS := $(shell cat tailnet/build-tags)

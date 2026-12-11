@@ -400,7 +400,10 @@ class Settings(BaseSettings):
         mode = (self.embedding_mode or "openai").strip().lower()
         key_env = _EMBEDDING_MODE_KEYS.get(mode)
         if key_env and not (os.environ.get(key_env) or "").strip():
-            return "local"
+            from api.services.connections import secrets
+
+            # G281: a key that is kept but can't be opened tonight is not "no key": another model would rebuild the index.
+            return mode if secrets.sealed_away(key_env) else "local"
         return mode
 
     @property

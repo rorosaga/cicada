@@ -820,6 +820,11 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   through `ant auth logout`. `PUT /connections/{byok-anthropic|anthropic-signin}/prefs {credential: "key"|"signin"}`
   chooses (400 on any other row, 422 on another value); both rows and `GET /sleep/engine` carry it (`credential`,
   `anthropicCredential`). No route reads or returns a token.
+- **Keys sealed to this Mac (G281).** `GET /connections/sealed-keys` → `{available, on, problem, names}`;
+  `PUT {on}` seals the saved keys or puts them back in `secrets.env` (`network.md`). `names` are the cards to connect
+  again when `problem` says the keys can't be opened, never a value. 409 `{code: "keys_sealed", detail}` in words, with
+  every key where it was; 403 from another device (each computer seals its own). A key card's `keyStore` adds `sealed`,
+  and `unopened` on a card that is not connected: kept, but this Mac can't open it.
 - **Keys are checked before they are saved (G50/G215).** `PUT /connections/byok-<p>/key {key, check?: true}` first makes
   one free, authenticated GET of the provider's own model list (OpenRouter: its key endpoint) on a fixed host
   (`key_check.PROBES`), 6 s, through `net_guard`, nothing logged: 422 "This key was refused by <brand>" (401/403; 400 for

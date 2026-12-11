@@ -459,6 +459,7 @@ extension Copy {
         public static let localNotRunning = "Not running on this Mac. Install Ollama from ollama.com and open it."
         public static let localNoModel = "Running, but its model isn't on this Mac yet."
         public static let keySaved = "Your key is saved on this Mac, readable only by you. Each use is billed to it."
+        public static let keyUnopened = "The saved key can't be opened on this Mac. Paste it again."
         public static let openRouterNoKey = "Sign in with OpenRouter, or paste a key. It stays on this Mac, readable only by you."
     }
 

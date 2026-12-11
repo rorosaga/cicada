@@ -31,6 +31,10 @@ struct PrivacyView: View {
     /// Ruling 43: nil until the backend says (no guess); the switch is disabled meanwhile.
     @State private var agentNotes: Bool?
     @State private var agentNotesProblem: String?
+    /// G281: nil until the backend says, and from one that has no such route: the row is then not there.
+    @State private var seal: SealedKeysState?
+    @State private var sealProblem: String?
+    @State private var sealing = false
 
     private var banks: [MemoryBank] { store.banks.value?.banks ?? [] }
     /// The active bank and the one that IS the memory folder are never
@@ -140,6 +144,18 @@ struct PrivacyView: View {
                     Button(Copy.removeAllKeys, role: .destructive) { confirmRemoveKeys = true }
                         .disabled(keyed.isEmpty)
                 }
+                // Only where this computer can do it (a Mac with a Secure Enclave), or where it is already on.
+                if let seal, seal.available || seal.on {
+                    SettingsDivider()
+                    SettingsRow(.sealKeys, title: Copy.SealedKeys.title,
+                                detail: sealProblem ?? Copy.SealedKeys.detail(seal)) {
+                        Toggle(Copy.SealedKeys.title, isOn: Binding(get: { seal.on }, set: { on in saveSeal(on) }))
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .labelsHidden()
+                            .disabled(sealing)
+                    }
+                }
                 SettingsDivider()
                 SettingsRow(.remoteAccess, title: Copy.remoteAccessTitle) {
                     SettingsInlineLink(section: .devices, row: .fromAnywhere, label: remoteLine ?? Copy.fromAnywhere)
@@ -198,6 +214,7 @@ struct PrivacyView: View {
         await store.refresh([.status, .banks])
         memoryRoot = (try? await APIClient.shared.fetchHealth())?.memoryRoot
         agentNotes = (try? await APIClient.shared.fetchAgentMemorySettings())?.enabled
+        seal = try? await APIClient.shared.fetchSealedKeys()
         if let remote = try? await APIClient.shared.fetchRemoteStatus() {
             if remote.enabled {
                 let live = (try? await APIClient.shared.fetchRemoteConnectors())?.filter(\.isActive).count ?? 0
@@ -219,6 +236,21 @@ struct PrivacyView: View {
             } catch {
                 agentNotes = before
                 agentNotesProblem = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// Never optimistic: the switch moves once the keys are sealed, opened again and compared (about a second).
+    private func saveSeal(_ on: Bool) {
+        sealing = true
+        Task { @MainActor in
+            defer { sealing = false }
+            do {
+                seal = try await APIClient.shared.setSealedKeys(on: on)
+                sealProblem = nil
+                await store.refresh([.connections])
+            } catch {
+                sealProblem = AddSourceSheet.friendlyError(error)
             }
         }
     }

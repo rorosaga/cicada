@@ -112,6 +112,11 @@ def make_client(*, timeout: float | None = None, max_retries: int | None = None)
     else:
         key = (os.environ.get(anthropic_models.KEY_ENV) or "").strip()
         if not key:
+            from api.services import engine_select
+            from api.services.connections import secrets
+
+            if secrets.sealed_away(anthropic_models.KEY_ENV):
+                raise engine_errors.EngineUnavailable(engine_select.KEY_LOCKED)
             raise engine_errors.EngineKeyRefused(engine_cause.sentence("auth"))
         slot = hashlib.sha256(key.encode()).hexdigest()
     with _client_lock:

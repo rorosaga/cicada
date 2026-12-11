@@ -514,6 +514,24 @@ def _slot_overrides(entry: dict, mode: str) -> dict:
     return {}
 
 
+#: G281: the key the person chose is sealed on this computer and can't be opened. Nothing else reads in its place.
+KEY_LOCKED = ("The saved API key can't be opened on this computer. Paste it again in Settings → Sleep. What was waiting is "
+              "still waiting.")
+
+
+def _key_out_of_reach(model: str) -> str | None:
+    """:data:`KEY_LOCKED` when ``model`` bills a key that is kept but can't be opened now; ``None`` when there is a key,
+    or none was ever given (that is the provider's refusal to say), or the person signs in instead."""
+    if not model:
+        return None
+    from api.services import anthropic_credential, anthropic_models
+    from api.services.connections import byok, secrets
+
+    if anthropic_models.is_claude(model) and anthropic_credential.uses_signin():
+        return None
+    return KEY_LOCKED if secrets.sealed_away(byok.provider(byok.provider_for_model(model)).env) else None
+
+
 def _one_provider_key(settings, updates: dict) -> dict:
     """G237: a Claude key reads every stage on its own provider. A model pinned for one stage in the environment, or the
     shipped judge default, belongs to another provider's key the person may not hold: the merges and the judge would
@@ -979,6 +997,9 @@ async def resolve_settings(
     if mode == "byok":
         updates.update(_one_provider_key(settings, updates))
         updates.update(role_models_for(settings, updates))
+        locked = _key_out_of_reach(str(updates.get("litellm_model") or getattr(settings, "litellm_model", "") or ""))
+        if locked:
+            updates["no_engine_reason"] = locked
     if mode == "cursor":
         # Ruling 46a holds whatever set the mode — the app's choice or a `CICADA_LLM_MODE` pin (a headless server's
         # .env): Cursor counts as chosen only when the operator pinned `cursor` itself, or the person picked it.

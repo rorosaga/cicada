@@ -93,18 +93,24 @@ def _chooses(adapter) -> bool:
     return bool(can is not None and can() and adapter.is_connected())
 
 
+SIGN_IN_AGAIN = "The saved sign-in can't be opened on this computer. Connect it again."
+
+
 def _status(connector_id: str, memory_path) -> ConnectorStatus:
     adapter = _adapter(connector_id)
     entry = sync_state.read_sync_state(memory_path).get(connector_id) or {}
     chooses = _chooses(adapter)
     scope_now = scope_store.summary(connector_id) if chooses else None
+    connected = adapter.is_connected()
+    # G281: its sign-in is kept here, sealed, and can't be opened: never shown as one that was not made.
+    out_of_reach = not connected and any(secret_store.sealed_away(n) for n in adapter.SECRET_NAMES)
     return ConnectorStatus(
         id=connector_id,
         label=adapter.LABEL,
-        connected=adapter.is_connected(),
+        connected=connected,
         fields=[ConnectorField(**f) for f in adapter.credential_fields()],
         last_sync=entry.get("last_sync") or None,
-        last_error=entry.get("last_error") or None,
+        last_error=SIGN_IN_AGAIN if out_of_reach else entry.get("last_error") or None,
         detail=None,
         login_mode=adapter.LOGIN_MODE,
         reads=getattr(adapter, "READS", None),

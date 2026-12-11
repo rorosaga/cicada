@@ -134,6 +134,13 @@ command -v go >/dev/null 2>&1 || die "Go is needed to build the tailnet node (ta
 [ -x "$OUT/bin/cicada-tailnet" ] || die "the tailnet node did not build"
 ok "cicada-tailnet $(du -h "$OUT/bin/cicada-tailnet" | cut -f1)"
 
+# --- 3c. The Secure Enclave helper (G281) --------------------------------------
+# One Swift file on Apple's CryptoKit, no dependency. Off until the person seals their keys in Settings.
+step "the Enclave helper…"
+xcrun swiftc -O -target arm64-apple-macos14 -o "$OUT/bin/cicada-enclave" "$REPO/enclave/main.swift"
+[ -x "$OUT/bin/cicada-enclave" ] || die "the Enclave helper did not build"
+ok "cicada-enclave $(du -h "$OUT/bin/cicada-enclave" | cut -f1)"
+
 # --- 4. git -------------------------------------------------------------------
 step "git $GIT_VERSION (dugite-native)…"
 mkdir -p "$OUT/git"

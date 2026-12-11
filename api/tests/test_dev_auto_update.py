@@ -62,7 +62,7 @@ class Rig:
         (self.repo / "scripts/dev").mkdir(parents=True)
         shutil.copy(SCRIPT, self.repo / "scripts/dev/auto-update.sh")
         self.write("tailnet/build-tags", "ts_omit_a,ts_omit_b\n")
-        for rel in ("tailnet/main.go", "api/app.py", "api/tests/test_x.py", "mcp/server.py", "benchmarks/b.py", "docs/a.md",
+        for rel in ("enclave/main.swift", "tailnet/main.go", "api/app.py", "api/tests/test_x.py", "mcp/server.py", "benchmarks/b.py", "docs/a.md",
                     "app/CicadaApp/x.swift"):
             self.write(rel, "v1")
         (self.repo / "logs").mkdir()
@@ -93,6 +93,12 @@ class Rig:
             echo "go $* (cwd=$(basename "$PWD") CGO_ENABLED=$CGO_ENABLED)" >> "$CALLS"
             [ -z "$GO_FAILS" ] || { echo "go: boom" >&2; exit 1; }
             while [ $# -gt 0 ]; do [ "$1" = -o ] && { printf '#!/bin/sh\\n# built from %s\\n' "$(git -C .. rev-parse --short HEAD)" > "$2"; }; shift; done
+            exit 0
+            ''')
+        _stub(self.bin / "swiftc", '''
+            echo "swiftc $*" >> "$CALLS"
+            [ -z "$SWIFT_FAILS" ] || exit 1
+            while [ $# -gt 0 ]; do [ "$1" = -o ] && echo "built from $(git rev-parse --short HEAD)" > "$2"; shift; done
             exit 0
             ''')
         # The port tools answer from the rig's table of listeners (PORT_HOLDERS: "pid:port ..."), in their real shapes.
@@ -1669,3 +1675,26 @@ def test_the_mac_service_not_loaded_while_frozen_is_said_and_the_next_tick_retri
     rig.print_ok_first = ""                    # loaded again: the very next tick restarts
     _tick(rig, 5)
     assert rig.called().count("kickstart -k") == 1 and backend.signalled()
+
+
+# --- the Secure Enclave helper (G281): the same rules, and nothing to restart -----------------------------------------
+
+def test_an_enclave_move_builds_its_helper_and_restarts_nothing(rig):
+    helper = rig.home / "bin" / "cicada-enclave"
+    new = rig.push_change("enclave/main.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert os.access(helper, os.X_OK) and new[:7] in helper.read_text()
+    assert "kickstart" not in rig.called()
+
+
+def test_a_failed_enclave_build_keeps_the_helper_it_had(rig):
+    helper = rig.home / "bin" / "cicada-enclave"
+    helper.parent.mkdir()
+    helper.write_text("hand-built\n")
+    helper.chmod(0o755)
+    rig.push_change("enclave/main.swift")
+    rig.sleep_status()
+    assert rig.run(SWIFT_FAILS="1").returncode == 0
+    assert helper.read_text() == "hand-built\n" and "fail: Enclave helper build" in rig.log()
+    assert not list((rig.home / "bin").glob(".cicada-enclave.new.*"))

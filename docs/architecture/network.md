@@ -611,8 +611,8 @@ What every tier-2 connection keeps:
   revoke are one click each, and disconnecting forgets the credential (`base.forget()`).
 - **Read-only scopes wherever the service offers them.** Writing back to a service is a separate, explicit ask, never
   bundled into the connect.
-- **Credentials** in `~/.cicada/secrets.env` (0600), or the keychain where the app holds them — never in a bank, a log or
-  the repo (the rail below).
+- **Credentials** in `~/.cicada/secrets.env` (0600), its sealed form (G281, below), or the keychain where the app holds
+  them — never in a bank, a log or the repo (the rail below).
 - **The normal capture path.** No model at capture; staged through `episode_staging`, scrubbed, with provenance; other
   people's words stay theirs (`external:<name>`, G179's rail); a demo bank refuses it like any capture.
 - **Ruling 44's guard.** A private person's name is never sent to a service for a lookup. Ingesting the person's own
@@ -948,6 +948,37 @@ nothing logged. A refused key is never saved; an unreachable provider is "Save w
 Only the key's last four characters ever leave the backend (`keyHint`). Every key a card stores is in
 `MANAGED_KEY_ENV`, stripped from every `claude`/`codex` child (`scrubbed_env`). Where the key lives next (OS secret
 store; never projected into the environment) is a pending rail amendment — research providers-2 §4.5.
+
+**Sealed to this Mac (G281, ruling 111d, 2026-12-11).** Off until the person turns on *Seal keys to this Mac* in
+Settings → Privacy (`PUT /connections/sealed-keys`). Then `$CICADA_HOME` holds no `secrets.env`, but `secrets.age` (the
+same lines, standard `age`, for a random X25519 key) and `secrets.lock.json` (that key locked to this Mac's Secure
+Enclave, and the saved keys' names, never a value). `connections/secrets.py` stays the only door (`sealed_keys`, a lint
+in `test_sealed_keys.py`), so no reader changed.
+- **The chip.** `enclave/main.swift` (`cicada-enclave`, ~60 lines, Apple's CryptoKit only): a P-256 key made in the
+  Enclave, `AfterFirstUnlockThisDeviceOnly`, no user presence, and CryptoKit's documented HPKE (RFC 9180,
+  `P256_SHA256_AES_GCM_256`) to lock the `age` key to it. No keychain item, no prompt. It is built by `make enclave`,
+  the installer, the dev updater (`build_enclave`) and the release (`build-backend.sh` 3c), and found like the tailnet
+  node (`enclave.binary`). The secret goes by pipe, with an empty environment. **Considered and not used:** the
+  `age-plugin-se` plugin (MIT, one maintainer). It does the same with CryptoKit, but its keys are `WhenUnlocked`, so a
+  locked screen at 03:00 could not open them, and it would be a third-party program in the path of every key; the
+  helper is the same documented calls with nothing between.
+- **What it stops, said where it is turned on:** a copy of the files (a backup, a synced folder, a stolen disk image)
+  opens nowhere else. **Not** another program in this account on this Mac, which can run the same calls (measured: a
+  second program opened a copied key in 5 ms with no prompt). Telegram's session file, device keys and the remote
+  connector's tokens beside `secrets.env` are not in it (stage 2's other slices).
+- **Never in between.** On: the sealed pair is written, a separate process opens it from disk and compares, and only
+  then is `secrets.env` removed. Off: the plain file is written and read back before the sealed pair goes. A crash at
+  any step is finished at the next start (`secrets.settle`), and a `secrets.env` written by hand beside the sealed file
+  is taken in, as on Windows.
+- **Can't be opened** (another Mac's copy, a damaged file, a chip not ready): never "no keys" and never written over.
+  `sealed_away(name)` says a key is kept but out of reach; the card says so (`keyStore: unopened`) and asks for it again;
+  Sleep, Ask and every run on that key stop with `engine_select.KEY_LOCKED`, and the schedule's warning is `key_locked`;
+  the embedding model a memory uses never changes over it. A key pasted then starts a new sealed pair and the old one is
+  set aside (`secrets-unopened-*`), tried at every start, and merged back if it opens; a key removed meanwhile stays
+  removed. A backend that started before the keys opened tries again by itself (`keep_trying`), so no restart is needed.
+- **After a restart.** A LaunchAgent starts only once the person has logged in, which is the first unlock the key needs.
+  Not proven on a real restart; a key out of reach at night is said, never replaced.
+- Not offered on Windows (Credential Manager already) or on a computer with no Enclave.
 Cicada's own Codex sign-in lives in `~/.cicada/codex/` — Codex's files, never opened by Cicada,
 never in a bank.
 

@@ -141,7 +141,7 @@ class OpenRouterAdapter(byok.ByokAdapter):
     async def status(self) -> ConnectionStatus:
         status = await super().status()
         status.login = LoginHint(mode="oauth")
-        if not status.connected:
+        if not status.connected and status.key_store != "unopened":
             status.detail = f"Sign in with OpenRouter, or paste a key; it is stored in {secrets.location()}."
         return status
 

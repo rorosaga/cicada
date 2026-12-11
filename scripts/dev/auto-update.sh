@@ -508,6 +508,26 @@ build_tailnet() {
   return 0
 }
 
+# The Secure Enclave helper (G281, `enclave/`): one Swift file, built where a Mac has the compiler, moved over the old
+# one in one step. The backend runs it per call, so nothing restarts. Never fails the tick.
+build_enclave() {
+  local bin_dir="${CICADA_HOME:-$HOME/.cicada}/bin" dest tmp
+  dest="$bin_dir/cicada-enclave"
+  [ -f enclave/main.swift ] || return 0
+  if [ -x "$dest" ] && ! bmoved enclave; then return 0; fi
+  command -v swiftc >/dev/null 2>&1 || return 0
+  mkdir -p "$bin_dir" || return 0
+  tmp="$bin_dir/.cicada-enclave.new.$$"
+  if swiftc -O -target arm64-apple-macos14 -o "$tmp" enclave/main.swift >> "$LOG_DIR/auto-update.log" 2>&1 \
+     && chmod 755 "$tmp" && mv -f "$tmp" "$dest"; then
+    log "Enclave helper built (${target:0:7}) into $bin_dir"
+  else
+    rm -f "$tmp"
+    log "fail: Enclave helper build — the previous program (if any) is kept"
+  fi
+  return 0
+}
+
 if [ "$OS_NAME" = "Linux" ]; then
   # A venv without the larger search model's runtime was made by sync-server-env.sh
   # (install-server.sh, Homebrew); a full `uv sync` would pull torch and CUDA into it.
@@ -548,6 +568,7 @@ fi
 
 # Only runtime code restarts the backend: a test-only or benchmark-only merge does not (a frozen one always is).
 build_tailnet
+build_enclave
 
 if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || bmoved api ":(exclude)api/tests" mcp; then
   restart_backend
