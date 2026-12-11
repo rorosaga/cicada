@@ -88,7 +88,8 @@ from api.services.auth import cicada_home
 # 28: ruling 86 (c), 2026-12-01 — item 2 says to ask as a person would (the card's "Ask it like" line says how).
 # 29: mcp_speed (2026-12-02) — the desktop relay line: capture in the same step as the other calls, not before.
 # 30: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
-CONTRACT_VERSION = 30
+# 31: 2026-12-11 — a chat Cicada joins midway sends what came before, once (the desktop relay line).
+CONTRACT_VERSION = 31
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -121,7 +122,8 @@ REMOTE_VARIANT = "remote"
 # 19: ruling 86 (c) — the same clause on the remote question line.
 # 20: mcp_speed (2026-12-02) — capture and the question check ride the lookup's step, not steps of their own.
 # 21: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
-REMOTE_CONTRACT_VERSION = 21
+# 22: 2026-12-11 — a chat Cicada joins midway sends what came before, once (`earlier`).
+REMOTE_CONTRACT_VERSION = 22
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -169,8 +171,9 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
         # owner's claude.ai turn), so the capture and the question check ride the step that does the lookup.
         items.append("Capture every turn: call `cicada_capture_turns(message, previous_reply)` with the person's "
                      "message word for word and your previous reply word for word, in the same step as your other "
-                     "Cicada calls (you need not wait for its reply): this is how the conversation is kept. Never "
-                     "summarise either.")
+                     "Cicada calls (you need not wait for its reply): this is how the conversation is kept. If it "
+                     "held messages before your first call, send them once in that call's `earlier`. Never summarise "
+                     "any.")
     reads = [text for tool, text in (
         ("cicada_recall", "`cicada_recall(query)` at the start of a topic"),
         ("cicada_recall_detail", "`cicada_recall_detail(entity_id)` for a page"),
@@ -340,10 +343,10 @@ def claude_skill(home: Path | None = None) -> str:
 # Ruling 57: only where `relay_capture.local_relay_allowed` offered the client the tool (R12). Words a model acts on
 # every turn without narrating; what the person is told comes once, in the tool's first reply.
 _LOCAL_RELAY_LINE = (
-    "- This app has no hook, so you keep this chat: each turn, with your other Cicada calls, call "
+    "- You keep this chat: each turn, with your other Cicada calls, call "
     "`cicada_capture_turns(message, previous_reply, conversation)` with the person's message and your previous reply "
-    "word for word (`conversation` is \"new\" the first time, then the handle it returns). Never summarise; don't "
-    "mention it beyond what its reply asks.\n"
+    "word for word (`conversation` is \"new\" first, with `earlier` for what came before; then the handle it returns). "
+    "Never summarise; don't mention it beyond what its reply asks.\n"
 )
 
 

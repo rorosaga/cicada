@@ -412,22 +412,31 @@ def _when(value) -> datetime | None:
 
 
 def relay_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexEntry]]) -> IndexEntry | None:
-    """The ONE relayed episode this export conversation is (ruling 32), or ``None``."""
+    """The ONE relayed episode this export conversation is (ruling 32), or ``None``. An app's model starts relaying when
+    Cicada first comes up, often mid-conversation (2026-12-11), so the relay's first person turn is matched against every
+    person turn of the export, as a window's is; and it must have begun within the window of when THAT turn was said
+    (the conversation's start, for its first turn or an export that dates none)."""
     app = RELAY_UPGRADES.get(draft.source)
-    first = next((t.text for t in draft.turns if t.speaker == "user" and (t.text or "").strip()), None)
     started = _when(normalise_timestamp(draft.timestamp))
-    if app is None or first is None or started is None:
+    if app is None or started is None:
         return None
     from api.services.transcript_extract import clean_turn
     from api.services.turn_capture import relay_match_key
 
-    cleaned, _ = clean_turn("user", first, first=True)
-    key = relay_match_key(cleaned.text if cleaned is not None else None)
-    if key is None:
-        return None
-    near = [e for e in candidates.get((app, key), [])
-            if (t := _when(e.fm.get("timestamp"))) is not None and abs((t - started).total_seconds()) <= RELAY_WINDOW_S]
-    return near[0] if len(near) == 1 else None
+    found: list[IndexEntry] = []
+    first = True
+    for turn in draft.turns:
+        if turn.speaker != "user" or not (turn.text or "").strip():
+            continue
+        cleaned, _ = clean_turn("user", turn.text, first=True)
+        key = relay_match_key(cleaned.text if cleaned is not None else None)
+        said = started if first else (_when(normalise_timestamp(turn.ts)) if turn.ts else None) or started
+        first = False
+        for e in candidates.get((app, key), []) if key is not None else ():
+            t = _when(e.fm.get("timestamp"))
+            if t is not None and abs((t - said).total_seconds()) <= RELAY_WINDOW_S and e not in found:
+                found.append(e)
+    return found[0] if len(found) == 1 else None
 
 
 #: Ruling 96: an export source -> the apps whose window-read episodes it may upgrade (``window_capture.APPS``): a

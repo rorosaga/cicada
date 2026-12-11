@@ -122,12 +122,20 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           "Keep this conversation in the person's memory as it happens. Call it on EVERY turn, in the same step as "
           "your other Cicada calls for that turn (you need not wait for its reply): "
           "`message` is the person's message exactly as they wrote it (never a summary), `previous_reply` is your "
-          "own previous reply exactly as you gave it (omit it on the first turn). Pass the `conversation` handle "
+          "own previous reply exactly as you gave it (omit it on the first turn). When the conversation already held "
+          "messages before those two, send them once, on your first call, in `earlier`. Pass the `conversation` handle "
           "from cicada_handshake so the whole conversation stays one record. Re-sending a turn changes nothing. "
           "Cicada stores what you relay as relayed by this app, not as the person's own words.",
           {"message": {"type": "string", "description": "The person's message this turn, word for word."},
            "previous_reply": {"type": "string",
                               "description": "Your previous reply, word for word. Omit on the first turn."},
+           "earlier": {"type": "array",
+                       "description": "First call only: every message before `previous_reply`, oldest first, word for "
+                                      "word.",
+                       "items": {"type": "object",
+                                 "properties": {"speaker": {"type": "string", "enum": ["user", "assistant"]},
+                                                "text": {"type": "string"}},
+                                 "required": ["speaker", "text"]}},
            # Ruling 45 addendum: the app's own word on which project this conversation is in.
            "project": {"type": "string", "maxLength": 120,
                        "description": "Optional: the name of the project this conversation is in, only when you "

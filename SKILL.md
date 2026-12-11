@@ -143,7 +143,7 @@ shell. The tool's own description says the rest; a tool your connection does not
 | `cicada_explore_claim` | `limit?`, `release?` | not yet |
 | `cicada_record_capture` | `url`, `lease_token`, `outcome`, `captured_at?`, `final_url?`, `http_status?`, `shots?`, `page?`, `signed_in?`, `account_visible?`, `consent_overlay?`, `consent_box?`, `next_pages?`, `loads?`, `via?`, `last_modified?`, `loaded_at?`, `pages?`, `found?`, `robots?`, `section?`, `design?` | not yet |
 | `cicada_site_map` | `site?` | not yet |
-| `cicada_capture_turns` | `message`, `conversation`, `previous_reply?`, `project?` | MCP only |
+| `cicada_capture_turns` | `message`, `conversation`, `previous_reply?`, `earlier?`, `project?` | MCP only |
 | `cicada_explore_start` | `scope?`, `origins?`, `look?` | MCP only |
 | `cicada_refresh_claim` | `limit?`, `release?` | not yet |
 | `cicada_record_refresh` | `entity_id`, `source`, `lease_token`, `outcome`, `predicate?`, `value?`, `ended?`, `quotes?`, `captured_at?`, `summary?`, `via?` | not yet |

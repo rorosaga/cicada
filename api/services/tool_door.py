@@ -227,7 +227,7 @@ def _relay_turn(ctx: mcp_tools.ToolContext, args: dict, options: dict):
         return mcp_tools.Reply(f"Error: Unknown tool: {relay_capture.TOOL}", code="invalid_arguments")
     offset = options.get("utc_offset_minutes")
     return relay_capture.capture_local(ctx, args.get("message"), args.get("previous_reply"), args.get("conversation"),
-                                       args.get("project"), said_at=options.get("said_at"),
+                                       args.get("project"), earlier=args.get("earlier"), said_at=options.get("said_at"),
                                        utc_offset_minutes=offset if isinstance(offset, int) else None)
 
 

@@ -454,7 +454,7 @@ class RemoteRuntime:
             with self._write_lock:
                 text = relay_capture.capture_turns(ctx, args.get("message"), args.get("previous_reply"),
                                                    app=connector.app, utc_offset_minutes=utc_offset_minutes,
-                                                   project=args.get("project"))
+                                                   project=args.get("project"), earlier=args.get("earlier"))
         elif tool in catalog.WRITE_TOOLS:
             with self._write_lock:
                 text = _DISPATCH[tool](ctx, args)

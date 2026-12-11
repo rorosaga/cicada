@@ -179,6 +179,59 @@ def test_an_export_that_is_not_clearly_the_same_conversation_is_its_own_episode(
     assert not markdown_parser.parse(path).frontmatter["relay"].get("upgraded_at")
 
 
+OPENING = "Here is the alpha-project brief I was sent, can you tell me what it asks for?"
+
+
+def test_a_chat_cicada_joins_midway_keeps_what_came_before(memory):
+    """2026-12-11: an app's model first calls Cicada when the person brings it up, so the chat used to start there."""
+    runtime, connector = _runtime(), _connector()
+    handle = _handle(runtime, connector)
+    earlier = [{"speaker": "user", "text": OPENING},
+               {"speaker": "assistant", "text": "It asks for a launch plan."}, {"speaker": "user", "text": "And by when?"}]
+    args = {"conversation": handle, "message": FIRST, "previous_reply": "By Friday.", "earlier": earlier}
+    assert runtime.call(connector, "cicada_capture_turns", args)[1] == "ok"
+    [path] = _relayed(memory)
+    parsed = markdown_parser.parse(path)
+    assert parsed.body.strip().splitlines() == [
+        f"user: {OPENING}", "assistant: It asks for a launch plan.", "user: And by when?", "assistant: By Friday.",
+        f"user: {FIRST}"]
+    assert parsed.frontmatter["relay"]["first"] == turn_capture.relay_match_key(OPENING)   # what an export is matched on
+    # Only the call that starts the conversation may say what came before it.
+    assert _capture(runtime, connector, handle, SECOND, REPLY)[1] == "ok"
+    late = {"conversation": handle, "message": "Thanks, that is all for today then.", "earlier": earlier}
+    runtime.call(connector, "cicada_capture_turns", late)
+    assert markdown_parser.parse(path).body.count(OPENING) == 1 and len(_relayed(memory)) == 1
+
+
+def test_an_unreadable_earlier_message_never_costs_the_turn():
+    from api.services import relay_capture
+
+    rows = [{"speaker": "system", "text": "x"}, "nor this", {"speaker": "user", "text": " "}, {"speaker": "user"},
+            {"speaker": "user", "text": "kept"}]
+    assert [p.text for p in relay_capture._earlier(rows)] == ["kept"] and relay_capture._earlier("no list") == []
+
+
+def test_an_export_upgrades_a_relay_that_started_midway(memory):
+    """The export begins at the chat's real first message, the relay at a later one: still one conversation."""
+    runtime, connector = _runtime(), _connector()
+    _capture(runtime, connector, _handle(runtime, connector), FIRST, "By Friday.")
+    [path] = _relayed(memory)
+    draft = _export(first=OPENING)
+    draft.turns[1:1] = [episode_staging.Turn("By Friday.", speaker="assistant"), episode_staging.Turn(FIRST)]
+    result = episode_staging.stage([draft], memory / "episodes")
+    assert (result.created, result.updated) == (0, 1)
+    parsed = markdown_parser.parse(path)
+    assert parsed.body.startswith(f"user: {OPENING}") and parsed.frontmatter["relay"]["upgraded_at"]
+
+
+def test_a_later_turn_said_long_before_the_relay_is_another_conversation(memory):
+    runtime, connector = _runtime(), _connector()
+    _capture(runtime, connector, _handle(runtime, connector), FIRST)
+    draft = _export(first=OPENING)
+    draft.turns.append(episode_staging.Turn(FIRST, ts="2026-01-01T08:00:00+00:00"))
+    assert episode_staging.stage([draft], memory / "episodes").created == 1
+
+
 def test_two_relayed_candidates_upgrade_neither(memory):
     runtime = _runtime()
     for cid in ("ab12cd34", "ef56gh78"):

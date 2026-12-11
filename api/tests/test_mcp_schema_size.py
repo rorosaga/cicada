@@ -31,7 +31,9 @@ FIND_SAVED = 440
 #: Raised with a reason (2026-12-09): G272's `cicada_remind` and `cicada_reminders` (ruling 108), the owner's ask that a
 #: "remind me" said to any assistant is kept and that always-on assistants read today's list, at their shortest (900).
 REMINDERS = 900
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED + REMINDERS
+#: Raised with a reason (2026-12-11): `cicada_capture_turns`' `earlier`, so a chat Cicada joins midway keeps its start.
+EARLIER = 150
+BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED + REMINDERS + EARLIER
 
 
 def test_the_tool_list_stays_small():
