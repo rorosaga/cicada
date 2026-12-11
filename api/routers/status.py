@@ -1,4 +1,5 @@
 import asyncio
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -101,13 +102,29 @@ def _embedding_model(memory_path: Path, settings: Settings) -> str | None:
         return None
 
 
+#: folder -> ((its inode, its modified time), its count of ``*.md``): a name added, removed or renamed moves both.
+_counts: dict[str, tuple[tuple[int, int], int]] = {}
+#: A folder changed this recently may change again within the same clock tick: its count is answered, not remembered.
+_SETTLED_NS = 2_000_000_000
+
+
 def _count_md(directory: Path) -> int:
-    """One bulk listing (`folder_list`). Even ``os.listdir`` gives the interpreter lock up around every name it reads,
-    so beside Sleep's threads each of 31,000 files waited its turn: 92% of ``/healthz``'s time, 7 s at worst."""
+    """The folder's count of ``*.md``, listed again only after the folder changed: counting 31,000 names on every ask
+    took 92% of ``/healthz``'s time beside Sleep's threads (G238). One bulk listing (`folder_list`) when it is needed,
+    since ``os.listdir`` gives the interpreter lock up around every name."""
+    key = str(directory)
     try:
-        return len(folder_list.listed(str(directory), (".md",)))
+        at = directory.stat()   # before the listing: a change during it shows as a newer time on the next ask
+        stamp = (at.st_ino, at.st_mtime_ns)
+        hit = _counts.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        count = len(folder_list.listed(key, (".md",)))
     except OSError:
         return 0
+    if time.time_ns() - at.st_mtime_ns > _SETTLED_NS:
+        _counts[key] = (stamp, count)
+    return count
 
 
 def _vector_index_present(memory_path: Path) -> bool:
