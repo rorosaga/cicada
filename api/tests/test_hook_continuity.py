@@ -206,10 +206,16 @@ def _late(monkeypatch, module, name, seconds=0.6):
     monkeypatch.setattr(module, name, slow)
 
 
-def test_a_late_look_at_the_folder_sends_the_pointer_from_the_kept_list(client, bank, monkeypatch):  # noqa: F811
-    """G274: 5 of 5 live starts lost the pointer to a walk. The list kept ready answers, and says it may not be the newest."""
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_late_look_at_the_folder_sends_the_pointer_from_the_kept_list(client, bank, monkeypatch,  # noqa: F811
+                                                                         restarted):
+    """G274: 5 of 5 live starts lost the pointer to a walk. The list kept ready answers, and says it may not be the newest.
+    ``restarted``: the recall process after an update, warming up on an index already current on disk."""
     write_session(bank, 1, A_TURNS)
     hook_recall.keep_start_ready(bank, bank)
+    if restarted:
+        continuity.reset()
+        hook_recall.keep_start_ready(bank, bank)
     _late(monkeypatch, continuity, "refresh_index")
     note = _start(client, session=sid(90))["additionalContext"]
     assert "ep_2026-09-03_001" in note and "Search incomplete" in note and "## Contract" in note
