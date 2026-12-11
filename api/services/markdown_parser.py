@@ -538,6 +538,16 @@ def _replica_check() -> None:
     replica_guard.check("page")
 
 
+def _inbox_check(filepath, frontmatter: dict) -> None:
+    """A NEW inbox question the inbox could not show is refused here, whoever writes it (`inbox_shape`). One already on
+    disk may be written again as it is: the reader takes the older words."""
+    path = Path(filepath)
+    from api.services import inbox_shape
+
+    if inbox_shape.is_item(path) and not path.exists():
+        inbox_shape.check(frontmatter)
+
+
 def _person_page_body(filepath, frontmatter: dict, body: str) -> str:
     """Ruling 55: a person's page, while the feature is on, carries no number and no token in its prose, whoever
     wrote it (`phone_numbers.clean_page`). Any other page, and every page while off, is not touched."""
@@ -566,6 +576,7 @@ def write(filepath: Path, frontmatter: dict, body: str) -> None:
     the page and lines it loses after it (``claims_ledger.write_plan``), so a crash between the two leaves a claim in
     both files, never in neither."""
     _replica_check()
+    _inbox_check(filepath, frontmatter)
     body = _person_page_body(filepath, frontmatter, body)
     frontmatter, body, ledger = _split_ledger(Path(filepath), frontmatter, body)
     before = after = None
@@ -638,6 +649,7 @@ def write_new(filepath: Path, frontmatter: dict, body: str) -> None:
     or not at all. A filesystem without hard links falls back to an
     ``O_EXCL`` create, which still never replaces a file."""
     _replica_check()
+    _inbox_check(filepath, frontmatter)
     target = Path(filepath)
     data = _render(frontmatter, _person_page_body(target, frontmatter, body))
     _forget(target)

@@ -626,12 +626,9 @@ _UNSCORED_SAID: set[tuple[str, str]] = set()
 
 
 def _required_input(fm: dict, kind: str) -> str:
-    stored = str(fm.get("required_input") or "")
-    if stored:
-        return stored
-    from api.services import inbox_service
+    from api.services import inbox_service, inbox_shape
 
-    return inbox_service._required_input_for(kind)
+    return inbox_shape.required_input(fm, inbox_service._required_input_for(kind))
 
 
 def family(fm: dict, *, informational: bool = False) -> str | None:

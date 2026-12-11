@@ -3,6 +3,11 @@ import SwiftUI
 import CicadaUI
 
 
+/// `GET /inbox/unreadable`: the open questions whose file the inbox cannot show. Only the number is said.
+struct UnreadableQuestions: Codable, Equatable {
+    let count: Int
+}
+
 /// What input the card's action row needs. Matches `RequiredInput` in the API.
 enum RequiredInput: String, Codable {
     case none, choice, freetext, merge

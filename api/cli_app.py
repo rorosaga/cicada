@@ -598,8 +598,11 @@ def cmd_inbox_all(boot, args) -> Result:
     for r in rows:
         lines.append(f"{r['id']}  [{r['kind']}]  {r['question'] or r['title']}")
         lines += [f"    {o['key']}: {o['label']}" for o in r["options"]]
-    return Result(text="\n".join(lines) or "The inbox is empty.", data={"items": rows, "total": len(rows)},
-                  warnings=_warn(boot))
+    unread = len(inbox_service.unreadable(Path(boot.pin.path)))
+    if unread:
+        lines.append(f"{unread} more can't be shown: " + ("its file" if unread == 1 else "their files") + " can't be read.")
+    return Result(text="\n".join(lines) or "The inbox is empty.",
+                  data={"items": rows, "total": len(rows), "unreadable": unread}, warnings=_warn(boot))
 
 
 def cmd_inbox_answer(boot, args) -> Result:

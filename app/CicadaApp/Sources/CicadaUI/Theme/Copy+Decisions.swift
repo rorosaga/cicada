@@ -4,6 +4,8 @@ extension Copy {
     /// G253 — an agent's decision for the person (`DecisionCard`).
     public enum Decisions {
         public static let somethingElse = "Something else…"
+        /// The one button of a question asked with no options.
+        public static let answer = "Answer…"
         public static let answerPrompt = "Your answer"
         public static let send = "Send"
         public static let cancel = "Cancel"

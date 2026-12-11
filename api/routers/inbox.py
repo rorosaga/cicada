@@ -6,8 +6,9 @@ from loguru import logger
 
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
-                                InboxResolveRequest, SettledCheck)
-from api.services import (chat_follow, evidence_window, group_sort, group_suggest, inbox_service, inbox_wording, question_order, question_origin, same_name,
+                                InboxResolveRequest, SettledCheck, UnreadableQuestions)
+from api.services import (chat_follow, evidence_window, group_sort, group_suggest, inbox_service, inbox_shape, inbox_wording, question_order,
+                          question_origin, same_name,
                           same_name_pick, source_check, sync_service, sync_ticker, which_one_file)
 
 router = APIRouter()
@@ -66,6 +67,8 @@ async def list_inbox(
                                                        # 2026-11-24: who asked each question (`question_origin`), derived from the
                                                        # question's own file, which `inbox` already covers — the wire shape alone.
                                                        f"|{question_origin.SHAPE}"
+                                                       # 2026-12-11: a question whose `required_input` was saved as an unknown word is served.
+                                                       f"|{inbox_shape.SHAPE}"
                                                        # Ruling 83: `scopeEpisodes`, read from the question's own file.
                                                        f"|{which_one_file.SHAPE}"
                                                        # G251: a chat question's short words, its service and its details.
@@ -101,6 +104,14 @@ async def check_census(settings: Settings = Depends(get_settings)):
     polls it. The same numbers: ``scripts/check-census.sh <bank>``.
     """
     return CheckCensus(**await asyncio.to_thread(source_check.census, settings.memory_path))
+
+
+@router.get("/inbox/unreadable", response_model=UnreadableQuestions)
+async def list_unreadable(settings: Settings = Depends(get_settings)):
+    """How many open questions the inbox holds and cannot show, with each one's id and why (a field's name, or
+    ``format``), never a word of it. On demand, like ``/inbox/settled``: the Inbox says the number under its questions."""
+    rows = await asyncio.to_thread(inbox_service.unreadable, settings.memory_path)
+    return UnreadableQuestions(count=len(rows), items=rows)
 
 
 @router.get("/inbox/settled", response_model=list[SettledCheck])

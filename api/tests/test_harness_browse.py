@@ -576,7 +576,7 @@ def bank(tmp_path, monkeypatch):
 
 def _clar(bank, ptype="concept", name="Orlin Club", pid="orlin-club"):
     hb.page(bank, pid, name, f"Something called {name}.", ptype=ptype)
-    return hb.item(bank, kind="clarification", required_input="answer", entity_id=pid, entity_name=name, question=f"Who or what is {name}?")
+    return hb.item(bank, kind="clarification", required_input="freetext", entity_id=pid, entity_name=name, question=f"Who or what is {name}?")
 
 
 def _brief(bank, path, compartment, **kw):
@@ -599,7 +599,7 @@ def test_the_signed_in_compartment_never_works_a_conflict_nor_the_owners_own_pag
     conflict = hb.conflict(bank, "zephyr", "Zephyr", "tool", "version", "Which version?", "4.1", "4.2")
     assert hq.not_workable(bank, dict(markdown_parser.parse(conflict).frontmatter), ha.SIGNED_IN) == "conflict_not_read_in_browser"
     own = bank / "inbox" / "inbox-002.md"
-    markdown_parser.write(own, {"status": "pending", "kind": "clarification", "required_input": "answer", "entity_id": "owner-example",
+    markdown_parser.write(own, {"status": "pending", "kind": "clarification", "required_input": "freetext", "entity_id": "owner-example",
                                 "entity_name": "Owner Example", "question": "Who or what is Owner Example?"}, "x")
     assert hq.not_workable(bank, dict(markdown_parser.parse(own).frontmatter), ha.SIGNED_IN) == "owners_own_page"
 
@@ -659,7 +659,7 @@ def test_a_signed_in_session_runs_in_its_own_folder_its_tabs_are_closed_after_an
     from api.services import fact_sources
     hb.page(bank, "orlin-club", "Orlin Club", "Something called Orlin Club.", ptype="concept")
     fact_sources.add_source(bank, "orlin-club", "https://x.com/orlin_club", added_by="user", kind="url")
-    path = hb.item(bank, kind="clarification", required_input="answer", entity_id="orlin-club", entity_name="Orlin Club", question="Who or what is Orlin Club?")
+    path = hb.item(bank, kind="clarification", required_input="freetext", entity_id="orlin-club", entity_name="Orlin Club", question="Who or what is Orlin Club?")
     seen = []
     closed = []
     monkeypatch.setattr(hbr, "close_tabs", lambda setup: closed.append(setup.state))
