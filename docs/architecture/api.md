@@ -1659,6 +1659,11 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   from the start: a bulk listing is whole or not used. A file removed during a walk no longer ends it (the rest of the
   folder used to go missing from that listing). A new reader of `entities/` or `episodes/` uses `bank_index.listing` or
   `folder_list.listed`, never its own `os.scandir`.
+- **The word index's rows are read in one step (2026-12-11, `search_index.rows_at_once`, `rowids_at_once`).** `sqlite3`
+  gives the interpreter lock up around every row it steps to, so a loop over one row per conversation waited as a folder
+  walk did: 16,280 rows took 18 ms alone and 8.6 s beside one busy thread, and 28 ms once SQLite gathers them into one
+  value. A read whose row count grows with the bank, or with a word's, uses these (`test_index_rows_at_once.py` counts
+  the rows Python steps over); one bounded by what a reply shows may loop.
 - **The tick walks the bank on a file-change event or every 10 s (2026-10-16, owner decision 2).** `bank_watch` keeps
   one watcher per bank — `watchfiles` (already installed by `uvicorn[standard]`): FSEvents on macOS, inotify on Linux —
   over the bank and its machine-local Sleep folder, counting reported changes except git's own (`.git/`) and the index

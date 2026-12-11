@@ -1104,16 +1104,15 @@ def _lexical(memory_path: Path, terms: set[str], *, common_share: float = COMMON
     bits = search_index.ROW_BITS
     with search_index.Reader(memory_path) as reader:
         conn = reader.conn
-        refs: dict[int, str] = {}
-        for doc_id, ref, meta in conn.execute("SELECT id, ref, meta FROM docs WHERE kind = 'episode'"):
-            if '"index_only": true' not in (meta or ""):
-                refs[int(doc_id)] = str(ref)
+        refs: dict[int, str] = {int(doc_id): str(ref) for doc_id, ref in search_index.rows_at_once(
+            conn, "id, ref", "SELECT id, ref FROM docs WHERE kind = 'episode' "
+            "AND instr(coalesce(meta, ''), '\"index_only\": true') = 0")}
         n = len(refs)
         rows_by_term: dict[str, set[int]] = {}
         weights: dict[str, float] = {}
         for t in sorted(terms):
-            rows = {int(r) for (r,) in conn.execute(
-                f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{t}"*',)) if (int(r) >> bits) in refs}
+            rows = {r for r in search_index.rowids_at_once(
+                conn, f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{t}"*',)) if (r >> bits) in refs}
             df = len({r >> bits for r in rows})
             if df and df <= max(common_share * n, COMMON_FLOOR):
                 weights[t] = math.log((n + 1) / (df + 0.5))
@@ -1172,8 +1171,8 @@ def rare_word_conversations(memory_path: Path, query: str, k: int) -> list[tuple
             # One row past "common" is enough to know; a small bank has no common word (a share of 40 passages is 2).
             cap = min(RECALL_DF_CAP, int(max(RECALL_COMMON_SHARE * n, RECALL_COMMON_FLOOR)) + 1)
             for t in terms:
-                found = {int(r) for (r,) in conn.execute(
-                    "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?", (f'"{t}"*', cap))}
+                found = set(search_index.rowids_at_once(
+                    conn, "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?", (f'"{t}"*', cap)))
                 if found and len(found) < cap:
                     weights[t] = math.log((n + 1) / (len(found) + 0.5))
                     rows[t] = found
@@ -1311,8 +1310,8 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
             for t in terms:
                 if until is not None and clock() >= until:
                     return []
-                found = [int(r) for (r,) in conn.execute("SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?",
-                                                         (f'"{t}"*', cap))]
+                found = search_index.rowids_at_once(conn, "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?",
+                                                    (f'"{t}"*', cap))
                 if found and len(found) < cap:
                     weights[t] = math.log((n + 1) / (len(found) + 0.5))
                     docs_of[t] = {r >> bits for r in found if (r >> bits) in unread}

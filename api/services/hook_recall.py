@@ -665,8 +665,9 @@ def _topic_weights(reader: "search_index.Reader", stems: list[str]) -> tuple[dic
     if not n:
         return weights, rows
     for s in stems:
-        found = {int(r) for (r,) in reader.conn.execute(
-            f"SELECT rowid FROM clm WHERE clm MATCH ? LIMIT {TOPIC_DF_CAP}", (f'{{title aliases keywords}} : "{s}"*',))}
+        found = set(search_index.rowids_at_once(
+            reader.conn, f"SELECT rowid FROM clm WHERE clm MATCH ? LIMIT {TOPIC_DF_CAP}",
+            (f'{{title aliases keywords}} : "{s}"*',)))
         if not found or len(found) >= TOPIC_DF_CAP or len(found) > max(TOPIC_COMMON_FLOOR, TOPIC_COMMON_SHARE * n):
             continue
         weights[s] = math.log((n + 1) / (len(found) + 0.5))

@@ -161,11 +161,11 @@ def _weights(conn, stems: list[str], saved_docs: dict[int, str]) -> tuple[dict[s
     weights: dict[str, float] = {}
     rows: dict[str, set[int]] = {}
     for s in stems:
-        found = {int(r) >> bits for (r,) in conn.execute(
-            f"SELECT rowid FROM med WHERE med MATCH ? LIMIT {DF_CAP}", (f'{{title aliases body}} : "{s}"*',))}
+        found = {r >> bits for r in search_index.rowids_at_once(
+            conn, f"SELECT rowid FROM med WHERE med MATCH ? LIMIT {DF_CAP}", (f'{{title aliases body}} : "{s}"*',))}
         if saved_docs:
-            found |= {d for (r,) in conn.execute(f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{s}"*',))
-                      if (d := int(r) >> bits) in saved_docs}
+            found |= {d for r in search_index.rowids_at_once(
+                conn, f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{s}"*',)) if (d := r >> bits) in saved_docs}
         if not found or len(found) >= DF_CAP or len(found) > max(COMMON_FLOOR, COMMON_SHARE * n):
             continue
         weights[s] = math.log((n + 1) / (len(found) + 0.5))
