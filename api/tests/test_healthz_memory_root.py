@@ -24,6 +24,8 @@ bank is active.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -85,3 +87,16 @@ def test_healthz_root_is_stable_across_a_bank_switch(home):
 
     assert first["memoryRoot"] == second["memoryRoot"] == str(home)
     assert first["memoryPath"] != second["memoryPath"]
+
+
+def test_healthz_counts_its_folders_from_one_bulk_listing_each(home, monkeypatch):
+    """`os.listdir` gives the interpreter lock up around every name: beside Sleep's threads a 31,000-file bank held
+    `/healthz` 7 s. The bulk listing (`folder_list`) hands it over a few times a folder."""
+    from api.services import folder_list
+
+    real, asked = folder_list.listed, []
+    monkeypatch.setattr(folder_list, "listed", lambda d, ends: asked.append(Path(d).name) or real(d, ends))
+    with TestClient(main.app) as client:
+        body = client.get("/healthz").json()
+    assert body["entityCount"] >= 0 and body["episodeCount"] >= 0
+    assert {"entities", "episodes"} <= set(asked)

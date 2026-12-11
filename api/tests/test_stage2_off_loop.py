@@ -21,7 +21,9 @@ from _stage2_bench_bank import batch as bench_batch
 from _stage2_bench_bank import build as build_bench_bank
 from drain_harness import git, install
 
-from api.services import engine_errors, entity_resolver, markdown_parser, pending_store, sleep_cycle, vector_index
+from api.services import (
+    engine_errors, entity_resolver, fact_fold, markdown_parser, off_loop, pending_store, sleep_cycle, vector_index,
+)
 
 
 #: The real seam, before the harness's stub replaces it.
@@ -277,6 +279,62 @@ def test_the_same_batch_decides_the_same_on_and_off_the_loop(tmp_path, monkeypat
     assert results[0] == results[1]
 
 
+# Stage 3, and what a batch loads first (2026-12-11)
+
+
+def test_stage_3s_bank_sized_work_runs_off_the_backends_loop(tmp_path, monkeypatch):
+    """Each new fact is held against every Key Fact of its page (12,500 on the biggest), the new text's links are read
+    against every page's names, and the decay pass visits every page: none of it on the loop."""
+    from api.services import conflict_resolver, episode_time, link_names
+
+    memory = _bank(tmp_path, projects=3)
+    markdown_parser.write(memory / "entities" / "build-0.md",
+                          {"name": "Build 0", "type": "project", "status": "active", "confidence": 0.8,
+                           "last_referenced": "2026-01-01"}, "## Summary\n\nX.\n\n## Key Facts\n\n- It has a red door.\n")
+    threads: dict[str, int] = {}
+
+    def watch(module, name):
+        real = getattr(module, name)
+
+        def spy(*a, **kw):
+            threads[name] = threading.get_ident()
+            return real(*a, **kw)
+        monkeypatch.setattr(module, name, spy)
+
+    for module, name in ((fact_fold, "asks"), (link_names, "rewrite_changes"), (episode_time, "untimed_ids")):
+        watch(module, name)
+    change = {"id": "build-0", "action": "update", "source_episode": "ep_2026-11-04_001", "trigger": "sleep/extraction",
+              "entity": {"name": "Build 0", "type": "project", "summary": "", "key_facts": ["It seats twelve people."]}}
+
+    async def go():
+        from api.config import Settings
+        out = await conflict_resolver.resolve_and_prune([change], _existing(memory), Settings(), decay=True,
+                                                        fact_judge=lambda _prompt: {})
+        return threading.get_ident(), out
+
+    loop_thread, out = asyncio.run(go())
+    assert set(threads) == {"asks", "rewrite_changes", "untimed_ids"}
+    assert loop_thread not in threads.values()
+    assert [c["id"] for c in out] == ["build-0", "build-1", "build-2"]   # the batch's own, then the decayed, in order
+
+
+@pytest.mark.parametrize("mode, loaded", [("byok", True), ("agent", False)])
+def test_a_batch_loads_the_model_client_off_the_loop_and_only_when_it_needs_it(tmp_path, monkeypatch, mode, loaded):
+    """Its import is about a second, once a process; whichever stage wanted it first ran it on the loop. A plan's
+    engine never loads it."""
+    from api.services import price_supplement
+
+    seen: list[int] = []
+    monkeypatch.setattr(price_supplement, "load_litellm", lambda: seen.append(threading.get_ident()))
+
+    async def go():
+        await sleep_cycle._load_model_client(_settings(tmp_path, llm_mode=mode))
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(go())
+    assert bool(seen) is loaded and loop_thread not in seen
+
+
 # The budget, at the owner's scale
 
 
@@ -345,6 +403,9 @@ def test_a_whole_batch_at_the_owners_scale_answers_healthz_within_a_second(bench
     monkeypatch.setattr(entity_extractor, "extract", extract)
     monkeypatch.setattr(entity_resolver, "resolve", REAL_RESOLVE)
     _stub_judges(monkeypatch)
+    monkeypatch.setattr(fact_fold, "judge_for", lambda _settings: lambda _prompt: {})   # asked, and folds nothing
+    interval = sys.getswitchinterval()
+    off_loop.share_the_lock()   # what the backend's lifespan does, which this server runs without
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(bench_bank))
     config.get_settings.cache_clear()
     with socket.socket() as probe:
@@ -383,6 +444,7 @@ def test_a_whole_batch_at_the_owners_scale_answers_healthz_within_a_second(bench
         server.should_exit = True
         thread.join(15)
         config.get_settings.cache_clear()
+        sys.setswitchinterval(interval)
     answers = [line.split() for line in out.splitlines()]
     worst: dict[str, tuple[float, str]] = {}
     for at, path, lag in answers:

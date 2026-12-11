@@ -78,6 +78,8 @@ class Probe:
         self.steps: list[tuple[str, float, float]] = []     # (worker-thread call, start, end)
         self.held: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
         self.busy: collections.Counter = collections.Counter()   # every sample's worker stacks, stalled or not
+        self.on_loop: collections.Counter = collections.Counter()   # the loop thread's own, stalled or not
+        self.health: collections.Counter = collections.Counter()    # where `/healthz` and `/status` spend theirs
         self.collections: list[tuple[float, float, int]] = []    # (start, seconds, generation) of each slow collection
         self._gc_at = 0.0
         self.loop_ident = 0
@@ -112,11 +114,17 @@ class Probe:
                 while f is not None and len(chain) < 40:
                     chain.append(f"{Path(f.f_code.co_filename).stem}.{f.f_code.co_name}:{f.f_lineno}")
                     f = f.f_back
+                chain = [c for c in chain if not c.startswith("<frozen")] or chain   # who imports, not the importer
                 kind = "loop" if ident == self.loop_ident else "worker"
                 if chain[0].startswith(("threading.", "thread.", "selectors.", "queue.", "loop_stall.")):
                     continue
                 if late:
                     self.held[kind][" < ".join(chain[:6])] += 1
+                if kind == "loop":
+                    self.on_loop[" < ".join(chain[:4])] += 1
+                at = next((i for i, c in enumerate(chain) if c.startswith("status._health:")), None)
+                if at is not None:
+                    self.health[" < ".join(chain[max(0, at - 2):at + 1])] += 1
                 if kind == "worker":
                     own = [c for c in chain if not c.startswith(("thread.", "threading.", "loop_stall."))]
                     for name in set(c.rsplit(":", 1)[0] for c in own):   # inclusive, by function
@@ -261,6 +269,7 @@ def main() -> None:
            "stalls": [(round(at - marks["start"], 1), round(late_, 3), step_at(probe, at + late_ / 2))
                       for at, late_, _cpu in probe.beats if late_ > 0.25 and marks["start"] <= at <= marks["end"]],
            "busy_samples": probe.busy.most_common(60),
+           "on_loop": probe.on_loop.most_common(60), "health": probe.health.most_common(15),
            "held": {k: v.most_common(15) for k, v in probe.held.items()}}
     text = json.dumps(out, indent=1, default=str)
     if a.json:
