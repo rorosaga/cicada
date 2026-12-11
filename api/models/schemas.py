@@ -6118,7 +6118,9 @@ class MaintenanceEnrichLinksResponse(CamelModel):
     Mirrors `link_enrichment.BackfillReport.as_dict()`; `remaining` is the
     live count of media pages still owed a description, `remainingRecon` the
     pages still owed relations, `deferred` the failed fetches inside their
-    30-day backoff. `engine`/`engineDetail` say which engine the run resolved
+    30-day backoff and the pages whose site refused them (never asked again),
+    `held` the pages not asked for because of what their site answered
+    (`link_enrichment.SiteRecord`). `engine`/`engineDetail` say which engine the run resolved
     (a $0 run reports the configured engine but makes no call). `reread` counts
     pages read again for a reason the person gave after they were described
     (vision item 1, 2026-10-28)."""
@@ -6134,6 +6136,7 @@ class MaintenanceEnrichLinksResponse(CamelModel):
     remaining: int = 0
     remaining_recon: int = 0
     deferred: int = 0
+    held: int = 0
     llm_calls: int = 0
     engine_aborted: Optional[str] = None
     commit: Optional[str] = None

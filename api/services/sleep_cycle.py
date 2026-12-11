@@ -657,7 +657,8 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
             return
         scan = link_enrichment.scan_backfill(memory_path, settings)
         recon_cards = scan_recon(memory_path, settings)
-        if not (scan.junk or scan.reuse or scan.fetch or recon_cards):
+        reason = getattr(scan, "reason", [])   # described pages the person has since given a reason for
+        if not (scan.junk or scan.reuse or scan.fetch or reason or recon_cards):
             # Nothing owed: no write, no commit, and — deliberately — no
             # progress marker. `conftest.py` isolates the fetch/telemetry
             # gates but NOT `CICADA_HOME`, and several existing tail tests
@@ -666,7 +667,7 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
             # what keeps a `$CICADA_HOME/link_enrich/<bank>.json` from being
             # written into the developer's real ~/.cicada.
             return
-        needs_llm = bool(scan.fetch) or bool(recon_cards)
+        needs_llm = bool(scan.fetch) or bool(reason) or bool(recon_cards)
         resolved, engine = settings, None
         if needs_llm:
             resolved, why = await engine_select.resolve_settings(settings, user_triggered=user_triggered)

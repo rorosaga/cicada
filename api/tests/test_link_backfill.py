@@ -175,7 +175,7 @@ def test_scan_respects_fetch_backoff_and_retries_after_30_days(tmp_path):
     _media(memory, "media-recent-fail", "Recent Fail", "https://example.com/a", saved_at="2026-01-01",
            extra_fm={"fetch_status": "failed:ConnectError", "fetch_attempted_at": str(today - timedelta(days=5))})
     _media(memory, "media-old-fail", "Old Fail", "https://example.com/b", saved_at="2026-01-02",
-           extra_fm={"fetch_status": "blocked", "fetch_attempted_at": str(today - timedelta(days=31))})
+           extra_fm={"fetch_status": "failed:ConnectError", "fetch_attempted_at": str(today - timedelta(days=31))})
     # Legacy in-cycle marker alone is NOT a reason to skip (R1): no describes claim => still a candidate.
     _media(memory, "media-legacy", "Legacy", "https://example.com/c", saved_at="2026-01-03",
            extra_fm={"enrichment_attempted": True, "enrichment_status": "no_description"})
@@ -278,9 +278,9 @@ def test_fetch_tier_writes_description_section_and_model_authored_claim(tmp_path
 def test_failed_and_blocked_fetches_are_recorded_never_raised(tmp_path):
     memory = _bank(tmp_path)
     _media(memory, "media-a", "A", "https://example.com/a", saved_at="2026-01-01")
-    _media(memory, "media-b", "B", "https://example.com/b", saved_at="2026-01-02")
+    _media(memory, "media-b", "B", "https://wall.example/b", saved_at="2026-01-02")
     _media(memory, "media-c", "C", "https://example.com/c", saved_at="2026-01-03")
-    statuses = {"https://example.com/a": "failed:http_500", "https://example.com/b": "blocked"}
+    statuses = {"https://example.com/a": "failed:http_500", "https://wall.example/b": "blocked"}
 
     async def fetch(url, settings):
         if url == "https://example.com/c":
@@ -593,15 +593,15 @@ def test_in_cycle_candidates_honour_the_fetch_backoff(tmp_path):
     memory = _bank(tmp_path)
     for i in range(3):
         _media(memory, f"media-thin-{i}", f"Thin {i}", f"https://example.com/thin/{i}", saved_at=f"2026-01-0{i + 1}")
-    _media(memory, "media-blocked", "Blocked", "https://example.com/blocked", saved_at="2025-01-01",
+    _media(memory, "media-blocked", "Blocked", "https://wall.example/blocked", saved_at="2025-01-01",
            extra_fm={"fetch_status": "blocked", "fetch_attempted_at": date.today().isoformat()})
     _media(memory, "media-old-fail", "Old fail", "https://example.com/old", saved_at="2025-01-02",
            extra_fm={"fetch_status": "failed:timeout", "fetch_attempted_at": "2020-01-01"})
-    _media(memory, "media-blocked-rich", "Blocked rich", "https://example.com/rich", saved_at="2025-01-03",
+    _media(memory, "media-blocked-rich", "Blocked rich", "https://wall.example/rich", saved_at="2025-01-03",
            description=LONG, extra_fm={"fetch_status": "blocked", "fetch_attempted_at": date.today().isoformat()})
     for kwargs in ({"scour_floor": 10}, {}):
         stems = {p.stem for p in link_enrichment._candidates(memory, 20, **kwargs)}
-        assert "media-blocked" not in stems                       # inside its 30-day window
+        assert "media-blocked" not in stems                       # refused: never asked again
         assert {"media-old-fail", "media-blocked-rich"} <= stems  # window over; reuse needs no fetch
 
 
@@ -777,3 +777,83 @@ def test_the_in_cycle_summary_reads_for_the_reason_and_stamps_it(tmp_path):
     assert seen == ["The design; the docs page layout"] and link_enrichment._SAVED_WHY.get() is None
     assert _fm(memory, "media-thin")["read_for"] == WHY["at"]
     assert link_enrichment.scan_backfill(memory, _settings(memory)).reason == []
+
+
+# --- what a site answered (2026-12-11) ---------------------------------------
+
+TODAY = date(2026, 12, 11)
+
+
+def _site(memory: Path, site: str, n: int, *, status: str = "", day: date = TODAY, first: int = 0) -> None:
+    for i in range(first, first + n):
+        fm = {"fetch_status": status, "fetch_attempted_at": str(day)} if status else None
+        _media(memory, f"media-{site.split('.')[0]}-{i:02d}", f"Page {i}", f"https://www.{site}/p/{i}",
+               saved_at=f"2026-03-{i + 1:02d}", extra_fm=fm)
+
+
+def _scan(memory: Path, day: date = TODAY):
+    return link_enrichment.scan_backfill(memory, _settings(memory), today=day)
+
+
+def test_a_page_its_site_refused_is_never_asked_for_again(tmp_path):
+    memory = _bank(tmp_path)
+    _site(memory, "wall.example", 1, status="blocked", day=date(2020, 1, 1))
+    assert _scan(memory).fetch == [] and link_enrichment._candidates(memory, 20) == []
+
+
+def test_a_site_that_refuses_is_not_asked_for_its_other_pages(tmp_path):
+    memory = _bank(tmp_path)
+    _site(memory, "wall.example", 1, status="blocked", day=date(2026, 1, 1))
+    _site(memory, "wall.example", 4, first=1)
+    _site(memory, "open.example", 2)
+    scan = _scan(memory)
+    assert {c.media_id for c in scan.fetch} == {"media-open-00", "media-open-01"} and scan.held == 4
+    assert {p.stem for p in link_enrichment._candidates(memory, 20)} == {"media-open-00", "media-open-01"}
+
+
+def test_a_site_that_lets_pages_be_read_is_still_read_after_one_refusal(tmp_path):
+    memory = _bank(tmp_path)
+    _site(memory, "mixed.example", 1, status="blocked")
+    _site(memory, "mixed.example", 1, status="ok", first=1)
+    _site(memory, "mixed.example", 3, first=2)
+    assert {c.media_id for c in _scan(memory).fetch} >= {"media-mixed-02", "media-mixed-03", "media-mixed-04"}
+
+
+def test_a_site_with_no_words_gets_three_tries_and_the_night_goes_to_the_others(tmp_path):
+    """The night of 2026-12-11: twenty pages of one such site took the whole night, with forty behind them."""
+    memory = _bank(tmp_path)
+    _site(memory, "pictures.example", 28)
+    for i in range(6):
+        _media(memory, f"media-other-{i}", f"Other {i}", f"https://site-{i}.example/a", saved_at=f"2026-01-0{i + 1}")
+    asked: list[str] = []
+
+    async def fetch(url, settings):
+        asked.append(url)
+        return link_enrichment.FetchResult("failed:empty_body") if "pictures" in url else await _fetch_ok(url, settings)
+
+    report = _backfill(memory, _settings(memory), limit=20, summarize_fn=_summ, fetch_fn=fetch, today=TODAY, commit=False)
+    assert sum("pictures" in u for u in asked) == link_enrichment.EMPTY_TRIES
+    assert (report.summarized, report.failed, report.llm_calls) == (6, 3, 6)
+    assert (report.held, report.remaining, report.deferred) == (25, 0, 3)
+    assert report.answers == {"failed:empty_body": 3}
+
+    asked.clear()
+    again = _backfill(memory, _settings(memory), limit=20, summarize_fn=_summ, fetch_fn=fetch,
+                      today=TODAY + timedelta(days=1), commit=False)
+    assert asked == [] and again.held == 25
+    _backfill(memory, _settings(memory), limit=20, summarize_fn=_summ, fetch_fn=fetch,
+              today=TODAY + timedelta(days=31), commit=False)
+    assert len(asked) == link_enrichment.EMPTY_TRIES, "a month later a few are tried again"
+
+
+def test_too_many_requests_stops_that_site_for_the_run(tmp_path):
+    memory = _bank(tmp_path)
+    _site(memory, "busy.example", 5)
+    asked: list[str] = []
+
+    async def fetch(url, settings):
+        asked.append(url)
+        return link_enrichment.FetchResult("failed:http_429")
+
+    report = _backfill(memory, _settings(memory), limit=20, summarize_fn=_summ, fetch_fn=fetch, today=TODAY, commit=False)
+    assert len(asked) == 1 and report.failed == 1 and len(_scan(memory).fetch) == 4

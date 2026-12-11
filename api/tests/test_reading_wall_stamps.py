@@ -149,6 +149,7 @@ def test_in_cycle_consent_page_is_stamped_interstitial(tmp_path, monkeypatch):
 def test_backfill_does_not_refetch_a_save_time_blocked_page_inside_30_days(tmp_path):
     memory = _bank(tmp_path)
     put_page(memory, "a", URL, fetch_status="blocked", fetch_attempted_at=date.today().isoformat())
-    put_page(memory, "b", "https://articles.paperfold.io/post/2")
+    put_page(memory, "b", "https://notes.lanternpost.io/post/2")
+    put_page(memory, "c", "https://articles.paperfold.io/post/3")   # the same site: not asked either
     scan = link_enrichment.scan_backfill(memory, _settings(memory))
     assert [c.media_id for c in scan.fetch] == ["media-b"] and scan.backoff == 1
