@@ -212,6 +212,7 @@ def run(args) -> int:
         _mark(run_dir, RUN_MARKER)
         cfg["created"] = stamp
         cfg["revision"] = _git_rev()
+        cfg["claude_version"] = _claude_version()
         cfg["dataset_sha256"] = "unpinned" if cfg["dataset_file"] else datasets.SOURCES[cfg["dataset"]]["sha256"]
         (run_dir / "config.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     claude_home = str(Path(args.claude_home).expanduser()) if args.claude_home else _account_home()
@@ -296,6 +297,16 @@ def run(args) -> int:
     (run_dir / "report.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(report.render(summary))
     return status
+
+
+def _claude_version() -> str | None:
+    from api.services.connections import base
+
+    found = base.resolve_binary("claude")
+    try:
+        return subprocess.run([found, "--version"], capture_output=True, text=True, timeout=20).stdout.strip() if found else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def _git_rev() -> str:

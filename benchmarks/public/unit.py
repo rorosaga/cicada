@@ -151,6 +151,19 @@ def install_engine(calls: Calls) -> None:
 
     patch.object(base, "scrubbed_env", scrubbed).start()
 
+    from .agent_loop import served
+
+    real_complete = agent_engine.complete
+
+    def complete(**kw):   # every call Cicada and the judge make: who the plan's program says answered it
+        envelope = real_complete(**kw)
+        with calls.lock, calls.path.with_name("engine.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"phase": calls.phase, "stage": kw.get("stage"), "asked": kw.get("model"),
+                                 **served(envelope)}) + "\n")
+        return envelope
+
+    patch.object(agent_engine, "complete", complete).start()
+
     original = providers.resolve_llm_fn
 
     def counted(settings, **kwargs):
