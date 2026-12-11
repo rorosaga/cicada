@@ -561,3 +561,13 @@ def test_the_kept_list_and_its_pointer_hold_no_word_of_a_conversation(bank):
     continuity.keep_ready(bank, bank_paths=(bank,))
     held = json.dumps(continuity._MEMO) + continuity.index_path(bank, (bank,)).read_text(encoding="utf-8")
     assert "marigold" not in held and "marigold" not in continuity.startup_block(_point(bank, kept=True), max_chars=240)[0]
+
+
+def test_a_restarted_process_keeps_the_list_when_the_index_on_disk_is_already_current(bank):
+    """Live after #1427: the recall process restarts on every update, and the index on disk was already current (other
+    processes write it), so nothing had changed and its warm-up kept no list: 0 of 5 starts got the kept pointer."""
+    write_session(bank, 1, [("user", "a"), ("assistant", "b")])
+    continuity.keep_ready(bank, bank_paths=(bank,))
+    continuity.reset()      # a new process; the index on disk stays
+    continuity.keep_ready(bank, bank_paths=(bank,))
+    assert _names(_point(bank, kept=True)) == ("latest", "ep_2026-09-03_001")

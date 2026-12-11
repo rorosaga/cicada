@@ -331,9 +331,12 @@ def refresh_index(memory_path: Path, *, bank_paths, deadline: float | None,
             entry[2] = _full_row(episodes / name)
     unreadable = sum(1 for e in entries.values() if e[2] == UNREADABLE)
     changed = entries != old or rebuild
-    if changed:
-        with _MEMO_LOCK:
+    with _MEMO_LOCK:
+        # Kept even when nothing changed: a new process reads a current index from disk, and the list a session
+        # start answers from first (``pointer(kept=True)``) is this one in memory.
+        if changed or key not in _MEMO:
             _MEMO[key] = dict(entries)
+        if changed:
             _UNSAVED.add(key)
     if persist and (changed or key in _UNSAVED):
         with _MEMO_LOCK:
