@@ -116,7 +116,7 @@ def test_a_file_removed_during_the_walk_is_left_out_alone(tmp_path, monkeypatch)
     """The walk used to end at the first file that was gone, and the rest of the folder went missing with it."""
     for i in range(40):
         (tmp_path / f"page-{i:02d}.md").write_text("x")
-    want, real = _plain(tmp_path), os.scandir
+    want, real, gone = _plain(tmp_path), os.scandir, []
 
     class Removing:
         def __init__(self, path):
@@ -134,10 +134,13 @@ def test_a_file_removed_during_the_walk_is_left_out_alone(tmp_path, monkeypatch)
                 if self.seen == 5:
                     os.unlink(entry.path)
                     want.pop(entry.name)
+                    gone.append(entry.name)
                 yield entry
 
     monkeypatch.setattr(folder_list.os, "scandir", Removing)
     got = folder_list.walked(str(tmp_path), SUFFIXES)
+    if sys.platform == "win32":   # an entry there carries its time and size, so the removed one may still be listed
+        got.pop(gone[0], None)
     assert got == want and len(got) == 39
 
 
