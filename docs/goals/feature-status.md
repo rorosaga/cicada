@@ -11,7 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
-| [G136](memory-evolution.md#g136) | The first recall after a start no longer loses its search by meaning when two calls load the search model at once, and a search that goes on without it says so in the log | PR | TBD | 2026-12-11 |
+| [G136](memory-evolution.md#g136) | The first recall after a start no longer loses its search by meaning when two calls load the search model at once, and a search that goes on without it says so in the log | PR #1408 | #1408 | 2026-12-11 |
 | [G149](memory-evolution.md#g149) | A recall that shows a very large page no longer searches the whole page once per fact: repeats are folded from an index, the same lines as before | merged | #1403 | 2026-12-11 |
 | [G238](memory-evolution.md#g238) | Big folders are listed in bulk on macOS and Linux, so a busy thread no longer turns a 60 ms listing into 20 s: lookups that arrive together, captures and every poll stop waiting on folder walks | merged | #1402 | 2026-12-11 |
 | [G180](memory-evolution.md#g180) | What people type in a terminal: a group typed alone (`cicada device`, `cicada sleep`, 24 more) lists its commands instead of a traceback, help says what each group is for, a mistyped command gets the one meant, and times are on this computer's clock | PR #1397 | #1397 | 2026-12-11 |
