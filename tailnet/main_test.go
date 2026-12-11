@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -464,5 +467,152 @@ func TestAnotherUsersCopyCannotReachTheDoor(t *testing.T) {
 			t.Fatalf("the door answered another user's device: %q", buf[:n])
 		}
 		conn.Close()
+	}
+}
+
+// tlsHome is a signed-in node that serves HTTPS on the scratch tailnet, its certificate given by wrap (around the
+// scratch one), and a phone of the same user.
+func tlsHome(t *testing.T, wrap func(real func(context.Context, string) (*tls.Certificate, error)) func(context.Context,
+	string) (*tls.Certificate, error)) (*rig, func() string) {
+	controlURL := scratchTailnet(t, true)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "backend:"+r.URL.Path)
+	}))
+	t.Cleanup(backend.Close)
+	door, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { door.Close() })
+	doorPort := door.Addr().(*net.TCPAddr).Port
+	dir := shortDir(t)
+	c := config{dir: filepath.Join(dir, "n"), hostname: "cicada-home", controlURL: controlURL, scratchTLS: true,
+		socket: filepath.Join(dir, "s"), apiTarget: strings.TrimPrefix(backend.URL, "http://"), apiPort: 443,
+		doorPort: doorPort, doorTarget: fmt.Sprintf("127.0.0.1:%d", doorPort)}
+	if err := c.check(); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var log strings.Builder
+	home := newNode(c, func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(&log, format+"\n", args...)
+	})
+	home.getCert = wrap(home.getCert)
+	if err := home.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(home.close)
+	client := &tsnet.Server{Dir: filepath.Join(dir, "c"), ControlURL: controlURL, Hostname: "cicada-phone",
+		Store: new(mem.Store), Ephemeral: true, Logf: logger.Discard}
+	t.Cleanup(func() { client.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	if _, err := client.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{home: home, client: client, doorPort: doorPort, controlCl: &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", c.socket)
+		}}}}
+	return r, func() string { mu.Lock(); defer mu.Unlock(); return log.String() }
+}
+
+// 2026-12-11: every handshake died with `internal error` while the status said `available`, because listening counted.
+// A certificate that fails is said as it is (with the reason, in the log too), no address is given out, the door is
+// served all the same, callers trying again ask for nothing, and the address appears once a handshake works.
+func TestTheAddressIsGivenOnlyOnceAHandshakeSucceeds(t *testing.T) {
+	defer func(was []time.Duration) { certRetry = was }(certRetry)
+	certRetry = []time.Duration{300 * time.Millisecond}
+	var mu sync.Mutex
+	fails, asked := true, 0
+	r, log := tlsHome(t, func(real func(context.Context, string) (*tls.Certificate, error)) func(context.Context,
+		string) (*tls.Certificate, error) {
+		return func(ctx context.Context, name string) (*tls.Certificate, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			asked++
+			if fails {
+				return nil, errors.New("acme: no TXT record found")
+			}
+			return real(ctx, name)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var st status
+	for st = r.status(t); st.HTTPSError == ""; st = r.status(t) {
+		if ctx.Err() != nil {
+			t.Fatalf("the error never showed: %+v", st)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st.HTTPS != "pending" || st.URL != "" || !strings.Contains(st.HTTPSError, "no TXT record") {
+		t.Fatalf("a failing certificate: %+v", st)
+	}
+	if st.DoorPort != r.doorPort {
+		t.Fatalf("the door waits for a certificate it does not need: %+v", st)
+	}
+	if !strings.Contains(log(), "no TXT record") {
+		t.Fatalf("the log does not say why: %q", log())
+	}
+	phone := func() error {
+		raw, err := r.client.Dial(ctx, "tcp", r.homeIP(t)+":443")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		return tls.Client(raw, &tls.Config{ServerName: st.DNSName, RootCAs: r.home.roots}).HandshakeContext(ctx)
+	}
+	asks := func() int { mu.Lock(); defer mu.Unlock(); return asked }
+	before := asks()
+	started := time.Now()
+	for range 5 {
+		if phone() == nil {
+			t.Fatal("a handshake without a certificate succeeded")
+		}
+	}
+	if made := asks() - before; made > int(time.Since(started)/certRetry[0])+1 {
+		t.Fatalf("callers asked for certificates themselves: %d", made)
+	}
+
+	mu.Lock()
+	fails = false
+	mu.Unlock()
+	st = r.waitRunning(t, ctx)
+	if st.HTTPSError != "" || st.URL != "https://"+st.DNSName {
+		t.Fatalf("a served address: %+v", st)
+	}
+	if err := phone(); err != nil {
+		t.Fatalf("available, yet a phone's handshake fails: %v", err)
+	}
+}
+
+func TestOnlyTheCertificatesLinesAreKept(t *testing.T) {
+	var got []string
+	logf := certLines(func(format string, args ...any) { got = append(got, fmt.Sprintf(format, args...)) })
+	logf("magicsock: %s", "chatter")
+	logf(`cert("a.example.ts.net"): getCertPEM: %v`, "refused")
+	if len(got) != 1 || !strings.Contains(got[0], "refused") {
+		t.Fatalf("kept: %q", got)
+	}
+}
+
+func TestSigningOutTakesTheAddressAway(t *testing.T) {
+	r, _ := tlsHome(t, func(real func(context.Context, string) (*tls.Certificate, error)) func(context.Context,
+		string) (*tls.Certificate, error) {
+		return real
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	r.waitRunning(t, ctx)
+	resp, err := r.controlCl.Post("http://x/logout", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if st := r.status(t); st.HTTPS != "pending" || st.URL != "" || st.DoorPort != 0 {
+		t.Fatalf("signed out: %+v", st)
 	}
 }

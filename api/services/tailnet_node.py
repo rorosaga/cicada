@@ -45,6 +45,7 @@ SWITCH_FILE = "on.json"
 SOCKET_FILE = "ctl.sock"
 STATUS_TIMEOUT_S = 2.0
 LOGIN_TIMEOUT_S = 20.0
+LOG_MAX = 1_000_000
 
 _LOCK = threading.Lock()
 _PROC: list = [None]                   # the running child (subprocess.Popen) or None
@@ -258,7 +259,9 @@ def start(port: int, *, environ=os.environ) -> str | None:
             if scratch_tls(control, environ):
                 args.append("--scratch-tls")
         env = {k: v for k, v in environ.items() if not k.startswith("TS_")}   # never an auth key from the shell
-        log = open(d / "node.log", "ab")                                       # noqa: SIM115 — the child keeps it
+        kept = d / "node.log"                       # what the node says of its certificate, and nothing else
+        full = kept.exists() and kept.stat().st_size > LOG_MAX
+        log = open(kept, "wb" if full else "ab")                               # noqa: SIM115 — the child keeps it
         try:
             _PROC[0] = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log, env=env,
                                         **osproc.group())
@@ -329,7 +332,9 @@ def _call(method: str, path: str, timeout: float = STATUS_TIMEOUT_S) -> dict | N
 def status(environ=os.environ) -> dict:
     """What the Devices page shows. ``state``: ``missing`` (no program), ``disabled``, ``off`` (the person has not
     turned it on), ``starting``, ``needs_login`` (``authUrl`` to open), ``running``. ``https``: ``pending``,
-    ``available`` (``url`` reaches the backend), ``off`` (``httpsError``: MagicDNS or HTTPS is off for the tailnet)."""
+    ``available`` (``url`` answered a real handshake), ``off`` (``httpsError``: MagicDNS or HTTPS is off for the
+    tailnet). ``pending`` with an ``httpsError`` is a certificate that failed and is tried again (``node.log`` has the
+    steps)."""
     sw = switch()
     # ``login``: the account the node last signed in with, kept so the page still says who while serving is off
     # (Rex's "Signed in to Tailscale" row); display only, the person's own screen, gone on sign-out.
@@ -353,12 +358,37 @@ def status(environ=os.environ) -> dict:
 
 def url() -> str | None:
     """This computer's HTTPS address on the tailnet when the node serves the backend there, else None."""
+    return pairing_address(0)[0]
+
+
+#: How long a pairing waits for an address that is nearly ready (a node just started, a certificate on its way).
+PAIR_WAIT_S = 6.0
+
+
+def pairing_address(wait: float = PAIR_WAIT_S) -> tuple[str | None, dict | None]:
+    """``(url, skipped)``: the node's address for a new device when it answers, else None and, when the node is on, why
+    it was left out (``{via, url, why}``, words for the person)."""
     if not running():
-        return None
-    got = _call("GET", "/status") or {}
-    value = got.get("url")
-    return value if got.get("https") == "available" and isinstance(value, str) and value.startswith("https://") \
-        else None
+        return None, None
+    end = time.monotonic() + wait
+    while True:
+        got = _call("GET", "/status") or {}
+        address = got.get("url")
+        if got.get("https") == "available" and isinstance(address, str) and address.startswith("https://"):
+            return address, None
+        if got.get("state") == "needs_login" or got.get("httpsError") or time.monotonic() >= end:
+            break
+        time.sleep(0.3)
+    name = got.get("dnsName")
+    if got.get("state") == "needs_login":
+        why = "Its Tailscale sign-in isn't finished."
+    elif got.get("https") == "off":
+        why = "MagicDNS and HTTPS are off for your tailnet."
+    elif got.get("httpsError"):
+        why = "Its certificate failed. Cicada tries again by itself."
+    else:
+        why = "It is still getting its certificate. Try again in a minute."
+    return None, {"via": "node", "url": f"https://{name}" if name else None, "why": why}
 
 
 def turn_on(port: int, *, control_url: str | None = None, environ=os.environ) -> dict:

@@ -139,7 +139,7 @@ struct TailnetSection<More: View>: View {
                 .accessibilityIdentifier("devices.tailnet.dns")
             }
         case .wait where node.state == "running":
-            caption(Copy.DevicesPage.Tailnet.gettingCertificate)
+            caption(TailnetText.certificateNote(node)).help(node.httpsError ?? "")
         default:
             EmptyView()
         }
@@ -280,6 +280,13 @@ enum TailnetText {
         case .wait, .https: Copy.DevicesPage.Tailnet.starting
         case .connect, .none: Copy.Status.off
         }
+    }
+
+    /// Running, with no address yet: the first certificate on its way, or one that failed and is tried again (the node
+    /// answers `pending` with the reason; `off` stays the tailnet's own MagicDNS and HTTPS switches).
+    static func certificateNote(_ node: TailnetNode) -> String {
+        (node.httpsError ?? "").isEmpty
+            ? Copy.DevicesPage.Tailnet.gettingCertificate : Copy.DevicesPage.Tailnet.certificateFailed
     }
 
     static func on(_ node: TailnetNode) -> Bool { step(node) == .ready }

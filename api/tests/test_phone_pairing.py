@@ -126,6 +126,7 @@ def test_the_pairing_fills_the_url_from_the_serve_and_says_what_to_run_without_o
     client, master, _ = server
     monkeypatch.setattr(reach, "tailnet_backend",
                         lambda port, **kw: reach.TailnetBackend("running", "https://mac.example.ts.net:8443"))
+    monkeypatch.setattr(reach, "self_check", lambda url, **kw: {"ok": True, "failed": None, "ms": 9})
     made = client.post("/devices/pairing", json={}, headers=_auth(master)).json()
     assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["serveCommand"] is None
     monkeypatch.setattr(reach, "tailnet_backend", lambda port, **kw: reach.TailnetBackend("running", None, True))

@@ -380,6 +380,18 @@ def self_check(url: str, *, version: str, bank_id: str | None, resolve=None, fet
     return done(None)
 
 
+#: Pairing waits longer than the Devices page's check: a busy Cicada still answers, only later.
+PAIR_CHECK_TIMEOUT = 6.0
+
+
+def check_words(failed: str | None) -> str:
+    """Why an address is not offered to a new device, from :func:`self_check`'s step."""
+    return {"dns": "Its name was not found from this computer.",
+            "backend": "Tailscale answered there, but Cicada behind it did not.",
+            "not-cicada": "Something other than Cicada answers there.",
+            "other-cicada": "Another Cicada answers there."}.get(failed or "", "It did not answer from this computer.")
+
+
 # ── G212 amendment (owner 2026-10-29, "Yes, one click"): serve the backend to the tailnet from a click ─────────────
 # The one exception to "Cicada never starts, stops or reconfigures a tunnel" (G132 (c), network.md): a click in
 # Settings → Devices may run EXACTLY ``tailscale serve --bg --https=8443 <port>`` (tailnet only) — the argv shown before
