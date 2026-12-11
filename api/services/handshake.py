@@ -87,7 +87,8 @@ from api.services.auth import cicada_home
 # 27: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
 # 28: ruling 86 (c), 2026-12-01 — item 2 says to ask as a person would (the card's "Ask it like" line says how).
 # 29: mcp_speed (2026-12-02) — the desktop relay line: capture in the same step as the other calls, not before.
-CONTRACT_VERSION = 29
+# 30: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
+CONTRACT_VERSION = 30
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -119,7 +120,8 @@ REMOTE_VARIANT = "remote"
 # 18: owner 2026-12-01 — the Now block counts agents' open decisions (`decisions`).
 # 19: ruling 86 (c) — the same clause on the remote question line.
 # 20: mcp_speed (2026-12-02) — capture and the question check ride the lookup's step, not steps of their own.
-REMOTE_CONTRACT_VERSION = 20
+# 21: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
+REMOTE_CONTRACT_VERSION = 21
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -648,13 +650,13 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
         f"last Sleep {slp.get('last_at') or 'never'} · as of {state.get('generated_at')}",
     ]
     # Owner 2026-12-01: agents' open decisions, counted live at this read (`load_or_build` puts the count in the state
-    # and the cache key), so an agent of any provider knows something waits on the person.
+    # and the cache key), so an agent of any provider knows something waits on the person. Owner 2026-12-11 (ruling 112):
+    # the line says where they wait and asks nobody to raise one; a chat about something else never ends in one.
     n = int(state.get("decisions_open") or 0)
     if n:
         listed = " (`cicada_check_nudges(mode=\"decisions\")`)" if decisions_tool else ""
         lines.append(f"- {n} decision{'s' if n != 1 else ''} from agents wait{'s' if n == 1 else ''} on the "
-                     f"person{listed}: raise the soonest to end in this conversation, after their request, in your "
-                     "own words; record what they say.")
+                     f"person in the app's inbox{listed}. Never bring one up unless they ask or are talking about it.")
     standing: list[str] = []
     if state.get("owner_id"):
         one = state.get("owner_one_liner") if personal else None

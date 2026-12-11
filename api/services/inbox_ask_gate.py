@@ -44,6 +44,7 @@ _GENERIC_KEYS = frozenset({"both", "neither", "other", "remind_later"})
 
 stem = text_fold.stem
 terms = text_fold.subject_terms
+_OWN_NAME = frozenset({stem("cicada")})
 
 
 def names(fm: dict) -> list[str]:
@@ -145,6 +146,27 @@ def relevant(fm: dict, conversation: str | None, entity_ids=(), *, everyday: boo
     if everyday:
         return (True, "same_subject") if len(shared) >= min(EVERYDAY_TERMS, len(about)) else (False, "everyday_page")
     return ((True, "same_subject") if shared else (False, "other_subject"))
+
+
+#: Subject words a decision must share with the conversation when no search model can answer. A decision has no page,
+#: so nothing but its own words says what it is about.
+DECISION_TERMS = 2
+
+
+def decision_relevant(question: str | None, conversation: str | None, *, margin: float | None = None) -> bool:
+    """Is an agent's open decision about what the person is talking about now (ruling 92 (b), amended 2026-12-11)?
+
+    By meaning when the search model can answer (`question_meaning`, the bar of a question whose page is not named),
+    else by :data:`DECISION_TERMS` shared subject words, one when the decision has only one. Cicada's own name never
+    counts: "use Cicada for this" asks for the memory, and half of what agents ask is about Cicada."""
+    if not (conversation or "").strip():
+        return False
+    if margin is not None:
+        from api.services import question_meaning
+
+        return margin >= question_meaning.MARGIN
+    about = terms(question or "") - _OWN_NAME
+    return bool(about) and len(about & terms(conversation)) >= min(DECISION_TERMS, len(about))
 
 
 def everyday(memory_path, fm: dict) -> bool:
