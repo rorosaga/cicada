@@ -542,3 +542,25 @@ def test_report_gain_above_closed_book_counts_only_questions_both_graded():
     g = report.gain_over_closed_book(paths, judged, {})["ask"]
     assert g == {"n": 3, "right": 2, "closed_book_right": 2, "gain_points": 0.0, "only_this": 1, "only_closed_book": 1}
     assert report.gain_over_closed_book({"ask": {}}, judged, {}) == {}
+
+
+def test_the_search_model_is_waited_for_before_the_first_question(monkeypatch, tmp_path):
+    """A search gives a loading model a few seconds, then answers on words alone; a unit waits it out first."""
+    from api.services import coreml_embedder, providers
+    from benchmarks.public import unit
+
+    shipped, seen = coreml_embedder.QUERY_LOAD_WAIT_S, []
+
+    def embed(texts, *, is_query=False):
+        assert is_query
+        seen.append((coreml_embedder.QUERY_LOAD_WAIT_S, len(texts[0].split())))
+        if len(seen) == 4:
+            raise RuntimeError("no model")
+
+    monkeypatch.setattr(providers, "resolve_embed_fn", lambda memory_path: (embed, "m"))
+    assert unit.load_search_model(tmp_path) >= 0
+    assert [w for _wait, w in seen] == [3, 34, 50] and all(wait > 60 for wait, _w in seen)
+    assert coreml_embedder.QUERY_LOAD_WAIT_S == shipped
+    with pytest.raises(RuntimeError):
+        unit.load_search_model(tmp_path)
+    assert coreml_embedder.QUERY_LOAD_WAIT_S == shipped   # a question still gets the shipped wait, even after a failure
