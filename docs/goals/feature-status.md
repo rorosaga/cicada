@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G102](memory-evolution.md#g102) | Link backfill: a page its site refused is never asked for again, and a site that refuses or sends no words no longer takes the whole night (`SiteRecord`) | merged | #1410 | 2026-12-11 |
 | [G238](memory-evolution.md#g238) | A lookup takes the word index's rows in one step instead of one by one, so recalls that arrive together no longer wait for each other at every row | merged | #1406 | 2026-12-11 |
 | [G136](memory-evolution.md#g136) | The first recall after a start no longer loses its search by meaning when two calls load the search model at once, and a search that goes on without it says so in the log | merged | #1408 | 2026-12-11 |
 | [G149](memory-evolution.md#g149) | A recall that shows a very large page no longer searches the whole page once per fact: repeats are folded from an index, the same lines as before | merged | #1403 | 2026-12-11 |
