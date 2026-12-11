@@ -52,7 +52,7 @@ class Rig:
 
     def restart(self) -> None:
         sealed_keys.reset_for_tests()
-        secrets._tried_at = 0.0
+        secrets._kept_names(())      # a new process knows nothing until it reads the keys, as at a start
         for name in NAMES:
             os.environ.pop(name, None)
 
@@ -291,6 +291,7 @@ def test_a_key_out_of_reach_stops_the_read_in_words_and_nothing_reads_instead(ri
 
     sealed(rig)
     rig.chip("another-mac")
+    secrets.load_secrets()                 # as every start does
     monkeypatch.setenv("GEMINI_API_KEY", "g-another-key-he-holds")
     settings = Settings(llm_mode="byok", litellm_model="openai/gpt-5.4-mini")
     resolved, _ = asyncio.run(engine_select.resolve_settings(settings))
@@ -311,6 +312,7 @@ def test_a_key_out_of_reach_never_changes_the_model_a_memory_is_indexed_with(rig
     secrets.load_secrets()
     with_key = settings.resolved_embedding_model
     rig.chip("another-mac")
+    secrets.load_secrets()
     assert settings.resolved_embedding_mode == "openai" and settings.resolved_embedding_model == with_key
     assert embedding_models.is_available(with_key)
 

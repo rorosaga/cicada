@@ -106,10 +106,13 @@ def _read() -> dict[str, str]:
         except OSError as exc:
             logger.warning(f"secrets: Credential Manager could not be read ({exc.errno}); secrets.env only")
     elif sealed_keys.is_on():
+        _kept_names(sealed_keys.names())
         try:
             out.update(sealed_keys.read())
         except KeysLocked:
             _said_locked()
+    else:
+        _kept_names(())
     out.update(_read_file())      # a file there is newer: written by hand, or while Credential Manager failed
     return out
 
@@ -122,6 +125,14 @@ def _read_file() -> dict[str, str]:
 
 
 _locked_said_at = 0.0
+#: The names the sealed files hold, as of the last read of them. What :func:`sealed_away` answers from, so a card or a
+#: route polled on the event loop reads no file (``test_polled_routes_off_loop``).
+_sealed_names: frozenset[str] = frozenset()
+
+
+def _kept_names(names) -> None:
+    global _sealed_names
+    _sealed_names = frozenset(names)
 
 
 def _said_locked() -> None:
@@ -205,6 +216,7 @@ def remove_secret(name: str) -> None:
             _write(values)
         if _credentials() is None and name in sealed_keys.names():
             sealed_keys.forget(name)
+            _kept_names(sealed_keys.names())
     os.environ.pop(name, None)
     mark_verified(name, None)
 
@@ -212,7 +224,6 @@ def remove_secret(name: str) -> None:
 # --- G281: sealed on this computer --------------------------------------------------------------------------------
 
 RETRY_S = 30
-_tried_at = 0.0
 
 
 def locked() -> bool:
@@ -224,17 +235,6 @@ def locked() -> bool:
     except KeysLocked:
         return True
     return False
-
-
-def _try_again() -> None:
-    """Keys that could not be opened when this process started are tried again, at most every :data:`RETRY_S`: a Mac
-    that had only just restarted needs no restart of Cicada."""
-    global _tried_at
-    now = time.monotonic()
-    if _tried_at and now - _tried_at < RETRY_S:
-        return
-    _tried_at = now
-    load_secrets()
 
 
 def keep_trying(every: float = RETRY_S, slower: float = 300) -> threading.Thread:
@@ -253,11 +253,9 @@ def keep_trying(every: float = RETRY_S, slower: float = 300) -> threading.Thread
 
 
 def sealed_away(name: str) -> bool:
-    """``name`` is kept on this computer, sealed, and can't be opened now. Never true for a key in use."""
-    if has_key_now(name) or _credentials() is not None or name not in sealed_keys.names():
-        return False
-    _try_again()
-    return not has_key_now(name)
+    """``name`` is kept on this computer, sealed, and can't be opened now. Never true for a key in use. Reads no file:
+    the names are those of the last read (every ``load_secrets``), and :func:`keep_trying` opens the keys once it can."""
+    return name in _sealed_names and not has_key_now(name)
 
 
 def kept(name: str) -> bool:
@@ -270,7 +268,8 @@ def seal_state() -> dict:
     """``{available, on, problem, names}`` for Settings. ``names`` are the keys that can't be opened, never a value."""
     if _credentials() is not None:
         return {"available": False, "on": False, "problem": None, "names": []}
-    out_of_reach = sorted(n for n in sealed_keys.names() if sealed_away(n))
+    _kept_names(sealed_keys.names() if sealed_keys.is_on() or sealed_keys.names() else ())
+    out_of_reach = sorted(n for n in _sealed_names if not has_key_now(n))
     stuck = locked()
     return {"available": sealed_keys.available(), "on": sealed_keys.is_on(),
             "problem": sealed_keys.LOCKED if stuck or out_of_reach else None, "names": out_of_reach}
@@ -388,5 +387,4 @@ def has_key_now(name: str) -> bool:
 
 
 def has_secret(name: str) -> bool:
-    """A key Cicada can use now. One that is sealed and out of reach is tried again first (:func:`sealed_away`)."""
-    return has_key_now(name) or (not sealed_away(name) and has_key_now(name))
+    return has_key_now(name)
