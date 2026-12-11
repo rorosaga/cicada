@@ -27,7 +27,8 @@ link inside a bank can never pull a file from outside it into an archive or a co
 ChaCha20-Poly1305), through `pyrage`, pinned by hash. Any `age` program opens it, with no Cicada: `age -d -o memory.zip
 cicada-<bank>.zip.age`. The password is 12 characters or more, read by a child process on its standard input, never in
 an argument, a log or an answer, and nothing keeps it: lose it and nobody opens the file. The route answers this computer
-only. The file is opened again and compared before it is handed over, and the plain zip is deleted whatever happens. The
+only. The file is opened again and compared before it is handed over. **The plain zip is never on disk:** it goes to that
+child as it is made, so a crash, a full disk, or a program holding a file open on Windows leaves none behind. The
 library works in memory: 2.1 GB for a 317 MB zip, 3.4 GB for 1 GB, over which it is refused in words. **What both kinds
 hold is the same, and the app says it:** the pages, the conversations and the whole git history, so a conversation deleted
 in the last 30 days is still in that history until Recently Deleted is emptied; hidden numbers are out, because the bank

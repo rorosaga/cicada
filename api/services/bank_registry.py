@@ -999,17 +999,22 @@ def trash_bank(root: Path, name: str, *, now: datetime | None = None) -> Path:
 
 def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = None) -> Path:
     """Zip one bank's pages and full history into `dest_dir` (inside
-    `$CICADA_HOME`; the caller streams and deletes it, R-O20).
+    `$CICADA_HOME`; the caller streams and deletes it, R-O20). What travels: :func:`write_zip`."""
+    dest = export_path(root, name, dest_dir, now=now)
+    fh = dest.open("xb")
+    try:
+        with fh:
+            write_zip(root, name, fh)
+    except BaseException:
+        dest.unlink(missing_ok=True)   # half an archive is never left (a full disk)
+        raise
+    return dest
 
-    The archive's top folder is the bank's name. Derived files are rebuilt on
-    first use and never travel (G99); a legacy root's other banks, registry and
-    trash are not this bank; symlinks are never followed, so nothing outside
-    the bank can ride along."""
-    root = Path(root)
-    if name not in (load_registry(root).get("banks") or {}):
+
+def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now: datetime | None = None) -> Path:
+    """A free name for one export in `dest_dir`, which is made, and swept of what an old download left."""
+    if name not in (load_registry(Path(root)).get("banks") or {}):
         raise UnknownBank(f"Unknown bank '{name}'")
-    src = bank_dir(root, name)
-    in_place = src.resolve() == root.resolve()
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     dest_dir.mkdir(parents=True, exist_ok=True)
     # A download the app abandoned mid-stream never reached the response's
@@ -1022,14 +1027,27 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
                 stale.unlink()
         except OSError:
             pass
-    dest = dest_dir / f"cicada-{name}-{stamp}.zip"
+    dest = dest_dir / f"cicada-{name}-{stamp}.zip{suffix}"
     # Two exports of one bank in the same second: the second must not
     # truncate the archive the first is still streaming.
     n = 2
     while dest.exists():
-        dest = dest_dir / f"cicada-{name}-{stamp}-{n}.zip"
+        dest = dest_dir / f"cicada-{name}-{stamp}-{n}.zip{suffix}"
         n += 1
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    return dest
+
+
+def write_zip(root: Path, name: str, out) -> None:
+    """One bank's archive, written to ``out``: a file, or the pipe of the protected export, which can't seek.
+
+    The archive's top folder is the bank's name. Derived files are rebuilt on
+    first use and never travel (G99); a legacy root's other banks, registry and
+    trash are not this bank; symlinks are never followed, so nothing outside
+    the bank can ride along."""
+    root = Path(root)
+    src = bank_dir(root, name)
+    in_place = src.resolve() == root.resolve()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
             here = Path(dirpath)
             rel = here.relative_to(src)
@@ -1050,4 +1068,3 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
                 if at_top and (fn in DERIVED_ARTIFACTS or (in_place and fn in _ROOT_ONLY)):
                     continue
                 zf.write(full, arcname=str(Path(name) / rel / fn))
-    return dest

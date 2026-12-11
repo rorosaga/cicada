@@ -280,16 +280,22 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
     )
 
 
-async def _export_zip(name: str, settings: Settings):
-    from api.services import sleep_cycle
+async def _export_zip(name: str, settings: Settings, password: str | None = None):
+    """The export's file, for the length of the response: the zip, or with a password only ever the protected one."""
+    from api.services import sealed_export, sleep_cycle
     from api.services.auth import cicada_home
+
+    def make():
+        root, folder = settings.memory_root, cicada_home() / "exports"
+        if password is None:
+            return bank_registry.export_zip(root, name, folder)
+        out = bank_registry.export_path(root, name, folder, suffix=sealed_export.SUFFIX)
+        return sealed_export.seal(lambda pipe: bank_registry.write_zip(root, name, pipe), out, password)
 
     if sleep_cycle.get_sleep_state().status == "running":
         raise HTTPException(409, "A Sleep cycle is running. Export when it finishes.")
     try:
-        return await run_in_threadpool(
-            bank_registry.export_zip, settings.memory_root, name, cicada_home() / "exports"
-        )
+        return await run_in_threadpool(make)
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
 
@@ -313,9 +319,8 @@ async def export_bank_sealed(name: str, request: Request, settings: Settings = D
         raise HTTPException(400, str(exc)) from None
     except ValueError:
         raise HTTPException(400, sealed_export.TOO_SHORT) from None
-    plain = await _export_zip(name, settings)
     try:
-        path = await run_in_threadpool(sealed_export.seal, plain, password)
+        path = await _export_zip(name, settings, password)
     except sealed_export.SealError as exc:
         raise HTTPException(500 if str(exc) == sealed_export.FAILED else 409, str(exc)) from None
     return FileResponse(
