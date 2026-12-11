@@ -100,10 +100,13 @@ test_cli_engines.py::test_cicadas_own_mcp_server_offers_nothing_inside_an_engine
 test_cli_engines.py::test_a_grok_model_that_is_not_xais_own_is_never_offered_or_called
 test_cli_engines.py::test_a_chosen_cli_engine_resolves_with_its_models_and_ruling_4_on_schedules
 
-## G277: no text sent to an agent CLI can make it attach a local file
+## G277: no text sent to an agent CLI can make it attach a local file or run one of its commands
 test_local_file_mentions.py::test_every_child_environment_turns_file_mentions_off
 test_local_file_mentions.py::test_a_real_claude_call_carries_the_switches_and_the_words_as_written
 test_local_file_mentions.py::test_every_tool_gets_the_guarded_prompt_and_its_reply_comes_back_as_written
+test_slash_commands_off.py::test_every_claude_print_child_gets_the_flag_once_and_a_plain_stdin
+test_slash_commands_off.py::test_a_real_claude_call_leaves_with_the_flag_and_the_words_after_a_newline
+test_slash_commands_off.py::test_the_real_claude_sends_a_text_that_starts_with_a_command_as_words
 
 ## Ruling 31 (amended by 36 D1): the default is Auto — a plan, else no engine — never a metered key nobody chose
 test_engine_select.py::test_the_default_install_never_falls_to_a_metered_key

@@ -22,6 +22,8 @@ Four invariants, all load-bearing:
    cycle) and ``marshal_prompt`` NEVER reorders the caller's messages.
 4. **No text attaches a file.** The CLI adds the content of any local file a prompt names as ``@<path>``, even with
    no tools; ``base.NO_FILE_MENTIONS_ENV`` turns that off for every child, so the words themselves stay as written.
+   Nor a command: text that starts with ``/`` runs one of the CLI's own commands, so every ``claude -p`` child gets
+   ``--disable-slash-commands`` and such a text a newline first (``base.guard_claude_print``, ``base.plain_slash``).
 
 The core is synchronous. The async seam wraps it in ``asyncio.to_thread``
 rather than the other way around, because sync call sites (``dedup_sweep``,
@@ -46,7 +48,7 @@ from api.services import agent_stream, engine_errors, engine_identity, engine_sc
 from api.services.entity_relations import RELATIONS as _RELATIONS
 from api.services.auth import cicada_home
 from api.services.connections import install_hints
-from api.services.connections.base import CliResult
+from api.services.connections.base import CliResult, plain_slash
 
 #: ``runner(argv, *, stdin=None, timeout=None, cwd=None, env_overrides=None)
 #: -> CliResult``. ``env_overrides`` carries per-call variables
@@ -60,7 +62,7 @@ Runner = Callable[..., CliResult]
 #: the G105 Stop hook beside `--safe-mode` and CICADA_CAPTURE=off. `--tools ""`
 #: and `--setting-sources ""` are flag/value pairs, hence the empty strings.
 PINNED_FLAGS: tuple[str, ...] = (
-    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode",
+    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode", "--disable-slash-commands",
     "--strict-mcp-config", "--tools", "", "--setting-sources", "",
     "--no-session-persistence",
 )
@@ -912,7 +914,7 @@ def complete(
     if pictures:
         # A saved look's screenshot (`design_reading`): the CLI takes pictures only as a stream-json user message.
         argv[1:1] = ["--input-format", "stream-json"]
-        stdin = stream_input(body, pictures)
+        stdin = stream_input(plain_slash(body), pictures)
     run = runner or _default_runner()
     # R1 gap B: the CLI's default of 10 retries can ride a plan 429 until the
     # wall clock turns it into a retryable timeout that never trips the breaker.

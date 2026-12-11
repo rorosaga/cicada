@@ -258,6 +258,35 @@ def override_note(kind: str) -> str | None:
 NO_FILE_MENTIONS_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
 
 
+#: Claude Code reads a prompt that starts with ``/`` as one of its own commands (``/context``, ``/init``) and runs it with no
+#: model call, and it has no environment switch for that: the flag below on every print-mode child, and a newline before
+#: any text that starts with a slash (:func:`plain_slash`), for the flag alone refuses such a text instead of sending it.
+NO_SLASH_COMMANDS_FLAG = "--disable-slash-commands"
+
+
+def plain_slash(text: str) -> str:
+    """``text`` that Claude Code will send as words: a newline first when it starts with ``/``, so a command named by
+    outside text (a saved page, a message) is not run. Any other text is returned as it is."""
+    return "\n" + text if text.lstrip().startswith("/") else text
+
+
+def is_claude_print(argv: list[str]) -> bool:
+    """True for a ``claude -p`` run: the logical name (before it resolves to a path) is ``claude``, in print mode."""
+    return bool(argv) and Path(argv[0]).name == "claude" and ("-p" in argv or "--print" in argv)
+
+
+def guard_claude_print(argv: list[str], stdin: str | None) -> tuple[list[str], str | None]:
+    """The one place a ``claude -p`` child is made safe from a leading slash, so no caller can skip it: the flag, and a
+    plain-text stdin made :func:`plain_slash` (a stream-json one is made so by its builder, before it is wrapped)."""
+    if not is_claude_print(argv):
+        return argv, stdin
+    if NO_SLASH_COMMANDS_FLAG not in argv:
+        argv = [argv[0], NO_SLASH_COMMANDS_FLAG, *argv[1:]]
+    if stdin is not None and "--input-format" not in argv:
+        stdin = plain_slash(stdin)
+    return argv, stdin
+
+
 def scrubbed_env(name: str | None = None) -> dict[str, str]:
     """The environment every CLI Cicada spawns runs under (R-E5).
 
@@ -304,6 +333,7 @@ async def run_cli(
     """
     if not argv:
         return CliResult(127, "", "empty argv")
+    argv, stdin = guard_claude_print(argv, stdin)
     # Built from the LOGICAL name, before argv[0] becomes a resolved path, so
     # a `codex` child always lands in Cicada's own home (R-E5/R-E7).
     env = scrubbed_env(argv[0])
@@ -358,6 +388,7 @@ def run_cli_sync(
     """
     if not argv:
         return CliResult(127, "", "empty argv")
+    argv, stdin = guard_claude_print(argv, stdin)
     env = scrubbed_env(argv[0])
     if env_overrides:
         env.update(env_overrides)

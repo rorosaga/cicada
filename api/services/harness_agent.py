@@ -69,6 +69,7 @@ from loguru import logger
 
 from api.services import harness_files as hf
 from api.services import osproc
+from api.services.connections.base import plain_slash
 
 RULE = "found_by_agent"
 #: One question's bounds: tool calls and wall clock. A session over either is killed and the question left as it was.
@@ -196,8 +197,8 @@ def build_argv(*, model: str, system_prompt: str, policy: Policy, binary: str = 
     if not agent_engine.is_valid_model_id(model):
         raise ValueError("invalid model")
     settings = settings_file or json.dumps(settings_for(policy), separators=(",", ":"))
-    return [binary, "-p", "--output-format", "stream-json", "--verbose", "--safe-mode", "--strict-mcp-config",
-            "--setting-sources", "", "--no-session-persistence", "--permission-mode", "dontAsk",
+    return [binary, "-p", "--output-format", "stream-json", "--verbose", "--safe-mode", "--disable-slash-commands",
+            "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--permission-mode", "dontAsk",
             "--permission-prompts", "none", "--tools", tools_for(policy), "--settings", settings,
             "--model", model, f"--system-prompt={system_prompt}",
             "--json-schema", json.dumps(ANSWER_SCHEMA, separators=(",", ":"))]
@@ -515,7 +516,7 @@ def run(argv: list[str], prompt: str, *, cwd: str, env: dict[str, str], timeout:
     timer.start()
     try:
         assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(prompt)
+        proc.stdin.write(plain_slash(prompt))
         proc.stdin.close()
         for raw in proc.stdout:
             try:

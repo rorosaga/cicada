@@ -149,7 +149,8 @@ work, update both.
   **The person's own Cursor, OpenCode, Grok or Antigravity (G49/G50, ruling 91)** are plans under ruling 4's switch (Grok user-started
   only), headless with no tools or MCP context, on their own sign-in; a key-billed path is refused or stops the run (`cli_engines`).
   **No text attaches a file (G277):** a child run of any agent CLI starts under `base.scrubbed_env`, and a tool with no switch for it gets
-  its prompt through `cli_engines.full_prompt`, so an `@` mention in the text stays text (`capture-and-sleep.md`).
+  its prompt through `cli_engines.full_prompt`, so an `@` mention in the text stays text; every `claude -p` child also runs with `--disable-slash-commands`
+  and a text that starts with `/` gets a newline first, so a command named by outside text is not run (`capture-and-sleep.md`).
   **Ruling 46 (2026-10-28):** Auto is Claude plan → ChatGPT plan → Cursor → OpenCode (subscription model only), each
   read from cached status, an unknown or hung tool skipped in words, never a stall; Grok and Antigravity never on Auto (`capture-and-sleep.md`).
   **Ruling 63:** a key whose provider has an official SDK row (`direct_engines`) is served by that

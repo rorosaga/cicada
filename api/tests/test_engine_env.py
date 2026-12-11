@@ -97,7 +97,7 @@ def test_a_real_claude_child_sees_the_scrubbed_env(fake_cli, monkeypatch):
                                env_overrides={"CLAUDE_CODE_MAX_RETRIES": "2"})
     assert result.rc == 0
     [seen] = read_seen()
-    assert seen["argv"] == ["-p"] and seen["stdin"] == "hi"
+    assert seen["argv"] == ["--disable-slash-commands", "-p"] and seen["stdin"] == "hi"
     assert seen["env"] == {"ANTHROPIC_AUTH_TOKEN": None, "ANTHROPIC_BASE_URL": None,
                            "CICADA_CAPTURE": "off", "CLAUDE_CODE_MAX_RETRIES": "2",
                            "CODEX_HOME": None}
