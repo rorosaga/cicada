@@ -86,14 +86,14 @@ def test_a_compressed_files_size_is_its_own(tmp_path):
 
 
 @bulk_only
-@pytest.mark.parametrize("broken", ["at once", "half way"])
+@pytest.mark.parametrize("broken", ["at-once", "half-way"])
 def test_a_bulk_answer_in_doubt_is_dropped_whole_and_the_folder_walked(tmp_path, monkeypatch, broken):
     folder = _odd_folder(tmp_path)
     real, walks = folder_list._entries, []
 
     def doubtful(*args):
         for n, at in enumerate(real(*args)):
-            if broken == "at once" or n == 300:
+            if broken == "at-once" or n == 300:
                 raise folder_list._Unsure
             yield at
 
