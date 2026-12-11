@@ -31,7 +31,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
-from api.services import (act_object, agent_labels, coined_names, meeting_speakers, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
+from api.services import (act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
                           episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
                           sensitive_flags, source_dates)
 from api.services.json_parse import parse_json_object
@@ -765,6 +765,49 @@ def pinned_note(episode: dict) -> str | None:
     return None
 
 
+def _is_relay(episode: dict) -> bool:
+    """A chat an app's model relayed, every turn of it, with no export's words in it yet (rulings 32, 57)."""
+    relay = episode.get("relay")
+    return isinstance(relay, dict) and not relay.get("upgraded_at") and episode.get("capture_kind") == "transcript"
+
+
+def _relaying_app(episode: dict) -> str:
+    from api.services.episode_title import PRODUCT
+
+    harness = str(episode.get("harness") or "").strip().lower()
+    return PRODUCT.get(harness) or "the app's AI"
+
+
+def relay_note(episode: dict) -> str | None:
+    """Who speaks in a relayed chat (2026-12-11). Its whole episode is declared ``assistant`` (a model passed the words
+    on), so nothing told Stage 1 the person's lines from the app's, and its suggestions could read as their plans."""
+    if not _is_relay(episode):
+        return None
+    who = _relaying_app(episode)
+    return (f'[Source: a chat between the person and {who}, passed on by {who}. Lines starting "user:" are the person\'s '
+            f'messages; lines starting "assistant:" are {who}\'s answers. What {who} advises, plans, ranks, guesses or '
+            "offers as an option is its own: never something the person decided, plans, wants, considers or did, unless "
+            f'a "user:" line takes it up. What {who} reads out of a document the person showed it is kept as its '
+            "account.]\n\n")
+
+
+def relay_observer(item: dict, episode: dict, content: str) -> str | None:
+    """``external:<app>`` for a claim of a relayed chat that rests only on the app's own lines. The spans' ``kind`` cannot
+    say it (the episode's declared ``assistant`` covers both sides, ruling 32), so the line's own marker does."""
+    if not _is_relay(episode):
+        return None
+    from api.services.episode_title import assistant_of
+    from api.services.id_utils import sanitize_id
+
+    harness = str(episode.get("harness") or "").strip().lower()
+    slug = sanitize_id(assistant_of(harness) or (harness if harness not in ("", "unknown") else "") or "")
+    spans = [e for e in item.get("evidence") or [] if isinstance(e, dict) and e.get("kind") != "reasoning"]
+    if not spans or not slug or slug == "unnamed":
+        return None
+    said = {evidence.speaker_kind(content, int(e.get("start", 0))) for e in spans}
+    return f"external:{slug}" if said == {"assistant"} else None
+
+
 def relayed_note(episode: dict) -> str | None:
     """Ruling 58: the note for a chat that went on after its import. ``None`` for every other episode."""
     relay = episode.get("relay") if isinstance(episode.get("relay"), dict) else {}
@@ -1360,12 +1403,15 @@ async def extract(
         # G179: a message conversation says who its other side is, before every chunk.
         # A harness session says whose its assistant lines are, and that their acts are not the person's.
         source_note = (correspondent_note(episode.get("correspondent")) or memory_import_note(episode)
-                       or agent_session_note(episode)
+                       or agent_session_note(episode) or relay_note(episode)
                        or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
                        or linear_note(episode) or clickup_note(episode) or gmail_note(episode)
                        or google_drive_note(episode)
                        or book_marks.note(episode, themes=book_themes() if book else (),
                                           shown=(book_plan[1], book_plan[2]) if book_plan else None))
+        # 2026-12-11: an agent's note is read beside the conversation it was saved in, for what that does not say.
+        if (beside := note_conversation.prompt_note(getattr(settings, "memory_path", None), episode)) is not None:
+            source_note = (source_note or "") + beside
         # Ruling 45 addendum: the provider's project grouping, or the relaying app's word on it, as context.
         if (pinned := pinned_note(episode)) is not None:
             source_note = (source_note or "") + pinned
@@ -1613,7 +1659,8 @@ async def extract(
                     if signals:
                         _weigh_reaction(rel, episode, content, ep_id)
                     if (observer := (saved_reading.observer_for(rel, episode, content, person_ranges) if saved else None)
-                            or _observer_for(rel, their_observer, members, content, group=in_group)) is not None:
+                            or _observer_for(rel, their_observer, members, content, group=in_group)
+                            or relay_observer(rel, episode, content)) is not None:
                         rel["observer"] = observer
                 for value in all_values:
                     value["source_episode"] = ep_id
@@ -1623,7 +1670,8 @@ async def extract(
                     if signals:
                         _weigh_reaction(value, episode, content, ep_id)
                     if (observer := (saved_reading.observer_for(value, episode, content, person_ranges) if saved else None)
-                            or _observer_for(value, their_observer, members, content, group=in_group)) is not None:
+                            or _observer_for(value, their_observer, members, content, group=in_group)
+                            or relay_observer(value, episode, content)) is not None:
                         value["observer"] = observer
                 for value, by_agent in app_values:
                     value["source_episode"] = ep_id

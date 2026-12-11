@@ -1038,7 +1038,11 @@ person (an unmarked line, a `user:` line the agent wrote) is `assistant`; a `spe
 line keeps its kind. Derived on read like a saved item, so the existing notes read right on the next consolidation;
 the person's own `cicada save` in their own terminal (no harness, no session) stays theirs. A claim resting on it is
 `external:<harness>` (`entity_extractor.assistant_observer`); a quote of the person located in a captured conversation
-still points at that conversation's own `user` span (G118). One marker grammar, `evidence._marker`, reads
+still points at that conversation's own `user` span (G118). **Read beside its conversation (2026-12-11, `note_conversation`):** nearly every
+such note was saved in a session whose transcript is here too, and each fact was stored twice in two wordings. Stage 1
+now sees the note after up to 12,000 characters of that conversation (what was said before the note, held back like any
+text an engine reads) and gives only what the note adds. The note itself is stored and searched as before.
+One marker grammar, `evidence._marker`, reads
 both line families, plus the chat importer's `attachment [<file name>]:` turn — the text Claude extracted from an
 upload, every line quoted (`> `) so it can open no turn — which is `page`, never the person's words. One module, `api/services/evidence.py`, does the work for every writer: locate
 is exact → whitespace-normalised → case-insensitive and **never fuzzy**; an unlocatable quote

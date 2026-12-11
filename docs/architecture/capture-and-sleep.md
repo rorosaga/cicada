@@ -1945,6 +1945,10 @@ that episode in place — same file and id, re-queued, `evidence_kind` and `hook
 `upgraded_by` stamped — instead of adding a second copy. Two candidates, a short first message, another app or a date
 too far apart upgrade nothing (a second episode, as before). A later relay into an upgraded conversation stays in that
 one episode, marked as relayed (ruling 58, below).
+**Who speaks in a relay (2026-12-11).** The whole episode is declared `assistant`, so Stage 1 is told which lines are the
+person's and which the app's (`relay_note`: advice, plans and options are the app's own), and a claim resting only on
+the app's lines is `external:<harness>` (`relay_observer`, by the line's own marker). Ruling 32 stands: the person's
+relayed lines are still never counted as their own words.
 **A chat Cicada joins midway (2026-12-11).** A model first calls when Cicada comes up, so such a chat used to start at
 its middle, and its export, matched on the first message alone, became a second copy. The first call now carries
 `earlier` (`[{speaker, text}]`, what was said before its two turns, kept only when that call starts the episode), and an
