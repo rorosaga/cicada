@@ -368,8 +368,25 @@ def _load_stamps(db: Path) -> dict[str, tuple[int, int]] | None:
     return _load_state(db)[0]
 
 
+def rows_at_once(conn: sqlite3.Connection, columns: str, sql: str, params=()) -> list[list]:
+    """``sql``'s rows, its ``columns`` (names ``sql`` gives them), handed over as one value: for a read of thousands of
+    rows whose order does not matter. Numbers and text only (a JSON list carries them).
+
+    ``sqlite3`` gives the interpreter lock up around every row it steps to, so beside a busy thread a loop over 16,280
+    rows waits for the lock 16,280 times (lookup_speed, 2026-12-11: 23% of five recalls side by side, 2% of one alone).
+    SQLite gathers the rows itself here, in one step with the lock free."""
+    packed = conn.execute(f"SELECT json_group_array(json_array({columns})) FROM ({sql})", params).fetchone()[0]
+    return json.loads(packed)
+
+
+def rowids_at_once(conn: sqlite3.Connection, sql: str, params=()) -> list[int]:
+    """:func:`rows_at_once` for a ``SELECT rowid``."""
+    return json.loads(conn.execute(f"SELECT json_group_array(rowid) FROM ({sql})", params).fetchone()[0])
+
+
 def _stamps_in(conn) -> dict[str, tuple[int, int]]:
-    return {k: (m, s) for k, m, s in conn.execute("SELECT doc_key, mtime_ns, size FROM docs")}
+    return {k: (m, s) for k, m, s in rows_at_once(conn, "doc_key, mtime_ns, size",
+                                                  "SELECT doc_key, mtime_ns, size FROM docs")}
 
 
 def _generation_in(conn) -> str | None:
@@ -1233,7 +1250,7 @@ def episodes_with_words(memory_path: Path, q: str | None) -> set[str] | None:
     )
     try:
         with Reader(memory_path) as reader:
-            return {str(ref) for (ref,) in reader.conn.execute(sql, (match, EPISODE_WORDS_CAP))}
+            return {str(ref) for (ref,) in rows_at_once(reader.conn, "ref", sql, (match, EPISODE_WORDS_CAP))}
     except sqlite3.Error:
         return None
 
