@@ -124,10 +124,9 @@ has not trusted — "Refusing to load formula rorosaga/cicada/cicada from untrus
   holds it equal to `VERSION`, so the formula on `main` names the release that merge creates. The tap is the repo's
   default branch (`main`), so the formula is live from the next release on; until then, tap a clone of `dev`
   (`brew tap rorosaga/cicada <path-to-a-dev-clone>`) and `brew install --HEAD rorosaga/cicada/cicada`.
-- **No cask.** The release app carries its own backend and is installed by `scripts/install-release.sh`. A cask for
-  the not-yet-notarized zip would be quarantined by Homebrew's download, and Gatekeeper would block it on every
-  machine until the person clicks Open Anyway — exactly what the curl installer avoids. A cask follows notarization
-  (G182's Developer ID step).
+- **The app is a cask, not this formula.** `Casks/cicada.rb` installs the notarized release app, which carries its own
+  backend (`brew install --cask rorosaga/cicada/cicada`). Removing it stops `com.cicada.backend`, whoever installed
+  that service last; it never removes `~/cicada/memory` or `~/.cicada`.
 - **Beside the app, on one Mac:** there is one backend on `127.0.0.1:8000` and one launchd label
   (`com.cicada.backend`), never two. `install.sh` skips the service when a backend already answers (the app's), and the
   app spawns none when one answers (it then uses the Homebrew one, on the same `~/.cicada` and bank); whichever

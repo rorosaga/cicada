@@ -122,14 +122,13 @@ curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/instal
 
 It finds the latest release, downloads the zip with `curl`, checks its sha256 against `latest.json` and its signature
 with `codesign --verify`, puts Cicada.app in `~/Applications` (or `/Applications`), moves an older copy to the Trash,
-and opens it. Files `curl` downloads carry no quarantine flag, so macOS opens the app without asking even though it is
-not notarized yet.
+and opens it.
 
-**From the browser instead:** download `Cicada-macos-arm64.zip` (or `Cicada-x.y.z.zip`, the same file) from the
-Releases page, unzip it, drag Cicada into Applications and open it. Because a browser marks the download as quarantined and the app isn't notarized yet, macOS
-refuses the first time ("Apple could not verify…"). Open **System Settings → Privacy & Security**, scroll to Security,
-click **Open Anyway** next to Cicada, and confirm. (Control-click → Open no longer bypasses this on macOS 15 and later.)
-Once a Developer ID is in place this step disappears.
+**From the browser instead:** download `Cicada-macos-arm64.zip` (or `Cicada-x.y.z.zip`, the same file) from the Releases
+page, unzip it, drag Cicada into Applications and open it. macOS asks once whether to open an app from the internet.
+**With Homebrew:** `brew tap rorosaga/cicada https://github.com/rorosaga/cicada`, then
+`brew install --cask rorosaga/cicada/cicada`. (Up to 0.8.2 the app was not notarized, and a browser download needed
+System Settings → Privacy & Security → Open Anyway.)
 
 **Where things live on a tester's Mac:** the app in `~/Applications/Cicada.app`; memory in `~/cicada/memory`; Cicada's
 own files in `~/.cicada` (the launchers in `~/.cicada/bin`, logs in `~/.cicada/logs` — `backend.log`, `update.log` —,
@@ -265,13 +264,9 @@ install: Full Disk Access granted at one build read "Needs Full Disk Access" aga
   then `make install-app`, then grant the permissions one last time (`scripts/dev/README.md`). Unattended, the install
   signs under a time limit and skips the update rather than wait on a prompt. Free, no Apple account. It is not a Gatekeeper-trusted signature and signs
   nothing for anyone else's Mac.
-- **A release** is still signed ad hoc in CI, so a tester's in-app update drops their grants the same way until a
-  Developer ID is in place. The update's own checks — sha256 and the Ed25519 signature over `latest.json` — are
-  unaffected by either signature.
-
-**What a Developer ID adds (not done):** a requirement anchored on Apple's certificate chain and the Team ID, so every
-release keeps every grant on every tester's Mac; Gatekeeper trust; and, with notarization, a browser download that
-opens without **Open Anyway**. Steps below.
+- **A release** is signed with Cicada's Developer ID, so its requirement is anchored on Apple's certificate chain and the
+  Team ID: every release keeps every grant. The first notarized release replaced an ad hoc one, so people coming from
+  0.8.2 or earlier grant their permissions one last time.
 
 ## When the Developer ID is active
 

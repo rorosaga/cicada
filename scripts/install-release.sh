@@ -3,8 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash
 #
-# Downloads the newest release's zip with curl (which sets no quarantine flag,
-# so Gatekeeper does not block the not-yet-notarized app), checks its sha256
+# Downloads the newest release's zip with curl (which sets no quarantine flag),
+# checks its sha256
 # against the release's latest.json, installs Cicada.app into ~/Applications
 # (or /Applications when ~/Applications can't be used), and opens it once.
 # An existing Cicada.app is moved to the Trash first, never deleted.

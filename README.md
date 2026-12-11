@@ -50,10 +50,10 @@ search model, so nothing else is needed, and it updates itself.
 Cicada reads your conversations into memory with an engine you choose: a signed-in Claude Code or Codex plan, or an API
 key you add in Settings. If you have neither, the app shows the one line that installs one.
 
-**Not notarized yet.** The `curl` line above sets no quarantine flag, so macOS opens the app. If you download the zip
-from [Releases](https://github.com/rorosaga/cicada/releases) instead, macOS blocks it once: System Settings, Privacy &
-Security, then **Open Anyway**. Until the app is signed by Apple, macOS may ask again after an update for permissions you
-gave it (Full Disk Access, Contacts, Calendar). How releases are cut: [`docs/RELEASING.md`](docs/RELEASING.md).
+Cicada is signed and notarized by Apple. You can also download the zip from
+[Releases](https://github.com/rorosaga/cicada/releases), or install the app with Homebrew:
+`brew tap rorosaga/cicada https://github.com/rorosaga/cicada && brew install --cask rorosaga/cicada/cicada`.
+How releases are cut: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 <details>
 <summary><strong>A server (Linux), Homebrew, or from source</strong></summary>
