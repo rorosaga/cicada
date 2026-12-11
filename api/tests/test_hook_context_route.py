@@ -99,6 +99,24 @@ def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
     assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
 
 
+def test_a_session_start_past_its_budget_still_gets_the_primer(client, monkeypatch):
+    """G274 (2026-12-11): the walk for where the last session stopped overran on 60% of starts and took the primer with
+    it. The primer is built first and goes out whole; only the pointer is missing."""
+    real = hook_recall.continuity.assemble
+
+    def slow(*a, **k):
+        time.sleep(0.5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall.continuity, "assemble", slow)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.25)
+    body = {**_body(None, event="session_start"), "cwd": "/tmp/alpha-project", "source": "startup"}
+    data = client.post(URL, json=body).json()
+    assert data["reason"] == "primer" and data["latencyMs"] < 500
+    assert data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
+    assert "## Contract" in data["additionalContext"] and "## Now" in data["additionalContext"]
+
+
 def test_a_failure_is_an_empty_answer_never_a_500(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("anything")

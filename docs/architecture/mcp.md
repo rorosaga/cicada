@@ -1493,12 +1493,18 @@ same way.
   (load 6-12, swap 9-10 GB, a process read back in after a pause) one more step lands past it. Now the note is kept as
   it is built (`hook_recall.Ready`): the pages it names (or the topic lines), then the saved hits, then the unread
   conversation's lines; when the route's wait ends, the last whole part goes out with its own reason, and the session's
-  window and asked questions count it as shown. Only with nothing whole is the answer `timeout`. The primer is unchanged.
+  window and asked questions count it as shown. Only with nothing whole is the answer `timeout`.
   The same 40 made-up messages, 66 s apart, on two recall processes over clones of the owner's bank run side by side
   under background QoS (a stand-in for a loaded Mac): a page in the note 11 → 16 of 40 (long messages 7 → 12 of 20),
   `timeout` 15 → 7; on a quiet machine both 23 of 40. Tried and dropped: a keep-warm tick that read the last message
   again instead of the fixed text: under the same load it held the interpreter while the next prompt came and pushed
   notes to 445-513 ms.
+- **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
+  session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked the captured conversations for where
+  the last session in that folder stopped, and a late walk lost the primer too. The primer (a cached read, 7-9 ms on a
+  copy of that bank, the walk ~120 ms on a quiet machine and 4 s in a cold process) is now built first and kept as the
+  note's ready part (`hook_recall.Ready`); past the 800 ms the session gets it without the pointer (`continuity:
+  deadline`), and `cicada_continue` still has the pointer.
 - **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
   hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
   February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not

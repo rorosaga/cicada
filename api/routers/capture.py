@@ -554,7 +554,7 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     deadline = time.monotonic() + budget - hook_recall.HANDOFF_S
     bank = None
     deferred: list = []
-    ready = hook_recall.Ready() if req.event == "user_prompt_submit" else None
+    ready = hook_recall.Ready()
     sent = False
     try:
         with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
@@ -564,8 +564,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
                 start=arrived, workspace=req.workspace, ready=ready), timeout=budget)
         sent = True
     except TimeoutError:
-        # The budget ran out: the part of the note already whole goes out (its pages first), else nothing.
-        held = ready.note if ready is not None else None
+        # The budget ran out: the part of the note already whole goes out (its pages, or a session's primer), else nothing.
+        held = ready.note
         result, bank = (held, ready.bank) if held is not None else (hook_recall.Injection.none("timeout"), bank)
         sent = held is not None
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback

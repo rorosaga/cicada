@@ -171,7 +171,7 @@ class Injection:
 
 
 class Ready:
-    """What a prompt's note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
+    """What a note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
     of nothing. The note is built leg by leg (the pages it names, then the saved hits, then a conversation Sleep has not
     read); each finished leg is offered here, so a leg that overruns (a long message, pages read back in after a pause)
     costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
@@ -1310,7 +1310,14 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     The block is assembled only for ``startup``/``clear`` (never for a missing
     or unknown ``source``) and a ``cwd``; it reads the pinned ``memory_path`` only. When a block is
     sent for one session (not a question) and time remains, the registry
-    records ``continues`` for this session (first write wins)."""
+    records ``continues`` for this session (first write wins).
+
+    The primer comes first and is offered as it is (:class:`Ready`, G274): it is a cached read of ~10 ms, while finding
+    where the last session stopped walks every captured conversation. Built last, a late walk took the primer with it:
+    708 of 1,178 session starts on one machine got nothing."""
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    plain, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
+    _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{plain}", (), "primer", continuity="deadline"))
     ctx, state = None, "skipped_source"
     if source in CONTINUITY_SOURCES and cwd:
         try:
@@ -1321,9 +1328,8 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
             state = "error"
     has_block = ctx is not None and (ctx.chosen is not None or ctx.selection.kind == "ambiguous")
-    variant = harness if harness in handshake.VARIANTS else "generic"
-    primer, _meta = handshake.load_or_build(Path(memory_path), variant=variant,
-                                            reserve=CONTINUITY_RESERVE if has_block else 0)
+    primer = plain if not has_block else handshake.load_or_build(Path(memory_path), variant=variant,
+                                                                 reserve=CONTINUITY_RESERVE)[0]
     line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline, harness=harness)
     refresh = refresh_line_for(memory_path)
     if refresh:
@@ -1363,8 +1369,8 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     (``last_prompt_at``) — ``start`` is the request's arrival time — inside a
     slice of the deadline; a busy or slow registry never costs the answer.
 
-    ``ready`` (a prompt's only): each finished part of the note is kept there as it is built (:class:`Ready`), for
-    the route to send if the whole note misses its budget."""
+    ``ready``: each finished part of the note is kept there as it is built (:class:`Ready`), for the route to send if
+    the whole note misses its budget (a session start's finished part is the primer)."""
     root = Path(root)
     target = bank_registry.capture_bank(root)
     if target is None:
@@ -1385,9 +1391,13 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
         registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
                                              session_id=session_id, events=events,
                                              deadline=_slice(deadline, REGISTRY_SLICE_S))
-        note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
-                                  source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                  deadline=deadline)
+        ready_token = _READY.set(ready)
+        try:
+            note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
+                                      source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
+                                      deadline=deadline)
+        finally:
+            _READY.reset(ready_token)
         return replace(note, registry=registry), target.name
     registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
                                          events={"last_prompt_at": start, **workspace_event},
