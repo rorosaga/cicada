@@ -151,13 +151,17 @@ def relevant(fm: dict, conversation: str | None, entity_ids=(), *, everyday: boo
 #: Subject words a decision must share with the conversation when no search model can answer. A decision has no page,
 #: so nothing but its own words says what it is about.
 DECISION_TERMS = 2
+#: And the share of the shorter side they must be: a long message holds two of a decision's words by chance. Measured
+#: 2026-12-11 on 22 open decisions: an unrelated chat's messages reached 2 of 9, a message about one at least 3 of 8.
+DECISION_SHARE = 1 / 3
 
 
 def decision_relevant(question: str | None, conversation: str | None, *, margin: float | None = None) -> bool:
     """Is an agent's open decision about what the person is talking about now (ruling 92 (b), amended 2026-12-11)?
 
     By meaning when the search model can answer (`question_meaning`, the bar of a question whose page is not named),
-    else by :data:`DECISION_TERMS` shared subject words, one when the decision has only one. Cicada's own name never
+    else by :data:`DECISION_TERMS` shared subject words, one when the decision has only one, that are also
+    :data:`DECISION_SHARE` of the shorter of the two. Cicada's own name never
     counts: "use Cicada for this" asks for the memory, and half of what agents ask is about Cicada."""
     if not (conversation or "").strip():
         return False
@@ -166,7 +170,9 @@ def decision_relevant(question: str | None, conversation: str | None, *, margin:
 
         return margin >= question_meaning.MARGIN
     about = terms(question or "") - _OWN_NAME
-    return bool(about) and len(about & terms(conversation)) >= min(DECISION_TERMS, len(about))
+    said = terms(conversation)
+    shared = len(about & said)
+    return bool(about) and shared >= max(min(DECISION_TERMS, len(about)), DECISION_SHARE * min(len(about), len(said)))
 
 
 def everyday(memory_path, fm: dict) -> bool:

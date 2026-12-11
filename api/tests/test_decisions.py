@@ -235,6 +235,13 @@ def test_a_decision_is_on_topic_by_meaning_or_by_its_own_words():
     assert on(q, "how fast does Sleep get through my saved posts?")
     assert not on(q, "Use Cicada to read what you know about my lease")      # naming the memory is no topic
     assert not on(q, "") and not on("", "anything at all")
+    # A long message about something else holds two of its words by chance (2026-12-11); a long one about it holds more.
+    long = ("My lease ends in spring and the landlord answered today. I saved the contract, then walked home at night, "
+            "cooked dinner, called my sister about her wedding, packed a suitcase, fixed the bike, watered the plants, "
+            "paid the electricity bill and read two chapters of a novel before bed. ")
+    q2 = "Sleep reads saved posts each night. Slow the pace, pause videos, or raise the budget?"
+    assert not on(q2, long)
+    assert on(q2, "Is Sleep going too fast through my saved posts and videos at night? I would rather keep the budget.")
     # The search model's answer wins over the words, both ways.
     assert not on(q, "how fast does Sleep get through my saved posts?", margin=question_meaning.MARGIN - 0.01)
     assert on(q, "that backlog of things I kept", margin=question_meaning.MARGIN)
