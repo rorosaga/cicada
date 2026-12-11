@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from api.services import (bank_registry, continuity_sessions, delete_tombstone, embedding_models, header_snapshot,
                           memory_place, recently_deleted, saved_join, sleep_local, source_edits, sync_publish)
 from api.services.connectors import tier2
+
+ACCOUNT_HOME = memory_place._account_home
 
 
 @pytest.fixture
@@ -178,6 +181,7 @@ def account(tmp_path, monkeypatch, root) -> Path:
     memory_place.at_start(root, folder / ".cicada")
     monkeypatch.setattr(memory_place, "_account_home", lambda: folder)
     monkeypatch.setenv("HOME", str(tmp_path / "scratch"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "scratch"))   # Windows' home (G187)
     return folder
 
 
@@ -202,10 +206,21 @@ def test_a_scratch_run_on_a_real_copy_is_fine(account, root, tmp_path):
 def test_the_accounts_own_backend_is_never_refused(account, root, tmp_path, monkeypatch):
     memory_place.refuse_live(root, account / ".cicada")
     monkeypatch.setenv("HOME", str(account))        # a person who keeps Cicada's home elsewhere on purpose
+    monkeypatch.setenv("USERPROFILE", str(account))   # Windows' home (G187)
     monkeypatch.setattr(memory_place.tempfile, "gettempdir", lambda: str(tmp_path / "nowhere"))
     monkeypatch.setattr(memory_place, "_within", lambda p, f, real=memory_place._within:
                         real(p, f) and not f.endswith(("/tmp", "/var/folders", "/var/tmp")))
     memory_place.refuse_live(root, tmp_path / "elsewhere")
+
+
+def test_nothing_is_refused_where_the_system_does_not_tell_the_accounts_home(account, root, monkeypatch):
+    """Windows: a run can't be told from the person's own there, so the person's own is never the one refused."""
+    with pytest.raises(memory_place.LiveMemory):
+        memory_place.refuse_live(root)
+    monkeypatch.setattr(memory_place, "_account_home", ACCOUNT_HOME)
+    monkeypatch.setitem(sys.modules, "pwd", None)     # as on Windows, where there is no such module
+    assert memory_place._account_home() is None
+    memory_place.refuse_live(root)
 
 
 def test_a_backend_does_not_start_on_it(account, root, home, monkeypatch):
