@@ -344,8 +344,9 @@ def _vector_legs(ctx: _Ctx, embed_fn) -> dict[str, list[dict]] | None:
         indexer = SqliteVecIndexer(ctx.memory_path, embed_fn=embed_fn) if embed_fn else SqliteVecIndexer(ctx.memory_path)
         legs = indexer.search_kinds(ctx.q, want)
     except Exception as exc:  # never the query text in a log (K9)
-        logger.debug(f"search_service: vector legs unavailable ({type(exc).__name__})")
         from api.services import embedding_health
+
+        embedding_health.say_leg_lost("search", exc)
 
         kind = embedding_health.classify(exc)
         if kind:  # the embedder failed: say so where the person looks, not only in a debug line

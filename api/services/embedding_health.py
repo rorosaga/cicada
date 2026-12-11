@@ -20,8 +20,11 @@ import json
 import os
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from loguru import logger
 
 from api.services import runtime_layout
 
@@ -193,3 +196,20 @@ def problem(bank: Path, environ=os.environ) -> dict | None:
     if not isinstance(entry, dict) or entry.get("kind") not in KINDS:
         return None
     return entry
+
+
+#: A search that loses its meaning leg still answers, on words alone, so nothing but this line says it happened: once a
+#: minute per table and reason, since a model that is missing for good would say it on every search.
+LEG_LOST_EVERY_S = 60.0
+_LEG_LOST: dict[tuple[str, str], float] = {}
+
+
+def say_leg_lost(kind: str, exc: BaseException, *, clock=time.monotonic) -> None:
+    """Log that a search of ``kind`` went on without its vectors. The exception class only: a provider's error can echo
+    its input, and a query is never logged (K9)."""
+    key, now = (kind, type(exc).__name__), clock()
+    last = _LEG_LOST.get(key)
+    if last is not None and now - last < LEG_LOST_EVERY_S:
+        return
+    _LEG_LOST[key] = now
+    logger.warning(f"search without its meaning leg ({kind}): {type(exc).__name__}; answering on words")
