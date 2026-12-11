@@ -152,6 +152,19 @@ def test_a_direct_read_from_cicadas_own_code_trips_the_wire(memory):
     assert ep.exists()
 
 
+def test_a_wrapper_every_open_passes_through_is_looked_past(memory):
+    """On Windows `winmode` wraps `open` for the whole process: the caller is whoever called the wrapper."""
+    ep = memory / "episodes" / "ep_2026-12-11_001.md"
+    ep.write_text("x")
+    wrap = _run_as("api/services/winmode.py", "def wrapped(p):\n    return open(p).read()\n")["wrapped"]
+    assert wrap(ep) == "x"                                                     # a test called it
+    still = sorted(private_store.STILL_DIRECT)[0]
+    assert _run_as(still, "out = wrap(path)", wrap=wrap, path=ep)["out"] == "x"
+    with pytest.raises(private_store.PrivateAccessError, match="_a_new_reader.py"):
+        _run_as("api/services/_a_new_reader.py", "wrap(path)", wrap=wrap, path=ep)
+    private_store.take_hits()
+
+
 def test_a_swallowed_trip_is_still_seen(memory):
     ep = memory / "episodes" / "ep_2026-12-11_001.md"
     ep.write_text("x")

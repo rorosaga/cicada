@@ -338,6 +338,10 @@ _ROOT = str(Path(__file__).resolve().parents[2]) + _SEP
 _CODE = (_ROOT + "api" + _SEP, _ROOT + "mcp" + _SEP)
 _NOT_CODE = (_ROOT + "api" + _SEP + "tests" + _SEP, _ROOT + "api" + _SEP + ".venv" + _SEP)
 
+#: Cicada's own wrappers that every open passes through on some systems (``winmode`` wraps ``open`` on Windows): the
+#: caller is the frame below them.
+_PASS_THROUGH = frozenset({"api/services/winmode.py"})
+
 _mode: str | None = None          # None (off), "note" (the app) or "raise" (tests)
 _installed = False
 _hits: list[tuple[str, str]] = []
@@ -375,6 +379,9 @@ def _site() -> str | None:
             if name.startswith(_NOT_CODE):
                 return None
             rel = name[len(_ROOT):].replace(_SEP, "/")
+            if rel in _PASS_THROUGH:
+                f = f.f_back
+                continue
             if rel in STILL_DIRECT:
                 return None
             return f"{rel}:{f.f_lineno}"
