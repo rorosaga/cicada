@@ -10,6 +10,7 @@ import os
 import stat
 import sys
 import textwrap
+import threading
 import time
 
 import pytest
@@ -249,8 +250,49 @@ def test_without_the_node_the_person_s_own_serve_still_fills_the_qr(server, monk
     client, auth = server
     monkeypatch.setattr(reach, "tailnet_backend",
                         lambda port, **kw: reach.TailnetBackend("serving", "https://mac.example.ts.net:8443"))
+    checked = []
+    answer = {"ok": True, "failed": None, "ms": 9}
+    monkeypatch.setattr(reach, "self_check", lambda url, **kw: checked.append(url) or answer)
     made = client.post("/devices/pairing", json={}, headers=auth).json()
     assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["via"] == "serve"
+    assert checked == ["https://mac.example.ts.net:8443"] and made["reach"]["skipped"] == []
+    # Served, but nothing answers there: no address, and the reason.
+    answer.update(ok=False, failed="backend")
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    assert made["qr"]["url"] is None and made["reach"]["url"] is None and made["reach"]["via"] is None
+    assert [s["via"] for s in made["reach"]["skipped"]] == ["serve"] and "did not" in made["reach"]["skipped"][0]["why"]
+
+
+@posix_only
+def test_a_node_whose_certificate_failed_is_left_out_for_an_address_that_answers(server, fake, monkeypatch):
+    """2026-12-11: the code carried the node's address while every TLS handshake on it failed; the person's own served
+    address worked all along."""
+    client, auth = server
+    monkeypatch.setattr(tailnet_node, "PAIR_WAIT_S", 0.0)
+    client.post("/devices/tailnet/on", json={}, headers=auth)
+    _state(fake, state="running", https="pending", dnsName="cicada-mac.example.ts.net",
+           httpsError="acme: no TXT record found")
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    assert made["qr"]["url"] is None
+    left_out = made["reach"]["skipped"]
+    assert left_out == [{"via": "node", "url": "https://cicada-mac.example.ts.net",
+                         "why": "Its certificate failed. Cicada tries again by itself."}]
+    monkeypatch.setattr(reach, "tailnet_backend",
+                        lambda port, **kw: reach.TailnetBackend("serving", "https://mac.example.ts.net:8443"))
+    monkeypatch.setattr(reach, "self_check", lambda url, **kw: {"ok": True, "failed": None, "ms": 9})
+    made = client.post("/devices/pairing", json={}, headers=auth).json()
+    assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["skipped"] == left_out
+
+
+@posix_only
+def test_a_pairing_waits_a_moment_for_an_address_nearly_ready(fake):
+    tailnet_node.turn_on(8000)
+    _state(fake, state="running", https="pending", dnsName="cicada-mac.example.ts.net")
+    assert tailnet_node.pairing_address(0)[1]["why"].startswith("It is still getting")
+    threading.Timer(0.5, _state, args=(fake,), kwargs={
+        "state": "running", "https": "available", "dnsName": "cicada-mac.example.ts.net",
+        "url": "https://cicada-mac.example.ts.net"}).start()
+    assert tailnet_node.pairing_address(10) == ("https://cicada-mac.example.ts.net", None)
 
 
 @posix_only

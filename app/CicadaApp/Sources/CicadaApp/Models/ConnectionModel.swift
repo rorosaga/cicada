@@ -188,7 +188,8 @@ struct TailnetNode: Decodable, Equatable {
     var dnsName: String?
     /// The HTTPS address that reaches this Mac's Cicada, once `https` is `available`.
     var url: String?
-    /// `pending` | `available` | `off` (`httpsError`: MagicDNS or HTTPS is off for the tailnet).
+    /// `pending` (`httpsError`: the certificate failed and is tried again) | `available` (a handshake on `url` worked) |
+    /// `off` (`httpsError`: MagicDNS or HTTPS is off for the tailnet).
     var https: String = "off"
     var httpsError: String?
     /// The Tailscale account the node signed in with, shown on the person's own screen only.

@@ -67,6 +67,14 @@ final class TailnetSectionTests: XCTestCase {
         XCTAssertEqual(TailnetText.pollSeconds(TailnetNode(state: "off")), 30)
     }
 
+    func testACertificateThatFailedIsNotSaidAsTheTailnetsSwitches() {
+        let failed = TailnetNode(state: "running", on: true, https: "pending", httpsError: "acme: no TXT record")
+        XCTAssertEqual(TailnetText.step(failed), .wait)
+        XCTAssertEqual(TailnetText.certificateNote(failed), Copy.DevicesPage.Tailnet.certificateFailed)
+        XCTAssertEqual(TailnetText.certificateNote(TailnetNode(state: "running", on: true, https: "pending")),
+                       Copy.DevicesPage.Tailnet.gettingCertificate)
+    }
+
     func testTheBackendsAnswerDecodes() throws {
         let raw = #"{"on":true,"hostname":"cicada-mac","controlUrl":null,"state":"running","dnsName":"cicada-mac.example.ts.net","url":"https://cicada-mac.example.ts.net","https":"available","login":"person@example.com","doorPort":51234}"#
         let node = try JSONDecoder().decode(TailnetNode.self, from: Data(raw.utf8))
@@ -81,7 +89,8 @@ final class TailnetSectionTests: XCTestCase {
                      Copy.DevicesPage.Tailnet.serveDetail, Copy.DevicesPage.Tailnet.limitDetail(nil),
                      Copy.DevicesPage.Tailnet.hostnameDetail, Copy.DevicesPage.Tailnet.addressNone,
                      Copy.DevicesPage.Tailnet.httpsNeeded, Copy.DevicesPage.Tailnet.signOutMessage,
-                     Copy.DevicesPage.Tailnet.gettingCertificate, Copy.DevicesPage.Tailnet.missing,
+                     Copy.DevicesPage.Tailnet.gettingCertificate, Copy.DevicesPage.Tailnet.certificateFailed,
+                     Copy.DevicesPage.Tailnet.missing,
                      Copy.DevicesPage.pairScan]
         for word in words { XCTAssertFalse(word.contains("\u{2014}"), word) }
     }

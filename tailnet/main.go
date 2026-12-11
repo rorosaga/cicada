@@ -91,7 +91,7 @@ func main() {
 	if err := c.check(); err != nil {
 		log.Fatalf("cicada-tailnet: %v", err)
 	}
-	n := newNode(c, nil)
+	n := newNode(c, log.Printf) // stderr: the backend keeps it in tailnet/node.log
 	if err := n.start(); err != nil {
 		log.Fatalf("cicada-tailnet: %v", err)
 	}
@@ -147,9 +147,15 @@ type node struct {
 	lc  *local.Client
 
 	mu         sync.Mutex
-	listening  bool
+	doorUp     bool // the door's forward is open (it needs no certificate)
+	apiUp      bool // the API's listener is open
+	haveCert   bool // a certificate for this node's name was issued: only then is one offered to a caller
+	served     bool // a real handshake on this node's own address succeeded: only then is the address given out
 	listeners  []net.Listener
-	httpsError string
+	httpsError string             // why there is no address: the tailnet's HTTPS is off (apiUp false), or the certificate failed
+	stopCheck  context.CancelFunc // ends the certificate check under way (a sign-out)
+	getCert    func(ctx context.Context, name string) (*tls.Certificate, error)
+	roots      *x509.CertPool // nil: the system's (a scratch tailnet trusts its own)
 	ctl        *http.Server
 	ctlLn      net.Listener
 	closed     bool
@@ -160,7 +166,16 @@ func newNode(c config, logf func(string, ...any)) *node {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &node{c: c, logf: logf}
+	n := &node{c: c, logf: logf}
+	n.getCert = n.tailscaleCert
+	if c.scratchTLS {
+		get, roots, err := scratchCert()
+		if err != nil {
+			get = func(context.Context, string) (*tls.Certificate, error) { return nil, err }
+		}
+		n.getCert, n.roots = get, roots
+	}
+	return n
 }
 
 func (n *node) start() error {
@@ -172,8 +187,8 @@ func (n *node) start() error {
 		Dir:        filepath.Join(n.c.dir, "state"),
 		Hostname:   n.c.hostname,
 		ControlURL: n.c.controlURL,
-		Logf:       func(string, ...any) {}, // the backend's log never carries a node's chatter
-		UserLogf:   n.logf,
+		Logf:       certLines(n.logf),       // the node's own chatter is dropped, all but what it says of its certificate
+		UserLogf:   func(string, ...any) {}, // its sign-in link is the control socket's to give, never a log's
 	}
 	if err := n.srv.Start(); err != nil {
 		return err
@@ -212,65 +227,221 @@ func (n *node) close() {
 	}
 }
 
-// listenWhenRunning opens the two forwards once the node is signed in. The HTTPS listener needs MagicDNS and HTTPS
-// turned on for the tailnet; until the person turns them on, it says why and tries again every 15 s.
-func (n *node) listenWhenRunning() {
-	for {
-		n.mu.Lock()
-		done := n.closed || n.listening
-		n.mu.Unlock()
-		if done {
-			return
+// certLines keeps the lines Tailscale logs about this node's certificate (`cert("<name>"): ...`) and drops the rest.
+func certLines(logf func(string, ...any)) func(string, ...any) {
+	return func(format string, args ...any) {
+		if strings.HasPrefix(format, `cert("`) {
+			logf(format, args...)
 		}
+	}
+}
+
+// listenWhenRunning opens the two forwards once the node is signed in, then keeps the HTTPS address honest. The HTTPS
+// listener needs MagicDNS and HTTPS turned on for the tailnet; until the person turns them on, it says why and tries
+// again every 15 s. The door's forward needs neither, so it never waits for them.
+func (n *node) listenWhenRunning() {
+	for !n.isClosed() {
 		st, err := n.lc.StatusWithoutPeers(context.Background())
-		if err == nil && st.BackendState == "Running" {
-			if err := n.openListeners(); err != nil {
-				n.mu.Lock()
-				n.httpsError = err.Error()
-				n.mu.Unlock()
-			} else {
-				n.mu.Lock()
-				n.httpsError = ""
-				n.listening = true
-				n.mu.Unlock()
-				return
-			}
-			time.Sleep(15 * time.Second)
+		if err != nil || st.BackendState != "Running" {
+			time.Sleep(time.Second)
 			continue
 		}
-		time.Sleep(time.Second)
+		err = n.openListeners()
+		n.setHTTPSError(err)
+		if err == nil {
+			n.keepCertificate() // until a sign-out closes the listeners: then wait for the next sign-in
+			continue
+		}
+		time.Sleep(15 * time.Second)
+	}
+}
+
+func (n *node) isClosed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.closed
+}
+
+func (n *node) setHTTPSError(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.httpsError = ""
+	if err != nil {
+		n.httpsError = err.Error()
 	}
 }
 
 func (n *node) openListeners() error {
-	var api net.Listener
-	var err error
-	addr := fmt.Sprintf(":%d", n.c.apiPort)
-	if n.c.plainAPI {
-		api, err = n.srv.Listen("tcp", addr)
-	} else if n.c.scratchTLS {
-		api, err = n.scratchTLSListener(addr)
-	} else {
-		api, err = n.srv.ListenTLS("tcp", addr)
+	n.mu.Lock()
+	doorUp := n.doorUp
+	n.mu.Unlock()
+	if n.c.doorTarget != "" && !doorUp {
+		door, err := n.srv.Listen("tcp", fmt.Sprintf(":%d", n.c.doorPort))
+		if err != nil {
+			return err
+		}
+		n.mu.Lock()
+		n.listeners, n.doorUp = append(n.listeners, door), true
+		n.mu.Unlock()
+		go n.forward(door, n.c.doorTarget)
 	}
+	if !n.c.plainAPI && !n.c.scratchTLS {
+		if err := n.httpsAllowed(); err != nil {
+			return err
+		}
+	}
+	api, err := n.srv.Listen("tcp", fmt.Sprintf(":%d", n.c.apiPort))
 	if err != nil {
 		return err
 	}
-	lns := []net.Listener{api}
-	if n.c.doorTarget != "" {
-		door, err := n.srv.Listen("tcp", fmt.Sprintf(":%d", n.c.doorPort))
-		if err != nil {
-			_ = api.Close()
-			return err
-		}
-		lns = append(lns, door)
-		go n.forward(door, n.c.doorTarget)
+	if !n.c.plainAPI {
+		api = tls.NewListener(api, &tls.Config{GetCertificate: n.offerCert})
 	}
-	go n.forward(api, n.c.apiTarget)
 	n.mu.Lock()
-	n.listeners = append(n.listeners, lns...)
+	n.listeners, n.apiUp = append(n.listeners, api), true
 	n.mu.Unlock()
+	go n.forward(api, n.c.apiTarget)
 	return nil
+}
+
+// httpsAllowed: the tailnet's two switches a certificate needs, both the person's (what tsnet's ListenTLS checks).
+func (n *node) httpsAllowed() error {
+	st, err := n.lc.StatusWithoutPeers(context.Background())
+	if err != nil {
+		return err
+	}
+	if st.CurrentTailnet == nil || !st.CurrentTailnet.MagicDNSEnabled {
+		return errors.New("MagicDNS is off for this tailnet")
+	}
+	if len(st.CertDomains) == 0 {
+		return errors.New("HTTPS certificates are off for this tailnet")
+	}
+	return nil
+}
+
+// --- the certificate --------------------------------------------------------------------------------------------------
+
+// certRetry is how long the node waits after each failed try. Let's Encrypt refuses a name after five failed checks in
+// an hour, so it starts quick and settles at four tries in any later hour.
+var certRetry = []time.Duration{20 * time.Second, time.Minute, 4 * time.Minute, 15 * time.Minute}
+
+// certRecheck is how often a working address is checked again (and an ageing certificate renewed).
+var certRecheck = time.Hour
+
+const certTimeout = 2 * time.Minute
+
+// keepCertificate asks for the certificate as soon as the node listens, instead of leaving it to the first caller's
+// handshake (2026-12-11: the node said its address was ready for five days with no certificate; the first phone to try
+// it met a TLS error). The address counts as available only once a handshake on it succeeds. It returns when the
+// listeners close.
+func (n *node) keepCertificate() {
+	failed, said := 0, false
+	for {
+		name, err := n.checkAddress()
+		if err == errClosed {
+			return
+		}
+		n.setHTTPSError(err)
+		wait := certRecheck
+		if err != nil {
+			wait = certRetry[min(failed, len(certRetry)-1)]
+			failed, said = failed+1, false
+			n.logf("https://%s does not answer yet, next try in %s: %v", name, wait, err)
+		} else {
+			if !said {
+				n.logf("https://%s answers", name)
+			}
+			failed, said = 0, true
+		}
+		for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			if n.apiClosed() {
+				return
+			}
+		}
+	}
+}
+
+var errClosed = errors.New("closed")
+
+func (n *node) apiClosed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.closed || !n.apiUp
+}
+
+// checkAddress gets (or renews) the certificate and makes a handshake on the node's own address, as a phone would.
+func (n *node) checkAddress() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), certTimeout)
+	defer cancel()
+	n.mark(func() { n.stopCheck = cancel })
+	st, err := n.lc.StatusWithoutPeers(ctx)
+	if err != nil || st.Self == nil || len(st.Self.TailscaleIPs) == 0 || st.Self.DNSName == "" {
+		return "", errors.New("the node has no name yet")
+	}
+	name := strings.TrimSuffix(st.Self.DNSName, ".")
+	if !n.c.plainAPI {
+		_, err = n.getCert(ctx, name)
+		n.mark(func() { n.haveCert = err == nil })
+		if err == nil {
+			err = n.handshake(ctx, name, net.JoinHostPort(st.Self.TailscaleIPs[0].String(), strconv.Itoa(n.c.apiPort)))
+		}
+	}
+	if n.apiClosed() {
+		return name, errClosed
+	}
+	n.mark(func() { n.served = err == nil })
+	return name, err
+}
+
+func (n *node) mark(f func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f()
+}
+
+func (n *node) handshake(ctx context.Context, name, addr string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	raw, err := n.srv.Dial(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("dialling this node's own address: %w", err)
+	}
+	defer raw.Close()
+	if err := tls.Client(raw, &tls.Config{ServerName: name, RootCAs: n.roots}).HandshakeContext(ctx); err != nil {
+		return fmt.Errorf("TLS handshake: %w", err)
+	}
+	return nil
+}
+
+// offerCert answers a caller's handshake. Without a certificate it refuses at once: only keepCertificate asks for one,
+// so callers trying again never spend Let's Encrypt's few tries.
+func (n *node) offerCert(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	n.mu.Lock()
+	have := n.haveCert
+	n.mu.Unlock()
+	if !have {
+		return nil, errors.New("no certificate yet")
+	}
+	if hi.ServerName == "" {
+		return nil, errors.New("no server name")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return n.getCert(ctx, hi.ServerName)
+}
+
+// tailscaleCert is the node's certificate from Tailscale: the kept one, renewed in the background as it ages, or a new
+// one from Let's Encrypt (which can take half a minute).
+func (n *node) tailscaleCert(ctx context.Context, name string) (*tls.Certificate, error) {
+	certPEM, keyPEM, err := n.lc.CertPair(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	return &cert, nil
 }
 
 func (n *node) forward(ln net.Listener, target string) {
@@ -331,10 +502,10 @@ type status struct {
 	State      string `json:"state"` // off | needs_login | starting | running
 	AuthURL    string `json:"authUrl,omitempty"`
 	DNSName    string `json:"dnsName,omitempty"`
-	URL        string `json:"url,omitempty"` // https://<dnsName> once the API listens there
-	HTTPS      string `json:"https"`         // pending | available | off
-	HTTPSError string `json:"httpsError,omitempty"`
-	Login      string `json:"login,omitempty"` // display only, for the person's own screen
+	URL        string `json:"url,omitempty"`        // https://<dnsName> once a handshake there succeeded
+	HTTPS      string `json:"https"`                // off: MagicDNS or HTTPS is off for the tailnet | pending | available
+	HTTPSError string `json:"httpsError,omitempty"` // why it is off, or why the certificate failed while pending
+	Login      string `json:"login,omitempty"`      // display only, for the person's own screen
 	ControlURL string `json:"controlUrl,omitempty"`
 	DoorPort   int    `json:"doorPort,omitempty"`
 }
@@ -361,22 +532,22 @@ func (n *node) status(ctx context.Context) status {
 		}
 	}
 	n.mu.Lock()
-	listening, herr := n.listening, n.httpsError
+	apiUp, served, doorUp, herr := n.apiUp, n.served, n.doorUp, n.httpsError
 	n.mu.Unlock()
+	if doorUp {
+		out.DoorPort = n.c.doorPort
+	}
+	out.HTTPSError = herr
 	switch {
-	case listening && out.DNSName != "":
+	case served && out.DNSName != "":
 		out.HTTPS = "available"
 		if n.c.plainAPI {
 			out.URL = fmt.Sprintf("http://%s:%d", out.DNSName, n.c.apiPort)
 		} else {
 			out.URL = "https://" + out.DNSName
 		}
-		if n.c.doorTarget != "" {
-			out.DoorPort = n.c.doorPort
-		}
-	case herr != "":
+	case herr != "" && !apiUp:
 		out.HTTPS = "off"
-		out.HTTPSError = herr
 	}
 	return out
 }
@@ -424,12 +595,14 @@ func (n *node) serveControl() error {
 		_ = n.lc.Logout(ctx)
 		n.mu.Lock()
 		lns := n.listeners
-		n.listeners, n.listening = nil, false
+		n.listeners, n.doorUp, n.apiUp, n.haveCert, n.served, n.httpsError = nil, false, false, false, false, ""
+		if n.stopCheck != nil {
+			n.stopCheck()
+		}
 		n.mu.Unlock()
 		for _, ln := range lns {
 			_ = ln.Close()
 		}
-		go n.listenWhenRunning()
 		writeJSON(w, n.status(ctx))
 	})
 	// CONNECT never reaches the mux (its request target is host:port, not a path).
@@ -542,35 +715,37 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// scratchTLSListener serves HTTPS with a certificate made here for the node's own name: a scratch tailnet's control
-// server issues none. Allowed only when the control server is on this computer (config.check).
-func (n *node) scratchTLSListener(addr string) (net.Listener, error) {
-	st, err := n.lc.StatusWithoutPeers(context.Background())
-	if err != nil || st.Self == nil {
-		return nil, errors.New("no node name yet")
-	}
-	name := strings.TrimSuffix(st.Self.DNSName, ".")
+// scratchCert is a certificate made here for the node's own name, and the roots that trust it: a scratch tailnet's
+// control server issues none. Allowed only when the control server is on this computer (config.check).
+func scratchCert() (func(context.Context, string) (*tls.Certificate, error), *x509.CertPool, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(time.Now().UnixNano()),
-		Subject:      pkix.Name{CommonName: name},
-		DNSNames:     []string{name},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(24 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	ca := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "scratch tailnet"}, IsCA: true,
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(24 * time.Hour),
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ln, err := n.srv.Listen("tcp", addr)
+	caCert, err := x509.ParseCertificate(caDER)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
-	return tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}}), nil
+	roots := x509.NewCertPool()
+	roots.AddCert(caCert)
+	return func(_ context.Context, name string) (*tls.Certificate, error) {
+		der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+			SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+			NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature,
+			ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}, caCert, &key.PublicKey, key)
+		if err != nil {
+			return nil, err
+		}
+		return &tls.Certificate{Certificate: [][]byte{der, caDER}, PrivateKey: key}, nil
+	}, roots, nil
 }

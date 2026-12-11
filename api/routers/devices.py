@@ -216,26 +216,38 @@ async def create_pairing(req: PairingCreateRequest, request: Request, settings: 
     ``tailnet_node``), else with this machine's tailnet address for the backend's port when — and only when — the
     person's own ``tailscale serve`` already proves one (``reach.tailnet_backend``: one bounded, read-only ServeConfig
     read, the one `GET /remote/status` makes); otherwise ``url`` is null and ``reach`` says what the person would run.
+    An address goes in only once it answered (2026-12-11): the node's after a real handshake, the served one after this
+    backend read its own ``/healthz`` through it. One left out is in ``reach.skipped`` (``{via, url, why}``).
     A funnelled backend port is never put in a QR (G181: the backend has no public port)."""
     url = _pair_url(req.url)
     reach_info = None
+    skipped: list[dict] = []
     if url is None:
         # Ruling 51g: Cicada's own tailnet node first (its HTTPS name serves the backend to the person's devices only).
         from api.services import tailnet_node
 
-        node_url = await run_in_threadpool(tailnet_node.url)
-        if node_url:
-            url = node_url
-            reach_info = {"tailscale": "node", "url": url, "public": False, "serveCommand": None, "via": "node"}
+        url, left_out = await run_in_threadpool(tailnet_node.pairing_address)
+        if url:
+            reach_info = {"tailscale": "node", "url": url, "public": False, "serveCommand": None, "via": "node",
+                          "skipped": skipped}
+        elif left_out:
+            skipped.append(left_out)
     if url is None:
         from api.remote import reach
+        from api.routers.status import _active_bank_id
 
         found = await run_in_threadpool(reach.tailnet_backend, settings.port)
         # A backend port that is also funnelled is open to the internet: no address goes in a QR until it is closed.
         url = None if found.public else found.url
+        if url:
+            check = await run_in_threadpool(lambda: reach.self_check(
+                url, version=request.app.version, bank_id=_active_bank_id(settings), timeout=reach.PAIR_CHECK_TIMEOUT))
+            if not check["ok"]:
+                skipped.append({"via": "serve", "url": url, "why": reach.check_words(check["failed"])})
+                url = None
         reach_info = {"tailscale": found.tailscale, "url": url, "public": found.public,
                       "serveCommand": None if found.url else reach.serve_command(settings.port),
-                      "via": "serve" if url else None}
+                      "via": "serve" if url else None, "skipped": skipped}
     try:
         pairing, code = await run_in_threadpool(lambda: device_tokens.store().create_pairing(kind=req.kind))
     except ValueError as exc:

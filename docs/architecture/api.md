@@ -306,9 +306,13 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   (`reach.tailnet_backend`). The ServeConfig is the only local answer that proves an address reaches the backend; the
   machine's DNS name alone would put a URL in the QR that leads nowhere until the port is served. A serve that is also
   **funnelled** is never used (`reach.public: true`): the backend has no public port (G181). The answer's `reach`
-  (`{tailscale, url, public, serveCommand}`, null when the request named a `url`) says what the person would run when
+  (`{tailscale, url, public, serveCommand, via, skipped}`, null when the request named a `url`) says what the person would run when
   nothing serves the port: `tailscale serve --bg --https=8443 <port>` — tailnet only, 8443 because 443 is where the
-  G135 listener's funnel goes and a port is served or funnelled, never both. Cicada never runs it.
+  G135 listener's funnel goes and a port is served or funnelled, never both. Cicada never runs it. **Only an address
+  that answered (2026-12-11):** Cicada's own node first, once a handshake on it worked (up to 6 s for one nearly
+  ready), then the served address once this backend read its own `/healthz` through it; one left out is in
+  `reach.skipped` as `{via: node|serve, url, why}`, `why` in words for the person. A `url` the person names is theirs
+  and is not checked.
 - **A thought in the person's words: `POST /capture/note`** `{text, title?, id?}` (demo-gated, Awake: no Sleep gate, no
   model). One `user:` turn — the person's own words, never `origin: mcp` — staged through `episode_staging` (scrub,
   one writer, `source_id` `note:<device>:<id>`), queued for Sleep, `device` stamped; `origin: phone` from a capture

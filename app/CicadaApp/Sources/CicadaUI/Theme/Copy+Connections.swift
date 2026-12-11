@@ -100,6 +100,7 @@ extension Copy {
             public static let openDNS = "Open Tailscale DNS settings"
             public static let dnsURL = URL(string: "https://login.tailscale.com/admin/dns")!
             public static let gettingCertificate = "Getting this Mac's certificate. This can take a minute the first time."
+            public static let certificateFailed = "The certificate for this Mac's address failed. Cicada is trying again."
             public static func signedInAs(_ login: String) -> String { "Signed in as \(login)" }
             public static let signOut = "Sign out"
             public static let signOutTitle = "Sign this Mac out of Tailscale?"

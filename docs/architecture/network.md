@@ -1129,8 +1129,14 @@ node". What it means for the network rails:
   its home over the node: both nodes held only loopback TCP (control, relay, the home's loopback door) and WireGuard's
   UDP sockets for 60 s.
 - **Its certificate.** The HTTPS name is Tailscale's (Let's Encrypt via the tailnet), so the tailnet must have MagicDNS
-  and HTTPS on; until then `GET /devices/tailnet` answers `https: off` with Tailscale's own reason. Turning HTTPS on
-  publishes the node's name in certificate logs, which is why the node is never named for the computer.
+  and HTTPS on; until then `GET /devices/tailnet` answers `https: off` with the reason. **The node asks for it itself
+  (2026-12-11, G132):** as soon as it listens, not when a first caller's handshake needs one, and `https: available`
+  (with `url`) means a real handshake on its own address succeeded; it is checked again every hour. A certificate that
+  fails stays `pending` with the reason in `httpsError` and is tried after 20 s, 1 min, 4 min, then every 15 min
+  (Let's Encrypt refuses a name after five failed checks in an hour, so a caller's handshake never asks for one). What
+  Tailscale logs about the certificate, and nothing else, is in `$CICADA_HOME/tailnet/node.log`. Before this, listening
+  counted as available: a phone's first try met a TLS error on an address the pairing code had just given it. Turning
+  HTTPS on publishes the node's name in certificate logs, which is why the node is never named for the computer.
 
 ### The route list and the home-network door (ruling 51f, G132 phase 3b slice 1 — built; on while a memory is shared)
 
