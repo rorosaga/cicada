@@ -213,7 +213,7 @@ def test_clarification_answer_creates_entity_with_active_decay_class(tmp_path):
 
     item_frontmatter = {
         "kind": "clarification",
-        "required_input": "text",
+        "required_input": "freetext",
         "status": "pending",
         "priority": 0.5,
         "entity_id": "francesco",

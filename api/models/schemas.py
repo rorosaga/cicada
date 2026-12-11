@@ -3494,6 +3494,18 @@ class InboxResolveRequest(CamelModel):
     row: Optional[str] = None
 
 
+class UnreadableQuestion(CamelModel):
+    id: str
+    reason: str
+
+
+class UnreadableQuestions(CamelModel):
+    """``GET /inbox/unreadable`` — the open questions whose file the inbox cannot show (`inbox_service.unreadable`)."""
+
+    count: int
+    items: list[UnreadableQuestion]
+
+
 class SettledCheck(CamelModel):
     """``GET /inbox/settled`` — one question a web lookup or the person's own agent settled (owner ruling
     2026-10-16): the answer, the citation it rests on (``ref`` + ``quote``, on that claim only — never a tracked

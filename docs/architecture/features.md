@@ -1020,6 +1020,13 @@ An agent's question to the person, waiting on them for a short time. It is an in
 - **Close.** An hourly job (`decisions.tend`) moves an expired one (`expired`, committed as `cicada`); the asker closes
   its own (`cicada_ask_decision(close, outcome)` by session, `POST /decisions/{id}/close` by `ref`: `went_ahead`,
   `withdrawn`, `answered_elsewhere`). Closed decisions keep their number (`next_inbox_num` reads `decided/`).
+- **A question is never lost between its writer and its reader (2026-12-11, `inbox_shape`).** One asked with no options
+  was saved as `required_input: text`, a word the reader refuses, so nobody saw it. The values a question may carry are the
+  schema's (`InboxKind`, `RequiredInput`), and `markdown_parser` checks every inbox file it creates against them, for every
+  kind and every writer: a new one that breaks them is refused. One already saved still shows (`text` reads as `freetext`,
+  any other unknown word as what its options or its kind ask for) and its file is not rewritten. One that cannot be read at
+  all is counted: `GET /inbox/unreadable`, a line under the Inbox's questions, `cicada inbox`; the log names it once per
+  version of the file, never with its words.
 ### The Chats page (G253, ruling 92)
 
 The person's chats with AI from every provider in one list (`chat_list`, `GET /chats`): Claude Code, Codex, Cursor,

@@ -53,7 +53,7 @@ struct DecisionCard: View {
                                 answer(item, QuestionResolution(action: "resolve", optionKey: option.key))
                             }
                         }
-                        TextButton(title: Copy.Decisions.somethingElse) {
+                        TextButton(title: item.options.isEmpty ? Copy.Decisions.answer : Copy.Decisions.somethingElse) {
                             writing = true
                             fieldFocused = true
                         }
