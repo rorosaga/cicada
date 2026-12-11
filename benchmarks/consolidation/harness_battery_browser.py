@@ -357,7 +357,7 @@ def _clar(m: Path, pid: str, name: str, question: str, source: str | None = None
     base.page(m, pid, name, f"Something called {name}.", ptype=ptype)
     if source:
         fact_sources.add_source(m, pid, source, added_by="user", kind="url")
-    return base.item(m, kind="clarification", required_input="answer", entity_id=pid, entity_name=name, question=question)
+    return base.item(m, kind="clarification", required_input="freetext", entity_id=pid, entity_name=name, question=question)
 
 
 def cases(sites: Sites) -> list[BCase]:

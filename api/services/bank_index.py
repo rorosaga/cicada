@@ -304,6 +304,18 @@ def shared_files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int
     return _files(memory_path, subdir)
 
 
+#: (file, its stamp) already said in the log. A malformed file is never cached, so every read parses it again; the log
+#: hears of it once per version.
+_MALFORMED_SAID: set[tuple] = set()
+
+
+def _say_malformed(path: Path, stamp: tuple[int, int], exc: Exception) -> None:
+    said = (str(path), *stamp)
+    if said not in _MALFORMED_SAID:
+        _MALFORMED_SAID.add(said)
+        logger.warning(f"bank_index: skipping malformed {path}: {exc}")
+
+
 def files(memory_path: Path, subdir: str) -> list[IndexedFile]:
     """Return the cached, up-to-date ``IndexedFile`` list for ``subdir``.
 
@@ -367,7 +379,7 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
                 kept = header_snapshot.take(memory_path, subdir, name, mtime_ns, size) if cold else None
                 fm, has_turns = kept if kept is not None else markdown_parser.header(path, lean=True)
             except Exception as exc:  # malformed file: skip, never crash a caller
-                logger.warning(f"bank_index: skipping malformed {path}: {exc}")
+                _say_malformed(path, (mtime_ns, size), exc)
                 with _lock:
                     exact = False
                     stale = _cache.get(key)
@@ -506,7 +518,7 @@ def file(memory_path: Path, subdir: str, name: str) -> IndexedFile | None:
     try:
         fm, has_turns = markdown_parser.header(path, lean=True)   # the cache never holds the sidecar (`IndexedFile`)
     except Exception as exc:  # malformed file: skip, never crash a caller
-        logger.warning(f"bank_index: skipping malformed {path}: {exc}")
+        _say_malformed(path, stamp, exc)
         return None
     entry = IndexedFile(path=path, mtime_ns=stamp[0], size=stamp[1], frontmatter=fm, has_turns=has_turns)
     with _lock:

@@ -45,6 +45,12 @@ extension Copy {
         }
         static func pageQuestions(_ n: Int) -> String { "\(UsageFormat.count(n)) questions" }
 
+        /// What the inbox holds and cannot show, under the questions (`GET /inbox/unreadable`).
+        static func unreadable(_ n: Int) -> String {
+            n == 1 ? "1 question can\u{2019}t be shown: its file can\u{2019}t be read."
+                : "\(UsageFormat.count(n)) questions can\u{2019}t be shown: their files can\u{2019}t be read."
+        }
+
         // "Settled by a check" (owner ruling 2026-10-16): questions a web lookup or the person's agent answered.
         static let settledTitle = "Settled by a check"
         static func settledHeader(_ n: Int) -> String { "Settled by a check · \(UsageFormat.count(n))" }

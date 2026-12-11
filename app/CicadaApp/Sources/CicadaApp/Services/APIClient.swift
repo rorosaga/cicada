@@ -2870,6 +2870,11 @@ actor APIClient {
         try await get("/inbox/settled")
     }
 
+    /// How many open questions the inbox holds and cannot show (`GET /inbox/unreadable`). On demand, like the settled list.
+    func fetchUnreadableQuestions() async throws -> UnreadableQuestions {
+        try await get("/inbox/unreadable")
+    }
+
     /// The one-tap undo (`POST /inbox/settled/{id}/undo`): the check's claim is withdrawn and the question returns.
     func undoSettledCheck(id: String) async throws {
         try await post("/inbox/settled/\(encodedID(id))/undo")
