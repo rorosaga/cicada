@@ -171,7 +171,7 @@ class Injection:
 
 
 class Ready:
-    """What a prompt's note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
+    """What a note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
     of nothing. The note is built leg by leg (the pages it names, then the saved hits, then a conversation Sleep has not
     read); each finished leg is offered here, so a leg that overruns (a long message, pages read back in after a pause)
     costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
@@ -1301,8 +1301,16 @@ def _slice(deadline: float, seconds: float) -> float:
     return min(deadline, time.monotonic() + seconds)
 
 
+def offer_primer(memory_path: Path, harness: str) -> str:
+    """The primer, whole, kept as this request's ready note (:class:`Ready`) before anything else is looked up."""
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
+    _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer", continuity="deadline"))
+    return text
+
+
 def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd: str | None, source: str | None,
-                       bank_paths, deadline: float) -> Injection:
+                       bank_paths, deadline: float, plain: str | None = None) -> Injection:
     """The whole SessionStart note (G110 slice 1a, plan C4): the primer, where
     the last session in this folder stopped, and the reading sentence — one
     compositor, measured as the final string, inside ``handshake.MAX_TOKENS``.
@@ -1310,7 +1318,13 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     The block is assembled only for ``startup``/``clear`` (never for a missing
     or unknown ``source``) and a ``cwd``; it reads the pinned ``memory_path`` only. When a block is
     sent for one session (not a question) and time remains, the registry
-    records ``continues`` for this session (first write wins)."""
+    records ``continues`` for this session (first write wins).
+
+    The primer comes first and is offered as it is (:class:`Ready`, G274): it is a cached read of ~10 ms, while finding
+    where the last session stopped walks every captured conversation. Built last, a late walk took the primer with it:
+    708 of 1,178 session starts on one machine got nothing."""
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    plain = offer_primer(memory_path, harness) if plain is None else plain
     ctx, state = None, "skipped_source"
     if source in CONTINUITY_SOURCES and cwd:
         try:
@@ -1321,9 +1335,8 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
             state = "error"
     has_block = ctx is not None and (ctx.chosen is not None or ctx.selection.kind == "ambiguous")
-    variant = harness if harness in handshake.VARIANTS else "generic"
-    primer, _meta = handshake.load_or_build(Path(memory_path), variant=variant,
-                                            reserve=CONTINUITY_RESERVE if has_block else 0)
+    primer = plain if not has_block else handshake.load_or_build(Path(memory_path), variant=variant,
+                                                                 reserve=CONTINUITY_RESERVE)[0]
     line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline, harness=harness)
     refresh = refresh_line_for(memory_path)
     if refresh:
@@ -1363,8 +1376,8 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     (``last_prompt_at``) — ``start`` is the request's arrival time — inside a
     slice of the deadline; a busy or slow registry never costs the answer.
 
-    ``ready`` (a prompt's only): each finished part of the note is kept there as it is built (:class:`Ready`), for
-    the route to send if the whole note misses its budget."""
+    ``ready``: each finished part of the note is kept there as it is built (:class:`Ready`), for the route to send if
+    the whole note misses its budget (a session start's finished part is the primer)."""
     root = Path(root)
     target = bank_registry.capture_bank(root)
     if target is None:
@@ -1379,6 +1392,11 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     if event == "session_start":
         RECENT.reset(session_id)
         READING_SEEN.remember(session_id, 0, 0, ())
+        ready_token = _READY.set(ready)
+        try:
+            plain = offer_primer(target.path, harness)
+        finally:
+            _READY.reset(ready_token)
         events = {"started_at": start, **workspace_event}
         if cwd:
             events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
@@ -1387,7 +1405,7 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
                                              deadline=_slice(deadline, REGISTRY_SLICE_S))
         note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
                                   source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                  deadline=deadline)
+                                  deadline=deadline, plain=plain)
         return replace(note, registry=registry), target.name
     registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
                                          events={"last_prompt_at": start, **workspace_event},
@@ -1404,6 +1422,38 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
         _ASKED_SKIP.reset(token)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
+
+
+def session_starts(days: int = 7, *, today=None) -> dict:
+    """How the last ``days`` days' session starts went, per harness, from the ledger's enums: ``{harness: {"starts",
+    "empty", "late"}}``. ``empty``: the session got nothing. ``late``: it got the primer, but not where the last session
+    in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
+    the starts on one machine were empty, and nothing anywhere said so."""
+    from datetime import date, timedelta
+
+    today = today or date.today()
+    out: dict[str, dict[str, int]] = {}
+    for e in telemetry.read_events(today - timedelta(days=days - 1), today):
+        refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
+        if refs.get("event") != "session_start" or refs.get("reason") == "no_bank":
+            continue
+        row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "late": 0})
+        row["starts"] += 1
+        row["empty"] += refs.get("reason") in ("timeout", "error")
+        row["late"] += refs.get("reason") == "primer" and refs.get("continuity") in ("deadline", "error")
+    return out
+
+
+def session_start_lines(days: int = 7, *, today=None) -> list[str]:
+    """One line per harness for a person to read; none when no session started."""
+    from api.services import agent_name
+
+    lines = []
+    for harness, n in sorted(session_starts(days, today=today).items()):
+        whole = n["starts"] - n["empty"] - n["late"]
+        lines.append(f"Session starts, last {days} days, {agent_name.name(harness)}: {n['starts']}, {whole} with the "
+                     f"whole note, {n['late']} without where the last one stopped, {n['empty']} with nothing")
+    return lines
 
 
 LATENCY_BUCKETS = ((50, "<50"), (100, "50-100"), (200, "100-200"), (300, "200-300"))

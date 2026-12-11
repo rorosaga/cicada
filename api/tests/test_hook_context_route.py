@@ -99,6 +99,48 @@ def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
     assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
 
 
+def test_a_session_start_past_its_budget_still_gets_the_primer(client, monkeypatch):
+    """G274 (2026-12-11): the walk for where the last session stopped overran on 60% of starts and took the primer with
+    it. The primer is built first and goes out whole; only the pointer is missing."""
+    real = hook_recall.continuity.assemble
+
+    def slow(*a, **k):
+        time.sleep(0.5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall.continuity, "assemble", slow)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.25)
+    body = {**_body(None, event="session_start"), "cwd": "/tmp/alpha-project", "source": "startup"}
+    data = client.post(URL, json=body).json()
+    assert data["reason"] == "primer" and data["latencyMs"] < 500
+    assert data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
+    assert "## Contract" in data["additionalContext"] and "## Now" in data["additionalContext"]
+
+
+def test_session_starts_that_got_nothing_are_counted_where_a_person_looks(bank, monkeypatch, tmp_path):  # noqa: F811
+    """G274: 60% of the starts on one machine got nothing for two months and no surface said so. Counts per harness,
+    from the ledger's enums; a prompt's row and an install with no bank are no session start."""
+    from datetime import date
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    say = hook_recall.Injection
+    whole = say("x", (), "primer", continuity="latest")
+    late = say("x", (), "primer", continuity="deadline")
+    for harness, event, note in [("claude-code", "session_start", whole), ("claude-code", "session_start", late),
+                                 ("claude-code", "session_start", say.none("timeout")),
+                                 ("codex", "session_start", say.none("error")),
+                                 ("claude-code", "session_start", say.none("no_bank")),
+                                 ("claude-code", "user_prompt_submit", say.none("timeout"))]:
+        hook_recall.record(event, harness, note, latency_ms=10, model=None, bank="b")
+    assert hook_recall.session_starts() == {"claude-code": {"starts": 3, "empty": 1, "late": 1},
+                                            "codex": {"starts": 1, "empty": 1, "late": 0}}
+    assert hook_recall.session_starts(today=date(2020, 1, 1)) == {}
+    assert hook_recall.session_start_lines()[0] == (
+        "Session starts, last 7 days, Claude Code: 3, 1 with the whole note, 1 without where the last one stopped, "
+        "1 with nothing")
+
+
 def test_a_failure_is_an_empty_answer_never_a_500(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("anything")

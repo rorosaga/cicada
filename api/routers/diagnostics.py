@@ -38,12 +38,13 @@ def _report(settings: Settings, lines: int) -> str:
         names = diagnostics.bank_names_known(settings.memory_path)
     except Exception:
         names = set()
-    from api.services import agent_catalog
+    from api.services import agent_catalog, hook_recall
 
     return diagnostics.build(
         version=__version__, engine_mode=str(settings.llm_mode or ""), sources_on=on, bank_count=len(banks),
         bank_names=banks, names=names, keep=set(agent_catalog.TRACKED),
-        home=Path.home(), dirs=diagnostics.log_dirs(cicada_home(), agent_wiring.REPO_ROOT), lines=lines)
+        home=Path.home(), dirs=diagnostics.log_dirs(cicada_home(), agent_wiring.REPO_ROOT), lines=lines,
+        session_starts=hook_recall.session_start_lines())
 
 
 @router.get("/diagnostics/report", response_class=PlainTextResponse)

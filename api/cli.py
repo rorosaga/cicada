@@ -423,6 +423,10 @@ def cmd_status(boot: Boot, args) -> Result:
     else:
         lines.append("Backend: not running" if backend["state"] == "backend_down" else "Backend: no answer")
     lines.append(f"Search index: {data['index']['vector']}")
+    from api.services import hook_recall
+
+    data["session_starts"] = hook_recall.session_starts()     # G274: an empty one was invisible for two months
+    lines += hook_recall.session_start_lines()
     data["captures"] = _waiting_captures(None)     # D3 (G202): left waiting for a server this machine used to use
     lines += _waiting_lines(data["captures"], client=False)
     lines.append(f"cicada {__version__} ({boot.distribution})")

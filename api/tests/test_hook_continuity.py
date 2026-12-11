@@ -152,7 +152,7 @@ def _eventually(check, within=3.0):
     return check()
 
 
-def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
+def test_a_slow_registry_costs_the_pointer_never_the_primer_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
     """The behaviour the bench test above times, on a shortened budget so the default run stays fast (#353 note)."""
     real = continuity_sessions._write
 
@@ -163,13 +163,13 @@ def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, 
     monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.15)
     monkeypatch.setattr(continuity_sessions, "_write", slow)
     data = _start(client)
-    assert data["reason"] == "timeout" and data["additionalContext"] is None
+    assert data["reason"] == "primer" and data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
     assert _eventually(lambda: (_row(bank) or {}).get("started_at")), "the late write lands, monotonically"
 
 
-def test_near_the_deadline_with_a_held_lock_there_is_no_partial_note(client, bank, monkeypatch):  # noqa: F811
+def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_pointer(client, bank, monkeypatch):  # noqa: F811
     """`test_continuity_route_latency.py` times this at the critic's scale; here, the answer itself: assembly that
-    runs past the deadline while the registry lock is held gives no note at all, never a partial one."""
+    runs past the deadline while the registry lock is held gives the primer alone (G274), never a partial pointer."""
     write_session(bank, 1, A_TURNS)
     real = continuity.assemble
 
@@ -188,7 +188,11 @@ def test_near_the_deadline_with_a_held_lock_there_is_no_partial_note(client, ban
         data = _start(client, session=sid(90))
     finally:
         os.close(fd)
-    assert data["additionalContext"] is None and data["reason"] == "timeout"
+    from api.services import handshake
+
+    primer, _meta = handshake.load_or_build(bank, variant="claude-code")
+    assert data["reason"] == "primer"
+    assert data["additionalContext"] == f"{recall_text.PRIMER_HEADER}\n\n{primer}"
 
 
 def test_the_capture_bank_is_resolved_once_per_request(client, bank, monkeypatch):  # noqa: F811
