@@ -104,6 +104,6 @@ between them is this rule.**
 - Search model: only on the person's click.
 - Weather: its own gate, public only.
 - ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
-- Credentials only in `~/.cicada/secrets.env` or the keychain.
+- Credentials only in `~/.cicada/secrets.*` or the keychain.
 - Headless: home binds 127.0.0.1; never a public port.
 - Video: only a provider's own player.

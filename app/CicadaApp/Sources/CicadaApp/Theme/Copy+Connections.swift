@@ -65,6 +65,7 @@ extension Copy {
             switch store {
             case "environment": parts.append("environment")
             case "file": parts.append("secrets file")
+            case "sealed": parts.append("sealed on this Mac")
             default: break
             }
             if let date = verifiedAt.flatMap(ISODate.parse) {

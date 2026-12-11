@@ -275,7 +275,7 @@ final class ScheduledPlanCopyTests: XCTestCase {
 
     func testTheCopyNamesNoProvider() {
         let strings = [Copy.ServerPlan.usePlanTitle, Copy.ServerPlan.usePlanOnDetail, Copy.ServerPlan.usePlanOffDetail]
-            + ["no_engine", "plan_signed_out", "plan_not_chosen", "local_down"].compactMap(Copy.ServerPlan.fix(for:))
+            + ["no_engine", "plan_signed_out", "plan_not_chosen", "key_locked", "local_down"].compactMap(Copy.ServerPlan.fix(for:))
         for text in strings {
             for name in ["Claude", "Anthropic", "ChatGPT", "OpenAI", "Ollama", "Codex"] {
                 XCTAssertFalse(text.contains(name), "\(name) in \(text)")

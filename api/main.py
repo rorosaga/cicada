@@ -9,8 +9,9 @@ import logging  # noqa: E402
 import sys  # noqa: E402
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -92,6 +93,7 @@ from api.services import bank_index
 from api.services.providers import warm_query_embedder
 from api.services.auth import auth_enabled, get_token, require_token
 from api.services.bank_migrations import run_bank_migrations
+from api.services.connections import sealed_keys
 from api.version import __version__
 
 # --- Logging setup ---
@@ -267,9 +269,13 @@ async def lifespan(app: FastAPI):
 
     from api.services.connections import secrets as connection_secrets
 
+    connection_secrets.settle()      # G281: a switch a crash cut short, or a secrets.env written beside the sealed file
     loaded = connection_secrets.load_secrets()
     if loaded:
-        logger.info(f"Loaded {len(loaded)} provider key(s) from {connection_secrets.secrets_path()}")
+        logger.info(f"Loaded {len(loaded)} provider key(s) from {connection_secrets.location()}")
+    if connection_secrets.locked():
+        logger.warning("The saved keys are sealed and can't be opened yet; trying again in the background")
+        connection_secrets.keep_trying()
 
     from api.services import replica_guard, runtime_layout
 
@@ -568,6 +574,14 @@ LOCAL_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 # G177 — every "Sleep holds the pages" refusal carries a stable `code` beside its sentence (`sleep_refusal`).
 app.add_exception_handler(sleep_refusal.SleepWriting, sleep_refusal.handler)
 app.add_exception_handler(bank_binding.BankMismatch, bank_binding.handler)
+
+
+@app.exception_handler(sealed_keys.KeysLocked)
+@app.exception_handler(sealed_keys.CantSeal)
+async def keys_sealed(_request: Request, exc: Exception) -> JSONResponse:
+    """G281: a key that could not be saved, or a switch that did not happen, in the sentence the store gave."""
+    return JSONResponse(status_code=409, content={"code": "keys_sealed", "detail": str(exc)})
+
 
 # Backend hunt (2026-10-16): a path segment longer than any file name is a 404, and the two routes that took a whole
 # body before bounding it refuse one past their ceiling as it arrives (`request_limits`).

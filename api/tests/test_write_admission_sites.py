@@ -749,6 +749,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /connections/{connection_id}/login": (OUTSIDE, None),
     "POST /connections/{connection_id}/logout": (OUTSIDE, None),
     "PUT /connections/{connection_id}/key": (OUTSIDE, None),
+    "PUT /connections/sealed-keys": (OUTSIDE, None),   # G281: $CICADA_HOME/secrets.*, never the bank
     "POST /agent-requests": (OUTSIDE, None),   # G205: $CICADA_HOME/agent_requests, never the bank
     "DELETE /connections/{connection_id}/key": (OUTSIDE, None),
     "PUT /connections/{connection_id}/prefs": (OUTSIDE, None),

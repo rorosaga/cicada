@@ -311,6 +311,12 @@ else
   warn "No Go here: the tailnet node is not built. Install Go and run 'make tailnet', or pair through your own Tailscale app"
 fi
 
+# --- 2d. The Secure Enclave helper (G281) ---
+# Seals the saved keys for this Mac once the person turns that on (Settings > Privacy). A release brings it built.
+if [ "$(uname -s)" = "Darwin" ] && [ -f "$REPO/enclave/main.swift" ] && command -v swiftc >/dev/null 2>&1; then
+  run make -C "$REPO" enclave || warn "Could not build the key helper; 'make enclave' retries. Keys stay in their private file"
+fi
+
 # --- 3. Memory tree + git ---
 hdr "3. Memory directory"
 if [ -n "$CLIENT_OF" ]; then

@@ -25,6 +25,8 @@ extension Copy {
                 "Sign in to your plan again in Engines."
             case "plan_not_chosen":
                 "Choose your plan as Sleep's engine in Engines."
+            case "key_locked":
+                "Paste the key again in Engines."
             case "local_down":
                 "Start the local model, or choose another engine in Engines."
             default:

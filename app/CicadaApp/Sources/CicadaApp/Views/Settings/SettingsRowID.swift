@@ -132,6 +132,7 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let outboundFeeds = SettingsRowID("outboundFeeds")
     static let outboundLogos = SettingsRowID("outboundLogos")
     static let credentials = SettingsRowID("credentials")
+    static let sealKeys = SettingsRowID("sealKeys")
     static let remoteAccess = SettingsRowID("remoteAccess")
     static let transcripts = SettingsRowID("transcripts")
     /// Ruling 43: the agents' own memory notes, one switch per memory.

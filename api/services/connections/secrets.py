@@ -10,6 +10,11 @@ which is all litellm needs — no settings reload, no restart.
 ``secrets.env`` stays the store with ``CICADA_SECRETS_STORE=file`` (a server), and when Credential Manager cannot be
 reached. A ``secrets.env`` someone wrote by hand is still read there, and its keys move into Credential Manager at
 the next write.
+
+**Sealed (G281, ruling 111d).** Where the person turned it on, the keys are in ``secrets.age`` instead, for a key this
+Mac's Secure Enclave holds (:mod:`sealed_keys`, the files and what they protect). This module stays the only door: a
+reader never learns which form is in use. Keys that can't be opened are **never** read as "no keys": :func:`sealed_away`
+says a name is kept but out of reach, :func:`problem` says it in words, and nothing is written over them.
 """
 from __future__ import annotations
 
@@ -17,10 +22,14 @@ import logging
 import os
 import re
 import tempfile
+import threading
+import time
 from pathlib import Path
 
-from api.services import wincred
+from api.services import oslock, wincred
 from api.services.auth import cicada_home
+from api.services.connections import sealed_keys
+from api.services.connections.sealed_keys import LOCKED, CantSeal, KeysLocked  # noqa: F401 — LOCKED is the cards' sentence
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +50,42 @@ def _credentials() -> str | None:
     return wincred.prefix(cicada_home(), "env")
 
 
+#: One change at a time: every write is read, change, write.
+_changing = threading.RLock()
+
+
+class _one_change:
+    """Held for a read-change-write, in this process and across Cicada's others (a folder lock, ``oslock``)."""
+
+    depth = 0       # the folder lock is one per process: a nested change is already inside it
+
+    def __enter__(self):
+        _changing.acquire()
+        self.fd = None
+        _one_change.depth += 1
+        try:
+            if _one_change.depth > 1:
+                return
+            home = cicada_home()
+            home.mkdir(parents=True, exist_ok=True)
+            self.fd = os.open(home / ".secrets.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            oslock.flock(self.fd, oslock.LOCK_EX)
+        except BaseException:
+            self.__exit__()
+            raise
+
+    def __exit__(self, *_):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+        _one_change.depth -= 1
+        _changing.release()
+
+
 def location() -> str:
     """Where a pasted key is kept, for a card's one line."""
+    if _credentials() is None and sealed_keys.is_on():
+        return "Cicada's sealed file on this Mac"
     return "Windows Credential Manager" if _credentials() is not None else f"{secrets_path()} (0600)"
 
 
@@ -62,6 +105,14 @@ def _read() -> dict[str, str]:
                     out[name] = value.decode("utf-8")
         except OSError as exc:
             logger.warning(f"secrets: Credential Manager could not be read ({exc.errno}); secrets.env only")
+    elif sealed_keys.is_on():
+        _kept_names(sealed_keys.names())
+        try:
+            out.update(sealed_keys.read())
+        except KeysLocked:
+            _said_locked()
+    else:
+        _kept_names(())
     out.update(_read_file())      # a file there is newer: written by hand, or while Credential Manager failed
     return out
 
@@ -70,13 +121,26 @@ def _read_file() -> dict[str, str]:
     path = secrets_path()
     if not path.exists():
         return {}
-    out: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.lstrip().startswith("#") or "=" not in line:
-            continue
-        name, value = line.split("=", 1)
-        out[name.strip()] = value.strip()
-    return out
+    return sealed_keys.parse(path.read_text(encoding="utf-8"))
+
+
+_locked_said_at = 0.0
+#: The names the sealed files hold, as of the last read of them. What :func:`sealed_away` answers from, so a card or a
+#: route polled on the event loop reads no file (``test_polled_routes_off_loop``).
+_sealed_names: frozenset[str] = frozenset()
+
+
+def _kept_names(names) -> None:
+    global _sealed_names
+    _sealed_names = frozenset(names)
+
+
+def _said_locked() -> None:
+    """Once in ten minutes: every connector reads the keys, and the card already says it to the person."""
+    global _locked_said_at
+    if time.monotonic() - _locked_said_at > 600 or not _locked_said_at:
+        _locked_said_at = time.monotonic()
+        logger.warning("secrets: the sealed keys can't be opened here")
 
 
 def _write(values: dict[str, str]) -> None:
@@ -93,18 +157,17 @@ def _write(values: dict[str, str]) -> None:
         else:
             secrets_path().unlink(missing_ok=True)      # its keys are in Credential Manager now
             return
+    elif sealed_keys.is_on():
+        if not secrets_path().exists():
+            sealed_keys.write(values)
+        elif not sealed_keys.finish_on(values, secrets_path()):      # one written by hand beside it: taken in
+            raise KeysLocked
+        return
     _write_file(values)
 
 
 def _write_file(values: dict[str, str]) -> None:
-    path = secrets_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".secrets-", text=True)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        for name, value in values.items():
-            fh.write(f"{name}={value}\n")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    sealed_keys.put(secrets_path(), sealed_keys.render(values).encode("utf-8"))
 
 
 def load_secrets(*, override: bool = False) -> dict[str, str]:
@@ -128,18 +191,131 @@ def set_secret(name: str, value: str) -> None:
     if not _NAME_RE.match(name):
         raise ValueError(f"invalid secret name: {name!r}")
     validate_secret_value(value)
-    values = _read()
-    values[name] = value.strip()
-    _write(values)
+    with _one_change():
+        if locked():
+            # The old keys can't be opened. This one starts a new sealed file; the old pair waits, never written over.
+            sealed_keys.start_again({name: value.strip()})
+            if secrets_path().exists():
+                sealed_keys.finish_on({**_read(), name: value.strip()}, secrets_path())
+        else:
+            values = _read()
+            values[name] = value.strip()
+            _write(values)
     os.environ[name] = value.strip()
 
 
 def remove_secret(name: str) -> None:
-    values = _read()
-    values.pop(name, None)
-    _write(values)
+    with _one_change():
+        if locked():
+            plain = _read_file()
+            if plain.pop(name, None) is not None:
+                _write_file(plain)
+        else:
+            values = _read()
+            values.pop(name, None)
+            _write(values)
+        if _credentials() is None and name in sealed_keys.names():
+            sealed_keys.forget(name)
+            _kept_names(sealed_keys.names())
     os.environ.pop(name, None)
     mark_verified(name, None)
+
+
+# --- G281: sealed on this computer --------------------------------------------------------------------------------
+
+RETRY_S = 30
+
+
+def locked() -> bool:
+    """The keys are sealed here and can't be opened now."""
+    if _credentials() is not None or not sealed_keys.is_on():
+        return False
+    try:
+        sealed_keys.read()
+    except KeysLocked:
+        return True
+    return False
+
+
+def keep_trying(every: float = RETRY_S, slower: float = 300) -> threading.Thread:
+    """Until the sealed keys open: every 30 s for ten minutes, then every five. Opened, they reach the environment as
+    at any start, so a read due at night finds them."""
+    def run() -> None:
+        started = time.monotonic()
+        while locked():
+            time.sleep(every if time.monotonic() - started < 600 else slower)
+        settle()
+        logger.info(f"secrets: {len(load_secrets())} sealed key(s) opened")
+
+    thread = threading.Thread(target=run, name="sealed-keys", daemon=True)
+    thread.start()
+    return thread
+
+
+def sealed_away(name: str) -> bool:
+    """``name`` is kept on this computer, sealed, and can't be opened now. Never true for a key in use. Reads no file:
+    the names are those of the last read (every ``load_secrets``), and :func:`keep_trying` opens the keys once it can."""
+    return name in _sealed_names and not has_key_now(name)
+
+
+def kept(name: str) -> bool:
+    """The person gave Cicada this key, whether or not it can be opened now. What a *choice* rests on (which embedding
+    model a memory uses), so a key out of reach for a night never changes one."""
+    return has_key_now(name) or sealed_away(name)
+
+
+def seal_state() -> dict:
+    """``{available, on, problem, names}`` for Settings. ``names`` are the keys that can't be opened, never a value."""
+    if _credentials() is not None:
+        return {"available": False, "on": False, "problem": None, "names": []}
+    _kept_names(sealed_keys.names() if sealed_keys.is_on() or sealed_keys.names() else ())
+    out_of_reach = sorted(n for n in _sealed_names if not has_key_now(n))
+    stuck = locked()
+    return {"available": sealed_keys.available(), "on": sealed_keys.is_on(),
+            "problem": sealed_keys.LOCKED if stuck or out_of_reach else None, "names": out_of_reach}
+
+
+def set_sealed(on: bool) -> dict:
+    """The person's switch. Raises :class:`CantSeal` or :class:`KeysLocked` in words, with every key where it was."""
+    if _credentials() is not None:
+        raise CantSeal("Windows already keeps these keys in Credential Manager.")
+    with _one_change():
+        if on and not sealed_keys.is_on():
+            sealed_keys.turn_on(_read_file(), secrets_path())
+        elif not on and sealed_keys.is_on():
+            sealed_keys.turn_off({**sealed_keys.read(), **_read_file()}, secrets_path())
+    return seal_state()
+
+
+def settle() -> None:
+    """At the backend's start: finish a switch a crash cut short, take in a ``secrets.env`` written by hand beside the
+    sealed file, and bring back keys that were set aside and can be opened now. Never raises into a start."""
+    if _credentials() is not None or not (sealed_keys.is_on() or sealed_keys.names()):
+        return
+    try:
+        with _one_change():
+            _settle()
+    except (OSError, CantSeal, KeysLocked) as exc:
+        logger.warning(f"secrets: the sealed keys were left as they are ({type(exc).__name__})")
+
+
+def _settle() -> None:
+    plain = secrets_path()
+    if sealed_keys.turning_off():
+        sealed_keys.finish_off(_read_file(), plain)
+        return
+    if plain.exists():
+        values = _read()
+        if not sealed_keys.finish_on(values, plain):
+            logger.warning("secrets: secrets.env is still there; its keys could not be sealed here")
+            return
+    for lock_path, values in sealed_keys.set_aside():
+        if values is None or locked():
+            continue
+        now = _read()
+        if set(values) - set(now):
+            sealed_keys.write({**values, **now})
+        sealed_keys.drop_aside(lock_path)
 
 
 # --- G50/G215: what the key card may show about a key — never the key ---------------------------------------------
@@ -149,11 +325,14 @@ CHECKS_FILE_NAME = "key_checks.json"
 
 def where(name: str) -> str | None:
     """``file`` when the key Cicada uses is the one in ``secrets.env``, ``environment`` when the backend inherited a
-    different value from a shell export (which wins, ``load_secrets``), ``None`` when there is no key."""
+    different value from a shell export (which wins, ``load_secrets``), ``None`` when there is no key. Sealed (G281):
+    ``sealed`` in place of ``file``, and ``unopened`` for a key that is kept but can't be opened now."""
     value = (os.environ.get(name) or "").strip()
     if not value:
-        return None
-    return "file" if _read().get(name) == value else "environment"
+        return "unopened" if sealed_away(name) else None
+    if _read().get(name) != value:
+        return "environment"
+    return "sealed" if _credentials() is None and sealed_keys.is_on() else "file"
 
 
 def hint(name: str) -> str | None:
@@ -203,5 +382,9 @@ def verified_at(name: str) -> str | None:
     return _read_checks().get(name)
 
 
-def has_secret(name: str) -> bool:
+def has_key_now(name: str) -> bool:
     return bool((os.environ.get(name) or "").strip())
+
+
+def has_secret(name: str) -> bool:
+    return has_key_now(name)

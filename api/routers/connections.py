@@ -2,7 +2,9 @@
 OpenRouter's browser sign-in callback (R-AG10)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from loguru import logger
 from pydantic import BaseModel
@@ -10,7 +12,8 @@ from pydantic import BaseModel
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel, ConnectionsResponse, ConnectionStatus, LoginSession
 from api.services import engine_select
-from api.services.connections import byok, codex_cli, openrouter
+from api.services.auth import request_device
+from api.services.connections import byok, codex_cli, openrouter, secrets
 from api.services.connections.registry import VALID_TIERS, Registry, get_registry
 
 router = APIRouter(prefix="/connections")
@@ -49,6 +52,52 @@ def _adapter(reg: Registry, connection_id: str):
 @router.get("", response_model=ConnectionsResponse)
 async def list_connections(fresh: bool = False, reg: Registry = Depends(_registry)):
     return ConnectionsResponse(connections=await reg.statuses(fresh=fresh))
+
+
+class SealedKeys(CamelModel):
+    """G281: the saved keys' seal on this computer. ``problem``: they can't be opened here, in words; ``names``: the
+    services to connect again. Never a key."""
+    available: bool = False
+    on: bool = False
+    problem: str | None = None
+    names: list[str] = []
+
+
+class SealedKeysBody(BaseModel):
+    on: bool
+
+
+def _here(request: Request) -> None:
+    """The seal is this computer's own: never a phone's or another computer's to change."""
+    if request_device(request) is not None:
+        raise HTTPException(status_code=403, detail="Each computer seals its own keys.")
+
+
+def _sealed(state: dict) -> SealedKeys:
+    labels = {p.env: p.label for p in byok.PROVIDERS}
+    from api.services.connectors import ADAPTERS
+
+    for adapter in ADAPTERS.values():
+        labels |= {name: adapter.LABEL for name in getattr(adapter, "SECRET_NAMES", ())}
+    named = dict.fromkeys(labels[n] for n in state["names"] if n in labels)
+    return SealedKeys(**{**state, "names": list(named)})
+
+
+# Before `/{connection_id}`, which would take the path.
+@router.get("/sealed-keys", response_model=SealedKeys)
+async def sealed_keys_state(request: Request):
+    _here(request)
+    return _sealed(await asyncio.to_thread(secrets.seal_state))
+
+
+@router.put("/sealed-keys", response_model=SealedKeys)
+async def set_sealed_keys(body: SealedKeysBody, request: Request, reg: Registry = Depends(_registry)):
+    """Seal the saved keys on this computer, or put them back in their plain file. 409 ``keys_sealed`` in words, with
+    every key where it was, when it can't be done. The person's switch; nothing turns it on by itself."""
+    _here(request)
+    state = await asyncio.to_thread(secrets.set_sealed, body.on)
+    reg.invalidate()
+    return _sealed(state)
 
 
 @router.get("/{connection_id}", response_model=ConnectionStatus)
@@ -115,7 +164,7 @@ async def set_key(connection_id: str, body: KeyBody, reg: Registry = Depends(_re
     ``{"check": false}``, "Save without checking". The answer carries the key's last four, never the key."""
     from datetime import datetime, timezone
 
-    from api.services.connections import key_check, secrets
+    from api.services.connections import key_check
 
     adapter = _adapter(reg, connection_id)
     if not isinstance(adapter, byok.ByokAdapter):

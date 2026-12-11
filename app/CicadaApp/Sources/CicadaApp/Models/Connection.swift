@@ -182,6 +182,15 @@ struct LoginSession: Codable, Hashable {
     }
 }
 
+/// G281 — `GET`/`PUT /connections/sealed-keys`: the saved keys sealed for this Mac's own chip. `problem` is set when
+/// they can't be opened here, `names` what to connect again.
+struct SealedKeysState: Codable, Equatable, Sendable {
+    var available = false
+    var on = false
+    var problem: String?
+    var names: [String] = []
+}
+
 struct ConnectionsResponse: Codable {
     let connections: [ConnectionStatus]
 }

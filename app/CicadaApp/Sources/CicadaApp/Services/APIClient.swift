@@ -3249,6 +3249,14 @@ actor APIClient {
     }
 
     /// Ruling 43: the agents' own memory notes switch, per memory.
+    func fetchSealedKeys() async throws -> SealedKeysState {
+        try await get("/connections/sealed-keys")
+    }
+
+    func setSealedKeys(on: Bool) async throws -> SealedKeysState {
+        try await put("/connections/sealed-keys", body: ["on": on])
+    }
+
     func fetchAgentMemorySettings() async throws -> AgentMemorySettings {
         try await get("/capture/agent-memory/settings")
     }

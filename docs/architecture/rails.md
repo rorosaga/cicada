@@ -466,8 +466,11 @@ work, update both.
   default since ruling 36 D5 (2026-10-22)**, shipped with sources on people (G61); `off` still closes it.
   **Ruling 47 tier 2 (2026-10-28):** an official API or sanctioned connector the person connected, for ingestion, is not
   scraping; an unofficial client that breaks a service's terms or risks a ban never is (WhatsApp stays local, `network.md`).
-- **Credentials** live in `~/.cicada/secrets.env` (0600), or the keychain where the app holds them (a connection's
-  session too, ruling 47) — never in a bank, a log or the repo. A sign-in the person makes with a vendor's own tool
+- **Credentials** live in `~/.cicada/secrets.env` (0600), its sealed form, or the keychain where the app holds them (a
+  connection's session too, ruling 47) — never in a bank, a log or the repo. **Sealed (G281, ruling 111d):** where the
+  person turned it on in Settings → Privacy, the same lines are in `secrets.age` for a key this Mac's Secure Enclave
+  holds, and `connections/secrets.py` stays the only door to them; it is never on by itself. Keys that can't be opened
+  are never read as no keys and never written over; nothing reads with another engine instead. A sign-in the person makes with a vendor's own tool
   (`claude`, `codex`, Anthropic's `ant`) stays in that tool's store: Cicada asks the tool its status and never reads,
   copies or prints the token (2026-12-05, `capture-and-sleep.md`, "A Claude key"). **On Windows (G187 W5)** the
   keychain's form is Credential Manager (`api/services/wincred.py`, one generic credential per name, under a hash of

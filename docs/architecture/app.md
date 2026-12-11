@@ -4954,6 +4954,14 @@ write of a launch and every 50th trim); a logo that went is fetched again when i
 
 **Licence (G268, built off, unreleased).** A build made with `CICADA_LICENSING=1` carries `CicadaLicencePublicKey` (from `scripts/release/licence-public-key.txt`, or `CICADA_LICENCE_PUBLIC_KEY_FILE` for a test key), `CicadaBuildDate` and, when set, `CicadaBuyURL`; no other build has them, and without the key `LicenceModel` reads and writes nothing and `LicenceCard` renders nothing (no Settings search entry until it ships). A key is verified on the Mac (`LicenceKey`, CryptoKit Ed25519, like `UpdateVerifier`), kept in the login keychain (`KeychainLicenceStore`), and never sent anywhere. `LicenceStatus` is computed: trial (the build's `CicadaTrialDays`, 30 when unset, from the first licensing launch), trial ended, licensed, or not covered (the key's last day of updates is before the build day). No state locks, hides or blanks anything; what one should stop is the owner's open call. No price shows in the app.
 
+## Keys sealed to this Mac (G281)
+
+Settings → Privacy & data → *Seal keys to this Mac*, under *API keys*, off by default and drawn only where the backend
+says the Mac can (`available`) or it is already on. The switch moves once the backend answers (about a second: sealed,
+opened again by another process, compared); a refusal is said in the row. While the keys can't be opened, the row
+names the services to connect again, a key card stays out of the fold with `keyUnopened`, and Sleep's warning says
+`key_locked`'s fix (`network.md`).
+
 ## The app lock (G275, owner 2026-12-10)
 
 Settings → Privacy & data → *Lock Cicada*, off by default (`cicada.appLock`). `AppLock` (`Support/AppLock.swift`) is the

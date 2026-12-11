@@ -111,6 +111,17 @@ final class SettingsDefaultsTests: XCTestCase {
         XCTAssertEqual(split.folded.map(\.id), ["byok-openai", "byok-openrouter"])
     }
 
+    /// G281: a key that is kept but can't be opened is never shown as one nobody gave.
+    func testAKeyThisMacCanNotOpenStaysInSightAndSaysSo() throws {
+        let json = #"{"id":"byok-openai","label":"x","kind":"x","connected":false,"login":{"mode":"key"},"keyStore":"unopened"}"#
+        let card = try JSONDecoder().decode(ConnectionStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(ConnectionsView.unconnectedDetail(card), Copy.ConnectionLine.keyUnopened)
+        XCTAssertEqual(ConnectionsView.split([card]).open.map(\.id), ["byok-openai"])
+        let state = SealedKeysState(available: true, on: true, problem: "server words", names: ["OpenAI API key", "Notion"])
+        XCTAssertTrue(Copy.SealedKeys.detail(state).hasSuffix("OpenAI API key, Notion."))
+        XCTAssertEqual(Copy.SealedKeys.detail(SealedKeysState(available: true)), Copy.SealedKeys.settingDetail)
+    }
+
     // MARK: Trust stays reachable
 
     /// Each kept control: drawn on its page, and a plain search lands on it.
@@ -129,6 +140,7 @@ final class SettingsDefaultsTests: XCTestCase {
             (.outboundFeeds, .privacy, "feeds and calendars"),
             (.outboundLogos, .privacy, "logos"),
             (.credentials, .privacy, "api keys"),
+            (.sealKeys, .privacy, "secure enclave"),                            // G281
             (.transcripts, .privacy, "agent conversations"),
             (.memoryHome, .devices, "server"),                                  // This Mac or a server
             (.devicesList, .devices, "revoke"),                                 // ruling 28

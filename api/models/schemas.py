@@ -7171,7 +7171,8 @@ class ConnectionStatus(CamelModel):
     credential: Optional[str] = None
     login: Optional[LoginHint] = None
     # G50/G215 (key cards only): the key's last four characters ("…a1b2" — no route returns a key), where it lives
-    # (``file``: secrets.env 0600; ``environment``: a shell export the backend inherited), when its provider last
+    # (``file``: secrets.env 0600; ``sealed``: G281; ``environment``: a shell export the backend inherited;
+    # ``unopened``, on a card that is not connected: kept, sealed, and can't be opened on this computer), when its provider last
     # accepted it, and what the provider's own terms mean for a personal memory (never a price, ruling 12).
     key_hint: Optional[str] = None
     key_store: Optional[str] = None

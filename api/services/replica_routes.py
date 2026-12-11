@@ -127,6 +127,7 @@ ROUTES: dict[str, str] = {
     "POST /connections/{connection_id}/login": LOCAL,
     "POST /connections/{connection_id}/logout": LOCAL,
     "PUT /connections/{connection_id}/key": LOCAL,
+    "PUT /connections/sealed-keys": LOCAL,                # G281: this computer's own keys, sealed for its own chip
     "PUT /connections/{connection_id}/prefs": LOCAL,
     "POST /embeddings/choice": LOCAL,
     "POST /embeddings/install": LOCAL,

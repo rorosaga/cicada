@@ -28,7 +28,12 @@ struct ConnectionsView: View {
     /// Settings defaults (owner 2026-10-22; ruling 31, plans first; Hyrum B10): the plans, the local model and any
     /// key already saved stay open; a key nobody has saved waits under one fold. Same cards, same routes, same files.
     static func split(_ all: [ConnectionStatus]) -> (open: [ConnectionStatus], folded: [ConnectionStatus]) {
-        (all.filter { !$0.isKeyBased || $0.connected }, all.filter { $0.isKeyBased && !$0.connected })
+        (all.filter { !folds($0) }, all.filter(folds))
+    }
+
+    /// A saved key this Mac can't open (G281) stays in sight: it asks to be pasted again.
+    private static func folds(_ card: ConnectionStatus) -> Bool {
+        card.isKeyBased && !card.connected && card.keyStore != "unopened"
     }
 
     // `body` is split into `refreshButton`, `pageContent`, `cards` and the dialog's words: as one expression it sat
@@ -313,6 +318,7 @@ extension ConnectionsView {
     /// backend's own sentence.
     static func unconnectedDetail(_ connection: ConnectionStatus) -> String? {
         guard !connection.connected else { return nil }
+        if connection.keyStore == "unopened" { return Copy.ConnectionLine.keyUnopened }
         if connection.login?.mode == "key" { return Copy.keyCardDetail }
         // Settings defaults pass 2: the same words for the two cards whose backend sentence names an address, a
         // file or a command (`cicada engine list` keeps those). An install hint, or a plan that reports an API key

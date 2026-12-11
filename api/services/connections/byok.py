@@ -124,11 +124,13 @@ class ByokAdapter:
     async def status(self) -> ConnectionStatus:
         connected = secrets.has_secret(self.env_var)
         brand = provider(self.provider).brand
-        store = secrets.where(self.env_var) if connected else None
+        store = secrets.where(self.env_var)
         where = ("Key set in the backend's environment" if store == "environment"
                  else f"Key stored in {secrets.location()}")
         terms = TERMS_NOTE.get(self.provider)
         detail = None if connected else f"Paste a key; it is stored in {secrets.location()} and exported as {self.env_var}."
+        if store == "unopened":
+            detail = secrets.LOCKED
         if terms and not connected:
             detail = f"{detail} {terms}"
         return ConnectionStatus(

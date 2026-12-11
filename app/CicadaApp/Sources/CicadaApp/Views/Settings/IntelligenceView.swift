@@ -420,6 +420,7 @@ struct IntelligenceRow: View {
                                                  verifiedAt: connection?.verifiedAt)
             return [line, item.note ?? connection?.termsNote].compactMap { $0 }.joined(separator: "\n")
         }
+        if connection?.keyStore == "unopened" { return Copy.ConnectionLine.keyUnopened }
         // The terms note shows before a key is pasted (the Gemini free tier, Together's retention) — and only then.
         if isKey, editing { return item.note ?? connection?.termsNote }
         // The sign-in row says how it bills once signed in, and what the click does before.

@@ -164,6 +164,13 @@ def sentence_transformers_available() -> bool:
     return importlib.util.find_spec("sentence_transformers") is not None
 
 
+def _key_kept(name: str, environ) -> bool:
+    """The key is here, or is kept sealed and out of reach for now (G281): a memory's model never changes over that."""
+    from api.services.connections import secrets
+
+    return bool((environ.get(name) or "").strip()) or (environ is os.environ and secrets.sealed_away(name))
+
+
 def is_available(model_id: str, environ=os.environ) -> bool:
     """Whether this machine can embed with ``model_id`` right now, without asking anyone."""
     from api.services import providers
@@ -176,9 +183,9 @@ def is_available(model_id: str, environ=os.environ) -> bool:
     if is_neural_engine_model(mid):
         return False  # only ever its downloaded Core ML folder (above), on a Mac that runs it
     if providers._model_is_openai(mid):
-        return bool((environ.get("OPENAI_API_KEY") or "").strip())
+        return _key_kept("OPENAI_API_KEY", environ)
     if providers._model_is_openrouter(mid):
-        return bool((environ.get("OPENROUTER_API_KEY") or "").strip())
+        return _key_kept("OPENROUTER_API_KEY", environ)
     if mid == SMALL_ID:
         return False  # only ever the bundled ONNX copy (above) — never a download through sentence-transformers
     if not sentence_transformers_available():
