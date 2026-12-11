@@ -49,6 +49,18 @@ def test_a_conversation_written_and_read_through_the_door_is_the_same_bytes(memo
     assert [p.name for p in memory.joinpath("episodes").iterdir()] == ["ep_2026-12-11_001.md"]   # no temp file left
 
 
+def test_the_small_calls_answer_as_the_path_calls_did(memory):
+    path = private_store.path(memory, "ep_2026-12-11_003")
+    assert private_store.rel("ep_2026-12-11_003") == "episodes/ep_2026-12-11_003.md" == path.relative_to(memory).as_posix()
+    assert not private_store.exists(path)
+    path.write_text("x")
+    assert private_store.exists(path) and private_store.exists(private_store.folder(memory))
+    private_store.unlink(path)
+    private_store.unlink(path, missing_ok=True)
+    with pytest.raises(FileNotFoundError):
+        private_store.unlink(path)
+
+
 def test_listing_names_and_ids_answer_as_before(memory):
     for n in (1, 2, 7):
         (memory / "episodes" / f"ep_2026-12-11_{n:03d}.md").write_text(f"---\nid: {n}\n---\n\nbody {n}\n")

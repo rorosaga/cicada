@@ -83,6 +83,12 @@ def path(memory_path, stem: str) -> Path:
     return folder(memory_path) / f"{stem}.md"
 
 
+def rel(stem: str) -> str:
+    """The name a conversation has in the memory's git and in a commit's lines (``episodes/<stem>.md``): what a writer
+    hands ``git_service`` and the log, never built by hand, so a later slice can name what is stored there."""
+    return f"episodes/{stem}.md"
+
+
 def _memory_of(path) -> Path:
     p = Path(path)
     return p.parent if p.name in FOLDERS else p.parent.parent
@@ -172,6 +178,19 @@ def raw(_why: str) -> Iterator[None]:
     git): it may walk a private folder as bytes. ``_why`` is for the reader of the call."""
     with _door():
         yield
+
+
+def exists(p) -> bool:
+    """The conversation (or the folder) is there."""
+    _checked_path(p)
+    return Path(p).exists()
+
+
+def unlink(p, *, missing_ok: bool = False) -> None:
+    """``Path.unlink``: remove one conversation's file."""
+    _checked_path(p)
+    with _door():
+        Path(p).unlink(missing_ok=missing_ok)
 
 
 def read_text(p) -> str:
