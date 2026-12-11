@@ -29,6 +29,7 @@ websockets==16.0
 # `cicada setup`'s prompts and panels (api/cli_setup.py, G212/G213); the release's launcher runs the same CLI.
 questionary>=2.0
 rich>=13.7
+segno>=1.6
 sqlite-vec>=0.1.9
 # Telegram chats on the person's own account (ruling 47a, G179): pure-Python MTProto, MIT.
 telethon>=1.45,<2

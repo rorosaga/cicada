@@ -30,6 +30,7 @@ dependencies = [
     # A site's SVG icon, sanitised then drawn to a PNG in a locked-down child (api/services/svg_raster.py, 2026-10-20).
     "resvg-py>=0.5.0",
     "rich>=13.7",
+    "segno>=1.6",
     "sentence-transformers>=5.0.0",
     "sqlite-vec>=0.1.9",
     # Telegram chats on the person's own account (ruling 47a, G179): MTProto in pure Python, MIT; imported only once

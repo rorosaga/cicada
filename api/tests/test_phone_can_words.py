@@ -40,6 +40,8 @@ def test_the_command_says_it_and_never_links_and_notes_only(monkeypatch):
     monkeypatch.setattr(cli_app, "call", lambda *a, **k: answer)
     monkeypatch.setattr(cli_app, "_warn", lambda boot: [])
     text = cli_app.cmd_device_pair(None, SimpleNamespace()).text
-    assert device_tokens.phone_can() in text and "read every page" in text and "only" not in text
+    flat = " ".join(text.split())
+    assert all(words in flat for words, _ in device_tokens.PHONE_CAN) and "only" not in flat
+    assert device_tokens.phone_can() in cli_app.cmd_device_pair(None, SimpleNamespace(json=True)).text
     answer["kind"] = "full"
     assert "read every page" not in cli_app.cmd_device_pair(None, SimpleNamespace()).text

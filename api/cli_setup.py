@@ -61,6 +61,10 @@ class Ui:
         else:
             print(_plain(text), file=sys.stderr)
 
+    def show(self, text: str) -> None:
+        """Lines as they are: a QR's own colours, and an address or a code no markup or wrapping may touch."""
+        print(text, file=sys.stderr)
+
     def status(self, text: str):
         if self.console is not None and self.interactive:
             return self.console.status(text, spinner="dots")
@@ -216,27 +220,16 @@ def connect_agents(found: Found, ui: Ui, run: Callable) -> list[str]:
 
 def pair(call: Callable, ui: Ui, url: str | None, *, wait: bool, kind: str = "capture", sleep=time.sleep,
          clock=time.monotonic) -> dict:
-    """``url`` None lets the server fill the QR with its tailnet address when the person's `tailscale serve` already
-    gives one (G212); otherwise the answer's ``reach.serveCommand`` is what they would run."""
-    import json
-
+    """``url`` None lets the server fill the QR with an address that answers (G212); with none, the card says what the
+    person would run."""
     body: dict = {"kind": kind}
     if url:
         body["url"] = url
     answer = call("POST", "/devices/pairing", body=body)
     code, qr = answer.get("code"), answer.get("qr") or {}
-    ui.say(f"\nPairing code: [bold]{code}[/bold]   (ten minutes, once; "
-           f"{'a phone' if kind == 'capture' else 'a full device'})")
-    if kind == "capture":
-        from api.services.device_tokens import phone_can
+    from api import cli_pair
 
-        ui.say(phone_can())
-    ui.say(f"QR payload: {json.dumps(qr, separators=(',', ':'))}")
-    hint = (answer.get("reach") or {}).get("serveCommand")
-    if not qr.get("url") and hint:
-        ui.say(f"The QR has no address yet: to let devices on your tailnet reach this server, run `{hint}` "
-               "yourself (tailnet only, never public), then pair again.")
-    ui.say("Scan it in the Cicada app on the new device, or post {\"code\", \"name\"} to <this server>/pair.")
+    ui.show(cli_pair.card(answer, stream=sys.stderr))
     if not wait:
         return {"pairing": answer.get("pairing"), "code": code, "qr": qr, "paired": None}
     pairing_id = (answer.get("pairing") or {}).get("id")
