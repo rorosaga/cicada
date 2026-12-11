@@ -91,7 +91,7 @@ def test_subfolder_selects_root_checkout_before_newer_workers(env, repos, source
     note = start(env, destination, repos["sub"], observation(repos["sub"], repos["root"], repos["common"]))
     assert root["episodeId"] in note
     assert "root role sentinel" not in note and "worker role sentinel" not in note
-    assert parsed == [root["episodeId"]]
+    assert parsed == [], "a pointer names the conversation; it never reads one"
     ctx = continuity.assemble(env["memory"], bank_paths=(env["memory"],), harness=None, session_id=None,
                               cwd=str(repos["sub"]))
     assert ctx.chosen.episode_id == root["episodeId"]

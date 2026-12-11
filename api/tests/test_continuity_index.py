@@ -456,3 +456,80 @@ def test_malformed_cached_hash_is_rebuilt_from_source(bank, bad_hash):
     continuity.reset()
     snap = _refresh(bank)
     assert _select(bank, snap).chosen[1]["cwd_hash"] == continuity_sessions.cwd_hash(CWD)
+
+
+def _names(ctx):
+    return ctx.selection.kind, ctx.selection.chosen and ctx.selection.chosen[1]["id"]
+
+
+def _point(bank, **kw):
+    return continuity.pointer(bank, bank_paths=(bank,), session_id=None, cwd=CWD, deadline=None, **kw)
+
+
+def test_a_start_looks_only_at_files_that_can_be_sessions(bank, monkeypatch):
+    """G274: one memory holds 16,267 conversations and notes, 630 of them sessions; a start looked at every file."""
+    write_session(bank, 1, [("user", "a"), ("assistant", "b")])
+    for i in range(30):
+        write_other_episode(bank, i)
+    _refresh(bank)
+    looked = []
+    real = os.scandir
+
+    class Entry:
+        def __init__(self, e):
+            self.e, self.name = e, e.name
+
+        def is_file(self, **k):
+            return self.e.is_file(**k)
+
+        def stat(self, **k):
+            looked.append(self.name)
+            return self.e.stat(**k)
+
+    class Listing:
+        def __init__(self, path):
+            self.it = real(path)
+
+        def __enter__(self):
+            return (Entry(e) for e in self.it)
+
+        def __exit__(self, *a):
+            self.it.close()
+
+    monkeypatch.setattr(continuity.os, "scandir", Listing)
+    assert _names(_point(bank)) == ("latest", "ep_2026-09-03_001") and looked == ["ep_2026-09-03_001.md"]
+    write_other_episode(bank, 99)
+    write_session(bank, 2, [("user", "a"), ("assistant", "b")], start=600)
+    looked.clear()
+    assert _names(_point(bank)) == ("latest", "ep_2026-09-03_002"), "what is new is looked at"
+    assert len(looked) == 3
+
+
+def test_a_start_never_waits_for_the_index_to_be_written_and_the_next_idle_turn_writes_it(bank, monkeypatch):
+    write_session(bank, 1, [("user", "a"), ("assistant", "b")])
+    written = []
+    real = continuity._persist
+    monkeypatch.setattr(continuity, "_persist", lambda *a: (written.append(1), real(*a)))
+    _point(bank)
+    assert written == []
+    continuity.keep_ready(bank, bank_paths=(bank,))
+    continuity.keep_ready(bank, bank_paths=(bank,))
+    assert written == [1]
+
+
+@pytest.mark.parametrize("kept", [False, True])
+def test_a_pointer_is_checked_against_the_conversations_own_file(bank, kept):
+    write_session(bank, 1, [("user", "a"), ("assistant", "b")], cwd="/home/example/elsewhere")
+    _refresh(bank)
+    entry = continuity._MEMO[os.path.realpath(bank)]["ep_2026-09-03_001.md"]
+    entry[2] = {**entry[2], "cwd_hash": continuity_sessions.cwd_hash(CWD)}
+    ctx = _point(bank, kept=kept)
+    assert ctx is None if kept else _names(ctx) == ("none", None) and not ctx.complete
+
+
+def test_a_kept_pointer_survives_new_turns_in_the_same_session(bank):
+    write_session(bank, 1, [("user", "a"), ("assistant", "b")])
+    _refresh(bank)
+    write_session(bank, 1, [("user", "a"), ("assistant", "b"), ("user", "c"), ("assistant", "d")])
+    ctx = _point(bank, kept=True)
+    assert _names(ctx) == ("latest", "ep_2026-09-03_001") and not ctx.complete

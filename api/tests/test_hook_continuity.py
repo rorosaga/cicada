@@ -171,14 +171,14 @@ def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_
     """`test_continuity_route_latency.py` times this at the critic's scale; here, the answer itself: assembly that
     runs past the deadline while the registry lock is held gives the primer alone (G274), never a partial pointer."""
     write_session(bank, 1, A_TURNS)
-    real = continuity.assemble
+    real = continuity.refresh_index
 
     def slow(*a, **k):
         time.sleep(0.25)
         return real(*a, **k)
 
     monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.2)
-    monkeypatch.setattr(continuity, "assemble", slow)
+    monkeypatch.setattr(continuity, "refresh_index", slow)
     continuity_sessions.apply(bank, bank_paths=(bank,), harness="claude-code", session_id=sid(5),
                               events={"started_at": "2026-10-01T00:00:00+00:00"}, deadline=None)
     home = continuity_sessions.continuity_home((bank,))
@@ -193,6 +193,52 @@ def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_
     primer, _meta = handshake.load_or_build(bank, variant="claude-code")
     assert data["reason"] == "primer"
     assert data["additionalContext"] == f"{recall_text.PRIMER_HEADER}\n\n{primer}"
+
+
+def _late(monkeypatch, module, name, seconds=0.6):
+    real = getattr(module, name)
+
+    def slow(*a, **k):
+        time.sleep(seconds)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.4)
+    monkeypatch.setattr(module, name, slow)
+
+
+def test_a_late_look_at_the_folder_sends_the_pointer_from_the_kept_list(client, bank, monkeypatch):  # noqa: F811
+    """G274: 5 of 5 live starts lost the pointer to a walk. The list kept ready answers, and says it may not be the newest."""
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" in note and "Search incomplete" in note and "## Contract" in note
+
+
+def test_a_kept_pointer_never_names_a_conversation_that_is_gone(client, bank, monkeypatch):  # noqa: F811
+    path = write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    (bank / "episodes" / "ep_2026-09-03_001.md").unlink()
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" not in note and "## Contract" in note, path
+
+
+@pytest.mark.parametrize("name", ["reading_line_for", "refresh_line_for"])
+def test_a_late_count_never_costs_the_pointer(client, bank, monkeypatch, name):  # noqa: F811
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, hook_recall, name)
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" in note and "Search incomplete" not in note
+
+
+def test_a_session_captured_since_the_list_was_kept_is_the_one_named(client, bank):  # noqa: F811
+    write_session(bank, 1, A_TURNS, start=0)
+    hook_recall.keep_start_ready(bank, bank)
+    write_session(bank, 2, A_TURNS, start=600)
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_002" in note and "ep_2026-09-03_001" not in note and "Search incomplete" not in note
 
 
 def test_the_capture_bank_is_resolved_once_per_request(client, bank, monkeypatch):  # noqa: F811

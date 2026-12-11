@@ -35,6 +35,7 @@ import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from loguru import logger
@@ -125,7 +126,8 @@ HEADER_RESERVE = len(recall_text.PRIMER_HEADER) // 4 + 2
 REGISTRY_SLICE_S = 0.05
 ASSEMBLY_RESERVE_S = 0.12
 CONTINUES_MIN_S = 0.03
-CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "deadline", "error")
+#: ``kept``: the pointer came from the session list as last read, because the look at what is new ran past the budget.
+CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "kept", "deadline", "error")
 REGISTRY_STATES = ("ok", "busy", "skipped", "error", "unavailable", "none")
 
 #: Folded words that name nothing (R-H2, R-H3): English and Spanish function
@@ -1366,10 +1368,26 @@ def _slice(deadline: float, seconds: float) -> float:
     return min(deadline, time.monotonic() + seconds)
 
 
+def _primer(memory_path: Path, harness: str, reserve: int) -> str:
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    return handshake.load_or_build(Path(memory_path), variant=variant, reserve=reserve)[0]
+
+
+def _has_pointer(ctx) -> bool:
+    return ctx is not None and (ctx.selection.chosen is not None or ctx.selection.kind == "ambiguous")
+
+
+def keep_start_ready(root: Path, memory_path: Path, harness: str = "claude-code") -> None:
+    """What a session start reads, read while nothing waits (the recall process, warming up and idling): both primers
+    (the one a pointer rides beside is fitted smaller) and the list of sessions."""
+    for reserve in (HEADER_RESERVE, CONTINUITY_RESERVE):
+        _primer(memory_path, harness, reserve)
+    continuity.keep_ready(memory_path, bank_paths=continuity_sessions.bank_paths_for(Path(root)))
+
+
 def offer_primer(memory_path: Path, harness: str) -> str:
     """The primer, whole, kept as this request's ready note (:class:`Ready`) before anything else is looked up."""
-    variant = harness if harness in handshake.VARIANTS else "generic"
-    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant, reserve=HEADER_RESERVE)
+    text = _primer(memory_path, harness, HEADER_RESERVE)
     _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer", continuity="deadline"))
     return text
 
@@ -1380,7 +1398,11 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     the last session in this folder stopped, and the reading sentence — one
     compositor, measured as the final string, inside ``handshake.MAX_TOKENS``.
 
-    The block is assembled only for ``startup``/``clear`` (never for a missing
+    Each better note is offered as soon as it is whole (:class:`Ready`): the primer, then with the pointer from the session
+    list as last read (``kept``), then with the one found by looking at what is new, then with the reading sentence. A
+    late step costs only itself: on 2026-12-11 the pointer was late in 5 of 5 starts, behind a walk of every file.
+
+    The block is found only for ``startup``/``clear`` (never for a missing
     or unknown ``source``) and a ``cwd``; it reads the pinned ``memory_path`` only. When a block is
     sent for one session (not a question) and time remains, the registry
     records ``continues`` for this session (first write wins).
@@ -1388,44 +1410,44 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     The primer comes first and is offered as it is (:class:`Ready`, G274): it is a cached read of ~10 ms, while finding
     where the last session stopped walks every captured conversation. Built last, a late walk took the primer with it:
     708 of 1,178 session starts on one machine got nothing."""
-    variant = harness if harness in handshake.VARIANTS else "generic"
     plain = offer_primer(memory_path, harness) if plain is None else plain
-    ctx, state = None, "skipped_source"
+    ctx, kept, state = None, None, "skipped_source"
+
+    def note(found, line: str | None = None, state: str | None = None) -> tuple[Injection, bool]:
+        has_block = _has_pointer(found)
+        text, rendering, reading_kept = recall_text.compose_note(
+            recall_text.PRIMER_HEADER, _primer(memory_path, harness, CONTINUITY_RESERVE) if has_block else plain,
+            block_for=(lambda room: continuity.startup_block(found, max_chars=room)) if has_block else None,
+            reading=line, max_tokens=handshake.MAX_TOKENS)
+        if has_block and rendering == "none":
+            state = "no_room"
+        return Injection(text, (), "primer", continuity=state or "none", rendering=rendering), reading_kept
+
     if source in CONTINUITY_SOURCES and cwd:
+        find = partial(continuity.pointer, memory_path, bank_paths=bank_paths, session_id=session_id, cwd=cwd)
         try:
-            ctx = continuity.assemble(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                      cwd=cwd, deadline=deadline - ASSEMBLY_RESERVE_S)
-            state = "none"
+            kept = find(deadline=None, kept=True)
+            if _has_pointer(kept):
+                _offer(note(kept, state="kept")[0])
+            ctx = find(deadline=deadline - ASSEMBLY_RESERVE_S)
+            state = ctx.selection.kind if _has_pointer(ctx) else "none" if ctx.complete else "deadline"
         except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
-            state = "error"
-    has_block = ctx is not None and (ctx.chosen is not None or ctx.selection.kind == "ambiguous")
-    primer = plain if not has_block else handshake.load_or_build(Path(memory_path), variant=variant,
-                                                                 reserve=CONTINUITY_RESERVE)[0]
+            ctx, state = (kept, "kept") if _has_pointer(kept) else (None, "error")
+        _offer(note(ctx, state=state)[0])   # before the counts below: they walk every page, and a late one took the pointer with it
     line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline, harness=harness)
     refresh = refresh_line_for(memory_path)
     if refresh:
         line = f"{line}\n\n{refresh}" if line else refresh
-    block_for = (lambda room: continuity.startup_block(ctx, max_chars=room)) if has_block else None
-    text, rendering, reading_kept = recall_text.compose_note(recall_text.PRIMER_HEADER, primer, block_for=block_for,
-                                                             reading=line, max_tokens=handshake.MAX_TOKENS)
+    whole, reading_kept = note(ctx, line, state)
     if reading_kept and seen:
         READING_SEEN.remember(session_id, *seen)
-    if has_block:
-        if rendering == "none":
-            state = "no_room"
-        else:
-            state = ctx.selection.kind
-    elif ctx is not None and not ctx.complete:
-        state = "deadline"
-    if rendering not in ("none", "ambiguous") and ctx is not None and ctx.chosen is not None \
-            and deadline - time.monotonic() >= CONTINUES_MIN_S:
+    if whole.rendering == "pointer" and deadline - time.monotonic() >= CONTINUES_MIN_S:
         # Its own slice, short of the deadline: a held lock never costs the note.
         continuity_sessions.apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                  events={"continues": ctx.chosen.episode_id},
+                                  events={"continues": ctx.selection.chosen[1]["id"]},
                                   deadline=_slice(deadline - CONTINUES_MIN_S / 2, REGISTRY_SLICE_S))
-    return Injection(text, (), "primer", continuity=state, rendering=rendering)
-
+    return whole
 
 def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str,
             deadline: float, cwd: str | None = None, source: str | None = None,
@@ -1461,17 +1483,17 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
         ready_token = _READY.set(ready)
         try:
             plain = offer_primer(target.path, harness)
+            events = {"started_at": start, **workspace_event}
+            if cwd:
+                events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
+            registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
+                                                 session_id=session_id, events=events,
+                                                 deadline=_slice(deadline, REGISTRY_SLICE_S))
+            note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
+                                      source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
+                                      deadline=deadline, plain=plain)
         finally:
             _READY.reset(ready_token)
-        events = {"started_at": start, **workspace_event}
-        if cwd:
-            events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
-        registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
-                                             session_id=session_id, events=events,
-                                             deadline=_slice(deadline, REGISTRY_SLICE_S))
-        note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
-                                  source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                  deadline=deadline, plain=plain)
         return replace(note, registry=registry), target.name
     registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
                                          events={"last_prompt_at": start, **workspace_event},

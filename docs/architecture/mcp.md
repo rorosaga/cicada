@@ -1512,6 +1512,16 @@ same way.
   report say how the last 7 days' starts went, per agent: how many got the whole note, how many went without the
   pointer, how many got a line with no primer and how many got nothing (`hook_recall.session_starts`, counts from the
   ledger's enums, never the note).
+- **The pointer to the last session is kept ready (G274, 2026-12-11).** With the primer safe, the pointer was late in
+  every live Claude Code start counted (6 of 6), and before that it or the list of choices had gone out in only 167 of
+  1,166. A start looked at every file of `episodes/` (16,267, of which 630 are sessions) and then read the whole
+  conversation it named. Walking files the machine remembers takes ~40 ms, but its table of files (263,168) is full on a
+  Mac where agents work, and the same walk then took 0.4 s on a quiet disk and 1-2.5 s under load. Now a start lists the
+  names and looks only at sessions and new files (`continuity.refresh_index(quick=True)`), checks the head of the one it
+  names, never its text (`continuity.pointer`), and leaves writing the index to the recall process, which brings the
+  list and both primers up to date while it idles (`hook_recall.keep_start_ready`). Each better note is offered as it is
+  ready: the primer; with the pointer from the list as last read (ledger `kept`, its text says "Search incomplete"); with the one just
+  looked up; then with the reading sentence, whose counts walk the pages.
 - **A rule learned while a session runs is said to it once (G274 goal 2, 2026-12-11).** A note an agent writes in one
   conversation reached no session already running: the person said the same rule again eight minutes later. When a note
   that may hold a rule is captured (`agent_memory_notes.ingest`, written within the hour, its line new), its one line is
@@ -1785,9 +1795,10 @@ prompt or dynamic rule.
   `workspace_identity` (newest observation, including failed cwd-hash/time-only hints). Never inside any
   configured bank (realpath containment over the root and every bank).
 - **The ledger.** The `hook_recall` row gains `continuity` (`latest|explicit|ambiguous|none|skipped_source|no_room|
-  deadline|error`), `rendering` and `registry` (`ok|busy|skipped|error|unavailable|none`) — enums only.
-- **Measured** (`test_continuity_route_latency.py`, 1,500 synthetic episodes, warm OS cache): the whole route cold
-  p95 ≈ 160 ms, warm p95 ≈ 13 ms.
+  kept|deadline|error`), `rendering` and `registry` (`ok|busy|skipped|error|unavailable|none`) — enums only.
+- **Measured** (`test_continuity_route_latency.py`, 16,000 synthetic episodes, warm OS cache, the index on
+  disk): the whole route in a fresh process p95 ≈ 60 ms, warm p95 ≈ 40 ms. Building a missing index takes ~0.8 s; the
+  recall process does it as it warms up.
 
 **Proactive behaviors:** surface only *topic-relevant* nudges (never all of them), raise a pending
 clarification naturally in the flow when the conversation touches its entity, and offer related
