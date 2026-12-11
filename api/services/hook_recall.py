@@ -34,7 +34,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from loguru import logger
@@ -82,7 +82,7 @@ SEMANTIC_K = 30
 SEMANTIC_CHARS = 2_000
 
 REASONS = ("injected", "primer", "no_terms", "no_match", "recently_shown", "index_not_ready", "no_bank",
-           "timeout", "error", "reading", "topic", "saved", "unread", "not_typed")
+           "timeout", "error", "reading", "topic", "saved", "unread", "not_typed", "rule")
 #: A harness runs the prompt hook for text it wrote itself too (Claude Code: a background task reporting back). Such a
 #: prompt opens with the harness's own notice and then the tag capture knows it by, so the tag is looked for here.
 NOT_TYPED_HEAD_CHARS = 1_000
@@ -162,6 +162,8 @@ class Injection:
     continuity: str = "none"
     rendering: str = "none"
     registry: str = "none"
+    #: G274: the key of the rule it carries, for the route to mark told once it went out.
+    rule: str | None = None
 
     @property
     def tokens(self) -> int:
@@ -1131,6 +1133,66 @@ _ASKED_SKIP: contextvars.ContextVar[tuple[frozenset[str], bool]] = contextvars.C
     "hook_asked_skip", default=(frozenset(), True))
 
 
+class _RulesTold:
+    """G274: per session, since when this process has known it (its start, else the first message seen here) and the
+    rules learned since that it was told. Process-local: after a restart it counts from the next message, so a rule
+    may be missed there, never said twice."""
+
+    def __init__(self, sessions: int = MAX_SESSIONS):
+        self._sessions, self._lock = sessions, threading.Lock()
+        self._data: OrderedDict[str, tuple[str, frozenset[str]]] = OrderedDict()
+
+    def state(self, session_id: str, now: str) -> tuple[str, frozenset[str]]:
+        with self._lock:
+            entry = self._data.setdefault(session_id, (now, frozenset()))
+            self._data.move_to_end(session_id)
+            while len(self._data) > self._sessions:
+                self._data.popitem(last=False)
+            return entry
+
+    def begin(self, session_id: str, now: str) -> None:
+        with self._lock:
+            self._data.pop(session_id, None)
+        self.state(session_id, now)
+
+    def remember(self, session_id: str, key: str) -> None:
+        with self._lock:
+            since, told = self._data.get(session_id, ("", frozenset()))
+            self._data[session_id] = (since, told | {key})
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+RULES_TOLD = _RulesTold()
+
+
+def rule_news(memory_path: Path, session_id: str, cwd: str | None) -> dict | None:
+    """A rule another session learned since this one began (``working_rules.news_for``): one small file, no bank walk and
+    no model. Never raises."""
+    from api.services import working_rules
+
+    try:
+        since, told = RULES_TOLD.state(session_id, datetime.now(timezone.utc).isoformat())
+        return working_rules.news_for(memory_path, session_id=session_id, cwd=cwd, since=since, told=told)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"rule news skipped: {type(exc).__name__}")
+        return None
+
+
+def with_rule(inj: Injection, news: dict | None) -> Injection:
+    """The note with the rule under it when both fit :data:`MAX_TOKENS`; the rule alone when there is no note. With no
+    room it waits for the next message (the route marks one told only when it went out)."""
+    if news is None:
+        return inj
+    block = f"{recall_text.RULE_HEADER}\n{news['text']}"
+    if not inj.text:
+        return replace(inj, text=block, reason="rule", rule=news["key"])
+    text = f"{inj.text}\n\n{block}"
+    return replace(inj, text=text, rule=news["key"]) if len(text) // 4 <= MAX_TOKENS else inj
+
+
 class _ReadingSeen:
     """Per-session memory of how many waiting links the hook last mentioned (G166).
 
@@ -1395,6 +1457,7 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     if event == "session_start":
         RECENT.reset(session_id)
         READING_SEEN.remember(session_id, 0, 0, ())
+        RULES_TOLD.begin(session_id, datetime.now(timezone.utc).isoformat())
         ready_token = _READY.set(ready)
         try:
             plain = offer_primer(target.path, harness)
@@ -1414,15 +1477,18 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
                                          events={"last_prompt_at": start, **workspace_event},
                                          deadline=_slice(deadline, REGISTRY_SLICE_S))
     # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
+    news = rule_news(target.path, session_id, cwd)
     token = _ASKED_SKIP.set(ASKED.state(session_id))
     ready_token = _READY.set(ready)
     try:
+        _offer(with_rule(Injection.none("rule"), news))   # whatever the rest costs
         with search_index.serving_as_is():
             note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
                                   session_id=session_id)
     finally:
         _READY.reset(ready_token)
         _ASKED_SKIP.reset(token)
+    note = with_rule(note, news)
     note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
 
@@ -1504,6 +1570,7 @@ def reset() -> None:
     """Forget every session window and cached model id (tests)."""
     RECENT.clear()
     READING_SEEN.clear()
+    RULES_TOLD.clear()
     with _MODELS_LOCK:
         _MODELS.clear()
     with _COMMON_LOCK:

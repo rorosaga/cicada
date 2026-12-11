@@ -38,6 +38,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -190,6 +191,9 @@ def save(memory_path: Path, data: dict) -> None:
 def forget(memory_path: Path, episodes: set[str]) -> int:
     """Take what rests on these conversations out of the file (a hard delete): a rule with any of them goes whole, for its
     words may be theirs, and the next run puts the others together again."""
+    late = fresh(memory_path)
+    if any(r.get("id") in episodes for r in late):
+        _write_fresh(memory_path, [r for r in late if r.get("id") not in episodes])
     if not store_path(memory_path).is_file():
         return 0
     data = load(memory_path)
@@ -250,6 +254,7 @@ def change(memory_path: Path, rid: str, text: str, *, today: str) -> dict:
     if not words or len(words) > OWN_CHARS or "<!--" in words or "-->" in words or words.startswith("#"):
         raise RuleError(f"A rule is one line of 1 to {OWN_CHARS} characters.")
     rule = _rewrite(memory_path, rid, words, today)
+    learned(memory_path, [{"line": words, "own": True}])
     return {"was": rule["rule"], "rule": words}
 
 
@@ -302,25 +307,126 @@ def _rewrite(memory_path: Path, rid: str, words: str | None, today: str) -> dict
     return rule
 
 
+# --- Learned while other sessions run ------------------------------------------------------------------------------------
+
+#: How long a note counts as just learned, and how many are kept.
+FRESH_HOURS = 48
+FRESH_KEPT = 20
+LINE_CHARS = 200
+_FOLDER_CHAR = re.compile(r"[^A-Za-z0-9]")
+_FRESH: dict[str, tuple[tuple[int, int], list[dict]]] = {}
+
+
+def fresh_path(memory_path: Path) -> Path:
+    return store_path(memory_path).with_suffix(".fresh.json")
+
+
+def fresh(memory_path: Path) -> list[dict]:
+    """What was learned lately, oldest first. Read on every prompt, so parsed only when the file changed."""
+    path = fresh_path(memory_path)
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        held = _FRESH.get(str(path))
+        if held is None or held[0] != stamp:
+            rows = json.loads(path.read_text(encoding="utf-8"))
+            held = _FRESH[str(path)] = (stamp, [r for r in rows if isinstance(r, dict) and r.get("line") and r.get("at")])
+    except (OSError, ValueError):
+        return []
+    return held[1]
+
+
+def _write_fresh(memory_path: Path, rows: list[dict]) -> None:
+    path = fresh_path(memory_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def learned(memory_path: Path, rows: list[dict]) -> int:
+    """Keep rules just learned for the sessions already running: ``{"id", "project", "line", "agent", "session"}`` (``own``
+    for the person's). One whose line is already there (only the note's body changed) is not news."""
+    held = fresh(memory_path)
+    said = {(r.get("id"), r["line"]) for r in held}
+    now = datetime.now(timezone.utc)
+    new = [{**r, "at": now.isoformat()} for r in rows if r.get("line") and (r.get("id"), r["line"]) not in said]
+    if new:
+        since = (now - timedelta(hours=FRESH_HOURS)).isoformat()
+        ids = {r.get("id") for r in new if r.get("id")}
+        _write_fresh(memory_path, [r for r in held if r["at"] >= since and r.get("id") not in ids][-FRESH_KEPT:] + new)
+    return len(new)
+
+
+def learned_from(memory_path: Path, episodes: list[Path]) -> int:
+    """The notes a capture just wrote that may hold a rule and were written within the hour: a first capture of old notes
+    is no news. Never raises (the capture stands without it)."""
+    from api.services import agent_name, markdown_parser
+
+    try:
+        since, rows = datetime.now(timezone.utc) - timedelta(hours=1), []
+        for path in episodes:
+            fm = markdown_parser.parse(path).frontmatter or {} if path.is_file() else {}
+            if not _is_note(fm):
+                continue
+            at = datetime.fromisoformat(str(fm.get("timestamp") or "").replace("Z", "+00:00"))
+            if (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < since:
+                continue
+            memo = fm["agent_memory"]
+            line = " ".join(episode_scrub.scrub(str(memo.get("description") or ""))[0].split())
+            if len(line) > LINE_CHARS:
+                line = line[: LINE_CHARS - 1].rsplit(" ", 1)[0] + "…"
+            rows.append({"id": str(fm.get("id") or path.stem), "project": str(memo.get("project") or ""), "line": line,
+                         "agent": agent_name.name(fm.get("harness")), "session": str(fm.get("origin_session_id") or "")})
+        return learned(memory_path, rows)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"working rules: a new note was not kept for running sessions ({type(exc).__name__})")
+        return 0
+
+
+def news_for(memory_path: Path, *, session_id: str, cwd: str | None, since: str, told: frozenset[str]) -> dict | None:
+    """The newest rule this session has not heard: learned after it began, by another session, and of any folder (the
+    home folder's, or the person's own words) or of this session's own. A note Sleep has not read is never carried to
+    another project on a guess. ``{"key", "text"}``, or None."""
+    rows = [r for r in fresh(memory_path) if r["at"] > since]
+    if not rows:
+        return None
+    here = _FOLDER_CHAR.sub("-", cwd.rstrip("/\\")) if cwd else None
+    off = None
+    for r in reversed(rows):
+        key = hashlib.sha256(f"{r.get('id')}\0{r['line']}".encode("utf-8")).hexdigest()[:12]
+        if key in told:
+            continue
+        if not r.get("own"):
+            if r.get("session") == session_id or not (everywhere_folder(r.get("project")) or r.get("project") == here):
+                continue
+            off = own(memory_path)[1] if off is None else off
+            if r["id"] in off or not _live(memory_path, r["id"]):
+                continue
+        whose = "their words" if r.get("own") else f"{r.get('agent') or 'an unknown agent'}'s note, `{r['id']}`"
+        return {"key": key, "text": f"- {r['line']} ({whose}; what they say now wins)"}
+    return None
+
+
 # --- What a session is shown --------------------------------------------------------------------------------------------
+
+def _live(memory_path: Path, episode_id: str) -> bool:
+    try:
+        with (Path(memory_path) / "episodes" / f"{episode_id}.md").open(encoding="utf-8") as fh:
+            head = fh.read(6_000).split("\n---\n", 1)[0]
+    except (OSError, ValueError):
+        return False
+    return "\nsource_deleted_at:" not in head
+
 
 def rules(memory_path: Path) -> list[dict]:
     """The rules as they hold now, the ones worth most first: ``{"rule", "from", "day", "agent"}``, the person's own
     (``own``) before every other. One whose notes are all gone, or that they reworded or removed, is left out; nothing
     is asked or written."""
     mine, off = own(memory_path)
-    episodes = Path(memory_path) / "episodes"
-
-    def live(episode_id: str) -> bool:
-        try:
-            with (episodes / f"{episode_id}.md").open(encoding="utf-8") as fh:
-                head = fh.read(6_000).split("\n---\n", 1)[0]
-        except (OSError, ValueError):
-            return False
-        return "\nsource_deleted_at:" not in head
-
     return mine + [r for r in load(memory_path)["rules"]
-                   if not off & set(r["from"]) and any(live(str(e)) for e in r["from"])]
+                   if not off & set(r["from"]) and any(_live(memory_path, str(e)) for e in r["from"])]
 
 
 def read_ids(memory_path: Path) -> dict[str, str]:

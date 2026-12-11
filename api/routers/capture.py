@@ -575,6 +575,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         hook_recall.RECENT.remember(req.session_id, result.injected)
         # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
         hook_recall.ASKED.remember(req.session_id, result.inbox_id)
+        if result.rule:
+            hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     latency_ms = int((time.perf_counter() - started) * 1000)
     hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank)
     if bank and result.injected:
