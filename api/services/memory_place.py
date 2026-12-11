@@ -174,7 +174,8 @@ def at_start(root: Path, home: Path | None = None) -> int:
                 continue
             if isinstance(last, str) and last != here and (not os.path.isdir(last) or _real(last) == here):
                 carried = carry(last, here, home)
-                logger.info(f"memory place: a memory moved; {carried} of its files in Cicada's home followed it")
+                if carried:
+                    logger.info(f"memory place: a memory moved; {carried} of its files in Cicada's home followed it")
                 count += carried
             places[ident] = here
         if places != known:
