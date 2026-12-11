@@ -30,7 +30,7 @@ from fastapi.testclient import TestClient
 
 from api import config, main
 from api.routers import conversations as conv
-from api.services import bank_index, markdown_parser, sleep_cycle
+from api.services import bank_index, folder_list, markdown_parser, sleep_cycle
 
 UUID_A = "0f8f1c2a-4b5d-4e6f-8a9b-0c1d2e3f4a5b"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +134,13 @@ def rigged(tmp_path, monkeypatch):
         rig.check("spawn", args, k.get("cwd"))
         return real_popen_init(self, args, *a, **k)
 
+    real_listed = folder_list.listed   # a bulk listing asks the system without `os.scandir`
+
+    def listed(directory, *a, **k):
+        rig.check("listed", directory)
+        return real_listed(directory, *a, **k)
+
+    monkeypatch.setattr(folder_list, "listed", listed)
     monkeypatch.setattr(os, "stat", stat)
     monkeypatch.setattr(os, "lstat", lstat)
     monkeypatch.setattr(os, "scandir", scandir)

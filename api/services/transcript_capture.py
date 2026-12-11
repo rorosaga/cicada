@@ -31,7 +31,6 @@ transcript (or, for the last reply, the Stop hook) recorded them.
 
 from __future__ import annotations
 
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -41,8 +40,8 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (
-    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence, markdown_parser,
-    sensitive_flags, session_stats, telemetry,
+    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence, folder_list,
+    markdown_parser, sensitive_flags, session_stats, telemetry,
 )
 from api.services.transcript_extract import HARNESSES, Conversation, extract
 
@@ -99,28 +98,23 @@ class _SessionIndex:
         with self.lock:
             seen: dict[str, tuple[int, int, str | None]] = {}
             try:
-                it = os.scandir(episodes_dir)
+                # In bulk (`folder_list`): a `stat` a file held every capture up for seconds beside a busy thread.
+                listing = folder_list.listed(str(episodes_dir), (".md",))
             except OSError:
                 self.files = {}
                 return
-            with it:
-                for entry in it:
-                    name = entry.name
-                    if not (name.startswith("ep_") and name.endswith(".md")):
-                        continue
-                    try:
-                        st = entry.stat()
-                    except OSError:
-                        continue
-                    old = self.files.get(name)
-                    if old is not None and old[0] == st.st_mtime_ns and old[1] == st.st_size:
-                        seen[name] = old
-                        continue
-                    try:
-                        sid = _head_session(Path(entry.path))
-                    except OSError:
-                        continue
-                    seen[name] = (st.st_mtime_ns, st.st_size, sid)
+            for name, stamp in listing.items():
+                if not name.startswith("ep_"):
+                    continue
+                old = self.files.get(name)
+                if old is not None and old[:2] == stamp:
+                    seen[name] = old
+                    continue
+                try:
+                    sid = _head_session(Path(episodes_dir) / name)
+                except OSError:
+                    continue
+                seen[name] = (*stamp, sid)
             self.files = seen
 
     def candidates(self, session_id: str) -> list[str]:

@@ -97,7 +97,7 @@ def guarded_app(tmp_path, monkeypatch):
     from api import config
     from api.main import app
 
-    from api.services import telemetry
+    from api.services import folder_list, telemetry
 
     bank = _bank(tmp_path)
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
@@ -108,7 +108,7 @@ def guarded_app(tmp_path, monkeypatch):
     telemetry.record(telemetry.UsageEvent(kind="sleep_run"))
     guard = _Guard()
     for owner, name in ((builtins, "open"), (io, "open"), (os, "scandir"), (os, "listdir"), (os, "walk"),
-                        (subprocess.Popen, "__init__"), (time, "sleep")):
+                        (folder_list, "listed"), (subprocess.Popen, "__init__"), (time, "sleep")):
         monkeypatch.setattr(owner, name, guard.wrap(f"{getattr(owner, '__name__', owner)}.{name}",
                                                     getattr(owner, name)))
     # `Popen.__init__` catches `asyncio.create_subprocess_exec` too: asyncio forks the child on the loop's own thread.

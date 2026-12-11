@@ -1650,6 +1650,15 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   at all while the bank watcher, this process's writes and the index's generation all stand where its last walk found
   the index current. Owner-scale synthetic bank under capture churn, twenty concurrent readers: see the PR for numbers.
   `test_read_stampede.py` fails when concurrent reads walk once per caller again.
+- **A folder is listed in bulk (2026-12-11, `folder_list`).** CPython gives the interpreter lock up around every `readdir`
+  and `stat`, and beside a thread that is computing it comes back only after the switch interval (1 ms here): one walk of
+  16,280 conversations took 58 ms alone and 22.8 s beside one busy thread, so lookups that arrived together, and everything
+  while Sleep computed, waited on folder walks. `bank_index` and the capture's session lookup now ask `folder_list.listed`:
+  `getattrlistbulk` on macOS, `getdents64` plus a `statx` that keeps the lock on Linux. Names, nanosecond times, sizes and
+  order are the walk's. A system or a volume without the call, an error, or an answer that does not add up walks the folder
+  from the start: a bulk listing is whole or not used. A file removed during a walk no longer ends it (the rest of the
+  folder used to go missing from that listing). A new reader of `entities/` or `episodes/` uses `bank_index.listing` or
+  `folder_list.listed`, never its own `os.scandir`.
 - **The tick walks the bank on a file-change event or every 10 s (2026-10-16, owner decision 2).** `bank_watch` keeps
   one watcher per bank — `watchfiles` (already installed by `uvicorn[standard]`): FSEvents on macOS, inotify on Linux —
   over the bank and its machine-local Sleep folder, counting reported changes except git's own (`.git/`) and the index

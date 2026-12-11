@@ -21,7 +21,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import header_snapshot, markdown_parser
+from api.services import folder_list, header_snapshot, markdown_parser
 from api.services.fresh_flight import FreshFlight
 
 parse_count = 0
@@ -254,19 +254,13 @@ def _same_as_before(key: str, listing: dict[str, tuple[int, int]]) -> dict[str, 
 
 
 def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
+    """One listing of the folder, in bulk where the system can (``folder_list``: a ``stat`` a file waits for the
+    interpreter lock once a file, 22.8 s for 16,280 files beside one busy thread)."""
     out: dict[str, tuple[int, int]] = {}
     ledgers: dict[str, tuple[int, int]] = {}
     try:
-        with os.scandir(directory) as it:
-            for entry in it:
-                name = entry.name
-                if name.endswith(".md"):
-                    if entry.is_file():
-                        st = entry.stat()
-                        out[name] = (st.st_mtime_ns, st.st_size)
-                elif name.endswith(LEDGER_SUFFIX) and entry.is_file():
-                    st = entry.stat()
-                    ledgers[name] = (st.st_mtime_ns, st.st_size)
+        for name, stamp in folder_list.listed(str(directory), (".md", LEDGER_SUFFIX)).items():
+            (out if name.endswith(".md") else ledgers)[name] = stamp
     except OSError:
         # Missing, a plain file, unreadable: an empty listing, never a raise into
         # /sync/version or an ETag (the old max-mtime stamp's contract).
