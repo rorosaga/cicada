@@ -267,6 +267,12 @@ async def lifespan(app: FastAPI):
 
     from api.services import replica_guard, runtime_layout
 
+    # G278: a memory whose folder moved since the last start keeps what Cicada keeps beside it (what was deleted, what
+    # each device was sent, where each source was read up to). Before anything below reads or writes one of those.
+    from api.services import memory_place
+
+    memory_place.at_start(settings.memory_root)
+
     # G132 phase 2: a hand-off cut short is finished (or a move that never committed its record undone) before this
     # backend reads which part it plays — the home or a replica — so it never starts half one and half the other.
     from api.services import home_move

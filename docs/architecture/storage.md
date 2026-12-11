@@ -35,6 +35,19 @@ files, a file system with no modes (Windows, exFAT), and a "memory folder" that 
 protect against a program running as the person, nor encrypt anything. A folder shared with another account on purpose stops
 being readable there at the next start.
 
+**A memory that moves keeps what Cicada keeps beside it** (G278, 2026-12-11; `api/services/memory_place.py`). Much of a
+bank's own state is in `$CICADA_HOME`, in files named by a hash of the bank's real folder: deletions (`tombstones/`,
+`recently_deleted/`), `sync/`, the connectors' cursors, `sleep/`, `continuity/`, the search model's choice and more. Moving
+the memory folder, or renaming the bank, used to leave all of it behind without a word, so a deleted conversation could be
+captured again. `memory_places.json` now notes each bank's id and folder, and the first step of every start renames the
+entries of a bank that moved (a rename in the app does it at once). Entries are found by the hash in their name, never from
+a list, so a store added later follows if it keeps one of these name shapes: `<bank>-<8 hex>` of `sleep_local.bank_key` or
+`continuity_sessions.bank_file_id`, or a cursor's `-<12 hex>`. A copy is not a move: while the old folder still holds the
+bank, its state stays there. Something already written under the new name is set aside as `.aside<n>`, never deleted. To
+move a memory by hand: stop the backend, move the folder, point `CICADA_MEMORY_PATH` (`api/.env`, the launchd plist or
+systemd unit, each agent's MCP entry) at the new one, start. A link at the old place keeps programs that started earlier on
+the same files, since every store resolves it.
+
 **An episode's two dates** (TODO ruling 39, owner 2026-10-24). `timestamp` is the item's own date where its source
 gives one (published, created, sent, saved, happened) and `received_at` is when Cicada received it, aware UTC, written
 once when the file is created (`episode_ids.create_episode` → `stamp_received`, right after `timestamp`; `turns` stays

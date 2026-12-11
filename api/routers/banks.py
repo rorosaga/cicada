@@ -211,10 +211,13 @@ async def rename_bank(
     if not legacy and slug != name:
         # The people directory (kept LinkedIn connections, Contacts' waiting cards) is keyed by the bank's folder, which a
         # non-legacy rename moves.
-        from api.services import people_directory, saved_posts
+        from api.services import memory_place, people_directory, saved_posts
 
         people_directory.rename(name, slug)
         saved_posts.forget(old_dir)   # G246: records derived from its files are keyed by where it lived
+        # G278: so is what Cicada keeps beside it (deletions, sync, cursors), and that goes with it.
+        await run_in_threadpool(memory_place.moved, settings.memory_root, old_dir,
+                                bank_registry.bank_dir(settings.memory_root, slug))
     logger.info(f"Renamed bank '{name}' -> '{slug}'")
     data = bank_registry.list_banks(settings.memory_root)
     return BankListResponse(
