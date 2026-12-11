@@ -45,7 +45,7 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   recently" and the provisional block follow the pages shown.
 - **A body budget.** The best page's body gets `RECALL_TOP_BODY` (1,800 characters), every other `RECALL_OTHER_BODY`
   (700) — skills and deadlines too. `summarize_for_recall(collapse=True)` folds a Key Facts, History or Open
-  Questions bullet that only repeats what is already shown (`entity_body.collapse_repeats`: every anchor — a number, a
+  Questions bullet that only repeats what is already shown (`entity_body.collapse_repeats`, over an index of the text already shown, so its cost grows with the page and not with its square: every anchor — a number, a
   date, a link, a wikilink, a capitalised name — already shown as a whole token, never inside a longer one: `40` is
   not shown by `400`, nor `5` by `2025` — and 80% of its subject words), saying how many in one line. A bullet carrying anything new is kept; the page is never edited.
 - **The extras earn their place.** "Related (one hop out)" only when a single page passed the floor (160 characters a
