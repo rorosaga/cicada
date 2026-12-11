@@ -30,6 +30,9 @@ two phases of conversations. See [`consolidation/README.md`](consolidation/READM
   turns in [`public/gold_changes/`](public/gold_changes/README.md) (2026-12-10, G274). `report` and `repeats` give the
   score on the original gold first and on the corrected one second; a run made before that gets the second from
   `python -m benchmarks.public.gold judge <run> ...`, with no new answer.
+  The judge each set is scored by is `judges.AGREED` (2026-12-10: LongMemEval three sonnet votes, LoCoMo one haiku vote).
+  `python -m benchmarks.public.second_judge <run> ...` judges a run's stored answers with it into a copy beside the run,
+  which `report`, `compare`, `repeats` and `gold judge` read as a run; show the published single-vote score with it.
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run

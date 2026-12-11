@@ -5,7 +5,7 @@ original verdict everywhere else: the two numbers differ only by what the change
 judge. A run judges the changed questions on both golds as it goes; a run made before the changes gets the second
 verdicts from
 
-    python -m benchmarks.public.gold judge RUN [RUN ...] [--votes 3] [--judge-model haiku]
+    python -m benchmarks.public.gold judge RUN [RUN ...] [--votes N] [--judge-model M]
 
 which asks the plan's judge about the changed questions only and makes no new answer; ``run report`` then shows both. Verdicts on the corrected gold
 live beside the first ones in ``judgments-corrected.jsonl``, each stamped with the change it was judged on, so an edited
@@ -125,18 +125,21 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("judge", help="judge stored answers to the changed questions on the corrected gold")
     p.add_argument("runs", nargs="+", type=lambda s: Path(s).expanduser().absolute())
-    p.add_argument("--judge-model", default="haiku")
-    p.add_argument("--votes", type=int, default=3)
+    p.add_argument("--judge-model", help="default: the run's own judge")
+    p.add_argument("--votes", type=int, help="default: the run's own votes")
     p.add_argument("--concurrency", type=int, default=4)
     args = ap.parse_args(argv)
     os.environ.update(CICADA_CAPTURE="off", CICADA_RECALL="off", CICADA_TELEMETRY="off")
     from api.config import Settings
     from api.services import providers
 
-    judge = providers.resolve_llm_fn(Settings(_env_file=None, llm_mode="agent", agent_model=args.judge_model),
-                                     stage="judge", is_async=False)
     for run_dir in args.runs:
-        n = sum(judge_unit(u, judge, votes=args.votes, concurrency=args.concurrency)
+        # The judge that gave the run its first verdicts, so the two scores differ by the gold alone.
+        cfg = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+        model, votes = args.judge_model or cfg["judge_model"], args.votes or cfg.get("judge_votes", 1)
+        judge = providers.resolve_llm_fn(Settings(_env_file=None, llm_mode="agent", agent_model=model),
+                                         stage="judge", is_async=False)
+        n = sum(judge_unit(u, judge, votes=votes, concurrency=args.concurrency)
                 for u in sorted((run_dir / "units").glob("*")))
         print(f"{run_dir.name}: judged {n} answers on the corrected gold", flush=True)
     return 0

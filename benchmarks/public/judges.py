@@ -158,6 +158,11 @@ def personal_prompt(question: str, reference: str, response: str) -> str:
 # One question, whichever set it is from
 # --------------------------------------------------------------------------------------------------------------- #
 
+#: The judge each set is scored by, model and votes (an answer is right when most say so), chosen on 10 Dec 2026
+#: against answers two blind readers marked. On LongMemEval one haiku vote failed 44 right answers of 720 and three
+#: sonnet votes 4; on LoCoMo the two made 12 and 11 mistakes in 600, so it keeps the cheaper one.
+AGREED = {"locomo": ("haiku", 1), "longmemeval-s": ("sonnet", 3)}
+
 #: LoCoMo's adversarial items carry no reference, so the abstention judge is told this.
 LOCOMO_UNANSWERABLE = "The conversation never says this; the question's premise is not supported."
 
