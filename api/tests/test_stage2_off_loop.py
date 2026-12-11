@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 import uvicorn
 
+from _stage2_bench_bank import HUB
 from _stage2_bench_bank import batch as bench_batch
 from _stage2_bench_bank import build as build_bench_bank
 from drain_harness import git, install
@@ -323,7 +324,9 @@ def test_stage_2_at_the_owners_scale_answers_within_a_second(bench_bank, monkeyp
 @pytest.mark.bench
 def test_a_whole_batch_at_the_owners_scale_answers_healthz_within_a_second(bench_bank, monkeypatch):
     """The symptom itself: a real uvicorn, Sleep on its loop, `/healthz` and `/sleep/status` asked over a socket all
-    through a batch. The judge is a stub, so this bounds what the bank's size costs, never a model's own time."""
+    through a batch whose page write is as big as the owner's. A second, because `/healthz` is what the app, the hooks
+    and the updater read a silence from, and it opens no file that grows with the bank. The judge is a stub, so this
+    bounds what the bank's size costs, never a model's own time."""
     rig = install(monkeypatch)
     from api import config, main
     from api.services import entity_extractor
@@ -331,8 +334,13 @@ def test_a_whole_batch_at_the_owners_scale_answers_healthz_within_a_second(bench
     async def extract(episodes, settings_, **kw):
         rig.extract_batches.append([e["id"] for e in episodes])
         wanted = {e["id"] for e in episodes}
+        found = bench_batch()
+        for n, x in enumerate(found):   # the hub in every conversation: Stage 5 merges into its 12,500 Key Facts
+            x["entities"].append({"name": HUB, "type": "concept", "confidence": 0.8, "aliases": [],
+                                  "summary": f"{HUB}, synthetic.", "source_episode": x["episode_id"],
+                                  "key_facts": [f"{HUB} was read again in conversation {n}."]})
         return [{**x, "episode_timestamp": f"{x['episode_id'][3:13]}T10:00:00+00:00", "origin": "claude_code"}
-                for x in bench_batch() if x["episode_id"] in wanted]
+                for x in found if x["episode_id"] in wanted]
 
     monkeypatch.setattr(entity_extractor, "extract", extract)
     monkeypatch.setattr(entity_resolver, "resolve", REAL_RESOLVE)
@@ -383,6 +391,8 @@ def test_a_whole_batch_at_the_owners_scale_answers_healthz_within_a_second(bench
             worst[path] = (float(lag), during)
     print(f"answers={len(answers)} worst={worst}")
     assert rig.extract_batches, "the batch never ran"
+    hub = (bench_bank / "entities" / f"{HUB.lower().replace(' ', '-')}.md").read_text(encoding="utf-8")
+    assert "was read again in conversation 24." in hub, "Stage 5 never merged into the big page"
     assert set(worst) == {"/healthz", "/sleep/status"}, f"no answers: {out[:200]}"
     assert worst["/healthz"][0] < 1.0, f"/healthz waited past a second: {worst}"
     # /sleep/status walks the queue on a thread of its own, the first time cold: bounded, well under the app's 30 s.
