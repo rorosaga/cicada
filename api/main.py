@@ -267,6 +267,12 @@ async def lifespan(app: FastAPI):
 
     from api.services import replica_guard, runtime_layout
 
+    # G278: a memory whose folder moved since the last start keeps what Cicada keeps beside it (what was deleted, what
+    # each device was sent, where each source was read up to). Before anything below reads or writes one of those.
+    from api.services import memory_place
+
+    memory_place.at_start(settings.memory_root)
+
     # G132 phase 2: a hand-off cut short is finished (or a move that never committed its record undone) before this
     # backend reads which part it plays — the home or a replica — so it never starts half one and half the other.
     from api.services import home_move
@@ -357,6 +363,7 @@ async def lifespan(app: FastAPI):
     # path). Resolution is unchanged; never raises into boot. After the scaffold, so a legacy root's fresh git repo
     # already exists to keep banks.yaml out of the bank's history.
     bank_registry.ensure_bank_ids(settings.memory_root)
+    memory_place.at_start(settings.memory_root)   # G278: a bank that had no id until now is noted too
 
     # The one-shot per-bank migrations (legacy nudges -> inbox/, duplicate open
     # question collapse, decay-class backfill). Each is marker-guarded and never

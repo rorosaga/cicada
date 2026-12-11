@@ -151,6 +151,9 @@ async def activate_bank(
     # A first activate of a big bank rewrites hundreds of pages + git — keep it
     # off the event loop like every other blocking route in this codebase.
     await run_in_threadpool(run_bank_migrations, bank_registry.bank_dir(settings.memory_root, name))
+    from api.services import memory_place
+
+    await run_in_threadpool(memory_place.at_start, settings.memory_root)   # G278: a bank made since the start is noted
     # G136: warm the newly active bank's search index off the request — the
     # switch returns at once; /search serves the fallback until it lands.
     search_index.warm_in_background(bank_registry.bank_dir(settings.memory_root, name))
@@ -211,10 +214,13 @@ async def rename_bank(
     if not legacy and slug != name:
         # The people directory (kept LinkedIn connections, Contacts' waiting cards) is keyed by the bank's folder, which a
         # non-legacy rename moves.
-        from api.services import people_directory, saved_posts
+        from api.services import memory_place, people_directory, saved_posts
 
         people_directory.rename(name, slug)
         saved_posts.forget(old_dir)   # G246: records derived from its files are keyed by where it lived
+        # G278: so is what Cicada keeps beside it (deletions, sync, cursors), and that goes with it.
+        await run_in_threadpool(memory_place.moved, settings.memory_root, old_dir,
+                                bank_registry.bank_dir(settings.memory_root, slug))
     logger.info(f"Renamed bank '{name}' -> '{slug}'")
     data = bank_registry.list_banks(settings.memory_root)
     return BankListResponse(

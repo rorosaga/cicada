@@ -166,7 +166,20 @@ struct CicadaRuntime: Equatable, Sendable {
             bundlePath: bundlePath, stampedRepoRoot: infoValue("CicadaRepoRoot") as? String,
             homeDirectory: homeDirectory, pathExists: fileExists)
         return CicadaRuntime(distribution: .developer, bundlePath: bundle, codeRoot: code, cicadaHome: home, port: port,
-                             memoryRootDefault: code.appendingPathComponent("memory").path)
+                             memoryRootDefault: developerMemoryDefault(
+                                codeRoot: code, homeDirectory: homeDirectory, fileExists: fileExists,
+                                envFile: try? String(contentsOf: code.appendingPathComponent("api/.env"), encoding: .utf8)))
+    }
+
+    /// G278: where a source install's memory is: what install.sh wrote into `api/.env`, else a memory that is already in
+    /// the checkout (a git repository of its own), else `~/cicada/memory` like everyone's. Never a new folder inside the
+    /// checkout: one forced add would publish it and one deep clean would delete it.
+    static func developerMemoryDefault(codeRoot: URL, homeDirectory: URL, fileExists: (String) -> Bool,
+                                       envFile: String?) -> String {
+        if let named = BackendAgentPolicy.envFileMemoryPath(envFile, home: homeDirectory.path) { return named }
+        let inside = codeRoot.appendingPathComponent("memory")
+        return fileExists(inside.appendingPathComponent(".git").path)
+            ? inside.path : homeDirectory.appendingPathComponent("cicada/memory").path
     }
 
     /// `CICADA_PORT` (1–65535), else the `cicada.port` default, else 8000 — the same order the launchers and

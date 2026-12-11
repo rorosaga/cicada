@@ -21,7 +21,8 @@ data/
 # and provenance review, never committed.
 cicada-data/
 
-# Memory runtime data is a separate git repo
+# Memory runtime data is a separate git repo. `/memory` with no slash also covers a link left there after the folder moved
+/memory
 memory/
 memory_backup/
 
