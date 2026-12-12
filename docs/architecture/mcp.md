@@ -93,7 +93,9 @@ Cicada assembled; when the answer sits in a conversation that prompt did not quo
 ranked hits, each **a turn**: its conversation's `id`, its `turn` number (from 1, the dropped-middle marker no turn),
 the `date` it was said (locally, ruling 34), the `source` (the episode's `source`, else `harness`, else `origin`), the
 `speaker` (`person` for the person's own turn, `agent` for an assistant's, `other` for anyone or anything else, read
-from the turn's role as Ask and the claim spans read it: a relayed or agent-saved episode's turns are `agent`) and
+from the turn's role as Ask and the claim spans read it: a relayed or agent-saved episode's turns are `agent`; as a
+filter, a chat role such as `user` or `assistant` is read as the kind it means, and a name is not used, with a note
+saying so, rather than refusing the search: `conversation_search.speaker_filter`) and
 about 200 characters around the match. Two legs, rank-fused as recall fuses them: the word index's passages (bm25 over
 the query's subject words, any of them may match, the rarer weigh more) and the vector index's episode chunks (each
 located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding the most

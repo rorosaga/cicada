@@ -4038,8 +4038,7 @@ def search_conversations(ctx: ToolContext, query: str, since=None, until=None, s
             return Reply(f"Invalid arguments: `{name}` must be a date (YYYY-MM-DD).", code="invalid_arguments")
     if since not in (None, "") and until not in (None, "") and str(until).strip() < str(since).strip():
         return Reply("Invalid arguments: `until` must not be before `since`.", code="invalid_arguments")
-    if speaker not in (None, "") and speaker not in cs.SPEAKERS:
-        return Reply("Invalid arguments: `speaker` must be person, agent or other.", code="invalid_arguments")
+    speaker, note = cs.speaker_filter(speaker)
     cap = cs.REMOTE_MAX_LIMIT if ctx.is_remote else cs.MAX_LIMIT
     if limit in (None, ""):
         rows = cs.DEFAULT_LIMIT
@@ -4052,17 +4051,19 @@ def search_conversations(ctx: ToolContext, query: str, since=None, until=None, s
     rows = min(rows, cap)
     try:
         hits = cs.search(ctx.memory_path(), q, since=since or None, until=until or None, source=source or None,
-                         speaker=speaker or None, limit=rows)
+                         speaker=speaker, limit=rows)
     except Exception as exc:  # noqa: BLE001 - G199: the class, never the message
         _log_failure("cicada_search_conversations", exc)
         return Reply(f"Could not search the conversations ({type(exc).__name__}).", code="error")
     data = {"hits": [h.wire() for h in hits]}
+    if note:
+        data["note"] = note
     if not hits:
-        return Reply("No conversation turn matches." + (" Try without the filters, or other words."
+        return Reply((f"{note}\n" if note else "") + "No conversation turn matches." + (" Try without the filters, or other words."
                                                         if since or until or source or speaker else " Try other words."),
                      data=data)
     lines = [f"- {h.id} · turn {h.turn} · {h.date or 'undated'} · {h.source} · {h.said_by}: {h.text}" for h in hits]
-    own = f"{len(hits)} turn(s), best first.\n"
+    own = (f"{note}\n" if note else "") + f"{len(hits)} turn(s), best first.\n"
     if ctx.can("cicada_sources") and not ctx.is_cli:
         tail = ("\n_Read around a hit: `cicada_sources(entity_id=\"<id>\", from_turn=<turn - 2>, "
                 "to_turn=<turn + 2>)`._")

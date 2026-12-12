@@ -96,12 +96,38 @@ def test_the_tool_reply_is_fenced_lines_and_structured_hits(bank):
 
 @pytest.mark.parametrize("args, word", [
     ({"query": ""}, "query"), ({"query": "x", "limit": 0}, "limit"), ({"query": "x", "limit": 51}, "limit"),
-    ({"query": "x", "speaker": "bot"}, "speaker"), ({"query": "x", "since": "last week"}, "since"),
+    ({"query": "x", "since": "last week"}, "since"),
     ({"query": "x", "since": "2026-11-05", "until": "2026-11-01"}, "until"),
 ])
 def test_bad_arguments_are_refused(bank, args, word):
     reply = mcp_tools.search_conversations(_ctx(bank), **args)
     assert reply.code == "invalid_arguments" and word in reply
+
+
+@pytest.mark.parametrize("given, kind", [("person", "person"), ("User", "person"), ("assistant", "agent"),
+                                         (" Other ", "other"), ("Marisol", None), ("", None), (None, None)])
+def test_a_speaker_word_is_read_and_a_name_never_costs_the_search(bank, monkeypatch, given, kind):
+    # Ask's loop lost 4 of 10 searches that named a speaker: it wrote a person's name or a chat role (G274).
+    asked = []
+    real = conversation_search.search
+    monkeypatch.setattr(conversation_search, "search", lambda *a, **k: asked.append(k["speaker"]) or real(*a, **k))
+    _episode(bank, "ep_2026-11-03_050", ["user: the trellis is cedar", "assistant: cedar lasts"])
+    _reindex(bank)
+    reply = mcp_tools.search_conversations(_ctx(bank), "cedar", speaker=given)
+    assert asked == [kind] and reply.code is None and (reply.data["hits"] or kind == "other")
+    unread = given == "Marisol"
+    assert (conversation_search.SPEAKER_NOT_USED in reply) is unread and ("note" in reply.data) is unread
+    assert "Marisol" not in reply          # the caller's own word is not echoed outside the fence
+
+
+def test_both_doors_pass_a_speakers_name_to_the_body_and_still_want_a_string():
+    from api.services import tool_contract
+
+    schema = next(t for t in mcp.TOOLS if t["name"] == "cicada_search_conversations")["inputSchema"]
+    assert schema["properties"]["speaker"]["enum"] == list(conversation_search.SPEAKERS)   # still advertised
+    ok = tool_contract.check("cicada_search_conversations", schema, {"query": "x", "speaker": "Marisol"})
+    assert ok.error is None and ok.arguments["speaker"] == "Marisol"
+    assert "speaker" in tool_contract.check("cicada_search_conversations", schema, {"query": "x", "speaker": ["a"]}).error
 
 
 def test_remote_is_capped(bank):

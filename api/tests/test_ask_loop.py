@@ -211,6 +211,17 @@ def test_bad_arguments_are_refused_by_the_contract_and_the_loop_goes_on(bank):
     assert trace.calls[0].error == "invalid_arguments" and "Invalid arguments" in llm.seen[1][1]
 
 
+def test_a_search_by_a_persons_name_runs_unfiltered_and_the_engine_is_told(bank):
+    llm = _script({"calls": [{"tool": "cicada_search_conversations", "args": {"query": "sailboat", "speaker": "Dana"}}]},
+                  {"answer": "Kestrel", "used_entities": []})
+    trace = ask_loop.Trace()
+    ask_loop.answer(bank, "what did Dana call the boat?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    assert trace.calls[0].error is None and "#" in llm.seen[1][1]                     # compact hits, not a refusal
+    assert conversation_search.SPEAKER_NOT_USED in llm.seen[1][1]
+    line = next(x for x in llm.seen[0][0].split("\n") if x.startswith("- cicada_search_conversations"))
+    assert all(word in line for word in conversation_search.SPEAKERS)                 # the values are named up front
+
+
 def test_a_search_with_no_limit_shows_the_loops_own_breadth_and_a_named_limit_holds(bank, monkeypatch):
     # The engine's habit must not decide how much of the record a search shows (G257 follow-up): no limit -> the
     # loop's SEARCH_LIMIT, a named one -> the engine's own.
