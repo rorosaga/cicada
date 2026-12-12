@@ -671,6 +671,14 @@ def test_b2_a_pinned_fix_never_touches_a_heading_or_assembles_a_fence():
         {"corrections": rows}, "## Summary\nThe Summary.\n\n```claims\n[]\n```")[0])
 
 
+@pytest.fixture(autouse=True)
+def _blame_waits_out_a_busy_machine(monkeypatch):
+    """A request waits for a blame at most `WAIT_S` (0.5 s) and is otherwise answered `pending`: a quiet Mac makes the
+    three git calls in time, a full test run beside other workers did not (G198 B3 flaked). Only the tests that
+    prove the wait itself (`wait=0.05`) set their own."""
+    monkeypatch.setattr(page_blame, "WAIT_S", 120.0)
+
+
 def _blame_bank(tmp_path):
     memory = _bank(tmp_path)
     return memory
@@ -728,11 +736,23 @@ def test_b3_a_slow_blame_answers_pending_runs_once_and_is_served_when_done(tmp_p
 
 
 def test_b3_every_git_call_has_a_deadline_and_a_failure_is_never_cached(tmp_path, monkeypatch):
+    """The deadline is proved on a git that never answers, not on a 0.1 ms limit a busy machine can beat (git had
+    finished before the clock was looked at: "DID NOT RAISE" on a CI shard)."""
+    import sys
+
     memory = _blame_bank(tmp_path)
     page_blame._CACHE.clear()
+    real = asyncio.create_subprocess_exec
+
+    async def hangs_on_blame_and_the_whole_log(program, *args, **kw):
+        if "blame" in args or "--all" in args:
+            return await real(sys.executable, "-c", "import time; time.sleep(60)", **kw)
+        return await real(program, *args, **kw)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", hangs_on_blame_and_the_whole_log)
     with pytest.raises(page_blame._Unavailable):
-        asyncio.run(page_blame._git(memory, "log", "--all", "-p", timeout=0.0001))
-    monkeypatch.setattr(page_blame, "GIT_TIMEOUT_S", 0.0001)
+        asyncio.run(page_blame._git(memory, "log", "--all", "-p", timeout=0.3))
+    monkeypatch.setattr(page_blame, "GIT_TIMEOUT_S", 0.3)
     assert asyncio.run(page_blame.blame(memory, "alpha-project"))["pending"] is True
     assert page_blame._CACHE == {}
 

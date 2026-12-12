@@ -28,6 +28,15 @@ def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
 
 
+@pytest.fixture(autouse=True)
+def _budgets_are_not_under_test(monkeypatch):
+    """What the sentence says is under test, not the hook's 300 ms and 800 ms budgets: on a Mac busy with other runs a
+    count that ran past its deadline was "unknown" and the sentence was dropped (a full run failed on it). The test of
+    the deadline itself passes its own."""
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 10.0)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 10.0)
+
+
 @pytest.fixture
 def client(bank, monkeypatch):  # noqa: F811
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from test_headless_two_machines import PY, REPO, SID, SID2, _base_env, _hook, _line
+from test_headless_two_machines import PY, REPO, SID, SID2, _base_env, _hook, _hook_landed, _line
 from test_replica_two_machines import Machine, _caught_up, _wait
 
 from api.services import markdown_parser
@@ -91,7 +91,7 @@ MACHINES = [("replica_env", "replica_projects", "replica_device"), ("client_env"
 def test_a_session_ends_on_a_second_machine_and_waits_once_at_the_home(trio, env_key, projects_key, device_key):
     home = trio["home"]
     transcript = _session(trio[projects_key], SID, "plan alpha-project with bob-example")
-    line = _hook(trio[env_key], transcript)
+    line = _hook_landed(trio[env_key], transcript)
     assert "http 20" in line, line
     _hook(trio[env_key], transcript)                              # the next Stop: idempotent
     eps = _episodes(home, SID)

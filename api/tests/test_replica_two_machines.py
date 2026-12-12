@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from test_headless_two_machines import Backend, Mcp, _base_env, _cli
+from test_headless_two_machines import PATIENCE, Backend, Mcp, _base_env, _cli
 from api.tests._modes import has_mode
 
 
@@ -36,7 +36,7 @@ class Machine(Backend):
     def token(self) -> str:
         return (self.cicada_home / "api_token").read_text().strip()
 
-    def call(self, method: str, path: str, body=None, token: str | None = None, timeout: float = 15):
+    def call(self, method: str, path: str, body=None, token: str | None = None, timeout: float = 15 * PATIENCE):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(f"{self.url}{path}", data=data, method=method, headers={
             "Authorization": f"Bearer {token or self.token}", "Content-Type": "application/json"})
@@ -57,7 +57,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _wait(predicate, timeout: float = 30.0, every: float = 0.2):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout * PATIENCE
     while time.monotonic() < deadline:
         got = predicate()
         if got:

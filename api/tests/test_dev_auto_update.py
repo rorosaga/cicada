@@ -185,6 +185,10 @@ class Rig:
                "UNIT_LOADED": "1" if self.unit_loaded else "", "UNIT_PORT": "49177",
                "UNIT_HOME": str(self.home), "FAKE_NOW": str(self.now), "BACKEND_PID": self.backend_pid,
                "CICADA_HEAVY_LOCK": str(self.heavy_lock),   # never the team's real lock
+               # The script counts its fetch wait in iterations of `sleep 1`, and the stub returns at once: 120 of them
+               # is a few ms of a real fetch, so a busy machine ended a good fetch ("skip: fetch did not answer").
+               # The test of the bound itself passes its own.
+               "CICADA_AUTOUPDATE_FETCH_BOUND_S": "1000000",
                "NODE_RUNNING": "", "GO_FAILS": "", "PORT_TOOL": self.port_tool, "PRINT_OK_FIRST": self.print_ok_first,
                "PORT_HOLDERS": " ".join(self.holders if self.holders is not None
                                         else ([f"{self.backend_pid}:49177"] if self.backend_pid else [])),

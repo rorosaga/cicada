@@ -125,13 +125,15 @@ def pending(entity_id: str) -> dict:
     return {"entity_id": entity_id, "commits": [], "sections": [], "uncommitted_lines": 0, "pending": True}
 
 
-async def blame(memory_path: Path, entity_id: str, *, with_lines: bool = False, wait: float = WAIT_S) -> dict | None:
+async def blame(memory_path: Path, entity_id: str, *, with_lines: bool = False,
+                wait: float | None = None) -> dict | None:
     """The page's blame, ``None`` when there is no page, or :func:`pending` when it is still being computed.
 
     G198 review B3: kept per (bank, page, the newest commit that touched the page, the file's mtime and size) — a
     commit elsewhere in the bank does not empty it — with one computation in flight per key, waited for at most
     ``wait`` seconds (shielded: a request that stops waiting never cancels it), and every git call bounded. A page git
     has never committed answers at once, every line ``uncommitted``."""
+    wait = WAIT_S if wait is None else wait   # read at call time, so a test can lengthen it for a busy machine
     memory_path = Path(memory_path)
     entity_file = f"entities/{entity_id}.md"
     page = memory_path / entity_file
