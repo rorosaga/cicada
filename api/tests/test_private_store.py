@@ -45,7 +45,8 @@ def test_a_conversation_written_and_read_through_the_door_is_the_same_bytes(memo
         markdown_parser.write_new(path, {"id": "x"}, "never over a conversation")
     markdown_parser.write(path, {"id": "ep_2026-12-11_001", "title": "t"}, "rewritten")
     assert markdown_parser.parse(path).body.strip() == "rewritten"
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":   # Windows keeps no such mode bits
+        assert oct(path.stat().st_mode & 0o777) == "0o600"
     assert [p.name for p in memory.joinpath("episodes").iterdir()] == ["ep_2026-12-11_001.md"]   # no temp file left
 
 
@@ -202,7 +203,7 @@ def test_the_door_a_listed_file_a_page_and_the_folder_itself_do_not_trip_it(memo
     still = sorted(private_store.STILL_DIRECT)[0]
     _run_as(still, "open(path).read()", path=ep)                              # not moved yet
     _run_as("api/services/_a_new_reader.py", "open(page).read()", page=page)  # a page is not private
-    _run_as("api/services/_a_new_reader.py", "os.close(os.open(folder, os.O_RDONLY))", os=os, folder=ep.parent)
+    _run_as("api/services/_a_new_reader.py", "try:\n    os.close(os.open(folder, os.O_RDONLY))\nexcept PermissionError:\n    pass   # Windows will not open a folder", os=os, folder=ep.parent)
     _run_as("api/services/_a_new_reader.py", "private_store.read_text(path)", private_store=private_store, path=ep)
     assert private_store.take_hits() == []
 

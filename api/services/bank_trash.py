@@ -153,7 +153,8 @@ def purge(root: Path, only: set[str] | None = None, *, expired: bool = False, to
         if path.resolve() in live:
             continue   # a registered bank is never emptied from here
         try:
-            shutil.rmtree(path, onerror=_rm_error)
+            with private_store.raw("removing a whole trashed memory, never reading it"):
+                shutil.rmtree(path, onerror=_rm_error)   # by path on Windows, so the tripwire would see it list
             (path.parent / f"{dirname}.numbers.json").unlink(missing_ok=True)
         except OSError as exc:
             logger.warning(f"A trashed bank was not emptied ({type(exc).__name__})")
