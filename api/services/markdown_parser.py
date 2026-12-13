@@ -1,10 +1,8 @@
 import contextvars
 import datetime
-import errno
 import os
 import pickle
 import re
-import secrets
 import sys
 import threading
 from contextlib import contextmanager
@@ -13,6 +11,8 @@ from pathlib import Path
 from typing import Iterator
 
 import yaml
+
+from api.services import private_store
 
 # The fences `write` emits: `---` alone on the first line, then `---` alone on a
 # later line. L final review (finding 2): the old `content.split("---", 2)` cut
@@ -323,7 +323,7 @@ def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> 
 
 
 def _parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
-    content = filepath.read_text(encoding="utf-8")
+    content = private_store.read_text(filepath)
     split = split_frontmatter(content)
     if split is None:
         return ParsedMarkdown(body=content)
@@ -441,7 +441,7 @@ def header(filepath: Path, *, lean: bool = False) -> tuple[dict, bool]:
     3.6 s of a cold parse over 3,850 synthetic episodes; 5.5 MB and 0.5 s without). ``lean`` also leaves out an entity
     page's ``section_provenance`` (:func:`with_provenance` restores it). Every other key is exactly what :func:`parse`
     returns; a reader that needs the sidecar parses the file (``bank_index.with_turns``)."""
-    return header_of(filepath.read_text(encoding="utf-8"), lean=lean)
+    return header_of(private_store.read_text(filepath), lean=lean)
 
 
 def header_of(content: str, *, lean: bool = False) -> tuple[dict, bool]:
@@ -506,29 +506,12 @@ def _render(frontmatter: dict, body: str) -> bytes:
 
 
 def _stage(target: Path, data: bytes) -> str:
-    """The whole document in a hidden sibling temp file, fsynced (audit A02).
-
-    ``.<name>.<random>.tmp`` never matches a ``*.md`` scan. Created with mode
-    ``0o600``: a page is the person's alone from its first byte (G276, ``private_folder``).
-    A failed write removes the temp file and re-raises."""
-    tmp = str(target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp"))
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-    except BaseException:
-        _unlink_quietly(tmp)
-        raise
-    return tmp
+    """The whole document in a hidden sibling temp file, fsynced, 0600 (audit A02, G276): ``private_store.stage``."""
+    return private_store.stage(target, data)
 
 
 def _unlink_quietly(path: str) -> None:
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
+    private_store.unlink_quietly(path)
 
 
 def _replica_check() -> None:
@@ -623,7 +606,7 @@ def _replace(filepath: Path, data: bytes) -> tuple[int, int, int]:
         except FileNotFoundError:
             pass
         st = os.stat(tmp)
-        os.replace(tmp, target)
+        private_store.replace(tmp, target)
         settle_guard.wrote(target, data)
     except BaseException:
         _unlink_quietly(tmp)
@@ -659,16 +642,7 @@ def write_new(filepath: Path, frontmatter: dict, body: str) -> None:
     tmp = _stage(target, data)
     _wrote()
     try:
-        os.link(tmp, target)
-        settle_guard.wrote(target, data)
-    except FileExistsError:
-        raise
-    except OSError as exc:
-        if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
-            raise
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
+        private_store.link_new(tmp, target, data)
         settle_guard.wrote(target, data)
     finally:
         _unlink_quietly(tmp)

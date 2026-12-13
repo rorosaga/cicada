@@ -227,4 +227,7 @@ def rmtree(path) -> None:
         except OSError:
             pass
 
-    shutil.rmtree(path, onexc=_writable)
+    from api.services import private_store   # stdlib only; lazy, so a hook that loads this file loads no more
+
+    with private_store.raw("removes a whole folder, never reads what a file says"):
+        shutil.rmtree(path, onexc=_writable)

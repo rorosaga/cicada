@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Iterator
 
 from api.services import oslock
-from api.services import markdown_parser
+from api.services import markdown_parser, private_store
 
 # Anchored so the stem `ep_2026-09-01_001` matches and `ep_2026-09-01_x`,
 # `sleep_2026-09-01_001` or a stem with its `.md` still attached do not. The
@@ -73,7 +73,7 @@ def max_suffix_by_date(episodes_dir: Path) -> dict[str, int]:
     result: dict[str, int] = {}
     if not episodes_dir.is_dir():
         return result
-    for filepath in episodes_dir.glob("ep_*.md"):
+    for filepath in private_store.paths(episodes_dir, "ep_*.md"):
         parsed = parse_episode_id(filepath.stem)
         if parsed is None:
             continue
@@ -94,7 +94,7 @@ def next_episode_id(episodes_dir: Path, ep_date: str) -> str:
     """
     max_num = 0
     if episodes_dir.is_dir():
-        for filepath in episodes_dir.glob(f"ep_{ep_date}_*.md"):
+        for filepath in private_store.paths(episodes_dir, f"ep_{ep_date}_*.md"):
             parsed = parse_episode_id(filepath.stem)
             if parsed is not None and parsed[0] == ep_date:
                 max_num = max(max_num, parsed[1])

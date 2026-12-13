@@ -27,7 +27,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import bank_registry
+from api.services import bank_registry, private_store
 from api.services.recently_deleted import DAYS
 
 ID_PREFIX = "bank_"
@@ -70,6 +70,7 @@ class _Unsafe(Exception):
     pass
 
 
+@private_store.raw("a size, never what a file says")
 def _size(path: Path) -> int:
     """Bytes under a trashed bank, symlinks not followed. A trashed folder never changes, so a size is kept for its life."""
     try:

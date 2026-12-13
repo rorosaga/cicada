@@ -710,6 +710,9 @@ def activate_bank(root: Path, name: str) -> None:
     banks = registry.get("banks", {}) or {}
     if name not in banks:
         raise ValueError(f"Unknown bank '{name}'")
+    from api.services import private_store
+
+    private_store.check(bank_dir(root, name))   # G281: a memory this Cicada can't read is never switched to
     record = banks.get(name)
     if isinstance(record, dict) and record.get("replica"):
         from api.services import replica_guard

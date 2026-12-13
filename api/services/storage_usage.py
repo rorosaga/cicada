@@ -33,7 +33,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import osfiles
+from api.services import osfiles, private_store
 
 STATE_FILE = "storage_usage.json"
 APP_FILE = "storage_app.json"
@@ -138,6 +138,7 @@ def _library() -> Path:
     return Path.home() / "Library"
 
 
+@private_store.raw("a size, never what a file says")
 def _size(path: Path, *, skip: frozenset[str] = frozenset(), library: Path | None = None) -> int:
     """Bytes on disk under ``path`` (allocated blocks, as ``du`` counts): ``stat`` only, never a link, never ``~/Library``."""
     library = library or _library()
