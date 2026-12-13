@@ -37,6 +37,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import agent_name
 from api.services import (bank_index, decision_why, episode_ids, episode_scrub, inbox_questions, markdown_parser,
                           predicates, role_people, text_fold, wrong_aliases)
@@ -993,7 +994,7 @@ def _write_episode(memory_path: Path, *, c: Candidate, ref: str, host: str, quot
     from api.services import episode_staging
 
     content_hash = episode_staging.content_hash(f"{c.item_id}\x00{ref}\x00{body}")
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     fm = {
         "id": episode_ids.next_episode_id(episodes_dir, date.today().isoformat()),
@@ -1098,7 +1099,7 @@ def settle(
     label = agent_name.name(checker)
     episode_id = _write_episode(memory_path, c=c, ref=ref, host=host, quote=quote, checker_label=label,
                                 checker_kind=checker_kind, origin=origin, session_frontmatter=session_frontmatter)
-    paths = [f"episodes/{episode_id}.md"]
+    paths = [private_store.rel(episode_id)]
     evidence = _evidence_for(memory_path, episode_id, quote)
     new_claims = [Claim(
         id=_claim_id(c.entity_id, predicate, obj, today), text=predicates.predicate_phrase(predicate, c.name, obj),
@@ -1146,7 +1147,7 @@ def settle(
             held = True
             paths.append(pending_store.PENDING_STORE_FILE)
     except BaseException:
-        (memory_path / "episodes" / f"{episode_id}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(memory_path, episode_id), missing_ok=True)
         bank_index.invalidate(memory_path)
         raise
     settled_dir = memory_path / "inbox" / SETTLED_DIR
@@ -1165,7 +1166,7 @@ def settle(
     bank_index.invalidate(memory_path)
     paths += [f"inbox/{item_id}.md", f"inbox/{SETTLED_DIR}/{item_id}.md"]
     trigger = "sleep/web-check" if origin == "sleep" else f"mcp/{checker or 'agent'}"
-    lines = [f"episodes/{episode_id}.md: created (source: {item_id}, trigger: {trigger})",
+    lines = [f"{private_store.rel(episode_id)}: created (source: {item_id}, trigger: {trigger})",
              (f"entities/{c.entity_id}.md: updated (source: {episode_id}, trigger: {trigger})" if not held
               else f"{pending_store.PENDING_STORE_FILE}: updated (source: {episode_id}, trigger: {trigger})"),
              f"inbox/{item_id}.md: settled (source: {episode_id}, trigger: {trigger})"]
@@ -1247,7 +1248,7 @@ def settle_pair(
         claims.append(claim)
         markdown_parser.write(entity_path, page.frontmatter, write_claims(page.body, claims))
     except BaseException:
-        (memory_path / "episodes" / f"{episode_id}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(memory_path, episode_id), missing_ok=True)
         bank_index.invalidate(memory_path)
         raise
     settled_dir = memory_path / "inbox" / SETTLED_DIR
@@ -1270,10 +1271,10 @@ def settle_pair(
                           parsed_item.body)
     item_path.unlink()
     bank_index.invalidate(memory_path)
-    paths = [f"episodes/{episode_id}.md", f"entities/{c.other_id}.md", f"inbox/{item_id}.md",
+    paths = [private_store.rel(episode_id), f"entities/{c.other_id}.md", f"inbox/{item_id}.md",
              f"inbox/{SETTLED_DIR}/{item_id}.md", *proposals]
     trigger = "sleep/web-check" if origin == "sleep" else f"mcp/{checker or 'agent'}"
-    lines = [f"episodes/{episode_id}.md: created (source: {item_id}, trigger: {trigger})",
+    lines = [f"{private_store.rel(episode_id)}: created (source: {item_id}, trigger: {trigger})",
              f"entities/{c.other_id}.md: updated (source: {episode_id}, trigger: {trigger})",
              f"inbox/{item_id}.md: settled (source: {episode_id}, trigger: {trigger})",
              *(f"{rel}: created (source: {item_id}, trigger: {trigger})" for rel in proposals)]

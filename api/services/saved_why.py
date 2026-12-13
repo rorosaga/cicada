@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index, episode_ids, episode_scrub, episode_staging, media_ingestor, saved_at
 
 #: The fixed one-tap answers, in the order the panel shows them (G191 v4: four, short). Keys are the wire's; labels are
@@ -429,8 +430,8 @@ def find_episode(memory_path: Path, url: str) -> tuple[str, str, Path]:
     h = media_ingestor.existing_hash(media_ingestor.RawItem(url=url), idx)
     entry = idx.get(h) if h else None
     episode_id = str((entry or {}).get("episode_id") or "")
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
-    if not episode_id or not path.is_file():
+    path = private_store.path(memory_path, episode_id)
+    if not episode_id or not private_store.exists(path):
         raise SavedWhyError(404, "That link isn't saved yet")
     return episode_id, str(entry.get("media_entity_id") or ""), path
 
@@ -676,7 +677,7 @@ def commit_message(episode_id: str) -> str:
     from api.services import git_service
 
     return git_service.build_commit_message(
-        "Why it was saved", [f"episodes/{episode_id}.md: updated (trigger: {TRIGGER})"],
+        "Why it was saved", [f"{private_store.rel(episode_id)}: updated (trigger: {TRIGGER})"],
         authors=[git_service.USER_AUTHOR])
 
 
@@ -749,7 +750,7 @@ def reason_of(memory_path: Path, episode_ids, *, said: bool = True) -> Reason | 
             # A `## Saved because` section has no frontmatter mark: a plain substring test on the file comes first, so
             # a scan over every saved link parses only the bodies that hold one.
             try:
-                raw = (memory_path / "episodes" / f"{ep}.md").read_text(encoding="utf-8", errors="replace")
+                raw = private_store.read_text(private_store.path(memory_path, ep), errors="replace")
             except OSError:
                 continue
             because = explore_plan.saved_because(memory_path, ep) if REASON_HEADINGS[1] in raw else None

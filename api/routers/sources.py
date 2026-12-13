@@ -54,6 +54,7 @@ from api.models.schemas import (
     SourceUploadPreview,
     SourceUploadResponse,
 )
+from api.services import private_store
 from api.services import (
     agent_commits,
     bank_index,
@@ -236,7 +237,7 @@ async def _write_saved_source(memory_path, item, prepared, request, why=None) ->
         # the except below swallowed, so no single save was ever committed. An
         # MCP save (it carries a session id) is the agent's, not the person's.
         paths = ["sources/url_index.json", f"entities/{result.media_entity_id}.md",
-                 f"episodes/{result.episode_id}.md"]
+                 private_store.rel(result.episode_id)]
         by_agent = bool((request.session_id or "").strip())
         author = agent_commits.author_for(request.harness) if by_agent else "user"
         try:
@@ -265,9 +266,9 @@ async def _write_saved_source(memory_path, item, prepared, request, why=None) ->
                 try:
                     await git_service.commit_paths(memory_path, git_service.build_commit_message(
                         f"Sources note {date.today().isoformat()}",
-                        [f"episodes/{note_episode_id}.md: created (trigger: {trigger})"],
+                        [f"{private_store.rel(note_episode_id)}: created (trigger: {trigger})"],
                         authors=[author], sessions=[request.session_id] if by_agent else None,
-                    ), [f"episodes/{note_episode_id}.md"])
+                    ), [private_store.rel(note_episode_id)])
                 except Exception as e:
                     logger.warning(f"Note commit failed: {type(e).__name__}: {e}")
 
@@ -276,7 +277,7 @@ async def _write_saved_source(memory_path, item, prepared, request, why=None) ->
 
         try:
             await git_service.commit_paths(memory_path, saved_why.commit_message(reason["episode_id"]),
-                                           [f"episodes/{reason['episode_id']}.md"])
+                                           [private_store.rel(reason['episode_id'])])
         except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the reason
             logger.warning(f"Save reason commit failed: {type(e).__name__}: {e}")
 
@@ -800,8 +801,8 @@ async def save_site_item(request: SiteSaveRequest, settings: Settings = Depends(
             media_ingestor.save_url_index(memory_path, idx)
             cleared = False
             if result.status != "created" and result.episode_id:
-                episode = memory_path / "episodes" / f"{result.episode_id}.md"
-                cleared = episode.is_file() and site_saves.clear_left(episode)
+                episode = private_store.path(memory_path, result.episode_id)
+                cleared = private_store.exists(episode) and site_saves.clear_left(episode)
             # G221: the folders the site shows for it — on this one save, in place (also what makes it readable when a
             # folder carries the person's reason).
             filed = save_folders.file_save(memory_path, result.episode_id, target.origin,
@@ -809,9 +810,9 @@ async def save_site_item(request: SiteSaveRequest, settings: Settings = Depends(
             return result, cleared, filed
 
         result, cleared, filed = await run_in_threadpool(stage)
-        paths = (["sources/url_index.json", f"entities/{result.media_entity_id}.md", f"episodes/{result.episode_id}.md"]
+        paths = (["sources/url_index.json", f"entities/{result.media_entity_id}.md", private_store.rel(result.episode_id)]
                  if result.status == "created"
-                 else [filed["path"] or f"episodes/{result.episode_id}.md"] if (cleared or filed["path"]) else [])
+                 else [filed["path"] or private_store.rel(result.episode_id)] if (cleared or filed["path"]) else [])
         if paths:
             try:
                 await media_ingestor._commit_media(memory_path, 1, paths, author="user", sessions=None,
@@ -854,8 +855,8 @@ async def unsave_site_item(request: SiteSaveRequest, settings: Settings = Depend
             try:
                 await git_service.commit_paths(memory_path, git_service.build_commit_message(
                     f"Sources: off the list on {target.name} {date.today().isoformat()}",
-                    [f"episodes/{episode_id}.md: updated (trigger: user/site_unsave)"], authors=["user"]),
-                    [f"episodes/{episode_id}.md"])
+                    [f"{private_store.rel(episode_id)}: updated (trigger: user/site_unsave)"], authors=["user"]),
+                    [private_store.rel(episode_id)])
             except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the mark
                 logger.warning(f"Site unsave commit failed: {type(e).__name__}: {e}")
         return SiteUnsaveResponse(status="marked" if changed else "unchanged", url=target.url)
@@ -998,7 +999,7 @@ async def land_held_saves(settings: Settings) -> int:
                         added_at=record.get("added_at"), via=record.get("via"))
                 except (ValueError, OSError):
                     continue
-                path = f"episodes/{result['episode_id']}.md"
+                path = private_store.rel(result['episode_id'])
                 if result["changed"] and path not in paths:
                     paths.append(path)
             if paths:
@@ -1198,7 +1199,7 @@ async def save_why(request: SavedWhyRequest, settings: Settings = Depends(get_se
 
             try:
                 await git_service.commit_paths(memory_path, saved_why.commit_message(result["episode_id"]),
-                                               [f"episodes/{result['episode_id']}.md"])
+                                               [private_store.rel(result['episode_id'])])
             except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
                 logger.warning(f"saved-why commit failed: {type(e).__name__}: {e}")
         return result
@@ -1244,7 +1245,7 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
 
             try:
                 await git_service.commit_paths(memory_path, saved_why.commit_message(result["episode_id"]),
-                                               [f"episodes/{result['episode_id']}.md"])
+                                               [private_store.rel(result['episode_id'])])
             except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
                 logger.warning(f"saved-why edit commit failed: {type(e).__name__}: {e}")
         return result
